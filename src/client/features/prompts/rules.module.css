@@ -189,6 +189,8 @@
 .toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; font: 12px/18px system-ui,sans-serif; }
 .switchLine { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 28px; height: 28px; }
 .condition { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.conditionChildren { display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
+.conditionChildren[data-dense] > .inspectorNodeRow { content-visibility: auto; contain-intrinsic-size: auto 2.25rem; }
 .condition > button { align-self: flex-start; }
 .status { margin: 0; color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui,sans-serif; overflow-wrap: anywhere; }
 .surfaceFields, .surfaceSection, .surfaceGroup, .surfaceEntry { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
@@ -284,6 +286,7 @@
 .propertyFooter { flex: none; padding-block-start: 10px; align-self: stretch; border-block-start: 1px solid #313844; }
 @media (pointer: coarse) {
   .inspectorNodeRow .inspectorNodeLink { min-block-size: 44px; }
+  .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button { min-block-size: 44px; }
   .inspectorBody :is(button[aria-haspopup=dialog], input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 44px; }
 }
