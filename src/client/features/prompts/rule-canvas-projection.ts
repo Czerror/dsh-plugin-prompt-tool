@@ -33,6 +33,10 @@ export function projectRuleCanvas(input: {
   identity: RuleCanvasIdentityRegistry
 }): RuleCanvasProjection {
   const { rule, t, identity } = input
+  const conditionLabelWidth = Math.max(...[
+    t('configs.view.all'), t('canvas.any'), t('canvas.none'), t('canvas.negate'),
+  ].map(label => [...label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16)))
+  const conditionDepthGap = Math.max(280, 216 + 2 * (conditionLabelWidth + 16))
   const nodes: RuleCanvasNode[] = []
   const edges: RuleCanvasEdge[] = []
   const descriptors = new Map<string, RuleCanvasDescriptor>()
@@ -55,7 +59,7 @@ export function projectRuleCanvas(input: {
     const composite = validComposite
     const invalidComposite = (kind === 'not' || kind === 'all' || kind === 'any' || kind === 'notAny') && !validComposite
     const id = composite ? groupId(path) : invalidComposite ? `unknown-condition:${identity.get(path)}` : `condition:${identity.get(path)}`
-    const x = 40 - depth * 280
+    const x = 40 - depth * conditionDepthGap
     addNode({ id, title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
       value: composite ? undefined : invalidComposite ? t('canvas.rawPreserved') : condition === undefined ? undefined : conditionSummary(t, condition), x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
     composite ? { kind: 'group', path, value: condition } : invalidComposite ? { kind: 'unknown', path, value: condition } : { kind: 'condition', path, value: condition ?? {} })

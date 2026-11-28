@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Children, useState, type ReactNode } from 'react'
 import type { RuleCondition, RuleEditorMeta } from '../../../shared/rules.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
 import { changeHostCapability } from '../../data/host-control-policy.ts'
@@ -186,7 +186,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
     <FormField label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
       options={[{ value: '', label: t('triggers.unconditional') }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
       onChange={selectKind} /></FormField>
-    {composite ? props.childrenLinks : entry && <div className={css.fields}>
+    {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div> : entry && <div className={css.fields}>
       {(kind === 'anchor' ? ['after', 'fallbackAfter'] : kind === 'text' ? ['minChars', 'maxChars'] : []).map(key => {
         const parameters = asTriggerRecord(value?.[kind]), present = Object.hasOwn(parameters, key)
         return <div key={key} className={css.toggle}><span>{triggerLabel(t, key)}</span><Switch label={triggerLabel(t, key)} checked={present} disabled={props.disabled} onChange={enabled => {

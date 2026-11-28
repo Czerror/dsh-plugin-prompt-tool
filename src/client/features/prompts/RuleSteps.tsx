@@ -561,8 +561,8 @@ export function RuleStepsPanel(props: {
   }
 
   const nodes = useMemo(() => graph.nodes.map(node => ({
-    ...node, selected: node.id === selectedCanvasNode, dropTarget: targetById.get(`${node.id}:target`)?.id,
-  })), [graph, selectedCanvasNode, targetById])
+    ...node, dropTarget: targetById.get(`${node.id}:target`)?.id,
+  })), [graph, targetById])
   const fileNodes = useMemo(() => instructionNodes(props.instructionFiles, props.activeInstructionId, 2, top),
     [props.instructionFiles, props.activeInstructionId, top])
 
