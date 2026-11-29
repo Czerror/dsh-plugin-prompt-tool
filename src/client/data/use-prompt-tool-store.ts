@@ -205,12 +205,12 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
   const moduleSaveQueueRef = useRef(createSerialTaskQueue())
   const loadSeqRef = useRef(0)
   const metaSeqRef = useRef(0)
-  const loadInFlightRef = useRef<Promise<Fields>>()
+  const loadInFlightRef = useRef<Promise<Fields>>(undefined)
   const hasLoadedRef = useRef(false)
   /** 用户草稿版本：patch 时递增。load 应答返回时若版本变化，跳过覆盖，避免
    *  保存后的静默刷新吞掉用户在读取期间的编辑。 */
   const draftVersionRef = useRef(0)
-  const paramEditorRef = useRef<{ editor: ParamEditor; deps: ParamEditorDependencies }>()
+  const paramEditorRef = useRef<{ editor: ParamEditor; deps: ParamEditorDependencies }>(undefined)
   const setModuleVariables = useCallback((moduleId: string, next: Record<string, string>) => {
     const draft = variablesDraftFor(moduleId, variablesScopesRef.current.get(moduleId) ?? 'module')
     if (draft === undefined) return
@@ -662,7 +662,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       return result.value.id
     })
   }, [moduleActions, showNotice])
-  const templateWriter = useRef<ReturnType<typeof createTemplateRuleWriter>>()
+  const templateWriter = useRef<ReturnType<typeof createTemplateRuleWriter>>(undefined)
   templateWriter.current ??= createTemplateRuleWriter({
     drafts: editorDrafts, modules: () => metaRef.current.modules, changed: publishDrafts, markDeclared: markModuleDeclared,
     enqueue: enqueueRuleTask, actions: moduleActions,
@@ -676,7 +676,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
 
   // 返回引用稳定化：memo 子组件以 props.store 同一性跳过父级重渲染（订阅式 selector
   // 化依赖稳定 store 引用）；每次渲染重建内容对象但复用 ref 外壳。
-  const storeRef = useRef<GlobalWorkspaceStore>()
+  const storeRef = useRef<GlobalWorkspaceStore>(undefined)
   storeRef.current = {
     editorDrafts,
     api,

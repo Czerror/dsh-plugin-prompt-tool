@@ -85,7 +85,7 @@ export function useTemplatePicker(
   const [toolTemplates, setToolTemplates] = useState<ToolTemplateEntry[]>([])
   const [open, setOpen] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
-  const pendingEntry = useRef<PendingTemplate>()
+  const pendingEntry = useRef<PendingTemplate>(undefined)
   const targetIntentRef = useRef(0)
   useEffect(() => () => { targetIntentRef.current++ }, [])
   const [toolsOnly, setToolsOnly] = useState(false)
@@ -172,7 +172,7 @@ export function useTemplateCreate(props: {
 } {
   const { store, t, items, targets, existingIds, onCreated } = props
   /** 卡内工具模板入口打开时记下主权模块：点选模板后要落进它的工具草稿。 */
-  const toolModule = useRef<string>()
+  const toolModule = useRef<string>(undefined)
   const writeGeneration = useRef(0)
   useEffect(() => () => { writeGeneration.current++ }, [])
   const writeInto = useCallback(async (target: TemplatePickerTarget, config: RuleDefinition, file: string): Promise<void> => {

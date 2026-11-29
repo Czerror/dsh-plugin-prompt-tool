@@ -1,14 +1,40 @@
 /** 自定义工具物化定义的纯校验：host 保存/物化与运行时共用，不加载宿主服务。 */
 
+import { executableToolDefinition } from './tool-scope.mjs'
+import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
+import { cordisRoot } from './shared.mjs'
+
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]*$/
 export const DELEGATE_TARGET = Symbol.for('prompt-tool:delegate-target')
-export function toolDependenciesReady(tools, definition, agent, toolSet, seen = new Set()) {
+const aliasesByRoot = new WeakMap()
+
+export function rememberDelegateTool(ctx, definition) {
+  const root = cordisRoot(ctx)
+  if (root === undefined) return
+  let scopes = aliasesByRoot.get(root)
+  if (scopes === undefined) aliasesByRoot.set(root, scopes = new Map())
+  const scope = scopeOf(ctx)
+  let aliases = scopes.get(scope)
+  if (aliases === undefined) scopes.set(scope, aliases = new Map())
+  aliases.set(definition.name, definition)
+  return () => {
+    if (aliases.get(definition.name) === definition) aliases.delete(definition.name)
+    if (aliases.size === 0) scopes.delete(scope)
+  }
+}
+
+export function delegateNamesFor(agent) {
+  const scopes = aliasesByRoot.get(cordisRoot(agent.ctx))
+  return new Set([...(scopes?.get(undefined)?.keys() ?? []),
+    ...scopeChainOf(agent).flatMap(scope => [...(scopes?.get(scope)?.keys() ?? [])])])
+}
+export function toolDependenciesReady(tools, definition, agent, toolStep, seen = new Set()) {
   const target = definition?.[DELEGATE_TARGET]
   if (target === undefined) return true
   if (seen.has(definition)) return false
   seen.add(definition)
-  const dependency = tools.executable(target, agent, toolSet)
-  return dependency !== undefined && toolDependenciesReady(tools, dependency, agent, toolSet, seen)
+  const dependency = executableToolDefinition(tools, target, agent, toolStep)
+  return dependency !== undefined && toolDependenciesReady(tools, dependency, agent, toolStep, seen)
 }
 const JSON_SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'])
 const JSON_SCHEMA_ANNOTATIONS = new Set(['description', 'title', 'default', 'examples'])

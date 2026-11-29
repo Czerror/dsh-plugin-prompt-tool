@@ -95,14 +95,11 @@ export const ACTION_KINDS = Object.freeze({
     title: '工具可见面',
     fields: ['allow', 'deny', 'requireMatch', 'discovery'],
     events: ['system-prompt/assemble'],
-    services: ['tools.schemas', 'tools.restrict', 'tools.guard', 'tools.register'],
+    services: ['tools.getAll', 'tools.guard'],
     degrade: ACTION_DEGRADE.keep,
-    timing: 'system-prompt/assemble 的下游结算之后：按当前条件重算目录、SDK 正文与执行闸；条件翻转时撤销上一轮注册的闸。',
-    note: '一份声明拥有工具的可见面：allow/deny 名单、requireMatch、发现工具。名单语义对齐官方 '
-      + 'ToolRestriction 的 and/or（同时给时先按 allow 保留、再按 deny 剔除）。deny 走 guard（本层与晚到工具）'
-      + '与 restrict（继承的全局工具）；allow 只有 restrict 能覆盖全局工具，本层注册无法在执行层「只保留」——'
-      + '这是官方 restrict 的边界，不是本动作的取舍。requireMatch 表达「名单与装配面整体错位」：'
-      + '名单里的名字一个都不存在才整面放宽，部分缺失只留诊断；解锁名不参与判定。',
+    timing: '在宿主生成工具表和 SDK 前结算步骤名单，执行时用同一步骤校验。',
+    note: '多条规则取交集。MCP 工具沿用宿主加载与权限，显式 deny 仍生效。'
+      + 'requireMatch 仅在可完整读取的目录里确认常驻工具全部缺席时放宽 allow。',
   },
   'request-params': {
     title: '改模型请求参数',

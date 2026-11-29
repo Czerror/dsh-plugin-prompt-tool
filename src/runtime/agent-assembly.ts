@@ -49,6 +49,7 @@ import { MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, enabledRowIds } from '.
 import { enableTablePath, readGlobalLayerSettings } from '../host/config-store.ts'
 import { createGenerationRecoveryState } from '../host/generation-recovery-state.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.mjs'
+import { ensureProgramRoot } from '../../engine/tool-registry-root.mjs'
 
 import { actionAudiences, compileRules, completeRuleSections, instantiateCompiledRules } from '../../engine/rule-spec.mjs'
 import type { RuleAudience } from '../../engine/rule-spec.mjs'
@@ -98,7 +99,6 @@ export interface AgentAssemblyRuntime {
 export interface AgentAssemblyOptions {
   sessionVariables?: () => SessionVariableOwner | undefined
   /** 装配期运行时事实（角色委派写入的 role 等）；与会话变量同源按会话隔离。 */
-  runtimeVariables?: (moduleId: string, sessionId: string) => Record<string, string> | undefined
   moduleRoot: string
   /**
    * 参与装配的模块 id 列表（= 存储根 `config.yml` 启用表）。
@@ -382,7 +382,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const variableStore = createModuleVariableAdapter(options.moduleRoot, {
     sessionVariables: options.sessionVariables,
     runtimeValue: (id, key, agent, signal) => soulRuntimeValueOf(ctx, id, key, agent, signal),
-    runtimeVariables: options.runtimeVariables,
   })
   const manifestCheck = ctx.get(MANIFEST_CHECK_SERVICE)
   const recoveryState = createGenerationRecoveryState(join(dirname(options.moduleRoot), 'generation-recovery'))
@@ -607,6 +606,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       // 来源授权与规则提交同栈完成；求值失败先恢复授权，再进入异步回滚。
       record.moduleIds = prepared.map(item => item.moduleId)
       record.rules.replace(prepared.filter(item => item.rules.length > 0).map(item => ({ moduleId: item.moduleId, rules: item.rules })))
+      if (record.rules.needsProgramRoot()) await ensureProgramRoot(agent)
       ruleDiagnostics.invalidateIdentity([...new Set([...record.prepared.filter(item => !prepared.includes(item)).map(item => item.moduleId),
         ...prepared.filter(item => !record.prepared.includes(item)).map(item => item.moduleId)])])
       record.prepared = prepared
@@ -1028,6 +1028,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
           })
           return soul?.withEvidence ? soul.withEvidence(ids, context.agent!, context.signal, assemble) : assemble()
         },
+        prepareToolSurface: context => mounts.get(context.agent!.id)?.rules.prepareToolSurface(context),
         settlePresentation: (assembly, context) => mounts.get(context.agent!.id)?.rules.settlePresentation(assembly, context) ?? Promise.resolve(assembly),
         settle: (assembly, context) => mounts.get(context.agent!.id)?.rules.settleToolSurface(assembly, context) ?? Promise.resolve(assembly),
       }),

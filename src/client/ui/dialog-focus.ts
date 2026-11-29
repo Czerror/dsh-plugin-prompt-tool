@@ -15,7 +15,7 @@ export function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: ()
   initialFocusRef?: RefObject<HTMLElement | null>
   returnFocusRef?: RefObject<HTMLElement | null>
 }): {
-  dialogRef: RefObject<T>
+  dialogRef: RefObject<T | null>
   onDialogKeyDown: (event: ReactKeyboardEvent<T>) => void
 } {
   const dialogRef = useRef<T>(null)

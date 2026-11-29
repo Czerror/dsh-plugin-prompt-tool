@@ -73,6 +73,8 @@ export function mountRuleSources(
 export function createRuleRuntime(ctx: unknown, options?: MountRuleSourcesOptions): {
   replace(sources: ReadonlyArray<RuleSourceLike>): void
   prepareAssembly(context?: { agent?: unknown; signal?: AbortSignal; scope?: unknown }): void
+  needsProgramRoot(): boolean
+  prepareToolSurface(context: AssembleContext): void
   settleToolSurface(assembly: PromptAssembly, context: AssembleContext): Promise<PromptAssembly>
   settlePresentation(assembly: PromptPresentation, context: AssembleContext): Promise<PromptPresentation>
   dispose(): void

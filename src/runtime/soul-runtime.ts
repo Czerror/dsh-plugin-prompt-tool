@@ -60,7 +60,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     if (!owner || owner.status(dir).state === 'unbound') return
-    const parentId = agent.session.header.parentSession
+    const { origin, parentSession, cwd } = agent.session.header
+    const parentId = origin === 'side' ? undefined : parentSession
     if (parentId) {
       const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
       const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
@@ -68,7 +69,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (!parent || !subagents || subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
       source(id, parent)
     }
-    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, agent.session.header.cwd)
+    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd)
     source(id, agent)
   }
   const activityOf = (agent: Agent): string | null => {

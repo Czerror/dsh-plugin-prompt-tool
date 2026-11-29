@@ -110,12 +110,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const { store, t } = props, fields = usePromptToolFields(store, value => value)
 
   const workspace = useRef<HTMLDivElement>(null)
-  const saveInstruction = useRef<() => void>()
+  const saveInstruction = useRef<() => void>(undefined)
   const [fileSelection, setFileSelection] = useState<{ id: string; owner: typeof store.getInstructionPool; contextId: string | null }>()
   const [settingsSelection, setSettingsSelection] = useState<{ moduleId: string; layer: InjectionPoint; owner: typeof store.editorDrafts }>()
   const settingsTitleId = useId()
   const settingsHeading = useRef<HTMLHeadingElement>(null)
-  const settingsTrigger = useRef<HTMLButtonElement>()
+  const settingsTrigger = useRef<HTMLButtonElement>(undefined)
   const [localExpanded, setExpanded] = useState<string | undefined>(props.browse?.expanded)
   const [localSidebar, setLocalSidebar] = useState<WorkspaceSidebar>('library')
   const sidebar = props.browse?.publish ? props.browse.sidebar ?? 'library' : localSidebar
@@ -124,7 +124,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const panelOpen = showList || sidebar === 'modules' || sidebar === 'diagnostics'
   const nav = useRef<HTMLDivElement>(null)
   const listPaneId = useId()
-  const dismissDrawer = useRef<() => void>()
+  const dismissDrawer = useRef<() => void>(undefined)
   const modulePaneId = useId()
   const diagnosticPaneId = useId()
   const libraryId = useId()
@@ -178,7 +178,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticOwner = owners.find(owner => owner.moduleId === diagnosticTarget?.moduleId)
   const diagnosticEntry = diagnosticOwner?.draft.entries.find(entry => !entry.deleted && (entry.previousId ?? entry.value.id) === diagnosticTarget?.ruleId)
   const diagnosticKey = diagnosticEntry && diagnosticOwner && configIdentityKey({ moduleId: diagnosticOwner.moduleId, configId: diagnosticEntry.key })
-  const handledDiagnostic = useRef<RuleDiagnosticTarget>()
+  const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
   const revisions = JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
   const [discard, setDiscard] = useState<string>()
@@ -376,8 +376,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
   const lastButton = useRef<HTMLButtonElement | null>(null)
-  const focus = useRef<'list' | 'detail'>()
-  const saveSelected = useRef<() => void>()
+  const focus = useRef<'list' | 'detail'>(undefined)
+  const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
   useLayoutEffect(() => {
     if (diagnosticTarget === undefined) handledDiagnostic.current = undefined

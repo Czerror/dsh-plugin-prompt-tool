@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-module-rule-tools-')
@@ -42,7 +42,7 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
-  await root.plugin(NativeExecutor)
+  await root.plugin(NativeRegistry)
   t.after(() => root.fiber.dispose())
   const agent = { id: 'agent-' + id, session: { id: 'session-' + id, header: {} } }
   const scope = createScope(root, agent)
@@ -238,7 +238,7 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   assert.equal((await f.call('module_rules_read')).isError, true)
   await f.install()
   await tick()
-  assert.equal(f.root.tools.schemas(f.agent).filter(tool => tool.name === 'module_rules_read').length, 1)
+  assert.equal(f.root.tools.getAll(f.agent).filter(tool => tool.name === 'module_rules_read').length, 1)
   await f.wrapper.dispose()
   await tick()
   assert.equal((await f.call('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: pending.revisions, refreshOnly: true })).isError, true)

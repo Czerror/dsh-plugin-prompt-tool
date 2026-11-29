@@ -1,4 +1,4 @@
-import { toolStepFor } from './tool-scope.mjs'
+import { executableToolDefinition, toolStepFor } from './tool-scope.mjs'
 import { actionMatches } from './conditions/evaluation.mjs'
 import { bindHostDependency } from './conditions/host-dependencies.mjs'
 import { officialToolLimitOwner, rememberToolLimitProjection, withOfficialDepth } from './official-tool-limit-owners.mjs'
@@ -18,8 +18,9 @@ export function validateDelegationLimits(action) {
 function delegationOwner(agent, context, field) {
   const name = field === 'maxDepth' ? 'subagent' : 'ask_user_question'
   const tools = agent?.ctx?.get('tools')
-  const toolSet = toolStepFor(context, agent)?.originalToolSet ?? context?.toolSet
-  const owner = officialToolLimitOwner(tools?.executable?.(name, agent, toolSet))
+  const definition = context?.name === name ? context.definition
+    : executableToolDefinition(tools, name, agent, toolStepFor(context, agent)?.toolStep ?? context?.toolStep)
+  const owner = officialToolLimitOwner(definition)
   if (owner?.kind !== field) return undefined
   if (field === 'askTimeout') return typeof owner.ctx.get('userQuestions')?.askTimed === 'function' ? owner : undefined
   const subagents = owner.ctx.get('subagents')

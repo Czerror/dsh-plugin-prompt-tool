@@ -1,31 +1,66 @@
-/**
- * tool-scope — 工具面的作用域快照，避免各消费方把全局视图当成模型可见面。
- *
- * 返回两个字段，各自只服务一个调用方：
- * - visible：带 agent 的 `tools.schemas(agent)`，包含预设/祖先/本层候选；发现目录。
- * - globalNames：不带 scope 的 `tools.schemas()` 名字集合，保留既有快照契约。
- *
- * 全局原始 schema 与 visible-only 差集不外露；等真实诊断消费方出现再加字段。
- */
-
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { symbols } from '@deepseek-ai/cordis'
 import { SDK_SECTION_NAME, sdkToolNames } from './sdk-strip.mjs'
 
-const schemaList = (tools, scope) => {
-  if (typeof tools?.schemas !== 'function') return []
-  const schemas = tools.schemas(scope)
-  return Array.isArray(schemas) ? schemas : []
-}
-
-// 原集合和包装集合是同一步骤的两个身份；Agent 身份不同不能借用快照。
+const programSteps = new AsyncLocalStorage()
 const steps = new WeakMap()
 const selections = new WeakMap()
 const assemblies = new WeakMap()
 const catalogs = new WeakMap()
 const standaloneWire = new WeakMap()
+// 每个 PTC 入口对应拥有它的根，供装配和嵌套调用核对同一步的绑定身份。
+const programRoots = new WeakMap()
+export function associateProgramRoot(registry, source) {
+  const entry = registry.get('run_code')
+  programRoots.set(entry, { registry, source })
+  const registration = programRoots.get(entry)
+  return () => { if (programRoots.get(entry) === registration) programRoots.delete(entry) }
+}
+export function programRootFor(tools, agent) {
+  return programRoots.get(tools.get('run_code', agent))
+}
+export function withProgramStep(step, callback, exec) {
+  return programSteps.run({ step, exec }, callback)
+}
+export const activeProgramStep = () => programSteps.getStore()?.step
+export const currentToolExecution = () => programSteps.getStore()?.exec
+
+// The host passes this source to its own root. Identify tools by their current
+// definition even after a captured step, so removal or replacement is immediate.
+export function projectProgramSource(source) {
+  const visible = (definition, agent) => {
+    const step = activeProgramStep()
+    if (!step || step.agent !== agent || !definition) return definition
+    const original = step.candidates.get(definition.name)
+    if (original !== definition || step.status === 'closed' || step.blocksTool?.(definition.name)
+      || (step.allowed && !step.allowed.has(definition.name))) return undefined
+    return step.projected === undefined ? definition : step.projected.get(definition.name)
+  }
+  return {
+    get: (name, agent) => visible(source.get(name, agent), agent),
+    getAll: agent => source.getAll(agent).map(definition => visible(definition, agent)).filter(Boolean),
+  }
+}
+export function executableToolDefinition(tools, name, agent, toolStep) {
+  if (toolStep && toolStep.agent !== agent) return undefined
+  const step = toolStep && toolStepOf(toolStep, agent)
+  if (step?.status === 'closed' || (name !== 'run_code' && (step?.blocksTool?.(name)
+    || step?.allowed && !step.allowed.has(name) || step?.projected && !step.projected.has(name)))) return undefined
+  if (!tools) return undefined
+  const current = tools.get(name, agent)
+  if (current) return !toolStep || toolStep.declares(current) ? current : undefined
+  const root = programRootFor(tools, agent)
+  if (!root || (toolStep && !root.registry.declaredBy(toolStep))) return undefined
+  const definition = root.source.get(name, agent)
+  if (!definition || (step && step.candidates.get(name) !== definition)) return undefined
+  if (step?.status === 'pending') return definition
+  const projected = step?.projected === undefined ? definition : step.projected.get(name)
+  return !toolStep || root.registry.bindings(agent, toolStep).includes(projected) ? projected : undefined
+}
 export const hasToolStep = toolSet => toolSet != null && steps.has(toolSet)
 export const toolStepOf = (toolSet, agent) => toolSet != null && agent != null ? steps.get(toolSet)?.get(agent) : undefined
 export function toolStepFor(context, agent = context?.agent) {
+  if (context?.toolStep != null) return toolStepOf(context.toolStep, agent)
   if (context?.toolSet != null) return toolStepOf(context.toolSet, agent)
   const selection = context?.modelSelection
   return selection != null && typeof selection === 'object' && agent != null ? selections.get(selection)?.get(agent) : undefined
@@ -41,21 +76,21 @@ export function associateToolSelection(selection, agent, step) {
 }
 export function toolStepContext(context) {
   const step = toolStepFor(context)
-  return step == null ? context : { ...context, toolSet: step.toolSet, modelSelection: step.modelSelection }
+  return step == null ? context : { ...context, toolStep: step.toolStep, toolSet: step.toolSet, modelSelection: step.modelSelection }
 }
 export function associateToolAssembly(assembly, agent, step) { assemblies.set(assembly, { agent, step }) }
 export function toolAssemblyContext(assembly, context) {
   const entry = assemblies.get(assembly)
   if (entry === undefined) return context
   if (entry.agent !== context.agent || entry.step.status !== 'sealed') return undefined
-  return { ...context, toolSet: entry.step.toolSet, modelSelection: entry.step.modelSelection }
+  return { ...context, toolStep: entry.step.toolStep, toolSet: entry.step.toolSet, modelSelection: entry.step.modelSelection }
 }
 // 目录正文只读，等所有工具面动作结算后重算；其它模板不重复求值。
 export function beginToolCatalog(context) { catalogs.set(context, { pending: [] }) }
 /** 独立动作可从原服务装配，连同从 Cordis 属性获取的受管入口一起复用当前投影。 */
 export function installStandaloneToolWire(ctx) {
-  const dependency = ctx.inject(['systemPrompt'], child => {
-    const service = child.systemPrompt[symbols.original] ?? child.systemPrompt
+  const install = service => {
+    service = service[symbols.original] ?? service
     let state = standaloneWire.get(service)
     if (state === undefined) {
       const original = service.assemble
@@ -67,8 +102,13 @@ export function installStandaloneToolWire(ctx) {
         beginToolCatalog(captured)
         return Promise.resolve(Reflect.apply(original, this, [captured])).then(assembly => settleToolWire(assembly, captured))
       }
-      state.release = () => { if (service.assemble === assemble) service.assemble = original }
-      service.assemble = assemble
+      const descriptor = Object.getOwnPropertyDescriptor(service, 'assemble')
+      state.release = () => {
+        if (service.assemble !== assemble) return
+        if (descriptor === undefined) delete service.assemble
+        else Object.defineProperty(service, 'assemble', descriptor)
+      }
+      Object.defineProperty(service, 'assemble', { value: assemble, configurable: true, writable: true })
       standaloneWire.set(service, state)
     }
     state.owners++
@@ -77,7 +117,10 @@ export function installStandaloneToolWire(ctx) {
       standaloneWire.delete(service)
       state.release()
     }
-  })
+  }
+  const service = ctx.get('systemPrompt')
+  if (service !== undefined) return install(service)
+  const dependency = ctx.inject(['systemPrompt'], child => install(child.systemPrompt))
   return () => dependency.dispose()
 }
 export function deferToolWire(context, project) {
@@ -111,6 +154,7 @@ export async function settleToolCatalog(assembly, context) {
 export function toolCatalogNames(context) {
   if (Object.hasOwn(context ?? {}, 'toolCatalogNames')) return context.toolCatalogNames
   const step = toolStepFor(context)
+  if (step?.projected !== undefined && step.status !== 'closed') return new Set(step.projected.keys())
   if (catalogs.get(context)?.visible !== undefined) return step?.allowed ?? catalogs.get(context).visible
   if (step !== undefined) return step?.status === 'sealed' ? step.allowed : null
   return undefined
@@ -124,8 +168,8 @@ export function associateToolStep(original, wrapped, agent, step) {
 }
 
 export function toolScopeSnapshot(tools, agent) {
-  const global = schemaList(tools)
-  const visible = agent === undefined ? global : schemaList(tools, agent)
-  const globalNames = new Set(global.map((schema) => schema?.name).filter((name) => typeof name === 'string'))
-  return { visible, globalNames }
+  const program = programRootFor(tools, agent)
+  if (program) return { visible: program.source.getAll(agent), complete: true }
+  const visible = tools.getAll(agent)
+  return { visible, complete: !visible.some(tool => tool.name === 'run_code') }
 }

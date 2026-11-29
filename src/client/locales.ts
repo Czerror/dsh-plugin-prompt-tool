@@ -7,7 +7,7 @@
  *   （缺键/多键都是编译错误，等价于官方类型化 register 的运行时校验）。
  * - 渲染时经 {@link Translate} 求值（调用时读当前语言），不在模块顶层缓存译文。
  */
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PARAMS_EN, PARAMS_ZH } from './locales-params.ts'
 import { PROMPTS_EN, PROMPTS_ZH } from './locales-prompts.ts'
 import { CARDS_EN, CARDS_ZH } from './locales-cards.ts'
@@ -263,7 +263,7 @@ export interface PromptToolLocaleRegistry {
 /** 命名空间翻译函数（调用时读当前语言）。 */
 export type PromptToolTranslate = Translate<PromptToolLocaleKey>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'prompt-tool': PromptToolLocaleKey
   }

@@ -51,13 +51,13 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
   const sequence = useRef(0)
   const locked = useRef(false)
   const submitting = useRef(false)
-  const source = useRef<AssetImportRequest>()
+  const source = useRef<AssetImportRequest>(undefined)
   const units = useRef<Array<File[] | AssetFile[]>>([])
   const index = useRef(0)
   const selected = useRef<ImportChoices>({})
-  const ready = useRef<ImportPreviewState>()
-  const result = useRef<string>()
-  const imageUrl = useRef<string>()
+  const ready = useRef<ImportPreviewState>(undefined)
+  const result = useRef<string>(undefined)
+  const imageUrl = useRef<string>(undefined)
 
   const release = useCallback(() => {
     const id = source.current?.sourceId

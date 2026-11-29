@@ -16,7 +16,7 @@ export interface ModuleCreateItem {
 
 function CreateCommands({ label, trigger, items, onSelect }: {
   label: string
-  trigger: RefObject<HTMLButtonElement>
+  trigger: RefObject<HTMLButtonElement | null>
   items: () => readonly ModuleCreateItem[]
   onSelect: (id: string) => void
 }): ReactNode {

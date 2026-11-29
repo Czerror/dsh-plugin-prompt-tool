@@ -20,7 +20,7 @@ limit-breaker 的 Web 引用包装、Web 身份、Web 功能、沙箱结果、�
 
 普通 `assembly` 动作可声明 `target.toolDescriptions: [{ name, parameter?, match, text }]`。`name` 为实际工具名称；省略 `parameter` 只修改工具说明，填写时只修改该顶层参数的 `description`。`match` 必须为非空精确字面量，`text` 为字符串且允许空串删除目标句。不接受正则、执行代码、任意schema路径或约束字段；同一说明内原文必须恰好出现一次，缺目标、缺参数、缺句子或重复匹配保持原文并沿规则诊断报告具体原因。已知网络/镜像条目带完整行前缀，未知混合正文不按关键词清空。
 
-该说明投影复用原真实Agent的 `resolve → prepareAssembly → assemble` 步骤，先固定条件和说明配置，再由官方native/PTC生成目录及SDK。它不重注册工具、不替换执行函数，不改变schema类型、必填、值域、输出或实际审批/沙箱/网络权限；发现候选和原registry保持。热更新、关闭与条件失配只作用后续步骤；旧步骤保留已接受说明，原集合移除/释放仍为上限。裸装配缺少真实步骤时只诊断并透传，不伪造工具集合。
+该说明投影复用原真实Agent的 `ToolStep.capture → prepareAssembly → assemble` 步骤，先固定条件和说明配置，再由官方native/PTC生成目录及SDK。它不重注册工具、不替换执行函数，不改变schema类型、必填、值域、输出或实际审批/沙箱/网络权限；发现候选和原registry保持。热更新、关闭与条件失配只作用后续步骤；旧步骤保留已接受说明，原集合移除/释放仍为上限。裸装配缺少真实步骤时只诊断并透传，不伪造工具集合。
 
 终端拒绝、文件升级、删除移动、网络和镜像说明可通过普通工具条件及精确说明配置投影到提供对应工具的任意预设。当前字面量对齐官方0.2.2-rc.2的bash/pwsh/fs实际目录；来源旧升级长句已演进为 `sandboxPermissionsDescription`，只适配当前实测句式，未知变体保留并诊断。文案中的自动放行不改变真实准入；真实操作拒绝与原错误仍由官方owner处理。
 
@@ -34,25 +34,23 @@ PTC的 `run_code` 是官方执行器生成的保留传输，不在原registry目
 
 ## 工具面收窄与按需解锁
 
-`tool-visibility` 是工具面的唯一声明：一份 allow/deny 名单同时投影到装配目录、`tools:sdk` 正文与执行闸，并可声明发现来源。受众统一写在规则或分支的 scope 条件。宿主先准备来源并调用原 `tools.resolve`，再在 `system-prompt/assemble` 内结算 SDK 正文与步骤准入。宿主返回装配后，用同一策略筛选线上的工具 schema，完成目录并封存步骤。独立动作直接使用原服务时也按指定作用域筛选 schema；无 Agent 的调用只预览。allow 与 deny 都不注册额外 `restrict`，避免继承工具与本层工具口径不同，也不破坏发现候选。
+Native 工具声明由宿主在每次模型步骤开始时同步捕获。模块刷新期间新增的定义从下一次捕获开始可用；对当前步骤重试仍使用原声明。撤回工具或替换同名定义后，旧步骤的未开始调用会被拒绝。
 
-包装的 `ResolvedToolSet` 只暴露 `view` 与 `dispose`；每次 view 先委托原集合，官方 scope、when、替换与移除始终是上限。状态为 pending / sealed / closed，pending 的透明 view 只供装配读取，执行入口与 guard 拒绝 pending 和 closed。原集合与包装集合按同一 Agent 关联同一步骤；native、PTC 和 delegate 都传递该集合，执行只读封存名单。失败、取消与最后一个 owner 释放都会关闭集合，原资源仅释放一次；重试复用封存装配，不重算规则或放宽准入。
+`tool-visibility` 在宿主生成工具声明前，以当前 Agent 的宿主 `ToolStep` 和规则结算准入。多条命中规则取交集，显式 deny 优先；执行 guard 读取同一步骤，宿主仍核验当前注册与步骤定义身份。独立装配只按可读的声明做预览。
 
-其他插件可包装已适配的 `systemPrompt.assemble` 并调用先前取得的方法。即使包装器传回同一步的原始工具集合或派生取消信号，这条调用链也只准备和封存一次。宿主收到包装器提供的装配上下文，封存结果保留包装器对提示词的修改。对同一步骤发起的独立并发请求共用最终结果。
+`requireMatch` 仅在能够读取完整候选且所有静态常驻名均缺席时放宽 allow。显式 deny、宿主约束和审批继续有效。部分缺席只记诊断；候选不完整时原名单继续生效。
 
-步骤 guard 每个 root 只安装一份，由 root 的注入生命周期持有，只查询弱引用步骤关联。最后一个装配 owner 释放会撤销服务适配并关闭集合；仍持有原服务和原/包装集合的调用继续被拒绝，包括不读取集合 view 的 PTC `run_code` 保留入口。重挂复用该 guard，新集合正常装配封存后恢复执行；root 释放时 guard 一并撤销。
+官方 PTC 通过 `run_code` 声明程序工具。插件持有的 PTC 根可以在生成 `tools:sdk` 和程序绑定前按步骤过滤；外部根未公开完整绑定时，插件只检查实际调用，并可按已知声明收窄官方 SDK 提示。第三方提供的其他 SDK 与加载器仍由其提供方管理，适用本步规则与宿主授权。
 
-三面共用 `engine/actions/shared.mjs#toolSurfacePlan`：`required` 只取静态 allow 再剔除 `run_code` 与 deny 覆盖的名字，解锁名不参与。步骤的 `available` 来自官方集合的当前 view，多个动作依序取交集；裸装配只以目录与 SDK 的并集判断展示。`requireMatch` 只对白名单有意义：静态常驻名一个都不在时仅放宽插件 allow，deny 与官方准入继续生效；只缺一部分照常收窄并留一条诊断。官方工具被替换插件取代时，把实际替换名登记进 allow；未安装的替换名不被宣告，也不会单独触发放宽。无集合的程序调用保留独立保守 guard，不冒充模型步骤。
-
-适配覆盖官方调用路径和安装后取得的服务代理引用；Cordis `internal/get` 不保证拦截任意 `ctx.get` 或安装前缓存的原服务。外部持有原服务时应显式传已包装集合，原服务执行仍受已有 guard 约束；未传集合不自动猜出步骤。直接/裸装配不自动 resolve、不猜模型或 signal，传入未知集合时明确拒绝。
-
-PTC 下装配目录只有保留传输 `run_code`，实际工具声明位于 `tools:sdk` 正文。`run_code` 不参与 allow/deny 名单：allow 不点名也保留，`requireMatch` 不计它，deny 不得声明它。SDK 正文裁剪与实际程序绑定读取同一封存准入；SDK 文本不能反过来授予工具权限。可见面裁到空时保留传输仍存在，因此 native 收窄声明可以直接与 PTC 共存。
+项目自定义的 `delegate` 工具仅在当前步骤能验证目标定义及其准入时可用。若选中的外部 PTC 根未暴露注册来源，项目别名即使列在 allow 中也会停用，并从官方 SDK 和本次程序绑定中移除。此限制按当前 Agent 的项目注册范围生效。若第三方根用同名定义遮蔽项目别名，插件也会暂停该名字，因为此时无法区分两份定义。
 
 按需发现由同一份声明的 `discovery` 字段拥有（`{ kind }`，工具名与解锁键由适配器元数据提供；可选写 `tool`/`key` 只作断言）：动作在首次装配时用 `ctx.get('promptToolDiscovery')` 按 agent 解析适配器，从本会话 durable `tool/call` 与 PTC 嵌套 `tool/ptc-dispatch` 参数提取显式字符串名单，只做加法且不能越过 deny。两类事件名由 `engine/history.mjs` 的 `TOOL_INVOCATION_EVENT_TYPES` 统一；观察工具执行时读两类，观察模型动作/相位晋升仍只看顶层 `tool/call`。工具本身由适配器行注册——声明了 `discovery` 的模块必须把对应行（`tools` → `tool-search`、`skills` → `skill-search`）列进 `modules`，缺行在装配准备期失败。工具名按真实注册名称匹配；坏参数逐条忽略，缺会话回落静态 allow；适配器未注册时告警一次并跳过解锁回收，不阻断装配。
 
 首轮提示用同模板普通 inject-text 动作组合 count 条件与 session 去重；strategy: placeholder、fill: tool-catalog、params.action 引用同规则 tool-visibility 动作。只读变量 RESIDENT_TOOLS 取引用声明的静态 allow 去 deny，再按所有工具面动作结算后的最终准入过滤；另一动作的 deny 也会移除该名字。runtime-context 的目录 resolver 延迟到全部来源结算后回填，普通带副作用模板不重复求值；pre-step 位于 resolve → assemble 之后，按原 `modelSelection` 对象与 Agent 的唯一关联读取 sealed 步骤。关联歧义、pending 或 closed 时跳过目录指引，不按模型字符串或 Agent 最新一步猜测。裸装配按最终目录与 SDK 展示信息回填；没有步骤且观测不到工具面时才保留声明名单回退。DISCOVERY_TOOL 来自当前 Agent 的发现适配器工具名。
 
-发现搜索仍通过 `toolScopeSnapshot(tools, agent).visible` 读取原注册候选，包含尚未解锁的工具，不改读封存集合。解锁只影响下一次 resolve/assemble，新集合准入不能反写旧集合或其重试，deny 始终优先。此方案取代 [ADR-0012](../adr/0012-progressive-disclosure-restrict.md) 的 restrict 与「当场刷新」历史方向；ADR 保留当时理由，当前采用步骤封存与下一请求生效。
+发现搜索读取当前 Agent 根公开的候选。根未公开完整绑定时结果会注明目录不全。非 MCP 解锁沿用旧调用参数，从会话新增事件增量恢复，并在下一模型步骤生效。每个动作最多缓存 1024 个解锁名，超限后按公开候选重读历史，候选变化时重新核对；无法读取完整绑定时，未知名称需显式列入 allow。
+
+MCP 目录和按需加载归各服务器的官方加载器 `mcp__<server>__load_tools`。插件能从当前 Agent 的工具定义验证加载器时，保留该加载器。额外允许同一个已观测的官方按需实例为当前 Agent 注册的工具。eager 工具和无法确认注册归属的工具继续按静态 allow 收窄。显式 deny 优先，宿主仍负责步骤、注册、审批。插件搜索和旧解锁历史忽略 MCP 名称。
 
 模型提示以可观察的就绪与完成状态为准：`query` 命中仅表示发现候选，`toolNames` 回执仅表示提交解锁名单；下一次模型请求的工具声明（PTC 为 `tools:sdk`）包含目标工具才表示可调用，不必等待用户下一轮。工具操作完成仍以实际调用结果和所需证据为准。技能收窄提示在工作前搜索相关技能；名称和简介只用于判断适用性，适用技能正文通过 `skill_load` 在下一次模型请求进入上下文后，才可据其要求执行；当前可见正文已加载时复用，无适用技能时继续任务。
 
@@ -62,13 +60,13 @@ tool-catalog 使用普通只读变量插值；`templateEvaluation: true` 在编�
 
 ## 工具呈现（present-as）
 
-`present-as` 行在真实 **Agent scope** 挂载官方 `@deepseek-ai/dsh-tool-executor-native` 或 `@deepseek-ai/dsh-tool-executor-ptc`，等待异步导入与插件初始化完成。`mode: ptc` 只声明保留的 `run_code` 传输与生成的 SDK 段，其余可见能力走程序内绑定；`native` 直接声明与执行当前可用工具。同一 scope 的执行器冲突由官方拒绝。未启用该能力的 Agent 继续由宿主提供执行器，插件不接管部署默认。
+`present-as` 的 PTC 模式确保当前 Agent 拥有 `run_code`。预设或第三方已提供入口时，沿用其定义、SDK、限额及生命周期。需要补齐入口时，使用 `@deepseek-ai/dsh-tool-registry-ptc` 的官方根。Native 模式使用 `@deepseek-ai/dsh-tool-registry-native`。
 
-`ptc` 需要 `ctx.ptcRuntime`：本行用 `ctx.inject(['ptcRuntime'], ...)` 等它就绪后挂执行器，等不到时先 warn 一次并保持等待，迟到到达再记一次 info。`native` 不依赖 PTC 运行时。执行器与等待的生命周期归挂载 scope；来源替换、Agent 结束或插件释放后，迟到初始化不能恢复旧贡献。
+补挂 PTC 根需要 `tools`、`systemPrompt` 与 `ptcRuntime`。运行时晚到时，Agent 在等待期间沿用已有的祖先根；运行时就绪后再检查是否需要补挂。Native 仅依赖 `tools`。
 
-执行器卸载、模块禁用或 PTC 运行时撤回后，新批次以 `TOOL_EXECUTOR_UNAVAILABLE` 明确失败，不自动回退祖先执行器或 native；已接受批次按原执行器排空。显式重挂有效执行器后恢复，新会话也需要有效执行器。装配刷新可为各 Agent 重挂独立贡献，压缩不改变受众。
+插件卸载只释放自己挂载的根。宿主保留已卸载根的 Agent 槽位并返回 `TOOL_REGISTRY_UNAVAILABLE`，显式重挂后恢复。直接沿用预设根的 Agent 在模块卸载后继续使用原入口。
 
-`mode` 是必填默认；可选 `mainMode` / `subagentMode` 分别覆盖主会话和子代理，省略继承 `mode`。配装通过引擎 `apply(ctx, config, { agent })` 传入真实 Agent，`present-as` 复用 `capabilityAudience` 选择模式，不从 Context 或页面状态猜测身份，也不修改共享配置。模块声明本能力后无需另加提示规则：官方执行器提供 PTC 调用指引和生成的 SDK 段。
+`mode` 是必填默认值。`mainMode` 和 `subagentMode` 可分别覆盖主会话与子代理，省略时继承 `mode`。配装通过 `apply(ctx, config, { agent })` 传入真实 Agent，由 `capabilityAudience` 判定受众。官方 PTC 根提供调用指引和 SDK 段。
 
 程序当前工作目录使用官方 `process.cwd()`，shell 操作使用当前工具面提供的 `tools.bash(...)` / `tools.pwsh(...)`。默认 Node/per-call 程序的 `process.env` 初始为空，OS 仍保留启动所需环境；宿主嵌套 shell 独立收集安全环境，与程序环境不在同一层。持久运行形式的环境也不能称为恒空，官方不提供等价 `env` 对象。独立 `env-facts` 仍可按白名单注入环境事实；升级时用户副本与旧程序的调整见 [CHANGELOG](../../CHANGELOG.md)。
 
@@ -99,20 +97,12 @@ moduleConfigs:
 
 `lineRepeatChars/crossCallRepeatChars` 默认 0 关闭，可显式设置行重复和跨调用阈值；较长周期需同步提高 `maxCycleChars`。重复行至少6行、覆盖80%且主导行集中50%；跨调用与此前两次合格调用各达到90%行材料覆盖时才判第三次重复。每类只保128行摘要、单行1024字符，跳过引用和围栏代码，取消/卸载清理。固定校准集3类异常检出、3类正常材料无误报，不能外推生产误报率；这是有界行材料相似度，不是语义向量。仍由原coordinator去重和扣额，不补额、不增加恢复执行者。
 
-## 角色委派（官方 Team 单任务）
-
-官方 Team 拥有任务、依赖、归属和版本，官方子代理服务拥有成员、实际运行和取消。角色内容归来源模块及资产。只有已校验的角色能绑定到真实子代理，身份绑定与官方创建的 Agent 一致。恢复以官方持久会话与任务状态为准，释放撤回待处理意图，已启动工作的取消沿官方入口。
-
-## 自动派工编排（官方 Team 多任务）
-
-多任务编排复用官方任务登记、依赖和版本，默认关闭。输入要求任务范围、已知事实、可用工具和独立验收依据。等待依赖完成后才开始后续任务，并行受任务独立性与额度约束。错误、取消和缺少角色与真实完成分别结算，汇总保留任务与子会话身份。关闭阻止新派工，在途任务与持久状态由官方 owner 管理。
-
 显式工具依赖可用 `if: { tool: { name: target_tool } }` 组合原条件树；读取当前真实Agent的原toolStep及官方executable执行集合，不按目录/schema或普通变量判断。缺步骤、缺目标或显式delegate目标链不可执行均为UNAVAILABLE，not/else不能将缺失反转为命中；目标恢复后仅下一次正常集合重判，原次数/Epoch和用户关闭保持。delegate目标只附在当前工具定义的Symbol，不新增状态库；步骤view按官方原集合过滤缺目标/循环链，原工具次序和disposer保持。
 
 内联customTools整组注册失败先撤本组成功项再抛原异常，由原Slot/lastGood处理，不发布半组。较近scope仍可遮蔽祖先，同层重名及run_code保留名由官方拒绝。delegate同名自委派在定义校验时拒绝，其他递归在执行嵌套身份超过32层时明确拒绝；不把当前遮蔽者假装成祖先原实现。HTTP合并caller signal与timeout；shell取消清理本次进程树并保留caller异常身份。
 
 ## 自定义工具与宿主契约
 
-工具通过已安装 `@deepseek-ai/dsh-tools` 的 defineTool/官方转换器定义，使用真实 ToolExecution 的 agent、signal、调用身份；异步工作观察或转发 caller-owned signal。delegate 走 `ctx.tools.execute`，保留批准、拒绝和取消管线。
+工具通过已安装 `@deepseek-ai/dsh-tools` 的 defineTool/官方转换器定义，使用真实 ToolExecution 的 agent、signal 和调用身份。异步工作沿用调用方的 signal。delegate 通过官方 `ToolExecutionPipeline` 执行，并按所属步骤重新核对目标定义，沿用宿主的批准、拒绝和取消处理。
 
 自定义执行器支持 shell/http/delegate/fs/ask-user。定义、参数 Schema、输出和路径在写入边界校验；不依赖工具描述来当权限。fs 用真实路径 containment 限定 cwd，shell 超时与输出超限给出可诊断 error；宿主 API 以安装包类型和官方文档为准，不复制旧版本行号作当前依据。

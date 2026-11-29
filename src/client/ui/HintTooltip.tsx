@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type MouseEventHandler, type MutableRefObject, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import css from './HintTooltip.module.css'
 import { fitHintTooltipPosition, type HintTooltipPosition } from './hint-tooltip-position.ts'
@@ -32,12 +32,19 @@ export function HintTooltip(props: { label: string; children: ReactElement<HintA
   // Switch 等函数组件不透传 ref/焦点事件；只为这种锚点补一个可冒泡的 DOM owner。
   const source: ReactElement<HintAnchorProps> = typeof props.children.type === 'string'
     ? props.children : <span>{props.children}</span>
-  const childRef = (source as ReactElement<HintAnchorProps> & { ref?: Ref<HTMLElement> }).ref
+  const childRef = source.props.ref
   const focusTarget = useRef<HTMLElement | null>(null)
   const mergedRef = useCallback((element: HTMLElement | null) => {
     anchor.current = element
-    if (typeof childRef === 'function') childRef(element)
-    else if (childRef != null) (childRef as MutableRefObject<HTMLElement | null>).current = element
+    if (typeof childRef === 'function') {
+      const cleanup = childRef(element)
+      if (typeof cleanup === 'function') {
+        return () => {
+          anchor.current = null
+          cleanup()
+        }
+      }
+    } else if (childRef != null) childRef.current = element
   }, [childRef])
   const cancelShow = useCallback(() => {
     if (showTimer.current === null) return

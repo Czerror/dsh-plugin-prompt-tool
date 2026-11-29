@@ -36,7 +36,7 @@
 
 ## 安装
 
-最低支持 DSH `0.2.3-alpha.2`。CLI 需要 Node.js `^24.22.3 || >=26.13.1` 和 PATH 中可用的 pnpm。使用 DSH `0.2.2-rc.2` 的部署请保留插件 `6.3.1`。升级前请核对自定义模块的退役能力。[完整要求](package.json) · [升级说明](CHANGELOG.md)
+最低支持 DSH `0.2.3-alpha.3`。CLI 需要 Node.js `^24.22.3 || >=26.13.1` 和 PATH 中可用的 pnpm。使用 DSH `0.2.2-rc.2` 的部署请保留插件 `6.3.1`。自行维护预设或 overlay 的部署，请将 `tool-executor-native`、`tool-executor-ptc` 行及其 `@deepseek-ai/dsh-*` 包名分别改为 `tool-registry-native`、`tool-registry-ptc`。插件自带的装配随包更新。[完整要求](package.json) · [升级说明](CHANGELOG.md)
 
 从启用早期入口的部署升级时，请先从启动器的预加载参数中移除 `dsh-plugin-prompt-tool/early`，再按正常流程启动 DSH。插件管理器继续装配普通入口。被退役字段会在保存校验或规则诊断中指出规则与字段，按[宿主控制动作](docs/subsystems/engine-host-controls.md)核对适用行为。
 
@@ -84,7 +84,7 @@ dsh --profile web
 
 - **Ponytail**：注入精简务实的工程规则，提供 lite／full／ultra 三档；来源 [ponytail](https://github.com/DietrichGebert/ponytail)。
 - **Caveman**：保留技术事实，精简回答表达，提供普通／极简／文言三档；改编自 [caveman](https://github.com/JuliusBrussee/caveman)。
-- **PTC 模式**：通过官方执行器将工具呈现为 `run_code` 与 SDK。
+- **PTC 模式**沿用预设或第三方提供的 `run_code` 与 SDK，缺少入口时为当前 Agent 补挂官方 PTC 根。
 - **技能面收窄**：隐藏完整技能目录，通过 `skill_search`／`skill_load` 按需查找和加载。
 - **Soul**：提供判据、结构化账本、授权检索与动态 SELF 等持续身份能力；改编自 [dsh-agent-soul](https://github.com/cyanwell/dsh-agent-soul)。
 - **工具面收窄**：保留核心工具，其余通过 `tool_search` 按需解锁。

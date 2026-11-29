@@ -76,7 +76,7 @@ const [
 ] = await Promise.all([
   load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-session'),
   load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
-  load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-tool-executor-native'),
+  load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-tool-registry-native'),
   load('@deepseek-ai/dsh-agent-loop'), load('@deepseek-ai/dsh-session-persistence-jsonl'),
   load('@deepseek-ai/dsh-token-meter'),
 ])

@@ -17,12 +17,6 @@ import { registerSoulStateTools } from './runtime/soul-state-tools.ts'
 import { installSoulRuntime } from './runtime/soul-runtime.ts'
 import { installSessionVariables } from './runtime/session-variables.ts'
 import { installSoulKnowledge } from './runtime/soul-knowledge.ts'
-import { createRoleDelegation } from './runtime/role-delegation.ts'
-import { createAutoDelegation } from './runtime/auto-delegation.ts'
-import { registerAutoDelegationTools } from './runtime/auto-delegation-tools.ts'
-import type { AutoDelegationRuntime } from './runtime/auto-delegation.ts'
-import { AUTO_DELEGATION_SERVICE } from './runtime/auto-delegation.ts'
-import { ROLE_MODULE_ID } from './runtime/role-delegation.ts'
 import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
 import { registerTuiCommand } from './runtime/tui.ts'
@@ -38,6 +32,8 @@ import { modulesDir } from './host/paths.ts'
 import { enabledModuleIds, resolveRequestedModuleDir } from './host/config-store.ts'
 import { ensureSkillSeed } from './host/skill-seed.ts'
 import { createAgentAssembly } from './runtime/agent-assembly.ts'
+import { installRegistryRoots } from '../engine/tool-registry-root.mjs'
+import { installMcpToolOwners } from '../engine/mcp-tool-owners.mjs'
 import type { AgentAssemblyRuntime } from './runtime/agent-assembly.ts'
 import { emptyRuleDiagnostics } from './runtime/rule-diagnostics.ts'
 import { resolveModuleToolTarget } from './host/module-tool-target.ts'
@@ -66,6 +62,8 @@ function warn(ctx: Context, message: string): void {
 }
 
 export function apply(ctx: Context, configIn: Config): void {
+  ctx.effect(() => installRegistryRoots(ctx))
+  ctx.effect(() => installMcpToolOwners(ctx))
   ctx.effect(() => installOfficialToolLimitOwners(ctx))
   // settings 区块与命令都按 Config owner 的实际 Loader 行 id 寻址，换行 id 装配时不静默失配。
   const settingsNs = settingsNamespace(ctx)
@@ -80,8 +78,6 @@ export function apply(ctx: Context, configIn: Config): void {
   const config = readConfig()
   /** 运行时配装通道的运行态：工具写入目标按它报告的「本 Agent 装了哪几层提示词」解析。 */
   let assembly: AgentAssemblyRuntime | undefined
-  /** 自动派工编排：规则保存后要同步协议选择，因此先声明再在 roleDelegation 之后创建。 */
-  let autoDelegation: AutoDelegationRuntime | undefined
   const modelsState = (): ModelDetection => detectModels(ctx)
   const getModelsState = (): ModelDetection => modelsState()
   // 运行态只保留部署设置；每次保存都从目标模块重读参数和正文。
@@ -89,11 +85,6 @@ export function apply(ctx: Context, configIn: Config): void {
     ...config,
   }
   const refreshModuleRuntime = async (id: string, generation?: string): Promise<void> => {
-    // 先同步协议再刷新：本次保存选中的红队协议要在同一次刷新后的请求里生效。
-    // 同步失败不能掐断刷新：否则保存成功但装配不更新，桥会兜成「已保存未生效」。
-    if (id === ROLE_MODULE_ID) {
-      try { autoDelegation?.syncRule() } catch (error) { warn(ctx, `prompt-tool: 自动派工规则同步失败：${String((error as Error)?.message ?? error)}`) }
-    }
     await assembly?.refresh(id, generation)
   }
 
@@ -181,31 +172,6 @@ registerTuiCommand(
     rebuild: (id) => refreshModuleRuntime(id),
   }
   const sessionVariables = installSessionVariables(ctx)
-  // 角色委派：官方 Team 拥有任务/依赖/版本，官方 subagent 拥有成员/运行；
-  // 本服务只把已校验角色绑到一次真实启动上，角色正文仍由 redteam 模块规则提供。
-  const roleDelegation = createRoleDelegation(ctx, {
-    moduleRoot: modulesDir(),
-    warn: (message) => warn(ctx, message),
-  })
-  // 自动派工：plan 会话拆任务→登记官方 Team→真实派发→等终态→按事实汇总。默认关闭，无常驻调度器。
-  const autoDelegationRuntime = createAutoDelegation({
-    delegation: roleDelegation,
-    moduleRoot: modulesDir(),
-    warn: (message) => warn(ctx, message),
-  })
-  autoDelegation = autoDelegationRuntime
-  ctx.provide(AUTO_DELEGATION_SERVICE, autoDelegationRuntime)
-  // 唯一产品入口：规则开启时真实根会话可调用，工具内部跑完整派工流程；关闭时拒绝。
-  const offAutoDelegationTool = registerAutoDelegationTools(ctx, { runtime: autoDelegationRuntime })
-  ctx.effect(() => {
-    // 宿主 await 该监听器，所以角色在子 Agent 首个 assemble 前已经可读。
-    const off = ctx.on('agent/created', async ({ agent }) => {
-      // 规则开启时 plan 只给真实根会话；子会话在此直接跳过（不适用，不刷告警）。
-      autoDelegationRuntime.assignRoot(agent)
-      await roleDelegation.bindCreated(agent)
-    })
-    return () => { off(); offAutoDelegationTool(); autoDelegationRuntime.dispose(); roleDelegation.dispose() }
-  }, 'prompt-tool role delegation')
   const soulRuntime = installSoulRuntime(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [], sessionVariables, soulKnowledge)
   ctx.provide(toolServiceName('module-import-tools'), {
     mount: (scopeCtx: Context): (() => void) => registerModuleImportTools(scopeCtx, { ...moduleToolHost, rebuild: async id => { await assembly?.refresh(id) } }),
@@ -267,7 +233,6 @@ registerTuiCommand(
       const mounted = createAgentAssembly(actx, {
         moduleRoot: modulesDir(),
         sessionVariables,
-        runtimeVariables: (moduleId, sessionId) => roleDelegation.roleFactsOf(moduleId, sessionId),
         enabledModules: () => runtime.modulesEnabled
           ? enabledModuleIds(modulesDir())
           : [],

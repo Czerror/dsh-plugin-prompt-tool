@@ -585,13 +585,15 @@ function mainSessionForChild(ctx, id) {
   const sessions = getService(ctx, 'sessions')
   const visited = new Set()
   let session = agents?.get?.(id)?.session ?? sessions?.get?.(id)
-  if (session?.header?.parentSession === undefined) return undefined
+  if (session?.header?.origin === 'side' || (session?.header?.origin !== 'subagent' && !isDelegated(session))) return undefined
   while (session !== undefined) {
     const sessionId = session.id ?? session.header?.id
     if (typeof sessionId !== 'string' || visited.has(sessionId)) return undefined
     visited.add(sessionId)
+    const origin = session.header?.origin
+    if (origin === 'side' || (origin !== 'subagent' && !isDelegated(session))) return sessionId
     const parentId = session.header?.parentSession
-    if (parentId === undefined) return isDelegated(session) ? undefined : sessionId
+    if (parentId === undefined) return undefined
     session = agents?.get?.(parentId)?.session ?? sessions?.get?.(parentId)
   }
 }

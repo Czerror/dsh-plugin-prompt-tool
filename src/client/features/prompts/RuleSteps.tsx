@@ -269,7 +269,7 @@ export function RuleStepsPanel(props: {
   const [addConditionKind, setAddConditionKind] = useState('')
   const [activeCreation, setActiveCreation] = useState(`${props.fieldKey}:then`)
   const [libraryItem, setLibraryItem] = useState<LibraryItem>()
-  const libraryTrigger = useRef<HTMLButtonElement>()
+  const libraryTrigger = useRef<HTMLButtonElement>(undefined)
   const lastDiagnosticFocus = useRef(props.diagnosticFocusToken)
   const [localSelectedNode, selectNode] = useState(props.nodeBrowse?.get(props.browseKey))
   const selectedNode = props.onBrowseChange ? props.nodeBrowse?.get(props.browseKey) : localSelectedNode
@@ -320,10 +320,10 @@ export function RuleStepsPanel(props: {
   const propertyId = useId()
   const structureHeading = useRef<HTMLHeadingElement>(null)
   const propertyHeading = useRef<HTMLHeadingElement>(null)
-  const focusPane = useRef<'structure' | 'properties'>()
-  const handledDiagnosticNode = useRef<string>()
+  const focusPane = useRef<'structure' | 'properties'>(undefined)
+  const handledDiagnosticNode = useRef<string>(undefined)
   const structureRef = useRef<HTMLDivElement>(null)
-  const editedConditionPath = useRef<string>()
+  const editedConditionPath = useRef<string>(undefined)
   const lastNodeKey = useRef(selectedNode)
   const select = (path: string | undefined): void => {
     if (path === undefined) props.nodeBrowse?.delete(props.browseKey)

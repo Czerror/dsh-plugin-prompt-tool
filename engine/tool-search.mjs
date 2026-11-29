@@ -1,20 +1,13 @@
 /**
- * 工具面的按需发现与解锁。
- *
- * 为什么：工具面实测 **156 个、工具描述合计 46894 字符**（≈12K token，每个请求都付），
- * 而多数请求只用到其中几个。收窄成常驻核心集之后，本工具是唯一的发现入口。
+ * 非 MCP 工具的按需发现与解锁。MCP 服务器各自提供目录与加载器。
  *
  * 两个动作合一：
- *  - `query` 关键词搜索**完整装配目录**（只回名字 + 一行截断描述，不回 parameters）；
+ *  - `query` 搜索当前 Agent 可查询的候选名称与摘要；
  *  - `toolNames` 按**精确名**解锁。解锁名写进本次调用的持久参数（顶层 `tool/call`；
  *    PTC 嵌套为 `tool/ptc-dispatch`），发现消费方的 allowExtra 从那里读回 → 下次请求起
  *    生效，且跨压缩保留。
  *
- * **能力摘要来自运行时截获，不手工维护**（2026-10-05 用户指出）：空查询时按前缀把
- * `ctx.tools.schemas()` 的可见目录折叠成分组摘要（`mcp__github__* ×46`，实测 433 字符
- * 覆盖全部 156 个工具）。此前的实现写死一份 UNLOCKABLE_INDEX——工具增删就要改代码，
- * 名字写错还会让模型照着错名字解锁（那份实现甚至需要一条专门测试来防错名）。
- * 官方注册表只投影 name/description（无分组字段），所以分组只能按前缀在本地折叠。
+ * 空查询时用当前 Agent 的宿主候选按名称前缀折叠摘要。
  *
  * 与原 `tool-search.mjs` 的两处修正照搬：
  *  1. 匹配是**打分**而非 AND 过滤——长自然语言查询（"file edit write replace"）在
@@ -133,12 +126,12 @@ export function createToolSearchDefinition(ctx, options = {}) {
     description: [
       'Discover catalog tools and submit exact names for unlocking on the next model request.',
       '',
-      `This session starts with a minimal resident set: ${resident.join(', ')}. Everything else is unlocked on demand through this tool.`,
+      `Common resident tools: ${resident.join(', ')}. This tool discovers and unlocks non-MCP catalog entries.`,
       '',
       '`query` searches names and descriptions; 1-2 short keywords work best. No arguments returns catalog group counts (`<prefix>_*(count) ...`). Search results only establish discovery.',
       `\`${unlockKey}\` submits exact names for unlocking from the NEXT model request, without waiting for another user message. The session retains these names, subject to tool availability and visibility rules.`,
       '',
-      `Example: ${options.tool ?? 'tool_search'}({"query":"pull request","${unlockKey}":["mcp__github__create_pull_request"]}) — search AND unlock in one call.`,
+      'For MCP tools, use the official server loader when configured for on-demand loading. Eager MCP tools follow the static allow list.',
       'A needed tool is ready when the updated tool declarations (tools:sdk in PTC) include it on the next model request. Neither a search match nor an unlock receipt establishes readiness; absence from the current declarations does not establish nonexistence. An empty search only means the keywords did not match. Completion of a tool operation requires its actual result and the evidence the task calls for.',
     ].join('\n'),
     parameters: toJsonSchema({
@@ -156,17 +149,19 @@ export function createToolSearchDefinition(ctx, options = {}) {
     },
     async execute(args, exec) {
       const query = typeof args?.query === 'string' ? args.query.trim() : ''
-      const unlock = unlockNames(args?.[unlockKey])
+      const requested = unlockNames(args?.[unlockKey])
+      const unlock = requested.filter(name => !name.startsWith('mcp__'))
       const lines = []
+      if (requested.length !== unlock.length) lines.push('MCP names were ignored. Use the official server loader where configured, or use a static allow entry for eager MCP tools.')
       // 解锁动作本身不需要任何运行时服务：引擎的 allowFrom 只读本工具的持久调用参数，
       // 所以即便目录不可用（无 tools 服务/无 agent），解锁也必须照样回报成功。
       if (unlock.length > 0) lines.push(`Unlocked for the next request: ${unlock.join(', ')}. Confirm readiness in the updated tool declarations (tools:sdk in PTC) on the next model request; this receipt does not verify tool existence or availability.`)
-      if (query.length === 0 && unlock.length > 0) return { text: lines.join('\n') }
+      if (query.length === 0 && requested.length > 0) return { text: lines.join('\n') }
       let schemas
       try {
-        // 执行中的 agent 就是观察作用域：preset 工具注册在 agent scope 层，
-        // 不带 scope 的 schemas() 只看全局层，会漏掉它们。
-        schemas = toolScopeSnapshot(ctx.tools, exec?.agent).visible
+        const catalog = toolScopeSnapshot(ctx.tools, exec?.agent)
+        if (catalog.complete === false) lines.push('The current root does not expose its full binding catalog.')
+        schemas = catalog.visible.filter(tool => !tool?.name?.startsWith('mcp__'))
       } catch (error) {
         return { text: [...lines, `catalog search unavailable: ${String(error?.message ?? error)}`].join('\n') }
       }
