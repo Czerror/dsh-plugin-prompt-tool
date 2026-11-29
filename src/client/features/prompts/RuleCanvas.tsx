@@ -292,7 +292,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const stage = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState<CanvasArea>()
-  const measureArea = useRef<() => CanvasArea | undefined>()
+  const measureArea = useRef<() => CanvasArea | undefined>(undefined)
   const firstFit = useRef(!props.hasStoredView)
   const userAdjustedView = useRef(Boolean(props.hasStoredView))
   const fitIncludedFiles = useRef(false)
@@ -346,7 +346,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     measure()
     return () => { measureArea.current = undefined; resize.disconnect(); mutation.disconnect() }
   }, [])
-  const drag = useRef<{ id?: string; pointerId: number; startX: number; startY: number; baseX: number; baseY: number; moved: boolean; dismissOnClick: boolean }>()
+  const drag = useRef<{ id?: string; pointerId: number; startX: number; startY: number; baseX: number; baseY: number; moved: boolean; dismissOnClick: boolean }>(undefined)
   const suppressClick = useRef(false)
   const paneClick = useRef(false)
   const [dropTarget, setDropTarget] = useState<string>()
@@ -356,7 +356,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const keysButton = useRef<HTMLButtonElement>(null)
   const legendButton = useRef<HTMLButtonElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
-  const activeControl = useRef<HTMLButtonElement>()
+  const activeControl = useRef<HTMLButtonElement>(undefined)
   const nativeFocusGroup = typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype
   const visibleControls = (bar: HTMLDivElement) => Array.from(bar.querySelectorAll('button'))
     .filter(button => button.getClientRects().length > 0)

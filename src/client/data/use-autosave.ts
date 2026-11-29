@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 /** 离开编辑区域才提交；焦点事件沿 React 树识别同区域的 portal。 */
 export function useAutosave(identity: string, save: () => void) {
-  const frame = useRef<number>()
+  const frame = useRef<number>(undefined)
   const composing = useRef(false)
   const focused = useRef(false)
   const pending = useRef(false)

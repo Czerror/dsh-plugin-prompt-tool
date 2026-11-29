@@ -66,7 +66,7 @@ export function RuleCard(props: {
   const [discarding, setDiscarding] = useState(false)
   const [drawer, setDrawer] = useState<'properties' | 'definition' | 'identity' | undefined>()
   const surface = useRef<HTMLElement>(null)
-  const drawerTrigger = useRef<HTMLElement>()
+  const drawerTrigger = useRef<HTMLElement>(undefined)
   const openDrawer = (next: NonNullable<typeof drawer>, trigger: HTMLButtonElement): void => {
     props.onCloseInstruction()
     drawerTrigger.current = trigger
