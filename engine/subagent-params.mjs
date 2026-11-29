@@ -1,4 +1,4 @@
-import { toolStepFor } from './tool-scope.mjs'
+import { executableToolDefinition, toolStepFor } from './tool-scope.mjs'
 
 export function validateSubagentParams(action) {
   if (action.provider !== 'spawn') throw new TypeError('subagent-params.provider must be spawn')
@@ -13,7 +13,7 @@ export function subagentParamsStatus(ctx, action, context, agent = context?.agen
     const subagents = ctx.get('subagents')
     if (typeof subagents?.startActivation !== 'function' || subagents.getProvider?.(action.provider)?.capabilities?.depthLimit !== true) return { available: false, reason: '委派提供者未就绪或不支持深度限制' }
     const tools = ctx.get('tools')
-    if (step == null || step.status === 'closed' || tools?.executable?.(action.tool, agent, step.toolSet) === undefined) return { available: false, reason: '当前步骤的委派工具不可用' }
+    if (step == null || step.status === 'closed' || executableToolDefinition(tools, action.tool, agent, step.toolStep) === undefined) return { available: false, reason: '当前步骤的委派工具不可用' }
     return { available: true }
   } catch { return { available: false, reason: '委派依赖读取失败' } }
 }

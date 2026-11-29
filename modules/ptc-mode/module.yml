@@ -3,9 +3,8 @@
 # 形态：注册表只贡献 `run_code` 传输与 `tools:sdk` 段，其余可见能力由程序内绑定
 # （`tools.xxx()`）调用；模型直接调别的工具会失败。
 #
-# 怎么实现的：插件 `present-as` 行在真实 Agent scope 挂载官方
-# `@deepseek-ai/dsh-tool-registry-ptc` 的 PTC 根，等待运行时就绪后生效。
-# 同一 Agent 作用域只能有一个有效根，主/子模式可分别配置。
+# 插件 `present-as` 行优先沿用宿主当前的 run_code。缺少入口时才在真实 Agent scope
+# 尝试挂载官方 `@deepseek-ai/dsh-tool-registry-ptc`，同 scope 的在用根继续由原提供者管理。
 #
 # 为什么**不带规则**（`rules: []`）：官方 PTC 执行器提供调用指引与生成的
 # SDK 段（各能力的程序内签名）；
@@ -25,7 +24,7 @@ id: ptc-mode
 name: PTC 呈现（只暴露 run_code）
 version: 1.0.0
 engineCompat: ">=0.4.2"
-description: 在 Agent scope 挂载官方 PTC 根注册表，向模型声明 run_code 与 SDK。首次等待运行时期间沿用预设根；显式根卸载后须重挂才可恢复。
+description: 优先沿用宿主的 run_code；缺少入口时在 Agent scope 尝试挂载官方 PTC 根注册表。工具通过 run_code 的生成 SDK 在程序内调用。
 meta:
   source: manual
 modules:

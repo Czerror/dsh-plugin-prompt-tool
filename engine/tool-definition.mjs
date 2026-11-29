@@ -1,14 +1,16 @@
 /** 自定义工具物化定义的纯校验：host 保存/物化与运行时共用，不加载宿主服务。 */
 
+import { executableToolDefinition } from './tool-scope.mjs'
+
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]*$/
 export const DELEGATE_TARGET = Symbol.for('prompt-tool:delegate-target')
-export function toolDependenciesReady(tools, definition, agent, toolSet, seen = new Set()) {
+export function toolDependenciesReady(tools, definition, agent, toolStep, seen = new Set()) {
   const target = definition?.[DELEGATE_TARGET]
   if (target === undefined) return true
   if (seen.has(definition)) return false
   seen.add(definition)
-  const dependency = tools.executable(target, agent, toolSet)
-  return dependency !== undefined && toolDependenciesReady(tools, dependency, agent, toolSet, seen)
+  const dependency = executableToolDefinition(tools, target, agent, toolStep)
+  return dependency !== undefined && toolDependenciesReady(tools, dependency, agent, toolStep, seen)
 }
 const JSON_SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'])
 const JSON_SCHEMA_ANNOTATIONS = new Set(['description', 'title', 'default', 'examples'])

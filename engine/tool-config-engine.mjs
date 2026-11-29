@@ -53,6 +53,7 @@ import { parse as parseYaml } from './vendor/yaml/index.js'
 import { importHostPackage } from './host-package.mjs'
 import { resolveRealWithin } from './path-safety.mjs'
 import { validateDefinition, DELEGATE_TARGET } from './tool-definition.mjs'
+import { executableToolDefinition } from './tool-scope.mjs'
 import { defineConfig, passthrough } from './fields.mjs'
 import { keepDisposer } from './shared.mjs'
 
@@ -223,7 +224,9 @@ function sessionCwdOf(run) {
 /** 执行器分发：返回成功值（registry 按 output.schema 校验）。 */
 function createExecute(ctx, def, requireApproval) {
   const exec = def.execute
-  const pipeline = exec.kind === 'delegate' ? new ToolExecutionPipeline(ctx) : undefined
+  const pipeline = exec.kind === 'delegate' ? new ToolExecutionPipeline(ctx, {
+    get: (name, agent, toolStep) => executableToolDefinition(ctx.tools, name, agent, toolStep),
+  }) : undefined
   // 同一外层调用里重复 delegate 同名工具时，序号保证调用身份不塌缩。
   let delegateSeq = 0
   return async (args, run) => {
@@ -313,7 +316,7 @@ function createExecute(ctx, def, requireApproval) {
         parent: run.token,
         arguments: delegatedArgs,
         signal: run.signal,
-        toolSet: run.toolSet,
+        toolStep: run.toolStep,
       })
       const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
       const result = await pipeline.complete(prepared.exec, outcome)
@@ -390,7 +393,7 @@ function sanitizeDescription(text) {
 
 /** 单份工具定义 → 编译为完整官方 ToolDefinition（不含 id）。
  *  parameters/output.schema 已是装配方编译的标准 JSON Schema；无参数
- *  工具补空 object Schema（真实 ctx.tools.schemas() 需要 parameters 存在）。 */
+ *  工具补空 object Schema（官方模型 schema 需要 parameters 存在）。 */
 function compileTool(ctx, def, requireApproval) {
   return {
     ...(def.execute.kind === 'delegate' ? { [DELEGATE_TARGET]: def.execute.tool } : {}),

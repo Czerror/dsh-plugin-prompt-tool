@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 const { default: Tools } = await import('@deepseek-ai/dsh-tools')
 const Native = await import('@deepseek-ai/dsh-tool-registry-native')
 const { default: Approval } = await import('@deepseek-ai/dsh-user-approval')
@@ -32,15 +33,14 @@ test('文件读取服务缺失仅暂停依赖分支并保留独立正文', async
   let services
   await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, prompt: ctx.systemPrompt } } })
   const context = { agent, scope: scopeOf(agent.ctx), signal: new AbortController().signal }
-  const toolSet = await services.tools.resolve(context)
-  t.after(() => toolSet.dispose())
-  const assembly = await services.prompt.assemble({ ...context, toolSet })
+  const toolStep = ToolStep.capture(services.tools, agent)
+  const assembly = await services.prompt.assemble({ ...context, toolStep })
   assert.equal(assembly.sections.some(section => section.text.includes('DEPENDENT FILE BODY')), false)
   assert.ok(assembly.sections.some(section => section.text.includes('INDEPENDENT BODY')))
   assert.ok(outcomes.some(value => value.channel === 'host:file-read-limits' && value.outcome === 'unavailable'))
 })
 
-test('alpha.2 保留真实审批拒绝与审计事件', async t => {
+test('保留真实审批拒绝与审计事件', async t => {
   const root = new Context()
   const events = [{ type: 'turn/start', data: { turn: 1 } }]
   const session = { id: 'approval-owner', header: {}, snapshotEvents: () => events,
@@ -71,10 +71,9 @@ test('alpha.2 保留真实审批拒绝与审计事件', async t => {
   } })
   const prepare = async (subject = agent) => {
     const context = { agent: subject, scope: scopeOf(subject.ctx), signal: new AbortController().signal }
-    const toolSet = await tools.resolve(context)
-    await prompt.assemble({ ...context, toolSet })
-    t.after(() => toolSet.dispose())
-    return { ...context, toolSet }
+    const toolStep = ToolStep.capture(tools, subject)
+    await prompt.assemble({ ...context, toolStep })
+    return { ...context, toolStep }
   }
   const call = context => tools.execute({ ...context, calls: [{ type: 'tool-call', id: 'owner', name: 'owner_memory_fixture', arguments: '{}' }] })
   for (const subject of [agent, child]) {

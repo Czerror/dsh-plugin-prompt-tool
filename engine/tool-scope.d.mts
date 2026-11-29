@@ -1,14 +1,15 @@
-import type { ToolActivationContext, ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolStep as HostToolStep } from '@deepseek-ai/dsh-tools'
 import type { AssembleContext, PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 export interface ToolStep {
   status: 'pending' | 'sealed' | 'closed'
-  modelSelection: ToolActivationContext['modelSelection'] | undefined
+  modelSelection: AssembleContext['modelSelection']
   allowed?: ReadonlySet<string>
-  toolSet: ResolvedToolSet
+  toolStep: HostToolStep
+  toolSet: { view(scope: object): ReadonlyMap<string, ToolDefinition> }
 }
 export function toolStepOf(toolSet: unknown, agent: unknown): ToolStep | undefined
 export function hasToolStep(toolSet: unknown): boolean
-export function associateToolStep(original: ResolvedToolSet, wrapped: ResolvedToolSet, agent: object, step: ToolStep): void
+export function associateToolStep(original: object, wrapped: object, agent: object, step: ToolStep): void
 /** null 表示同一 selection 对同 Agent 存在歧义；不得改读最新步骤。 */
 export function toolStepFor(context: unknown, agent?: unknown): ToolStep | null | undefined
 export function associateToolSelection(selection: unknown, agent: object, step: ToolStep): void

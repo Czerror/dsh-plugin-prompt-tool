@@ -1,6 +1,6 @@
 import { UNAVAILABLE } from './availability.mjs'
 import { agentOf } from './subject.mjs'
-import { toolStepFor } from '../tool-scope.mjs'
+import { executableToolDefinition, toolStepFor } from '../tool-scope.mjs'
 import { toolDependenciesReady } from '../tool-definition.mjs'
 
 export function createToolPredicate(options = {}, context = {}) {
@@ -10,9 +10,9 @@ export function createToolPredicate(options = {}, context = {}) {
     const tools = context.ctx?.get?.('tools')
     const input = payload?.channel === 'system-prompt/assemble' ? payload.args?.[1] : payload?.args?.[0] ?? payload
     const step = toolStepFor(input, agent)
-    if (agent === undefined || typeof tools?.executable !== 'function' || step == null || step.status === 'closed') return UNAVAILABLE
-    const definition = tools.executable(options.name, agent, step.toolSet)
-    return definition === undefined || !toolDependenciesReady(tools, definition, agent, step.toolSet) ? UNAVAILABLE : true
+    if (agent === undefined || step == null || step.status === 'closed') return UNAVAILABLE
+    const definition = executableToolDefinition(tools, options.name, agent, step.toolStep)
+    return definition === undefined || !toolDependenciesReady(tools, definition, agent, step.toolStep) ? UNAVAILABLE : true
   }
   predicate.kind = 'tool'
   return predicate

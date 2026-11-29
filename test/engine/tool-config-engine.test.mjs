@@ -10,6 +10,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { apply } from '../../engine/tool-config-engine.mjs'
 
 /** 独立临时目录：不依赖共享状态，用例结束清理。 */
@@ -186,8 +187,8 @@ test('shell执行器：调用前已取消时不启动子进程', async t => {
   assert.equal(existsSync(startedPath), false)
 })
 
-test('delegate 执行器：取消与 prepare 失败都结算最终通知，工具异常保留结构化错误', async (t) => {
-  for (const outcome of ['cancel', 'signal-cancel', 'prepare-error', 'body-error']) {
+test('delegate 执行器：取消、准备失败与失效步骤保留官方结果语义', async (t) => {
+  for (const outcome of ['cancel', 'signal-cancel', 'prepare-error', 'body-error', 'replaced']) {
     await t.test(outcome, async (t) => {
       const { root, agent, scope } = await realHarness(t)
       const controller = new AbortController()
@@ -206,32 +207,42 @@ test('delegate 执行器：取消与 prepare 失败都结算最终通知，工�
         return next()
       })
       root.on('tools/result', (run, result) => notifications.push({ run, result }))
+      let replaceTarget
       await mountTools(scope, ctx => {
-        ctx.tools.register({
+        const target = {
           name: 'target', description: 'failing target', parameters: { type: 'object', properties: {} },
           output: { schema: { type: 'object' }, render: () => [] },
           finalizeContent: (_run, result) => { finalizations++; return [{ type: 'text', text: `settled: ${result.error.message}` }] },
           execute: async () => { bodyRuns++; throw new ToolArgsError(['target rejected input']) },
-        })
+        }
+        const remove = ctx.tools.register(target)
+        replaceTarget = () => {
+          remove()
+          ctx.tools.register({ ...target, description: 'replacement target', execute: async () => { bodyRuns++; return {} } })
+        }
         apply(ctx, { tools: [toolOf({ kind: 'delegate', tool: 'target' })] })
       })
+      const toolStep = ToolStep.capture(root.tools, agent)
+      if (outcome === 'replaced') replaceTarget()
       const batch = await root.tools.execute({
-        calls: [{ type: 'tool_call', id: 'failure-call', name: 'probe', arguments: '{}' }], agent, signal: controller.signal,
+        calls: [{ type: 'tool-call', id: 'failure-call', name: 'probe', arguments: '{}' }],
+        agent, signal: controller.signal, toolStep,
       })
       const nested = notifications[0].result
       assert.deepEqual(notifications.map(entry => entry.run.name), ['target', 'probe'])
       assert.equal(bodyRuns, outcome === 'body-error' ? 1 : 0)
       assert.equal(postRuns, outcome === 'prepare-error' ? 0 : 1)
-      assert.equal(finalizations, 1)
+      assert.equal(finalizations, outcome === 'replaced' ? 0 : 1)
       assert.equal(nested.isError, true)
       assert.equal(nested.concludesTurn, undefined)
-      assert.deepEqual(nested.content, [{ type: 'text', text: `settled: ${nested.error.message}` }])
+      if (outcome !== 'replaced') assert.deepEqual(nested.content, [{ type: 'text', text: `settled: ${nested.error.message}` }])
       if (outcome === 'signal-cancel') assert.equal(batch.results[0].result.error.info.code, 'ABORTED')
       else assert.deepEqual(batch.results[0].result.value, { ok: false, error: nested.error.message })
       assert.equal(batch.concluded, false)
       if (outcome === 'cancel' || outcome === 'signal-cancel') assert.equal(nested.error.info.code, 'ABORTED_BEFORE_DISPATCH')
       if (outcome === 'prepare-error') assert.equal(nested.error.message, 'prepare failed')
       if (outcome === 'body-error') assert.deepEqual(nested.error.info, { name: 'ToolArgsError', code: 'INVALID_ARGS' })
+      if (outcome === 'replaced') assert.equal(nested.error.info.code, 'UNKNOWN_TOOL')
     })
   }
 })

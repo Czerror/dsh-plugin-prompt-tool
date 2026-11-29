@@ -31,7 +31,7 @@ export function prepareToolResult(action, plugin) {
       if (mode === 'edit-text') {
         if (resultTextOwners.handled.has(exec)) return next()
         const decision = await next()
-        try { return editResultText(exec, result, decision, [plan], ctx.get('tools')) }
+        try { return editResultText(exec, result, decision, [plan]) }
         catch (error) {
           warnOnce(`${plugin}: tool-result action ${label} failed: ${String(error?.message ?? error)}`)
           return decision

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 import { delegationLimitsStatus } from '../../engine/delegation-limits.mjs'
@@ -249,9 +250,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   learningRuntime.replace(learningRules)
   const self = async () => {
     const context = { agent: fresh.agent, scope: scopeOf(fresh.agent.ctx), signal }
-    const toolSet = await fresh.agent.ctx.tools.resolve(context)
-    try { return JSON.stringify(await fresh.agent.ctx.systemPrompt.assemble({ ...context, toolSet })) }
-    finally { toolSet.dispose() }
+    const toolStep = ToolStep.capture(fresh.agent.ctx.tools, fresh.agent)
+    return JSON.stringify(await fresh.agent.ctx.systemPrompt.assemble({ ...context, toolStep }))
   }
   assert.match(await self(), /Keep answers concise/)
   learningRuntime.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{ id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', dedupe: 'none', mergeMode: 'separate' } }] }], { moduleId: 'alice' }) }])
@@ -680,9 +680,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   t.after(() => otherRules.dispose())
   otherRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'soul-self' } }] }], { moduleId: 'alice' }) }])
   const otherContext = { agent: otherProject.agent, scope: scopeOf(otherProject.agent.ctx), signal }
-  const otherTools = await otherProject.agent.ctx.tools.resolve(otherContext)
-  try { assert.doesNotMatch(JSON.stringify(await otherProject.agent.ctx.systemPrompt.assemble({ ...otherContext, toolSet: otherTools })), /刷新验证仍待运行|交接：下一步核对刷新日志/, '另一项目不能通过SELF读取同根账本交接') }
-  finally { otherTools.dispose() }
+  const otherTools = ToolStep.capture(otherProject.agent.ctx.tools, otherProject.agent)
+  assert.doesNotMatch(JSON.stringify(await otherProject.agent.ctx.systemPrompt.assemble({ ...otherContext, toolStep: otherTools })), /刷新验证仍待运行|交接：下一步核对刷新日志/, '另一项目不能通过SELF读取同根账本交接')
   learningRuntime.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{ id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', dedupe: 'none', mergeMode: 'separate' } }] }], { moduleId: 'alice' }) }])
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'open task baseline' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
@@ -809,10 +808,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   auxiliaryRules.dispose()
   const parentSourceIds = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.map(row => row.id)
   const context = { agent, scope: scopeOf(agent.ctx), signal }
-  const toolSet = await root.tools.resolve(context)
-  t.after(() => toolSet.dispose())
-  await root.systemPrompt.assemble({ ...context, toolSet })
-  const spawned = (await root.tools.execute({ ...context, toolSet, calls: [{ type: 'tool-call', id: 'delegate', name: 'subagent', arguments: JSON.stringify({ name: 'worker', description: 'record fixture', prompt: 'Task experience; this is not a new human input.' }) }] })).results[0].result
+  const toolStep = ToolStep.capture(root.tools, agent)
+  await root.systemPrompt.assemble({ ...context, toolStep })
+  const spawned = (await root.tools.execute({ ...context, toolStep, calls: [{ type: 'tool-call', id: 'delegate', name: 'subagent', arguments: JSON.stringify({ name: 'worker', description: 'record fixture', prompt: 'Task experience; this is not a new human input.' }) }] })).results[0].result
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
   const childId = root.sessionProjections.snapshot(agent.session).values.subagentCatalog.find(entry => entry.name === 'worker').id
   const child = root.agents.get(childId)
@@ -860,7 +858,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await call()).isError, true)
 })
 
-test('alpha.2 保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeout: 10000 }, async t => {
+test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeout: 10000 }, async t => {
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'pt36-lineage-'))
   const runtimes = [], handles = [], entered = new Map(), starts = [], ends = []
   t.after(async () => {
@@ -906,10 +904,9 @@ test('alpha.2 保留宿主委派上限与真实 Agent 血缘、取消与释放',
   parentRuntime.replace(rules(2))
   const prepare = async agent => {
     const context = { agent, scope: scopeOf(agent.ctx), signal: new AbortController().signal }
-    const toolSet = await agent.ctx.tools.resolve(context)
-    t.after(() => toolSet.dispose())
-    await agent.ctx.systemPrompt.assemble({ ...context, toolSet })
-    return { ...context, toolSet }
+    const toolStep = ToolStep.capture(agent.ctx.tools, agent)
+    await agent.ctx.systemPrompt.assemble({ ...context, toolStep })
+    return { ...context, toolStep }
   }
   const call = async (frame, name) => (await frame.agent.ctx.tools.execute({ ...frame, calls: [
     { type: 'tool-call', id: name, name: 'subagent', arguments: JSON.stringify({ name, description: 'lineage fixture', prompt: 'Wait for cancellation' }) },

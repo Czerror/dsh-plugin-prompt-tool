@@ -36,7 +36,7 @@ All three workspace entry points share browsing position and rule drafts in one 
 
 ## Install the plugin
 
-Requires DSH `0.2.3-alpha.2` or later. The CLI requires Node.js `^24.22.3 || >=26.13.1` and pnpm on your PATH. Keep plugin `6.3.1` on DSH `0.2.2-rc.2`. Check custom modules for retired capabilities before upgrading. [Requirements](package.json) · [Upgrade notes](CHANGELOG.md)
+Requires DSH `0.2.3-alpha.3` or later. The CLI requires Node.js `^24.22.3 || >=26.13.1` and pnpm on your PATH. Keep plugin `6.3.1` on DSH `0.2.2-rc.2`. In a hand-maintained preset or overlay, rename `tool-executor-native` and `tool-executor-ptc` to `tool-registry-native` and `tool-registry-ptc`, including their `@deepseek-ai/dsh-*` package names. [Requirements](package.json) · [Upgrade notes](CHANGELOG.md)
 
 ### Desktop or Web
 
@@ -82,7 +82,7 @@ Enable, disable, or replace these modules as needed:
 
 - **Ponytail**: Injects concise, pragmatic engineering rules with lite/full/ultra levels; sourced from [ponytail](https://github.com/DietrichGebert/ponytail).
 - **Caveman**: Keeps technical facts while shortening replies, with caveman/ultracave/megacave levels; adapted from [caveman](https://github.com/JuliusBrussee/caveman).
-- **PTC mode**: Presents tools as `run_code` and an SDK through the official executor.
+- **PTC mode** reuses the preset’s existing `run_code` entry, including a third-party provider’s SDK. When the entry is missing, the plugin can mount the official PTC root for that Agent.
 - **Skill surface**: Hides the full skill catalog and uses `skill_search`/`skill_load` to find and load skills on demand.
 - **Soul**: Provides criteria, structured ledgers, authorized retrieval, and a dynamic SELF for persistent identity; adapted from [dsh-agent-soul](https://github.com/cyanwell/dsh-agent-soul).
 - **Tool surface**: Keeps core tools visible and unlocks others on demand through `tool_search`.

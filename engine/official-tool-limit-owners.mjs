@@ -2,6 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
 import { resolveHostPackage } from './host-package.mjs'
 import { resultTextOwners } from './result-text-owners.mjs'
+import { readLimitsDefinition } from './read-limits.mjs'
+import { delegationLimitsDefinition } from './delegation-limits.mjs'
+import { toolStepFor } from './tool-scope.mjs'
 
 const owners = new WeakMap()
 const depthCalls = new AsyncLocalStorage()
@@ -77,11 +80,19 @@ export function installOfficialToolLimitOwners(ctx) {
           caller.effect(() => () => { registered = false })
           return () => { registered = false; return release() }
         }
-        const release = Reflect.apply(register, target, [definition, options])
-        if (definition.name !== targetName) return release
+        if (definition.name !== targetName) return Reflect.apply(register, target, [definition, options])
         const owner = { kind: source.limit, ctx: caller, active: true, installed: () => active,
           ...(source.limit === 'read' ? { config: { ...config }, apply: source.apply } : {}) }
+        // The registry dispatches this exact identity through its normal policy and approval pipeline.
+        const mounted = { ...definition, execute(args, exec) {
+          const step = toolStepFor(exec)
+          const projected = owner.kind === 'read' ? readLimitsDefinition(definition, step)
+            : delegationLimitsDefinition(definition, step)
+          return projected.execute(args, exec)
+        } }
         owners.set(definition, owner)
+        owners.set(mounted, owner)
+        const release = Reflect.apply(register, target, [mounted, options])
         caller.effect(() => () => { owner.active = false })
         return () => { owner.active = false; return release() }
       }

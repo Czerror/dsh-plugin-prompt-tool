@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { resultTextOwners } from './result-text-owners.mjs'
-import { toolStepFor } from './tool-scope.mjs'
+import { executableToolDefinition, toolStepFor } from './tool-scope.mjs'
 
 const regions = new Set(['web-notice', 'sandbox'])
 const namesFor = region => region === 'web-notice' ? ['web_search', 'web_fetch']
@@ -30,10 +30,12 @@ export function bindResultTextDependencies(rule, moduleId, onOutcome) {
     const related = controls.filter(control => control.dependent.has(entry.ruleActionId ?? entry.id))
     if (related.length === 0) return true
     const context = frame.args[1]
-    const view = context?.toolSet?.view(context.agent)
+    const tools = context?.agent?.ctx?.get?.('tools')
     let ready = true
     for (const { action } of related) for (const region of new Set(action.edits.map(edit => edit.region))) {
-      const targets = view === undefined ? [] : namesFor(region).map(name => [name, view.get(name)]).filter(([, definition]) => definition !== undefined)
+      const targets = context?.toolStep === undefined ? [] : namesFor(region).map(name => [
+        name, executableToolDefinition(tools, name, context.agent, context.toolStep),
+      ]).filter(([, definition]) => definition !== undefined)
       const failures = targets.map(([name, definition]) => ({ name, ...resultTextOwnerStatus(definition, region) })).filter(status => !status.available)
       if (targets.length > 0 && failures.length === 0) continue
       ready = false
@@ -104,12 +106,11 @@ function resultRegion(region, exec, result, definition, original) {
 }
 
 /** 仅返回content投影；原值、异常、meta和下游决定均由官方结果链保留。 */
-export function editResultText(exec, result, decision, plans, tools, originalDefinition) {
+export function editResultText(exec, result, decision, plans, originalDefinition) {
   if (decision?.kind !== 'accept' || Object.hasOwn(decision, 'value') || decision.content !== undefined
     && !isDeepStrictEqual(decision.content, result.content)) return decision
   const original = singleText(result.content)
-  const definition = originalDefinition ?? tools?.executable?.(exec.name, exec.agent, exec.toolSet)
-    ?? exec.toolSet?.view(exec.agent)?.get(exec.name) ?? tools?.get(exec.name, exec.agent, exec.toolSet)
+  const definition = originalDefinition ?? exec.definition
   let content = result.content
   let selected = new Map(), applied = new Set()
   for (const plan of plans) {
@@ -182,7 +183,7 @@ resultTextOwners.finalize = (exec, result) => {
     || !isDeepStrictEqual(result.content, prepared.result.content)) return undefined
   try {
     const active = prepared.plans.filter(plan => plan.matches(exec, result))
-    return editResultText(exec, result, { kind: 'accept' }, active, undefined, prepared.definition).content
+    return editResultText(exec, result, { kind: 'accept' }, active, prepared.definition).content
   }
   catch (error) {
     for (const plan of prepared.plans) try { plan.warnOnce?.(`${plan.plugin}: result text finalization failed; keeping original content: ${String(error?.message ?? error)}`) } catch {}

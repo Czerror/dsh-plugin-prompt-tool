@@ -1,10 +1,10 @@
-import { associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, settleToolCatalog, settleToolWire, toolAssemblyContext, hasToolStep, toolStepOf } from './tool-scope.mjs'
+import { associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, currentToolExecution, settleToolCatalog, settleToolWire, toolAssemblyContext, programRootFor, withProgramStep, hasToolStep, toolStepOf } from './tool-scope.mjs'
+import { installRegistryRoots } from './tool-registry-root.mjs'
 import { toolDependenciesReady } from './tool-definition.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { applySubagentDepthContexts } from './subagent-params.mjs'
 import { applyAcceptedContextReplacements, applyToolDescriptions } from './actions/assembly.mjs'
-import { readLimitsDefinition } from './read-limits.mjs'
-import { delegationLimitsDefinition, withDelegationDepthContext } from './delegation-limits.mjs'
+import { withDelegationDepthContext } from './delegation-limits.mjs'
 import { installSkillDescriptionProjection, settleSkillDescriptions } from './tool-metadata.mjs'
 import { normalizeMessageShapeAssembly } from './message-shape-guards.mjs'
 import { cordisRoot } from './shared.mjs'
@@ -13,9 +13,10 @@ const installations = new WeakMap()
 const guardedRoots = new WeakSet()
 const unavailable = () => Object.assign(new Error('prompt-tool: tool step is pending or closed'), { code: 'TOOL_STEP_UNAVAILABLE' })
 const guardToolStep = exec => {
-  const step = toolStepOf(exec.toolSet, exec.agent)
-  if (hasToolStep(exec.toolSet) && step?.status !== 'sealed') return unavailable().message
-  if (step?.allowed !== undefined && exec.name !== 'run_code' && !step.allowed.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
+  const step = toolStepOf(exec.toolStep, exec.agent)
+  if (hasToolStep(exec.toolStep) && step?.status !== 'sealed') return unavailable().message
+  if (step?.blocksTool?.(exec.name)) return 'prompt-tool: tool is outside the sealed step'
+  if (step?.candidates.has(exec.name) && step.allowed !== undefined && exec.name !== 'run_code' && !step.allowed.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
   return undefined
 }
 
@@ -42,52 +43,52 @@ export function installToolStepAssembly(ctx, options) {
 }
 
 function createInstallation(ctx) {
+  const releaseRegistryRoots = installRegistryRoots(ctx)
   const releaseSkillDescriptions = installSkillDescriptionProjection(ctx)
   const owners = new Set()
-  const wrappers = new WeakMap()
   const snapshots = new WeakMap()
   const settling = new WeakMap()
-  const closes = new Set()
-  const calls = new AsyncLocalStorage()
   const assemblyCalls = new AsyncLocalStorage()
   let active = true
-  const offExecute = ctx.on('tools/execute', (exec, next) => calls.run(exec, next), { global: true, prepend: true })
+  const offExecute = ctx.on('tools/execute', (exec, next) => withProgramStep(toolStepOf(exec.toolStep, exec.agent), next, exec), { global: true, prepend: true })
   const offPresentation = ctx.on('system-prompt/assemble', (_assembly, context, next) => {
     const current = assemblyCalls.getStore()
     if (current === undefined || current.context !== context) return next()
-    // alpha.2 在 waterfall 返回后固定提交正文；线上的工具 schema 则由宿主随后接回。
+    // 宿主在 waterfall 返回后固定提交正文，再接回模型工具 schema。
     return Promise.resolve(next()).then(current.settlePresentation)
   }, { global: true, prepend: true })
   const selected = agent => [...owners].filter(owner => owner.knows(agent))
-  const wrap = (original, context, tools) => {
-    const existing = wrappers.get(original)
-    if (existing !== undefined) {
-      if (toolStepOf(existing, context.agent) === undefined) throw new Error('prompt-tool: tool set belongs to another Agent')
-      return existing
+  const attach = (toolStep, context, tools) => {
+    if (toolStep.agent !== context.agent) throw unavailable()
+    let step = toolStepOf(toolStep, context.agent)
+    if (step) return step
+    const agent = context.agent
+    const program = programRootFor(tools, agent)
+    const definitions = program?.registry.declaredBy(toolStep)
+      ? program.source.getAll(agent) : toolStep.declarations
+    const candidates = new Map(definitions.map(definition => [definition.name, definition]))
+    let status = 'pending'
+    step = {
+      agent, toolStep, candidates, catalogComplete: !!program || !toolStep.declarations.some(tool => tool.name === 'run_code'),
+      originalToolSet: { view: scope => scope === agent ? candidates : new Map() },
+      modelSelection: context.modelSelection && Object.freeze({ ...context.modelSelection }),
+      get status() { return active ? status : 'closed' },
+      set status(value) { status = value },
+      toolSet: { view(scope) {
+        if (!active || status === 'closed' || scope !== agent) return new Map()
+        const view = new Map()
+        const native = program ? undefined : new Map(tools.getAll(scope).map(tool => [tool.name, tool]))
+        for (const [name, definition] of candidates) {
+          if ((step.allowed && !step.allowed.has(name)) || step.blocksTool?.(name)) continue
+          const live = program ? program.source.get(name, scope) : native.get(name)
+          if (live === definition && toolDependenciesReady(tools, definition, agent, toolStep)) view.set(name, definition)
+        }
+        return view
+      } },
     }
-    const step = { status: 'pending', originalToolSet: original, modelSelection: context.modelSelection === undefined
-      ? undefined : Object.freeze({ ...context.modelSelection }) }
-    const wrapped = Object.freeze({
-      view(scope) {
-        const admitted = new Map([...original.view(scope)].filter(([, definition]) => toolDependenciesReady(tools, definition, context.agent, original))
-          .map(([name, definition]) => [name, name === 'read' ? readLimitsDefinition(definition, step) : delegationLimitsDefinition(definition, step)]))
-        if (step.status === 'closed') return new Map()
-        const described = applyToolDescriptions(admitted, step.toolDescriptions)
-        return step.allowed === undefined ? described : new Map([...described].filter(([name]) => step.allowed.has(name)))
-      },
-      dispose() {
-        if (step.status === 'closed') return
-        step.status = 'closed'
-        closes.delete(wrapped.dispose)
-        original.dispose()
-      },
-    })
-    wrappers.set(original, wrapped)
-    wrappers.set(wrapped, wrapped)
-    step.toolSet = wrapped
-    associateToolStep(original, wrapped, context.agent, step)
-    closes.add(wrapped.dispose)
-    return wrapped
+    associateToolStep(toolStep, step.toolSet, agent, step)
+    associateToolSelection(context.modelSelection, agent, step)
+    return step
   }
   const off = ctx.on('internal/get', (_caller, name, _error, next) => {
     const service = next()
@@ -95,8 +96,8 @@ function createInstallation(ctx) {
     return new Proxy(service, { get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver)
       if (name === 'subagents' && property === 'startActivation') return spec => {
-        const exec = calls.getStore()
-        const step = exec === undefined ? undefined : toolStepOf(exec.toolSet, exec.agent)
+        const exec = currentToolExecution()
+        const step = exec === undefined ? undefined : toolStepOf(exec.toolStep, exec.agent)
         const entry = step?.subagentParams?.find(entry => entry.tool === exec.name && entry.provider === spec.provider)
         if (entry === undefined || spec.parent !== exec.agent) return Reflect.apply(value, target, [spec])
         if (step.status !== 'sealed') throw unavailable()
@@ -104,26 +105,9 @@ function createInstallation(ctx) {
         if (target.getProvider(spec.provider)?.capabilities?.depthLimit !== true) throw new Error('prompt-tool: delegation provider no longer supports depth limits')
         return Reflect.apply(value, target, [{ ...spec, maxDepth: entry.maxDepth }])
       }
-      if (name === 'tools' && property === 'resolve') return async context => {
-        const current = selected(context.agent)
-        if (current.length === 0) return Reflect.apply(value, target, [context])
-        context.signal.throwIfAborted()
-        const captured = { ...context, modelSelection: context.modelSelection === undefined
-          ? context.modelSelection : Object.freeze({ ...context.modelSelection }) }
-        for (const owner of current) await owner.ensureFresh(context.agent)
-        context.signal.throwIfAborted()
-        const original = await Reflect.apply(value, target, [captured])
-        try {
-          context.signal.throwIfAborted()
-          if (!active) throw unavailable()
-          const wrapped = wrap(original, captured, target)
-          associateToolSelection(context.modelSelection, context.agent, toolStepOf(wrapped, context.agent))
-          return wrapped
-        } catch (error) { original.dispose(); throw error }
-      }
       if (name === 'tools' && property === 'execute') return async input => {
-        const step = toolStepOf(input.toolSet, input.agent)
-        if (hasToolStep(input.toolSet) && step?.status !== 'sealed') throw unavailable()
+        const step = toolStepOf(input.toolStep, input.agent)
+        if (hasToolStep(input.toolStep) && step?.status !== 'sealed') throw unavailable()
         return Reflect.apply(value, target, [input])
       }
       if (name === 'systemPrompt' && property === 'refreshContext') return (assembly, context = {}) => {
@@ -140,11 +124,9 @@ function createInstallation(ctx) {
         const { agent, signal } = context
         const current = agent === undefined ? [] : selected(agent)
         if (current.length === 0) return Reflect.apply(value, target, [context])
-        const wrapped = context.toolSet === undefined ? undefined : wrappers.get(context.toolSet)
-        if (context.toolSet !== undefined && wrapped === undefined) throw new Error('prompt-tool: assemble requires a tool set from the adapted resolve')
-        const step = toolStepOf(wrapped, agent)
-        if (wrapped !== undefined && step === undefined) throw new Error('prompt-tool: tool set belongs to another Agent')
-        try { signal?.throwIfAborted() } catch (error) { wrapped?.dispose(); throw error }
+        const step = context.toolStep && attach(context.toolStep, context, ctx.get('tools'))
+        const wrapped = step?.toolSet
+        try { signal?.throwIfAborted() } catch (error) { if (step) step.status = 'closed'; throw error }
         if (step?.status === 'closed') throw unavailable()
         if (step?.status === 'sealed') return snapshots.get(step)
         // A service decorator may call an older adapter while the outer adapter is waiting for it.
@@ -165,7 +147,7 @@ function createInstallation(ctx) {
         const run = async () => {
           try {
             signal?.throwIfAborted()
-            if (step === undefined) for (const owner of current) await owner.ensureFresh(agent)
+            for (const owner of current) await owner.ensureFresh(agent)
             const captured = { ...context, ...(step === undefined ? {} : { toolSet: wrapped, modelSelection: step.modelSelection }) }
             const checkAbort = () => { signal?.throwIfAborted(); captured.signal?.throwIfAborted() }
             let presentationWork
@@ -181,18 +163,30 @@ function createInstallation(ctx) {
             beginToolCatalog(captured)
             const invoke = async index => {
               if (index !== current.length) return current[index].assemble(captured, () => invoke(index + 1))
+              for (const owner of current) await owner.prepareToolSurface?.(captured)
+              if (step) {
+                step.projected = applyToolDescriptions(wrapped.view(agent), step.toolDescriptions)
+                step.allowed ??= new Set(step.projected.keys())
+              }
               await settleSkillDescriptions(ctx, captured)
               checkAbort()
               if (!active || step?.status === 'closed') throw unavailable()
               const forwarding = { agent, step, signal, context: captured, method: value, settlePresentation }
               try { return await assemblyCalls.run(forwarding, () =>
-                withDelegationDepthContext(captured, step, () => Reflect.apply(value, target, [captured]))) }
+                withProgramStep(step, () => withDelegationDepthContext(captured, step, () => Reflect.apply(value, target, [captured])))) }
               finally { forwarding.context = undefined }
             }
             let final = await invoke(0)
             if (presentationWork === undefined) final = await settlePresentation(final)
             else await presentationWork
             final = settleToolWire(final, captured)
+            if (step && !context.toolStep.declarations.some(tool => tool.name === 'run_code')) {
+              final = { ...final, tools: final.tools.filter(tool => step.projected.has(tool.name)).map(tool => {
+                const definition = step.projected.get(tool.name)
+                return definition === step.candidates.get(tool.name) ? tool
+                  : { ...tool, description: definition.description, parameters: definition.parameters }
+              }) }
+            }
             for (const owner of current) {
               checkAbort()
               final = await owner.settle(final, captured)
@@ -204,7 +198,6 @@ function createInstallation(ctx) {
             checkAbort()
             if (step !== undefined) {
               if (step.status === 'closed') throw unavailable()
-              step.allowed ??= new Set(wrapped.view(agent).keys())
               if (step.contextReplacements !== undefined) Object.freeze(step.contextReplacements)
               if (step.toolDescriptions !== undefined) Object.freeze(step.toolDescriptions)
               if (step.skillDescriptions !== undefined) Object.freeze(step.skillDescriptions)
@@ -213,7 +206,7 @@ function createInstallation(ctx) {
               associateToolAssembly(final, agent, step)
             }
             return final
-          } catch (error) { wrapped?.dispose(); throw error }
+          } catch (error) { if (step) step.status = 'closed'; throw error }
         }
         const result = run()
         if (step !== undefined) settling.set(step, result)
@@ -221,5 +214,5 @@ function createInstallation(ctx) {
       }
     } })
   }, { global: true })
-  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); releaseSkillDescriptions(); for (const close of closes) close() } }
+  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); releaseSkillDescriptions(); releaseRegistryRoots() } }
 }

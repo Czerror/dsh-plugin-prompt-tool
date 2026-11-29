@@ -238,7 +238,7 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   assert.equal((await f.call('module_rules_read')).isError, true)
   await f.install()
   await tick()
-  assert.equal(f.root.tools.schemas(f.agent).filter(tool => tool.name === 'module_rules_read').length, 1)
+  assert.equal(f.root.tools.getAll(f.agent).filter(tool => tool.name === 'module_rules_read').length, 1)
   await f.wrapper.dispose()
   await tick()
   assert.equal((await f.call('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: pending.revisions, refreshOnly: true })).isError, true)

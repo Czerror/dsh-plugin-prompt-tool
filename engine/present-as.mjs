@@ -1,11 +1,13 @@
 /**
  * present-as — 在本模块覆盖的 Agent scope 挂载官方 Native/PTC 根注册表。
- * 官方插件拥有声明、冲突检查与释放；本行只选受众模式并等待导入和初始化。
+ * PTC 优先沿用宿主已提供的 run_code，只有缺少入口才尝试挂载。
  * PTC 运行时晚到通过动态注入等待，不回退 native，也不阻塞 native。
  */
 
 import { bool, defineConfig, enumOf } from './fields.mjs'
 import { capabilityAudience } from './agent-capability.mjs'
+import { installRegistryRoots, mountProgramRoot, programEntryFor } from './tool-registry-root.mjs'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'present-as'
@@ -44,17 +46,36 @@ export async function apply(ctx, config, { agent } = {}) {
     await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'))
     return
   }
-  // ptcRuntime 晚到也继续等待；缺失时先告警，避免“ptc 已启用却按 native 跑”没有任何痕迹。
+  ctx.effect(() => installRegistryRoots(ctx))
+  const scope = agent ?? scopeOf(ctx)
+  // 已有 PTC 入口优先于模块自带的默认根。
   let warnedPending = false
-  if (typeof ctx.get === 'function' && ctx.get('ptcRuntime') === undefined) {
+  if (programEntryFor(ctx.tools, scope) === undefined && ctx.get('ptcRuntime') === undefined) {
     warnedPending = true
-    try { ctx.logger?.warn?.('present-as: ptcRuntime 尚未就绪；本行保持 pending，不会声明 native；若宿主始终不提供，装配停在未呈现状态') } catch { /* logger 不可用不阻断装配 */ }
+    ctx.logger?.warn?.('present-as: 正在等待 ptcRuntime，当前 Agent 在此期间沿用已有的工具根')
   }
   const { PtcToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-ptc')
-  await ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], (runtimeCtx) => {
-    if (warnedPending) {
-      try { ctx.logger?.info?.('present-as: ptcRuntime 已就绪，声明 ptc') } catch { /* logger 不可用不阻断装配 */ }
+  await ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], runtimeCtx => {
+    const refresh = () => {
+      if (programEntryFor(runtimeCtx.tools, scope) !== undefined) return
+      if (mountProgramRoot(runtimeCtx, PtcToolRegistry) && warnedPending) {
+        warnedPending = false
+        runtimeCtx.logger.info('present-as: ptcRuntime 已就绪，声明 ptc')
+      }
     }
-    new PtcToolRegistry(runtimeCtx, { name: 'run_code' }).mountRoot()
+    refresh()
+    // Root notifications are synchronous. Reconcile once after the host finishes its change.
+    let active = true, queued = false
+    runtimeCtx.effect(() => () => { active = false })
+    runtimeCtx.on('tools/change', () => {
+      if (queued) return
+      queued = true
+      queueMicrotask(() => {
+        queued = false
+        if (!active) return
+        try { refresh() }
+        catch (error) { runtimeCtx.logger.warn('present-as: PTC 根更新失败：%s', error?.message ?? error) }
+      })
+    }, { global: true })
   })
 }

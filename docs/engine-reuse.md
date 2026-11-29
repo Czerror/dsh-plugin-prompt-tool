@@ -55,8 +55,6 @@
 - <a id="工具面收窄与按需解锁"></a> [工具面收窄与按需解锁](subsystems/engine-tools.md#工具面收窄与按需解锁)
 - <a id="工具呈现present-as"></a> [工具呈现（present-as）](subsystems/engine-tools.md#工具呈现present-as)
 - <a id="重复输出安全截断"></a> [重复输出安全截断](subsystems/engine-tools.md#重复输出安全截断)
-- <a id="角色委派官方-team-单任务"></a> [角色委派（官方 Team 单任务）](subsystems/engine-tools.md#角色委派官方-team-单任务)
-- <a id="自动派工编排官方-team-多任务"></a> [自动派工编排（官方 Team 多任务）](subsystems/engine-tools.md#自动派工编排官方-team-多任务)
 - <a id="自定义工具与宿主契约"></a> [自定义工具与宿主契约](subsystems/engine-tools.md#自定义工具与宿主契约)
 - <a id="证据准备与资源边界"></a> <a id="soul-证据准备与资源边界"></a> [证据准备与资源边界](subsystems/engine-context.md#证据准备与资源边界)
 - <a id="授权与项目身份"></a> [授权与项目身份](subsystems/engine-context.md#授权与项目身份)

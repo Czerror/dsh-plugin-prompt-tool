@@ -13,8 +13,6 @@ export interface VariableEvaluationContext { agent?: unknown; signal?: AbortSign
 export interface VariableRuntimeOptions {
   sessionVariables?: () => SessionVariableOwner | undefined
   runtimeValue?: (id: string, key: string, agent: Agent, signal?: AbortSignal) => string | undefined
-  /** 装配期运行时事实（例如角色委派写入的 role）；按会话覆盖 effective，不写盘。 */
-  runtimeVariables?: (id: string, sessionId: string) => Record<string, string> | undefined
 }
 type VariableEdit = Omit<ModuleVariablesEdit, 'scope' | 'expectedRevisions'> & {
   scope: 'global' | 'module' | 'session'
@@ -40,7 +38,7 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
       context.signal?.throwIfAborted()
       const state = readModuleVariables(join(moduleRoot, id), { runtime: true })
       const owner = options.sessionVariables?.()
-      // 运行时事实与持久会话变量都按真实 Agent 身份取；没有 Agent 时两者都不读。
+      // 持久会话变量按真实 Agent 身份取。
       const sessionId = context.agent ? sessionOf(context) : undefined
       const assertCurrent = (current: VariableEvaluationContext = {}) => {
         current.signal?.throwIfAborted()
@@ -48,15 +46,9 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
         if (!readModuleVariables(dir, { runtime: true }).enabled) throw new ModuleWriteError('变量求值已关闭')
         if (owner && sessionId !== undefined && (options.sessionVariables?.() !== owner || sessionOf(current) !== sessionId)) throw new ModuleWriteError('会话变量来源或身份已变化')
       }
-      if (!state.enabled || !context.agent) return { ...state, assertCurrent }
-      // 运行时事实不是第二份配置：它只覆盖同名键，未定义时不改变任何既有读取结果。
-      const runtime = sessionId === undefined ? undefined : options.runtimeVariables?.(id, sessionId)
-      if (!owner) return runtime === undefined ? { ...state, assertCurrent }
-        : { ...state, effective: { ...state.effective, ...runtime }, assertCurrent }
-      if (sessionId === undefined) return runtime === undefined ? { ...state, assertCurrent }
-        : { ...state, effective: { ...state.effective, ...runtime }, assertCurrent }
+      if (!state.enabled || !owner || sessionId === undefined) return { ...state, assertCurrent }
       const session = owner.read(join(moduleRoot, id), sessionId)
-      return { ...state, session: session.variables, effective: { ...state.effective, ...session.variables, ...runtime },
+      return { ...state, session: session.variables, effective: { ...state.effective, ...session.variables },
         revisions: { ...state.revisions, session: session.revision }, assertCurrent }
     },
     readRuntime: (id: string, key: string, context: VariableEvaluationContext = {}) => {

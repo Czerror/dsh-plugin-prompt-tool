@@ -497,6 +497,7 @@ export function createRuleRuntime(ctx, options = {}) {
               && (options.agent === undefined ? scope === undefined || scopeChainOf(agent).includes(scope) : agent === options.agent),
             ensureFresh: async () => {},
             assemble: (context, invoke) => { runtime.prepareAssembly(context); return invoke() },
+            prepareToolSurface: context => runtime.prepareToolSurface(context),
             settlePresentation: (assembly, context) => runtime.settlePresentation(assembly, context),
             settle: (assembly, context) => runtime.settleToolSurface(assembly, context),
           })
@@ -581,6 +582,22 @@ export function createRuleRuntime(ctx, options = {}) {
       if (plan !== undefined) {
         commitPersona(plan)
         if (context !== undefined) assemblyPersonaPlans.set(context, plan)
+      }
+    },
+    needsProgramRoot() {
+      return [...points.values()].some(point => point.handlers.some(entry => entry.toolSurface || entry.toolDescription || entry.handler.resultTextPlan !== undefined))
+        || [...records.values()].some(record => record.subagentParams.length > 0 || hostControls.has(record))
+    },
+    prepareToolSurface(context) {
+      const handlers = [...points.values()].flatMap(point => point.handlers.filter(entry => entry.toolSurface)).sort(compareEntries)
+      if (handlers.length === 0) return
+      const frame = assemblyFrame(context)
+      const step = toolStepFor(context)
+      const candidates = step === undefined ? undefined : new Set(step.originalToolSet.view(context.agent).keys())
+      for (const entry of handlers) {
+        if (!active) break
+        if (!actionMatches(entry, frame)) { entry.miss?.(frame); continue }
+        entry.handler.prepareToolSurface(context, candidates)
       }
     },
     async settlePresentation(assembly, context) {

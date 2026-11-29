@@ -28,8 +28,10 @@ function explicitTemplate(config) {
 function visibleToolNames(ctx, agent) {
   try {
     const tools = getService(ctx, 'tools')
-    if (tools === undefined || typeof tools.schemas !== 'function') return undefined
-    return new Set(toolScopeSnapshot(tools, agent).visible.map((schema) => schema?.name))
+    if (tools === undefined || typeof tools.getAll !== 'function') return undefined
+    const catalog = toolScopeSnapshot(tools, agent)
+    if (catalog.complete === false) return new Set()
+    return new Set(catalog.visible.map((schema) => schema?.name))
   } catch {
     return undefined
   }

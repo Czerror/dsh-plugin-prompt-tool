@@ -1,4 +1,4 @@
-import { toolStepFor } from './tool-scope.mjs'
+import { executableToolDefinition, toolStepFor } from './tool-scope.mjs'
 import { actionMatches } from './conditions/evaluation.mjs'
 import { bindHostDependency } from './conditions/host-dependencies.mjs'
 import { officialToolLimitOwner, rememberToolLimitProjection } from './official-tool-limit-owners.mjs'
@@ -21,8 +21,9 @@ export function validateReadLimits(action) {
 
 function readOwner(agent, context) {
   const tools = agent?.ctx?.get('tools')
-  const toolSet = toolStepFor(context, agent)?.originalToolSet ?? context?.toolSet
-  const owner = officialToolLimitOwner(tools?.executable?.('read', agent, toolSet))
+  const definition = context?.name === 'read' ? context.definition
+    : executableToolDefinition(tools, 'read', agent, toolStepFor(context, agent)?.toolStep ?? context?.toolStep)
+  const owner = officialToolLimitOwner(definition)
   if (owner?.kind !== 'read' || owner.config.read !== true || typeof owner.apply !== 'function') return undefined
   if (!readConfigFields.every(field => Number.isSafeInteger(owner.config[field]) && owner.config[field] > 0)) return undefined
   return owner.ctx.get('fs') !== undefined && owner.ctx.get('workingDirectory') !== undefined ? owner : undefined

@@ -11,6 +11,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Agents from '@deepseek-ai/dsh-agent'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { installRegistryRoots } from '../../engine/tool-registry-root.mjs'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
@@ -51,72 +53,46 @@ async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: '
   agent.ctx = createScope(root, agent).ctx
   agents.push(agent)
   await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
-  let calls = 0, conditions = 0
+  let calls = 0
   const registrations = new Map()
-  for (const name of ['keep', 'hidden', 'unavailable']) registrations.set(name, root.tools.register({ name, description: name,
+  const provider = new AgentToolRegistry()
+  root.tools.include(provider)
+  for (const name of ['keep', 'hidden', 'unavailable']) registrations.set(name, provider.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] },
     execute: () => { calls++; return { name } },
-  }, { when: () => { conditions++; return name !== 'unavailable' } }))
+  }))
+  provider.set(agent, ['keep', 'hidden'])
   let services
   await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, get prompt() { return ctx.systemPrompt } } } })
   const signal = new AbortController().signal
   const context = { agent, scope: agent, signal, modelSelection: { model: 'deepseek-pro' } }
-  const execute = (toolSet, name = 'keep', tools = services.tools) => tools.execute({ agent, signal, toolSet,
+  const execute = (toolStep, name = 'keep', tools = services.tools) => tools.execute({ agent, signal, toolStep,
     calls: [{ type: 'tool-call', id: 'call', name, arguments: '{}' }],
   })
-  return { root, rawTools, runtime, agent, services, context, execute, write, warnings, registrations, counts: () => ({ calls, conditions }) }
+  return { root, rawTools, runtime, agent, services, context, execute, write, warnings, registrations, count: () => calls }
 }
 
-test('公开 resolve/assemble 后置收窄最终声明与实际执行，官方 when 只算一次', async t => {
+test('宿主 ToolStep 声明与实际准入一致，撤回后旧步骤不能调用', async t => {
   const h = await harness(t)
-  h.root.provide('pt-module-rule-tools', { mount: ctx => ctx.tools.register({ name: 'fresh', description: 'fresh',
-    parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
-  }) })
-  h.write(['rule-engine', 'module-rule-tools'])
-  h.runtime.schedule('step-surface')
-  const toolSet = await h.services.tools.resolve(h.context)
-  assert.equal(toolSet.view(h.agent).has('fresh'), true, `ensureFresh 在原 resolve 前挂载新增定义: ${h.warnings}`)
-  const result = await h.services.prompt.assemble({ ...h.context, toolSet })
+  const step = ToolStep.capture(h.rawTools, h.agent)
+  const result = await h.services.prompt.assemble({ ...h.context, toolStep: step })
   assert.deepEqual(result.tools.map(tool => tool.name), ['keep'])
-  assert.deepEqual((await h.execute(toolSet)).results[0].result.value, { name: 'keep' })
-  assert.equal((await h.execute(toolSet, 'hidden')).results[0].result.isError, true)
-  assert.equal((await h.execute(toolSet, 'unavailable')).results[0].result.isError, true)
-  assert.deepEqual(h.counts(), { calls: 1, conditions: 3 })
-  const off = h.root.tools.register({ name: 'replacement', description: 'replacement', parameters: { type: 'object', properties: {} },
-    output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
-  })
-  assert.equal(toolSet.view(h.agent).has('replacement'), false, '封存不添加新注册')
-  off()
+  assert.deepEqual((await h.execute(step)).results[0].result.value, { name: 'keep' })
+  for (const name of ['hidden', 'unavailable']) assert.equal((await h.execute(step, name)).results[0].result.isError, true)
   h.registrations.get('keep')()
-  assert.equal(toolSet.view(h.agent).has('keep'), false, '原集合移除始终是封存准入的上限')
-  assert.equal((await h.execute(toolSet)).results[0].result.isError, true)
-  assert.equal(h.counts().calls, 1)
-  toolSet.dispose()
+  assert.equal((await h.execute(step)).results[0].result.isError, true)
+  assert.equal(h.count(), 1)
 })
 
-test('独立动作收窄原服务的作用域预览与实际执行', async t => {
+test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
   const h = await harness(t, [])
   const service = h.root.get('systemPrompt')
-  let enabled = true
-  const release = registerAction(h.agent.ctx, { kind: 'tool-visibility', deny: ['hidden'] }, { when: () => enabled })
-  const names = async context => (await service.assemble(context)).tools.map(tool => tool.name)
-  assert.ok((await names({ scope: h.agent })).includes('keep'))
-  assert.ok(!(await names({ scope: h.agent })).includes('hidden'))
-  assert.ok((await names({ scope: {} })).includes('hidden'))
-  assert.equal(h.counts().conditions, 0, '无步骤装配保持预览，不预先执行工具准入')
-  const rawSet = await h.rawTools.resolve(h.context)
-  t.after(() => rawSet.dispose())
-  await names({ scope: h.agent, agent: h.agent })
-  assert.match((await h.execute(rawSet, 'hidden', h.rawTools)).results[0].result.error.message, /denied by tool-visibility/)
-  enabled = false
-  assert.ok((await names({ scope: h.agent, session: h.agent.session })).includes('hidden'))
-  assert.match((await h.execute(rawSet, 'hidden', h.rawTools)).results[0].result.error.message, /denied by tool-visibility/)
-  await names({ scope: h.agent, agent: h.agent })
-  assert.deepEqual((await h.execute(rawSet, 'hidden', h.rawTools)).results[0].result.value, { name: 'hidden' })
-  assert.equal(h.counts().conditions, 3, '只有显式 resolve 执行准入')
-  enabled = true
+  const release = registerAction(h.agent.ctx, { kind: 'tool-visibility', deny: ['hidden'] }, { when: () => true })
+  const preview = await service.assemble({ scope: h.agent, agent: h.agent })
+  assert.deepEqual(preview.tools.map(t => t.name), ['keep'])
+  assert.equal((await h.execute(undefined, 'hidden')).results[0].result.isError, true)
   release()
-  assert.ok((await names({ scope: h.agent })).includes('hidden'))
+  assert.equal((await h.execute(undefined, 'hidden')).results[0].result.isError, false)
 })
 
 test('官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影', async t => {
@@ -139,6 +115,7 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
   for (const plugin of [Llm, Sessions, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
   root.provide('ptcRuntime', { language: 'typescript' })
+  root.effect(() => installRegistryRoots(root))
   await root.plugin(ptc)
   await root.plugin(Loop, { agents: [] })
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
@@ -153,10 +130,9 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
     }
   }
   root.llm.registerAdapter(['fixture'], new Model())
-  let whenCalls = 0
   for (const name of ['fixture_keep', 'fixture_hidden']) root.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
-  }, { when: () => { whenCalls++; return true } })
+  })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
   handle = await root.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: home } })
   handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Present tools.' }], source: { kind: 'user' } }))
@@ -170,7 +146,6 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   }
   assert.match(text(requests[0].messages), /CATALOG fixture_keep\n/)
   assert.deepEqual(requests[0].tools.map(tool => tool.name), ['run_code'])
-  assert.equal(whenCalls, 2)
 })
 
 test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真实用户问句', async t => {
@@ -182,12 +157,10 @@ test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真�
   const h = await harness(t, rules)
   const question = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '只读说明当前状态。' }] }
   const inject = async () => {
-    const toolSet = await h.services.tools.resolve(h.context)
-    try {
-      await h.services.prompt.assemble({ ...h.context, toolSet })
-      return await h.root.waterfall(scopeTarget(h.agent, h.agent), 'agent/pre-step', { ...h.context, toolSet },
-        async () => ({ kind: 'continue', messages: [question] }))
-    } finally { toolSet.dispose() }
+    const toolStep = ToolStep.capture(h.services.tools, h.agent)
+    await h.services.prompt.assemble({ ...h.context, toolStep })
+    return h.root.waterfall(scopeTarget(h.agent, h.agent), 'agent/pre-step', { ...h.context, toolStep },
+      async () => ({ kind: 'continue', messages: [question] }))
   }
   const writable = await inject()
   assert.deepEqual(writable.messages.map(message => message.content[0].text), ['WRITE NOTICE', question.content[0].text], h.warnings.join('\n'))
@@ -197,108 +170,50 @@ test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真�
   assert.deepEqual(await inject(), { kind: 'continue', messages: [question] })
 })
 
-test('pending 拒绝公开批次和原服务 guard，失败或取消关闭一次，重试复用封存快照', async t => {
+test('并发装配复用同一步，失败、取消与 owner 卸载关闭旧步骤', async t => {
   const h = await harness(t)
-  const resolve = h.rawTools.resolve
-  let released = 0, original
-  t.mock.method(h.rawTools, 'resolve', async function (context) {
-    const selected = await resolve.call(this, context)
-    original = { view: scope => selected.view(scope), dispose: () => { released++; selected.dispose() } }
-    return original
-  })
-  const toolSet = await h.services.tools.resolve(h.context)
-  assert.deepEqual(Object.keys(toolSet).sort(), ['dispose', 'view'])
-  assert.deepEqual([...toolSet.view(h.agent).keys()].sort(), ['hidden', 'keep'])
-  await assert.rejects(h.execute(toolSet), { code: 'TOOL_STEP_UNAVAILABLE' })
-  assert.equal((await h.execute(original, 'keep', h.rawTools)).results[0].result.isError, true)
-  assert.equal(h.counts().calls, 0)
-  const scope = {}
-  const marker = Symbol('fixture extension')
-  createScope(h.agent.ctx, scope)
-  const presented = []
-  const off = h.root.on('system-prompt/assemble', async (_assembly, context, next) => {
-    presented.push(context)
+  const step = ToolStep.capture(h.rawTools, h.agent)
+  let assemblies = 0
+  const started = Promise.withResolvers(), resume = Promise.withResolvers()
+  const off = h.root.on('system-prompt/assemble', async (_assembly, _context, next) => {
+    assemblies++
+    started.resolve()
+    await resume.promise
     return next()
-  }, { global: true })
-  const wrappedAssemble = h.services.prompt.assemble
-  let wrappers = 0, decoratedSignal
-  Object.defineProperty(h.services.prompt, 'assemble', { configurable: true, async value(context) {
-    wrappers++
-    decoratedSignal = AbortSignal.any([context.signal])
-    let timer
-    try {
-      const assembled = await Promise.race([
-        wrappedAssemble({ ...context, scope, toolSet: context.toolSet === undefined ? undefined : original, signal: decoratedSignal, [marker]: 'decorated' }),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('装配包装等待超时')), 1000) }),
-      ])
-      return { ...assembled, sections: [...assembled.sections, { name: 'fixture.decorated', text: 'preserved' }] }
-    } finally { clearTimeout(timer) }
-  } })
-  const [first, concurrent] = await Promise.all([
-    h.services.prompt.assemble({ ...h.context, toolSet }),
-    h.services.prompt.assemble({ ...h.context, toolSet: original }),
-  ])
-  assert.equal(concurrent, first)
-  assert.equal(wrappers, 1)
-  assert.deepEqual(first.sections.at(-1), { name: 'fixture.decorated', text: 'preserved' })
-  assert.equal(presented[0].scope, scope)
-  assert.equal(presented[0].signal, decoratedSignal)
-  assert.equal(presented[0][marker], 'decorated')
-  assert.equal(presented[0].toolSet, toolSet)
-  h.context.modelSelection.model = 'deepseek-flash'
-  assert.equal(await h.services.prompt.assemble({ ...h.context, toolSet: original }), first)
-  assert.equal(presented.length, 1)
-  assert.deepEqual((await h.execute(toolSet)).results[0].result.value, { name: 'keep' })
+  })
+  const context = { ...h.context, toolStep: step }
+  const first = h.services.prompt.assemble(context)
+  await started.promise
+  const concurrent = h.services.prompt.assemble(context)
+  await assert.rejects(h.execute(step), { code: 'TOOL_STEP_UNAVAILABLE' })
+  assert.equal((await h.execute(step, 'keep', h.rawTools)).results[0].result.isError, true)
+  resume.resolve()
+  assert.equal(await first, await concurrent)
+  assert.equal(assemblies, 1)
+  assert.equal(await h.services.prompt.assemble(context), await first)
+  off()
   const outsider = { id: 'outsider', session: { header: {} } }
   outsider.ctx = createScope(h.root, outsider).ctx
-  await assert.rejects(h.services.tools.execute({ agent: outsider, toolSet, signal: h.context.signal,
-    calls: [{ type: 'tool-call', id: 'foreign', name: 'keep', arguments: '{}' }],
+  await assert.rejects(h.services.tools.execute({
+    agent: outsider, toolStep: step, signal: h.context.signal,
+    calls: [{ type: 'tool-call', id: 'outsider', name: 'keep', arguments: '{}' }],
   }), { code: 'TOOL_STEP_UNAVAILABLE' })
-  assert.equal((await h.rawTools.execute({ agent: outsider, toolSet: original, signal: h.context.signal,
-    calls: [{ type: 'tool-call', id: 'foreign-raw', name: 'keep', arguments: '{}' }],
-  })).results[0].result.isError, true)
-  assert.equal(h.counts().calls, 1)
-  toolSet.dispose(); toolSet.dispose()
-  assert.equal(released, 1)
-  await assert.rejects(h.services.prompt.assemble({ ...h.context, toolSet }), { code: 'TOOL_STEP_UNAVAILABLE' })
-  assert.deepEqual((await h.services.prompt.assemble(h.context)).sections.at(-1), { name: 'fixture.decorated', text: 'preserved' })
-  assert.equal(presented[1].scope, scope)
-  assert.equal(presented[1].signal, decoratedSignal)
-  assert.equal(presented.length, 2)
-  off()
-  const failed = await h.services.tools.resolve(h.context)
+  const failed = ToolStep.capture(h.rawTools, h.agent)
   const fail = h.root.on('system-prompt/assemble', () => { throw new Error('assembly failed') })
-  await assert.rejects(h.services.prompt.assemble({ ...h.context, toolSet: failed }), /assembly failed/)
-  failed.dispose()
-  assert.equal(released, 2)
-  assert.equal(failed.view(h.agent).size, 0)
+  await assert.rejects(h.services.prompt.assemble({ ...h.context, toolStep: failed }), /assembly failed/)
   await assert.rejects(h.execute(failed), { code: 'TOOL_STEP_UNAVAILABLE' })
   fail()
-  const cancelled = await h.services.tools.resolve(h.context)
+  const cancelled = ToolStep.capture(h.rawTools, h.agent)
   const abort = new AbortController()
   const cancel = h.root.on('system-prompt/assemble', async (_assembly, _context, next) => {
-    const assembled = await next()
+    const result = await next()
     abort.abort()
-    return assembled
+    return result
   })
-  await assert.rejects(h.services.prompt.assemble({ ...h.context, signal: abort.signal, toolSet: cancelled }), { name: 'AbortError' })
-  cancelled.dispose()
-  assert.equal(released, 3)
+  await assert.rejects(h.services.prompt.assemble({ ...h.context, toolStep: cancelled, signal: abort.signal }), { name: 'AbortError' })
   cancel()
-  const closing = await h.services.tools.resolve(h.context)
-  const closeDuringAssembly = h.root.on('system-prompt/assemble', async (_assembly, _context, next) => {
-    closing.dispose()
-    return next()
-  })
-  await assert.rejects(h.services.prompt.assemble({ ...h.context, toolSet: closing }), { code: 'TOOL_STEP_UNAVAILABLE' })
-  closing.dispose()
-  assert.equal(released, 4)
-  closeDuringAssembly()
-  const originalResolve = h.rawTools.resolve
-  const same = await h.services.tools.resolve(h.context)
-  t.mock.method(h.rawTools, 'resolve', async () => same)
-  assert.equal(await h.services.tools.resolve(h.context), same, '重复包装保持同一集合身份')
-  t.mock.method(h.rawTools, 'resolve', originalResolve)
-  same.dispose()
-  assert.equal(released, 5)
+  assert.equal((await h.execute(cancelled, 'keep', h.rawTools)).results[0].result.isError, true)
+  await h.runtime.dispose()
+  assert.equal((await h.execute(step, 'keep', h.rawTools)).results[0].result.isError, true)
+  assert.equal(h.count(), 0)
 })
