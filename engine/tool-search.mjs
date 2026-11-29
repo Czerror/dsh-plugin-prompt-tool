@@ -131,7 +131,7 @@ export function createToolSearchDefinition(ctx, options = {}) {
       '`query` searches names and descriptions; 1-2 short keywords work best. No arguments returns catalog group counts (`<prefix>_*(count) ...`). Search results only establish discovery.',
       `\`${unlockKey}\` submits exact names for unlocking from the NEXT model request, without waiting for another user message. The session retains these names, subject to tool availability and visibility rules.`,
       '',
-      'For MCP tools, follow the server catalog and call its official loader to load a tool on demand.',
+      'For MCP tools, use the official server loader when configured for on-demand loading. Eager MCP tools follow the static allow list.',
       'A needed tool is ready when the updated tool declarations (tools:sdk in PTC) include it on the next model request. Neither a search match nor an unlock receipt establishes readiness; absence from the current declarations does not establish nonexistence. An empty search only means the keywords did not match. Completion of a tool operation requires its actual result and the evidence the task calls for.',
     ].join('\n'),
     parameters: toJsonSchema({
@@ -152,7 +152,7 @@ export function createToolSearchDefinition(ctx, options = {}) {
       const requested = unlockNames(args?.[unlockKey])
       const unlock = requested.filter(name => !name.startsWith('mcp__'))
       const lines = []
-      if (requested.length !== unlock.length) lines.push('For MCP tools, use the official loader shown in the MCP server catalog.')
+      if (requested.length !== unlock.length) lines.push('MCP names were ignored. Use the official server loader where configured, or use a static allow entry for eager MCP tools.')
       // 解锁动作本身不需要任何运行时服务：引擎的 allowFrom 只读本工具的持久调用参数，
       // 所以即便目录不可用（无 tools 服务/无 agent），解锁也必须照样回报成功。
       if (unlock.length > 0) lines.push(`Unlocked for the next request: ${unlock.join(', ')}. Confirm readiness in the updated tool declarations (tools:sdk in PTC) on the next model request; this receipt does not verify tool existence or availability.`)

@@ -33,6 +33,7 @@ import { enabledModuleIds, resolveRequestedModuleDir } from './host/config-store
 import { ensureSkillSeed } from './host/skill-seed.ts'
 import { createAgentAssembly } from './runtime/agent-assembly.ts'
 import { installRegistryRoots } from '../engine/tool-registry-root.mjs'
+import { installMcpToolOwners } from '../engine/mcp-tool-owners.mjs'
 import type { AgentAssemblyRuntime } from './runtime/agent-assembly.ts'
 import { emptyRuleDiagnostics } from './runtime/rule-diagnostics.ts'
 import { resolveModuleToolTarget } from './host/module-tool-target.ts'
@@ -62,6 +63,7 @@ function warn(ctx: Context, message: string): void {
 
 export function apply(ctx: Context, configIn: Config): void {
   ctx.effect(() => installRegistryRoots(ctx))
+  ctx.effect(() => installMcpToolOwners(ctx))
   ctx.effect(() => installOfficialToolLimitOwners(ctx))
   // settings 区块与命令都按 Config owner 的实际 Loader 行 id 寻址，换行 id 装配时不静默失配。
   const settingsNs = settingsNamespace(ctx)

@@ -13,6 +13,8 @@ import Loop from '@deepseek-ai/dsh-agent-loop'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { installRegistryRoots } from '../../engine/tool-registry-root.mjs'
+import { apply as mountCustomTools } from '../../engine/tool-config-engine.mjs'
+import { executableToolDefinition } from '../../engine/tool-scope.mjs'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
@@ -72,13 +74,36 @@ async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: '
   return { root, rawTools, runtime, agent, services, context, execute, write, warnings, registrations, count: () => calls }
 }
 
-test('宿主 ToolStep 声明与实际准入一致，撤回后旧步骤不能调用', async t => {
-  const h = await harness(t)
+test('Native 已捕获步骤不接受模块刷新期间新增的工具，下一步可执行', async t => {
+  const h = await harness(t, [{ id: 'surface', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep', 'fresh'] }] }])
+  let eagerCalls = 0
+  for (const name of ['mcp__eager__label', 'mcp__eager__load_tools']) h.root.tools.register({
+    name, description: 'Ordinary eager MCP tool', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'number' }, render: () => [] }, execute: async () => ++eagerCalls,
+  })
   const step = ToolStep.capture(h.rawTools, h.agent)
+  let freshCalls = 0
+  h.root.provide('pt-module-rule-tools', { mount: ctx => ctx.tools.register({
+    name: 'fresh', description: 'Read fixture label', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'number' }, render: () => [] },
+    execute: async () => ++freshCalls,
+  }) })
+  h.write(['rule-engine', 'module-rule-tools'])
+  h.runtime.schedule('step-surface')
   const result = await h.services.prompt.assemble({ ...h.context, toolStep: step })
   assert.deepEqual(result.tools.map(tool => tool.name), ['keep'])
   assert.deepEqual((await h.execute(step)).results[0].result.value, { name: 'keep' })
-  for (const name of ['hidden', 'unavailable']) assert.equal((await h.execute(step, name)).results[0].result.isError, true)
+  for (const name of ['hidden', 'unavailable', 'mcp__eager__label', 'mcp__eager__load_tools']) {
+    assert.equal((await h.execute(step, name)).results[0].result.isError, true)
+  }
+  assert.equal(eagerCalls, 0)
+  assert.equal((await h.execute(step, 'fresh')).results[0].result.isError, true)
+  assert.equal(freshCalls, 0)
+  const next = ToolStep.capture(h.rawTools, h.agent)
+  const refreshed = await h.services.prompt.assemble({ ...h.context, toolStep: next })
+  assert.deepEqual(refreshed.tools.map(tool => tool.name).sort(), ['fresh', 'keep'])
+  assert.equal((await h.execute(next, 'fresh')).results[0].result.value, 1)
+  assert.equal(await h.services.prompt.assemble({ ...h.context, toolStep: step }), result)
   h.registrations.get('keep')()
   assert.equal((await h.execute(step)).results[0].result.isError, true)
   assert.equal(h.count(), 1)
@@ -104,7 +129,7 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   writeFileSync(join(moduleRoot, id, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [
     { id: 'strip', then: [{ id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }] },
     { id: 'tools', then: [
-      { id: 'narrow', kind: 'tool-visibility', allow: ['fixture_keep', 'fixture_absent'] },
+      { id: 'narrow', kind: 'tool-visibility', allow: ['fixture_keep', 'fixture_alias', 'fixture_absent'] },
       { id: 'catalog', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder',
         fill: 'tool-catalog', params: { action: 'narrow' }, text: 'CATALOG {{RESIDENT_TOOLS}}' } },
     ] },
@@ -114,7 +139,19 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
   for (const plugin of [Llm, Sessions, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
-  root.provide('ptcRuntime', { language: 'typescript' })
+  const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, replacement: 0 }
+  const namespaces = []
+  root.provide('ptcRuntime', {
+    language: 'typescript', programFormat: 'function-body', release: async () => {},
+    resolve: request => ({ ...request, timeoutMs: 60_000 }),
+    async run({ program, bindings }) {
+      const functions = bindings.find(binding => binding.global === 'tools').functions
+      namespaces.push(Object.keys(functions))
+      const target = functions[program]
+      if (target === undefined) return { output: [], error: { kind: 'exception', message: 'Binding missing' } }
+      return { output: [{ type: 'text', text: await target({}) }] }
+    },
+  })
   root.effect(() => installRegistryRoots(root))
   await root.plugin(ptc)
   await root.plugin(Loop, { agents: [] })
@@ -130,9 +167,19 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
     }
   }
   root.llm.registerAdapter(['fixture'], new Model())
-  for (const name of ['fixture_keep', 'fixture_hidden']) root.tools.register({ name, description: name,
-    parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
+  const addTool = (name, count = name) => root.tools.register({ name, description: name,
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute() { bodyRuns[count]++; return name },
   })
+  const withdrawKeep = addTool('fixture_keep')
+  addTool('fixture_hidden')
+  await root.plugin({ inject: ['tools'], apply(ctx) {
+    mountCustomTools(ctx, { tools: [{ id: 'fixture_alias', name: 'fixture_alias', description: 'Alias fixture',
+      parameters: { type: 'object' }, output: { schema: { type: 'object', additionalProperties: true } },
+      execute: { kind: 'delegate', tool: 'fixture_hidden' },
+    }] })
+  } })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
   handle = await root.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: home } })
   handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Present tools.' }], source: { kind: 'user' } }))
@@ -142,10 +189,27 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   const committed = handle.agent.session.snapshotEvents().filter(event => event.type === 'system/message').map(event => event.data.message)
   for (const system of [text(committed), text(requests[0].messages.filter(message => message.role === 'system'))]) {
     assert.match(system, /fixture_keep/)
-    assert.doesNotMatch(system, /fixture_hidden|You are an AI agent powered by DeepSeek Harness\./)
+    assert.doesNotMatch(system, /fixture_hidden|fixture_alias|You are an AI agent powered by DeepSeek Harness\./)
   }
   assert.match(text(requests[0].messages), /CATALOG fixture_keep\n/)
   assert.deepEqual(requests[0].tools.map(tool => tool.name), ['run_code'])
+  const agent = handle.agent
+  const signal = AbortSignal.timeout(5000)
+  const toolStep = ToolStep.capture(agent.ctx.tools, agent)
+  await agent.ctx.systemPrompt.assemble({ agent, scope: agent, toolStep, signal })
+  assert.equal(executableToolDefinition(agent.ctx.tools, 'fixture_alias', agent, toolStep), undefined)
+  const run = async name => (await agent.ctx.tools.execute({
+    agent, toolStep, signal,
+    calls: [{ type: 'tool-call', id: name, name: 'run_code', arguments: JSON.stringify({ code: name, description: 'Read fixture label' }) }],
+  })).results[0].result
+  assert.equal((await run('fixture_keep')).isError, false)
+  assert.equal((await run('fixture_hidden')).isError, true)
+  assert.equal((await run('fixture_alias')).isError, true)
+  assert.deepEqual(namespaces, [['fixture_keep'], ['fixture_keep'], ['fixture_keep']])
+  withdrawKeep()
+  addTool('fixture_keep', 'replacement')
+  assert.equal((await run('fixture_keep')).isError, true)
+  assert.deepEqual(bodyRuns, { fixture_keep: 1, fixture_hidden: 0, replacement: 0 })
 })
 
 test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真实用户问句', async t => {

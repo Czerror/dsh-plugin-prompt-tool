@@ -16,7 +16,7 @@ const guardToolStep = exec => {
   const step = toolStepOf(exec.toolStep, exec.agent)
   if (hasToolStep(exec.toolStep) && step?.status !== 'sealed') return unavailable().message
   if (step?.blocksTool?.(exec.name)) return 'prompt-tool: tool is outside the sealed step'
-  if (step?.candidates.has(exec.name) && step.allowed !== undefined && exec.name !== 'run_code' && !step.allowed.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
+  if (step?.candidates.has(exec.name) && step.projected !== undefined && exec.name !== 'run_code' && !step.projected.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
   return undefined
 }
 

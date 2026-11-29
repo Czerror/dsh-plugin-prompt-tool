@@ -2,7 +2,7 @@ id: tool-surface
 name: 工具面收窄（核心文件与任务集）
 version: 2.0.0
 engineCompat: ">=0.7.2"
-description: 把工具面收窄到常驻核心集（官方核心工具 + dsh-ops 的全量替换名，含文件/文档/PTC API 名），其余由 tool_search 按需解锁；解锁名从持久调用记录（顶层 tool/call 或 PTC tool/ptc-dispatch）参数回收，跨请求与压缩保留。
+description: 保留常驻工具及 dsh-ops 已发布的入口。非 MCP 工具可通过 tool_search 查询并请求解锁；按需 MCP 工具由各服务器的官方加载器提供。
 meta:
   source: manual
 modules:
@@ -70,6 +70,6 @@ rules:
               fill: tool-catalog
               position: after-all
               dedupe: session
-              text: 常驻工具：{{RESIDENT_TOOLS}}。{{DISCOVERY_TOOL}} 的 query 只发现工具；精确 toolNames 解锁从下一次模型请求起生效。工具就绪以更新后的工具声明（PTC 为 tools:sdk）包含所需工具为准；搜索命中或解锁回执尚不代表可调用，当前未声明也不代表不存在。工具操作完成以实际调用结果与任务所需证据为准。
+              text: 常驻工具：{{RESIDENT_TOOLS}}。{{DISCOVERY_TOOL}} 查询非 MCP 工具。按需 MCP 工具请用对应服务器的官方加载器。精确 toolNames 解锁从下一次模型请求起生效。工具就绪以更新后的工具声明（PTC 为 tools:sdk）包含所需工具为准；搜索命中或解锁回执尚不代表可调用，当前未声明也不代表不存在。工具操作完成以实际调用结果与任务所需证据为准。
               params:
                 action: narrow-tools

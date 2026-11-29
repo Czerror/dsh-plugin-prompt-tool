@@ -28,9 +28,10 @@ import { RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.mjs'
 import { createAgentCapability } from '../agent-capability.mjs'
 import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.mjs'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.mjs'
-import { deferToolWire, hasToolStep, installStandaloneToolWire, toolStepFor } from '../tool-scope.mjs'
+import { deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.mjs'
 import { DISCOVERY_SERVICE } from '../service-names.mjs'
 import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.mjs'
+import { mcpToolOwner } from '../mcp-tool-owners.mjs'
 
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -70,7 +71,7 @@ function maskKey(mask) {
  * 与 PTC 嵌套 `tool/ptc-dispatch` 里精确等于发现工具的调用，参数解析失败逐条跳过；
  * 解锁只做加法，不能越过 deny。读完整历史而非可见面：压缩遮蔽那条调用后仍要保留。
  */
-function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label) {
+function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label, candidates, limit = Infinity) {
   // 发现工具是解锁通道本身：它必须恒在放行集里，否则白名单会把它一起裁掉、从此无法解锁。
   into.add(tool)
   let events
@@ -78,7 +79,7 @@ function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label)
     events = offset === 0 ? historyEvents(session) : session.snapshotEvents(offset)
   } catch (error) {
     warnOnce(`${plugin}: tool-visibility action ${label}: reading session events for discovery failed: ${String(error?.message ?? error)}`)
-    return false
+    return 'unavailable'
   }
   for (const event of events) {
     // PTC 下 run_code 里的嵌套调用落为 tool/ptc-dispatch，不是顶层 tool/call。
@@ -89,9 +90,24 @@ function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label)
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue
     const value = parsed[key]
     if (!Array.isArray(value)) continue
-    for (const item of value) if (typeof item === 'string' && item.length > 0 && !item.startsWith('mcp__')) into.add(item)
+    for (const item of value) {
+      if (typeof item !== 'string' || item.length === 0 || item.startsWith('mcp__') || candidates && !candidates.has(item)) continue
+      into.add(item)
+      if (into.size > limit || !candidates && item.length > MAX_CACHED_NAME_LENGTH) return 'overflow'
+    }
   }
-  return true
+  return 'ok'
+}
+
+const MAX_RECOVERED_NAMES = 1024
+const MAX_CACHED_NAME_LENGTH = 128
+const cacheable = names => names.size <= MAX_RECOVERED_NAMES && [...names].every(name => name.length <= MAX_CACHED_NAME_LENGTH)
+const sameNames = (left, right) => left.size === right.size && [...left].every(name => right.has(name))
+
+function officialMcpServer(definition) {
+  if (!definition?.name.endsWith('__load_tools') || definition.guidance?.order !== 'MCP_SERVERS') return undefined
+  const server = /^mcp:([A-Za-z0-9_-]{1,32}):tools$/.exec(definition.guidance.section)?.[1]
+  return server && definition.name === `mcp__${server}__load_tools` ? server : undefined
 }
 
 export function prepareToolVisibility(action, plugin) {
@@ -117,7 +133,7 @@ export function prepareToolVisibility(action, plugin) {
       try { tools = agent.ctx.tools } catch { tools = agent.ctx.get('tools') }
       if (tools === undefined) return undefined
       // unlocked：本会话装配时冻结的解锁名快照（await next() 期间别的装配会重填共享集合）。
-      const state = { failOpen: false, unlocked: undefined }
+      const state = { blocks: name => mask.blocks(name) }
       const disposers = []
       try {
         if ((mask.deny !== undefined || mask.allow !== undefined) && typeof tools.guard === 'function') {
@@ -131,11 +147,21 @@ export function prepareToolVisibility(action, plugin) {
             }
             if (toolName === RUN_CODE || typeof toolName !== 'string' || toolName.length === 0) return undefined
             if (deny?.has(toolName)) return `${label}: tool ${JSON.stringify(toolName)} is denied by tool-visibility`
-            if (!toolName.startsWith('mcp__') && mask.allow !== undefined && !state.failOpen && mask.blocks(toolName, state.unlocked)) {
-              const hint = discovery === undefined
+            if (state.blocks(toolName)) {
+              const hint = toolName.startsWith('mcp__')
+                ? 'use a static allow entry or configure its server for official on-demand loading'
+                : discovery === undefined
                 ? 'the allow list is the only path; this action has no discovery source'
                 : `unlock it with tool_search({"toolNames":[${JSON.stringify(toolName)}]}); the gate allows unlocked tools from the next request on`
               return `${label}: tool ${JSON.stringify(toolName)} is not allowed by tool-visibility; ${hint}`
+            }
+            if (state.loaders?.has(toolName) && !officialMcpServer(exec.definition)) return `${label}: official MCP loader is no longer available`
+            const owner = state.admittedMcp?.get(toolName)
+            if (owner !== undefined) {
+              const loader = `mcp__${owner.serverName}__load_tools`
+              const definition = (programRootFor(tools, agent)?.source ?? tools).get(loader, agent)
+              if (!exec.definition || mcpToolOwner(exec.definition)?.fiber !== owner.fiber
+                || mcpToolOwner(definition)?.fiber !== owner.fiber) return `${label}: official MCP owner is no longer available`
             }
             return undefined
           }))
@@ -161,7 +187,7 @@ export function prepareToolVisibility(action, plugin) {
       if (canUpdateGuard(agent)) capability.release(agent.session)
     })
 
-    const prepare = (context, available, complete) => {
+    const prepare = (context, available, complete, definitions) => {
       const step = toolStepFor(context)
       const agent = context?.agent
       // 解锁名先回收，后续裁剪与执行准入共用同一快照。
@@ -184,12 +210,24 @@ export function prepareToolVisibility(action, plugin) {
           const end = session?.seq
           const previous = session && recovered.get(session)
           const same = previous?.tool === unlock.tool && previous.key === unlock.key && Number.isSafeInteger(end) && end >= previous.end
-          const offset = same ? previous.end : 0
-          const names = same ? previous.names : new Set()
-          if ((same && offset === end) || fillUnlocked(names, session, offset, unlock.tool, unlock.key, warnOnce, plugin, label)) {
-            if (session && Number.isSafeInteger(end)) recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names })
-            unlocked = new Set(names)
+          let candidates = same && previous.candidates ? available : undefined
+          const reuse = same && (!candidates || sameNames(previous.candidates, candidates))
+          let names = reuse ? previous.names : new Set()
+          const offset = reuse ? previous.end : 0
+          let read = reuse && offset === end ? 'ok'
+            : fillUnlocked(names, session, offset, unlock.tool, unlock.key, warnOnce, plugin, label, candidates, MAX_RECOVERED_NAMES)
+          if (read === 'overflow') {
+            candidates = available
+            names = new Set()
+            read = fillUnlocked(names, session, 0, unlock.tool, unlock.key, warnOnce, plugin, label, candidates)
           }
+          if (session && Number.isSafeInteger(end)) {
+            if (read === 'ok' && cacheable(names) && (!candidates || cacheable(candidates))) {
+              recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names,
+                candidates: candidates && (reuse && previous.candidates ? previous.candidates : new Set(candidates)) })
+            } else recovered.delete(session)
+          }
+          if (read === 'ok') unlocked = new Set(names)
         }
       }
       const updateGuard = canUpdateGuard(agent)
@@ -200,8 +238,25 @@ export function prepareToolVisibility(action, plugin) {
         warnOnce(`${plugin}: tool-visibility action ${label} failed to sync execution gate: ${String(error?.message ?? error)}`)
       }
       const plan = complete ? toolSurfacePlan(mask, available) : { failOpen: false, missing: [] }
+      const loaders = new Set(), admittedMcp = new Map()
+      if (mask.allow !== undefined) {
+        const tools = [...definitions]
+        const loaderScopes = new Set()
+        for (const definition of tools) {
+          const server = officialMcpServer(definition)
+          if (!server || mask.deny?.has(definition.name)) continue
+          if (!plan.failOpen && mask.blocks(definition.name, unlocked)) loaders.add(definition.name)
+          const owner = mcpToolOwner(definition)
+          if (owner?.serverName === server) loaderScopes.add(owner.fiber)
+        }
+        if (loaderScopes.size > 0) for (const definition of tools) {
+          if (!definition.name.startsWith('mcp__') || !mask.blocks(definition.name, unlocked)) continue
+          const owner = mcpToolOwner(definition)
+          if (owner && loaderScopes.has(owner.fiber)) admittedMcp.set(definition.name, owner)
+        }
+      }
       const blocks = name => mask.deny?.has(name) === true
-        || (typeof name === 'string' && !name.startsWith('mcp__') && !plan.failOpen && mask.blocks(name, unlocked))
+        || (!plan.failOpen && mask.blocks(name, unlocked) && !loaders.has(name) && !admittedMcp.has(name))
       if (step !== undefined) {
         const previous = step.blocksTool
         step.blocksTool = name => previous?.(name) || blocks(name)
@@ -209,8 +264,9 @@ export function prepareToolVisibility(action, plugin) {
       }
       const state = updateGuard ? capability.get(agent.session) : undefined
       if (state !== undefined) {
-        state.data.failOpen = plan.failOpen
-        state.data.unlocked = unlocked
+        state.data.blocks = blocks
+        state.data.loaders = loaders
+        state.data.admittedMcp = admittedMcp
       }
       if (!complete && mask.requireMatch) {
         warnOnce(`${plugin}: tool-visibility action ${label}: binding catalog unavailable; retaining allow and deny`)
@@ -233,7 +289,7 @@ export function prepareToolVisibility(action, plugin) {
         let result = assembled
         const sdkNames = sdkSection === undefined ? undefined : new Set(sdkToolNames(sdkSection.text))
         const blocks = prepared.get(context) ?? (step === undefined
-          ? prepare(context, new Set([...(result.tools ?? []).map(tool => tool?.name), ...(sdkNames ?? [])]), true)
+          ? preparePreview(context, result, sdkNames)
           : handler.prepareToolSurface(context))
         const projectWire = wire => {
           if (!Array.isArray(wire.tools)) return wire
@@ -268,6 +324,12 @@ export function prepareToolVisibility(action, plugin) {
         return assembled
       }
     }
+    const preparePreview = (context, result, sdkNames) => {
+      const tools = mountCtx.get?.('tools')
+      const catalog = tools && toolScopeSnapshot(tools, context.agent)
+      const names = new Set([...(result.tools ?? []).map(tool => tool?.name), ...(sdkNames ?? []), ...(catalog?.visible.map(tool => tool.name) ?? [])])
+      return prepare(context, names, catalog?.complete ?? true, catalog?.visible ?? [])
+    }
     const handler = async (_assembly, context, next) => {
       if (standalone) handler.prepareToolSurface(context)
       return project(await next(), context)
@@ -277,7 +339,8 @@ export function prepareToolVisibility(action, plugin) {
       const step = toolStepFor(context)
       if (step === undefined) return
       const available = candidates ?? new Set((step.originalToolSet ?? context.toolSet).view(context.agent).keys())
-      return prepare(context, available, step.catalogComplete !== false)
+      const definitions = (step.originalToolSet ?? context.toolSet).view(context.agent)
+      return prepare(context, available, step.catalogComplete !== false, definitions.values())
     }
     collect(on('system-prompt/assemble', handler))
   }

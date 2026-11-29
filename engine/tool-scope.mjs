@@ -34,7 +34,7 @@ export function projectProgramSource(source) {
     const original = step.candidates.get(definition.name)
     if (original !== definition || step.status === 'closed' || step.blocksTool?.(definition.name)
       || (step.allowed && !step.allowed.has(definition.name))) return undefined
-    return step.projected?.get(definition.name) ?? definition
+    return step.projected === undefined ? definition : step.projected.get(definition.name)
   }
   return {
     get: (name, agent) => visible(source.get(name, agent), agent),
@@ -44,7 +44,8 @@ export function projectProgramSource(source) {
 export function executableToolDefinition(tools, name, agent, toolStep) {
   if (toolStep && toolStep.agent !== agent) return undefined
   const step = toolStep && toolStepOf(toolStep, agent)
-  if (step?.status === 'closed' || (step?.allowed && name !== 'run_code' && !step.allowed.has(name))) return undefined
+  if (step?.status === 'closed' || (name !== 'run_code' && (step?.blocksTool?.(name)
+    || step?.allowed && !step.allowed.has(name) || step?.projected && !step.projected.has(name)))) return undefined
   if (!tools) return undefined
   const current = tools.get(name, agent)
   if (current) return !toolStep || toolStep.declares(current) ? current : undefined
@@ -53,7 +54,7 @@ export function executableToolDefinition(tools, name, agent, toolStep) {
   const definition = root.source.get(name, agent)
   if (!definition || (step && step.candidates.get(name) !== definition)) return undefined
   if (step?.status === 'pending') return definition
-  const projected = step?.projected?.get(name) ?? definition
+  const projected = step?.projected === undefined ? definition : step.projected.get(name)
   return !toolStep || root.registry.bindings(agent, toolStep).includes(projected) ? projected : undefined
 }
 export const hasToolStep = toolSet => toolSet != null && steps.has(toolSet)
@@ -153,6 +154,7 @@ export async function settleToolCatalog(assembly, context) {
 export function toolCatalogNames(context) {
   if (Object.hasOwn(context ?? {}, 'toolCatalogNames')) return context.toolCatalogNames
   const step = toolStepFor(context)
+  if (step?.projected !== undefined && step.status !== 'closed') return new Set(step.projected.keys())
   if (catalogs.get(context)?.visible !== undefined) return step?.allowed ?? catalogs.get(context).visible
   if (step !== undefined) return step?.status === 'sealed' ? step.allowed : null
   return undefined
