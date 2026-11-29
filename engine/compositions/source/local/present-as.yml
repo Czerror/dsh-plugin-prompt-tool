@@ -1,6 +1,6 @@
 # module: present-as
 # source: engine/compositions/source/local/present-as.yml (本地附加,非官方模块)
-# 在真实 Agent scope 按 `config.mode` 挂载官方 native/PTC 执行器，等待导入与初始化。
+# 在真实 Agent scope 按 `config.mode` 挂载官方 Native/PTC 根注册表，等待导入与初始化。
 # `ptc` 只声明保留的 `run_code` 传输与生成的 SDK 段，其余可见能力由程序内绑定
 # （`tools.xxx()`）调用。
 #

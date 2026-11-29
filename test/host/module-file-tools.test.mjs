@@ -154,7 +154,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const { createScope } = await import('@deepseek-ai/dsh-scope')
   const ToolRuntime = await import('@deepseek-ai/dsh-tools')
   const SystemPrompt = await import('@deepseek-ai/dsh-system-prompt')
-  const NativeExecutor = await import('@deepseek-ai/dsh-tool-executor-native')
+  const NativeRegistry = await import('@deepseek-ai/dsh-tool-registry-native')
   const f = fixture(t), ctx = new Context()
   materializeModuleDefinition(f.dir)
   await ctx.plugin(storage.default)
@@ -173,7 +173,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt.default)
   await ctx.plugin(ToolRuntime.default)
-  await ctx.plugin(NativeExecutor)
+  await ctx.plugin(NativeRegistry)
   const agent = { id: 'user', session: { id: 'session-a', header: {}, snapshotEvents: () => [], append: () => ({}) } }
   agent.ctx = createScope(ctx, agent).ctx
   assert.ok(ctx.commands.find(agent, 'prompt-tool'), '用户命令必须正式注册')

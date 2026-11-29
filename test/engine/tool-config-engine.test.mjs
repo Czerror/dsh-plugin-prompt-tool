@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { apply } from '../../engine/tool-config-engine.mjs'
 
 /** 独立临时目录：不依赖共享状态，用例结束清理。 */
@@ -115,7 +115,7 @@ async function realHarness(t, approvals = false) {
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
-  await root.plugin(NativeExecutor)
+  await root.plugin(NativeRegistry)
   if (approvals) root.provide('approval', { request: async () => 'allowed-once' })
   t.after(() => root.fiber.dispose())
   const agent = { id: 'agent-' + Math.random().toString(36).slice(2), session: { id: 'session', header: { cwd: process.cwd() } } }

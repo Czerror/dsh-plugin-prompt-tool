@@ -20,7 +20,7 @@
 
 - 修复规则画布中“成立”“否则”和条件组标签偏离所属连线的问题。
 - 在宿主固定模型指令前结算 persona 默认身份与 PTC 工具说明，工具可见性规则同时作用于 SDK 正文和实际可调用集合。
-- 最低宿主升级到 DSH `0.2.3-alpha.2`，CLI 需要 Node.js `^24.22.3 || >=26.13.1`。继续运行 DSH `0.2.2-rc.2` 时请保留插件 `6.3.1`。工作台上下文档位包含官方 `PLUGIN_CLIS`。
+- 宿主依赖基线更新到 DSH `0.2.3-alpha.3`，`present-as` 在 Agent 作用域使用官方 Native/PTC 根注册表。继续使用 DSH `0.2.2-rc.2` 时请保留插件 `6.3.1`。CLI 需要 Node.js `^24.22.3 || >=26.13.1`，工作台上下文档位包含官方 `PLUGIN_CLIS`。
 - 压缩、模型切换、溢出恢复与工具结果裁剪采用宿主策略和正文。移除 `context-provenance` 及其所有参数、`generation-recovery.allowFullFallback`。保留 `maintenanceCompression` 和按 Agent 暂停官方裁剪的规则。自定义模块需由作者移除退役声明，升级保留用户原文件。
 - 移除插件的同会话单次／整轮回退、草稿恢复、待办联动、`/rewind` 端点以及 `session-rewind`、`session-rewind-todos` 动作。需要从历史分支时可使用宿主 fork。
 - 系统章节按画布顺序跨档投递。同名新增章节可独立更新，规则按作者名称匹配。同一 `sections.add` 数组可用 `id` 固定贡献身份。省略时先按正文匹配，再按同名次序分配。关闭已投递的章节后，下一次获准请求撤回旧指令，会话历史保留。

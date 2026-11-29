@@ -10,7 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as nativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { isolatedHome, fixtureRule } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-assembly-')
@@ -31,7 +31,7 @@ async function liveAssembly(t, enabledModules) {
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
-  await root.plugin(nativeExecutor)
+  await root.plugin(nativeRegistry)
   root.provide('llm', {})
   const agents = []
   root.provide('agents', { list: () => agents })

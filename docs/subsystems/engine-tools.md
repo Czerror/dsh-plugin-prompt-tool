@@ -62,13 +62,13 @@ tool-catalog 使用普通只读变量插值；`templateEvaluation: true` 在编�
 
 ## 工具呈现（present-as）
 
-`present-as` 行在真实 **Agent scope** 挂载官方 `@deepseek-ai/dsh-tool-executor-native` 或 `@deepseek-ai/dsh-tool-executor-ptc`，等待异步导入与插件初始化完成。`mode: ptc` 只声明保留的 `run_code` 传输与生成的 SDK 段，其余可见能力走程序内绑定；`native` 直接声明与执行当前可用工具。同一 scope 的执行器冲突由官方拒绝。未启用该能力的 Agent 继续由宿主提供执行器，插件不接管部署默认。
+`present-as` 在真实 Agent 作用域选择 alpha.3 官方根注册表。Native 使用 `@deepseek-ai/dsh-tool-registry-native`，PTC 从 `@deepseek-ai/dsh-tool-registry-ptc` 创建 `PtcToolRegistry` 并调用 `mountRoot()`。预设原先使用 Native 或 PTC 均可；同一 Agent 作用域只能拥有一个有效根。`native` 直接声明工具，`ptc` 向模型声明 `run_code` 并在 SDK 中列出程序绑定。
 
-`ptc` 需要 `ctx.ptcRuntime`：本行用 `ctx.inject(['ptcRuntime'], ...)` 等它就绪后挂执行器，等不到时先 warn 一次并保持等待，迟到到达再记一次 info。`native` 不依赖 PTC 运行时。执行器与等待的生命周期归挂载 scope；来源替换、Agent 结束或插件释放后，迟到初始化不能恢复旧贡献。
+`ptc` 等待 `tools`、`systemPrompt` 和 `ptcRuntime` 就绪，首次等待期间沿用已有的祖先根；缺少运行时时会记录告警。`native` 只依赖 `tools`。动态注入作用域拥有 PTC 根与提示词段，运行时重新就绪后重新挂载。
 
-执行器卸载、模块禁用或 PTC 运行时撤回后，新批次以 `TOOL_EXECUTOR_UNAVAILABLE` 明确失败，不自动回退祖先执行器或 native；已接受批次按原执行器排空。显式重挂有效执行器后恢复，新会话也需要有效执行器。装配刷新可为各 Agent 重挂独立贡献，压缩不改变受众。
+显式根卸载后，该 Agent 的新批次以 `TOOL_REGISTRY_UNAVAILABLE` 失败，显式重挂有效根后恢复。兄弟 Agent 继续使用各自的根。
 
-`mode` 是必填默认；可选 `mainMode` / `subagentMode` 分别覆盖主会话和子代理，省略继承 `mode`。配装通过引擎 `apply(ctx, config, { agent })` 传入真实 Agent，`present-as` 复用 `capabilityAudience` 选择模式，不从 Context 或页面状态猜测身份，也不修改共享配置。模块声明本能力后无需另加提示规则：官方执行器提供 PTC 调用指引和生成的 SDK 段。
+`mode` 是必填默认值。`mainMode` 和 `subagentMode` 可分别覆盖主会话与子代理，省略时继承 `mode`。配装通过 `apply(ctx, config, { agent })` 传入真实 Agent，由 `capabilityAudience` 判定受众。官方 PTC 根提供调用指引和 SDK 段。
 
 程序当前工作目录使用官方 `process.cwd()`，shell 操作使用当前工具面提供的 `tools.bash(...)` / `tools.pwsh(...)`。默认 Node/per-call 程序的 `process.env` 初始为空，OS 仍保留启动所需环境；宿主嵌套 shell 独立收集安全环境，与程序环境不在同一层。持久运行形式的环境也不能称为恒空，官方不提供等价 `env` 对象。独立 `env-facts` 仍可按白名单注入环境事实；升级时用户副本与旧程序的调整见 [CHANGELOG](../../CHANGELOG.md)。
 

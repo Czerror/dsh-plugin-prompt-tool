@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-module-rule-tools-')
@@ -42,7 +42,7 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
-  await root.plugin(NativeExecutor)
+  await root.plugin(NativeRegistry)
   t.after(() => root.fiber.dispose())
   const agent = { id: 'agent-' + id, session: { id: 'session-' + id, header: {} } }
   const scope = createScope(root, agent)

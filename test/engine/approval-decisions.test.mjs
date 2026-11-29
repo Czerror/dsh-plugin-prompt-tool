@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 const { default: Tools } = await import('@deepseek-ai/dsh-tools')
-const Native = await import('@deepseek-ai/dsh-tool-executor-native')
+const Native = await import('@deepseek-ai/dsh-tool-registry-native')
 const { default: Approval } = await import('@deepseek-ai/dsh-user-approval')
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
