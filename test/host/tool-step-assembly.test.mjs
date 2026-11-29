@@ -79,6 +79,7 @@ test('Native 已捕获步骤不接受模块刷新期间新增的工具，下一�
   let eagerCalls = 0
   for (const name of ['mcp__eager__label', 'mcp__eager__load_tools']) h.root.tools.register({
     name, description: 'Ordinary eager MCP tool', parameters: { type: 'object', properties: {} },
+    ...(name.endsWith('__load_tools') ? { guidance: { section: 'mcp:eager:tools', order: 'MCP_SERVERS', text: 'Fixture' } } : {}),
     output: { schema: { type: 'number' }, render: () => [] }, execute: async () => ++eagerCalls,
   })
   const step = ToolStep.capture(h.rawTools, h.agent)
@@ -120,16 +121,16 @@ test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
   assert.equal((await h.execute(undefined, 'hidden')).results[0].result.isError, false)
 })
 
-test('官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影', async t => {
+for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影（${opaque ? '后装' : '早装'}）`, async t => {
   const require = createRequire(import.meta.url)
   const peer = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
   const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session')).href)
-  const id = 'step-projection'
+  const id = opaque ? 'opaque-step-projection' : 'step-projection'
   mkdirSync(join(moduleRoot, id), { recursive: true })
   writeFileSync(join(moduleRoot, id, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [
     { id: 'strip', then: [{ id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }] },
     { id: 'tools', then: [
-      { id: 'narrow', kind: 'tool-visibility', allow: ['fixture_keep', 'fixture_alias', 'fixture_absent'] },
+      { id: 'narrow', kind: 'tool-visibility', allow: ['fixture_keep', 'fixture_alias', 'fixture_absent', ...(opaque ? ['fixture_private'] : [])] },
       { id: 'catalog', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder',
         fill: 'tool-catalog', params: { action: 'narrow' }, text: 'CATALOG {{RESIDENT_TOOLS}}' } },
     ] },
@@ -139,7 +140,7 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
   for (const plugin of [Llm, Sessions, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
-  const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, replacement: 0 }
+  const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, fixture_private: 0, replacement: 0 }
   const namespaces = []
   root.provide('ptcRuntime', {
     language: 'typescript', programFormat: 'function-body', release: async () => {},
@@ -152,8 +153,19 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
       return { output: [{ type: 'text', text: await target({}) }] }
     },
   })
+  if (opaque) {
+    await root.plugin({ inject: ['tools', 'systemPrompt', 'ptcRuntime'], apply(ctx) {
+      const registry = Object.freeze(new ptc.PtcToolRegistry(ctx, { name: 'run_code', config: { maxParallelSubCalls: 2 } }))
+      registry.register({ name: 'fixture_private', description: 'Private fixture',
+        parameters: { type: 'object', properties: {} },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute() { bodyRuns.fixture_private++; return 'private' },
+      })
+      registry.mountRoot()
+    } })
+  }
   root.effect(() => installRegistryRoots(root))
-  await root.plugin(ptc)
+  if (!opaque) await root.plugin(ptc)
   await root.plugin(Loop, { agents: [] })
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
@@ -177,7 +189,7 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   await root.plugin({ inject: ['tools'], apply(ctx) {
     mountCustomTools(ctx, { tools: [{ id: 'fixture_alias', name: 'fixture_alias', description: 'Alias fixture',
       parameters: { type: 'object' }, output: { schema: { type: 'object', additionalProperties: true } },
-      execute: { kind: 'delegate', tool: 'fixture_hidden' },
+      execute: { kind: 'delegate', tool: opaque ? 'fixture_keep' : 'fixture_hidden' },
     }] })
   } })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
@@ -191,7 +203,7 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
     assert.match(system, /fixture_keep/)
     assert.doesNotMatch(system, /fixture_hidden|fixture_alias|You are an AI agent powered by DeepSeek Harness\./)
   }
-  assert.match(text(requests[0].messages), /CATALOG fixture_keep\n/)
+  if (!opaque) assert.match(text(requests[0].messages), /CATALOG fixture_keep\n/)
   assert.deepEqual(requests[0].tools.map(tool => tool.name), ['run_code'])
   const agent = handle.agent
   const signal = AbortSignal.timeout(5000)
@@ -205,11 +217,13 @@ test('官方会话提交的身份、PTC 声明及工具目录使用同一步已�
   assert.equal((await run('fixture_keep')).isError, false)
   assert.equal((await run('fixture_hidden')).isError, true)
   assert.equal((await run('fixture_alias')).isError, true)
-  assert.deepEqual(namespaces, [['fixture_keep'], ['fixture_keep'], ['fixture_keep']])
+  if (opaque) assert.equal((await run('fixture_private')).isError, false)
+  const visible = opaque ? ['fixture_keep', 'fixture_private'] : ['fixture_keep']
+  assert.deepEqual(namespaces.map(names => names.sort()), Array.from({ length: opaque ? 4 : 3 }, () => visible))
   withdrawKeep()
   addTool('fixture_keep', 'replacement')
   assert.equal((await run('fixture_keep')).isError, true)
-  assert.deepEqual(bodyRuns, { fixture_keep: 1, fixture_hidden: 0, replacement: 0 })
+  assert.deepEqual(bodyRuns, { fixture_keep: 1, fixture_hidden: 0, fixture_private: opaque ? 1 : 0, replacement: 0 })
 })
 
 test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真实用户问句', async t => {

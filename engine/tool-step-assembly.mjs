@@ -1,6 +1,7 @@
 import { associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, currentToolExecution, settleToolCatalog, settleToolWire, toolAssemblyContext, programRootFor, withProgramStep, hasToolStep, toolStepOf } from './tool-scope.mjs'
 import { installRegistryRoots } from './tool-registry-root.mjs'
-import { toolDependenciesReady } from './tool-definition.mjs'
+import { delegateNamesFor, toolDependenciesReady } from './tool-definition.mjs'
+import { SDK_SECTION_NAME, stripSdkDeclarations } from './sdk-strip.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { applySubagentDepthContexts } from './subagent-params.mjs'
 import { applyAcceptedContextReplacements, applyToolDescriptions } from './actions/assembly.mjs'
@@ -63,13 +64,14 @@ function createInstallation(ctx) {
     let step = toolStepOf(toolStep, context.agent)
     if (step) return step
     const agent = context.agent
-    const program = programRootFor(tools, agent)
-    const definitions = program?.registry.declaredBy(toolStep)
-      ? program.source.getAll(agent) : toolStep.declarations
+    const selectedProgram = programRootFor(tools, agent)
+    const program = selectedProgram?.registry.declaredBy(toolStep) ? selectedProgram : undefined
+    const opaqueProgram = !program && toolStep.declarations.some(tool => tool.name === 'run_code')
+    const definitions = program ? program.source.getAll(agent) : toolStep.declarations
     const candidates = new Map(definitions.map(definition => [definition.name, definition]))
     let status = 'pending'
     step = {
-      agent, toolStep, candidates, catalogComplete: !!program || !toolStep.declarations.some(tool => tool.name === 'run_code'),
+      agent, toolStep, candidates, catalogComplete: !opaqueProgram,
       originalToolSet: { view: scope => scope === agent ? candidates : new Map() },
       modelSelection: context.modelSelection && Object.freeze({ ...context.modelSelection }),
       get status() { return active ? status : 'closed' },
@@ -148,6 +150,8 @@ function createInstallation(ctx) {
           try {
             signal?.throwIfAborted()
             for (const owner of current) await owner.ensureFresh(agent)
+            const opaqueAliases = step?.catalogComplete === false ? delegateNamesFor(agent) : undefined
+            if (opaqueAliases?.size > 0) step.blocksTool = name => opaqueAliases.has(name)
             const captured = { ...context, ...(step === undefined ? {} : { toolSet: wrapped, modelSelection: step.modelSelection }) }
             const checkAbort = () => { signal?.throwIfAborted(); captured.signal?.throwIfAborted() }
             let presentationWork
@@ -158,6 +162,13 @@ function createInstallation(ctx) {
                 presentation = await owner.settlePresentation(presentation, captured)
               }
               checkAbort()
+              if (opaqueAliases?.size > 0) {
+                presentation = { ...presentation, sections: presentation.sections.map(section => {
+                  if (section.name !== SDK_SECTION_NAME || typeof section.text !== 'string') return section
+                  const text = stripSdkDeclarations(section.text, opaqueAliases)
+                  return text === section.text ? section : { ...section, text }
+                }) }
+              }
               return normalizeMessageShapeAssembly(presentation, captured, step)
             })()
             beginToolCatalog(captured)

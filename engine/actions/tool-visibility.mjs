@@ -155,7 +155,9 @@ export function prepareToolVisibility(action, plugin) {
                 : `unlock it with tool_search({"toolNames":[${JSON.stringify(toolName)}]}); the gate allows unlocked tools from the next request on`
               return `${label}: tool ${JSON.stringify(toolName)} is not allowed by tool-visibility; ${hint}`
             }
-            if (state.loaders?.has(toolName) && !officialMcpServer(exec.definition)) return `${label}: official MCP loader is no longer available`
+            const loaderOwner = state.loaders?.get(toolName)
+            if (loaderOwner !== undefined && (officialMcpServer(exec.definition) !== loaderOwner.serverName
+              || mcpToolOwner(exec.definition)?.fiber !== loaderOwner.fiber)) return `${label}: official MCP loader is no longer available`
             const owner = state.admittedMcp?.get(toolName)
             if (owner !== undefined) {
               const loader = `mcp__${owner.serverName}__load_tools`
@@ -238,16 +240,17 @@ export function prepareToolVisibility(action, plugin) {
         warnOnce(`${plugin}: tool-visibility action ${label} failed to sync execution gate: ${String(error?.message ?? error)}`)
       }
       const plan = complete ? toolSurfacePlan(mask, available) : { failOpen: false, missing: [] }
-      const loaders = new Set(), admittedMcp = new Map()
+      const loaders = new Map(), admittedMcp = new Map()
       if (mask.allow !== undefined) {
         const tools = [...definitions]
         const loaderScopes = new Set()
         for (const definition of tools) {
           const server = officialMcpServer(definition)
           if (!server || mask.deny?.has(definition.name)) continue
-          if (!plan.failOpen && mask.blocks(definition.name, unlocked)) loaders.add(definition.name)
           const owner = mcpToolOwner(definition)
-          if (owner?.serverName === server) loaderScopes.add(owner.fiber)
+          if (owner?.serverName !== server) continue
+          if (!plan.failOpen && mask.blocks(definition.name, unlocked)) loaders.set(definition.name, owner)
+          loaderScopes.add(owner.fiber)
         }
         if (loaderScopes.size > 0) for (const definition of tools) {
           if (!definition.name.startsWith('mcp__') || !mask.blocks(definition.name, unlocked)) continue

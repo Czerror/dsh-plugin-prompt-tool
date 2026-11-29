@@ -42,6 +42,8 @@ Native 工具声明由宿主在每次模型步骤开始时同步捕获。模块�
 
 官方 PTC 通过 `run_code` 声明程序工具。插件持有的 PTC 根可以在生成 `tools:sdk` 和程序绑定前按步骤过滤；外部根未公开完整绑定时，插件只检查实际调用，并可按已知声明收窄官方 SDK 提示。第三方提供的其他 SDK 与加载器仍由其提供方管理，适用本步规则与宿主授权。
 
+项目自定义的 `delegate` 工具仅在当前步骤能验证目标定义及其准入时可用。若选中的外部 PTC 根未暴露注册来源，项目别名即使列在 allow 中也会停用，并从官方 SDK 和本次程序绑定中移除。此限制按当前 Agent 的项目注册范围生效。若第三方根用同名定义遮蔽项目别名，插件也会暂停该名字，因为此时无法区分两份定义。
+
 按需发现由同一份声明的 `discovery` 字段拥有（`{ kind }`，工具名与解锁键由适配器元数据提供；可选写 `tool`/`key` 只作断言）：动作在首次装配时用 `ctx.get('promptToolDiscovery')` 按 agent 解析适配器，从本会话 durable `tool/call` 与 PTC 嵌套 `tool/ptc-dispatch` 参数提取显式字符串名单，只做加法且不能越过 deny。两类事件名由 `engine/history.mjs` 的 `TOOL_INVOCATION_EVENT_TYPES` 统一；观察工具执行时读两类，观察模型动作/相位晋升仍只看顶层 `tool/call`。工具本身由适配器行注册——声明了 `discovery` 的模块必须把对应行（`tools` → `tool-search`、`skills` → `skill-search`）列进 `modules`，缺行在装配准备期失败。工具名按真实注册名称匹配；坏参数逐条忽略，缺会话回落静态 allow；适配器未注册时告警一次并跳过解锁回收，不阻断装配。
 
 首轮提示用同模板普通 inject-text 动作组合 count 条件与 session 去重；strategy: placeholder、fill: tool-catalog、params.action 引用同规则 tool-visibility 动作。只读变量 RESIDENT_TOOLS 取引用声明的静态 allow 去 deny，再按所有工具面动作结算后的最终准入过滤；另一动作的 deny 也会移除该名字。runtime-context 的目录 resolver 延迟到全部来源结算后回填，普通带副作用模板不重复求值；pre-step 位于 resolve → assemble 之后，按原 `modelSelection` 对象与 Agent 的唯一关联读取 sealed 步骤。关联歧义、pending 或 closed 时跳过目录指引，不按模型字符串或 Agent 最新一步猜测。裸装配按最终目录与 SDK 展示信息回填；没有步骤且观测不到工具面时才保留声明名单回退。DISCOVERY_TOOL 来自当前 Agent 的发现适配器工具名。
@@ -101,6 +103,6 @@ moduleConfigs:
 
 ## 自定义工具与宿主契约
 
-工具通过已安装 `@deepseek-ai/dsh-tools` 的 defineTool/官方转换器定义，使用真实 ToolExecution 的 agent、signal、调用身份；异步工作观察或转发 caller-owned signal。delegate 走 `ctx.tools.execute`，保留批准、拒绝和取消管线。
+工具通过已安装 `@deepseek-ai/dsh-tools` 的 defineTool/官方转换器定义，使用真实 ToolExecution 的 agent、signal 和调用身份。异步工作沿用调用方的 signal。delegate 通过官方 `ToolExecutionPipeline` 执行，并按所属步骤重新核对目标定义，沿用宿主的批准、拒绝和取消处理。
 
 自定义执行器支持 shell/http/delegate/fs/ask-user。定义、参数 Schema、输出和路径在写入边界校验；不依赖工具描述来当权限。fs 用真实路径 containment 限定 cwd，shell 超时与输出超限给出可诊断 error；宿主 API 以安装包类型和官方文档为准，不复制旧版本行号作当前依据。

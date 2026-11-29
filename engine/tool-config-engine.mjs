@@ -52,7 +52,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from './vendor/yaml/index.js'
 import { importHostPackage } from './host-package.mjs'
 import { resolveRealWithin } from './path-safety.mjs'
-import { validateDefinition, DELEGATE_TARGET } from './tool-definition.mjs'
+import { validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.mjs'
 import { executableToolDefinition } from './tool-scope.mjs'
 import { defineConfig, passthrough } from './fields.mjs'
 import { keepDisposer } from './shared.mjs'
@@ -497,7 +497,9 @@ export function apply(ctx, config) {
       // keepDisposer 把该 disposer 纳入本插件的资源所有权（卸载即撤销）。fiber 已卸载时
       // register() 内部先抛 INACTIVE_EFFECT（与改写前 ctx.effect 的前置断言同一错误），
       // 因此注册不会发生——降级语义与错误消息逐字不变。
-      const off = ctx.tools.register(tool)
+      const unregister = ctx.tools.register(tool)
+      const forget = tool[DELEGATE_TARGET] === undefined ? undefined : rememberDelegateTool(ctx, tool)
+      const off = () => { forget?.(); unregister() }
       registered.push(off)
       keepDisposer(ctx, off, `${name}: ${def.name}`)
       ctx.logger?.info(`${name}: registered custom tool ${def.name} (${def.execute.kind})`)
