@@ -115,6 +115,6 @@
 - **本地资料**：根目录可选的 `CLAUDE.md`、`.scratch/` 以及 `docs/agents/workspace.yaml`、`docs/agents/label-colors.yaml` 留在本机。提交前用 `git -C "$Repo" diff --cached --name-only` 核对暂存清单，排除这些路径。
 - **同步基线**：共享或已推送的任务分支用 `merge origin/dev` 更新，不改写历史；同步、解冲突或审查后再改代码，须重跑相关验证、复核受影响部分再合入。
 - **失败处理**：推送、建 PR、合并、主目录快进或清理失败时，保留未完成部分的分支、提交和现场，报告失败阶段；不直接推 `dev`。
-- **指令恢复**：发现 `AGENTS.md` 缺失时，先用 `git -C "$Repo" status --short -- AGENTS.md` 检查工作区和暂存区，再用 `git -C "$Repo" show HEAD:AGENTS.md` 核对当前分支版本。恢复前保护已有本地修改，按下文覆盖规则处理。
+- **指令恢复**：工作区缺少 `AGENTS.md` 时，用 `git -C "$Repo" ls-tree --name-only HEAD -- AGENTS.md` 检查当前提交。无输出表示该分支尚未收录指令，按该分支的正常同步流程处理。已收录时，用 `git -C "$Repo" status --short -- AGENTS.md` 核对删除与暂存状态，并用 `git -C "$Repo" show HEAD:AGENTS.md` 核对提交版本。确认属于误删后，按下文覆盖规则恢复，复查状态并保留已有本地修改。
 - **安全切换**：确需切换已有分支时用 `git -C "$Repo" switch --no-overwrite-ignore <目标分支>`；覆盖冲突先备份并核对，保留保护参数，不强制切换。
 - 保留用户改动和历史，不执行 reset --hard、clean；撤销本轮改动用重新编辑，取消暂存用 `git restore --staged`；仅用户明确要求时才用 checkout/restore 覆盖工作区。
