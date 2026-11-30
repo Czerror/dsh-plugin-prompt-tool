@@ -3,7 +3,6 @@ lib/
 *.tgz
 *.zip
 
-/CLAUDE.md
 .scratch/
 .readmex/
 docs/agents/workspace.yaml
