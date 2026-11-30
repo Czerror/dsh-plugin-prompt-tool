@@ -101,7 +101,7 @@
 
 **发布版本号**：采用 `主版本号.次版本号.补丁号`。大型重构 `+0.1.0`（次版本号加 1，补丁号归零）；小型改造 `+0.0.1`（补丁号加 1）；主版本号仅由用户明确指定 `+1`，递增时次版本号和补丁号归零。
 
-1. **开工**：fetch 后从 `origin/dev` 创建 `feat/`、`fix/`、`refactor/` 或 `chore/` 任务分支，默认在 `D:\AI\workspase\_temp\<任务唯一名>\worktree` 建独立 worktree，并将 `$Repo` 指向它。共享文档随分支检出。任务需要本地资料时，按下文分类从主工作区逐项接入。
+1. **开工**：fetch 后从 `origin/dev` 创建 `feat/`、`fix/`、`refactor/` 或 `chore/` 任务分支，默认在 `D:\AI\workspase\_temp\<任务唯一名>\worktree` 建独立 worktree，并将 `$Repo` 指向它。`AGENTS.md` 和 `docs/agents/` 中已跟踪的文档随分支检出、经 PR 更新。本地 `CLAUDE.md`、`.scratch/` 和已忽略的配置按需带入，不提交。
 2. **开发与验证**：按选定路径实施；行为变化同步 README 或契约文档，只记录稳定行为。交付前同步 `CHANGELOG.md`，记录本次变更及用户影响，并随任务提交；未发布内容记入 `Unreleased`，发版时归入对应版本与日期。完成 [环境与验证](#环境与验证) 要求，核对 diff，仅暂存本次文件，按逻辑单元创建中文 Conventional Commit。可先推送任务分支并开草稿 PR。
 3. **双轴审查**：fetch 后，以任务分支与最新 `origin/dev` 的 merge-base SHA 为固定点，调用 `code-review` 审查任务分支完整差异。Standards 与 Spec 各派一个子代理并行审查，报告分节、不合并不重排。发现问题时由用户指定修复范围。派发时向两个子代理提供以下共同要求：
 
@@ -111,10 +111,7 @@
 4. **PR 合并**：任务分支推到 origin，必须通过目标为 `dev` 的 PR 交付。验证与双轴审查均通过后，以 **Merge Commit**（`--no-ff`，不用 squash/rebase merge）合入；读回远端，确认 PR 已合入 `dev`，合并 SHA 已包含在远端 `dev`。
 5. **收尾**：逐一核对本任务创建的分支与 worktree，确认提交全部合入且远端无新增任务提交，保存需保留的本地资料。将 `$Repo` 指回主工作区，fetch 后用 `git -C "$Repo" merge --ff-only --no-overwrite-ignore origin/dev` 同步 `dev`。成功后按全局临时 worktree 流程逐一移除，再删对应远程和本地任务分支，保留长期与备份分支。确认清理结果后，报告改动、验证、任务分支、提交 SHA、PR 与合并状态；有保留项说明原因，标注需用户重启 DSH、重新链接 profile 或重建预设的事项。
 
-- **线上共享文档**：根目录 `AGENTS.md` 和 `docs/agents/` 下的 `domain.md`、`issue-tracker.md`、`triage-labels.md`、`plan-format.md` 随 Git 跟踪。修改这些文件按任务范围暂存，经 PR 合入 `dev`。
-- **本地资料**：根目录可选的 `CLAUDE.md`、`.scratch/` 以及 `docs/agents/workspace.yaml`、`docs/agents/label-colors.yaml` 留在本机。提交前用 `git -C "$Repo" diff --cached --name-only` 核对暂存清单，排除这些路径。
 - **同步基线**：共享或已推送的任务分支用 `merge origin/dev` 更新，不改写历史；同步、解冲突或审查后再改代码，须重跑相关验证、复核受影响部分再合入。
 - **失败处理**：推送、建 PR、合并、主目录快进或清理失败时，保留未完成部分的分支、提交和现场，报告失败阶段；不直接推 `dev`。
-- **指令恢复**：工作区缺少 `AGENTS.md` 时，用 `git -C "$Repo" ls-tree --name-only HEAD -- AGENTS.md` 检查当前提交。无输出表示该分支尚未收录指令，按该分支的正常同步流程处理。已收录时，用 `git -C "$Repo" status --short -- AGENTS.md` 核对删除与暂存状态，并用 `git -C "$Repo" show HEAD:AGENTS.md` 核对提交版本。确认属于误删后，按下文覆盖规则恢复，复查状态并保留已有本地修改。
 - **安全切换**：确需切换已有分支时用 `git -C "$Repo" switch --no-overwrite-ignore <目标分支>`；覆盖冲突先备份并核对，保留保护参数，不强制切换。
 - 保留用户改动和历史，不执行 reset --hard、clean；撤销本轮改动用重新编辑，取消暂存用 `git restore --staged`；仅用户明确要求时才用 checkout/restore 覆盖工作区。
