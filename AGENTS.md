@@ -111,7 +111,7 @@
 4. **PR 合并**：任务分支推到 origin，必须通过目标为 `dev` 的 PR 交付。验证与双轴审查均通过后，以 **Merge Commit**（`--no-ff`，不用 squash/rebase merge）合入；读回远端，确认 PR 已合入 `dev`，合并 SHA 已包含在远端 `dev`。
 5. **收尾**：逐一核对本任务创建的分支与 worktree，确认提交全部合入且远端无新增任务提交，保存需保留的本地资料。将 `$Repo` 指回主工作区，fetch 后用 `git -C "$Repo" merge --ff-only --no-overwrite-ignore origin/dev` 同步 `dev`。成功后按全局临时 worktree 流程逐一移除，再删对应远程和本地任务分支，保留长期与备份分支。确认清理结果后，报告改动、验证、任务分支、提交 SHA、PR 与合并状态；有保留项说明原因，标注需用户重启 DSH、重新链接 profile 或重建预设的事项。
 
-- **本地资料**：验证、实验和研究资料放在 `.scratch/`。本地知识库是安全备份，仅在当前分支应有的指令文档实际缺失时，从[项目备份](D:/AI/workspase/.ai-memory/04_Projects/dsh-plugin-prompt-tool/)复制对应文件。
+- **本地资料**：验证、实验和研究资料放在 `.scratch/`。Git 跟踪的指令文档以当前分支版本为准；恢复前检查工作树状态并保留有意删除和用户改动。仅当当前分支没有对应版本、本次上下文明确要求该文件存在，且项目备份与本次上下文相符时，才从[项目备份](D:/AI/workspase/.ai-memory/04_Projects/dsh-plugin-prompt-tool/)恢复。
 - **同步基线**：共享或已推送的任务分支用 `merge origin/dev` 更新，不改写历史；同步、解冲突或审查后再改代码，须重跑相关验证、复核受影响部分再合入。
 - **失败处理**：推送、建 PR、合并、主目录快进或清理失败时，保留未完成部分的分支、提交和现场，报告失败阶段；不直接推 `dev`。
 - **安全切换**：确需切换已有分支时用 `git -C "$Repo" switch --no-overwrite-ignore <目标分支>`；覆盖冲突先备份并核对，保留保护参数，不强制切换。

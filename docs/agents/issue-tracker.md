@@ -31,11 +31,11 @@
 
 在 Deck 中把整条回复放入 `deck_issue_patch` 的 `comment` 字段。使用 GitHub CLI 时，运行 `gh issue comment <编号> --body-file <评论文件>`。
 
-## Wayfinding 操作
+## Wayfinding operations（Wayfinding 操作）
 
 ### 建立地图、子票和依赖
 
-- **Map** 用 `gh issue create --label wayfinder:map --title "地图标题" --body-file "地图.md"` 建图，正文记录 `Notes`、`Decisions-so-far` 和 `Fog`。[查看本仓库的地图 Issue](https://github.com/Czerror/dsh-plugin-prompt-tool/issues?q=is%3Aissue%20label%3A%22wayfinder%3Amap%22)
+- **Map** 用 `gh issue create --label wayfinder:map --title "地图标题" --body-file "地图.md"` 建图，正文按 Wayfinder 模板记录 `Destination`、`Notes`、`Decisions so far`、`Not yet specified` 和 `Out of scope`。[查看本仓库的地图 Issue](https://github.com/Czerror/dsh-plugin-prompt-tool/issues?q=is%3Aissue%20label%3A%22wayfinder%3Amap%22)
 - **子票** 用 `gh issue create --parent "$map" --label wayfinder:task --title "子票标题" --body-file "子票.md"` 创建。按类型选用 `wayfinder:research`、`wayfinder:prototype`、`wayfinder:grilling` 或 `wayfinder:task`。关联已有票用 `gh issue edit "$map" --add-sub-issue "$ticket"`。
 - **依赖** 若子票必须等另一张票完成，用 `gh issue edit "$ticket" --add-blocked-by "$blocker"`。建子票时已知依赖，也可给创建命令加 `--blocked-by "$blocker"`。
 
