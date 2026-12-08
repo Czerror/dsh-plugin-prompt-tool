@@ -6,7 +6,7 @@
  * 不提供写入、合并、迁移或新的存储位置。
  */
 import { join } from 'node:path'
-import { parse as parseYaml, parseDocument } from 'yaml'
+import { parse as parseYaml } from 'yaml'
 import { assertModuleDirectory, assertModuleId, assertNoModuleLinks as assertNoLinks, modulePathExists } from './module-install.ts'
 import { assertCanonicalRuleSource, exportModuleDefinitionText } from './module-slices.ts'
 import type { ModuleSpec } from './module-spec.ts'
@@ -43,29 +43,18 @@ function readMergedModules(meta: unknown): Record<string, { active: boolean; cap
 }
 
 /** 私有记忆归独立文件；无法证明安全的旧定义必须显式转换后才能分享。 */
-export function projectCharacterMemories(
-  source: ReturnType<typeof parseDocument>,
-  _choices: Record<string, 'include' | 'exclude'> = {},
-  moduleRoot?: string,
-): { doc: ReturnType<typeof parseDocument>; excludedMemoryCount: number; memoryConflicts: Array<{ id: string; name: string }> } {
-  const doc = source.clone()
-  const spec = doc.toJS() as ModuleSpec
+export function assertShareableMemories(spec: ModuleSpec, moduleRoot: string): void {
   if (isRecord(spec.meta) && ['characterMemories', 'importedCharacters', 'characterModules'].some(key => Object.hasOwn(spec.meta!, key))) {
     throw new Error('模块含旧私有记忆或角色来源标记；请重新导入或显式转换并核对记忆归属后再导出')
   }
   const imported = Object.keys(readMergedModules(spec.meta))
-  assertCanonicalRuleSource(spec)
   for (const config of spec.rules ?? []) {
     if (!isRecord(config) || typeof config.id !== 'string') continue
     const id = config.id
     const cardId = imported.find(card => importPrefixes(card).some(base => id === `${base}memory` || id.startsWith(`${base}memory-`)))
     if (cardId === undefined) continue
-    if (moduleRoot !== undefined) {
-      assertModuleId(cardId)
-      const original = loadModuleSource(moduleRoot, cardId)
-      if (original?.rules?.some(entry => importPrefixes(cardId).some(base => `${base}${entry.id}` === id))) continue
-    }
+    const original = loadModuleSource(moduleRoot, cardId)
+    if (original?.rules?.some(entry => importPrefixes(cardId).some(base => `${base}${entry.id}` === id))) continue
     throw new Error(`无法证明规则 ${id} 的旧记忆来源；请显式转换并核对私有内容后再导出`)
   }
-  return { doc, excludedMemoryCount: 0, memoryConflicts: [] }
 }

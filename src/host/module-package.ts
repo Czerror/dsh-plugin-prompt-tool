@@ -12,8 +12,7 @@ import { findModuleDir, packageModulesDir, resolveModuleDir, packageEngineDir } 
 import { invalidateModuleSpec, type ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { validateCustomTools } from './custom-tools.ts'
-import { readModuleLayerSettings } from './module-layer-settings.ts'
-import { projectCharacterMemories } from './legacy-export.ts'
+import { assertShareableMemories } from './legacy-export.ts'
 import { LEGACY_ARTIFACTS, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists, setModuleDefinitionId } from './module-install.ts'
@@ -91,7 +90,6 @@ function packageTemplate(files: readonly PackageFile[], missing?: Set<string>): 
 function validatePackageDefinition(directory: string, text: string, files: readonly PackageFile[], missing?: Set<string>) {
   const snapshot = validateModuleDefinitionText(directory, text, { loadTemplate: packageTemplate(files, missing) })
   const spec = snapshot.source as unknown as ModuleSpec
-  readModuleLayerSettings(spec)
   if (spec.customTools !== undefined) {
     if (!Array.isArray(spec.customTools)) throw new Error('customTools 必须是数组')
     const errors = validateCustomTools(spec.customTools)
@@ -339,26 +337,25 @@ function dependencyErrors(files: PackageFile[], spec: ModuleSpec): string[] {
   return [...errors]
 }
 
-function sharingSnapshot(dir: string, id: string, root: string, choices: Record<string, 'include' | 'exclude'>) {
+function sharingSnapshot(dir: string, id: string, root: string) {
   const identity = moduleDirectoryIdentity(dir)
   const committed = readModuleDefinitionExport(dir)
   const definition = { path: MODULE_DEFINITION_FILE, bytes: Buffer.from(committed.text) }
   const builtinFiles = builtinAssets(id)
   const files = [definition, ...collectFiles(dir)]
-  const originalText = new TextDecoder('utf-8', { fatal: true }).decode(definition.bytes)
   const missing = new Set<string>()
-  const original = validatePackageDefinition(dir, originalText, withBuiltinAssets(files, builtinFiles), missing).doc
-  if (original.get('id') === undefined) original.set('id', id)
-  // 原始完整源先校验；分享投影不能把无效规则隐藏掉后伪装成有效源。
+  const snapshot = validatePackageDefinition(dir, committed.text, withBuiltinAssets(files, builtinFiles), missing)
+  const spec = snapshot.source as unknown as ModuleSpec
+  assertShareableMemories(spec, root)
+  const doc = snapshot.doc
+  if (doc.get('id') === undefined) doc.set('id', id)
   const source = files.map(file => [file.path, sha(file.bytes)])
-  const projection = projectCharacterMemories(original, choices, root)
-  definition.bytes = Buffer.from(projection.doc.toString())
+  definition.bytes = Buffer.from(doc.toString())
   const effectiveFiles = withBuiltinAssets(files, builtinFiles)
-  const spec = validatePackageDefinition(dir, definition.bytes.toString('utf8'), effectiveFiles, missing).source as unknown as ModuleSpec
-  // 分享过滤会读取历史来源证明；投影结果也进版本，证明变化影响输出时必须重新确认。
   if (identity === undefined || moduleDirectoryIdentity(dir) !== identity) stale()
-  const revision = sha(JSON.stringify([identity, committed.revision, source, effectiveFiles.map(file => [file.path, sha(file.bytes)]), projection.memoryConflicts, projection.excludedMemoryCount]))
-  return { files, effectiveFiles, definition, spec, projection, missing: [...missing], revision }
+  // 已发出的预览凭据包含冲突列表和排除数。分享检查通过时两者固定为空和零。
+  const revision = sha(JSON.stringify([identity, committed.revision, source, effectiveFiles.map(file => [file.path, sha(file.bytes)]), [], 0]))
+  return { files, effectiveFiles, definition, spec, missing: [...missing], revision }
 }
 
 export async function exportModulePackage(root: string, request: ModuleExportRequest): Promise<ModuleExportResult> {
@@ -367,16 +364,14 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
   const dir = assertModuleDirectory(dirname(resolved), request.id)
   if (!modulePathExists(dir)) throw new Error('模块不存在')
   // 包只携带完整定义和用户资产，切片由安装方确定性重建。预览不修复源目录。
-  const choices = request.memoryChoices ?? {}
   const read = () => {
-    try { return sharingSnapshot(dir, request.id, root, choices) } catch (error) {
+    try { return sharingSnapshot(dir, request.id, root) } catch (error) {
       if (request.expectedRevision !== undefined) stale()
       throw error
     }
   }
-  const { files, effectiveFiles, definition, spec, projection, missing, revision: before } = read()
+  const { files, effectiveFiles, definition, spec, missing, revision: before } = read()
   const blockers = [...new Set([...missing, ...dependencyErrors(effectiveFiles, spec)])]
-  if (projection.memoryConflicts.length > 0) blockers.push('请明确选择来源不明的记忆条目是否分享')
   const mode = request.mode ?? 'definition'
   const revision = sha(JSON.stringify([before, mode, request.memoryChoices ?? {}]))
   const result: ModuleExportResult = {
@@ -384,8 +379,8 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     filename: `${request.id}.${mode === 'zip' ? 'zip' : MODULE_DEFINITION_FILE}`,
     files: files.map((file) => ({ path: file.path, bytes: file.bytes.length })),
     warnings: ['不包含工作区指令、角色记忆文件、技能库；需要兼容的 Prompt Tool 与宿主。'],
-    blockers: mode === 'zip' ? blockers : projection.memoryConflicts.length ? ['请先处理记忆条目'] : [],
-    memoryConflicts: projection.memoryConflicts, excludedMemoryCount: projection.excludedMemoryCount,
+    blockers: mode === 'zip' ? blockers : [],
+    memoryConflicts: [], excludedMemoryCount: 0,
   }
   if (mode === 'definition') result.warnings!.push(...blockers)
   if (mode === 'definition' && files.length > 1) result.warnings!.push(`仅导出定义，不包含 ${files.length - 1} 个附属文件。`)
