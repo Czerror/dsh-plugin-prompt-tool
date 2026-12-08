@@ -133,12 +133,12 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   await assert.rejects(expandModuleSource(withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file)), /摘要/)
 })
 
-test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界引用', async () => {
+test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引用按值展开', async () => {
   const id = 'committed-source'
   const definition = '# original comment\nid: committed-source\nname: committed-source\nmodules: []\nvariables: {}\nvariablesEnabled: false\nconfigOrder: { second: 2, first: 2, future: 9 }\nunknown: &metadata { owner: Mia }\nother: *metadata\nrules:\n  - ' + JSON.stringify(rule('second', 'SECOND')) + '\n  - ' + JSON.stringify(rule('first', 'FIRST')) + '\n'
   await install([{ path: 'module.yml', content: definition }], id)
   const dir = join(moduleRoot, id)
-  const { parse } = await import('yaml')
+  const { parse, parseDocument } = await import('yaml')
   const original = readModuleRules(dir)
   assert.deepEqual(original.rules.map(rule => rule.id), ['second', 'first'])
   const expected = parse(definition)
@@ -150,10 +150,40 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   assert.match(exported.content, /original comment/)
   assert.match(exported.content, /other: \*metadata/)
 
-  const overwrite = [{ path: 'module.yml', content: definition.replace('rules:', 'metadataText: &body SECOND\nrules:').replace('"SECOND"', '*body') }]
-  assert.throws(() => moduleImportPreview(moduleRoot, overwrite, { targetId: id, overwrite: true }),
-    error => error.code === 'shared-alias' && /metadataText → rules/.test(error.message))
-  assert.equal((await exportModulePackage(moduleRoot, { id, mode: 'definition' })).content, exported.content)
+  const splitId = 'cross-file-aliases'
+  const split = definition.replaceAll(id, splitId)
+    .replace('variables: {}', 'variables: # keep variable map\n  one: &body SECOND # keep variable entry\n  two: *body')
+    .replace('other: *metadata', 'other: *metadata\nmetadataText: *body')
+    .replace('"SECOND"', '*body')
+  await install([{ path: 'module.yml', content: split }], splitId)
+  const splitDirectory = join(moduleRoot, splitId, 'rules')
+  const vars = readFileSync(join(splitDirectory, 'variables.yml'), 'utf8')
+  assert.match(vars, /keep variable entry/)
+  assert.match(vars, /two: \*body/)
+  const exportedSplit = await exportModulePackage(moduleRoot, { id: splitId, mode: 'definition' })
+  assert.deepEqual(parse(exportedSplit.content), parse(split))
+  assert.match(exportedSplit.content, /keep variable map/)
+  assert.match(exportedSplit.content, /two: \*body/)
+
+  const settingsFile = join(splitDirectory, '_settings.yml')
+  const settingsDoc = parseDocument(readFileSync(settingsFile, 'utf8'))
+  settingsDoc.getIn(['rules', 'second', 'order'], true).comment = ' keep order comment'
+  settingsDoc.setIn(['rules', 'second', 'enabled'], false)
+  settingsDoc.getIn(['rules', 'second', 'enabled'], true).comment = ' keep enabled comment'
+  const enabled = settingsDoc.get('variablesEnabled', true)
+  enabled.comment = ' keep variable switch comment'
+  settingsDoc.setIn(['module', 'bySettings'], settingsDoc.createAlias(enabled, 'body'))
+  writeFileSync(settingsFile, settingsDoc.toString())
+  const secondFile = join(splitDirectory, 'second.yml')
+  const secondDoc = parseDocument(readFileSync(secondFile, 'utf8'))
+  secondDoc.setIn(['then', 0, 'config', 'summary'], secondDoc.createAlias(secondDoc.getIn(['then', 0, 'config', 'text'], true), 'body'))
+  writeFileSync(secondFile, secondDoc.toString())
+  const assembled = await exportModulePackage(moduleRoot, { id: splitId, mode: 'definition' })
+  const assembledValue = parse(assembled.content)
+  assert.equal(assembledValue.bySettings, false)
+  assert.deepEqual(assembledValue.variables, { one: 'SECOND', two: 'SECOND' })
+  assert.equal(assembledValue.rules[0].then[0].config.summary, 'SECOND')
+  for (const name of ['keep order comment', 'keep enabled comment', 'keep variable switch comment']) assert.match(assembled.content, new RegExp(name))
 
   const aliasedId = 'aliased-rules'
   const makeRule = (id, actions) => `  - id: ${id}\n    then: ${actions}\n`

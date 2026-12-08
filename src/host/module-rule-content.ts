@@ -2,7 +2,7 @@ import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { readNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
+import { namedRulesDirectory, readNamedRuleBytes, writeNamedRuleFile } from './module-local-state.ts'
 import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
 import { canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
 
@@ -68,8 +68,9 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const changed = ruleRevision !== before.revision
     const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
+    const rulesDir = namedRulesDirectory(dir)
     const definitionRevision = namedDefinitionRevision(settings, variables, member =>
-      member === id ? targetRevision : revisionOf(readNamedRuleFile(dir, member + '.yml')))
+      member === id ? targetRevision : revisionOf(readNamedRuleBytes(rulesDir, member + '.yml')))
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,
       deferUntilRequest: deferUntilRequest && changed }

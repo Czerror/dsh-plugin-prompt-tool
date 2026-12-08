@@ -19,7 +19,7 @@ import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists, setModuleDefinitionId } from './module-install.ts'
 import { ruleInjections } from './rule-content.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import { assertSlicableAliases, readModuleDefinitionExport, validateModuleDefinitionText } from './module-slices.ts'
+import { readModuleDefinitionExport, validateModuleDefinitionText } from './module-slices.ts'
 
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
@@ -170,8 +170,7 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
-  const definition = validatePackageDefinition(join(root, prepared.spec.id), prepared.yaml, withBuiltinAssets(provided, builtinFiles))
-  assertSlicableAliases(definition.doc)
+  validatePackageDefinition(join(root, prepared.spec.id), prepared.yaml, withBuiltinAssets(provided, builtinFiles))
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   // 改名后没有同名包内回退，把缺失的资产快照纳入安装候选。
   const installedFiles = id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided

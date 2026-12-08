@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeHostContext } from '../fixtures/host-harness.mjs'
@@ -129,7 +129,7 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   assert.match(readFileSync(join(target, 'rules', '_settings.yml'), 'utf8'), /live:/)
   assert.equal(readFileSync(join(target, 'rules', 'variables.yml'), 'utf8').trim(), '{}')
   assert.deepEqual(readdirSync(join(target, 'rules')).sort(), ['_settings.yml', 'live.yml', 'variables.yml'])
-  unlinkSync(join(target, 'module.yml'))
+  assert.deepEqual(readdirSync(target).sort(), ['keep.txt', 'rules'])
 
   // 2) 用 v2 预览取凭据。
   const previewRes = fakeRes()

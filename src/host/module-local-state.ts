@@ -5,34 +5,36 @@ import { assertPlain, ModuleWriteError } from './module-write.ts'
 import { RULES_DIR } from './paths.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 
-function namedRulePath(directory: string, name: string): string {
+export function namedRulesDirectory(directory: string): string {
   const rules = join(directory, RULES_DIR)
   assertPlain(rules, true)
-  return join(rules, name)
+  return rules
 }
 
-export function readNamedRuleFile(directory: string, name: string): string {
-  const file = namedRulePath(directory, name)
+export function readNamedRuleBytes(rules: string, name: string): Buffer {
+  const file = join(rules, name)
   assertPlain(file)
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))
+  return readFileSync(file)
 }
 
 export function namedRuleFileStamp(directory: string, name: string): string {
-  const stat = lstatSync(namedRulePath(directory, name), { bigint: true })
+  const stat = lstatSync(join(namedRulesDirectory(directory), name), { bigint: true })
   if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
   return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
 }
 
 export function writeNamedRuleFile(directory: string, name: string, text: string): void {
-  const file = namedRulePath(directory, name)
-  if (lstatSync(file, { throwIfNoEntry: false })) assertPlain(file)
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (stat && !stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
   atomicWriteTextFile(file, text)
 }
 
 export function removeNamedRuleFile(directory: string, name: string): void {
-  const file = namedRulePath(directory, name)
-  if (!lstatSync(file, { throwIfNoEntry: false })) return
-  assertPlain(file)
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return
+  if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
   unlinkSync(file)
 }
 

@@ -3,7 +3,7 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -74,7 +74,7 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
       { id: 'promoted', text: 'PROMOTED', promotion: 'main', audience: 'main', position: 'after-user' },
     ],
   })
-  renameSync(join(installed, 'module.yml'), join(installed, 'original-module.yml'))
+  fs.rmSync(join(installed, 'module.yml'), { force: true })
   const metadata = loadModuleMetadataSpec(installed)
   assert.equal(metadata.name, 'live-injection')
   assert.equal(metadata.version, '2.4.7')

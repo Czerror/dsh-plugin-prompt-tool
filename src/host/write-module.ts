@@ -1,5 +1,5 @@
 /** 模块完整定义校验、运行切片恢复与隔离导入候选。普通重建不交换用户目录。 */
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
 import { MODULE_DEFINITION_FILE, modulesDir } from './paths.ts'
@@ -124,6 +124,7 @@ export function finalizeModuleCandidate(
   // 复制现有用户模块时沿用旧语义：只保证可读与切片重建，不额外用组合/customTools 校验拒绝复制。
   if (options.validate === false) materializeModuleDefinition(candidate)
   else materializeModuleDefinition(candidate, (snapshot, read) => validateModule(snapshot, undefined, read))
+  unlinkSync(file)
 }
 
 /** 未知选项即抛：删掉旧选项（moduleDir / presetOrder）后，写错的名字不能再被静默忽略。

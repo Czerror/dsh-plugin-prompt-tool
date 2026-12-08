@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
 import { isDeepStrictEqual } from 'node:util'
-import { Document, isAlias, isMap, isNode, isPair, isScalar, isSeq, parseDocument, visit } from 'yaml'
+import { Document, isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml'
 import type { YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
@@ -20,8 +20,8 @@ export function nextModuleConfigSequence(current: Record<string, number>, reserv
 import { assertModuleId, assertModuleDefinitionSource, assertModuleTree } from './module-install.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { directoryVersionOf } from './preview-revision.ts'
-import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, ModuleWriteError, record, revisionOf, SHARED_ALIAS_CODE, withModuleLock } from './module-write.ts'
-import { initializeNamedModuleFiles, namedRuleFileStamp, readNamedRuleFile, removeNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
+import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
+import { initializeNamedModuleFiles, namedRuleFileStamp, namedRulesDirectory, readNamedRuleBytes, removeNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 // 引擎是规则语义的唯一校验器。
@@ -249,21 +249,6 @@ export function validateModuleDefinitionText(directory: string, text: string, op
   return snapshotFromText(directory, text, options)
 }
 
-export function assertSlicableAliases(doc: ModuleDefinitionSnapshot['doc']): void {
-  const anchors = new Map<string, string>()
-  visit(doc, (_key, node, parents) => {
-    const pair = parents[2]
-    if (!isPair(pair) || !isScalar(pair.key)) return
-    const field = String(pair.key.value)
-    if (isNode(node) && !isAlias(node) && node.anchor) anchors.set(node.anchor, field)
-    if (!isAlias(node)) return
-    const anchor = anchors.get(node.source)
-    if (anchor !== undefined && (field === 'rules') !== (anchor === 'rules')) {
-      throw new ModuleWriteError(`模块定义的 YAML 引用跨越规则与模块字段：${anchor} → ${field}`, 400, SHARED_ALIAS_CODE)
-    }
-  })
-}
-
 /** 展开当前文档中已无法表达目标值的引用，保留仍有效的锚点与注释。 */
 function expandRuleAliases(doc: ModuleDefinitionSnapshot['doc'], value: unknown): void {
   const anchors = new Map<string, unknown>()
@@ -283,7 +268,7 @@ function expandRuleAliases(doc: ModuleDefinitionSnapshot['doc'], value: unknown)
     }
     return node
   }
-  walk(doc.contents, value)
+  doc.contents = walk(doc.contents, value) as typeof doc.contents
 }
 
 /** 具名正文沿用原 AST；规则跨文件引用在独立文件中展开。 */
@@ -306,26 +291,52 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   const metadataValues = moduleMetadata(snapshot.source, ordered)
   reconcileYaml(metadata, metadata.contents, snapshot.source, metadataValues)
   expandRuleAliases(metadata, metadataValues)
-  const state = source.clone()
+  const template = source.clone()
+  template.comment = template.commentBefore = template.contents = null
+  const state = template.clone()
+  state.comment = source.comment
+  state.commentBefore = source.commentBefore
   const entries = state.createNode({}) as YAMLMap
-  for (const [id, value] of ordered) entries.set(id, state.createNode(value))
+  const sourceOrder = source.get('configOrder', true)
+  const orderNodes = new Map(isMap(sourceOrder) ? sourceOrder.items.map(({ key, value }) => [String(key), value]) : [])
+  for (const [id, value] of ordered) {
+    const node = state.createNode(value) as YAMLMap
+    const original = originals.get(id)
+    for (const key of ['enabled', 'group', 'groupScope', 'exclusive']) {
+      const field = original?.get(key, true)
+      if (isNode(field)) node.set(key, field.clone())
+    }
+    const order = orderNodes.get(id)
+    if (isNode(order)) node.set('order', order.clone())
+    entries.items.push(state.createPair(id, node))
+  }
   state.contents = state.createNode({}) as typeof state.contents
   state.set('rules', entries)
-  if (Object.hasOwn(snapshot.source, 'variablesEnabled')) state.set('variablesEnabled', variablesEnabled)
+  if (Object.hasOwn(snapshot.source, 'variablesEnabled')) {
+    const original = source.get('variablesEnabled', true)
+    state.set('variablesEnabled', isNode(original) ? original.clone() : variablesEnabled)
+  }
   state.set('module', metadata.contents)
+  expandRuleAliases(state, { rules: Object.fromEntries(ordered), module: metadataValues, variablesEnabled })
+  const variablesFile = template.clone()
+  const variableNode = source.get('variables', true)
+  variablesFile.contents = isNode(variableNode) ? variableNode.clone() as typeof variablesFile.contents
+    : variablesFile.createNode(variables) as typeof variablesFile.contents
+  const variablesKey = (source.contents as YAMLMap).items.find(pair => String(pair.key) === 'variables')?.key
+  if (isNode(variablesKey)) mergeRuleComments(variablesFile, variablesKey)
+  expandRuleAliases(variablesFile, variables)
   return Object.fromEntries([
     ...contents.map(content => {
       const original = originals.get(content.id)
       if (!original) return [content.id + '.yml', yaml(content)]
-      const doc = source.clone()
-      doc.comment = doc.commentBefore = null
+      const doc = template.clone()
       doc.contents = original.clone() as typeof doc.contents
       reconcileYaml(doc, doc.contents, values.get(content.id), content)
       expandRuleAliases(doc, content)
       return [content.id + '.yml', doc.toString()]
     }),
     [RULES_SETTINGS_FILE, state.toString()],
-    [RULES_VARIABLES_FILE, yaml(variables)],
+    [RULES_VARIABLES_FILE, variablesFile.toString()],
   ])
 }
 
@@ -337,7 +348,6 @@ export function materializeModuleDefinition(directory: string, validate?: (snaps
     recordDependency(projections.get(snapshot)!.dependencies, file, revisionOf(bytes))
     return bytes.toString(encoding)
   })
-  assertSlicableAliases(snapshot.doc)
   const packageRoot = canonicalDirectory(packageModulesDir())
   const fallback = join(packageRoot, basename(dir)) + sep
   if ([...projections.get(snapshot)!.dependencies.keys()].some(file => file.startsWith(fallback))) {
@@ -396,7 +406,8 @@ export function readNamedModuleMeta(directory: string) {
 type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown; textRevision: string }
 function readNamedYaml(dir: string, file: string): NamedYaml {
   try {
-    const text = readNamedRuleFile(dir, file)
+    const bytes = readNamedRuleBytes(namedRulesDirectory(dir), file)
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     const doc = parseLocal(text)
     return { doc, value: doc.toJS(), textRevision: revisionOf(text) }
   } catch (error) {
@@ -495,6 +506,7 @@ function readNamedDefinition(directory: string, validateRules: boolean): ModuleD
   const generation = namedDefinitionRevision(settings, variables, id => bodies.get(id)!.textRevision)
   const doc = settings.doc.clone()
   doc.contents = doc.get('module', true) as typeof doc.contents
+  expandRuleAliases(doc, settings.module)
   const snapshot = snapshotFromDocument(meta.dir, undefined, doc, source, {}, generation, validateRules)
   snapshot.revisions.settings = settings.revision
   snapshot.revisions.rules = Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision]))
@@ -548,6 +560,21 @@ function mergeRuleComments(target: { comment?: string | null; commentBefore?: st
   }
 }
 
+function renameConflictingAnchors(node: Parameters<typeof visit>[0], used: Set<string>): void {
+  const renamed = new Map<string, string>()
+  visit(node, (_key, item) => {
+    if (isAlias(item)) item.source = renamed.get(item.source) ?? item.source
+    else if (isNode(item) && item.anchor) {
+      const original = item.anchor
+      let name = original
+      for (let suffix = 2; used.has(name); suffix++) name = original + suffix
+      renamed.set(original, name)
+      used.add(name)
+      item.anchor = name
+    }
+  })
+}
+
 /** 从保留的来源 AST 投影具名正文，保留仍能表达当前定义的别名。 */
 export function readModuleDefinitionExport(directory: string): {text: string; revision: string} {
   const snapshot = loadValidatedModuleDefinition(directory)
@@ -555,15 +582,45 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
   if (!files) return { text: snapshot.text, revision: snapshot.revision }
   const base = snapshot.doc
   const rules = base.get('rules', true)
+  const anchors = new Set<string>()
+  renameConflictingAnchors(base, anchors)
+  if (Object.hasOwn(snapshot.source, 'variables')) {
+    const original = files.variables.doc
+    const node = (original.contents as YAMLMap).clone() as YAMLMap
+    mergeRuleComments(node, original)
+    renameConflictingAnchors(node, anchors)
+    base.set('variables', node)
+  }
   if (isSeq(rules)) {
+    const settings = files.settings.doc.get('rules', true) as YAMLMap
+    const order = base.get('configOrder', true)
+    const states = new Map(settings.items.map(({ key, value }) => [String(key), value]))
+    const positions = new Map(isMap(order) ? order.items.map(({ key, value }) => [String(key), value]) : [])
     rules.items = (snapshot.source.rules as RuleDefinition[]).map(rule => {
       const original = files.bodies.get(rule.id)!.doc
-      const node = (original.contents as YAMLMap).clone()
+      const node = (original.contents as YAMLMap).clone() as YAMLMap
+      const state = states.get(rule.id)
       reconcileYaml(base, node, original.toJS(), rule)
       mergeRuleComments(node, original)
+      if (isNode(state)) mergeRuleComments(node, state)
+      if (isMap(state)) {
+        for (const { key, value } of state.items) {
+          if (!isScalar(key) || !isNode(value)) continue
+          const target = key.value === 'order' ? positions.get(rule.id) : node.get(key.value, true)
+          if (key.value === 'order' || isNode(target)) {
+            const receiver = isNode(target) ? target : node
+            mergeRuleComments(receiver, key)
+            mergeRuleComments(receiver, value)
+          }
+        }
+      }
+      renameConflictingAnchors(node, anchors)
       return node
     })
   }
+  const enabled = files.settings.doc.get('variablesEnabled', true)
+  const enabledNode = base.get('variablesEnabled', true)
+  if (isNode(enabled) && isNode(enabledNode)) mergeRuleComments(enabledNode, enabled)
   const text = serializeWithoutSharedAlias(base, snapshot.source, '导出会改变 YAML 共享引用')
   return { text, revision: snapshot.revision }
 }
