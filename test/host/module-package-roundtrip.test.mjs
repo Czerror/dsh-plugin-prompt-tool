@@ -190,6 +190,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   const flag = distinct.getIn(['module', 'flag'], true)
   assert.ok(isAlias(flag) && flag.resolve(distinct) === ruleSwitch, '同名锚点按原先各自的引用分组')
   const settingsDoc = parseDocument(readFileSync(settingsFile, 'utf8'))
+  settingsDoc.setIn(['rules', 'first', 'then'], [{ id: 'ignored', kind: 'inject-text', config: { text: 'WRONG OWNER' } }])
   settingsDoc.getIn(['rules', 'second', 'order'], true).comment = ' keep order comment'
   settingsDoc.setIn(['rules', 'second', 'enabled'], false)
   settingsDoc.getIn(['rules', 'second', 'enabled'], true).comment = ' keep enabled comment'
@@ -204,6 +205,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   const assembled = await exportModulePackage(moduleRoot, { id: splitId, mode: 'definition' })
   const assembledValue = parse(assembled.content)
   assert.equal(assembledValue.bySettings, false)
+  assert.deepEqual(assembledValue.rules.find(rule => rule.id === 'first').then, parse(split).rules.find(rule => rule.id === 'first').then)
   assert.deepEqual(assembledValue.variables, { one: 'SECOND', two: 'SECOND' })
   assert.equal(assembledValue.rules[0].then[0].config.summary, 'SECOND')
   for (const name of ['keep order comment', 'keep enabled comment', 'keep variable switch comment']) assert.match(assembled.content, new RegExp(name))

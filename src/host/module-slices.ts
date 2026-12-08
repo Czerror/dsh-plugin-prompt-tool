@@ -652,7 +652,7 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
       if (isNode(state)) mergeRuleComments(node, state)
       if (isMap(state)) {
         for (const { key, value } of state.items) {
-          if (!isScalar(key) || !isNode(value)) continue
+          if (!isScalar(key) || !isNode(value) || !Object.hasOwn(files.settings.rules.get(rule.id)!, String(key.value))) continue
           const target = key.value === 'order' ? positions.get(rule.id) : node.get(key.value, true)
           if (key.value === 'order' || isNode(target)) {
             let receiver = isNode(target) ? target : node
