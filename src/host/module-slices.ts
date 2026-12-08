@@ -1,5 +1,5 @@
 /**
- * 本文件拥有**模块定义读写与规则切片投影**：已安装模块由清单与规则成员组成，读取时验证同一提交的身份和摘要。
+ * 本文件读写模块清单与具名规则，组合完整定义并计算保存回执的版本。
  *
  * 写事务原语（锁、版本摘要、共享引用守卫、错误协议）来自 `module-write.ts`。
  */
@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { Document, isAlias, isMap, isNode, isPair, isScalar, isSeq, parseDocument, visit } from 'yaml'
+import type { YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 
@@ -734,11 +735,9 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
     || documents.settings.variablesEnabled !== projected.variablesEnabled) {
     const doc = documents.settings.doc.clone()
     reconcileYaml(doc, doc.contents, doc.toJS(), stateValue)
-    const rules = doc.get('rules', true)
-    if (isMap(rules)) {
-      const byId = new Map(rules.items.map(item => [String(item.key), item]))
-      rules.items = ids.map(id => byId.get(id)!)
-    }
+    const rules = doc.get('rules', true) as YAMLMap
+    const byId = new Map(rules.items.map(item => [String(item.key), item]))
+    rules.items = ids.map(id => byId.get(id)!)
     updates.set(RULES_SETTINGS_FILE, serializeWithoutSharedAlias(doc, stateValue, '保存会改变 YAML 共享引用'))
   }
 
