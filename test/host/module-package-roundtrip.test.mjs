@@ -178,7 +178,17 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   for (const comment of ['switch before key', 'enabled before key']) assert.ok(installedSettings.includes(comment), comment)
   const annotatedExport = await exportModulePackage(moduleRoot, { id: 'annotated-settings', mode: 'definition' })
   assert.deepEqual(parse(annotatedExport.content), parse(annotated))
+  const linked = parseDocument(annotatedExport.content)
+  const exportedLinks = [linked.get('variablesEnabled', true), linked.getIn(['rules', 0, 'enabled'], true), linked.get('flag', true)]
+  const anchorOf = node => isAlias(node) ? node.resolve(linked) : node
+  assert.ok(exportedLinks.every(node => anchorOf(node) === anchorOf(exportedLinks[0])), '导出后仍引用同一设置值')
   for (const comment of ['switch before key', 'enabled before key']) assert.ok(annotatedExport.content.includes(comment), comment)
+  const reused = annotated.replaceAll('annotated-settings', 'reused-anchor').replace('flag: *shared', 'flag: *shared\nsecond: &shared true\ncopy: *shared')
+  await install([{ path: 'module.yml', content: reused }], 'reused-anchor')
+  const distinct = parseDocument(readFileSync(join(moduleRoot, 'reused-anchor', 'rules', '_settings.yml'), 'utf8'))
+  const ruleSwitch = distinct.getIn(['rules', 'annotated', 'enabled'], true)
+  const flag = distinct.getIn(['module', 'flag'], true)
+  assert.ok(isAlias(flag) && flag.resolve(distinct) === ruleSwitch, '同名锚点按原先各自的引用分组')
   const settingsDoc = parseDocument(readFileSync(settingsFile, 'utf8'))
   settingsDoc.getIn(['rules', 'second', 'order'], true).comment = ' keep order comment'
   settingsDoc.setIn(['rules', 'second', 'enabled'], false)

@@ -283,11 +283,7 @@ function moduleMetadata(source: Record<string, unknown>, settings: ReadonlyMap<s
 }
 
 /** 切片合并后的排列可能将仍属于同一文件的标量引用移到锚点前。 */
-function preserveSettingsAliasOrder(source: ModuleDefinitionSnapshot['doc'], settings: ModuleDefinitionSnapshot['doc']): void {
-  const anchors = new Map<string, Scalar | null>()
-  visit(source, { Value(_key, node) {
-    if (node.anchor) anchors.set(node.anchor, !anchors.has(node.anchor) && isScalar(node) ? node : null)
-  } })
+function preserveSettingsAliasOrder(settings: ModuleDefinitionSnapshot['doc']): void {
   const firstUses = new Map<string, Alias>()
   const replacements = new Map<Scalar | Alias, Scalar | Alias>()
   visit(settings, {
@@ -296,9 +292,8 @@ function preserveSettingsAliasOrder(source: ModuleDefinitionSnapshot['doc'], set
     },
     Scalar(key, node) {
       if (key === 'key' || !node.anchor) return
-      const original = anchors.get(node.anchor)
       const alias = firstUses.get(node.anchor)
-      if (!original || !alias || original.range?.[0] !== node.range?.[0]) return
+      if (!alias) return
       const target = node.clone() as Scalar
       target.comment = alias.comment
       target.commentBefore = alias.commentBefore
@@ -314,7 +309,9 @@ function preserveSettingsAliasOrder(source: ModuleDefinitionSnapshot['doc'], set
 
 function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, string> {
   const { contents, settings, variables, variablesEnabled } = projectedSnapshot(snapshot)
-  const source = snapshot.doc
+  const source = snapshot.doc.clone()
+  // 在重排节点前区分原文中同名的各组锚点，保证每个别名仍指向原目标。
+  renameConflictingAnchors(source, new Map())
   const rules = source.get('rules', true)
   const originals = new Map(isSeq(rules) ? rules.items.flatMap(rule => isMap(rule) ? [[rule.get('id'), rule] as const] : []) : [])
   const values = new Map((snapshot.source.rules as RuleDefinition[] | undefined)?.map(rule => [rule.id, rule]))
@@ -351,7 +348,7 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   const variableSwitch = (source.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')
   if (variableSwitch) stateMap.items.push(variableSwitch.clone())
   state.set('module', metadata.contents)
-  preserveSettingsAliasOrder(source, state)
+  preserveSettingsAliasOrder(state)
   expandRuleAliases(state, { rules: Object.fromEntries(ordered), module: metadataValues, variablesEnabled })
   const variablesFile = template.clone()
   const variableNode = source.get('variables', true)
@@ -626,7 +623,13 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
   const base = snapshot.doc
   const rules = base.get('rules', true)
   const anchors = new Map<string, number>()
-  renameConflictingAnchors(base, anchors)
+  const settingsDoc = files.settings.doc.clone()
+  renameConflictingAnchors(settingsDoc, anchors)
+  const metadata = settingsDoc.get('module', true) as YAMLMap
+  for (const { key, value } of metadata.items) {
+    const field = String(key)
+    if (field !== 'rules' && field !== 'variables' && field !== 'configOrder') base.set(field, value)
+  }
   if (Object.hasOwn(snapshot.source, 'variables')) {
     const original = files.variables.doc
     const node = (original.contents as YAMLMap).clone() as YAMLMap
@@ -635,13 +638,14 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
     base.set('variables', node)
   }
   if (isSeq(rules)) {
-    const settings = files.settings.doc.get('rules', true) as YAMLMap
+    const settings = settingsDoc.get('rules', true) as YAMLMap
     const order = base.get('configOrder', true)
     const states = new Map(settings.items.map(({ key, value }) => [String(key), value]))
     const positions = new Map(isMap(order) ? order.items.map(({ key, value }) => [String(key), value]) : [])
     rules.items = (snapshot.source.rules as RuleDefinition[]).map(rule => {
       const original = files.bodies.get(rule.id)!.doc
       const node = (original.contents as YAMLMap).clone() as YAMLMap
+      renameConflictingAnchors(node, anchors)
       const state = states.get(rule.id)
       reconcileYaml(base, node, original.toJS(), rule)
       mergeRuleComments(node, original)
@@ -651,23 +655,30 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
           if (!isScalar(key) || !isNode(value)) continue
           const target = key.value === 'order' ? positions.get(rule.id) : node.get(key.value, true)
           if (key.value === 'order' || isNode(target)) {
-            const receiver = isNode(target) ? target : node
+            let receiver = isNode(target) ? target : node
+            if (key.value === 'order' && isMap(order) && isNode(target)) {
+              receiver = value
+              order.set(rule.id, receiver)
+            } else if (key.value !== 'order') {
+              receiver = value
+              node.set(key.value, receiver)
+            }
             mergeRuleComments(receiver, key)
             mergeRuleComments(receiver, value)
           }
         }
       }
-      renameConflictingAnchors(node, anchors)
       return node
     })
   }
-  const enabled = files.settings.doc.get('variablesEnabled', true)
-  const enabledNode = base.get('variablesEnabled', true)
-  if (isNode(enabled) && isNode(enabledNode)) {
-    mergeRuleComments(enabledNode, enabled)
-    const key = (files.settings.doc.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')?.key
-    if (isNode(key)) mergeRuleComments(enabledNode, key)
+  const enabled = settingsDoc.get('variablesEnabled', true)
+  if (isNode(enabled) && base.has('variablesEnabled')) {
+    const key = (settingsDoc.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')?.key
+    if (isNode(key)) mergeRuleComments(enabled, key)
+    base.set('variablesEnabled', enabled)
   }
+  preserveSettingsAliasOrder(base)
+  expandRuleAliases(base, snapshot.source)
   const text = serializeWithoutSharedAlias(base, snapshot.source, '导出会改变 YAML 共享引用')
   return { text, revision: snapshot.revision }
 }
