@@ -4,7 +4,7 @@
 
 ## 规则动作的持久化约束
 
-规则的 `executionScope` 缺省为 `agent`，进程级命令规则使用 `process`。规则正文和启停由本地提交保存，随完整定义复制和导出。[宿主控制动作](engine-host-controls.md)
+规则的 `executionScope` 缺省为 `agent`，进程级命令规则使用 `process`。规则正文和启停由具名规则文件保存，随完整定义复制和导出。[宿主控制动作](engine-host-controls.md)
 
 委派额度归 `host-control/delegation-limits` 的 `value`：可选 `maxDepth`（非负安全整数）与 `askTimeout`（1–2147483 秒），至少一项。复用规则数字草稿与版本保存；清空撤销该字段，空对象与非法数字拒绝发布。
 
