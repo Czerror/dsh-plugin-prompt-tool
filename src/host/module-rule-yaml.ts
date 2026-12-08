@@ -59,11 +59,11 @@ function stamp(stat: BigIntStats): string {
   return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
 }
 
-function observe(copy: WorkingCopy, name: string): Observed {
+function observe(copy: WorkingCopy, name: string, managed = true): Observed {
   const file = join(copy.path, name)
   const start = lstatSync(file, { bigint: true, throwIfNoEntry: false })
   if (!start) return undefined
-  if (!start.isFile() || start.nlink !== 1n) return 'unsafe'
+  if (!managed || !start.isFile() || start.nlink !== 1n) return 'unsafe'
   const initial = stamp(start)
   const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
@@ -116,7 +116,7 @@ function readBaselines(copy: WorkingCopy): { file: FileObservation | undefined; 
 
 function assertUnchanged(copy: WorkingCopy, name: string, prior: FileObservation | undefined): void {
   copy.assertCurrent()
-  const current = observe(copy, name)
+  const current = observe(copy, name, prior !== undefined)
   if (current === 'unsafe' || current?.token !== prior?.token) throw conflict(name, '文件在操作期间发生变化，请重试')
 }
 
@@ -155,9 +155,9 @@ function fileSpellings(copy: WorkingCopy): Map<string, string | null> {
   return variants
 }
 
-function readWorkingFile(copy: WorkingCopy, name: string, spellings: ReturnType<typeof fileSpellings>): Observed {
+function readWorkingFile(copy: WorkingCopy, name: string, spellings: ReturnType<typeof fileSpellings>, managed = true): Observed {
   const present = spellings.get(portableName(name))
-  return present !== undefined && present !== name ? 'unsafe' : observe(copy, name)
+  return present !== undefined && present !== name ? 'unsafe' : observe(copy, name, managed)
 }
 
 export function refreshRuleYaml(directory: string): RuleYamlSnapshot {
@@ -172,8 +172,9 @@ export function refreshRuleYaml(directory: string): RuleYamlSnapshot {
     const files: RuleYamlSnapshot['files'] = []
     const writes: Array<{ name: string; prior: FileObservation | undefined; text: string; next: Baseline }> = []
     for (const [name, baseRevision] of members) {
-      const observed = readWorkingFile(copy, name, spellings)
-      const base = baseFor(entries.get(name), observed)
+      const entry = entries.get(name)
+      const observed = readWorkingFile(copy, name, spellings, entry !== undefined)
+      const base = baseFor(entry, observed)
       if (observed === 'unsafe' || (observed && !base)) {
         files.push({ name, status: 'conflict' })
       } else if (observed && observed.byteRevision !== base?.byteRevision) {
@@ -224,8 +225,9 @@ export function readRuleYamlDrafts(directory: string, names: readonly string[], 
   const spellings = fileSpellings(copy)
   return names.map(name => {
     if (!members.has(name)) throw conflict(name, '文件不是当前模块的可编辑成员')
-    const file = readWorkingFile(copy, name, spellings)
-    const base = baseFor(entries.get(name), file)
+    const entry = entries.get(name)
+    const file = readWorkingFile(copy, name, spellings, entry !== undefined)
+    const base = baseFor(entry, file)
     if (!file || file === 'unsafe' || !base || !baselines) throw conflict(name, '缺少已生成的普通文件或比较基线')
     let text: string
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes) } catch {

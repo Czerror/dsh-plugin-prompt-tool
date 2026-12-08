@@ -11,9 +11,6 @@ import { invalidateModuleSpec } from './module-spec.ts'
 import { canonicalDirectory, ModuleWriteError, record, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import { RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 
-export { RuleYamlApplyError } from './module-rule-yaml.ts'
-
-const bodyFields = new Set(['id', 'name', 'executionScope', 'layer', 'if', 'then', 'else'])
 const stateFields = new Set(['order', 'enabled', 'group', 'groupScope', 'exclusive'])
 type RuleState = { rules: Record<string, RuleSettings>; variablesEnabled: boolean }
 
@@ -30,8 +27,8 @@ function readYaml(draft: RuleYamlDraft): unknown {
 
 function readBody(value: unknown, id: string): RuleContent {
   if (!record(value) || value.id !== id) throw new ModuleWriteError(`规则 id 必须为 ${id}`)
-  const unknown = Object.keys(value).filter(key => !bodyFields.has(key))
-  if (unknown.length) throw new ModuleWriteError(`规则正文含不允许的字段：${unknown.join('、')}`)
+  const shared = Object.keys(value).filter(key => stateFields.has(key))
+  if (shared.length) throw new ModuleWriteError(`请在 ${RULES_SETTINGS_FILE} 编辑共享字段：${shared.join('、')}`)
   return value as unknown as RuleContent
 }
 
@@ -91,10 +88,6 @@ export function applyRuleYaml(directory: string, names: readonly string[]): Appl
             const entries = Object.entries(state.rules)
             if (entries.length !== current.rules.length || entries.some(([id]) => !Object.hasOwn(current.revisions.rules, id))) {
               throw new ModuleWriteError('共享设置必须恰好包含全部现有规则')
-            }
-            if (entries.some(([id, state]) => state.order !== current.configOrder[id])
-              && new Set(entries.map(([, rule]) => rule.order)).size !== entries.length) {
-              throw new ModuleWriteError('规则序号不能重复')
             }
             settings = state
           }
@@ -184,7 +177,11 @@ export function applyRuleYaml(directory: string, names: readonly string[]): Appl
         const text = serializeWithoutSharedAlias(doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
         prepared = validateModuleDefinitionText(dir, text)
       } catch (error) {
-        throw new RuleYamlApplyError(changedFiles, errorMessage(error), 400)
+        const reason = errorMessage(error)
+        // 引擎的顶层字段校验带数组位置；把它还原为对应的已选规则文件名。
+        const position = /^rules\[(\d+)\] unknown fields:/.exec(reason)
+        const id = position && Array.isArray(expected.rules) ? expected.rules[Number(position[1])]?.id : undefined
+        throw new RuleYamlApplyError(typeof id === 'string' && bodies.has(id) ? [id + '.yml'] : changedFiles, reason, 400)
       }
       try {
         committed = commitModuleDefinition(current, prepared.text, prepared, { locked: true, beforeReplace })
