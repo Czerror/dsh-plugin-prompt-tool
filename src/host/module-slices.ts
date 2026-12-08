@@ -210,10 +210,10 @@ function snapshotFromText(dir: string, text: string, validation: ModuleDefinitio
   const doc = parseDocument(text, { logLevel: 'silent' })
   if (doc.errors.length > 0) throw new ModuleWriteError(`模块 YAML 无法解析：${doc.errors[0]!.message}`)
   const source: unknown = doc.toJS()
-  return snapshotFromDocument(dir, text, doc, source, validation, undefined, validateRules)
+  return snapshotFromDocument(dir, text, () => doc, source, validation, undefined, validateRules)
 }
 
-function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
+function snapshotFromDocument(dir: string, raw: string | undefined, getDocument: () => ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
   namedRevision?: string, validateRules = true): ModuleDefinitionSnapshot {
   assertCanonicalRuleSource(source)
   if (source.id !== undefined && source.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
@@ -225,14 +225,16 @@ function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnT
   }, validateRules)
   const configOrder = Object.fromEntries(Object.entries(projected.settings).map(([id, settings]) => [id, settings.order]))
   const rules = projected.contents.map(content => { const { order: _order, ...settings } = projected.settings[content.id]!; return { ...content, ...settings } }).sort((left, right) => configOrder[left.id]! - configOrder[right.id]!)
-  let document: typeof doc | undefined = raw === undefined ? undefined : doc
+  let document: ReturnType<typeof parseDocument> | undefined
   let text = raw
   const snapshot = { dir, file: namedRevision === undefined ? join(dir, MODULE_DEFINITION_FILE) : join(dir, RULES_DIR, RULES_SETTINGS_FILE),
     get doc() {
       if (document === undefined) {
-        document = doc
-        reconcileYaml(document, document.contents, document.toJS(), source)
-        text = document.toString()
+        document = getDocument()
+        if (raw === undefined) {
+          reconcileYaml(document, document.contents, document.toJS(), source)
+          text = document.toString()
+        }
       }
       return document
     },
@@ -290,7 +292,6 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   const metadata = source.clone()
   const metadataValues = moduleMetadata(snapshot.source, ordered)
   reconcileYaml(metadata, metadata.contents, snapshot.source, metadataValues)
-  expandRuleAliases(metadata, metadataValues)
   const template = source.clone()
   template.comment = template.commentBefore = template.contents = null
   const state = template.clone()
@@ -298,24 +299,27 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   state.commentBefore = source.commentBefore
   const entries = state.createNode({}) as YAMLMap
   const sourceOrder = source.get('configOrder', true)
-  const orderNodes = new Map(isMap(sourceOrder) ? sourceOrder.items.map(({ key, value }) => [String(key), value]) : [])
+  const orderNodes = new Map(isMap(sourceOrder) ? sourceOrder.items.map(pair => [String(pair.key), pair]) : [])
   for (const [id, value] of ordered) {
     const node = state.createNode(value) as YAMLMap
     const original = originals.get(id)
-    for (const key of ['enabled', 'group', 'groupScope', 'exclusive']) {
-      const field = original?.get(key, true)
-      if (isNode(field)) node.set(key, field.clone())
-    }
-    const order = orderNodes.get(id)
-    if (isNode(order)) node.set('order', order.clone())
+    if (original) node.items = node.items.map(pair => {
+      const key = String(pair.key)
+      if (key !== 'order') return original.items.find(field => String(field.key) === key)?.clone() ?? pair
+      const order = orderNodes.get(id)
+      if (order && isNode(order.value)) {
+        pair.value = order.value.clone()
+        if (isNode(pair.key) && isNode(order.key)) mergeRuleComments(pair.key, order.key)
+      }
+      return pair
+    })
     entries.items.push(state.createPair(id, node))
   }
-  state.contents = state.createNode({}) as typeof state.contents
+  const stateMap = state.createNode({}) as YAMLMap
+  state.contents = stateMap as typeof state.contents
   state.set('rules', entries)
-  if (Object.hasOwn(snapshot.source, 'variablesEnabled')) {
-    const original = source.get('variablesEnabled', true)
-    state.set('variablesEnabled', isNode(original) ? original.clone() : variablesEnabled)
-  }
+  const variableSwitch = (source.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')
+  if (variableSwitch) stateMap.items.push(variableSwitch.clone())
   state.set('module', metadata.contents)
   expandRuleAliases(state, { rules: Object.fromEntries(ordered), module: metadataValues, variablesEnabled })
   const variablesFile = template.clone()
@@ -404,12 +408,14 @@ export function readNamedModuleMeta(directory: string) {
 }
 
 type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown; textRevision: string }
-function readNamedYaml(dir: string, file: string): NamedYaml {
+function readNamedYaml(dir: string, file: string, previous?: NamedYaml): NamedYaml {
   try {
     const bytes = readNamedRuleBytes(namedRulesDirectory(dir), file)
+    const textRevision = revisionOf(bytes)
+    if (previous?.textRevision === textRevision) return previous
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     const doc = parseLocal(text)
-    return { doc, value: doc.toJS(), textRevision: revisionOf(text) }
+    return { doc, value: doc.toJS(), textRevision }
   } catch (error) {
     throw new ModuleWriteError(file + '：' + String((error as Error).message ?? error), 400, 'module-broken')
   }
@@ -450,12 +456,15 @@ export function readNamedRuleSettings(dir: string): NamedSettings {
   return settings
 }
 
-export function readNamedRuleBody(dir: string, id: string) {
+type NamedBody = NamedYaml & { content: RuleContent; revision: string }
+export function readNamedRuleBody(dir: string, id: string, previous?: NamedBody): NamedBody {
   const name = id + '.yml'
-  const { doc, value, textRevision } = readNamedYaml(dir, name)
+  const yaml = readNamedYaml(dir, name, previous)
+  if (yaml === previous) return previous
+  const { value } = yaml
   if (!record(value) || value.id !== id) throw new ModuleWriteError(name + '：规则身份不匹配')
   const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = value
-  return { doc, content: content as unknown as RuleContent, revision: digest(value), textRevision }
+  return { ...yaml, content: content as unknown as RuleContent, revision: digest(value) }
 }
 
 export function readNamedVariables(dir: string) {
@@ -496,18 +505,21 @@ function namedSource(settings: NamedSettings, variables: Record<string, string>,
   return source
 }
 
-function readNamedDefinition(directory: string, validateRules: boolean): ModuleDefinitionSnapshot {
+function readNamedDefinition(directory: string, validateRules: boolean, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
   const meta = readNamedModuleMeta(directory)
   const settings = meta.settings
   if (!settings) return snapshotFromText(meta.dir, readDefinitionText(meta.dir).text, {}, validateRules)
   const variables = readNamedVariables(meta.dir)
-  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id)]))
+  const previousBodies = previous && namedDocuments.get(previous)?.bodies
+  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id, previousBodies?.get(id))]))
   const source = namedSource(settings, variables.value, bodies)
   const generation = namedDefinitionRevision(settings, variables, id => bodies.get(id)!.textRevision)
-  const doc = settings.doc.clone()
-  doc.contents = doc.get('module', true) as typeof doc.contents
-  expandRuleAliases(doc, settings.module)
-  const snapshot = snapshotFromDocument(meta.dir, undefined, doc, source, {}, generation, validateRules)
+  const snapshot = snapshotFromDocument(meta.dir, undefined, () => {
+    const doc = settings.doc.clone()
+    doc.contents = doc.get('module', true) as typeof doc.contents
+    expandRuleAliases(doc, settings.module)
+    return doc
+  }, source, {}, generation, validateRules)
   snapshot.revisions.settings = settings.revision
   snapshot.revisions.rules = Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision]))
   namedDocuments.set(snapshot, { settings, variables, bodies })
@@ -515,8 +527,8 @@ function readNamedDefinition(directory: string, validateRules: boolean): ModuleD
 }
 
 /** 编辑读取当前具名文件；完整语义编译属于装配和主动保存。 */
-export function loadModuleDefinition(directory: string): ModuleDefinitionSnapshot {
-  return readNamedDefinition(directory, false)
+export function loadModuleDefinition(directory: string, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
+  return readNamedDefinition(directory, false, previous)
 }
 
 export function loadValidatedModuleDefinition(directory: string): ModuleDefinitionSnapshot {
@@ -560,16 +572,20 @@ function mergeRuleComments(target: { comment?: string | null; commentBefore?: st
   }
 }
 
-function renameConflictingAnchors(node: Parameters<typeof visit>[0], used: Set<string>): void {
+function renameConflictingAnchors(node: Parameters<typeof visit>[0], nextSuffix: Map<string, number>): void {
   const renamed = new Map<string, string>()
   visit(node, (_key, item) => {
     if (isAlias(item)) item.source = renamed.get(item.source) ?? item.source
     else if (isNode(item) && item.anchor) {
       const original = item.anchor
       let name = original
-      for (let suffix = 2; used.has(name); suffix++) name = original + suffix
+      let suffix = nextSuffix.get(original)
+      if (suffix !== undefined) {
+        do { name = original + suffix++ } while (nextSuffix.has(name))
+        nextSuffix.set(original, suffix)
+      }
       renamed.set(original, name)
-      used.add(name)
+      nextSuffix.set(name, 2)
       item.anchor = name
     }
   })
@@ -582,7 +598,7 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
   if (!files) return { text: snapshot.text, revision: snapshot.revision }
   const base = snapshot.doc
   const rules = base.get('rules', true)
-  const anchors = new Set<string>()
+  const anchors = new Map<string, number>()
   renameConflictingAnchors(base, anchors)
   if (Object.hasOwn(snapshot.source, 'variables')) {
     const original = files.variables.doc
@@ -620,7 +636,11 @@ export function readModuleDefinitionExport(directory: string): {text: string; re
   }
   const enabled = files.settings.doc.get('variablesEnabled', true)
   const enabledNode = base.get('variablesEnabled', true)
-  if (isNode(enabled) && isNode(enabledNode)) mergeRuleComments(enabledNode, enabled)
+  if (isNode(enabled) && isNode(enabledNode)) {
+    mergeRuleComments(enabledNode, enabled)
+    const key = (files.settings.doc.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')?.key
+    if (isNode(key)) mergeRuleComments(enabledNode, key)
+  }
   const text = serializeWithoutSharedAlias(base, snapshot.source, '导出会改变 YAML 共享引用')
   return { text, revision: snapshot.revision }
 }

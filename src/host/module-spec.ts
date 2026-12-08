@@ -86,8 +86,8 @@ function withGlobalParams(spec: ModuleSpec, dir: string): ModuleSpec {
   return { ...spec, globalParams: params }
 }
 
-export function readRuntimeModuleSpec(dir: string): { spec: ModuleSpec; generation: string; signature: string } {
-  const snapshot = loadModuleDefinition(dir)
+export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof loadModuleDefinition>) {
+  const snapshot = loadModuleDefinition(dir, previous)
   const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
   const local = { ...inputs, id: inputs.id ?? basename(dir), rules: snapshot.rules,
     ruleRevisions: Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`])),
@@ -96,7 +96,7 @@ export function readRuntimeModuleSpec(dir: string): { spec: ModuleSpec; generati
   if (local.layerSettings !== undefined || local.params !== undefined) local.params = params
   const spec = freezeModuleValue(withGlobalParams(local, dir))
   const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
-  return { spec, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
+  return { spec, snapshot, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
 }
 
 /** 目录事实与参数只依赖非规则输入；规则正文的错误由规则读取入口回报。 */

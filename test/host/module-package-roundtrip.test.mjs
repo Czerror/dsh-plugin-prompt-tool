@@ -166,6 +166,14 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   assert.match(exportedSplit.content, /two: \*body/)
 
   const settingsFile = join(splitDirectory, '_settings.yml')
+  const annotated = 'id: annotated-settings\nname: annotated-settings\nmodules: []\n# switch before key\nvariablesEnabled: false\nrules:\n  - id: annotated\n    # enabled before key\n    enabled: &shared false\n    then: [{ id: text, kind: inject-text, config: { text: hi } }]\nflag: *shared\n'
+  await install([{ path: 'module.yml', content: annotated }], 'annotated-settings')
+  const installedSettings = readFileSync(join(moduleRoot, 'annotated-settings', 'rules', '_settings.yml'), 'utf8')
+  assert.match(installedSettings, /flag: \*shared/)
+  for (const comment of ['switch before key', 'enabled before key']) assert.ok(installedSettings.includes(comment), comment)
+  const annotatedExport = await exportModulePackage(moduleRoot, { id: 'annotated-settings', mode: 'definition' })
+  assert.deepEqual(parse(annotatedExport.content), parse(annotated))
+  for (const comment of ['switch before key', 'enabled before key']) assert.ok(annotatedExport.content.includes(comment), comment)
   const settingsDoc = parseDocument(readFileSync(settingsFile, 'utf8'))
   settingsDoc.getIn(['rules', 'second', 'order'], true).comment = ' keep order comment'
   settingsDoc.setIn(['rules', 'second', 'enabled'], false)

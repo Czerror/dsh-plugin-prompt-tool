@@ -635,7 +635,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
 
   // 模块设置变化时再算运行输入签名；普通请求沿用已接受的规则。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
-  type Definition = { dir: string; stamp: string; spec: ModuleSpec; generation: string; signature: string }
+  type Definition = { dir: string; stamp: string } & ReturnType<typeof readRuntimeModuleSpec>
   type DefinitionSource = Definition | { error: unknown; stamp?: string }
   const readSources = new Map<string, DefinitionSource>()
   const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[]) => new Map<string, DefinitionSource>(ids.map(id => {
@@ -648,7 +648,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       files.set(file, stamp)
       const previous = readSources.get(id)
       if (targets && !targets.includes(id) && previous?.stamp === stamp) return [id, previous]
-      return [id, { dir, stamp, ...readRuntimeModuleSpec(dir) }]
+      return [id, { dir, stamp, ...readRuntimeModuleSpec(dir, previous && 'snapshot' in previous ? previous.snapshot : undefined) }]
     } catch (error) {
       warnOnce(`模块 ${id} 读取失败：${failureReason(error)}`)
       return [id, { error, stamp }]

@@ -39,8 +39,6 @@ export function assertCrossModuleGroups(
     }
     if (!(rules as GroupRule[]).some(rule => rule.groupScope === 'cross-module' && typeof rule.group === 'string' && rule.group.trim() !== '')) continue
     try {
-      assertNoModuleLinks(directory)
-      assertNoModuleLinks(settings)
       accessSync(directory, constants.W_OK)
       accessSync(settings, constants.W_OK)
     } catch {
