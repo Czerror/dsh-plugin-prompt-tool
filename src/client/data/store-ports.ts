@@ -78,6 +78,8 @@ export interface InstructionFilesPort {
 
 /** 规则编辑：已绑定模块身份的规则事务与模板建卡。 */
 export interface RuleEditingPort {
+  /** 变更模块内容的目录刷新会推进此版本，供排序读取识别内容失效。 */
+  moduleContentRevision: number
   reconcileRules: () => void
   enqueueRuleTask: <T>(task: () => Promise<T>) => Promise<T>
   createTemplateRule: ReturnType<typeof createTemplateRuleWriter>

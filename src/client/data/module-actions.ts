@@ -11,6 +11,12 @@ export type ModuleActionResult<T> = BridgeResult<T> & {
   publication?: { pending: boolean; error?: string }
 }
 
+export interface ModuleNameRefresh {
+  moduleId: string
+  revision: string
+  previousRevision?: string
+}
+
 interface ModuleEnableState {
   busy: boolean
   publication?: ModuleActionResult<unknown>['publication']
@@ -21,20 +27,21 @@ interface ModuleEnableState {
 /** 模块修改与事实刷新共用保存队列；刷新失败不重放已提交的操作。 */
 export function createModuleActions(deps: {
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
-  refresh: () => Promise<boolean>
+  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
 }) {
-  const refresh = async (): Promise<boolean> => {
-    try { return await deps.refresh() } catch { return false }
+  const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
+    try { return await deps.refresh(nameChange) } catch { return false }
   }
-  const performWrite = async <T>(request: () => Promise<BridgeResult<T>>, refreshMeta = true): Promise<ModuleActionResult<T>> => {
+  const performWrite = async <T>(request: () => Promise<BridgeResult<T>>, refreshAfter: false | ((value: T) => Promise<boolean>) = () => refresh()): Promise<ModuleActionResult<T>> => {
     let result: BridgeResult<T>
     try { result = await request() } catch (error) { return { ok: false, message: errorMessage(error) } }
     if (!result.ok) return result
     const publication = readPublication(result.value as PublicationFields)
-    const refreshed = !refreshMeta || await refresh()
+    const refreshed = refreshAfter === false || await refreshAfter(result.value)
     return { ...result, ...(refreshed ? {} : { refreshError: 'module-refresh-failed' }), publication }
   }
-  const write = <T>(request: () => Promise<BridgeResult<T>>): Promise<ModuleActionResult<T>> => deps.enqueue(() => performWrite(request))
+  const write = <T>(request: () => Promise<BridgeResult<T>>, refreshAfter?: (value: T) => Promise<boolean>): Promise<ModuleActionResult<T>> =>
+    deps.enqueue(() => performWrite(request, refreshAfter))
 
   let enableState: ModuleEnableState = { busy: false, refreshFailed: false }
   let enableJobs = 0
@@ -58,7 +65,7 @@ export function createModuleActions(deps: {
     const retry = body.refreshOnly === true
     let change: Partial<ModuleEnableState> = {}
     try {
-      const result = await deps.enqueue(() => performWrite(() => bridgeCall('moduleEnable', body), !retry || enableState.refreshFailed))
+      const result = await deps.enqueue(() => performWrite(() => bridgeCall('moduleEnable', body), !retry || enableState.refreshFailed ? undefined : false))
       if (result.ok) {
         change = { publication: result.publication?.pending ? result.publication : undefined, refreshFailed: result.refreshError !== undefined }
       } else {
@@ -95,14 +102,17 @@ export function createModuleActions(deps: {
     subscribeEnable: (listener: () => void) => { enableListeners.add(listener); return () => { enableListeners.delete(listener) } },
     retryEnable,
     readName: (id: string) => bridgeCall('moduleName', {}, id),
-    rename: (id: string, name: string, expectedRevision: string) => write(() => bridgeCall('moduleName', { name, expectedRevision, expectedModuleId: id }, id)),
+    rename: (id: string, name: string, expectedRevision: string) => write(
+      () => bridgeCall('moduleName', { name, expectedRevision, expectedModuleId: id }, id),
+      ({ revision }) => refresh({ moduleId: id, revision, previousRevision: expectedRevision })),
     open: (id: string) => bridgeCall('moduleOpen', { id }),
     /** 下列 refreshOnly 只重建运行实例，不重跑创建/改名/启用/删除。 */
-    retryName: (id: string) => write(() => bridgeCall('moduleName', { refreshOnly: true }, id)),
+    retryName: (id: string) => write(() => bridgeCall('moduleName', { refreshOnly: true }, id),
+      ({ revision }) => refresh({ moduleId: id, revision })),
     retryClone: (id: string) => write(() => bridgeCall('moduleClone', { id, refreshOnly: true })),
     retryDuplicate: (id: string) => write(() => bridgeCall('moduleDuplicate', { id, refreshOnly: true })),
     retryDelete: (id: string) => write(() => bridgeCall('moduleDelete', { id, refreshOnly: true })),
-    refresh,
+    refresh: () => refresh(),
   }
 }
 export type ModuleActions = ReturnType<typeof createModuleActions>

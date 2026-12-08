@@ -205,8 +205,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (props.browse) { props.browse.expanded = key; props.browse.publish?.() }
     if (!props.browse?.publish) setExpanded(key)
   }
-  useEffect(() => { order.reset() }, [enabledModules.map(module => module.id).join('\u0000'), order.reset])
-  useEffect(() => { void order.load() }, [revisions, store.meta.modules, order.load])
+  const enabledModuleKey = enabledModules.map(module => module.id).join('\u0000')
+  useEffect(() => { order.reset() }, [enabledModuleKey, order.reset])
+  useEffect(() => { void order.load() }, [revisions, enabledModuleKey, store.moduleContentRevision, order.load])
   const saveOrder = async (sourceId: string, targetId: string): Promise<boolean> => {
     const cards = order.configs
     if (sortDisabled || order.snapshot === undefined || orderBlocked()) return false
