@@ -17,7 +17,7 @@ _Avoid_: 预设、profile、配置包、角色卡
 _Avoid_: 内置预设、包内预设、官方预设
 
 **模块定义（Module Definition）**：
-用于安装、显式导入和导出的完整 `module.yml`，包含规则、能力、参数、人设与工具策略。安装后，模块清单拥有非规则声明，具名规则切片拥有正文、共享设置和模块变量。[ADR-0017](docs/adr/0017-named-rule-files.md)
+用于安装、显式导入和导出的完整 `module.yml`，包含规则、能力、参数、人设与工具策略。首次安装后，模块级字段由 `_settings.yml` 的 `module` 段保存，正文、共享设置和模块变量来自对应具名文件。[ADR-0017](docs/adr/0017-named-rule-files.md)
 _Avoid_: 生成目录、配置文件、预设定义
 
 **规则切片（Rule Slices）**：

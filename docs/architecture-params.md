@@ -1,6 +1,6 @@
 # 后端参数框架
 
-模块用 `module.yml` 交换完整定义。安装后，模块清单和具名规则文件提供配装输入。写入前确定本次操作的编辑目标。字段以 `engine/rule-spec.mjs` 和 `src/shared/engine-params.ts` 为准，bridge 载荷见 `src/shared/bridge-contract.ts`。
+模块用 `module.yml` 交换完整定义。安装时模块元数据和规则内容分别写入具名文件，后续配装从这些文件读取。写入前确定本次操作的编辑目标。字段以 `engine/rule-spec.mjs` 和 `src/shared/engine-params.ts` 为准，bridge 载荷见 `src/shared/bridge-contract.ts`。
 
 ## 按问题查阅
 
@@ -18,7 +18,7 @@
 | 数据或行为 | 唯一所有者 | 派生面 |
 |---|---|---|
 | 规则、条件、动作、启停与互斥 | `rules/<id>.yml` 正文和 `rules/_settings.yml` | 配装时接受的规则快照 |
-| 共享引擎参数 | 本地清单的 layerSettings | `loadModuleSpec().params` 内部平铺适配 |
+| 共享引擎参数 | `rules/_settings.yml` 的 `module.layerSettings` | `loadModuleSpec().params` 内部平铺适配 |
 | 模块变量 | `rules/variables.yml` | 按需读取的模块变量值 |
 | 全局变量 | `$DSH_HOME/.prompt-tool/variables.yml` 的 variables 映射 | 两级有效值快照，不随模块导出 |
 | 会话变量 | 官方 storageDomain 的 `prompt_tool_session_variables` 域 | 按来源模块目录与真实会话隔离，运行有效值优先覆盖模块与全局 |
@@ -27,7 +27,7 @@
 | 人设正文与选项 | 规则切片中的 persona 动作 | 按真实受众聚合的官方有效声明 |
 | 自定义工具 | customTools | 经验证的内联运行输入 |
 | 外部来源事实 | 注入动作 params.source | 导入报告与导出元数据 |
-| 模块显示名称 | 本地清单的 name | 模块卡与编辑目标选择；不改变模块 ID 或目录 |
+| 模块显示名称 | `rules/_settings.yml` 的 `module.name` | 模块卡与编辑目标选择；不改变模块 ID 或目录 |
 
 当前格式的决策见 [ADR-0013](adr/0013-native-context-module-state.md)。模块不注册为官方会话预设、不保存会话绑定，不通过 settings 携带规则正文或大文本。
 
@@ -45,9 +45,9 @@
 
 ## 磁盘格式：规则与共享参数各有所有者
 
-工作台和外部编辑器共用具名规则文件。正文按规则 ID 命名，成员、启停、顺序及互斥保存在 `_settings.yml`，模块变量值保存在 `variables.yml`。工作台保存单条正文时只更新对应文件。清单继续保存非规则输入、声明面与完整定义的导出基底。[工作台操作](subsystems/ui-workbench.md#具名规则-yaml)
+工作台和外部编辑器共用具名规则文件。正文按规则 ID 命名，成员、启停、顺序及互斥保存在 `_settings.yml`，模块变量值保存在 `variables.yml`。工作台保存单条正文时只更新对应文件。同一个 `_settings.yml` 的 `module` 段保存身份、模块版本、能力和参数。[工作台操作](subsystems/ui-workbench.md#具名规则-yaml)
 
-启动或实际配装时读取具名规则并执行已有语义校验。在途步骤使用已接受的快照；冷启动时无法解析或配装的模块按文件报告并跳过。新安装从完整定义生成具名文件，旧对象格式由迁移入口按其已安装状态转入新格式。[升级与降级](asset-transfer.md#升级与降级)
+启动或实际配装时读取具名规则并执行已有语义校验。在途步骤使用已接受的快照；冷启动时无法解析或配装的模块按文件报告并跳过。首次安装从完整定义生成具名文件，导出从当前文件重组完整定义。[升级与降级](asset-transfer.md#升级与降级)
 
 规则顶层 layer 是注入动作缺省层及展示归属，不建立跨层总顺序。正文和内容策略属于动作，变量属于持久存储。读取叶子可投影稳定身份；映射写入覆盖 then、else、嵌套分支，保持原始条件、未改参数与注释，不写回编译展开或默认值。
 
