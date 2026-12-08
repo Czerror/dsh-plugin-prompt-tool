@@ -212,6 +212,19 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(await texts(agent), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-broken', 'isolated-healthy'])
   }
+  const recovered = readFileSync(named)
+  writeFileSync(named, 'id: [')
+  const newcomer = await h.makeAgent('isolated-newcomer')
+  assert.deepEqual(await texts(newcomer), ['USER', 'TEMPLATE-CHANGED'])
+  const beforeSave = readModuleRules(healthy)
+  const rule = structuredClone(beforeSave.rules[0])
+  rule.then[0].config.text = 'HEALTHY-SAVED'
+  delete rule.then[0].config.templateFile
+  const saved = editModuleRuleContent(healthy, { previousId: rule.id, rule }, beforeSave.revisions)
+  assert.equal(h.runtime.adoptAtNextRequest('isolated-healthy', saved.definitionRevision), true)
+  assert.deepEqual(await texts(newcomer), ['USER', 'HEALTHY-SAVED'], '定向保存健康模块不会挂回已跳过的坏模块')
+  writeFileSync(named, recovered)
+  await h.runtime.refresh('isolated-broken')
   const section = h.root.systemPrompt.section
   let rejectedMounts = 0
   t.mock.method(h.root.systemPrompt, 'section', function (config) {
@@ -222,12 +235,12 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     return section.call(this, config)
   })
   const oldGeneration = h.runtime.moduleGenerations('isolated-broken')[0].generation
+  write('isolated-healthy', 'HEALTHY-AFTER-RULE-FAILURE')
+  await h.runtime.refresh('isolated-healthy')
   const brokenDir = writeModuleFixture('isolated-broken', { modules: ['rule-engine'], promptConfigs: [
     { id: 'isolated-broken-section', layer: 'system-section', text: 'REJECTED' },
   ] })
   const newGeneration = loadModuleDefinition(brokenDir).revision
-  write('isolated-healthy', 'HEALTHY-AFTER-RULE-FAILURE')
-  await h.runtime.refresh('isolated-healthy')
   await assert.rejects(h.runtime.refresh('isolated-broken'), /HOST-SECTION-REJECTED/)
   const generations = h.runtime.moduleGenerations('isolated-broken')
   assert.deepEqual(new Set(generations.map(item => item.generation)), new Set([oldGeneration, newGeneration]))

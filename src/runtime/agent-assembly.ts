@@ -638,21 +638,22 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   // 提交记录变化时再算运行输入签名；纯变量值变化不触发重挂。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
   type Definition = { dir: string; stamp: string; spec: ModuleSpec; generation: string; signature: string }
-  type DefinitionSource = Definition | { error: unknown }
-  const readSources = new Map<string, Definition>()
+  type DefinitionSource = Definition | { error: unknown; stamp?: string }
+  const readSources = new Map<string, DefinitionSource>()
   const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[], deltas?: ReadonlySet<string>) => new Map<string, DefinitionSource>(ids.map(id => {
+    let stamp: string | undefined
     try {
       assertModuleId(id)
       const dir = resolveModuleDir(id, options.moduleRoot)
       const file = join(dir, RULES_DIR, MODULE_LOCAL_COMMIT_FILE)
-      const stamp = fileStamp(file)
+      stamp = fileStamp(file)
       files.set(file, stamp)
       const previous = readSources.get(id)
       if (targets && !targets.includes(id) && previous?.stamp === stamp) return [id, previous]
       return [id, { dir, stamp, ...runtimeReader.read(dir, { fresh: !deltas?.has(id) }) }]
     } catch (error) {
       warnOnce(`模块 ${id} 读取失败：${failureReason(error)}`)
-      return [id, { error }]
+      return [id, { error, stamp }]
     }
   }))
   const sourceSignature = (source: DefinitionSource): string =>
@@ -927,9 +928,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     processControls.retain(ids)
     for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
     processStamp = assemblyStamp(ids)
-    for (const id of readSources.keys()) if (!definitions.has(id)) readSources.delete(id)
-    for (const [id, source] of definitions) if ('signature' in source) readSources.set(id, source)
-    runtimeReader.retain([...readSources.values()].map(source => source.dir))
+    readSources.clear()
+    for (const [id, source] of definitions) {
+      const prepared = preparedDefinitions.get(id)
+      readSources.set(id, prepared && 'error' in prepared ? { error: prepared.error, stamp: source.stamp } : source)
+    }
+    runtimeReader.retain([...readSources.values()].flatMap(source => 'dir' in source ? [source.dir] : []))
     publicationDependencies = observed
     watchSources(ids)
     for (const { agent, prepared } of candidates) {
