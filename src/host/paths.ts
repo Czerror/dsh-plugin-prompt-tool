@@ -49,16 +49,9 @@ export const userSkillsDir = (): string => join(dshHome(), 'skills')
  */
 export const modulesDir = (): string => join(storageRoot(), 'modules')
 
-/**
- * 模块定义文件名：`<模块根>/<id>/module.yml`。
- *
- * 与 `rules/` 运行切片和 `memory.md` 等用户资产同目录。
- * 旧形态的 `preset.yml` **不做兼容读取**：实测真实数据（beta 形态遗留）已经是本名，
- * 且仓库从 `02754cc` 起就没有 `preset.yml` 形态的用户数据；读到旧名目录时由
- * `listModules` 给出明确诊断，而不是静默跳过。
- */
+/** 包内模板、显式安装与交换导出的完整模块定义。 */
 export const MODULE_DEFINITION_FILE = 'module.yml'
-/** 完整模块定义的确定性运行切片；仅 module.yml 接受人工编辑。 */
+/** 已安装模块的规则正文、共享设置和变量，供工作台与外部编辑器直接读写。 */
 export const RULES_DIR = 'rules'
 export const RULES_SETTINGS_FILE = '_settings.yml'
 export const RULES_VARIABLES_FILE = 'variables.yml'

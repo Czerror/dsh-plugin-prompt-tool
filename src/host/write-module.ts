@@ -60,7 +60,7 @@ export function buildModuleCandidate(
   source: string,
   targetId: string,
   agentsText?: string,
-  options: { validate?: boolean } = {},
+  options: { validate?: boolean; checkSource?: (snapshot: ModuleDefinitionSnapshot) => void } = {},
 ): void {
   const builtin = findModuleDir(packageModulesDir(), basename(source))
   const isBuiltin = builtin !== undefined && resolve(source) === resolve(builtin)
@@ -80,17 +80,20 @@ export function buildModuleCandidate(
   }
   let doc: ModuleDefinitionSnapshot['doc']
   if (isBuiltin) {
-    if (renamed) {
-      const file = join(source, MODULE_DEFINITION_FILE)
-      const before = lstatSync(file, { bigint: true })
-      const assets = directoryVersionOf(source, includesAsset)
-      doc = loadValidatedModuleDefinition(source).doc
+    const file = join(source, MODULE_DEFINITION_FILE)
+    const before = renamed ? lstatSync(file, { bigint: true }) : undefined
+    const assets = renamed ? directoryVersionOf(source, includesAsset) : undefined
+    const snapshot = loadValidatedModuleDefinition(source)
+    options.checkSource?.(snapshot)
+    doc = snapshot.doc
+    if (before) {
       copyAssets()
       const after = lstatSync(file, { bigint: true })
       if (directoryVersionOf(source, includesAsset) !== assets || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs
         || before.mtimeNs !== after.mtimeNs || after.isSymbolicLink()) throw new Error('复制期间模块定义或附件发生变化')
-    } else doc = loadValidatedModuleDefinition(source).doc
+    }
   } else doc = withModuleLock(dirname(source), basename(source), () => {
+    options.checkSource?.(loadModuleDefinition(source))
     const before = directoryVersionOf(source, includesAsset)
     if (before === null) throw new Error('复制来源模块不存在')
     const definition = readModuleDefinitionExport(source)
@@ -139,11 +142,10 @@ export function writeModule(options: WriteModuleOptions): string {
   const targetId = options.targetModuleId ?? options.moduleId
   assertModuleId(targetId)
   const source = options.sourceDir ?? resolveModuleDir(options.moduleId, root)
-  validateModule(loadModuleDefinition(source), options.warn)
   const target = assertModuleDirectory(root, targetId, true)
   const targetVersion = directoryVersionOf(target)
   if (resolve(source) === resolve(target)) {
-    loadModuleDefinition(target)
+    validateModule(loadModuleDefinition(target), options.warn)
     withModuleLock(root, targetId, () => {
       assertModuleDirectory(root, targetId)
       writeContentAssets(target, options.agentsInstructionText)
@@ -155,7 +157,8 @@ export function writeModule(options: WriteModuleOptions): string {
     root,
     id: targetId,
     expectedVersion: targetVersion,
-    build: (candidate) => buildModuleCandidate(candidate, source, targetId, options.agentsInstructionText),
+    build: (candidate) => buildModuleCandidate(candidate, source, targetId, options.agentsInstructionText,
+      { checkSource: snapshot => validateModule(snapshot, options.warn) }),
   })
   if (result.state === 'conflict') throw new ModuleWriteError('模块安装期间目标已变化，未覆盖', 409, 'rules-conflict')
   if (result.state === 'recovery-required') {

@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -190,9 +191,9 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   const valid = readFileSync(named)
   writeFileSync(named, 'id: [')
   const healthy = writeModuleFixture('isolated-healthy', { modules: ['rule-engine'], promptConfigs: [
-    { id: 'isolated-healthy', templateFile: 'body.txt', position: 'after-user' },
-  ] }, { 'body.txt': 'HEALTHY' })
-  const template = join(healthy, 'body.txt')
+    { id: 'isolated-healthy', templateFile: 'body.json', position: 'after-user' },
+  ] }, { 'body.json': JSON.stringify({ text: 'HEALTHY' }) })
+  const template = join(healthy, 'body.json')
   const h = await liveAssembly(t, () => ['isolated-broken', 'isolated-healthy'])
   const agents = [await h.makeAgent('isolated-main'), await h.makeAgent('isolated-child', 1)]
   assert.deepEqual(h.runtime.moduleGenerations('isolated-broken'), agents.map(agent => ({ agentId: agent.id })))
@@ -202,7 +203,7 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-healthy'])
   }
   assert.ok(h.warnings.some(message => message.includes('isolated-broken')), '诊断标识故障模块')
-  writeFileSync(template, 'TEMPLATE-CHANGED')
+  writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-CHANGED' }))
   await h.assemble(agents[0])
   for (const agent of agents) assert.deepEqual(await texts(agent), ['USER', 'TEMPLATE-CHANGED'], '已启用来源按实际模板更新')
   writeFileSync(named, valid)
@@ -213,10 +214,22 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(await texts(agent), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-broken', 'isolated-healthy'])
   }
+  writeFileSync(template, '{')
+  await assert.rejects(h.runtime.refresh('isolated-healthy'), /templateFile/)
+  await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
+  assert.deepEqual(await texts(agents[0]), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
+  writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-FIXED' }))
+  let current = await texts(agents[0])
+  for (let i = 0; i < 30 && !current.includes('TEMPLATE-FIXED'); i++) {
+    await delay(50)
+    current = await texts(agents[0])
+  }
+  assert.deepEqual(current, ['USER', 'RECOVERED', 'TEMPLATE-FIXED'])
+  assert.deepEqual(await texts(agents[1]), ['USER', 'RECOVERED', 'TEMPLATE-FIXED'])
   const recovered = readFileSync(named)
   writeFileSync(named, 'id: isolated-broken\nthen: [{id: invalid, kind: unknown-fixture-action}]\n')
   const newcomer = await h.makeAgent('isolated-newcomer')
-  assert.deepEqual(await texts(newcomer), ['USER', 'TEMPLATE-CHANGED'])
+  assert.deepEqual(await texts(newcomer), ['USER', 'TEMPLATE-FIXED'])
   assert.ok(h.warnings.some(message => message.includes('unknown-fixture-action')), '配装报告可解析规则的语义错误')
   const beforeSave = readModuleRules(healthy)
   const rule = structuredClone(beforeSave.rules[0])
@@ -281,7 +294,7 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
 })
 
 test('热更新：空启用表到多模块、配置启停与拒绝后重试都更新同一个 Agent，重复刷新不重复注入', async (t) => {
-  const { setModuleEnabled, enabledModuleIds } = await import('../../src/host/config-store.ts')
+  const { setModuleEnabled, enabledModuleIds, writeGlobalLayerSettings } = await import('../../src/host/config-store.ts')
   for (const id of ['hot-a', 'hot-b']) writeModuleFixture(id, {
     modules: ['prompt-config-engine'],
     variables: { label: id },
@@ -327,6 +340,7 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   assert.deepEqual(await injected(), ['USER', 'hot-b'])
   writeModuleFixture('hot-a', {
     modules: ['prompt-config-engine'],
+    layerSettings: { 'agent-request': { modelTemperature: 0.1 } },
     promptConfigs: [{ id: 'hot-a', text: 'CHANGED', position: 'after-user' }],
   })
   await h.runtime.refresh('hot-a')
@@ -338,6 +352,14 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   await h.runtime.refresh('hot-b')
   assert.equal(h.runtime.moduleGenerations('hot-b')[0].generation, acceptedGeneration)
   assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'])
+  const requestTemperature = async () => (await h.root.waterfall(scopeTarget(agent, agent), 'agent/request',
+    { agent, signal: new AbortController().signal }, async () => ({}))).temperature
+  writeGlobalLayerSettings(moduleRoot, { modelTemperature: 0.3 })
+  await h.runtime.refresh()
+  assert.equal(await requestTemperature(), 0.3)
+  writeGlobalLayerSettings(moduleRoot, { modelTemperature: 0.7 })
+  await h.runtime.refresh('hot-a')
+  assert.equal(await requestTemperature(), 0.7, '定向发布 A 时，B 也要采用变化后的全局参数')
   const named = join(changed, 'rules', 'hot-b.yml')
   const original = readFileSync(named)
   writeFileSync(named, 'id: [')

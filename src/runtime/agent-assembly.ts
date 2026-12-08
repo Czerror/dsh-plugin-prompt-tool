@@ -636,7 +636,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   // 模块设置变化时再算运行输入签名；普通请求沿用已接受的规则。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
   type Definition = { dir: string; stamp: string } & ReturnType<typeof readRuntimeModuleSpec>
-  type DefinitionSource = Definition | { error: unknown; stamp?: string }
+  type DefinitionSource = Definition | { error: unknown; stamp?: string; dependencies?: ReadonlyMap<string, string> }
   const readSources = new Map<string, DefinitionSource>()
   const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[]) => new Map<string, DefinitionSource>(ids.map(id => {
     let stamp: string | undefined
@@ -647,7 +647,9 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       stamp = fileStamp(file)
       files.set(file, stamp)
       const previous = readSources.get(id)
-      if (targets && !targets.includes(id) && previous?.stamp === stamp) return [id, previous]
+      // 模板可能已修复，模块设置戳依然相同。
+      if (targets && !targets.includes(id) && previous?.stamp === stamp
+        && (!('error' in previous) || previous.dependencies === undefined || dependenciesCurrent(previous.dependencies))) return [id, previous]
       return [id, { dir, stamp, ...readRuntimeModuleSpec(dir, previous && 'snapshot' in previous ? previous.snapshot : undefined) }]
     } catch (error) {
       warnOnce(`模块 ${id} 读取失败：${failureReason(error)}`)
@@ -699,7 +701,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
   }
   const replace = async (targets: readonly Agent[], retry: readonly string[] | boolean = false, attempt = 0,
-    expected?: { id: string; generation: string }, moduleIds?: readonly string[]): Promise<void> => {
+    expected?: { id: string; generation: string }, moduleIds?: readonly string[]): Promise<boolean> => {
     const files = new Map([options.moduleRoot, userModulesDir()].map(root => {
       const file = enableTablePath(root)
       return [file, fileStamp(file)] as const
@@ -710,11 +712,15 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     // 部署配置属于整份装配，读取失败不能伪装成每个模块各自失败。
     readGlobalLayerSettings(options.moduleRoot)
     const ids = [...options.enabledModules()]
+    const stamp = assemblyStamp(ids)
+    const scopedIds = stamp === processStamp ? moduleIds : undefined
     watchSources()
     const live = targets.filter(agent => active && !disposed.has(agent))
+    const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
+      ids.includes(id) || mounts.get(agent.id)?.moduleIds.includes(id)))
     const failures: Error[] = []
     const candidates = []
-    const definitions = readDefinitions(ids, files, moduleIds)
+    const definitions = readDefinitions(ids, files, scopedIds)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
       if ('error' in source) throw source.error
@@ -724,12 +730,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const batchCurrent = (): boolean => JSON.stringify(options.enabledModules()) === JSON.stringify(ids)
       && dependenciesCurrent(files, fileStamp) && dependenciesCurrent(observed)
     const stale = new Error('模块定义在准备期间持续变化，已安排重新发布')
-    const retryChanged = (): Promise<void> => {
+    const retryChanged = (): Promise<boolean> => {
       if (attempt < 3) return replace(targets, retry, attempt + 1, expected, moduleIds)
       publication.schedule()
       throw stale
     }
-    const preparedDefinitions = new Map<string, { item: PreparedAssembly; dependencies: Map<string, string>; version: string } | { error: unknown }>()
+    const preparedDefinitions = new Map<string, { item: PreparedAssembly; dependencies: Map<string, string>; version: string } | { error: unknown; dependencies: Map<string, string> }>()
     const prepare = async (id: string, source: Definition) => {
       let result = preparedDefinitions.get(id)
       if (result === undefined) {
@@ -740,7 +746,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
             if (!observed.has(file)) observed.set(file, dependencies.get(file)!)
           })
           result = { item, dependencies, version: source.signature + JSON.stringify([...dependencies]) }
-        } catch (error) { result = { error } }
+        } catch (error) { result = { error, dependencies } }
         preparedDefinitions.set(id, result)
       }
       if ('error' in result) throw result.error
@@ -754,7 +760,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const processCandidates = new Map<string, PreparedAssembly | null>()
     for (const [id, source] of definitions) {
       try {
-        if ('error' in source) throw source.error
+        if ('error' in source) {
+          // 缓存的失败也要保留它实际读到的依赖，等待文件变化触发重试。
+          for (const [file, version] of source.dependencies ?? []) if (!observed.has(file)) observed.set(file, version)
+          throw source.error
+        }
         if (!source.spec.rules?.some(rule => rule.executionScope === 'process')) { processCandidates.set(id, null); continue }
         const old = processSources.get(id)
         if (old !== undefined && sourceInputs.get(old)?.signature === source.signature && currentDependencies(old)) {
@@ -772,7 +782,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         failures.push(new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }))
       }
     }
-    for (const agent of live) {
+    for (const agent of affected) {
       const previous = mounts.get(agent.id)
       if (retry === true) rejectedVersions.delete(agent)
       else if (Array.isArray(retry)) for (const id of retry) rejectedVersions.get(agent)?.delete(id)
@@ -829,13 +839,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
     // 准备期会让出事件循环；变更中的候选不得盖上较新定义的版本戳。
     if (!batchCurrent()) return retryChanged()
-    const stamp = assemblyStamp(ids)
     for (const item of candidates.flatMap(candidate => candidate.prepared)) {
       for (const id of item.skippedOfficialRows) {
         warnOnce(`模块 ${item.moduleId} 声明官方 recipe 行 ${id}；该行只能由会话原有预设提供，本插件不挂载官方包`)
       }
     }
-    if (!active) return
+    if (!active) return false
     await readPersonaKnowledge()
     if (!batchCurrent()) return retryChanged()
     const validatePrepared = (agent: Agent, prepared: PreparedAssembly[]): void => {
@@ -910,13 +919,13 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (error === stale) return retryChanged()
       throw error
     }
-    if (!active) return
+    if (!active) return false
     // Agent 批次异常会在上面回滚并抛出；process 只在该批次可发布后提交。
     for (const [id, item] of processCandidates) {
       if (item === null && !processSources.has(id)) continue
       let accepted = false
       await processControls.publish(id, item, () => accepted = active && batchCurrent())
-      if (!active) return
+      if (!active) return false
       if (!accepted) return retryChanged()
       if (item === null) processSources.delete(id)
       else processSources.set(id, item)
@@ -924,11 +933,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
     processControls.retain(ids)
     for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
-    processStamp = assemblyStamp(ids)
+    processStamp = stamp
     readSources.clear()
     for (const [id, source] of definitions) {
       const prepared = preparedDefinitions.get(id)
-      readSources.set(id, prepared && 'error' in prepared ? { error: prepared.error, stamp: source.stamp } : source)
+      readSources.set(id, prepared && 'error' in prepared ? { ...prepared, stamp: source.stamp } : source)
     }
     publicationDependencies = observed
     watchSources()
@@ -944,6 +953,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
     }
     if (failures.length > 0) throw new AggregateError(failures, failures.map(failureReason).join('；'))
+    return affected.length === live.length
   }
   const install = async (agent: Agent): Promise<void> => {
     knownAgents.add(agent)
@@ -954,22 +964,16 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     warn: message => warn(message),
     publish: (moduleIds, retry, expected) => serial(async () => {
       if (!active) return
-      const enabled = options.enabledModules()
       const known = new Set<Agent>([...(ctx.get('agents')?.list() ?? []), ...knownAgents, ...[...mounts.values()].map(mount => mount.agent)])
-      const live = [...known].filter(agent => !disposed.has(agent))
-      const targets = live.filter(agent => moduleIds === undefined || moduleIds.some(id =>
-        enabled.includes(id) || mounts.get(agent.id)?.moduleIds.includes(id)))
       if (moduleIds === undefined) {
         adoptingDeferred = deferredRules.size > 0
         deferredRules.clear()
       } else for (const id of moduleIds) if (deferredRules.delete(id)) adoptingDeferred = true
-      const publish = () => replace(targets, retry, 0, expected, moduleIds)
+      const publish = () => replace([...known], retry, 0, expected, moduleIds)
       try {
-        if (expected) await withModuleLock(options.moduleRoot, expected.id, publish)
-        else await publish()
+        return expected ? await withModuleLock(options.moduleRoot, expected.id, publish) : await publish()
       }
       finally { adoptingDeferred = false; isCurrentPublication = undefined }
-      return targets.length === live.length
     }),
   })
   const activeAgents = (): Agent[] => [...new Set<Agent>([...(ctx.get('agents')?.list() ?? []), ...knownAgents])]
