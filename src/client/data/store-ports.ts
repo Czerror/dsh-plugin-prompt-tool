@@ -63,14 +63,12 @@ export interface VariablesPort {
   retryModuleVariablesPublication: (moduleId: string) => Promise<boolean>
 }
 
-/** 指令文件：草稿池读取、显式保存、离开前保存、重读与逐文件策略。 */
+/** 指令文件：草稿池读取、显式保存、重读与逐文件策略。 */
 export interface InstructionFilesPort {
   getInstructionPool: () => InstructionDraftPool
   /** 指令卡正文镜像进草稿池：fileId 是身份，text 是这条通道唯一接受的字段。 */
   patchInstructionText: (fileId: string, text: string) => void
   persistInstructionFiles: (fileIds?: readonly string[]) => Promise<boolean>
-  /** 离开前保存：只管全局开关与指令文件两个域（规则草稿由各自的 rule editor 负责）。 */
-  persistBeforeLeave: () => Promise<boolean>
   reloadInstructionFile: (fileId: string) => Promise<void>
   instructionPolicy: InstructionPolicySnapshot
   updateInstructionPolicy: (fileId: string, override: InstructionPolicyFileOverride | null) => Promise<boolean>

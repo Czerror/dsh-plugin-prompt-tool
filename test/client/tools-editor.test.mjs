@@ -17,13 +17,15 @@ function draftOf(moduleId) {
 function harness(request) {
   const draft = draftOf('module-a')
   const calls = []
+  let declarations = 0
   const editor = createToolsEditor('module-a', draft, {
     reader: { load: () => request({ expectedModuleId: 'module-a' }) },
     request: async body => { calls.push(structuredClone(body)); return request(body) },
     isCurrent: () => true,
     changed: () => {},
+    onDeclared: () => { declarations += 1 },
   })
-  return { draft, editor, calls }
+  return { draft, editor, calls, get declarations() { return declarations } }
 }
 
 test('tools owner：读取落地草稿，迟到应答不落地也不改状态', async () => {
@@ -68,7 +70,18 @@ test('tools owner：读期间用户改过草稿时不覆盖；读失败保草稿
   assert.deepEqual(failing.tools, [], '读失败不改草稿')
 })
 
-test('tools owner：保存做空 key 清理；失败保草稿且不污染 error', async () => {
+test('tools owner：首写拒绝保留草稿和错误，成功才刷新模块声明', async () => {
+  const failing = harness(async () => fail('写失败'))
+  failing.draft.tools = [tool('kept')]
+  failing.draft.loaded = true
+  const rejected = await failing.editor.save()
+  assert.equal(rejected.ok, false)
+  assert.equal(failing.declarations, 0, '首写拒绝不刷新模块声明')
+  assert.equal(failing.draft.saveError, '写失败')
+  assert.equal(failing.draft.error, '', '可继续编辑和保存')
+  assert.deepEqual(failing.draft.tools.map(item => item.id), ['kept'], '保存失败保住草稿')
+  assert.equal(failing.draft.saving, false, '保存失败也要清 saving')
+
   const h = harness(async (body) => ok(body.customTools === undefined ? [tool('server')] : [tool('saved')]))
   await h.editor.load()
   h.editor.mutate([tool('draft', { parameters: { '': '待编辑行', keep: 1 } })])
@@ -77,16 +90,9 @@ test('tools owner：保存做空 key 清理；失败保草稿且不污染 error'
   const saved = await h.editor.save()
   assert.equal(saved.ok, true)
   assert.deepEqual(h.calls[0].customTools, [tool('renamed', { name: 'draft', parameters: { keep: 1 } })], '空 key 待编辑行在保存前清理')
+  assert.deepEqual(h.draft.tools, h.draft.saved, '已保存的工具与持久化参数一致')
+  assert.equal(h.declarations, 1)
   assert.equal(h.draft.saving, false, '保存结束清 saving')
-
-  const failing = harness(async (body) => body.customTools === undefined ? ok([]) : fail('写失败'))
-  failing.draft.tools = [tool('kept')]
-  failing.draft.loaded = true
-  const rejected = await failing.editor.save()
-  assert.equal(rejected.ok, false)
-  assert.equal(failing.draft.error, '', '保存失败不写草稿 error（提示由调用方给）')
-  assert.deepEqual(failing.draft.tools.map(item => item.id), ['kept'], '保存失败保住草稿')
-  assert.equal(failing.draft.saving, false, '保存失败也要清 saving')
 })
 
 test('tools owner：发布重试只发 refreshOnly，不重写工具定义', async () => {
@@ -116,7 +122,7 @@ test('tools owner：保存与发布重试跨视图完成，读取与模板不抢
   }
   const editor = createToolsEditor('module-a', draft, deps)
   const loading = editor.load()
-  editor.mutate([tool('mine')])
+  editor.mutate([tool('mine', { parameters: {} })])
   const saving = editor.save()
   active = false
   draft.refresh = () => { currentNotices += 1 }
@@ -134,6 +140,9 @@ test('tools owner：保存与发布重试跨视图完成，读取与模板不抢
   assert.equal(await inserting, 'failed')
   assert.equal(await loading, false, '保存前的在途读已失效')
   assert.deepEqual(draft.saved, [tool('mine')])
+  assert.deepEqual(draft.tools, draft.saved, '空参数统一省略，失焦不会重写同一工具')
+  assert.equal(await remounted.load(), true)
+  assert.equal(reads, 1, '确认写入后不再补发先前失效的读取')
   assert.equal(draft.publicationPending, true)
   assert.equal(draft.publicationError, 'publish failed')
   assert.equal(oldNotices, noticesBefore, '旧视图不再收到通知')
