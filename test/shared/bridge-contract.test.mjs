@@ -233,15 +233,16 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(rulesRead.status, 200)
   const initialRules = JSON.parse(rulesRead.body).value
   effectiveGeneration = initialRules.definitionRevision
-  assert.deepEqual(JSON.parse(rulesRead.body).value.rules.map(rule => rule.id), ['keep'], '声明门与规则读取使用本地提交')
-  const rulesBytes = readFileSync(rulesFile)
+  assert.deepEqual(initialRules.rules.map(rule => rule.id), ['keep'], '清单声明与具名正文可独立读回')
+  const namedRule = join(rulesDir, 'rules', 'keep.yml')
+  const rulesBytes = readFileSync(namedRule)
   const rejected = fakeRes()
   await rulesHandler(fakeReq({ body: {
     expectedModuleId: 'compact-rejection', compactEdit: true,
     expectedRevisions: initialRules.revisions,
     edits: [{ previousId: 'keep', rule: null }],
   }, headers }), rejected)
-  assert.deepEqual(readFileSync(rulesFile), rulesBytes, '拒绝 compactEdit 删除时完整定义不得变化')
+  assert.deepEqual(readFileSync(namedRule), rulesBytes, '拒绝 compactEdit 删除时具名文件保持原样')
   assert.equal(publications, 0, '拒绝 compactEdit 删除时不得安排发布')
   assert.equal(rejected.status, 400)
   assert.equal(JSON.parse(rejected.body).code, 'rules-invalid')
@@ -269,9 +270,10 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const refreshed = await retry(receipt.definitionRevision)
   assert.equal(refreshed.status, 200, refreshed.body)
   const resumed = JSON.parse(refreshed.body).value
-  assert.equal(resumed.definitionRevision, receipt.definitionRevision, '重试只发布已提交代')
+  assert.equal(resumed.rules[0].name, 'NEW', '重试发布现有磁盘定义')
+  assert.notEqual(resumed.definitionRevision, receipt.definitionRevision, '配装版本与紧凑保存令牌各自独立')
   assert.equal(resumed.publicationPending, false)
-  assert.deepEqual(resumed.effectiveGenerations, [{ agentId: 'agent-a', generation: receipt.definitionRevision }])
+  assert.deepEqual(resumed.effectiveGenerations, [{ agentId: 'agent-a', generation: resumed.definitionRevision }])
 
   failScheduling = false
   const queued = fakeRes()
@@ -289,74 +291,28 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const failedRead = fakeRes()
   await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), failedRead)
   const failed = JSON.parse(failedRead.body).value
-  assert.equal(failed.definitionRevision, queuedReceipt.definitionRevision)
+  assert.equal(failed.rules[0].name, queuedReceipt.rule.name)
   assert.equal(failed.publicationError, publicationFailure)
   assert.equal(failed.publicationPending, true)
 
   const { commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
-  const { readModuleLocalCommit } = await import('../../src/host/module-local-state.ts')
+  const { readNamedModuleManifest } = await import('../../src/host/module-local-state.ts')
   const current = loadModuleDefinition(rulesDir)
   current.doc.set('name', 'Updated module metadata')
   commitModuleDefinition(current, current.doc)
-  const metadata = readModuleLocalCommit(rulesDir)
+  const metadata = readNamedModuleManifest(rulesDir)
   assert.notEqual(metadata.generation, queuedReceipt.definitionRevision)
   writeFileSync(join(rulesDir, 'rules', '.objects', metadata.inputs), 'invalid inputs')
-  const recovered = fakeRes()
-  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), recovered)
-  assert.equal(recovered.status, 200, recovered.body)
-  assert.equal(JSON.parse(recovered.body).value.definitionRevision, queuedReceipt.definitionRevision)
+  const invalid = fakeRes()
+  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), invalid)
+  assert.equal(invalid.status, 400, invalid.body)
   const writeThroughFallback = fakeRes()
   await rulesHandler(fakeReq({ body: {
     expectedModuleId: 'compact-rejection', compactEdit: true, expectedRevisions: failed.revisions,
     edits: [{ previousId: 'keep', rule: { ...failed.rules[0], name: 'SHOULD NOT SAVE' } }],
   }, headers }), writeThroughFallback)
   assert.equal(writeThroughFallback.status, 400, writeThroughFallback.body)
-  assert.equal(readModuleLocalCommit(rulesDir).generation, metadata.generation)
-})
-
-test('具名 YAML 只发布需要装配的修改，发布重试保留后续草稿', async () => {
-  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
-  const { loadModuleDefinition } = await import('../../src/host/module-slices.ts')
-  const id = 'rule-yaml-publication'
-  const dir = join(userModulesDir(), id)
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, rules: [], variables: { color: 'red' } }))
-  materializeModuleDefinition(dir)
-  const retries = []
-  const handlers = register({
-    moduleDirectory: () => dir,
-    schedulePublication: () => { assert.fail('变量值无须装配，显式应用须取得实际发布结果') },
-    rulesChanged: async (moduleId, generation) => {
-      retries.push([moduleId, generation])
-      if (retries.length === 1) throw new Error('publish unavailable')
-    },
-  })
-  async function call(body, endpoint = BRIDGE_ENDPOINTS.ruleYaml) {
-    const res = fakeRes()
-    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
-    return JSON.parse(res.body)
-  }
-  const generated = await call({ action: 'refresh' })
-  assert.equal(generated.ok, true)
-  const file = join(dir, 'rules', 'variables.yml')
-  writeFileSync(file, 'color: blue\n')
-  const saved = await call({ action: 'apply', files: ['variables.yml'] })
-  assert.equal(saved.ok, true)
-  assert.equal(saved.value.persisted, true)
-  assert.equal(saved.value.publicationPending, undefined)
-  assert.deepEqual(retries, [])
-  const settings = join(dir, 'rules', '_settings.yml')
-  writeFileSync(settings, 'rules: {}\nvariablesEnabled: false\n')
-  const disabled = await call({ action: 'apply', files: ['_settings.yml'] })
-  assert.equal(disabled.value.persisted, true)
-  assert.equal(disabled.value.publicationPending, true)
-  assert.match(disabled.value.publicationError, /publish unavailable/)
-  writeFileSync(file, 'color: green\n')
-  const retried = await call({ refreshOnly: true, expectedDefinitionRevision: disabled.value.definitionRevision }, BRIDGE_ENDPOINTS.rules)
-  assert.equal(retried.value.publicationPending, false)
-  assert.deepEqual(retries, [[id, disabled.value.definitionRevision], [id, disabled.value.definitionRevision]])
-  assert.equal(loadModuleDefinition(dir).variables.color, 'blue')
-  assert.equal(readFileSync(file, 'utf8'), 'color: green\n')
+  assert.equal(readNamedModuleManifest(rulesDir).generation, metadata.generation)
 })
 
 test('契约：全部桥路径拒绝非 loopback，无一条绕过事务', async () => {

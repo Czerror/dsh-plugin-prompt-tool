@@ -41,7 +41,6 @@ export const BRIDGE_ENDPOINTS = {
   paramOverrides: '/param-overrides',
   triggers: '/triggers',
   rules: '/rules',
-  ruleYaml: '/rule-yaml',
   moduleVariables: '/module-variables',
   customTools: '/custom-tools',
   importModulePackage: '/import-module-package',
@@ -63,11 +62,6 @@ export const BRIDGE_ENDPOINTS = {
 export type BridgeEndpoint = (typeof BRIDGE_ENDPOINTS)[keyof typeof BRIDGE_ENDPOINTS]
 
 export type BridgeEndpointKey = keyof typeof BRIDGE_ENDPOINTS
-
-export interface RuleYamlSnapshot {
-  files: Array<{ name: string; status: 'clean' | 'modified' | 'conflict' }>
-  definitionRevision: string
-}
 
 /** 失败载荷：两端共用。 */
 export type BridgeErrorPayload = { ok: false; code?: string; message?: string; conflicts?: string[]; definitionRevision?: string; effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
@@ -110,7 +104,6 @@ export const BRIDGE_SUBJECT_POLICY = {
   paramOverrides: 'optional',
   triggers: 'none',
   rules: 'required',
-  ruleYaml: 'required',
   moduleVariables: 'required',
   customTools: 'required',
   importModulePackage: 'none',
@@ -214,7 +207,6 @@ export interface BridgeRequestMap {
   /** 退役端点（410）：不再接受任何请求体。 */
   triggers: undefined
   rules: RulesRequest
-  ruleYaml: { expectedModuleId: string; action: 'refresh' | 'apply'; files?: string[] }
   moduleVariables: ModuleVariablesRequest
   customTools: { customTools?: unknown[]; expectedModuleId?: string; refreshOnly?: boolean } | undefined
   /**
@@ -513,12 +505,6 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   triggers: { triggers: unknown[]; revision: string; meta: TriggerEditorMeta }
   rules: RulesSnapshot | CompactRulesSnapshot
-  ruleYaml: RuleYamlSnapshot & PublicationFields & {
-    changed?: boolean
-    declaredKeys?: string[]
-    draftStatusError?: string
-    effectiveGenerations?: RulesSnapshot['effectiveGenerations']
-  }
   moduleVariables: ModuleVariablesSnapshot
   customTools: { customTools?: unknown[] } & PublicationFields
   importModulePackage: {

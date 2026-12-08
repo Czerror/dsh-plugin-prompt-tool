@@ -14,7 +14,6 @@ import {
 import { bridgeViewFromBoot, fieldsFromView } from './prompt-tool-view.ts'
 import {
   EMPTY_SWITCHES,
-  deepEqual,
   shouldReloadAfterModuleSave,
   snapshotSwitches,
   switchesEqual,
@@ -282,34 +281,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     if (draft === undefined || draft.baseline !== undefined || draft.loading) return
     void refreshVariables(moduleId, scope)
   }, [refreshVariables, variablesDraftFor])
-  const ruleYaml = useCallback<ModuleActionsPort['ruleYaml']>(async (moduleId, body) => {
-    if (body.action === 'retryPublication') {
-      const { expectedDefinitionRevision } = body
-      const response = await bridgeCall('rules', { expectedModuleId: moduleId, refreshOnly: true, expectedDefinitionRevision }, moduleId)
-      if (!response.ok) return response
-      const { definitionRevision = expectedDefinitionRevision, publicationPending, publicationError } = response.value
-      return { ok: true, value: { files: [], definitionRevision, publicationPending, publicationError } }
-    }
-    const result = await bridgeCall('ruleYaml', { ...body, expectedModuleId: moduleId }, moduleId)
-    if (!result.ok || !result.value.changed) return result
-
-    const current = metaRef.current
-    const declared = result.value.declaredKeys
-    if (declared && current.modules?.some(module => module.id === moduleId && !deepEqual(module.declares, declared))) {
-      publishMeta({ ...current, modules: current.modules.map(module => module.id === moduleId ? { ...module, declares: declared } : module) })
-    }
-    const files = body.files ?? []
-    const rules = editorDrafts.rules.get(moduleId)
-    if (rules?.loaded && files.some(file => file !== 'variables.yml')) {
-      rules.loaded = false
-      publishDrafts(moduleId)
-    }
-    if (files.includes('variables.yml') || files.includes('_settings.yml')) {
-      const scope = variablesScopesRef.current.get(moduleId) ?? 'module'
-      if (editorDrafts.variables.has(subjectDraftKey(moduleId, scope)!)) void refreshVariables(moduleId, scope)
-    }
-    return result
-  }, [editorDrafts, publishDrafts, publishMeta, refreshVariables])
   const setModuleVariablesScope = useCallback((moduleId: string, scope: ModuleVariableScope): void => {
     if ((variablesScopesRef.current.get(moduleId) ?? 'module') === scope) return
     variablesScopesRef.current.set(moduleId, scope)
@@ -750,7 +721,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     setModuleVariablesEnabled,
     saveModuleVariables,
     retryModuleVariablesPublication,
-    ruleYaml,
     toggle,
     createModuleCapability,
     removeModuleCapability,

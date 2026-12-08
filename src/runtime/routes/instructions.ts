@@ -2,11 +2,9 @@
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts'
-import { ensureModuleSlices } from '../../host/module-slices.ts'
+import { ensureModuleSlices, isCurrentCompactRuleRevision } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
-import { refreshRuleYaml } from '../../host/module-rule-yaml.ts'
-import { applyRuleYaml } from '../../host/module-rule-yaml-apply.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -35,58 +33,8 @@ async function ruleEditorMeta(): Promise<RuleEditorMeta> {
   return getRuleEditorMeta()
 }
 
-function publicationStatus(runtime: InstructionsRuntime, moduleId: string, generation: string): RulePublicationFields {
-  const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
-  const failure = runtime.deps.publicationFailures?.().find(item => item.moduleId === moduleId
-    || (item.moduleId === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)))
-  return {
-    ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }),
-    ...(failure === undefined ? {} : { publicationPending: true, publicationError: failure.message }),
-  }
-}
-
-async function publishRuleVersion(runtime: InstructionsRuntime, moduleId: string, generation: string, justCommitted = false): Promise<RulePublicationFields> {
-  let failure: string | undefined
-  try {
-    if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
-    else await runtime.deps.overridesChanged?.(moduleId)
-  } catch (error) {
-    if (!justCommitted && error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-    failure = `规则已保存，运行刷新失败：${String(error)}`
-  }
-  const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
-  if (failure === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)) failure = '规则已保存，仍有 Agent 使用其他提交代'
-  return { ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }), ...published(failure) }
-}
-
 export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
   return [
-    runtime.register(BRIDGE_ENDPOINTS.ruleYaml, { handle: async (tx) => {
-      const { action, expectedModuleId, files } = tx.record
-      if (typeof expectedModuleId !== 'string' || !expectedModuleId
-        || (action !== 'refresh' && action !== 'apply')
-        || (action === 'apply' ? !Array.isArray(files) || !files.length || !files.every(name => typeof name === 'string') : files !== undefined)) {
-        tx.write(400, { ok: false, code: 'rule-yaml-invalid', message: '规则 YAML 操作或所选文件无效' })
-        return
-      }
-      const dir = runtime.gate(tx, 'ruleYaml').authorize()
-      if (!dir) return
-      const moduleId = basename(dir)
-      try {
-        if (action === 'refresh') {
-          const snapshot = refreshRuleYaml(dir)
-          tx.write(200, { ok: true, value: { ...snapshot, ...publicationStatus(runtime, moduleId, snapshot.definitionRevision) } })
-          return
-        }
-        const { publishRequired, ...result } = applyRuleYaml(dir, files as string[])
-        const publication = publishRequired ? await publishRuleVersion(runtime, moduleId, result.definitionRevision, true)
-          : publicationStatus(runtime, moduleId, result.definitionRevision)
-        tx.write(200, { ok: true, value: { ...result, ...publication } })
-      } catch (error) {
-        if (error instanceof ModuleWriteError) tx.write(error.status, { ok: false, code: error.code, message: error.message })
-        else throw error
-      }
-    } }),
     runtime.register(BRIDGE_ENDPOINTS.promptConfigs, { handle: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
@@ -239,7 +187,28 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
       }
       let createdRuleId: string | undefined
       const moduleId = basename(dir)
-      const status = (generation: string) => publicationStatus(runtime, moduleId, generation)
+      const status = (generation: string): RulePublicationFields => {
+        const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
+        const failure = runtime.deps.publicationFailures?.().find(item => item.moduleId === moduleId
+          || (item.moduleId === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)))
+        return {
+          ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }),
+          ...(failure === undefined ? {} : { publicationPending: true, publicationError: failure.message }),
+        }
+      }
+      const retryPublication = async (generation: string): Promise<RulePublicationFields> => {
+        let failure: string | undefined
+        try {
+          if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
+          else await runtime.deps.overridesChanged?.(moduleId)
+        } catch (error) {
+          if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
+          failure = `规则已保存，运行刷新失败：${String(error)}`
+        }
+        const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
+        if (failure === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)) failure = '规则已保存，仍有 Agent 使用其他提交代'
+        return { ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }), ...published(failure) }
+      }
       const schedule = async (deferredGeneration?: string): Promise<RulePublicationFields> => {
         const deferred = deferredGeneration !== undefined && runtime.deps.scheduleRuleAdoption?.(moduleId, deferredGeneration)
         const publication = deferred ? { persisted: true as const } : await runtime.schedulePublication(moduleId)
@@ -252,11 +221,12 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         if (record.refreshOnly === true) {
           if (runtime.gate(tx, 'rules').authorize() === undefined) return
           const committed = readModuleRules(dir)
-          if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
+          if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision
+            && !isCurrentCompactRuleRevision(dir, committed.revisions, record.expectedDefinitionRevision as string)) {
             tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
             return
           }
-          const publication = await publishRuleVersion(runtime, moduleId, committed.definitionRevision)
+          const publication = await retryPublication(committed.definitionRevision)
           tx.write(200, { ok: true, value: { ...committed, meta, ...publication } })
           return
         }

@@ -15,7 +15,6 @@ export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown)
     instructionsPolicy: () => request.policy !== undefined,
     paramOverrides: () => request.overrides !== undefined || request.promptConfigs !== undefined,
     rules: () => request.validateOnly !== true && (request.createRule !== undefined || request.edits !== undefined || request.activateRuleId !== undefined),
-    ruleYaml: () => request.action === 'apply',
     moduleVariables: () => request.variables !== undefined || request.enabled !== undefined,
     customTools: () => request.customTools !== undefined,
     importModulePackage: () => request.preview !== true,

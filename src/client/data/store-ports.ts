@@ -16,7 +16,7 @@ import type { PromptToolHostApi } from './host-api.ts'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import type { createTemplateRuleWriter } from './template-rule-writer.ts'
-import type { BridgeRequestMap, BridgeResponse, ModelReasoningView } from '../../shared/bridge-contract.ts'
+import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
@@ -89,13 +89,9 @@ export interface ModuleCapabilityResult {
   publication?: { pending: boolean; error?: string }
 }
 
-export type RuleYamlAction = Omit<BridgeRequestMap['ruleYaml'], 'expectedModuleId'>
-  | { action: 'retryPublication'; expectedDefinitionRevision: string }
-
 /** 模块动作：总闸、能力增删、新建与开关落盘（模块页／切换器／能力列表用）。 */
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
-  ruleYaml: (moduleId: string, action: RuleYamlAction) => Promise<BridgeResponse<'ruleYaml'>>
   createModule: () => Promise<string | undefined>
   toggle: () => void
   createModuleCapability: (moduleId: string, action: 'create' | 'create-recipe', id: string) => Promise<ModuleCapabilityResult>

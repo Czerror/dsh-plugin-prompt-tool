@@ -48,10 +48,7 @@ export function bridgeCall<K extends BridgeKey>(endpoint: K, ...args: [unknown?,
   }
   // 顶层附加字段按端点填（`BridgeExtrasOf`）：transport 自己不认端点，只把它们透传上来。
   return postBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(BRIDGE_ENDPOINTS[endpoint], body, blank ? undefined : subject).then(result => {
-    if (endpoint === 'ruleYaml') {
-      const value = result.ok ? result.value : undefined
-      if (value && typeof value === 'object' && 'changed' in value && value.changed === true) configurationChanged(endpoint, body)
-    } else if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
+    if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
     return result
   })
 }
