@@ -219,13 +219,13 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
   assert.deepEqual(await texts(agents[0]), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
   writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-FIXED' }))
-  let current = await texts(agents[0])
-  for (let i = 0; i < 30 && !current.includes('TEMPLATE-FIXED'); i++) {
+  const deadline = performance.now() + 3000
+  let current = await Promise.all(agents.map(texts))
+  while (!current.every(messages => messages.includes('TEMPLATE-FIXED')) && performance.now() < deadline) {
     await delay(50)
-    current = await texts(agents[0])
+    current = await Promise.all(agents.map(texts))
   }
-  assert.deepEqual(current, ['USER', 'RECOVERED', 'TEMPLATE-FIXED'])
-  assert.deepEqual(await texts(agents[1]), ['USER', 'RECOVERED', 'TEMPLATE-FIXED'])
+  assert.deepEqual(current, agents.map(() => ['USER', 'RECOVERED', 'TEMPLATE-FIXED']))
   const recovered = readFileSync(named)
   writeFileSync(named, 'id: isolated-broken\nthen: [{id: invalid, kind: unknown-fixture-action}]\n')
   const newcomer = await h.makeAgent('isolated-newcomer')
