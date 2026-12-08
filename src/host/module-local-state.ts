@@ -1,10 +1,9 @@
-import { lstatSync, mkdirSync, readFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { assertPlain, canonicalDirectory, ModuleWriteError, record, revisionOf } from './module-write.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { assertRuleId } from '../../engine/rule-spec.mjs'
-import { moduleDirectoryIdentity } from './module-install.ts'
 
 export const MODULE_LOCAL_COMMIT_FILE = '_commit.json'
 export const MODULE_LOCAL_INITIALIZED_FILE = '.prompt-tool-local-v1'
@@ -29,6 +28,19 @@ export interface ModuleLocalCommit extends ModuleLocalReferences {
   generation: string
   previous?: string
 }
+
+/** 已安装具名格式的清单只登记模块输入与导出基底，规则内容由 YAML 成员拥有。 */
+export interface NamedModuleManifest {
+  version: 3
+  moduleId: string
+  declaredKeys: string[]
+  exportBase: string
+  inputs: string
+  generation: string
+  hasSourceAliases?: true
+  aliasRuleIds?: string[]
+}
+type NamedModuleMetadata = Omit<NamedModuleManifest, 'version' | 'generation'>
 
 function invalid(part: string): ModuleWriteError {
   return new ModuleWriteError(`本地模块提交无效：${part}`)
@@ -80,20 +92,6 @@ function parseCommit(directory: string, text: string): ModuleLocalCommit {
 type Pointer = { version: 2; moduleId: string; generation: string } & (
   { base: string; previous?: string; checksum?: string } | { parent: string; id: string; hash: string }
 )
-type CommitIndex = {
-  token: string
-  base: ModuleLocalCommit
-  generation: string
-  previous?: string
-  members: Record<string, string>
-  positions: Map<string, number>
-  aliases: Set<string>
-  baseProof?: { hash: string; stamp: string }
-  snapshot?: ModuleLocalCommit
-}
-const indexes = new Map<string, { identity: string; index: CommitIndex }>()
-const MAX_INDEXES = 8
-const MAX_INDEXED_RULES = 16_384
 
 function deltaGeneration(moduleId: string, parent: string, id: string, hash: string): string {
   return revisionOf(JSON.stringify([2, moduleId, parent, id, hash]))
@@ -124,15 +122,6 @@ function parsePointer(dir: string, text: string): Pointer | ModuleLocalCommit {
   return value
 }
 
-function freezeCommit(value: object): void {
-  const pending = [value]
-  while (pending.length) {
-    const next = pending.pop()!
-    for (const child of Object.values(next)) if (child !== null && typeof child === 'object') pending.push(child)
-    Object.freeze(next)
-  }
-}
-
 function readPointerText(dir: string): string | undefined {
   const rules = join(dir, RULES_DIR)
   const file = join(rules, MODULE_LOCAL_COMMIT_FILE)
@@ -146,153 +135,97 @@ function readPointerText(dir: string): string | undefined {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))
 }
 
-function indexAt(dir: string, text: string, cached?: CommitIndex): CommitIndex {
-  let token = revisionOf(text)
-  let pointer = parsePointer(dir, text)
-  const deltas: Array<{ token: string; delta: Pointer & { parent: string; id: string; hash: string } }> = []
-  while (cached?.token !== token && pointer.version === 2 && 'parent' in pointer) {
-    deltas.push({ token, delta: pointer })
-    token = pointer.parent
-    if (cached?.token === token) break
-    pointer = parsePointer(dir, readModuleLocalObject(dir, token))
-  }
-  let index = cached?.token === token ? cached : undefined
-  if (index === undefined) {
-    let base: ModuleLocalCommit | undefined
-    let baseProof: CommitIndex['baseProof']
-    if (pointer.version === 1) base = pointer
-    else if ('base' in pointer) {
-      const stamp = moduleLocalObjectStamp(dir, pointer.base)
-      base = parseCommit(dir, readModuleLocalObject(dir, pointer.base))
-      if (moduleLocalObjectStamp(dir, pointer.base) !== stamp || (pointer.checksum !== undefined && pointer.previous !== base.previous)) throw invalid('baseline changed')
-      baseProof = { hash: pointer.base, stamp }
-    }
-    if (!base || base.generation !== pointer.generation) throw invalid('baseline generation')
-    freezeCommit(base)
-    index = {
-      token, base, generation: base.generation, previous: base.previous, members: { ...base.members },
-      positions: new Map(base.ruleIds.map((id, position) => [id, position])), aliases: new Set(base.aliasRuleIds), baseProof,
-    }
-  }
-  for (const { delta } of deltas) if (!index.positions.has(delta.id)) throw invalid('delta rule')
-  for (let i = deltas.length - 1; i >= 0; i--) {
-    const { token: current, delta } = deltas[i]!
-    index.members[`${delta.id}.yml`] = delta.hash
-    index.token = current
-    index.generation = delta.generation
-    index.previous = delta.parent
-    index.snapshot = undefined
-  }
-  return index
+function namedManifest(dir: string, text: string): NamedModuleManifest | undefined {
+  let value: unknown
+  try { value = JSON.parse(text) } catch { throw invalid('JSON') }
+  if (!record(value) || value.version !== 3) return undefined
+  if (value.moduleId !== basename(dir) || !list(value.declaredKeys) || !digest(value.inputs)
+    || !digest(value.exportBase) || !digest(value.generation)) throw invalid('具名模块清单')
+  if (value.hasSourceAliases !== undefined && value.hasSourceAliases !== true
+    || value.aliasRuleIds !== undefined && (value.hasSourceAliases !== true || !list(value.aliasRuleIds))) throw invalid('aliasRuleIds')
+  return value as unknown as NamedModuleManifest
 }
 
-function currentIndex(dir: string, text: string): CommitIndex {
-  const paths = [dir, join(dir, RULES_DIR), join(dir, RULES_DIR, OBJECTS_DIR)]
-  const stamps = paths.map(moduleDirectoryIdentity)
-  if (stamps.some(stamp => stamp === undefined)) throw invalid('directory changed')
-  const identity = stamps.join('|')
-  const token = revisionOf(text)
-  const entry = indexes.get(dir)
-  let cached = entry?.identity === identity ? entry.index : undefined
-  const proof = cached?.baseProof
-  if (proof && moduleLocalObjectStamp(dir, proof.hash) !== proof.stamp) cached = undefined
-  const index = cached?.token === token ? cached : indexAt(dir, text, cached)
-  if (paths.some((path, i) => moduleDirectoryIdentity(path) !== stamps[i])) throw invalid('directory changed')
-  indexes.delete(dir)
-  if (index.base.ruleIds.length <= MAX_INDEXED_RULES) indexes.set(dir, { identity, index })
-  if (indexes.size > MAX_INDEXES) indexes.delete(indexes.keys().next().value!)
-  return index
+export function readNamedModuleManifest(directory: string): NamedModuleManifest | undefined {
+  const dir = canonicalDirectory(directory)
+  const text = readPointerText(dir)
+  return text === undefined ? undefined : namedManifest(dir, text)
 }
 
-function snapshot(index: CommitIndex): ModuleLocalCommit {
-  return index.snapshot ??= Object.freeze({
-    ...index.base, generation: index.generation, previous: index.previous, members: Object.freeze({ ...index.members }),
+function namedRulePath(directory: string, name: string): string {
+  const rules = join(directory, RULES_DIR)
+  assertPlain(rules, true)
+  return join(rules, name)
+}
+
+export function readNamedRuleFile(directory: string, name: string): string {
+  const file = namedRulePath(directory, name)
+  assertPlain(file)
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))
+}
+
+export function namedRuleFileStamp(directory: string, name: string): string {
+  const stat = lstatSync(namedRulePath(directory, name), { bigint: true })
+  if (!stat.isFile()) throw invalid(name)
+  return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
+}
+
+export function writeNamedRuleFile(directory: string, name: string, text: string): void {
+  const file = namedRulePath(directory, name)
+  if (present(file)) assertPlain(file)
+  atomicWriteTextFile(file, text)
+}
+
+export function removeNamedRuleFile(directory: string, name: string): void {
+  const file = namedRulePath(directory, name)
+  if (!present(file)) return
+  assertPlain(file)
+  unlinkSync(file)
+}
+
+export function publishNamedModuleManifest(directory: string, metadata: NamedModuleMetadata): NamedModuleManifest {
+  const { moduleId, declaredKeys, inputs, exportBase, hasSourceAliases, aliasRuleIds } = metadata
+  const reference = { version: 3 as const, moduleId, declaredKeys, inputs, exportBase, hasSourceAliases, aliasRuleIds }
+  const manifest = { ...reference, generation: revisionOf(JSON.stringify(reference)) }
+  writeNamedRuleFile(directory, MODULE_LOCAL_COMMIT_FILE, JSON.stringify(manifest) + '\n')
+  markModuleLocalInitialized(directory)
+  return manifest
+}
+
+/** 旧名文件可能含用户数据；先确认全部目标，最后登记新格式。 */
+export function initializeNamedModuleFiles(directory: string, files: Record<string, string>, metadata: NamedModuleMetadata): NamedModuleManifest {
+  const missing = Object.entries(files).filter(([name, text]) => {
+    if (!present(namedRulePath(directory, name))) return true
+    if (readNamedRuleFile(directory, name) !== text) throw new ModuleWriteError(`具名规则文件已存在：${name}`, 409, 'rules-conflict')
+    return false
   })
+  for (const [name, text] of missing) writeNamedRuleFile(directory, name, text)
+  return publishNamedModuleManifest(directory, metadata)
 }
 
-/** 读取一次原子指针。只在尚无提交时返回 undefined，坏提交由调用方诊断。 */
+/** 旧版 #29 启动迁移按已校验的指针链重组最新状态。 */
 export function readModuleLocalCommit(directory: string): ModuleLocalCommit | undefined {
   const dir = canonicalDirectory(directory)
   const text = readPointerText(dir)
-  return text === undefined ? undefined : snapshot(currentIndex(dir, text))
-}
-
-/** 导出锁定头记录本身，避免再次解析整个运行快照。 */
-export function readModuleLocalPointerRevision(directory: string): string | undefined {
-  const text = readPointerText(canonicalDirectory(directory))
-  return text === undefined ? undefined : revisionOf(text)
-}
-
-export function readModuleLocalCommitInfo(directory: string): Pick<ModuleLocalCommit, 'generation' | 'hasProcessRules' | 'moduleId' | 'inputs' | 'declaredKeys'> | undefined {
-  const dir = canonicalDirectory(directory)
-  const text = readPointerText(dir)
-  if (text === undefined) return undefined
-  const index = currentIndex(dir, text)
-  const { moduleId, inputs, declaredKeys, hasProcessRules } = index.base
-  return { generation: index.generation, moduleId, inputs, declaredKeys, hasProcessRules }
-}
-
-export interface ModuleEditHead {
-  moduleId: string
-  generation: string
-  inputs: string
-  declaredKeys: string[]
-  settingsHash: string
-  ruleHash?: string
-  ruleIndex?: number
-  hasRuleAliases: boolean
-}
-const handles = new WeakMap<ModuleEditHead, { dir: string; identity: string; text: string; token: string; id: string }>()
-
-export function readModuleEditHead(directory: string, id: string): ModuleEditHead | undefined {
-  assertRuleId(id)
-  const dir = canonicalDirectory(directory)
-  const identity = moduleDirectoryIdentity(dir)
-  const text = readPointerText(dir)
-  if (text === undefined) return undefined
-  const index = currentIndex(dir, text)
-  if (identity === undefined || moduleDirectoryIdentity(dir) !== identity) throw invalid('directory changed')
-  const head: ModuleEditHead = Object.freeze({
-    moduleId: index.base.moduleId, generation: index.generation, inputs: index.base.inputs,
-    declaredKeys: index.base.declaredKeys, settingsHash: index.members[RULES_SETTINGS_FILE]!,
-    ruleHash: index.positions.has(id) ? index.members[`${id}.yml`] : undefined,
-    ruleIndex: index.positions.get(id),
-    hasRuleAliases: index.base.hasSourceAliases === true && (index.base.aliasRuleIds === undefined || index.aliases.has(id)),
-  })
-  handles.set(head, { dir, identity, text, token: index.token, id })
-  return head
-}
-
-/** 调用方持有模块锁并已验证目标规则及其跨规则约束。 */
-export function publishModuleRuleEdit(directory: string, head: ModuleEditHead, id: string, hash: string, beforePublish?: () => void): { generation: string } {
-  const dir = canonicalDirectory(directory)
-  const handle = handles.get(head)
-  if (handle?.dir !== dir || handle.id !== id || head.ruleHash === undefined || !digest(hash)) throw invalid('edit head')
-  const assertCurrent = () => {
-    if (readPointerText(dir) !== handle.text || moduleDirectoryIdentity(dir) !== handle.identity) {
-      throw new ModuleWriteError('写入前模块再次变化，请重新读取', 409, 'rules-conflict')
-    }
+  if (text === undefined || namedManifest(dir, text)) return undefined
+  const head = parsePointer(dir, text)
+  const deltas: Array<Pointer & { parent: string; id: string; hash: string }> = []
+  let pointer = head
+  while (pointer.version === 2 && 'parent' in pointer) {
+    deltas.push(pointer)
+    pointer = parsePointer(dir, readModuleLocalObject(dir, pointer.parent))
   }
-  assertCurrent()
-  if (hash === head.ruleHash) {
-    beforePublish?.()
-    assertCurrent()
-    return { generation: head.generation }
+  const base = pointer.version === VERSION ? pointer : parseCommit(dir, readModuleLocalObject(dir, pointer.base))
+  if (base.generation !== pointer.generation || (pointer.version === 2 && pointer.checksum !== undefined && pointer.previous !== base.previous)) {
+    throw invalid('baseline generation')
   }
-  readModuleLocalObject(dir, hash)
-  const parent = handle.token
-  // v1 头原本没有对象副本。首次紧凑提交把它保存为不可变基线。
-  const parentFile = objectPath(dir, parent)
-  if (present(parentFile)) assertPlain(parentFile)
-  else writeModuleLocalObject(dir, handle.text)
-  const generation = deltaGeneration(head.moduleId, parent, id, hash)
-  const text = JSON.stringify({ version: 2, moduleId: head.moduleId, generation, parent, id, hash }) + '\n'
-  writeModuleLocalObject(dir, text)
-  atomicWriteTextFile(join(dir, RULES_DIR, MODULE_LOCAL_COMMIT_FILE), text, { beforeReplace: () => {
-    beforePublish?.()
-    assertCurrent()
-  } })
-  return { generation }
+  const members = { ...base.members }
+  for (const delta of deltas.reverse()) {
+    const name = delta.id + '.yml'
+    if (!Object.hasOwn(members, name)) throw invalid('delta rule')
+    members[name] = delta.hash
+  }
+  return { ...base, members, generation: head.generation }
 }
 
 /** 记录已完成首次提交；放在模块根，整个 rules/ 被意外删除时也能诊断。 */
@@ -327,87 +260,7 @@ export function moduleLocalObjectStamp(directory: string, hash: string): string 
   return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
 }
 
-/** 批量打开成员，返回前复核所有祖先仍是同一个普通目录。 */
-export interface VerifiedModuleObjects {
-  identity: string
-  members: Map<string, { stamp: string; text: string }>
-  changed: Set<string>
-}
-
-/** 只保留最近核验模块的身份及成员戳，不保留正文或历史代。 */
-const objectProofs = new Map<string, { identity: string; stamps: Map<string, string> }>()
-const MAX_PROOF_MODULES = 8
-const MAX_PROOF_OBJECTS = 16_384
-
-function verifyObjects(directory: string, hashes: readonly string[], readText: boolean, previous?: VerifiedModuleObjects): VerifiedModuleObjects {
-  const dir = canonicalDirectory(directory)
-  const rules = join(dir, RULES_DIR), objects = join(rules, OBJECTS_DIR)
-  const paths = [dirname(dir), dir, rules, objects]
-  const identity = paths.map(moduleDirectoryIdentity)
-  if (identity.some(value => value === undefined)) throw invalid('objects')
-  const owner = identity.join('|')
-  const priorProof = objectProofs.get(dir)
-  const stamps = new Map<string, string>()
-  const members: VerifiedModuleObjects['members'] = new Map()
-  const changed = new Set<string>()
-  for (const hash of hashes) {
-    if (stamps.has(hash)) continue
-    if (!digest(hash)) throw invalid('object digest')
-    const file = join(objects, hash)
-    const stampOf = (): string => {
-      const stat = lstatSync(file, { bigint: true })
-      if (!stat.isFile() || stat.isSymbolicLink()) throw invalid(`object path ${hash}`)
-      return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
-    }
-    const stamp = stampOf()
-    stamps.set(hash, stamp)
-    const cached = previous?.identity === owner ? previous.members.get(hash) : undefined
-    if (cached?.stamp === stamp) { members.set(hash, cached); continue }
-    if (!readText && priorProof?.identity === owner && priorProof.stamps.get(hash) === stamp) continue
-    const bytes = readFileSync(file)
-    if (revisionOf(bytes) !== hash || stampOf() !== stamp) throw invalid(`object ${hash}`)
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-    if (readText) members.set(hash, { stamp, text })
-    changed.add(hash)
-  }
-  if (paths.some((path, i) => moduleDirectoryIdentity(path) !== identity[i])) throw invalid('objects directory changed')
-  // 局部读取替换缓存证明，额外保留导出基底等未读成员。完整校验会收掉旧代。
-  if (readText && priorProof?.identity === owner) {
-    for (const [hash, stamp] of priorProof.stamps) {
-      if (stamps.size >= MAX_PROOF_OBJECTS) break
-      if (!stamps.has(hash)) stamps.set(hash, stamp)
-    }
-  }
-  objectProofs.delete(dir)
-  if (stamps.size <= MAX_PROOF_OBJECTS) objectProofs.set(dir, { identity: owner, stamps })
-  if (objectProofs.size > MAX_PROOF_MODULES) objectProofs.delete(objectProofs.keys().next().value!)
-  return { identity: owner, members, changed }
-}
-
-export function readModuleLocalObjects(directory: string, hashes: readonly string[], previous?: VerifiedModuleObjects): VerifiedModuleObjects {
-  return verifyObjects(directory, hashes, true, previous)
-}
-
-export function verifyModuleLocalGeneration(directory: string, commit: ModuleLocalReferences): void {
-  verifyObjects(directory, [commit.exportBase, commit.inputs, ...Object.values(commit.members)], false)
-}
-
-export function readPreviousModuleLocalCommit(directory: string, commit?: ModuleLocalCommit): ModuleLocalCommit | undefined {
-  const dir = canonicalDirectory(directory)
-  const text = readPointerText(dir)
-  if (text === undefined) return undefined
-  const pointer = parsePointer(dir, text)
-  if (commit !== undefined && pointer.generation !== commit.generation) {
-    throw new ModuleWriteError('读取期间模块再次变化，请重新读取', 409, 'rules-conflict')
-  }
-  const previous = pointer.version === 2 && 'parent' in pointer ? pointer.parent : pointer.previous ?? commit?.previous
-  if (previous === undefined) return undefined
-  const result = snapshot(indexAt(dir, readModuleLocalObject(dir, previous)))
-  if (readPointerText(dir) !== text) throw new ModuleWriteError('读取期间模块再次变化，请重新读取', 409, 'rules-conflict')
-  return result
-}
-
-/** 写者持有模块锁或拥有私有安装候选。旧提交仍可并发读取其不可变成员。 */
+/** 写者持有模块锁或拥有私有安装候选。用于清单的非规则输入与导出基底。 */
 export function writeModuleLocalObject(directory: string, content: string): string {
   const rules = join(canonicalDirectory(directory), RULES_DIR)
   if (!present(rules)) mkdirSync(rules)
@@ -419,39 +272,4 @@ export function writeModuleLocalObject(directory: string, content: string): stri
   if (present(file)) readModuleLocalObject(directory, hash)
   else atomicWriteTextFile(file, content)
   return hash
-}
-
-/** 调用方先验证整份候选；通过本模块写入的所有对象落盘后才发布引用。 */
-export function publishModuleLocalCommit(directory: string, references: ModuleLocalReferences, beforePublish?: () => void): ModuleLocalCommit {
-  const dir = canonicalDirectory(directory)
-  const next = generation(references)
-  const previousText = readPointerText(dir)
-  const previous = previousText === undefined ? undefined : snapshot(currentIndex(dir, previousText))
-  if (previous?.generation === next) {
-    verifyModuleLocalGeneration(dir, previous)
-    return previous
-  }
-  const commit: ModuleLocalCommit = { ...references, version: VERSION, generation: next }
-  assertCommit(dir, commit)
-  if (previousText !== undefined) commit.previous = writeModuleLocalObject(dir, previousText)
-  const file = join(dir, RULES_DIR, MODULE_LOCAL_COMMIT_FILE)
-  assertPlain(join(dir, RULES_DIR), true)
-  if (present(file)) assertPlain(file)
-  const base = writeModuleLocalObject(dir, JSON.stringify(commit))
-  const pointer = { version: 2, moduleId: commit.moduleId, generation: next, base, previous: commit.previous }
-  const text = JSON.stringify({ ...pointer, checksum: baselineChecksum(pointer) }) + '\n'
-  writeModuleLocalObject(dir, text)
-  atomicWriteTextFile(file, text, { beforeReplace: () => {
-    beforePublish?.()
-    verifyModuleLocalGeneration(dir, commit)
-  } })
-  if (previous === undefined) markModuleLocalInitialized(dir)
-  return commit
-}
-
-export function writeModuleLocalCommit(directory: string, candidate: Omit<ModuleLocalReferences, 'members'> & { files: Record<string, string> }, beforePublish?: () => void): ModuleLocalCommit {
-  const { files, exportBase, inputs, ...metadata } = candidate
-  const write = (text: string) => writeModuleLocalObject(directory, text)
-  return publishModuleLocalCommit(directory, { ...metadata, exportBase: write(exportBase), inputs: write(inputs),
-    members: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, write(text)])) }, beforePublish)
 }

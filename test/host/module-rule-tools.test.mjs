@@ -60,6 +60,26 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   return { root, scope, agent, targets, wrapper, install, call, success, file, dir, host }
 }
 
+test('具名规则从磁盘直接读写，装配校验使用同一正文', async t => {
+  const f = await setup(t, 'named-source')
+  const { readModuleRules, editModuleRuleContent } = await import('../../src/host/module-rules.ts')
+  const { createModuleRuntimeSnapshotReader } = await import('../../src/host/module-slices.ts')
+  const file = join(f.dir, 'rules', 'mixed.yml')
+  const body = parse(readFileSync(file, 'utf8'))
+  body.name = '外部修改'
+  writeFileSync(file, new Document(body).toString() + '# 保留作者注释\n')
+  const before = readModuleRules(f.dir)
+  assert.equal(before.rules[0].name, '外部修改')
+  editModuleRuleContent(f.dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
+  assert.equal(parse(readFileSync(file, 'utf8')).name, '工作台修改')
+  assert.match(readFileSync(file, 'utf8'), /保留作者注释/)
+  const runtime = createModuleRuntimeSnapshotReader()
+  assert.equal(runtime.read(f.dir).rules[0].name, '工作台修改')
+  writeFileSync(file, new Document({ ...body, then: [] }).toString())
+  assert.deepEqual(readModuleRules(f.dir).rules[0].then, [])
+  assert.throws(() => runtime.read(f.dir), /non-empty/)
+})
+
 test('规则工具完整往返：嵌套/else/来源参数和注释保留，开关与显式删除只作用目标规则', async t => {
   const rebuilt = []
   const f = await setup(t, 'roundtrip', { rebuild: async id => { rebuilt.push(id) } })
@@ -160,29 +180,12 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   const second = { id: 'second', then: [leaf('second-text', 'SECOND')] }
   const secondGeneration = editModuleRules(f.dir, { expectedRevisions: saved.revisions, edits: [{ previousId: null, rule: second }] })
   const changedSecond = { ...second, then: [leaf('second-text', 'UPDATE')] }
-  const { readModuleLocalCommit } = await import('../../src/host/module-local-state.ts')
   const commitFile = join(f.dir, 'rules', '_commit.json')
-  const baseline = readModuleLocalCommit(f.dir)
-  const baselinePointer = readFileSync(commitFile, 'utf8')
-  const baselineFile = join(f.dir, 'rules', '.objects', JSON.parse(baselinePointer).base)
-  const baselineText = readFileSync(baselineFile, 'utf8')
-  writeFileSync(baselineFile, 'invalid baseline')
-  try {
-    assert.equal((await f.success('module_rules_read', { moduleId: 'reject' })).definitionRevision, saved.definitionRevision)
-    assert.equal(parse(exportModuleDefinitionText(f.dir)).rules.length, 1)
-    assert.throws(() => editModuleRuleContent(f.dir, { previousId: original.id, rule: original }, saved.revisions))
-    assert.equal(readFileSync(commitFile, 'utf8'), baselinePointer)
-    const damagedHead = JSON.parse(baselinePointer)
-    damagedHead.previous = damagedHead.base
-    writeFileSync(commitFile, JSON.stringify(damagedHead))
-    assert.equal((await f.call('module_rules_read', { moduleId: 'reject' })).isError, true)
-  } finally {
-    writeFileSync(commitFile, baselinePointer)
-    writeFileSync(baselineFile, baselineText)
-  }
-  const untouched = join(f.dir, 'rules', '.objects', baseline.members['mixed.yml'])
+  const untouched = join(f.dir, 'rules', 'mixed.yml')
   const unrelated = readFileSync(untouched, 'utf8')
-  writeFileSync(untouched, 'unrelated changed on disk')
+  writeFileSync(untouched, 'then: [')
+  assert.throws(() => readModuleRules(f.dir), /mixed\.yml/)
+  assert.throws(() => exportModuleDefinitionText(f.dir), /mixed\.yml/)
   const originalRead = fs.readFileSync
   const originalStat = fs.lstatSync
   const hooks = [
@@ -204,7 +207,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
     writeFileSync(untouched, unrelated)
   }
   const commitBytes = readFileSync(commitFile, 'utf8')
-  const member = join(f.dir, 'rules', '.objects', readModuleLocalCommit(f.dir).members['second.yml'])
+  const member = join(f.dir, 'rules', 'second.yml')
   const originalMember = readFileSync(member, 'utf8')
   const times = statSync(member)
   writeFileSync(member, originalMember.replace('UPDATE', 'BROKEN'))
@@ -212,7 +215,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   assert.notEqual(broken.definitionRevision, secondGeneration.definitionRevision)
   assert.throws(() => editModuleRuleContent(f.dir, { previousId: second.id, rule: changedSecond }, { rules: { second: broken.ruleRevision } }))
   assert.equal(readFileSync(commitFile, 'utf8'), commitBytes)
-  assert.equal(readModuleRules(f.dir).definitionRevision, secondGeneration.definitionRevision)
+  assert.equal(readModuleRules(f.dir).rules.find(rule => rule.id === 'second').then[0].config.text, 'BROKEN')
 })
 
 test('规则工具边界：晚到服务挂载，刷新失败报告已保存，重试只发布，卸载后不可调用', async t => {
@@ -242,59 +245,4 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   await f.wrapper.dispose()
   await tick()
   assert.equal((await f.call('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: pending.revisions, refreshOnly: true })).isError, true)
-})
-
-test('具名 YAML 刷新保留旧同名文件与手改正文，并更新干净设置', async t => {
-  const { refreshRuleYaml } = await import('../../src/host/module-rule-yaml.ts')
-  const f = await setup(t, 'rule-yaml-refresh')
-  const dir = join(f.dir, 'rules')
-  const variables = join(dir, 'variables.yml'), body = join(dir, 'mixed.yml'), settings = join(dir, '_settings.yml')
-  writeFileSync(variables, 'owner: LEGACY\n')
-  const inspect = snapshot => Object.fromEntries(snapshot.files.map(({ name, status }) => [name, status]))
-  assert.deepEqual(inspect(refreshRuleYaml(f.dir)), { 'mixed.yml': 'clean', '_settings.yml': 'clean', 'variables.yml': 'conflict' })
-  assert.equal(parse(readFileSync(body, 'utf8')).name, original.name)
-  const draft = readFileSync(body, 'utf8').replace(original.name, '手改草稿') + '# 作者注释\n'
-  writeFileSync(body, draft)
-  assert.equal(parse(exportModuleDefinitionText(f.dir)).rules[0].name, original.name)
-  const before = await f.success('module_rules_read', { moduleId: 'rule-yaml-refresh' })
-  const disabled = await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: before.revisions,
-    edits: [{ previousId: 'mixed', rule: { ...original, enabled: false }, settingsChanged: true }] })
-  const refreshed = refreshRuleYaml(f.dir)
-  assert.equal(refreshed.definitionRevision, disabled.definitionRevision)
-  assert.deepEqual(inspect(refreshed), { 'mixed.yml': 'modified', '_settings.yml': 'clean', 'variables.yml': 'conflict' })
-  assert.deepEqual(parse(readFileSync(settings, 'utf8')), { rules: { mixed: { order: 40, enabled: false } }, variablesEnabled: true })
-  assert.equal(readFileSync(body, 'utf8'), draft)
-  assert.equal(readFileSync(variables, 'utf8'), 'owner: LEGACY\n')
-  await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: disabled.revisions,
-    edits: [{ previousId: 'mixed', rule: { ...original, id: 'mixed-new', enabled: false } }] })
-  assert.deepEqual(inspect(refreshRuleYaml(f.dir)), { 'mixed-new.yml': 'clean', '_settings.yml': 'clean',
-    'variables.yml': 'conflict', 'mixed.yml': 'conflict' })
-  assert.equal(readFileSync(body, 'utf8'), draft)
-})
-
-test('具名 YAML 应用先验证全选集合，并保留未选设置', async t => {
-  const { applyRuleYaml } = await import('../../src/host/module-rule-yaml-apply.ts')
-  const { refreshRuleYaml } = await import('../../src/host/module-rule-yaml.ts')
-  const f = await setup(t, 'rule-yaml-apply')
-  const initial = await f.success('module_rules_read', { moduleId: 'rule-yaml-apply' })
-  await f.success('module_rules_edit', { moduleId: initial.moduleId, expectedRevisions: initial.revisions,
-    edits: [{ previousId: 'mixed', rule: { ...original, enabled: false }, settingsChanged: true }] })
-  const baseline = refreshRuleYaml(f.dir)
-  const body = join(f.dir, 'rules', 'mixed.yml'), variables = join(f.dir, 'rules', 'variables.yml')
-  const bodyDraft = readFileSync(body, 'utf8').replace(original.name, '文件编辑') + '# 保留格式\n'
-  writeFileSync(body, bodyDraft)
-  writeFileSync(variables, 'owner: 42\n')
-  assert.throws(() => applyRuleYaml(f.dir, ['mixed.yml', 'variables.yml']), /variables\.yml/)
-  assert.equal((await f.success('module_rules_read', { moduleId: 'rule-yaml-apply' })).definitionRevision, baseline.definitionRevision)
-  writeFileSync(variables, 'owner: APPLIED\n')
-  const saved = applyRuleYaml(f.dir, ['mixed.yml', 'variables.yml'])
-  assert.equal(saved.changed, true)
-  assert.equal(readFileSync(body, 'utf8'), bodyDraft)
-  const committed = parse(exportModuleDefinitionText(f.dir))
-  assert.equal(committed.rules[0].name, '文件编辑')
-  assert.equal(committed.rules[0].enabled, false)
-  assert.deepEqual(committed.variables, { owner: 'APPLIED' })
-  const retried = applyRuleYaml(f.dir, ['mixed.yml', 'variables.yml'])
-  assert.equal(retried.changed, false)
-  assert.equal(retried.definitionRevision, saved.definitionRevision)
 })

@@ -9,7 +9,7 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
-const { ensureModuleSlices, materializeModuleDefinition, assertModuleDefinitionFormat, loadModuleDefinition, readRulesDir, validateModuleDefinitionText } = await import('../../src/host/module-slices.ts')
+const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir, validateModuleDefinitionText } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
@@ -28,7 +28,7 @@ async function install(files, targetId) {
 }
 const state = dir => readdirSync(dir).sort()
 
-test('模块包往返导出已提交规则、导入以完整定义为准，素材和变量保持', async () => {
+test('模块包往返导出具名规则的手改，导入沿用完整定义并保留素材和变量', async () => {
   const blocked = 'blocked-seed', healthy = 'healthy-seed'
   const packageRoot = join(home, 'recovery-seeds')
   const sourcePackageRoot = resolve(fileURLToPath(new URL('../../src/modules/', import.meta.url)))
@@ -73,6 +73,11 @@ test('模块包往返导出已提交规则、导入以完整定义为准，素�
   const read = readModuleRules(dir)
   spec.rules[0].then[0].config.text = 'COMMITTED'
   editModuleRules(dir, { expectedRevisions: read.revisions, edits: [{ previousId: 'hello', rule: spec.rules[0] }] })
+  const ruleFile = join(dir, 'rules', 'hello.yml')
+  const onDisk = readFileSync(ruleFile, 'utf8')
+  assert.match(onDisk, /COMMITTED/)
+  writeFileSync(ruleFile, onDisk.replace('COMMITTED', 'EXTERNAL'))
+  spec.rules[0].then[0].config.text = 'EXTERNAL'
   writeFileSync(join(dir, 'module.yml'), 'BROKEN EXCHANGE SOURCE')
   writeFileSync(join(dir, 'rules', 'orphan.yml'), 'FORGED SLICE')
   writeFileSync(join(dir, 'memory.md'), 'PRIVATE MEMORY')
@@ -90,14 +95,14 @@ test('模块包往返导出已提交规则、导入以完整定义为准，素�
   const copy = duplicateUserModule(id, moduleRoot)
   assert.equal(copy.ok, true, JSON.stringify(copy))
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
-  assert.match(copiedDefinition.content, /COMMITTED/)
+  assert.match(copiedDefinition.content, /EXTERNAL/)
   assert.equal(readFileSync(join(moduleRoot, copy.id, 'memory.md'), 'utf8'), 'PRIVATE MEMORY')
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'NEW TEMPLATE')
   await assert.rejects(exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision }), { code: 'module-preview-stale' })
   preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })
   const definition = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
   assert.match(definition.content, /owner comment/)
-  assert.match(definition.content, /COMMITTED/)
+  assert.match(definition.content, /EXTERNAL/)
   assert.doesNotMatch(definition.content, /BROKEN EXCHANGE SOURCE|FORGED SLICE/)
   const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision })
   const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
@@ -200,32 +205,32 @@ test('同名包内模板回退只接受缺失资产，用户覆盖和包内变�
     assert.throws(() => materializeModuleDefinition(dir), /身份不匹配/)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
     materializeModuleDefinition(dir)
-    const fallback = ensureModuleSlices(dir)
+    const fallback = loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     mkdirSync(join(dir, 'assets'))
     const localAsset = join(dir, 'assets', 'notice.json')
     writeFileSync(localAsset, '')
     assert.throws(() => validateModuleDefinitionText(dir, fallback.text, {}, fallback), { code: 'rules-conflict' })
-    assert.throws(() => loadModuleDefinition(dir), /not valid JSON/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /not valid JSON/)
 
     writeFileSync(localAsset, '"USER"')
     writeFileSync(packageDefinition, JSON.stringify({ id: 'other-module' }))
-    const override = ensureModuleSlices(dir)
+    const override = loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
     rmSync(localAsset)
     assert.throws(() => validateModuleDefinitionText(dir, override.text, {}, override), { code: 'rules-conflict' })
-    ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     writeFileSync(packageAsset, 'INVALID')
-    assert.throws(() => loadModuleDefinition(dir), /not valid JSON/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /not valid JSON/)
 
     writeFileSync(packageAsset, '"PACKAGE"')
-    ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     rmdirSync(join(dir, 'assets'))
     symlinkSync(join(packaged, 'assets'), join(dir, 'assets'), 'junction')
-    assert.throws(() => loadModuleDefinition(dir), /包含链接/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /包含链接/)
   } finally { mock.restoreAll(); syncBuiltinESMExports() }
 })
 

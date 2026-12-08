@@ -19,7 +19,7 @@ import type { ModuleFacts, ModuleSourceMode } from '../shared/engine-capabilitie
 import { buildEngineModuleParams } from '../shared/engine-params.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
-import { asString, loadModuleSpec } from './module-spec.ts'
+import { asString, loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { applyModuleConfigs, loadCompositionText } from './module-composition.ts'
 
@@ -194,17 +194,14 @@ export function resolveModuleFacts(
  * 在用户模块根之下，不表示「这次操作可写」）。
  *
  * 不变量：
- * - **不 catch**：错误原样上抛，由调用方决定软硬（`/meta` 全吞成键缺席；`/describe`+`/bootstrap`
- *   把层设置/规则错误重抛、其余软失败；装配直接让它冒出来）。
- * - **不缓存**：事实每次现算。`loadModuleSpec` 那层缓存（键 = `module.yml` 绝对路径）已经覆盖读盘，
- *   再按目录缓存整个 facts 会掩盖组合文件与参数派生（它们不在那份缓存签名里）。
+ * 非规则输入和组合文件决定事实，规则正文由对应读写入口处理。
  * - `target` 接受模块 id 或**绝对目录**：调用方手里是端点已解析的目录时直接传它。
  *
  * 需要目录本身时调用方自己调 `resolveModuleDir`（纯路径函数）——返回值刻意只给事实，不摆实现细节。
  */
 export function readModuleFacts(target: string, moduleRoot?: string): ModuleFacts {
   const dir = isAbsolute(target) ? target : resolveModuleDir(target, moduleRoot)
-  const spec = loadModuleSpec(dir)
+  const spec = loadModuleMetadataSpec(dir)
   return resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
 }
 

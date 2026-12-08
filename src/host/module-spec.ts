@@ -9,7 +9,7 @@ import { RULES_DIR } from './paths.ts'
 import { MODULE_LOCAL_COMMIT_FILE } from './module-local-state.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
-import { createModuleRuntimeSnapshotReader, ensureModuleSlices, freezeModuleValue } from './module-slices.ts'
+import { createModuleRuntimeSnapshotReader, ensureModuleSlices, freezeModuleValue, readNamedModuleMeta } from './module-slices.ts'
 import { revisionOf } from './module-write.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
@@ -63,7 +63,7 @@ export interface ModuleSpec {
   moduleConfigs?: Record<string, Record<string, unknown>>
   upstream?: Record<string, unknown>
 }
-/** 派生视图按已验证的提交代缓存。 */
+/** 派生视图按已读取的定义版本缓存。 */
 const moduleSpecCache = new Map<string, { revision: string; spec: ModuleSpec }>()
 
 /** 清除模块派生视图。 */
@@ -91,8 +91,8 @@ export function createRuntimeModuleReader() {
   const snapshots = createModuleRuntimeSnapshotReader()
   const views = new WeakMap<object, { spec: ModuleSpec; signature: string }>()
   return {
-    read(dir: string): { spec: ModuleSpec; generation: string; signature: string } {
-      const snapshot = snapshots.read(dir)
+    read(dir: string, options?: { fresh?: boolean }): { spec: ModuleSpec; generation: string; signature: string } {
+      const snapshot = snapshots.read(dir, options)
       let view = views.get(snapshot)
       if (view === undefined) {
         const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
@@ -113,9 +113,17 @@ export function createRuntimeModuleReader() {
   }
 }
 
+/** 目录事实与参数只依赖非规则输入；规则正文的错误由规则读取入口回报。 */
+export function loadModuleMetadataSpec(dir: string): ModuleSpec {
+  const { source } = readNamedModuleMeta(dir)
+  const spec = { ...source, id: source.id ?? basename(dir) } as ModuleSpec
+  if (spec.layerSettings !== undefined || spec.params !== undefined) spec.params = readModuleLayerSettings(spec)
+  return withGlobalParams(spec, dir)
+}
+
 /** 加载模块已验证的运行视图。 */
 export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
-  // 完整性检查先于缓存；mtime/size 不能掩盖手改切片或伪造清单。
+  // 实际读取后才按版本复用派生视图，具名规则文件的修改不会被旧清单代遮住。
   const snapshot = ensureModuleSlices(dir, { writable: !resolve(dir).startsWith(resolve(packageModulesDir()) + sep) })
   verifyRevision?.(snapshot.revision)
   const cached = moduleSpecCache.get(dir)

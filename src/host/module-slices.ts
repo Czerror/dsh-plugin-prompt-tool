@@ -3,7 +3,7 @@
  *
  * 写事务原语（锁、版本摘要、共享引用守卫、错误协议）来自 `module-write.ts`。
  */
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
@@ -16,10 +16,10 @@ import { nextConfigSequence } from '../shared/module-config-order.ts'
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
 }
-import { assertModuleId, assertModuleDefinitionSource, moduleDirectoryIdentity } from './module-install.ts'
+import { assertModuleId, assertModuleDefinitionSource } from './module-install.ts'
 import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, ModuleWriteError, record, revisionOf, SHARED_ALIAS_CODE, withModuleLock } from './module-write.ts'
-import { markModuleLocalInitialized, moduleLocalObjectStamp, readModuleLocalCommit, readModuleLocalCommitInfo, readModuleLocalObject, readModuleLocalObjects, readModuleLocalPointerRevision, readPreviousModuleLocalCommit, MODULE_LOCAL_COMMIT_FILE, publishModuleLocalCommit, writeModuleLocalObject, writeModuleLocalCommit } from './module-local-state.ts'
-import type { ModuleLocalCommit, VerifiedModuleObjects } from './module-local-state.ts'
+import { initializeNamedModuleFiles, moduleLocalObjectStamp, namedRuleFileStamp, publishNamedModuleManifest, readModuleLocalCommit, readModuleLocalObject, readNamedModuleManifest, readNamedRuleFile, removeNamedRuleFile, MODULE_LOCAL_COMMIT_FILE, writeModuleLocalObject, writeNamedRuleFile } from './module-local-state.ts'
+import type { ModuleLocalCommit, NamedModuleManifest } from './module-local-state.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 // 引擎是规则语义的唯一校验器。
@@ -121,14 +121,13 @@ interface Projection {
   variables: Record<string, string>
   variablesEnabled: boolean
   revisions: RuleRevisions
-  files: Record<string, string>
 }
 export interface ModuleDefinitionValidationOptions {
   /** 交换预览只从上传文件与可信包内资产读取模板，禁止访问真实用户目标目录。 */
   loadTemplate?: (file: unknown) => unknown
 }
 
-function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void): Projection {
+function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void, validateRules = true): Projection {
   assertCanonicalRuleSource(source)
   const rules = (source.rules ?? []) as RuleDefinition[]
   const seen = new Set<string>()
@@ -153,7 +152,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
   const variablesEnabled = source.variablesEnabled !== false
   const configs = record(source.moduleConfigs) ? source.moduleConfigs : {}
   const options = record(configs['rule-engine']) ? configs['rule-engine'] : {}
-  try {
+  if (validateRules) try {
     compileRules(rules, { moduleId: basename(directory), configOrder: order, variables, variablesEnabled,
       promptConfigOptions: rulePromptConfigOptions(directory, options.strategyDir, dependOn, validation.loadTemplate) })
   } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
@@ -177,13 +176,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
   }
   const state = { rules: settings, variablesEnabled }
   const revisions: RuleRevisions = { rules: ruleRevisions, settings: digest(state), variables: digest(variables) }
-  return { contents, settings, variables, variablesEnabled, revisions, get files() {
-    const files: Record<string, string> = Object.create(null)
-    for (const content of contents) files[content.id + '.yml'] = yaml(content)
-    files[RULES_VARIABLES_FILE] = yaml(variables)
-    files[RULES_SETTINGS_FILE] = JSON.stringify({ ...state, settingsRevision: revisions.settings, variablesRevision: revisions.variables }) + '\n'
-    return files
-  } }
+  return { contents, settings, variables, variablesEnabled, revisions }
 }
 
 // 同名包内资产回退时，用户资产的缺失也是快照依赖。
@@ -218,7 +211,8 @@ function snapshotFromText(dir: string, text: string, validation: ModuleDefinitio
   return snapshotFromDocument(dir, text, doc, source, validation)
 }
 
-function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {}, commit?: ModuleLocalCommit): ModuleDefinitionSnapshot {
+function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
+  commit?: Pick<ModuleLocalCommit, 'generation' | 'declaredKeys'>, validateRules = true): ModuleDefinitionSnapshot {
   assertCanonicalRuleSource(source)
   if (source.id !== undefined && source.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
   readModuleLayerSettings(source)
@@ -226,7 +220,7 @@ function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnT
   const dependencies = new Map<string, string | undefined>()
   const projected = projection(source, dir, validation, file => {
     recordDependency(dependencies, file, templateDependencyRevision(file))
-  })
+  }, validateRules)
   const configOrder = Object.fromEntries(Object.entries(projected.settings).map(([id, settings]) => [id, settings.order]))
   const rules = projected.contents.map(content => { const { order: _order, ...settings } = projected.settings[content.id]!; return { ...content, ...settings } }).sort((left, right) => configOrder[left.id]! - configOrder[right.id]!)
   let document: typeof doc | undefined = raw === undefined ? undefined : doc
@@ -282,37 +276,47 @@ export function assertSlicableAliases(doc: ModuleDefinitionSnapshot['doc']): Pic
 }
 
 /** 首次迁移已验证的完整定义。已有提交的模块不再读取交换源。 */
-export function materializeModuleDefinition(directory: string, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void): ModuleLocalCommit {
+export function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, string> {
+  const { contents, settings, variables, variablesEnabled } = projectedSnapshot(snapshot)
+  return Object.fromEntries([
+    ...contents.map(content => [content.id + '.yml', yaml(content)]),
+    [RULES_SETTINGS_FILE, yaml({ rules: new Map(contents.map(body => [body.id, settings[body.id]])), variablesEnabled })],
+    [RULES_VARIABLES_FILE, yaml(variables)],
+  ])
+}
+
+function namedInputs(source: Record<string, unknown>): Record<string, unknown> {
+  const { rules: _rules, variables: _variables, variablesEnabled: _enabled, ...inputs } = source
+  return inputs
+}
+
+export function materializeModuleDefinition(directory: string, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void): NamedModuleManifest {
   const dir = canonicalDirectory(directory)
-  const ensure = (): ModuleLocalCommit => {
-    const existing = readModuleLocalCommit(dir)
-    if (existing) {
-      markModuleLocalInitialized(dir)
-      return existing
+  return withModuleLock(dirname(dir), basename(dir), () => {
+    const existing = readNamedModuleManifest(dir)
+    if (existing) return existing
+    const legacy = readModuleLocalCommit(dir)
+    const snapshot = legacy ? committedSnapshot(dir, legacy) : snapshotFromText(dir, readDefinitionText(dir).text)
+    if (!legacy) {
+      validate?.(snapshot, (file, encoding) => {
+        const bytes = readFileSync(file)
+        recordDependency(projections.get(snapshot)!.dependencies, file, revisionOf(bytes))
+        return bytes.toString(encoding)
+      })
+      const packageRoot = canonicalDirectory(packageModulesDir())
+      const fallback = join(packageRoot, basename(dir)) + sep
+      if ([...projections.get(snapshot)!.dependencies.keys()].some(file => file.startsWith(fallback))) {
+        assertModuleDefinitionSource(packageRoot, basename(dir))
+      }
+      assertSource(snapshot)
     }
-    const source = readDefinitionText(dir)
-    const snapshot = snapshotFromText(source.dir, source.text)
-    validate?.(snapshot, (file, encoding) => {
-      const bytes = readFileSync(file)
-      recordDependency(projections.get(snapshot)!.dependencies, file, revisionOf(bytes))
-      return bytes.toString(encoding)
+    const aliases = assertSlicableAliases(legacy ? parseLocal(readModuleLocalObject(dir, legacy.exportBase)) : snapshot.doc)
+    return initializeNamedModuleFiles(dir, namedModuleFiles(snapshot), {
+      moduleId: basename(dir), declaredKeys: Object.keys(snapshot.source),
+      exportBase: legacy?.exportBase ?? writeModuleLocalObject(dir, snapshot.text),
+      inputs: writeModuleLocalObject(dir, yaml(namedInputs(snapshot.source))), ...aliases,
     })
-    const aliases = assertSlicableAliases(snapshot.doc)
-    const projected = projectedSnapshot(snapshot)
-    const packageRoot = canonicalDirectory(packageModulesDir())
-    const fallback = join(packageRoot, basename(dir)) + sep
-    if ([...projections.get(snapshot)!.dependencies.keys()].some(file => file.startsWith(fallback))) {
-      assertModuleDefinitionSource(packageRoot, basename(dir))
-    }
-    const inputs = snapshot.doc.clone()
-    inputs.delete('rules')
-    assertSource(snapshot)
-    return writeModuleLocalCommit(dir, { moduleId: basename(dir), declaredKeys: Object.keys(snapshot.source),
-      exportBase: snapshot.text, inputs: inputs.toString(), files: projected.files, ruleIds: projected.contents.map(rule => rule.id),
-      hasProcessRules: snapshot.rules.some(rule => rule.executionScope === 'process'),
-      ...aliases }, () => { assertSource(snapshot); projectedSnapshot(snapshot) })
-  }
-  return withModuleLock(dirname(dir), basename(dir), ensure)
+  })
 }
 
 function readDefinitionText(directory: string): { dir: string; text: string } {
@@ -336,8 +340,8 @@ function parseLocal(text: string) {
   return doc
 }
 
-function committedSnapshot(dir: string, commit: ModuleLocalCommit, data = readModuleLocalObjects(dir, [commit.inputs, ...Object.values(commit.members)])): ModuleDefinitionSnapshot {
-  const object = (hash: string) => data.members.get(hash)!.text
+function committedSnapshot(dir: string, commit: ModuleLocalCommit): ModuleDefinitionSnapshot {
+  const object = (hash: string) => readModuleLocalObject(dir, hash)
   const inputs = parseLocal(object(commit.inputs))
   const source = inputs.toJS()
   assertCanonicalRuleSource(source)
@@ -369,132 +373,10 @@ function committedSnapshot(dir: string, commit: ModuleLocalCommit, data = readMo
     || !isDeepStrictEqual(Object.entries(settings), Object.entries(projectedSnapshot(snapshot).settings))) {
     throw new ModuleWriteError('模块提交的规则状态或顺序无效')
   }
-  rememberRuleSettings(dir, settingsHash, data.members.get(settingsHash)!.stamp, state)
   return snapshot
 }
 
-function installed(dir: string): ModuleLocalCommit {
-  const commit = readModuleLocalCommit(dir)
-  if (!commit) throw new ModuleWriteError('缺少本地模块提交；请先安装或迁移模块')
-  return commit
-}
-
-/** 普通读只认已发布的代。包自身的只读模板仍是安装输入。 */
-export function loadModuleDefinition(directory: string): ModuleDefinitionSnapshot {
-  return readCommittedDefinition(directory, (dir, commit) => committedSnapshot(dir, commit), snapshot => snapshot, true)
-}
-
-type RuntimeDefinition = Omit<ModuleDefinitionSnapshot, 'doc' | 'text'>
-type RuntimeRead = { commit: ModuleLocalCommit; objects: VerifiedModuleObjects; snapshot: RuntimeDefinition; dependencies: ReadonlyMap<string, string | undefined>; deltas: number }
-type RuntimeDelta = { previous: string; generation: string; id: string; dependencies: ReadonlyMap<string, string | undefined> }
-const runtimeDeltas = new Map<string, RuntimeDelta>()
-
-export function rememberRuntimeRuleEdit(directory: string, delta: RuntimeDelta): void {
-  if (runtimeDeltas.size >= 128) runtimeDeltas.delete(runtimeDeltas.keys().next().value!)
-  runtimeDeltas.set(directory, delta)
-}
-
-const currentDependencies = (dependencies: ReadonlyMap<string, string | undefined>): boolean =>
-  [...dependencies].every(([file, revision]) => templateDependencyRevision(file) === revision)
-
-export function createModuleRuntimeSnapshotReader() {
-  const modules = new Map<string, RuntimeRead>()
-  return {
-    read(directory: string): RuntimeDefinition {
-      return readCommittedDefinition(directory, (dir, commit) => {
-        const previous = modules.get(dir)
-        const data = readModuleLocalObjects(dir, [commit.inputs, ...Object.values(commit.members)], previous?.objects)
-        const store = (snapshot: RuntimeDefinition, dependencies: RuntimeRead['dependencies'], deltas = 0): void => {
-          if (!modules.has(dir) && modules.size >= 32) modules.delete(modules.keys().next().value!)
-          modules.set(dir, { commit, objects: data, snapshot, dependencies, deltas })
-        }
-        if (previous?.commit.generation === commit.generation && data.changed.size === 0 && currentDependencies(previous.dependencies)) {
-          return previous.snapshot
-        }
-        const delta = runtimeDeltas.get(dir)
-        if (previous !== undefined && previous.deltas < 32 && delta?.previous === previous.commit.generation && delta.generation === commit.generation
-          && data.changed.size === 1 && data.changed.has(commit.members[delta.id + '.yml']!)
-          && commit.inputs === previous.commit.inputs
-          && Object.keys(commit.members).length === Object.keys(previous.commit.members).length
-          && Object.entries(commit.members).every(([file, hash]) => file === delta.id + '.yml' || hash === previous.commit.members[file])
-          && isDeepStrictEqual(commit.ruleIds, previous.commit.ruleIds) && isDeepStrictEqual(commit.declaredKeys, previous.commit.declaredKeys)
-          && currentDependencies(previous.dependencies) && currentDependencies(delta.dependencies)) {
-          const before = previous.snapshot
-          const content: unknown = parseLocal(data.members.get(commit.members[delta.id + '.yml']!)!.text).toJS()
-          const prior = before.rules.find(rule => rule.id === delta.id)
-          if (!record(content) || content.id !== delta.id || prior === undefined) throw new ModuleWriteError('规则提交成员身份无效：' + delta.id)
-          const { enabled, group, groupScope, exclusive } = prior
-          const rule = { ...content, ...(enabled === undefined ? {} : { enabled }), ...(group === undefined ? {} : { group }),
-            ...(groupScope === undefined ? {} : { groupScope }), ...(exclusive === undefined ? {} : { exclusive }) } as RuleDefinition
-          const rules = before.rules.map(current => current.id === delta.id ? rule : current)
-          const revisions = { ...before.revisions, rules: { ...before.revisions.rules, [delta.id]: digest(content) } }
-          const { dir, file, configOrder, variables, variablesEnabled } = before
-          const snapshot = { dir, file, configOrder, variables, variablesEnabled, rules, revisions, revision: commit.generation,
-            source: { ...before.source, rules: ((before.source.rules ?? []) as RuleDefinition[]).map(current => current.id === delta.id ? rule : current) } }
-          store(snapshot, new Map([...previous.dependencies, ...delta.dependencies]), previous.deltas + 1)
-          return snapshot
-        }
-        const snapshot = committedSnapshot(dir, commit, data)
-        store(snapshot, projections.get(snapshot)!.dependencies)
-        return snapshot
-      }, snapshot => snapshot, true)
-    },
-    retain(directories: readonly string[]) {
-      const current = new Set(directories)
-      for (const key of modules.keys()) if (!current.has(key)) modules.delete(key)
-    },
-    dispose() { modules.clear() },
-  }
-}
-
-// 规则装配已验证的降级代也约束同一 head 的按需变量读取。
-const degradedHeads = new Map<string, { identity: string; generation: string }>()
-
-function readCommittedDefinition<T>(
-  directory: string, read: (dir: string, commit: ModuleLocalCommit) => T, fallback: (snapshot: ModuleDefinitionSnapshot) => T,
-  fullRead = false,
-): T {
-  const dir = canonicalDirectory(directory)
-  if (dirname(dir) === canonicalDirectory(packageModulesDir())) {
-    const {text} = readDefinitionText(dir)
-    return fallback(snapshotFromText(dir, text))
-  }
-  const identity = moduleDirectoryIdentity(dir)
-  try {
-    let commit: ModuleLocalCommit | undefined
-    let value: T
-    try {
-      commit = installed(dir)
-      const degraded = degradedHeads.get(dir)
-      const knownDegraded = degraded?.identity === identity && degraded?.generation === commit.generation
-      if (!fullRead && knownDegraded) {
-        value = fallback(committedSnapshot(dir, commit))
-      } else {
-        value = read(dir, commit)
-      }
-      degradedHeads.delete(dir)
-    }
-    catch (error) {
-      if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-      const previous = readPreviousModuleLocalCommit(dir, commit)
-      if (!previous) throw error
-      value = fullRead ? read(dir, previous) : fallback(committedSnapshot(dir, previous))
-      if (commit !== undefined && identity !== undefined) {
-        if (degradedHeads.size >= 128) degradedHeads.delete(degradedHeads.keys().next().value!)
-        degradedHeads.set(dir, { identity, generation: commit.generation })
-      }
-    }
-    if (identity === undefined || moduleDirectoryIdentity(dir) !== identity) throw sourceConflict()
-    return value
-  } catch (error) {
-    if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-    if (moduleDirectoryIdentity(dir) !== identity) throw sourceConflict()
-    throw new ModuleWriteError(String((error as Error).message), 400, 'module-broken')
-  }
-}
-
 const verifiedInputs = new Map<string, { stamp: string; source: Readonly<Record<string, unknown>> }>()
-const verifiedRuleSettings = new Map<string, { stamp: string; state: unknown }>()
 
 export function freezeModuleValue<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -504,85 +386,228 @@ export function freezeModuleValue<T>(value: T): T {
   return value
 }
 
-export function getVerifiedModuleInputs(dir: string, commit: Pick<ModuleLocalCommit, 'moduleId' | 'inputs' | 'declaredKeys'>): Readonly<Record<string, unknown>> {
-  const stamp = moduleLocalObjectStamp(dir, commit.inputs)
-  const key = JSON.stringify([dir, commit.inputs, commit.moduleId, commit.declaredKeys])
-  const cached = verifiedInputs.get(key)
-  if (cached?.stamp === stamp) {
-    verifiedInputs.delete(key)
-    verifiedInputs.set(key, cached)
-    return cached.source
-  }
-  const source = parseLocal(readModuleLocalObject(dir, commit.inputs)).toJS()
-  if (moduleLocalObjectStamp(dir, commit.inputs) !== stamp) throw sourceConflict()
-  assertCanonicalRuleSource(source)
-  if (source.id !== undefined && source.id !== commit.moduleId) throw new ModuleWriteError('模块身份不匹配')
-  const keys = Object.keys(source)
-  if (Object.hasOwn(source, 'rules') || keys.length !== commit.declaredKeys.length - Number(commit.declaredKeys.includes('rules'))
-    || keys.some(key => !commit.declaredKeys.includes(key))) throw new ModuleWriteError('模块提交的声明与输入不一致')
-  readModuleLayerSettings(source)
-  if (source.variables !== undefined) assertVariableValues(source.variables)
-  if (source.variablesEnabled !== undefined && typeof source.variablesEnabled !== 'boolean') throw new ModuleWriteError('variablesEnabled 必须是布尔值')
-  if (verifiedInputs.size >= 32) verifiedInputs.delete(verifiedInputs.keys().next().value!)
-  verifiedInputs.set(key, { stamp, source: freezeModuleValue(source) })
-  return source
-}
-
 function parseCommittedState(text: string): unknown {
   return text.startsWith('{') ? JSON.parse(text) : parseLocal(text).toJS()
 }
 
-export function readModuleRuleEditSettings(dir: string, hash: string): unknown {
-  const key = JSON.stringify([dir, hash])
-  const stamp = moduleLocalObjectStamp(dir, hash)
-  const cached = verifiedRuleSettings.get(key)
-  if (cached?.stamp === stamp) return cached.state
-  const state = parseCommittedState(readModuleLocalObject(dir, hash))
-  if (moduleLocalObjectStamp(dir, hash) !== stamp) throw sourceConflict()
-  return rememberRuleSettings(dir, hash, stamp, state)
+function readManifestInputs(dir: string, manifest: NamedModuleManifest): Readonly<Record<string, unknown>> {
+  const stamp = manifest.inputs + ':' + moduleLocalObjectStamp(dir, manifest.inputs)
+  const cached = verifiedInputs.get(dir)
+  if (cached?.stamp === stamp) return cached.source
+  const source: unknown = parseLocal(readModuleLocalObject(dir, manifest.inputs)).toJS()
+  assertCanonicalRuleSource(source)
+  if (source.id !== undefined && source.id !== manifest.moduleId) throw new ModuleWriteError('模块身份不匹配')
+  readModuleLayerSettings(source)
+  if (verifiedInputs.size >= 32) verifiedInputs.delete(verifiedInputs.keys().next().value!)
+  verifiedInputs.set(dir, { stamp, source: freezeModuleValue(source) })
+  return source
 }
 
-function rememberRuleSettings(dir: string, hash: string, stamp: string, state: unknown): unknown {
-  const key = JSON.stringify([dir, hash])
-  verifiedRuleSettings.delete(key)
-  if (verifiedRuleSettings.size >= 8) verifiedRuleSettings.delete(verifiedRuleSettings.keys().next().value!)
-  verifiedRuleSettings.set(key, { stamp, state: freezeModuleValue(state) })
-  return state
-}
-export function readModuleDeclaredKeys(directory: string): Set<string> {
-  return readCommittedDefinition(directory, (dir, commit) => {
-    getVerifiedModuleInputs(dir, commit)
-    return new Set(commit.declaredKeys)
-  }, snapshot => new Set(Object.keys(snapshot.source)))
-}
-
-export function readCommittedVariables(directory: string): Pick<ModuleDefinitionSnapshot, 'variables' | 'variablesEnabled'> & { revisions: Pick<RuleRevisions, 'variables' | 'settings'> } {
-  return readCommittedDefinition(directory, (dir, commit) => {
-    const source = getVerifiedModuleInputs(dir, commit)
-    const state = parseCommittedState(readModuleLocalObject(dir, commit.members[RULES_SETTINGS_FILE]!))
-    const variables = parseLocal(readModuleLocalObject(dir, commit.members[RULES_VARIABLES_FILE]!)).toJS()
-    assertVariableValues(variables)
-    const variablesEnabled = source.variablesEnabled !== false
-    if (!record(state) || !record(state.rules) || !isDeepStrictEqual(source.variables ?? {}, variables)
-      || (source.variablesEnabled !== undefined && typeof source.variablesEnabled !== 'boolean') || state.variablesEnabled !== variablesEnabled) {
-      throw new ModuleWriteError('模块清单与变量状态不一致')
-    }
-    const revisions = { variables: digest(variables), settings: digest({ rules: state.rules, variablesEnabled }) }
-    if (state.variablesRevision !== revisions.variables || state.settingsRevision !== revisions.settings) throw new ModuleWriteError('模块变量状态版本无效')
-    return { variables, variablesEnabled, revisions }
-  }, snapshot => snapshot)
-}
-
-export function assertModuleDefinitionFormat(directory: string, writing = false): void {
-  if (!writing) {
-    readCommittedDefinition(directory, (dir, commit) => { getVerifiedModuleInputs(dir, commit) }, () => undefined)
-    return
-  }
+export function readNamedModuleMeta(directory: string) {
   const dir = canonicalDirectory(directory)
-  if (dirname(dir) === canonicalDirectory(packageModulesDir())) { loadModuleDefinition(dir); return }
-  const head = readModuleLocalCommitInfo(dir)
-  if (!head) throw new ModuleWriteError('缺少本地模块提交；请先安装或迁移模块')
-  getVerifiedModuleInputs(dir, head)
+  if (dirname(dir) === canonicalDirectory(packageModulesDir())) {
+    const { text } = readDefinitionText(dir)
+    const source: unknown = parseLocal(text).toJS()
+    assertCanonicalRuleSource(source)
+    return { dir, source, revision: revisionOf(text), declaredKeys: Object.keys(source), manifest: undefined }
+  }
+  const manifest = readNamedModuleManifest(dir)
+  if (!manifest) throw new ModuleWriteError('缺少本地模块清单；请先安装或迁移模块')
+  return { dir, source: readManifestInputs(dir, manifest), revision: manifest.generation, declaredKeys: manifest.declaredKeys, manifest }
+}
+
+type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown }
+function readNamedYaml(dir: string, file: string): NamedYaml {
+  try {
+    const doc = parseLocal(readNamedRuleFile(dir, file))
+    return { doc, value: doc.toJS() }
+  } catch (error) {
+    throw new ModuleWriteError(file + '：' + String((error as Error).message ?? error), 400, 'module-broken')
+  }
+}
+
+type NamedSettings = NamedYaml & { rules: Map<string, RuleSettings>; variablesEnabled: boolean; revision: string }
+const settingsCache = new Map<string, { stamp: string; settings: NamedSettings }>()
+export function readNamedRuleSettings(dir: string): NamedSettings {
+  const stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE)
+  const cached = settingsCache.get(dir)
+  if (cached?.stamp === stamp) return cached.settings
+  const { doc, value } = readNamedYaml(dir, RULES_SETTINGS_FILE)
+  const states = doc.get('rules', true)
+  if (!record(value) || !record(value.rules) || !isMap(states) || typeof value.variablesEnabled !== 'boolean') {
+    throw new ModuleWriteError('_settings.yml：规则状态或变量开关格式无效')
+  }
+  const rules = new Map<string, RuleSettings>()
+  for (const pair of states.items) {
+    const id = String(pair.key)
+    assertRuleFileId(id)
+    const state = value.rules[id]
+    if (!record(state) || !Number.isSafeInteger(state.order) || (state.order as number) < 0) {
+      throw new ModuleWriteError('_settings.yml：规则 ' + id + ' 的顺序无效')
+    }
+    rules.set(id, state as unknown as RuleSettings)
+  }
+  const settings = { doc, value, rules, variablesEnabled: value.variablesEnabled,
+    revision: digest([Array.from(rules), value.variablesEnabled]) }
+  if (settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
+  settingsCache.set(dir, { stamp, settings })
+  return settings
+}
+
+export function readNamedRuleBody(dir: string, id: string) {
+  const name = id + '.yml'
+  const { doc, value } = readNamedYaml(dir, name)
+  if (!record(value) || value.id !== id) throw new ModuleWriteError(name + '：规则身份不匹配')
+  const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = value
+  return { doc, content: content as unknown as RuleContent, revision: digest(value) }
+}
+
+export function readNamedVariables(dir: string) {
+  const { doc, value } = readNamedYaml(dir, RULES_VARIABLES_FILE)
+  try { assertVariableValues(value) } catch (error) {
+    throw new ModuleWriteError('variables.yml：' + String((error as Error).message ?? error))
+  }
+  return { doc, value, revision: digest(value) }
+}
+
+type NamedDocuments = { manifestRevision: string; settings: NamedSettings; variables: ReturnType<typeof readNamedVariables>; bodies: Map<string, ReturnType<typeof readNamedRuleBody>> }
+const namedDocuments = new WeakMap<ModuleDefinitionSnapshot, NamedDocuments>()
+
+function namedSource(meta: ReturnType<typeof readNamedModuleMeta>, settings: NamedSettings, variables: Record<string, string>,
+  bodies: Map<string, ReturnType<typeof readNamedRuleBody>>): Record<string, unknown> {
+  const source = { ...meta.source }
+  if (settings.rules.size || meta.declaredKeys.includes('rules')) source.rules = Array.from(settings.rules, ([id, { order: _order, ...fields }]) => ({
+    ...bodies.get(id)!.content, ...fields,
+  }))
+  const order = (source.configOrder ?? {}) as Record<string, number>
+  let tail: number | undefined
+  for (const [id, state] of settings.rules) {
+    if (!Object.hasOwn(order, id)) tail ??= nextModuleConfigSequence(order)
+    const implied = Object.hasOwn(order, id) ? order[id] : tail
+    if (state.order !== implied) {
+      source.configOrder = { ...order, ...Object.fromEntries(Array.from(settings.rules, ([rule, entry]) => [rule, entry.order])) }
+      break
+    }
+    if (!Object.hasOwn(order, id)) tail! += 10
+  }
+  if (Object.keys(variables).length || meta.declaredKeys.includes('variables')) source.variables = variables
+  if (!settings.variablesEnabled || meta.declaredKeys.includes('variablesEnabled')) source.variablesEnabled = settings.variablesEnabled
+  return source
+}
+
+function readNamedDefinition(directory: string, validateRules: boolean): ModuleDefinitionSnapshot {
+  const meta = readNamedModuleMeta(directory)
+  if (!meta.manifest) return snapshotFromText(meta.dir, readDefinitionText(meta.dir).text)
+  const settings = readNamedRuleSettings(meta.dir)
+  const variables = readNamedVariables(meta.dir)
+  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id)]))
+  const source = namedSource(meta, settings, variables.value, bodies)
+  const generation = digest([meta.revision, settings.revision, variables.revision, Array.from(bodies.values(), body => body.revision)])
+  const snapshot = snapshotFromDocument(meta.dir, undefined, new Document(source) as ReturnType<typeof parseDocument>, source, {},
+    { generation, declaredKeys: Object.keys(source) }, validateRules)
+  snapshot.revisions.settings = settings.revision
+  snapshot.revisions.rules = Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision]))
+  namedDocuments.set(snapshot, { manifestRevision: meta.revision, settings, variables, bodies })
+  return snapshot
+}
+
+/** 编辑读取当前具名文件；完整语义编译属于装配和主动保存。 */
+export function loadModuleDefinition(directory: string): ModuleDefinitionSnapshot {
+  return readNamedDefinition(directory, false)
+}
+
+export function loadValidatedModuleDefinition(directory: string): ModuleDefinitionSnapshot {
+  return readNamedDefinition(directory, true)
+}
+
+type RuntimeDelta = {
+  id: string
+  rule: RuleDefinition
+  previousRuleRevision: string
+  ruleRevision: string
+  definitionRevision: string
+  manifestRevision: string
+  settingsRevision: string
+  variablesRevision: string
+  dependencies: ReadonlyMap<string, string | undefined>
+}
+const runtimeDeltas = new Map<string, { latest: RuntimeDelta; edits: Map<string, RuntimeDelta> | undefined }>()
+
+export function rememberRuntimeRuleEdit(dir: string, delta: RuntimeDelta, deferred: boolean): void {
+  const recent = runtimeDeltas.get(dir)
+  let edits = recent ? recent.edits : new Map<string, RuntimeDelta>()
+  if (deferred && edits) {
+    const prior = edits.get(delta.id)
+    edits.delete(delta.id)
+    edits.set(delta.id, prior?.ruleRevision === delta.previousRuleRevision ? { ...delta, previousRuleRevision: prior.previousRuleRevision } : delta)
+    if (edits.size > 32) edits = undefined
+  }
+  if (runtimeDeltas.size >= 32 && !runtimeDeltas.has(dir)) runtimeDeltas.delete(runtimeDeltas.keys().next().value!)
+  runtimeDeltas.set(dir, { latest: delta, edits })
+}
+
+export function isCurrentCompactRuleRevision(dir: string, revisions: RuleRevisions, expected: string): boolean {
+  const latest = runtimeDeltas.get(dir)?.latest
+  return latest?.definitionRevision === expected && revisions.rules[latest.id] === latest.ruleRevision
+    && revisions.settings === latest.settingsRevision && revisions.variables === latest.variablesRevision
+    && readNamedModuleMeta(dir).revision === latest.manifestRevision
+}
+
+type RuntimeDefinition = Omit<ModuleDefinitionSnapshot, 'doc' | 'text'>
+export function createModuleRuntimeSnapshotReader() {
+  const snapshots = new Map<string, { snapshot: RuntimeDefinition; manifestRevision: string | undefined }>()
+  return {
+    read(directory: string, options: { fresh?: boolean } = {}): RuntimeDefinition {
+      const dir = canonicalDirectory(directory)
+      const stored = snapshots.get(dir)
+      const recent = runtimeDeltas.get(dir)
+      if (options.fresh === false && stored && (!recent || recent.edits)) {
+        const previous = stored.snapshot
+        const edits = [...(recent?.edits?.values() ?? [])].filter(edit => previous.revisions.rules[edit.id] !== edit.ruleRevision)
+        if (!edits.length) return previous
+        if (edits.every(edit => previous.revisions.rules[edit.id] === edit.previousRuleRevision
+          && stored.manifestRevision === edit.manifestRevision && previous.revisions.settings === edit.settingsRevision
+          && previous.revisions.variables === edit.variablesRevision
+          && [...edit.dependencies].every(([file, revision]) => templateDependencyRevision(file) === revision))) {
+          const byId = new Map(edits.map(edit => [edit.id, edit]))
+          const replace = (rule: RuleDefinition) => byId.get(rule.id)?.rule ?? rule
+          const rules = previous.rules.map(replace)
+          const revisions = { ...previous.revisions, rules: { ...previous.revisions.rules, ...Object.fromEntries(edits.map(edit => [edit.id, edit.ruleRevision])) } }
+          const next = { ...previous, rules, revisions, revision: edits.at(-1)!.definitionRevision,
+            source: { ...previous.source, rules: (previous.source.rules as RuleDefinition[]).map(replace) } }
+          snapshots.set(dir, { snapshot: next, manifestRevision: stored.manifestRevision })
+          recent?.edits?.clear()
+          return next
+        }
+      }
+      const next = loadValidatedModuleDefinition(dir)
+      snapshots.set(dir, { snapshot: next, manifestRevision: namedDocuments.get(next)?.manifestRevision })
+      if (recent) recent.edits = new Map()
+      return next
+    },
+    retain(directories: readonly string[]) {
+      const current = new Set(directories)
+      for (const dir of snapshots.keys()) if (!current.has(dir)) snapshots.delete(dir)
+    },
+    dispose() { snapshots.clear() },
+  }
+}
+
+export function readModuleDeclaredKeys(directory: string): Set<string> {
+  return new Set(readNamedModuleMeta(directory).declaredKeys)
+}
+
+export function readModuleVariableMembers(directory: string) {
+  const meta = readNamedModuleMeta(directory)
+  if (!meta.manifest) return loadModuleDefinition(meta.dir)
+  const settings = readNamedRuleSettings(meta.dir)
+  const variables = readNamedVariables(meta.dir)
+  return { variables: variables.value, variablesEnabled: settings.variablesEnabled,
+    revisions: { variables: variables.revision, settings: settings.revision } }
+}
+
+export function assertModuleDefinitionFormat(directory: string, _writing = false): void {
+  readNamedModuleMeta(directory)
 }
 
 export function readRulesDir(directory: string) {
@@ -593,37 +618,19 @@ export function readRulesDir(directory: string) {
   return result
 }
 
-/** 按需序列化已验证提交里的成员，供显式刷新逐个写入。 */
-export function ruleYamlContents(snapshot: ModuleDefinitionSnapshot): (name: string) => string {
-  const { contents, settings, variables, variablesEnabled } = projections.get(snapshot)!.projected
-  const bodies = new Map(contents.map(body => [body.id + '.yml', body]))
-  return name => {
-    if (name === RULES_SETTINGS_FILE) return yaml({ rules: settings, variablesEnabled })
-    if (name === RULES_VARIABLES_FILE) return yaml(variables)
-    return yaml(bodies.get(name)!)
-  }
-}
-
 export function ensureModuleSlices(directory: string, _options: { writable?: boolean; force?: boolean; takeOwnership?: boolean } = {}): ModuleDefinitionSnapshot {
   return loadModuleDefinition(directory)
 }
 
 /** 从保留的来源 AST 投影当前代；未编辑节点（包括 alias 和注释）逐节点保留。 */
 export function readModuleDefinitionExport(directory: string): {text: string; revision: string} {
-  const identity = moduleDirectoryIdentity(directory)
-  const pointer = dirname(canonicalDirectory(directory)) === canonicalDirectory(packageModulesDir()) ? undefined : readModuleLocalPointerRevision(directory)
-  const snapshot = loadModuleDefinition(directory)
-  if (basename(snapshot.file) === MODULE_DEFINITION_FILE) return {text: snapshot.text, revision: snapshot.revision}
-  let head: ModuleLocalCommit | undefined
-  try { head = installed(snapshot.dir) } catch { /* 已通过读取路径验证可用上一代。 */ }
-  const commit = head?.generation === snapshot.revision ? head : readPreviousModuleLocalCommit(snapshot.dir, head)
-  if (commit?.generation !== snapshot.revision) throw sourceConflict()
-  const doc = parseLocal(readModuleLocalObject(snapshot.dir, commit.exportBase))
-  const original = doc.toJS()
-  reconcileYaml(doc, doc.contents, original, snapshot.source)
-  const text = serializeWithoutSharedAlias(doc, snapshot.source, '导出会改变 YAML 共享引用')
-  if (moduleDirectoryIdentity(snapshot.dir) !== identity || readModuleLocalPointerRevision(snapshot.dir) !== pointer) throw sourceConflict()
-  return {text, revision: snapshot.revision}
+  const meta = readNamedModuleMeta(directory)
+  const snapshot = loadValidatedModuleDefinition(meta.dir)
+  if (!meta.manifest) return { text: snapshot.text, revision: snapshot.revision }
+  const base = parseLocal(readModuleLocalObject(meta.dir, meta.manifest.exportBase))
+  reconcileYaml(base, base.contents, base.toJS(), snapshot.source)
+  const text = serializeWithoutSharedAlias(base, snapshot.source, '导出会改变 YAML 共享引用')
+  return { text, revision: snapshot.revision }
 }
 
 export function exportModuleDefinitionText(directory: string): string {
@@ -658,10 +665,10 @@ function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, befo
   return replacement
 }
 
-export function reconcileModuleDefinition(snapshot: ModuleDefinitionSnapshot, source: Record<string, unknown>): string {
-  const { doc } = snapshot
-  reconcileYaml(doc, doc.contents, snapshot.source, source)
-  return serializeWithoutSharedAlias(doc, source, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
+export function reconcileNamedRuleDocument(original: ModuleDefinitionSnapshot['doc'], value: unknown): string {
+  const doc = original.clone()
+  reconcileYaml(doc, doc.contents, doc.toJS(), value)
+  return serializeWithoutSharedAlias(doc, value, '保存会改变 YAML 共享引用')
 }
 
 export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next: string | ModuleDefinitionSnapshot['doc'], prepared?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
@@ -669,34 +676,64 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
   const candidate = prepared?.dir === snapshot.dir && prepared.text === text ? prepared : snapshotFromText(snapshot.dir, text)
   const projected = projectedSnapshot(candidate)
   return withModuleLock(dirname(snapshot.dir), basename(snapshot.dir), () => {
-    const previous = installed(snapshot.dir)
-    if (previous.generation !== snapshot.revision) throw sourceConflict()
-    if (isDeepStrictEqual(candidate.source, snapshot.source)) return snapshot
-    // 切片源内的别名在导出时必须仍能表达本次修改。
-    let aliases: Pick<ModuleLocalCommit, 'hasSourceAliases' | 'aliasRuleIds'> = {}
-    if (previous.hasSourceAliases) {
-      const base = parseLocal(readModuleLocalObject(snapshot.dir, previous.exportBase))
-      aliases = assertSlicableAliases(base)
+    const current = loadModuleDefinition(snapshot.dir)
+    if (current.revision !== snapshot.revision) throw sourceConflict()
+    if (isDeepStrictEqual(candidate.source, current.source)) return current
+    const documents = namedDocuments.get(current)!
+    const manifest = readNamedModuleManifest(current.dir)!
+    if (manifest.hasSourceAliases) {
+      const base = parseLocal(readModuleLocalObject(current.dir, manifest.exportBase))
       reconcileYaml(base, base.contents, base.toJS(), candidate.source)
       serializeWithoutSharedAlias(base, candidate.source, '保存会改变 YAML 共享引用')
     }
-    const inputs = candidate.doc.clone()
-    inputs.delete('rules')
-    const members = Object.fromEntries(Object.entries(projected.files).map(([name,text]) => {
-      const hash = revisionOf(text)
-      return [name, previous.members[name] === hash ? hash : writeModuleLocalObject(snapshot.dir, text)]
-    }))
-    const commit = publishModuleLocalCommit(snapshot.dir, {
-      moduleId: previous.moduleId, ...aliases, exportBase: previous.exportBase, declaredKeys: Object.keys(candidate.source),
-      inputs: writeModuleLocalObject(snapshot.dir, inputs.toString()), ruleIds: projected.contents.map(rule => rule.id), members,
-      hasProcessRules: candidate.rules.some(rule => rule.executionScope === 'process'),
-    }, () => {
-      if (installed(snapshot.dir).generation !== previous.generation) throw sourceConflict()
-      projectedSnapshot(candidate)
-    })
-    candidate.revision = commit.generation
-    candidate.file = snapshot.file
-    return candidate
+
+    const states = { ...projected.settings }
+    const ids = projected.contents.map(body => body.id)
+    const currentIds = [...documents.settings.rules.keys()]
+    const fileKey = (id: string) => process.platform === 'win32' ? id.toLowerCase() : id
+    const existingIds = new Set(currentIds.map(fileKey))
+    const stateValue = { ...(documents.settings.value as Record<string, unknown>), rules: states, variablesEnabled: projected.variablesEnabled }
+    const updates = new Map<string, string>()
+    for (const body of projected.contents) {
+      const original = documents.bodies.get(body.id)
+      if (!original && !existingIds.has(fileKey(body.id))
+        && lstatSync(join(current.dir, RULES_DIR, body.id + '.yml'), { throwIfNoEntry: false })) {
+        throw new ModuleWriteError(body.id + '.yml 已存在且不属于当前规则，未覆盖', 409, 'rules-conflict')
+      }
+      if (!original || !isDeepStrictEqual(original.content, body)) {
+        updates.set(body.id + '.yml', original ? reconcileNamedRuleDocument(original.doc, body) : yaml(body))
+      }
+    }
+    if (!isDeepStrictEqual(documents.variables.value, projected.variables)) {
+      updates.set(RULES_VARIABLES_FILE, reconcileNamedRuleDocument(documents.variables.doc, projected.variables))
+    }
+    if (!isDeepStrictEqual(ids, currentIds) || !isDeepStrictEqual(Object.fromEntries(documents.settings.rules), states)
+      || documents.settings.variablesEnabled !== projected.variablesEnabled) {
+      const doc = documents.settings.doc.clone()
+      reconcileYaml(doc, doc.contents, doc.toJS(), stateValue)
+      const rules = doc.get('rules', true)
+      if (isMap(rules)) {
+        const byId = new Map(rules.items.map(item => [String(item.key), item]))
+        rules.items = ids.map(id => byId.get(id)!)
+      }
+      updates.set(RULES_SETTINGS_FILE, serializeWithoutSharedAlias(doc, stateValue, '保存会改变 YAML 共享引用'))
+    }
+
+    const inputDoc = parseLocal(readModuleLocalObject(current.dir, manifest.inputs))
+    const nextInputs = namedInputs(candidate.source)
+    const declaredKeys = Object.keys(candidate.source)
+    const inputsText = !isDeepStrictEqual(inputDoc.toJS(), nextInputs) ? reconcileNamedRuleDocument(inputDoc, nextInputs) : undefined
+    for (const [name, content] of updates) writeNamedRuleFile(current.dir, name, content)
+    if (inputsText !== undefined || !isDeepStrictEqual(new Set(declaredKeys), new Set(manifest.declaredKeys))) {
+      const inputs = inputsText === undefined ? manifest.inputs : writeModuleLocalObject(current.dir, inputsText)
+      const { moduleId, exportBase, hasSourceAliases, aliasRuleIds } = manifest
+      publishNamedModuleManifest(current.dir, { moduleId, exportBase, inputs, declaredKeys, hasSourceAliases, aliasRuleIds })
+    }
+    const names = new Set(ids.map(fileKey))
+    for (const id of currentIds) {
+      if (!names.has(fileKey(id))) removeNamedRuleFile(current.dir, id + '.yml')
+    }
+    return loadModuleDefinition(current.dir)
   })
 }
 

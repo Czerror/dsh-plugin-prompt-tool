@@ -113,7 +113,7 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   const target = join(PRESETS, 'window')
   const pack = (text) => ({
     files: [
-      { path: 'window/module.yml', content: 'id: window\nmodules: []\nname: Window\n' },
+      { path: 'window/module.yml', content: 'id: window\nmodules: []\nname: Window\nrules:\n  - id: live\n    then: [{ id: text, kind: inject-text, config: { text: INSTALLED } }]\n' },
       { path: 'window/keep.txt', content: text },
     ],
   })
@@ -125,6 +125,9 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   await handler(fakeReq({ ...pack('v1\n'), overwrite: true, expectedSourceDigest: seed.sourceDigest, expectedPreviewRevision: seed.previewRevision }), install)
   assert.equal(install.status, 200, install.body)
   assert.equal(readFileSync(join(target, 'keep.txt'), 'utf8'), 'v1\n')
+  assert.match(readFileSync(join(target, 'rules', 'live.yml'), 'utf8'), /INSTALLED/)
+  assert.match(readFileSync(join(target, 'rules', '_settings.yml'), 'utf8'), /live:/)
+  assert.equal(readFileSync(join(target, 'rules', 'variables.yml'), 'utf8').trim(), '{}')
 
   // 2) 用 v2 预览取凭据。
   const previewRes = fakeRes()
@@ -196,6 +199,8 @@ test('importPresetPackage：路径穿越条目被明确拒绝，不落盘', asyn
   writeFileSync(join(legacy, 'layout.yml'), '[]\n')
   migrateLegacyModules(PRESETS)
   assert.deepEqual(readModuleRules(legacy).rules, [])
+  assert.match(readFileSync(join(legacy, 'rules', '_settings.yml'), 'utf8'), /rules:\s*\{\}/)
+  assert.equal(readFileSync(join(legacy, 'rules', 'variables.yml'), 'utf8').trim(), '{}')
   assert.ok(!existsSync(join(PRESETS, 'evil.yml')), '穿越条目不得写到预设目录之外')
   assert.ok(!existsSync(join(PRESETS, 'demo', 'evil.yml')), '穿越条目不得写入预设目录')
   assert.ok(!existsSync(join(PRESETS, 'demo', 'evil2.yml')))

@@ -12,8 +12,8 @@ import { assertModuleDirectory, assertModuleId, modulePathExists } from './modul
 import { buildModuleCandidate, finalizeModuleCandidate, migrateModuleDefinition } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
 import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
-import { loadModuleSpec } from './module-spec.ts'
-import { markModuleLocalInitialized, readModuleLocalCommit } from './module-local-state.ts'
+import { loadModuleMetadataSpec, loadModuleSpec } from './module-spec.ts'
+import { readModuleLocalCommit, readNamedModuleManifest } from './module-local-state.ts'
 
 /**
  * 内置空白模板（唯一的内存形态模板）：`moduleClone('blank')` 的源。
@@ -56,7 +56,7 @@ export function listModules(moduleRoot = userModulesDir()): Array<{ id: string; 
         .filter((entry) => entry.isDirectory() && isModuleId(entry.name))
         .flatMap((entry) => {
           try {
-            const spec = loadModuleSpec(assertModuleDirectory(dir, entry.name))
+            const spec = loadModuleMetadataSpec(assertModuleDirectory(dir, entry.name))
             if (typeof spec.id !== 'string' || spec.id.length === 0) return []
             // 切换值用目录名（与 resolveModuleDir 路径一致）；name 保持 spec.name 契约。
             return [{
@@ -141,8 +141,8 @@ export function migrateLegacyModules(root = userModulesDir(), warn?: (message: s
     if (!entry.isDirectory() || !isModuleId(entry.name)) continue
     try {
       const dir = assertModuleDirectory(root, entry.name)
-      if (readModuleLocalCommit(dir) !== undefined) markModuleLocalInitialized(dir)
-      else if (modulePathExists(join(dir, MODULE_DEFINITION_FILE))) migrateModuleDefinition(dir)
+      if (readNamedModuleManifest(dir)) continue
+      if (modulePathExists(join(dir, MODULE_DEFINITION_FILE)) || readModuleLocalCommit(dir)) migrateModuleDefinition(dir)
       else warn?.(`模块 ${entry.name} 缺少本地提交`)
     } catch (error) {
       warn?.(`模块 ${entry.name} 本地状态不可用：${String((error as Error).message ?? error)}`)
