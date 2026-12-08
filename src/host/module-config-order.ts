@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
 import { invalidateModuleSpec } from './module-spec.ts'
-import { commitModuleDefinition, ensureModuleSlices, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
+import { commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError } from './module-write.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
@@ -41,7 +41,7 @@ export function readConfigOrder(value: unknown): Record<string, number> {
 
 function readInput(root: string, moduleId: string): ModuleOrderInput {
   const dir = assertModuleDirectory(root, moduleId)
-  const snapshot = ensureModuleSlices(dir)
+  const snapshot = loadModuleDefinition(dir)
   const raw = snapshot.text
   const saved = readConfigOrder(snapshot.source.configOrder)
   const cards = snapshot.rules

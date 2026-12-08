@@ -259,7 +259,18 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   h.root.systemPrompt.section.mock.restore()
   const publishedRule = join(brokenDir, 'rules', 'isolated-broken-section.yml')
   const committedRule = readFileSync(publishedRule)
+  const prior = readModuleRules(brokenDir)
+  const changedDuringRetry = { ...prior.rules[0], name: 'SECOND SAVE' }
+  let attemptedSave = false
+  t.mock.method(h.root.systemPrompt, 'section', function (config) {
+    if (!attemptedSave && config.name.includes('isolated-broken')) {
+      attemptedSave = true
+      assert.throws(() => editModuleRuleContent(brokenDir, { previousId: changedDuringRetry.id, rule: changedDuringRetry }, prior.revisions), { code: 'rules-conflict' })
+    }
+    return section.call(this, config)
+  })
   await h.runtime.refresh('isolated-broken', newGeneration)
+  assert.equal(attemptedSave, true)
   assert.deepEqual(readFileSync(publishedRule), committedRule, '重试只发布')
   assert.ok(h.runtime.moduleGenerations('isolated-broken').every(item => item.generation === newGeneration))
   await h.runtime.dispose()
@@ -334,6 +345,15 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   writeFileSync(named, original)
   const settings = join(changed, 'rules', RULES_SETTINGS_FILE)
   const settingsText = readFileSync(settings)
+  const handEdited = parse(settingsText.toString('utf8'))
+  handEdited.rules['hot-b'].enabled = false
+  writeFileSync(settings, JSON.stringify(handEdited))
+  await h.assemble(agent)
+  assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'], '手改共享设置时，普通请求仍使用已装配快照')
+  await h.runtime.refresh('hot-b')
+  assert.deepEqual(await injected(), ['USER', 'CHANGED'])
+  writeFileSync(settings, settingsText)
+  await h.runtime.refresh('hot-b')
   writeFileSync(settings, '{}')
   writeModuleFixture('hot-a', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-a', text: 'HEALTHY-UPDATE', position: 'after-user' }],

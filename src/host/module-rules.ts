@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
 import type { Node, Scalar, YAMLMap, YAMLSeq } from 'yaml'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { assertRuleFileId, commitModuleDefinition, ensureModuleSlices, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionText } from './module-slices.ts'
+import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionText } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
 import { ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
@@ -18,7 +18,7 @@ export interface ModuleRulesSnapshot { definitionRevision: string; rules: RuleDe
 function publicSnapshot(snapshot: ModuleDefinitionSnapshot, rules = snapshot.rules): ModuleRulesSnapshot {
   return { definitionRevision: snapshot.revision, rules: structuredClone(rules), revisions: structuredClone(snapshot.revisions) }
 }
-export function readModuleRules(directory: string): ModuleRulesSnapshot { return publicSnapshot(ensureModuleSlices(directory)) }
+export function readModuleRules(directory: string): ModuleRulesSnapshot { return publicSnapshot(loadModuleDefinition(directory)) }
 
 /** 递归更新被编辑规则，保留未改动节点的注释；动作以稳定 id 对齐，不按新位置误认。 */
 function replaceNode(doc: ReturnType<typeof parseDocument>, original: unknown, value: unknown): Node {
@@ -72,7 +72,7 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
   try { assertRuleFileId(request.rule.id) } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
   // shortcut: 最多重试三次并发追加；若宿主竞争持续，应进入显式冲突重试。
   for (let attempt = 0; attempt < 3; attempt++) {
-    const current = ensureModuleSlices(directory, { writable: false })
+    const current = loadModuleDefinition(directory)
     if (request.expectedRulesAbsent === true && Object.hasOwn(current.source, 'rules')) {
       throw new ModuleWriteError('目标模块已声明 rules，请重新读取后保存', 409, 'rules-conflict')
     }
@@ -222,7 +222,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       assertCrossModuleParticipantPaths(root, [...participants])
       participants.delete(basename(snapshot.dir))
       const peerSnapshots = new Map<string, ModuleDefinitionSnapshot>()
-      for (const id of participants) peerSnapshots.set(id, ensureModuleSlices(join(root, id), { writable: false }))
+      for (const id of participants) peerSnapshots.set(id, loadModuleDefinition(join(root, id)))
       const allPeers = [...rules, ...[...peerSnapshots.values()].flatMap(peer => peer.rules)]
       const groupExclusive = target.exclusive === true || allPeers.some(rule => rule.group === target.group
         && (rule.groupScope ?? 'module') === 'cross-module' && rule.exclusive === true)

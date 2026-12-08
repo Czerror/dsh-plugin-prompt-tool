@@ -11,7 +11,7 @@ import { assertCompositionArray } from './module-composition.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir } from './module-dirs.ts'
 import { renderComposition } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { ensureModuleSlices, loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } from './module-slices.ts'
+import { loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
@@ -141,7 +141,7 @@ export function ensureModuleReady(id: string, options: { modulesRoot?: string; w
   const directory = assertModuleDirectory(root, id)
   validateModule(loadModuleDefinition(directory), options.warn)
   if (enabledModuleIds(root).includes(id)) appendModuleConfigOrder(root, id)
-  ensureModuleSlices(directory)
+  loadModuleDefinition(directory)
   withModuleLock(root, id, () => {
     assertModuleDirectory(root, id)
     removeLegacyArtifacts(directory)
@@ -161,7 +161,7 @@ export function writeModule(options: WriteModuleOptions): string {
   const target = assertModuleDirectory(root, targetId, true)
   const targetVersion = directoryVersionOf(target)
   if (resolve(source) === resolve(target)) {
-    ensureModuleSlices(target)
+    loadModuleDefinition(target)
     withModuleLock(root, targetId, () => {
       assertModuleDirectory(root, targetId)
       writeContentAssets(target, options.agentsInstructionText)

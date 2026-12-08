@@ -6,7 +6,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { assertModuleDirectory, assertModuleId, assertModuleSnapshotSource } from '../host/module-install.ts'
 import { join } from 'node:path'
-import { ensureModuleSlices } from '../host/module-slices.ts'
+import { loadModuleDefinition } from '../host/module-slices.ts'
 
 /** 引擎只收受控来源身份；读取新快照和发布切片均不重挂 Agent。 */
 export interface VariableEvaluationContext { agent?: unknown; signal?: AbortSignal }
@@ -78,6 +78,6 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
       } : undefined
       return editModuleVariables(dir, { ...request, scope: request.scope, expectedRevisions: dependencies }, { checkSession })
     },
-    publish: (id: string) => { ensureModuleSlices(directory(id)); },
+    publish: (id: string) => { loadModuleDefinition(directory(id)); },
   }
 }

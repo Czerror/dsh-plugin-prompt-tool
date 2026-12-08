@@ -31,7 +31,7 @@ import { modelRequestRules } from '../host/prompt-configs.ts'
 import { pluginKind, pluginOwner } from '../../engine/source-kind.mjs'
 import { assertModuleId } from '../host/module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../host/paths.ts'
-import { ModuleWriteError } from '../host/module-write.ts'
+import { ModuleWriteError, withModuleLock } from '../host/module-write.ts'
 import { readConfigOrder } from '../host/module-config-order.ts'
 import { rulePromptConfigOptions } from '../host/module-slices.ts'
 import { compileCustomTool, validateCustomTools } from '../host/custom-tools.ts'
@@ -669,9 +669,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     return files === undefined || dependenciesCurrent(files)
   }
   const mountedDependenciesCurrent = (current: Mounted): boolean => dependenciesCurrent(current.dependencies)
-  const watchSources = (ids: readonly string[]): void => {
-    const files = new Set([enableTablePath(options.moduleRoot), enableTablePath(userModulesDir()), ...publicationDependencies.keys(), ...ids
-      .map(id => { assertModuleId(id); return join(options.moduleRoot, id, RULES_DIR, RULES_SETTINGS_FILE) })])
+  const watchSources = (): void => {
+    const files = new Set([enableTablePath(options.moduleRoot), enableTablePath(userModulesDir()), ...publicationDependencies.keys()])
     for (const [file, listener] of watched) if (!files.has(file)) {
       unwatchFile(file, listener); watched.delete(file)
     }
@@ -711,7 +710,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     // 部署配置属于整份装配，读取失败不能伪装成每个模块各自失败。
     readGlobalLayerSettings(options.moduleRoot)
     const ids = [...options.enabledModules()]
-    watchSources(ids)
+    watchSources()
     const live = targets.filter(agent => active && !disposed.has(agent))
     const failures: Error[] = []
     const candidates = []
@@ -932,7 +931,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       readSources.set(id, prepared && 'error' in prepared ? { error: prepared.error, stamp: source.stamp } : source)
     }
     publicationDependencies = observed
-    watchSources(ids)
+    watchSources()
     for (const { agent, prepared } of candidates) {
       const good = lastGood.get(agent)
       for (const id of good?.keys() ?? []) {
@@ -964,7 +963,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         adoptingDeferred = deferredRules.size > 0
         deferredRules.clear()
       } else for (const id of moduleIds) if (deferredRules.delete(id)) adoptingDeferred = true
-      try { await replace(targets, retry, 0, expected, moduleIds) }
+      const publish = () => replace(targets, retry, 0, expected, moduleIds)
+      try {
+        if (expected) await withModuleLock(options.moduleRoot, expected.id, publish)
+        else await publish()
+      }
       finally { adoptingDeferred = false; isCurrentPublication = undefined }
       return targets.length === live.length
     }),
@@ -981,7 +984,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       // 热读失败保留旧贡献；初次装配仍按 manifest 的全局参数软失败约定处理。
       readGlobalLayerSettings(options.moduleRoot)
       const ids = options.enabledModules()
-      watchSources(ids)
+      watchSources()
       const stamp = assemblyStamp(ids)
       const current = mounts.get(agent.id)
       const dependenciesUnchanged = current !== undefined && mountedDependenciesCurrent(current)

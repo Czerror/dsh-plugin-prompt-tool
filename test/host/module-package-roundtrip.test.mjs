@@ -138,7 +138,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   const definition = '# original comment\nid: committed-source\nname: committed-source\nmodules: []\nvariables: {}\nvariablesEnabled: false\nconfigOrder: { second: 2, first: 2, future: 9 }\nunknown: &metadata { owner: Mia }\nother: *metadata\nrules:\n  - ' + JSON.stringify(rule('second', 'SECOND')) + '\n  - ' + JSON.stringify(rule('first', 'FIRST')) + '\n'
   await install([{ path: 'module.yml', content: definition }], id)
   const dir = join(moduleRoot, id)
-  const { parse, parseDocument } = await import('yaml')
+  const { isAlias, parse, parseDocument } = await import('yaml')
   const original = readModuleRules(dir)
   assert.deepEqual(original.rules.map(rule => rule.id), ['second', 'first'])
   const expected = parse(definition)
@@ -166,9 +166,14 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   assert.match(exportedSplit.content, /two: \*body/)
 
   const settingsFile = join(splitDirectory, '_settings.yml')
-  const annotated = 'id: annotated-settings\nname: annotated-settings\nmodules: []\n# switch before key\nvariablesEnabled: false\nrules:\n  - id: annotated\n    # enabled before key\n    enabled: &shared false\n    then: [{ id: text, kind: inject-text, config: { text: hi } }]\nflag: *shared\n'
+  const annotated = 'id: annotated-settings\nname: annotated-settings\nmodules: []\n# switch before key\nvariablesEnabled: &shared false\nrules:\n  - id: annotated\n    # enabled before key\n    enabled: *shared\n    then: [{ id: text, kind: inject-text, config: { text: hi } }]\nflag: *shared\n'
   await install([{ path: 'module.yml', content: annotated }], 'annotated-settings')
   const installedSettings = readFileSync(join(moduleRoot, 'annotated-settings', 'rules', '_settings.yml'), 'utf8')
+  const installed = parseDocument(installedSettings)
+  const switchNode = installed.get('variablesEnabled', true)
+  const enabledNode = installed.getIn(['rules', 'annotated', 'enabled'], true)
+  assert.ok(isAlias(switchNode) ? switchNode.resolve(installed) === enabledNode
+    : isAlias(enabledNode) && enabledNode.resolve(installed) === switchNode)
   assert.match(installedSettings, /flag: \*shared/)
   for (const comment of ['switch before key', 'enabled before key']) assert.ok(installedSettings.includes(comment), comment)
   const annotatedExport = await exportModulePackage(moduleRoot, { id: 'annotated-settings', mode: 'definition' })

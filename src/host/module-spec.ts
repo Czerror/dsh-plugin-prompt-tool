@@ -3,15 +3,13 @@
  * 并把存储根的全局层引擎参数作为兜底输入挂上（`globalParams`）。从原 `manifest.ts` 按簇拆出。
  */
 import { lstatSync } from 'node:fs'
-import { assertModuleId } from './module-install.ts'
-import { basename, join, resolve, sep } from 'node:path'
-import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
+import { basename, resolve, sep } from 'node:path'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
-import { ensureModuleSlices, freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
+import { freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
 import { revisionOf } from './module-write.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
-import { packageModulesDir, userModulesDir } from './module-dirs.ts'
+import { userModulesDir } from './module-dirs.ts'
 
 export interface ModuleSpec {
   id: string
@@ -110,7 +108,7 @@ export function loadModuleMetadataSpec(dir: string): ModuleSpec {
 /** 加载模块已验证的运行视图。 */
 export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
   // 实际读取后才按版本复用派生视图，具名规则文件的修改不会被旧清单代遮住。
-  const snapshot = ensureModuleSlices(dir, { writable: !resolve(dir).startsWith(resolve(packageModulesDir()) + sep) })
+  const snapshot = loadModuleDefinition(dir)
   verifyRevision?.(snapshot.revision)
   const cached = moduleSpecCache.get(dir)
   if (cached?.revision === snapshot.revision) return withGlobalParams(structuredClone(cached.spec), dir)
@@ -126,7 +124,7 @@ export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) 
 
 /** 模块源版本戳：只 stat 不解析；签名变化才触发一次完整装配。 */
 export function readModulesRevision(moduleRoot: string, ids: readonly string[]): string {
-  const parts: string[] = []
+  const parts = [JSON.stringify(ids)]
   const stamp = (file: string): void => {
     try {
       const info = lstatSync(file, { bigint: true })
@@ -138,10 +136,6 @@ export function readModulesRevision(moduleRoot: string, ids: readonly string[]):
   // 启用表与全局 layerSettings 是同一个存储根 config.yml。
   stamp(enableTablePath(moduleRoot))
   if (moduleRoot !== userModulesDir()) stamp(enableTablePath(userModulesDir()))
-  for (const id of ids) {
-    assertModuleId(id)
-    stamp(join(moduleRoot, id, RULES_DIR, RULES_SETTINGS_FILE))
-  }
   return parts.join('|')
 }
 

@@ -2,7 +2,7 @@
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts'
-import { ensureModuleSlices } from '../../host/module-slices.ts'
+import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
@@ -247,7 +247,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           ...(record.activateRuleId === undefined ? {} : { activateRuleId: record.activateRuleId as string }),
           ...(record.validateOnly === undefined ? {} : { validateOnly: record.validateOnly as boolean }),
         }) : isEditableModuleDir(dir) ? readModuleRules(dir) : (() => {
-          const snapshot = ensureModuleSlices(dir, { writable: false })
+          const snapshot = loadModuleDefinition(dir)
           return { definitionRevision: snapshot.revision, rules: snapshot.rules, revisions: snapshot.revisions }
         })()
         const publication = writing ? await schedule() : status(candidate.definitionRevision)

@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { Document, isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml'
-import type { YAMLMap } from 'yaml'
+import type { Alias, Scalar, YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 
@@ -282,6 +282,36 @@ function moduleMetadata(source: Record<string, unknown>, settings: ReadonlyMap<s
   return metadata
 }
 
+/** 切片合并后的排列可能将仍属于同一文件的标量引用移到锚点前。 */
+function preserveSettingsAliasOrder(source: ModuleDefinitionSnapshot['doc'], settings: ModuleDefinitionSnapshot['doc']): void {
+  const anchors = new Map<string, Scalar | null>()
+  visit(source, { Value(_key, node) {
+    if (node.anchor) anchors.set(node.anchor, !anchors.has(node.anchor) && isScalar(node) ? node : null)
+  } })
+  const firstUses = new Map<string, Alias>()
+  const replacements = new Map<Scalar | Alias, Scalar | Alias>()
+  visit(settings, {
+    Alias(key, node) {
+      if (key !== 'key' && !firstUses.has(node.source)) firstUses.set(node.source, node)
+    },
+    Scalar(key, node) {
+      if (key === 'key' || !node.anchor) return
+      const original = anchors.get(node.anchor)
+      const alias = firstUses.get(node.anchor)
+      if (!original || !alias || original.range?.[0] !== node.range?.[0]) return
+      const target = node.clone() as Scalar
+      target.comment = alias.comment
+      target.commentBefore = alias.commentBefore
+      const reference = alias.clone() as Alias
+      reference.comment = node.comment
+      reference.commentBefore = node.commentBefore
+      replacements.set(alias, target)
+      replacements.set(node, reference)
+    },
+  })
+  visit(settings, { Node: (_key, node) => isScalar(node) || isAlias(node) ? replacements.get(node) : undefined })
+}
+
 function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, string> {
   const { contents, settings, variables, variablesEnabled } = projectedSnapshot(snapshot)
   const source = snapshot.doc
@@ -321,6 +351,7 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   const variableSwitch = (source.contents as YAMLMap).items.find(pair => String(pair.key) === 'variablesEnabled')
   if (variableSwitch) stateMap.items.push(variableSwitch.clone())
   state.set('module', metadata.contents)
+  preserveSettingsAliasOrder(source, state)
   expandRuleAliases(state, { rules: Object.fromEntries(ordered), module: metadataValues, variablesEnabled })
   const variablesFile = template.clone()
   const variableNode = source.get('variables', true)
@@ -548,7 +579,7 @@ export function readModuleVariableMembers(directory: string) {
     revisions: { variables: variables.revision, settings: settings.revision } }
 }
 
-export function assertModuleDefinitionFormat(directory: string, _writing = false): void {
+export function assertModuleDefinitionFormat(directory: string): void {
   readNamedModuleMeta(directory)
 }
 
@@ -558,10 +589,6 @@ export function readRulesDir(directory: string) {
   const result = structuredClone({ contents, settings, variables, variablesEnabled, revisions })
   result.contents.sort((a,b) => result.settings[a.id]!.order - result.settings[b.id]!.order)
   return result
-}
-
-export function ensureModuleSlices(directory: string, _options: { writable?: boolean; force?: boolean; takeOwnership?: boolean } = {}): ModuleDefinitionSnapshot {
-  return loadModuleDefinition(directory)
 }
 
 function mergeRuleComments(target: { comment?: string | null; commentBefore?: string | null }, source: typeof target): void {
@@ -764,7 +791,7 @@ export function withModuleDefinition(
   mutate: (doc: ReturnType<typeof parseDocument>, source: Record<string, unknown>) => void,
   options: { owns: readonly string[] },
 ): ModuleDefinitionSnapshot {
-  const snapshot = ensureModuleSlices(directory)
+  const snapshot = loadModuleDefinition(directory)
   const before = snapshot.doc.toJS()
   mutate(snapshot.doc, snapshot.source)
   assertUnownedUnchanged(before, snapshot.doc, options.owns, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
