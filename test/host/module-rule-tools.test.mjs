@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { Document, parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -107,15 +107,17 @@ test('改名保留原正文注释，多文件提交失败不改动模块', async
   const request = { expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: { ...before.rules[0], id: 'renamed' } }] }
   const rename = fs.renameSync
   const mock = t.mock.method(fs, 'renameSync', (from, to) => {
-    if (String(to).endsWith('_settings.yml')) throw new Error('模拟共享设置写入失败')
+    if (to === f.dir && basename(from) === basename(f.dir)) throw new Error('模拟模块目录交换失败')
     return rename(from, to)
   })
   syncBuiltinESMExports()
-  try { assert.throws(() => editModuleRules(f.dir, request), /模拟共享设置写入失败/) }
+  try { assert.throws(() => editModuleRules(f.dir, request), /模拟模块目录交换失败/) }
   finally { mock.mock.restore(); syncBuiltinESMExports() }
   const target = join(rules, 'renamed.yml')
   assert.equal(fs.existsSync(target), false)
   assert.equal(readFileSync(originalPath, 'utf8'), authorText)
+  assert.equal(readFileSync(privateFile, 'utf8'), 'PRIVATE')
+  assert.equal(readFileSync(unownedFile, 'utf8'), 'unknown: keep\n')
   editModuleRules(f.dir, request)
   assert.match(readFileSync(target, 'utf8'), /自写注释/)
   assert.equal(fs.existsSync(originalPath), false)

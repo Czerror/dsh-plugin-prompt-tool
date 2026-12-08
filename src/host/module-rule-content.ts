@@ -27,7 +27,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
   assertRuleFileId(id)
   const dir = canonicalDirectory(directory)
   return withModuleLock(dirname(dir), basename(dir), () => {
-    const { source, settings } = readNamedModuleMeta(dir)
+    const { source, settings } = readNamedModuleMeta(dir, true)
     if (!Array.isArray(source.modules)) throw new ModuleWriteError('当前组合没有可编辑的 modules 清单')
     if (!settings) return undefined
     const state = settings.rules.get(id)
@@ -64,8 +64,8 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
       if (error instanceof ModuleWriteError) throw error
       throw new ModuleWriteError(String((error as Error).message ?? error))
     }
-    const ruleRevision = ruleValueRevision(content)
-    const changed = ruleRevision !== before.revision
+    const changed = !isDeepStrictEqual(content, before.content)
+    const ruleRevision = changed ? ruleValueRevision(content) : before.revision
     const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
     const rulesDir = namedRulesDirectory(dir)

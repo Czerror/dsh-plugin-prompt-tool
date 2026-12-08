@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
 import type { Node, Scalar, YAMLMap, YAMLSeq } from 'yaml'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionText } from './module-slices.ts'
+import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionDocument } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
 import { ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
@@ -213,16 +213,16 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   let expected = { ...snapshot.source, rules, configOrder: order } as Record<string, unknown>
   if (!snapshot.doc.has('configOrder')) delete expected.configOrder
   // 跨模块互斥只触及当前参与装配的模块与显式目标；停用模块的草稿不读不写。
-  const crossCandidates: Array<{ snapshot: ModuleDefinitionSnapshot; text: string; prepared: ModuleDefinitionSnapshot; rules: RuleDefinition[] }> = []
+  const root = dirname(snapshot.dir), moduleId = basename(snapshot.dir)
+  const participants = [...new Set([...enabledModuleIds(root), moduleId])]
+  const overrides = new Map<string, readonly RuleDefinition[]>([[moduleId, rules]])
+  const crossCandidates: Array<{ snapshot: ModuleDefinitionSnapshot; text: string; prepared: ModuleDefinitionSnapshot }> = []
   if (request.activateRuleId !== undefined) {
     const target = rules.find(rule => rule.id === request.activateRuleId)
     if (target?.group !== undefined && (target.groupScope ?? 'module') === 'cross-module' && target.enabled !== false) {
-      const root = dirname(snapshot.dir)
-      const participants = new Set([...enabledModuleIds(root), basename(snapshot.dir)])
-      assertCrossModuleParticipantPaths(root, [...participants])
-      participants.delete(basename(snapshot.dir))
+      assertCrossModuleParticipantPaths(root, participants)
       const peerSnapshots = new Map<string, ModuleDefinitionSnapshot>()
-      for (const id of participants) peerSnapshots.set(id, loadModuleDefinition(join(root, id)))
+      for (const id of participants) if (id !== moduleId) peerSnapshots.set(id, loadModuleDefinition(join(root, id)))
       const allPeers = [...rules, ...[...peerSnapshots.values()].flatMap(peer => peer.rules)]
       const groupExclusive = target.exclusive === true || allPeers.some(rule => rule.group === target.group
         && (rule.groupScope ?? 'module') === 'cross-module' && rule.exclusive === true)
@@ -231,8 +231,8 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
         snapshot.doc.set('rules', replaceNode(snapshot.doc, ruleNodes, rules))
         expected = { ...expected, rules }
       }
-      for (const id of participants) {
-        const peer = peerSnapshots.get(id)!
+      for (const [id, peer] of peerSnapshots) {
+        overrides.set(id, peer.rules)
         const peers = peer.rules.filter(rule => rule.group === target.group && (rule.groupScope ?? 'module') === 'cross-module')
         if (!groupExclusive || !peers.some(rule => rule.enabled !== false)) continue
         const nextRules = structuredClone(peer.rules)
@@ -240,31 +240,25 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
         const doc = peer.doc
         doc.set('rules', replaceNode(doc, doc.get('rules', true), nextRules))
         const text = serializeWithoutSharedAlias(doc, { ...peer.source, rules: nextRules }, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-        const prepared = validateModuleDefinitionText(peer.dir, text)
-        crossCandidates.push({ snapshot: peer, text, prepared, rules: nextRules })
+        const prepared = validateModuleDefinitionDocument(peer.dir, doc, text)
+        crossCandidates.push({ snapshot: peer, text, prepared })
+        overrides.set(id, nextRules)
       }
     }
   }
   // 所有参与者在提交前再次核对完整定义版本；任一成员变化则整次启用拒绝，不先写目标。
   for (const candidate of crossCandidates) {
-    const current = loadModuleDefinition(candidate.snapshot.dir)
+    const current = loadModuleDefinition(candidate.snapshot.dir, candidate.snapshot)
     if (current.revision !== candidate.snapshot.revision) throw new ModuleWriteError('跨模块互斥成员已变化，请重新读取后保存', 409, 'rules-conflict')
   }
-  const participants = new Set([...enabledModuleIds(dirname(snapshot.dir)), basename(snapshot.dir)])
-  const overrides = new Map<string, readonly RuleDefinition[]>([[basename(snapshot.dir), rules]])
-  for (const candidate of crossCandidates) {
-    overrides.set(basename(candidate.snapshot.dir), candidate.rules)
-  }
-  assertCrossModuleGroups(dirname(snapshot.dir), [...participants], overrides)
+  assertCrossModuleGroups(root, participants, overrides)
   const text = serializeWithoutSharedAlias(snapshot.doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   // 与保存共用完整候选校验，但验证请求不写切片或完整定义。
-  if (request.validateOnly) {
-    validateModuleDefinitionText(snapshot.dir, text)
-    return publicSnapshot(snapshot, rules)
-  }
+  const prepared = validateModuleDefinitionDocument(snapshot.dir, snapshot.doc, text)
+  if (request.validateOnly) return publicSnapshot(snapshot, rules)
   let saved: ModuleDefinitionSnapshot | undefined
   try {
-    saved = commitModuleDefinition(snapshot, text, undefined, renamed)
+    saved = commitModuleDefinition(snapshot, text, prepared, renamed)
     onCommitted?.(saved.revision)
     invalidateModuleSpec(snapshot.dir)
     for (const candidate of crossCandidates) {
@@ -273,7 +267,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     }
   } catch (error) {
     if (request.activateRuleId === undefined || crossCandidates.length === 0 || (saved === undefined && !(error instanceof ModuleWriteError && error.persisted))) throw error
-    const committed = loadModuleDefinition(snapshot.dir)
+    const committed = loadModuleDefinition(snapshot.dir, saved ?? snapshot)
     invalidateModuleSpec(snapshot.dir)
     const pending = new ModuleWriteError(`目标规则已保存，但跨模块选择未完成；请用当前版本重试启用 ${request.activateRuleId}：${String((error as Error).message ?? error)}`, 500, 'rules-rebuild-failed', true, structuredClone(committed.revisions))
     pending.activationPending = request.activateRuleId
