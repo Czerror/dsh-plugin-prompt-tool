@@ -25,8 +25,8 @@ import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { moduleDeclarations } from '../host/module-declarations.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
-import { loadModuleSpec } from '../host/module-spec.ts'
-import { readModuleFacts, resolveModuleParams } from '../host/module-params.ts'
+import { loadModuleMetadataSpec, loadModuleSpec } from '../host/module-spec.ts'
+import { readModuleFacts, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
@@ -339,8 +339,7 @@ const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   editable: facts.editable,
 })
 
-/** 逐模块身份与能力事实：与 /bootstrap 的 `moduleFacts` 走同一条 `readModuleFacts` 链。
- *  模块损坏（定义不可解析等）或事实算不出时返回 undefined，绝不下发部分字段。 */
+/** 规则正文损坏不影响该模块的身份与能力事实。 */
 function moduleFactsOf(moduleId: string): ModuleFacts | undefined {
   try {
     return moduleFactsView(readModuleFacts(moduleId))
@@ -660,10 +659,8 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
       if (paramsDeclared) moduleParams = {}
       try {
         // 聚合响应复用端点已解析的请求目录，与 overrides、配置卡和变量同源。
-        const facts = readModuleFacts(activeDir)
-        // 定义另读一次：参数解析与 pre-step 计数要的是**定义**而不是事实，且这次读走
-        // `loadModuleSpec` 的缓存（键 = module.yml 绝对路径），不重复读盘。
-        const spec = loadModuleSpec(activeDir)
+        const spec = loadModuleMetadataSpec(activeDir)
+        const facts = resolveModuleFacts(spec, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
           moduleParams = resolveModuleParams(spec, {})
           mergeModuleConfigFallbacks(moduleParams, facts)
@@ -671,7 +668,10 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
         // effectiveConfigs 只用于服务端把已存在的 moduleConfigs 回显到已知字段；
         // 不把整份行级配置（可能含路径/未知字段）发送到浏览器。
         moduleFacts = moduleFactsView(facts)
-        templatePreStepCount = (spec.rules ?? []).filter(rule => rule.layer === 'pre-step').length
+        if (declaresAny(declares, ['rules'])) {
+          try { templatePreStepCount = (loadModuleSpec(activeDir).rules ?? []).filter(rule => rule.layer === 'pre-step').length }
+          catch { /* 规则读取会报告正文错误，模块事实仍可返回。 */ }
+        }
       } catch (error) {
         if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
         templatePreStepCount = 0
