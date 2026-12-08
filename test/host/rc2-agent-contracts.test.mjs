@@ -17,10 +17,12 @@ const require = createRequire(import.meta.url)
 const peerRequire = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(peerRequire.resolve(name)).href)
 const [{ default: Llm, LlmAdapter }, { default: Agents }, { default: Sessions }, { default: Projections },
-  { default: Prompt }, { default: Tools }, Native, { default: Loop }, Persistence, { default: Subagents }, Spawn, Tool] = await Promise.all([
-  peer('@deepseek-ai/dsh-llm'), peer('@deepseek-ai/dsh-agent'), peer('@deepseek-ai/dsh-session'), peer('@deepseek-ai/dsh-session-projection'),
+  { default: Prompt }, { default: Tools }, Native, { default: Loop }, Persistence,
+  { default: SessionDataPersisted }, { default: Subagents }, Spawn, Tool] = await Promise.all([
+  peer('@deepseek-ai/dsh-llm'), peer('@deepseek-ai/dsh-agent'), peer('@deepseek-ai/dsh-session-store'), peer('@deepseek-ai/dsh-session-projection'),
   peer('@deepseek-ai/dsh-system-prompt'), peer('@deepseek-ai/dsh-tools'), peer('@deepseek-ai/dsh-tool-registry-native'),
-  peer('@deepseek-ai/dsh-agent-loop'), peer('@deepseek-ai/dsh-session-persistence-jsonl'), peer('@deepseek-ai/dsh-subagent'),
+  peer('@deepseek-ai/dsh-agent-loop'), peer('@deepseek-ai/dsh-session-persistence-jsonl'),
+  peer('@deepseek-ai/dsh-session-data-persisted'), peer('@deepseek-ai/dsh-subagent'),
   import('@deepseek-ai/dsh-subagent-spawn-in-process'), import('@deepseek-ai/dsh-tool-subagent'),
 ])
 
@@ -50,6 +52,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await root.plugin(json, { root: join(home, 'storage') })
   await root.plugin(domain, { backend: 'json' })
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
   await root.plugin(Loop, { agents: [] })
   let modelCalls = 0
   const auxiliary = []
@@ -880,6 +883,7 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   }
   for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
   await root.plugin(Loop, { agents: [] })
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   await root.plugin(Subagents)

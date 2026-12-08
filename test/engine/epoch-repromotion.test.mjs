@@ -70,14 +70,15 @@ const require = createRequire(import.meta.url)
 const peer = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
 const load = name => import(pathToFileURL(peer.resolve(name)).href)
 const [
-  { default: Llm, LlmAdapter, createUserMessage }, { default: Agents }, { default: Sessions },
+  { default: Llm, LlmAdapter, createUserMessage }, { default: Agents }, { default: SessionStore },
   { default: Projections }, { default: Prompt }, { default: Tools }, Native, { default: Loop },
-  Persistence, TokenMeterModule,
+  Persistence, { default: SessionDataPersisted }, TokenMeterModule,
 ] = await Promise.all([
-  load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-session'),
+  load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-session-store'),
   load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
   load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-tool-registry-native'),
   load('@deepseek-ai/dsh-agent-loop'), load('@deepseek-ai/dsh-session-persistence-jsonl'),
+  load('@deepseek-ai/dsh-session-data-persisted'),
   load('@deepseek-ai/dsh-token-meter'),
 ])
 
@@ -165,10 +166,11 @@ async function world(t) {
     }
   }
   const root = new Context()
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  for (const plugin of [Llm, SessionStore, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
   await root.plugin(TokenMeterModule.default)
   await root.isolate('compaction').plugin(BasicCompactionEngine, { auto: false })
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
   await root.plugin(Loop, { agents: [] })
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   root.llm.registerAdapter(['local'], new Scripted())
