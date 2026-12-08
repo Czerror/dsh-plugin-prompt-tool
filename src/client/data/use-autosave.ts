@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type FocusEvent } from 'react'
 
 /** 离开编辑区域才提交；焦点事件沿 React 树识别同区域的 portal。 */
-export function useAutosave(identity: string, save: () => void) {
+export function useAutosave(identity: string, save: () => void, deferBlur?: (target: EventTarget | null, save: () => void) => boolean) {
   const frame = useRef<number>(undefined)
   const composing = useRef(false)
   const focused = useRef(false)
@@ -14,9 +14,10 @@ export function useAutosave(identity: string, save: () => void) {
     pending.current = composing.current
     if (!composing.current) latest.current.save()
   }
-  const onBlur = (): void => {
+  const onBlur = (event?: FocusEvent): void => {
     focused.current = false
     cancel()
+    if (event && deferBlur?.(event.relatedTarget, flush)) return
     frame.current = requestAnimationFrame(() => { frame.current = undefined; if (!focused.current) flush() })
   }
   useEffect(() => {

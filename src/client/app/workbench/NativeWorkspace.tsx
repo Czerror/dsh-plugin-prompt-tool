@@ -69,11 +69,6 @@ function VisibleWorkspace({ owner, global, sessionId }: { owner: NativeWorkspace
     getInstructionPool: editor.getPool, patchInstructionText: editor.patchText,
     persistInstructionFiles: editor.saveFiles, reloadInstructionFile: editor.reloadFile,
     instructionPolicy: editor.getPolicy(), updateInstructionPolicy: editor.updatePolicy,
-    async persistBeforeLeave() {
-      const switchesSaved = !global.dirtySwitches || await global.persistSwitches()
-      const filesSaved = await editor.saveFiles()
-      return switchesSaved && filesSaved
-    },
   }
   return <PromptWorkspace
     store={store} sessionId={sessionId} view={owner.state.view}

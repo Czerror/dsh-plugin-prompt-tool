@@ -105,9 +105,10 @@ export function updateStorageConfig(moduleRoot: string, expectedRevision: string
  * 空表意味着「没有模块参与装配」，这是明确状态，不是错误：旧版本的索引文件里
  * `enabled` 还没有启用语义，当成启用会让历史键意外参与装配。
  */
-export function enabledModuleIds(moduleRoot: string): string[] {
-  let source: Record<string, unknown>
-  try { source = readStorageConfig(moduleRoot).source } catch { return [] }
+export function enabledModuleIds(moduleRoot: string, source?: StorageConfigSnapshot['source']): string[] {
+  if (source === undefined) {
+    try { source = readStorageConfig(moduleRoot).source } catch { return [] }
+  }
   return enabledIdsFromSource(source)
 }
 

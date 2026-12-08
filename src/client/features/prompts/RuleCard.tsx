@@ -39,6 +39,7 @@ export function RuleCard(props: {
   modulesEnabled: boolean
   diagnostics?: readonly RuleDiagnosticRecord[]
   leaveSave?: MutableRefObject<(() => void) | undefined>
+  deferSave?: (target: EventTarget | null, save: () => void) => boolean
   nodeBrowse?: Map<string, string>
   canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
   onBrowseChange?: () => void
@@ -112,7 +113,7 @@ export function RuleCard(props: {
   }
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
     if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
-  })
+  }, props.deferSave)
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
   // 完整提交资格与未完成草稿仍由 editor 判定。
   const save = (): void => { if (draft.loaded) autosave.flush() }
