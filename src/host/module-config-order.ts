@@ -13,7 +13,6 @@ import type { ModuleConfigIdentity, ModuleConfigOrderEntry, ModuleConfigOrderSna
 interface ModuleOrderInput {
   moduleId: string
   dir: string
-  raw: string
   snapshot: ModuleDefinitionSnapshot
   saved: Record<string, number>
   entries: ModuleConfigOrderEntry[]
@@ -42,7 +41,6 @@ export function readConfigOrder(value: unknown): Record<string, number> {
 function readInput(root: string, moduleId: string): ModuleOrderInput {
   const dir = assertModuleDirectory(root, moduleId)
   const snapshot = ensureModuleSlices(dir)
-  const raw = snapshot.text
   const saved = readConfigOrder(snapshot.source.configOrder)
   const cards = snapshot.rules
   const seen = new Set<string>()
@@ -59,7 +57,7 @@ function readInput(root: string, moduleId: string): ModuleOrderInput {
       strategy: typeof config?.strategy === 'string' ? config.strategy : 'static', ...(scope?.audience === undefined ? {} : { audience: scope.audience }),
       ...(layer === 'system-section' || layer === 'runtime-context' ? { order: typeof config?.order === 'number' ? config.order : 0 } : {}) }
   })
-  return { moduleId, dir, raw, snapshot, saved, entries }
+  return { moduleId, dir, snapshot, saved, entries }
 }
 
 function readInputs(root: string, ids = enabledModuleIds(root)): ModuleOrderInput[] {
@@ -81,8 +79,9 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
   const changes = inputs.flatMap(input => {
     const next = orders.get(input.moduleId)
     if (next === undefined || Object.entries(next).every(([id, value]) => input.saved[id] === value)) return []
+    const raw = input.snapshot.text
     for (const [id, sequence] of Object.entries(next)) input.snapshot.doc.setIn(['configOrder', id], sequence)
-    return [{ ...input, next: input.snapshot.doc.toString() }]
+    return [{ ...input, raw, next: input.snapshot.doc.toString() }]
   })
   // 全部目标在首次写入前校验；同进程请求串行，外部编辑在每次原子替换前再次校验。
   const verify = (change: ModuleOrderInput) => {

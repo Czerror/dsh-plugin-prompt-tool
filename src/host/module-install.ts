@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument, YAMLMap } from 'yaml'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { isModuleId } from '../shared/module-ids.ts'
@@ -52,9 +52,7 @@ export function canonicalModulesRoot(root: string, allowMissing = false): string
   return realpathSync(absoluteRoot)
 }
 
-export function assertModuleDirectoryPath(root: string, id: string, allowMissing = false): string {
-  assertModuleId(id)
-  const canonicalRoot = canonicalModulesRoot(root, allowMissing)
+function moduleDirectoryInRoot(canonicalRoot: string, id: string, allowMissing: boolean, enumerated: boolean): string {
   const target = join(canonicalRoot, id)
   if (!modulePathExists(target)) {
     if (allowMissing) return target
@@ -64,9 +62,30 @@ export function assertModuleDirectoryPath(root: string, id: string, allowMissing
   if (stat.isSymbolicLink() || !stat.isDirectory() || dirname(realpathSync(target)) !== canonicalRoot) {
     throw new Error(`预设路径包含链接或越界：${id}`)
   }
-  // Windows 的文件查找不区分大小写，宿主发现规则区分大小写。
-  if (!readdirSync(canonicalRoot).includes(id)) throw new Error(`预设目录身份不匹配：${id}`)
+  // 目录身份以真实名称为准，不能通过大小写不敏感的路径查找接受别名。
+  if (enumerated ? process.platform === 'win32' && basename(realpathSync.native(target)) !== id : !readdirSync(canonicalRoot).includes(id)) {
+    throw new Error(`预设目录身份不匹配：${id}`)
+  }
   return target
+}
+
+export function assertModuleDirectoryPath(root: string, id: string, allowMissing = false): string {
+  assertModuleId(id)
+  return moduleDirectoryInRoot(canonicalModulesRoot(root, allowMissing), id, allowMissing, false)
+}
+
+/** 批量读取的名称来自同一次枚举；每个路径仍确认普通目录与根内身份。 */
+export function listModuleDirectoryPaths(root: string): Array<{ id: string; dir: string } | { id: string; broken: string }> {
+  const canonicalRoot = canonicalModulesRoot(root)
+  return readdirSync(canonicalRoot, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && isModuleId(entry.name))
+    .map(({ name: id }) => {
+      try {
+        return { id, dir: moduleDirectoryInRoot(canonicalRoot, id, false, true) }
+      } catch (error) {
+        return { id, broken: String((error as Error).message ?? error) }
+      }
+    })
 }
 
 /** 已安装模块的路径身份；提交内容由读取者校验。 */

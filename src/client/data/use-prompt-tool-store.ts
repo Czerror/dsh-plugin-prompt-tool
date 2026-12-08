@@ -25,7 +25,7 @@ import { createParamEditor, type ParamEditor, type ParamEditorDependencies } fro
 import { createSerialTaskQueue } from './save-queue.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
-import { capabilityRefreshBody, createModuleActions } from './module-actions.ts'
+import { capabilityRefreshBody, createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope } from '../../shared/module-variables.ts'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
@@ -119,10 +119,13 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
   const [modelReasoning, setModelReasoning] = useState<Record<string, ModelReasoningView>>({})
   const [hostDefaultModel, setHostDefaultModel] = useState<HostDefaultModel | undefined>(undefined)
   const [fields, setFields] = useState<Fields>(EMPTY_FIELDS)
-  const [meta, setMeta] = useState<EngineMeta>(EMPTY_META)
+  const [{ meta, moduleContentRevision }, setModuleFacts] = useState({ meta: EMPTY_META, moduleContentRevision: 0 })
   /** meta 的 ref 镜像：写盘守卫与按主语读取在回调里执行，等下一次渲染的快照会过期。 */
   const metaRef = useRef<EngineMeta>(EMPTY_META)
-  const publishMeta = useCallback((next: EngineMeta) => { metaRef.current = next; setMeta(next) }, [])
+  const publishMeta = useCallback((next: EngineMeta, refreshContents = true) => {
+    metaRef.current = next
+    setModuleFacts(current => ({ meta: next, moduleContentRevision: current.moduleContentRevision + Number(refreshContents) }))
+  }, [])
   const markModuleDeclared = useCallback((moduleId: string, section: string): void => {
     const current = metaRef.current
     const modules = current.modules
@@ -642,11 +645,20 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
   const createModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe', id: string) => changeModuleCapability(moduleId, action, id), [changeModuleCapability])
   const removeModuleCapability = useCallback((moduleId: string, id: string) => changeModuleCapability(moduleId, 'remove', id), [changeModuleCapability])
 
-  /** 模块操作只刷新目录事实和规则版本，不覆盖总闸、指令或参数的未保存输入。 */
-  const refreshModules = useCallback(async (): Promise<boolean> => {
+  /** 改名单独更新目录；其他模块变更还需要使内容读数失效。 */
+  const refreshModules = useCallback(async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
+    if (nameChange?.previousRevision !== undefined) {
+      const draft = editorDrafts.rules.get(nameChange.moduleId)
+      // 只推进确认对应改名前一代的草稿，使待发布规则仍能按定义版本重试。
+      if (draft?.definitionRevision === nameChange.previousRevision) draft.definitionRevision = nameChange.revision
+    }
     const seq = ++metaSeqRef.current
     const result = await bridgeCall('meta')
     if (seq !== metaSeqRef.current || !result.ok) return false
+    if (nameChange !== undefined) {
+      publishMeta({ ...metaRef.current, modules: (result.value.meta as unknown as EngineMeta).modules }, false)
+      return true
+    }
     publishMeta({ ...metaRef.current, ...result.value.meta })
     paramEditor.refreshModules()
     for (const draft of editorDrafts.rules.values()) if (draft.loaded && draft.busy === undefined) draft.loaded = false
@@ -687,6 +699,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     subscribeDrafts,
     publishDrafts,
     meta,
+    moduleContentRevision,
     loading,
     modelCatalog,
     modelReasoning,
