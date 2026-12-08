@@ -15,11 +15,10 @@ import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
 import { LEGACY_ARTIFACTS, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
-import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists, setModuleDefinitionId } from './module-install.ts'
+import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { ruleInjections } from './rule-content.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import { assertSlicableAliases, readModuleDefinitionExport, validateModuleDefinitionText } from './module-slices.ts'
-import { MODULE_LOCAL_INITIALIZED_FILE } from './module-local-state.ts'
+import { readModuleDefinitionExport, validateModuleDefinitionDocument, validateModuleDefinitionText } from './module-slices.ts'
 
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
@@ -57,7 +56,7 @@ function shareableFile(path: string): boolean {
 
 function isRuntimeArtifact(path: string): boolean {
   const root = path.split('/')[0]!.toLowerCase()
-  return root === 'rules' || root === MODULE_LOCAL_INITIALIZED_FILE || LEGACY_ARTIFACTS.includes(root)
+  return root === 'rules' || LEGACY_ARTIFACTS.includes(root)
 }
 
 type PackageFile = { path: string; bytes: Buffer }
@@ -89,13 +88,16 @@ function packageTemplate(files: readonly PackageFile[], missing?: Set<string>): 
 
 function validatePackageDefinition(directory: string, text: string, files: readonly PackageFile[], missing?: Set<string>) {
   const snapshot = validateModuleDefinitionText(directory, text, { loadTemplate: packageTemplate(files, missing) })
-  const spec = snapshot.source as unknown as ModuleSpec
+  validatePackageSpec(snapshot.source as unknown as ModuleSpec)
+  return snapshot
+}
+
+function validatePackageSpec(spec: ModuleSpec): void {
   if (spec.customTools !== undefined) {
     if (!Array.isArray(spec.customTools)) throw new Error('customTools 必须是数组')
     const errors = validateCustomTools(spec.customTools)
     if (errors.length > 0) throw new Error(errors.join('\n'))
   }
-  return snapshot
 }
 
 export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
@@ -141,6 +143,12 @@ function targetId(root: string, wanted: string, request: AssetImportRequest): st
 }
 
 type ReadyImport = Extract<ReturnType<typeof prepareImport>, { state: 'ready' }>
+type ReadyModuleImport = {
+  prepared: ReadyImport
+  summary: AssetSummary
+  sourceDigest: string
+  previewRevision: string
+}
 
 /**
  * previewRevision 的成分：源摘要 ＋ 选组 ＋ 目标身份（含目标当前版本）。
@@ -158,19 +166,15 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
   })
 }
 
-export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): {
-  prepared: ReadyImport
-  summary: AssetSummary
-  sourceDigest: string
-  previewRevision: string
-} | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
+export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
   const normalized = normalizeAssetFiles(files)
   const prepared = prepareImport(normalized.filter(file => !isRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
-  const definition = validatePackageDefinition(join(root, prepared.spec.id), prepared.yaml, withBuiltinAssets(provided, builtinFiles))
-  assertSlicableAliases(definition.doc)
+  const snapshot = validateModuleDefinitionDocument(join(root, prepared.spec.id), prepared.doc, prepared.yaml,
+    { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
+  validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   // 改名后没有同名包内回退，把缺失的资产快照纳入安装候选。
   const installedFiles = id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided
@@ -189,11 +193,12 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
 
 /** 同一进程的同目标安装串行；磁盘版本复检保护其他写入者。 */
 const installs = createTargetQueue()
-export async function installModulePackage(root: string, files: AssetFile[], request: AssetImportRequest, options: { preserveAssets?: boolean; signal?: AbortSignal; beforeCommit?: () => void; commit?: () => Promise<void> } = {}): Promise<{ id: string; backupPath?: string }> {
+type ModulePackageInstallOptions = { preserveAssets?: boolean; signal?: AbortSignal; beforeCommit?: () => void; commit?: () => Promise<void> }
+/** 同一次请求已有准备结果时沿用它，提交仍在队列内核对凭据、目标与资源。 */
+export async function installModulePackage(root: string, input: AssetFile[] | ReadyModuleImport, request: AssetImportRequest, options: ModulePackageInstallOptions = {}): Promise<{ id: string; backupPath?: string }> {
   options.signal?.throwIfAborted()
   root = canonicalModulesRoot(root, true)
-  // 唯一一次全量转换：转换只取决于上传内容，链内与锁内重跑它只是白烧解码、规则编译与目录遍历。
-  const preview = moduleImportPreview(root, files, request)
+  const preview = Array.isArray(input) ? moduleImportPreview(root, input, request) : input
   if (!('prepared' in preview)) throw new Error('请先完成来源和顺序组选择')
   const chainKey = join(root, preview.summary.targetId)
   return installs.run(chainKey, async () => {
@@ -202,7 +207,8 @@ export async function installModulePackage(root: string, files: AssetFile[], req
     const id = targetId(root, request.targetId ?? preview.prepared.spec.id, request)
     const target = assertModuleDirectory(root, id, true)
     const version = directoryVersionOf(target)
-    if (!request.expectedPreviewRevision || request.expectedPreviewRevision !== revisionOf(preview.sourceDigest, request, id, version, root, builtinAssets(preview.prepared.spec.id))
+    if (request.expectedPreviewRevision !== preview.previewRevision
+      || request.expectedPreviewRevision !== revisionOf(preview.sourceDigest, request, id, version, root, builtinAssets(preview.prepared.spec.id))
       || request.expectedSourceDigest !== preview.sourceDigest) stale()
     const exists = version !== null
     if (exists && request.overwrite !== true) throw new Error('目标已存在，请明确选择更新或另存')
@@ -233,12 +239,9 @@ export async function installModulePackage(root: string, files: AssetFile[], req
           if (file.path.startsWith('data/') && existsSync(path)) continue
           writeFileSync(path, decodeAssetFile(file))
         }
-        const doc = parseDocument(preview.prepared.yaml)
-        setModuleDefinitionId(doc, id)
+        const doc = preview.prepared.doc.clone()
         doc.set('name', preview.summary.targetName)
-        writeFileSync(join(candidate, MODULE_DEFINITION_FILE), doc.toString(), 'utf8')
-        // 正文归 module.yml；preset.md 随包作资源落盘（旧资产，保留不解析）。
-        finalizeModuleCandidate(candidate, id)
+        finalizeModuleCandidate(candidate, id, doc)
       },
     })
     if (outcome.state === 'conflict') stale()

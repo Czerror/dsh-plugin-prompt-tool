@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeHostContext } from '../fixtures/host-harness.mjs'
@@ -113,7 +113,7 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   const target = join(PRESETS, 'window')
   const pack = (text) => ({
     files: [
-      { path: 'window/module.yml', content: 'id: window\nmodules: []\nname: Window\n' },
+      { path: 'window/module.yml', content: 'id: window\nmodules: []\nname: Window\nrules:\n  - id: live\n    then: [{ id: text, kind: inject-text, config: { text: INSTALLED } }]\n' },
       { path: 'window/keep.txt', content: text },
     ],
   })
@@ -125,6 +125,11 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   await handler(fakeReq({ ...pack('v1\n'), overwrite: true, expectedSourceDigest: seed.sourceDigest, expectedPreviewRevision: seed.previewRevision }), install)
   assert.equal(install.status, 200, install.body)
   assert.equal(readFileSync(join(target, 'keep.txt'), 'utf8'), 'v1\n')
+  assert.match(readFileSync(join(target, 'rules', 'live.yml'), 'utf8'), /INSTALLED/)
+  assert.match(readFileSync(join(target, 'rules', '_settings.yml'), 'utf8'), /live:/)
+  assert.equal(readFileSync(join(target, 'rules', 'variables.yml'), 'utf8').trim(), '{}')
+  assert.deepEqual(readdirSync(join(target, 'rules')).sort(), ['_settings.yml', 'live.yml', 'variables.yml'])
+  assert.deepEqual(readdirSync(target).sort(), ['keep.txt', 'rules'])
 
   // 2) 用 v2 预览取凭据。
   const previewRes = fakeRes()
@@ -184,18 +189,6 @@ test('importPresetPackage：路径穿越条目被明确拒绝，不落盘', asyn
     content: 'id: self-composition\ncomposition: ./module.yml\nrules: []\n' }] })
   assert.match(composition.message, /composition.*交换定义/)
   assert.equal(existsSync(join(PRESETS, 'self-composition')), false)
-  const { migrateLegacyModules } = await import('../../src/host/module-catalog.ts')
-  const { readModuleRules } = await import('../../src/host/module-rules.ts')
-  const legacy = join(PRESETS, 'legacy-composition')
-  mkdirSync(legacy, { recursive: true })
-  writeFileSync(join(legacy, 'module.yml'), 'id: legacy-composition\ncomposition: ./layout.yml\nrules: []\n')
-  const warnings = []
-  migrateLegacyModules(PRESETS, message => warnings.push(message))
-  assert.ok(warnings.some(message => message.includes('legacy-composition') && message.includes('layout.yml')))
-  assert.throws(() => readModuleRules(legacy))
-  writeFileSync(join(legacy, 'layout.yml'), '[]\n')
-  migrateLegacyModules(PRESETS)
-  assert.deepEqual(readModuleRules(legacy).rules, [])
   assert.ok(!existsSync(join(PRESETS, 'evil.yml')), '穿越条目不得写到预设目录之外')
   assert.ok(!existsSync(join(PRESETS, 'demo', 'evil.yml')), '穿越条目不得写入预设目录')
   assert.ok(!existsSync(join(PRESETS, 'demo', 'evil2.yml')))

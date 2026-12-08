@@ -1,18 +1,15 @@
 /**
- * 已提交模块加载：把固定代读成 `ModuleSpec`，
+ * 模块加载：把具名规则与模块设置读成 `ModuleSpec`，
  * 并把存储根的全局层引擎参数作为兜底输入挂上（`globalParams`）。从原 `manifest.ts` 按簇拆出。
  */
 import { lstatSync } from 'node:fs'
-import { assertModuleId } from './module-install.ts'
-import { basename, join, resolve, sep } from 'node:path'
-import { RULES_DIR } from './paths.ts'
-import { MODULE_LOCAL_COMMIT_FILE } from './module-local-state.ts'
+import { basename, resolve, sep } from 'node:path'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
-import { createModuleRuntimeSnapshotReader, ensureModuleSlices, freezeModuleValue } from './module-slices.ts'
+import { freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
 import { revisionOf } from './module-write.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
-import { packageModulesDir, userModulesDir } from './module-dirs.ts'
+import { userModulesDir } from './module-dirs.ts'
 
 export interface ModuleSpec {
   id: string
@@ -63,7 +60,7 @@ export interface ModuleSpec {
   moduleConfigs?: Record<string, Record<string, unknown>>
   upstream?: Record<string, unknown>
 }
-/** 派生视图按已验证的提交代缓存。 */
+/** 派生视图按已读取的定义版本缓存。 */
 const moduleSpecCache = new Map<string, { revision: string; spec: ModuleSpec }>()
 
 /** 清除模块派生视图。 */
@@ -87,36 +84,31 @@ function withGlobalParams(spec: ModuleSpec, dir: string): ModuleSpec {
   return { ...spec, globalParams: params }
 }
 
-export function createRuntimeModuleReader() {
-  const snapshots = createModuleRuntimeSnapshotReader()
-  const views = new WeakMap<object, { spec: ModuleSpec; signature: string }>()
-  return {
-    read(dir: string): { spec: ModuleSpec; generation: string; signature: string } {
-      const snapshot = snapshots.read(dir)
-      let view = views.get(snapshot)
-      if (view === undefined) {
-        const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-        const spec = { ...inputs, id: inputs.id ?? basename(dir), rules: snapshot.rules,
-          ruleRevisions: Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`])),
-          configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-        const params = readModuleLayerSettings(spec)
-        if (spec.layerSettings !== undefined || spec.params !== undefined) spec.params = params
-        const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
-        view = { spec: freezeModuleValue(spec), signature }
-        views.set(snapshot, view)
-      }
-      const spec = freezeModuleValue(withGlobalParams(view.spec, dir))
-      return { spec, generation: snapshot.revision, signature: revisionOf(view.signature + JSON.stringify(spec.globalParams ?? {})) }
-    },
-    retain: snapshots.retain,
-    dispose: snapshots.dispose,
-  }
+export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof loadModuleDefinition>) {
+  const snapshot = loadModuleDefinition(dir, previous)
+  const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
+  const local = { ...inputs, id: inputs.id ?? basename(dir), rules: snapshot.rules,
+    ruleRevisions: Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`])),
+    configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
+  const params = readModuleLayerSettings(local)
+  if (local.layerSettings !== undefined || local.params !== undefined) local.params = params
+  const spec = freezeModuleValue(withGlobalParams(local, dir))
+  const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
+  return { spec, snapshot, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
+}
+
+/** 目录事实与参数只依赖非规则输入；规则正文的错误由规则读取入口回报。 */
+export function loadModuleMetadataSpec(dir: string): ModuleSpec {
+  const { source } = readNamedModuleMeta(dir)
+  const spec = { ...source, id: source.id ?? basename(dir) } as ModuleSpec
+  if (spec.layerSettings !== undefined || spec.params !== undefined) spec.params = readModuleLayerSettings(spec)
+  return withGlobalParams(spec, dir)
 }
 
 /** 加载模块已验证的运行视图。 */
 export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
-  // 完整性检查先于缓存；mtime/size 不能掩盖手改切片或伪造清单。
-  const snapshot = ensureModuleSlices(dir, { writable: !resolve(dir).startsWith(resolve(packageModulesDir()) + sep) })
+  // 实际读取后才按版本复用派生视图，具名规则文件的修改不会被旧清单代遮住。
+  const snapshot = loadModuleDefinition(dir)
   verifyRevision?.(snapshot.revision)
   const cached = moduleSpecCache.get(dir)
   if (cached?.revision === snapshot.revision) return withGlobalParams(structuredClone(cached.spec), dir)
@@ -125,14 +117,14 @@ export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) 
     configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
   const params = readModuleLayerSettings(parsed)
   if (parsed.layerSettings !== undefined || parsed.params !== undefined) parsed.params = params
-  // 缓存只存 module.yml 的事实：全局层每次现读，config.yml 改动不靠签名也能立即生效。
+  // 缓存只存模块自身定义，全局层每次现读。
   moduleSpecCache.set(dir, { revision: snapshot.revision, spec: structuredClone(parsed) })
   return withGlobalParams(parsed, dir)
 }
 
 /** 模块源版本戳：只 stat 不解析；签名变化才触发一次完整装配。 */
 export function readModulesRevision(moduleRoot: string, ids: readonly string[]): string {
-  const parts: string[] = []
+  const parts = [JSON.stringify(ids)]
   const stamp = (file: string): void => {
     try {
       const info = lstatSync(file, { bigint: true })
@@ -144,10 +136,6 @@ export function readModulesRevision(moduleRoot: string, ids: readonly string[]):
   // 启用表与全局 layerSettings 是同一个存储根 config.yml。
   stamp(enableTablePath(moduleRoot))
   if (moduleRoot !== userModulesDir()) stamp(enableTablePath(userModulesDir()))
-  for (const id of ids) {
-    assertModuleId(id)
-    stamp(join(moduleRoot, id, RULES_DIR, MODULE_LOCAL_COMMIT_FILE))
-  }
   return parts.join('|')
 }
 

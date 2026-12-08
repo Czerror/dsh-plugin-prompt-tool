@@ -25,8 +25,8 @@ import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { moduleDeclarations } from '../host/module-declarations.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
-import { loadModuleSpec } from '../host/module-spec.ts'
-import { readModuleFacts, resolveModuleParams } from '../host/module-params.ts'
+import { loadModuleMetadataSpec, loadModuleSpec } from '../host/module-spec.ts'
+import { readModuleFacts, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
@@ -315,7 +315,7 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
 
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
-/** 该模块目录的声明面（`module.yml` 顶层键名，与门的判据同源）。
+/** 该模块目录的声明面（与门的判据同源）。
  *  定义不可解析时返回 undefined＝**未知**：调用方照既有语义放行，绝不把「读不到」降级成「没声明」。 */
 export function declarationsOf(dir: string): Set<string> | undefined {
   try {
@@ -338,8 +338,7 @@ const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   editable: facts.editable,
 })
 
-/** 逐模块身份与能力事实：与 /bootstrap 的 `moduleFacts` 走同一条 `readModuleFacts` 链。
- *  模块损坏（定义不可解析等）或事实算不出时返回 undefined，绝不下发部分字段。 */
+/** 规则正文损坏不影响该模块的身份与能力事实。 */
 function moduleFactsOf(dir: string): ModuleFacts | undefined {
   try {
     return moduleFactsView(readModuleFacts(dir))
@@ -565,7 +564,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
     // 启用表是「参与运行时装配」的唯一事实来源；随每个模块下发，UI 的开关据此显示。
     const enabledSet = new Set(enabledModuleIds(userModulesDir()))
-    // 模块的 broken 只来自本插件自己的 module.yml 解析结果（module-catalog.ts#listModules）。
+    // 模块的 broken 来自本插件读取模块元数据的结果（module-catalog.ts#listModules）。
     // 模块不进入官方 agentPresets 注册表，故不叠加官方 roster 的同名诊断——那会把
     // 「与某官方预设同名」误报成模块损坏，并据此禁用它的启用开关。
     // 逐模块事实与 /bootstrap 的 moduleFacts 同源：装配集合视图一次全局读即可，
@@ -654,15 +653,13 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     // 模板无 pre-step 配置（layer 缺省即 pre-step）时开关关闭且禁编辑。
     let templatePreStepCount = 0
     if (activeDir.length > 0) {
-      // 只对声明面登记的节按声明填：`moduleFacts` 是身份与引擎事实（不是 module.yml 的节），不受声明面影响。
+      // 只对声明面登记的节按声明填；moduleFacts 是身份与引擎事实。
       const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
       if (paramsDeclared) moduleParams = {}
       try {
         // 聚合响应复用端点已解析的请求目录，与 overrides、配置卡和变量同源。
-        const facts = readModuleFacts(activeDir)
-        // 定义另读一次：参数解析与 pre-step 计数要的是**定义**而不是事实，且这次读走
-        // `loadModuleSpec` 的缓存（键 = module.yml 绝对路径），不重复读盘。
-        const spec = loadModuleSpec(activeDir)
+        const spec = loadModuleMetadataSpec(activeDir)
+        const facts = resolveModuleFacts(spec, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
           moduleParams = resolveModuleParams(spec, {})
           mergeModuleConfigFallbacks(moduleParams, facts)
@@ -670,7 +667,10 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
         // effectiveConfigs 只用于服务端把已存在的 moduleConfigs 回显到已知字段；
         // 不把整份行级配置（可能含路径/未知字段）发送到浏览器。
         moduleFacts = moduleFactsView(facts)
-        templatePreStepCount = (spec.rules ?? []).filter(rule => rule.layer === 'pre-step').length
+        if (declaresAny(declares, ['rules'])) {
+          try { templatePreStepCount = (loadModuleSpec(activeDir).rules ?? []).filter(rule => rule.layer === 'pre-step').length }
+          catch { /* 规则读取会报告正文错误，模块事实仍可返回。 */ }
+        }
       } catch (error) {
         if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
         templatePreStepCount = 0
@@ -688,10 +688,10 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     }
   }
 
-  /** 激活模块的引擎参数子集（/param-overrides 读取；module.yml 按 mtime 缓存）。 */
+  /** 激活模块的引擎参数子集，读取模块设置。 */
   const readParamOverrides = (dir: string): Record<string, unknown> => {
     try {
-      const spec = loadModuleSpec(dir)
+      const spec = loadModuleMetadataSpec(dir)
       const params: Record<string, unknown> = {}
       for (const key of PARAM_KEYS) {
         if (key === 'promptConfigs') continue
@@ -706,15 +706,15 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     }
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
-    const spec = loadModuleSpec(dir)
-    const facts = readModuleFacts(dir)
+    const spec = loadModuleMetadataSpec(dir)
+    const facts = resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
     const params = resolveModuleParams(spec, {})
     mergeModuleConfigFallbacks(params, facts)
     return Object.fromEntries(Object.entries(params).filter(([key]) => PARAM_KEYS.has(key)))
   }
 
   const variableView = (dir: string): ModuleVariablesSnapshot => ({
-    ...readModuleVariables(dir, { writable: isEditableModuleDir(dir) }),
+    ...readModuleVariables(dir),
     publicationPending: pendingVariableSettings.has(dir),
     ...(pendingVariableSettings.has(dir) ? { publicationError: pendingVariableSettings.get(dir)! } : {}),
   })

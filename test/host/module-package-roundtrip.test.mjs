@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
@@ -9,7 +9,7 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
-const { ensureModuleSlices, materializeModuleDefinition, assertModuleDefinitionFormat, loadModuleDefinition, readRulesDir, validateModuleDefinitionText } = await import('../../src/host/module-slices.ts')
+const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
@@ -28,7 +28,7 @@ async function install(files, targetId) {
 }
 const state = dir => readdirSync(dir).sort()
 
-test('模块包往返导出已提交规则、导入以完整定义为准，素材和变量保持', async () => {
+test('模块包往返导出具名规则的手改，导入沿用完整定义并保留素材和变量', async () => {
   const blocked = 'blocked-seed', healthy = 'healthy-seed'
   const packageRoot = join(home, 'recovery-seeds')
   const sourcePackageRoot = resolve(fileURLToPath(new URL('../../src/modules/', import.meta.url)))
@@ -73,7 +73,12 @@ test('模块包往返导出已提交规则、导入以完整定义为准，素�
   const read = readModuleRules(dir)
   spec.rules[0].then[0].config.text = 'COMMITTED'
   editModuleRules(dir, { expectedRevisions: read.revisions, edits: [{ previousId: 'hello', rule: spec.rules[0] }] })
-  writeFileSync(join(dir, 'module.yml'), 'BROKEN EXCHANGE SOURCE')
+  const ruleFile = join(dir, 'rules', 'hello.yml')
+  const onDisk = readFileSync(ruleFile, 'utf8')
+  assert.match(onDisk, /COMMITTED/)
+  writeFileSync(ruleFile, onDisk.replace('COMMITTED', 'EXTERNAL'))
+  spec.rules[0].then[0].config.text = 'EXTERNAL'
+  unlinkSync(join(dir, 'module.yml'))
   writeFileSync(join(dir, 'rules', 'orphan.yml'), 'FORGED SLICE')
   writeFileSync(join(dir, 'memory.md'), 'PRIVATE MEMORY')
   const before = state(dir)
@@ -86,27 +91,27 @@ test('模块包往返导出已提交规则、导入以完整定义为准，素�
   assert.deepEqual(writes, [])
   assert.deepEqual(state(dir), before)
   assert.equal(readFileSync(join(dir, 'rules', 'orphan.yml'), 'utf8'), 'FORGED SLICE')
-  assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), 'BROKEN EXCHANGE SOURCE')
+  assert.equal(existsSync(join(dir, 'module.yml')), false)
   const copy = duplicateUserModule(id, moduleRoot)
   assert.equal(copy.ok, true, JSON.stringify(copy))
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
-  assert.match(copiedDefinition.content, /COMMITTED/)
+  assert.match(copiedDefinition.content, /EXTERNAL/)
   assert.equal(readFileSync(join(moduleRoot, copy.id, 'memory.md'), 'utf8'), 'PRIVATE MEMORY')
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'NEW TEMPLATE')
   await assert.rejects(exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision }), { code: 'module-preview-stale' })
   preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })
   const definition = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
   assert.match(definition.content, /owner comment/)
-  assert.match(definition.content, /COMMITTED/)
-  assert.doesNotMatch(definition.content, /BROKEN EXCHANGE SOURCE|FORGED SLICE/)
+  assert.match(definition.content, /EXTERNAL/)
+  assert.doesNotMatch(definition.content, /FORGED SLICE/)
   const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision })
   const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
   assert.deepEqual(files.map(file => file.path).sort(), ['assets/notice.txt', 'module.yml'])
   const plain = await install(files, 'plain-copy')
-  const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }, { path: 'rules/_commit.json', content: '{}' }, { path: 'rules/.objects/forged.yml', content: 'FORGED OBJECT' }]
+  const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }]
   const beforeInput = JSON.stringify(drifted)
   const attached = await install(drifted, 'slice-copy')
-  assert.equal(JSON.stringify(drifted), beforeInput, '入站切片从未反向覆盖来源定义或源对象')
+  assert.equal(JSON.stringify(drifted), beforeInput, '入站切片不覆盖交换定义')
   for (const id of [plain.id, attached.id]) {
     const copied = join(moduleRoot, id)
     const restored = readRulesDir(copied)
@@ -128,12 +133,12 @@ test('模块包往返导出已提交规则、导入以完整定义为准，素�
   await assert.rejects(expandModuleSource(withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file)), /摘要/)
 })
 
-test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界引用', async () => {
+test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引用按值展开', async () => {
   const id = 'committed-source'
   const definition = '# original comment\nid: committed-source\nname: committed-source\nmodules: []\nvariables: {}\nvariablesEnabled: false\nconfigOrder: { second: 2, first: 2, future: 9 }\nunknown: &metadata { owner: Mia }\nother: *metadata\nrules:\n  - ' + JSON.stringify(rule('second', 'SECOND')) + '\n  - ' + JSON.stringify(rule('first', 'FIRST')) + '\n'
   await install([{ path: 'module.yml', content: definition }], id)
   const dir = join(moduleRoot, id)
-  const { parse } = await import('yaml')
+  const { isAlias, parse, parseDocument } = await import('yaml')
   const original = readModuleRules(dir)
   assert.deepEqual(original.rules.map(rule => rule.id), ['second', 'first'])
   const expected = parse(definition)
@@ -145,16 +150,71 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   assert.match(exported.content, /original comment/)
   assert.match(exported.content, /other: \*metadata/)
 
-  const overwrite = [{ path: 'module.yml', content: definition.replace('rules:', 'metadataText: &body SECOND\nrules:').replace('"SECOND"', '*body') }]
-  assert.throws(() => moduleImportPreview(moduleRoot, overwrite, { targetId: id, overwrite: true }),
-    error => error.code === 'shared-alias' && /metadataText → rules/.test(error.message))
-  assert.equal((await exportModulePackage(moduleRoot, { id, mode: 'definition' })).content, exported.content)
+  const splitId = 'cross-file-aliases'
+  const split = definition.replaceAll(id, splitId)
+    .replace('variables: {}', 'variables: # keep variable map\n  one: &body SECOND # keep variable entry\n  two: *body')
+    .replace('other: *metadata', 'other: *metadata\nmetadataText: *body')
+    .replace('"SECOND"', '*body')
+  await install([{ path: 'module.yml', content: split }], splitId)
+  const splitDirectory = join(moduleRoot, splitId, 'rules')
+  const vars = readFileSync(join(splitDirectory, 'variables.yml'), 'utf8')
+  assert.match(vars, /keep variable entry/)
+  assert.match(vars, /two: \*body/)
+  const exportedSplit = await exportModulePackage(moduleRoot, { id: splitId, mode: 'definition' })
+  assert.deepEqual(parse(exportedSplit.content), parse(split))
+  assert.match(exportedSplit.content, /keep variable map/)
+  assert.match(exportedSplit.content, /two: \*body/)
+
+  const settingsFile = join(splitDirectory, '_settings.yml')
+  const annotated = 'id: annotated-settings\nname: annotated-settings\nmodules: []\n# switch before key\nvariablesEnabled: &shared false\nrules:\n  - id: annotated\n    # enabled before key\n    enabled: *shared\n    then: [{ id: text, kind: inject-text, config: { text: hi } }]\nflag: *shared\n'
+  await install([{ path: 'module.yml', content: annotated }], 'annotated-settings')
+  const installedSettings = readFileSync(join(moduleRoot, 'annotated-settings', 'rules', '_settings.yml'), 'utf8')
+  const installed = parseDocument(installedSettings)
+  const switchNode = installed.get('variablesEnabled', true)
+  const enabledNode = installed.getIn(['rules', 'annotated', 'enabled'], true)
+  assert.ok(isAlias(switchNode) ? switchNode.resolve(installed) === enabledNode
+    : isAlias(enabledNode) && enabledNode.resolve(installed) === switchNode)
+  assert.match(installedSettings, /flag: \*shared/)
+  for (const comment of ['switch before key', 'enabled before key']) assert.ok(installedSettings.includes(comment), comment)
+  const annotatedExport = await exportModulePackage(moduleRoot, { id: 'annotated-settings', mode: 'definition' })
+  assert.deepEqual(parse(annotatedExport.content), parse(annotated))
+  const linked = parseDocument(annotatedExport.content)
+  const exportedLinks = [linked.get('variablesEnabled', true), linked.getIn(['rules', 0, 'enabled'], true), linked.get('flag', true)]
+  const anchorOf = node => isAlias(node) ? node.resolve(linked) : node
+  assert.ok(exportedLinks.every(node => anchorOf(node) === anchorOf(exportedLinks[0])), '导出后仍引用同一设置值')
+  for (const comment of ['switch before key', 'enabled before key']) assert.ok(annotatedExport.content.includes(comment), comment)
+  const reused = annotated.replaceAll('annotated-settings', 'reused-anchor').replace('flag: *shared', 'flag: *shared\nsecond: &shared true\ncopy: *shared')
+  await install([{ path: 'module.yml', content: reused }], 'reused-anchor')
+  const distinct = parseDocument(readFileSync(join(moduleRoot, 'reused-anchor', 'rules', '_settings.yml'), 'utf8'))
+  const ruleSwitch = distinct.getIn(['rules', 'annotated', 'enabled'], true)
+  const flag = distinct.getIn(['module', 'flag'], true)
+  assert.ok(isAlias(flag) && flag.resolve(distinct) === ruleSwitch, '同名锚点按原先各自的引用分组')
+  const settingsDoc = parseDocument(readFileSync(settingsFile, 'utf8'))
+  settingsDoc.setIn(['rules', 'first', 'then'], [{ id: 'ignored', kind: 'inject-text', config: { text: 'WRONG OWNER' } }])
+  settingsDoc.getIn(['rules', 'second', 'order'], true).comment = ' keep order comment'
+  settingsDoc.setIn(['rules', 'second', 'enabled'], false)
+  settingsDoc.getIn(['rules', 'second', 'enabled'], true).comment = ' keep enabled comment'
+  const enabled = settingsDoc.get('variablesEnabled', true)
+  enabled.comment = ' keep variable switch comment'
+  settingsDoc.setIn(['module', 'bySettings'], settingsDoc.createAlias(enabled, 'body'))
+  writeFileSync(settingsFile, settingsDoc.toString())
+  const secondFile = join(splitDirectory, 'second.yml')
+  const secondDoc = parseDocument(readFileSync(secondFile, 'utf8'))
+  secondDoc.setIn(['then', 0, 'config', 'summary'], secondDoc.createAlias(secondDoc.getIn(['then', 0, 'config', 'text'], true), 'body'))
+  writeFileSync(secondFile, secondDoc.toString())
+  const assembled = await exportModulePackage(moduleRoot, { id: splitId, mode: 'definition' })
+  const assembledValue = parse(assembled.content)
+  assert.equal(assembledValue.bySettings, false)
+  assert.deepEqual(assembledValue.rules.find(rule => rule.id === 'first').then, parse(split).rules.find(rule => rule.id === 'first').then)
+  assert.deepEqual(assembledValue.variables, { one: 'SECOND', two: 'SECOND' })
+  assert.equal(assembledValue.rules[0].then[0].config.summary, 'SECOND')
+  for (const name of ['keep order comment', 'keep enabled comment', 'keep variable switch comment']) assert.match(assembled.content, new RegExp(name))
 
   const aliasedId = 'aliased-rules'
   const makeRule = (id, actions) => `  - id: ${id}\n    then: ${actions}\n`
   const actions = '[{ id: inject, kind: inject-text, config: { text: &body ORIGINAL, summary: *body } }]'
   const aliased = 'id: aliased-rules\nmodules: []\nrules:\n'
-    + makeRule('anchor', '&actions ' + actions) + makeRule('peer', '*actions') + makeRule('solo', actions.replaceAll('body', 'soloBody'))
+    + makeRule('anchor', '&actions ' + actions + ' # original rule comment') + makeRule('peer', '*actions') + makeRule('solo', actions.replaceAll('body', 'soloBody'))
     + makeRule('unrelated', actions.replace('&body ', '').replace('*body', 'ORIGINAL'))
   await install([{ path: 'module.yml', content: aliased }], aliasedId)
   const aliasDir = join(moduleRoot, aliasedId)
@@ -172,8 +232,23 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   const peer = current.rules.find(rule => rule.id === 'peer')
   assert.equal(editModuleRuleContent(aliasDir, { previousId: peer.id, rule: { ...peer, name: 'Peer' } }, current.revisions).rule.name, 'Peer')
   const aliasExport = await exportModulePackage(moduleRoot, { id: aliasedId, mode: 'definition' })
-  assert.match(aliasExport.content, /then: \*actions/)
+  assert.deepEqual(parse(aliasExport.content).rules.slice(0, 2).map(item => item.then[0].config.text), ['ORIGINAL', 'ORIGINAL'])
   assert.match(aliasExport.content, /summary: \*soloBody/)
+  const anchorFile = join(aliasDir, 'rules', 'anchor.yml')
+  const anchorText = readFileSync(anchorFile, 'utf8')
+  assert.match(anchorText, /original rule comment/)
+  writeFileSync(anchorFile, anchorText.replaceAll('ORIGINAL', 'EXTERNAL') + '# named author comment\n')
+  const splitAlias = (await exportModulePackage(moduleRoot, { id: aliasedId, mode: 'definition' })).content
+  assert.deepEqual(parse(splitAlias).rules.slice(0, 2).map(item => item.then[0].config.text), ['EXTERNAL', 'ORIGINAL'])
+  assert.match(splitAlias, /original rule comment/)
+  assert.match(splitAlias, /named author comment/)
+  assert.match(splitAlias, /summary: \*soloBody/)
+  const edited = readModuleRules(aliasDir)
+  const unlinked = edited.rules.find(rule => rule.id === 'unrelated')
+  const switched = editModuleRules(aliasDir, { expectedRevisions: edited.revisions,
+    edits: [{ previousId: unlinked.id, rule: { ...unlinked, enabled: false }, settingsChanged: true }] })
+  assert.equal(switched.rules.find(rule => rule.id === unlinked.id).enabled, false)
+  assert.deepEqual(switched.rules.slice(0, 2).map(item => item.then[0].config.text), ['EXTERNAL', 'ORIGINAL'])
 })
 
 test('同名包内模板回退只接受缺失资产，用户覆盖和包内变更使缓存失效', () => {
@@ -200,32 +275,30 @@ test('同名包内模板回退只接受缺失资产，用户覆盖和包内变�
     assert.throws(() => materializeModuleDefinition(dir), /身份不匹配/)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
     materializeModuleDefinition(dir)
-    const fallback = ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     mkdirSync(join(dir, 'assets'))
     const localAsset = join(dir, 'assets', 'notice.json')
     writeFileSync(localAsset, '')
-    assert.throws(() => validateModuleDefinitionText(dir, fallback.text, {}, fallback), { code: 'rules-conflict' })
-    assert.throws(() => loadModuleDefinition(dir), /not valid JSON/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /not valid JSON/)
 
     writeFileSync(localAsset, '"USER"')
     writeFileSync(packageDefinition, JSON.stringify({ id: 'other-module' }))
-    const override = ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
     rmSync(localAsset)
-    assert.throws(() => validateModuleDefinitionText(dir, override.text, {}, override), { code: 'rules-conflict' })
-    ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     writeFileSync(packageAsset, 'INVALID')
-    assert.throws(() => loadModuleDefinition(dir), /not valid JSON/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /not valid JSON/)
 
     writeFileSync(packageAsset, '"PACKAGE"')
-    ensureModuleSlices(dir)
+    loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     rmdirSync(join(dir, 'assets'))
     symlinkSync(join(packaged, 'assets'), join(dir, 'assets'), 'junction')
-    assert.throws(() => loadModuleDefinition(dir), /包含链接/)
+    assert.throws(() => loadValidatedModuleDefinition(dir), /包含链接/)
   } finally { mock.restoreAll(); syncBuiltinESMExports() }
 })
 

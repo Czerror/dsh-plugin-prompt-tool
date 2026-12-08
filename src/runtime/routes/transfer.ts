@@ -85,7 +85,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
           tx.write(200, { ok: true, value: { preview: true, state: 'ready', summary, sourceDigest, previewRevision, ...(prepared.report === undefined ? {} : { report: prepared.report }) } })
           return
         }
-        const installed = await installModulePackage(userModulesDir(), files, request.params)
+        const installed = await installModulePackage(userModulesDir(), preview, request.params)
         runtime.descriptor.invalidate()
         const publication = await runtime.schedulePublication(installed.id, 'installed')
         tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })

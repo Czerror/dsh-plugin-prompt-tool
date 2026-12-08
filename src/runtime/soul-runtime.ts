@@ -1,6 +1,7 @@
 /** Soul宿主接线：历史只读句柄、检索授权与SELF/维护共享owner。 */
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText, digest } from './soul-delivery.ts'
-import { readModuleLocalCommitInfo } from '../host/module-local-state.ts'
+import { namedRuleFileStamp } from '../host/module-local-state.ts'
+import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -87,7 +88,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const readSelfBudget = (dir: string): number => {
     const hit = budgets.get(dir)
     let stamp = ''
-    try { stamp = readModuleLocalCommitInfo(dir)?.generation ?? '' }
+    try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) }
     catch { return hit?.value ?? validateSelfBudget() }
     if (hit !== undefined && hit.stamp === stamp && performance.now() - hit.checkedAt < 1000) return hit.value
     let value = hit?.value ?? validateSelfBudget()
@@ -130,7 +131,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const readValue = (id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined => {
     const dir = source(id, agent, signal)
-    if (!readModuleVariables(dir, { runtime: true }).enabled) return undefined
+    if (!readModuleVariables(dir).enabled) return undefined
     if (key === 'session.id') return agent.session.id
     if (key === 'session.audience') return (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
     if (key === 'clock.iso') return new Date().toISOString()
@@ -185,7 +186,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
       const parts = deriveSoulSelfParts(dir, agent, readSelfBudget(dir), learning, facts, sourceText => {
         if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-        const snapshot = readModuleVariables(dir, { runtime: true })
+        const snapshot = readModuleVariables(dir)
         if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: '' }
         const session = sessionOwner().read(dir, agent.session.id)
         const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables, session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) })
@@ -233,7 +234,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
           ...handoff,
         ], sourceText => {
           if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-          const snapshot = readModuleVariables(dir, { runtime: true })
+          const snapshot = readModuleVariables(dir)
           if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: snapshot.revisions.settings }
           const session = sessionOwner().read(dir, agent.session.id)
           const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,

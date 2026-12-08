@@ -61,7 +61,9 @@ dsh --profile web
 
 ## 数据与升级
 
-已安装模块保存在 `$DSH_HOME/.prompt-tool/modules/<id>/`，在工作台或模块工具中编辑。安装和导出使用完整的 `module.yml`。停用模块会撤回运行贡献，并保留本地提交和数据。分享导出排除私有 `memory.md`、`data/` 和全局变量。跨版本迁移见[升级与降级](docs/asset-transfer.md#升级与降级)。
+首次安装会把完整的 `module.yml` 拆到 `rules/` 下。每个 `<规则 ID>.yml` 保存一条规则正文，`variables.yml` 保存模块变量值。`_settings.yml` 的 `module` 段保存名称、模块版本、能力和参数，`rules` 映射保存规则的顺序、启停和互斥。安装后即使移走原 `module.yml`，也可编辑、配装或导出模块。[具名规则 YAML](docs/subsystems/ui-workbench.md#具名规则-yaml)
+
+已安装模块保存在 `$DSH_HOME/.prompt-tool/modules/<id>/`。外部手改后刷新工作台即可重读正文，下一次实际配装采用当前文件。导出会重新组装完整的 `module.yml`。停用模块会撤回运行贡献并保留文件。分享导出排除私有 `memory.md`、`data/` 和全局变量。[升级与降级](docs/asset-transfer.md#升级与降级)
 
 升级插件后，重启对应的 DSH 应用或服务以加载新代码。升级不会覆盖已有模块定义或私有数据；需要新版内置模块配置时，请显式更新用户副本。旧版内容模块也不会自动移除，升级后请检查已启用的模块。
 

@@ -6,8 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isScalar, parseDocument } from 'yaml'
 import { dshHome, globalVariablesFile } from './paths.ts'
 import { replaceVersionedText } from './versioned-text.ts'
-import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, readCommittedVariables } from './module-slices.ts'
-import type { ModuleDefinitionSnapshot } from './module-slices.ts'
+import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
 import { ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
 import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 export type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
@@ -58,13 +57,14 @@ function readGlobal(): GlobalSnapshot {
   assertVariableValues(values)
   return { doc, values, revision: revisionOf(bytes), mode: stat.mode }
 }
-function snapshot(module: ReturnType<typeof readCommittedVariables>, global: GlobalSnapshot): ModuleVariablesSnapshot {
+type ModuleVariableMembers = ReturnType<typeof readModuleVariableMembers>
+function snapshot(module: ModuleVariableMembers, global: GlobalSnapshot): ModuleVariablesSnapshot {
   return { global: { ...global.values }, module: { ...module.variables }, effective: { ...global.values, ...module.variables },
     revisions: { global: global.revision, module: module.revisions.variables, settings: module.revisions.settings }, enabled: module.variablesEnabled }
 }
 
-export function readModuleVariables(directory: string, _options: { writable?: boolean; runtime?: boolean } = {}): ModuleVariablesSnapshot {
-  return snapshot(readCommittedVariables(directory), readGlobal())
+export function readModuleVariables(directory: string): ModuleVariablesSnapshot {
+  return snapshot(readModuleVariableMembers(directory), readGlobal())
 }
 
 function validateRequest(request: ModuleVariablesEdit): void {
@@ -84,7 +84,7 @@ function validateRequest(request: ModuleVariablesEdit): void {
     || Object.entries(revisions).some(([key, value]) => !['global', 'module', 'settings'].includes(key)
       || !(key === 'global' && value === null) && !(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))) throw new ModuleWriteError('写变量必须提供有效的目标版本及读取依赖版本')
 }
-function checkRevisions(request: ModuleVariablesEdit, module: ModuleDefinitionSnapshot, global: GlobalSnapshot): void {
+function checkRevisions(request: ModuleVariablesEdit, module: ModuleVariableMembers, global: GlobalSnapshot): void {
   if (Object.hasOwn(request.expectedRevisions, 'global') && request.expectedRevisions.global !== global.revision
     || Object.hasOwn(request.expectedRevisions, 'module') && request.expectedRevisions.module !== module.revisions.variables
     || Object.hasOwn(request.expectedRevisions, 'settings') && request.expectedRevisions.settings !== module.revisions.settings) throw conflict()
@@ -92,13 +92,13 @@ function checkRevisions(request: ModuleVariablesEdit, module: ModuleDefinitionSn
 
 /** 会话域提交沿用全局→模块锁，跨异步持久化保留实际读取域的版本。 */
 export function withVariableDependencies<T>(directory: string, expected: Partial<ModuleVariableRevisions>, action: () => T): T {
-  const initial = loadModuleDefinition(directory)
+  const initial = readNamedModuleMeta(directory)
   readGlobal()
   mkdirSync(dirname(globalVariablesFile()), { recursive: true })
   plain(dirname(globalVariablesFile()), true)
   return withModuleLock(dirname(globalVariablesFile()), 'variables', () =>
     withModuleLock(dirname(initial.dir), basename(initial.dir), () => {
-      checkRevisions({ scope: 'module', expectedRevisions: expected }, loadModuleDefinition(initial.dir), readGlobal())
+      checkRevisions({ scope: 'module', expectedRevisions: expected }, readModuleVariableMembers(initial.dir), readGlobal())
       return action()
     }))
 }
@@ -127,7 +127,7 @@ function replaceVariables(doc: ReturnType<typeof parseDocument>, values: Record<
 
 export function editModuleVariables(directory: string, request: ModuleVariablesEdit, options: { checkSession?: () => void } = {}): ModuleVariablesResult {
   validateRequest(request)
-  const initial = loadModuleDefinition(directory)
+  const initial = readNamedModuleMeta(directory)
   readGlobal()
   mkdirSync(dirname(globalVariablesFile()), { recursive: true })
   plain(dirname(globalVariablesFile()), true)
@@ -151,7 +151,7 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
       }
     }
     return withModuleLock(dirname(initial.dir), basename(initial.dir), () => {
-      const module = loadModuleDefinition(initial.dir), global = readGlobal()
+      const module = readModuleVariableMembers(initial.dir), global = readGlobal()
       checkRevisions(request, module, global)
       options.checkSession?.()
       const values = changedValues(global.values, request)
@@ -167,7 +167,7 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
           return { revision: current.revision, value: current, mode: current.mode }
         },
         prepare: () => text,
-        recheck: current => { checkRevisions(request, loadModuleDefinition(module.dir), current); options.checkSession?.() },
+        recheck: current => { checkRevisions(request, readModuleVariableMembers(initial.dir), current); options.checkSession?.() },
         conflict,
       })
       return { ...snapshot(module, { ...global, values, revision: revisionOf(text) }), persisted: true }

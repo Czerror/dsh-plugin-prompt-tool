@@ -6,6 +6,8 @@ import fs from 'node:fs'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -19,10 +21,10 @@ const { moduleRoot } = isolatedHome('pt-assembly-')
 const { prepareAssembly, createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
 const { mountRuleSources } = await import('../../engine/rule-runtime.mjs')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
-const { MODULE_LOCAL_COMMIT_FILE, readModuleLocalCommit } = await import('../../src/host/module-local-state.ts')
+const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
+const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
+const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
-const { migrateLegacyModules } = await import('../../src/host/module-catalog.ts')
 
 /** 装配能力探针：装配只问「宿主是否提供该服务」，这里全部视为提供。 */
 const hasEveryService = () => true
@@ -63,6 +65,8 @@ async function liveAssembly(t, enabledModules) {
 test('真实注入：启用配置进入主/子会话正确位置，关闭项不注入，释放后不再贡献', async (t) => {
   const installed = writeModuleFixture('live-injection', {
     modules: ['prompt-config-engine'],
+    version: '2.4.7',
+    layerSettings: { 'agent-request': { modelProvider: 'fixture-provider' } },
     promptConfigs: [
       { id: 'main', text: 'MAIN', audience: 'main', position: 'before-all' },
       { id: 'child', text: 'CHILD', audience: 'subagent', position: 'after-user' },
@@ -71,36 +75,25 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
       { id: 'promoted', text: 'PROMOTED', promotion: 'main', audience: 'main', position: 'after-user' },
     ],
   })
-  writeFileSync(join(installed, 'module.yml'), 'rules: [')
+  fs.rmSync(join(installed, 'module.yml'), { force: true })
+  const metadata = loadModuleMetadataSpec(installed)
+  assert.equal(metadata.name, 'live-injection')
+  assert.equal(metadata.version, '2.4.7')
+  assert.equal(metadata.params.modelProvider, 'fixture-provider')
+  const exported = parse(readModuleDefinitionExport(installed).text)
+  assert.equal(exported.version, '2.4.7')
+  assert.equal(exported.layerSettings['agent-request'].modelProvider, 'fixture-provider')
   const h = await liveAssembly(t, () => ['live-injection'])
-  const busyRead = readFileSync
-  let ruleObjectsRead = 0
-  const processRule = { id: 'process-fixture', executionScope: 'process', then: [{ id: 'control', kind: 'host-control', capability: 'command-confine-passthrough', value: true }] }
-  const source = structuredClone(loadModuleDefinition(installed).source)
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    if (String(file).startsWith(join(installed, 'rules', '.objects'))) ruleObjectsRead++
-    return busyRead(file, ...args)
-  })
-  syncBuiltinESMExports()
-  try {
-    await h.runtime.refresh()
-    assert.equal(ruleObjectsRead, 0, '没有 Agent 或进程贡献时只读提交索引')
-    commitModuleDefinition(loadModuleDefinition(installed), JSON.stringify({ ...source, rules: [...source.rules, processRule] }))
-    ruleObjectsRead = 0
-    await h.runtime.refresh()
-    assert.ok(ruleObjectsRead > 0, '进程规则仍走完整编译')
-    assert.ok(JSON.stringify(h.runtime.ruleDiagnostics()).includes('process-fixture'), '没有 Agent 时仍发布进程规则')
-    const afterRemoval = structuredClone(source)
-    afterRemoval.rules[0].name = 'After process rule removal'
-    commitModuleDefinition(loadModuleDefinition(installed), JSON.stringify(afterRemoval))
-    await h.runtime.refresh()
-    ruleObjectsRead = 0
-    await h.runtime.refresh()
-    assert.equal(ruleObjectsRead, 0, '撤回进程规则后恢复只读索引')
-  } finally {
-    t.mock.restoreAll()
-    syncBuiltinESMExports()
-  }
+  await h.runtime.refresh()
+  const existing = readModuleRules(installed).rules.find(rule => rule.id === 'main')
+  const { enabled: _enabled, group: _group, groupScope: _groupScope, exclusive: _exclusive, ...body } = existing
+  const named = join(installed, 'rules', 'main.yml')
+  writeFileSync(named, JSON.stringify({ id: 'main', executionScope: 'process',
+    then: [{ id: 'process-control', kind: 'host-control', capability: 'command-confine-passthrough', value: true }] }))
+  await h.runtime.refresh()
+  assert.ok(JSON.stringify(h.runtime.ruleDiagnostics()).includes('process-control'), '没有 Agent 时直接配装手改后的进程规则')
+  writeFileSync(named, JSON.stringify(body))
+  await h.runtime.refresh()
   h.root.systemPrompt.context({ name: 'test:context', order: 0, text: 'CONTEXT' })
   const main = await h.makeAgent('main-live')
   const child = await h.makeAgent('child-live', 1)
@@ -193,22 +186,16 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   const write = (id, text, strategy = 'static') => writeModuleFixture(id, {
     modules: ['rule-engine'], promptConfigs: [{ id, text, strategy, position: 'after-user' }],
   })
-  mkdirSync(join(moduleRoot, 'isolated-broken'), { recursive: true })
+  const invalid = write('isolated-broken', 'INVALID')
+  const named = join(invalid, 'rules', 'isolated-broken.yml')
+  const valid = readFileSync(named)
+  writeFileSync(named, 'id: [')
   const healthy = writeModuleFixture('isolated-healthy', { modules: ['rule-engine'], promptConfigs: [
-    { id: 'isolated-healthy', templateFile: 'body.txt', position: 'after-user' },
-  ] }, { 'body.txt': 'HEALTHY' })
-  const legacy = join(moduleRoot, 'disabled-legacy')
-  mkdirSync(legacy)
-  writeFileSync(join(legacy, 'module.yml'), 'id: disabled-legacy\nrules: []\n')
-  migrateLegacyModules(moduleRoot)
-  const legacyPointer = readFileSync(join(legacy, 'rules', MODULE_LOCAL_COMMIT_FILE))
-  writeFileSync(join(legacy, 'module.yml'), 'id: disabled-legacy\nname: stale\nrules: []\n')
-  migrateLegacyModules(moduleRoot)
-  assert.deepEqual(readFileSync(join(legacy, 'rules', MODULE_LOCAL_COMMIT_FILE)), legacyPointer)
-  const template = join(healthy, 'body.txt')
+    { id: 'isolated-healthy', templateFile: 'body.json', position: 'after-user' },
+  ] }, { 'body.json': JSON.stringify({ text: 'HEALTHY' }) })
+  const template = join(healthy, 'body.json')
   const h = await liveAssembly(t, () => ['isolated-broken', 'isolated-healthy'])
   const agents = [await h.makeAgent('isolated-main'), await h.makeAgent('isolated-child', 1)]
-  assert.deepEqual(h.runtime.moduleGenerations('disabled-legacy'), [])
   assert.deepEqual(h.runtime.moduleGenerations('isolated-broken'), agents.map(agent => ({ agentId: agent.id })))
   const texts = async agent => (await h.inject(agent)).messages.flatMap(message => message.content.map(block => block.text))
   for (const agent of agents) {
@@ -216,9 +203,10 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-healthy'])
   }
   assert.ok(h.warnings.some(message => message.includes('isolated-broken')), '诊断标识故障模块')
-  writeFileSync(template, 'TEMPLATE-CHANGED')
+  writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-CHANGED' }))
   await h.assemble(agents[0])
   for (const agent of agents) assert.deepEqual(await texts(agent), ['USER', 'TEMPLATE-CHANGED'], '已启用来源按实际模板更新')
+  writeFileSync(named, valid)
   write('isolated-broken', 'RECOVERED')
   await h.runtime.refresh('isolated-broken')
   await h.runtime.refresh('isolated-broken')
@@ -226,6 +214,32 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(await texts(agent), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-broken', 'isolated-healthy'])
   }
+  writeFileSync(template, '{')
+  await assert.rejects(h.runtime.refresh('isolated-healthy'), /templateFile/)
+  await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
+  assert.deepEqual(await texts(agents[0]), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
+  writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-FIXED' }))
+  const deadline = performance.now() + 3000
+  let current = await Promise.all(agents.map(texts))
+  while (!current.every(messages => messages.includes('TEMPLATE-FIXED')) && performance.now() < deadline) {
+    await delay(50)
+    current = await Promise.all(agents.map(texts))
+  }
+  assert.deepEqual(current, agents.map(() => ['USER', 'RECOVERED', 'TEMPLATE-FIXED']))
+  const recovered = readFileSync(named)
+  writeFileSync(named, 'id: isolated-broken\nthen: [{id: invalid, kind: unknown-fixture-action}]\n')
+  const newcomer = await h.makeAgent('isolated-newcomer')
+  assert.deepEqual(await texts(newcomer), ['USER', 'TEMPLATE-FIXED'])
+  assert.ok(h.warnings.some(message => message.includes('unknown-fixture-action')), '配装报告可解析规则的语义错误')
+  const beforeSave = readModuleRules(healthy)
+  const rule = structuredClone(beforeSave.rules[0])
+  rule.then[0].config.text = 'HEALTHY-SAVED'
+  delete rule.then[0].config.templateFile
+  const saved = editModuleRuleContent(healthy, { previousId: rule.id, rule }, beforeSave.revisions)
+  assert.equal(h.runtime.adoptAtNextRequest('isolated-healthy', saved.definitionRevision), true)
+  assert.deepEqual(await texts(newcomer), ['USER', 'HEALTHY-SAVED'], '定向保存健康模块不会挂回已跳过的坏模块')
+  writeFileSync(named, recovered)
+  await h.runtime.refresh('isolated-broken')
   const section = h.root.systemPrompt.section
   let rejectedMounts = 0
   t.mock.method(h.root.systemPrompt, 'section', function (config) {
@@ -236,11 +250,12 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     return section.call(this, config)
   })
   const oldGeneration = h.runtime.moduleGenerations('isolated-broken')[0].generation
+  write('isolated-healthy', 'HEALTHY-AFTER-RULE-FAILURE')
+  await h.runtime.refresh('isolated-healthy')
   const brokenDir = writeModuleFixture('isolated-broken', { modules: ['rule-engine'], promptConfigs: [
     { id: 'isolated-broken-section', layer: 'system-section', text: 'REJECTED' },
   ] })
   const newGeneration = loadModuleDefinition(brokenDir).revision
-  write('isolated-healthy', 'HEALTHY-AFTER-RULE-FAILURE')
   await assert.rejects(h.runtime.refresh('isolated-broken'), /HOST-SECTION-REJECTED/)
   const generations = h.runtime.moduleGenerations('isolated-broken')
   assert.deepEqual(new Set(generations.map(item => item.generation)), new Set([oldGeneration, newGeneration]))
@@ -255,9 +270,21 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   await assert.rejects(h.runtime.refresh('isolated-broken', oldGeneration), { code: 'rules-conflict' })
   assert.equal(rejectedMounts, 1, '过期代不触发运行发布')
   h.root.systemPrompt.section.mock.restore()
-  const committedPointer = readFileSync(join(brokenDir, 'rules', MODULE_LOCAL_COMMIT_FILE))
+  const publishedRule = join(brokenDir, 'rules', 'isolated-broken-section.yml')
+  const committedRule = readFileSync(publishedRule)
+  const prior = readModuleRules(brokenDir)
+  const changedDuringRetry = { ...prior.rules[0], name: 'SECOND SAVE' }
+  let attemptedSave = false
+  t.mock.method(h.root.systemPrompt, 'section', function (config) {
+    if (!attemptedSave && config.name.includes('isolated-broken')) {
+      attemptedSave = true
+      assert.throws(() => editModuleRuleContent(brokenDir, { previousId: changedDuringRetry.id, rule: changedDuringRetry }, prior.revisions), { code: 'rules-conflict' })
+    }
+    return section.call(this, config)
+  })
   await h.runtime.refresh('isolated-broken', newGeneration)
-  assert.deepEqual(readFileSync(join(brokenDir, 'rules', MODULE_LOCAL_COMMIT_FILE)), committedPointer, '重试只发布')
+  assert.equal(attemptedSave, true)
+  assert.deepEqual(readFileSync(publishedRule), committedRule, '重试只发布')
   assert.ok(h.runtime.moduleGenerations('isolated-broken').every(item => item.generation === newGeneration))
   await h.runtime.dispose()
   for (const agent of agents) {
@@ -267,7 +294,7 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
 })
 
 test('热更新：空启用表到多模块、配置启停与拒绝后重试都更新同一个 Agent，重复刷新不重复注入', async (t) => {
-  const { setModuleEnabled, enabledModuleIds } = await import('../../src/host/config-store.ts')
+  const { setModuleEnabled, enabledModuleIds, writeGlobalLayerSettings } = await import('../../src/host/config-store.ts')
   for (const id of ['hot-a', 'hot-b']) writeModuleFixture(id, {
     modules: ['prompt-config-engine'],
     variables: { label: id },
@@ -313,54 +340,59 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   assert.deepEqual(await injected(), ['USER', 'hot-b'])
   writeModuleFixture('hot-a', {
     modules: ['prompt-config-engine'],
+    layerSettings: { 'agent-request': { modelTemperature: 0.1 } },
     promptConfigs: [{ id: 'hot-a', text: 'CHANGED', position: 'after-user' }],
   })
   await h.runtime.refresh('hot-a')
   assert.deepEqual(await injected(), ['USER', 'CHANGED', 'hot-b'])
-  const pointer = join(moduleRoot, 'hot-b', 'rules', MODULE_LOCAL_COMMIT_FILE)
-  const savedPointer = readFileSync(pointer)
-  const oldGeneration = h.runtime.moduleGenerations('hot-b')[0].generation
-  writeModuleFixture('hot-b', {
+  const changed = writeModuleFixture('hot-b', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-b', text: 'NEW-B', position: 'after-user' }],
   })
-  const nextCommit = readModuleLocalCommit(join(moduleRoot, 'hot-b'))
+  const acceptedGeneration = loadModuleDefinition(changed).revision
   await h.runtime.refresh('hot-b')
-  assert.equal(h.runtime.moduleGenerations('hot-b')[0].generation, nextCommit.generation)
+  assert.equal(h.runtime.moduleGenerations('hot-b')[0].generation, acceptedGeneration)
   assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'])
-  const object = join(moduleRoot, 'hot-b', 'rules', '.objects', nextCommit.members['hot-b.yml'])
-  const original = readFileSync(object)
-  const { atime, mtime } = fs.statSync(object)
-  const changed = Buffer.from(original)
-  changed[changed.length - 2] ^= 1
-  writeFileSync(object, changed)
-  fs.utimesSync(object, atime, mtime)
+  const requestTemperature = async () => (await h.root.waterfall(scopeTarget(agent, agent), 'agent/request',
+    { agent, signal: new AbortController().signal }, async () => ({}))).temperature
+  writeGlobalLayerSettings(moduleRoot, { modelTemperature: 0.3 })
+  await h.runtime.refresh()
+  assert.equal(await requestTemperature(), 0.3)
+  writeGlobalLayerSettings(moduleRoot, { modelTemperature: 0.7 })
+  await h.runtime.refresh('hot-a')
+  assert.equal(await requestTemperature(), 0.7, '定向发布 A 时，B 也要采用变化后的全局参数')
+  const named = join(changed, 'rules', 'hot-b.yml')
+  const original = readFileSync(named)
+  writeFileSync(named, 'id: [')
+  assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'], '普通请求继续使用已接受的规则')
+  writeFileSync(named, original)
+  const settings = join(changed, 'rules', RULES_SETTINGS_FILE)
+  const settingsText = readFileSync(settings)
+  const handEdited = parse(settingsText.toString('utf8'))
+  handEdited.rules['hot-b'].enabled = false
+  writeFileSync(settings, JSON.stringify(handEdited))
+  await h.assemble(agent)
+  assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'], '手改共享设置时，普通请求仍使用已装配快照')
   await h.runtime.refresh('hot-b')
-  assert.equal(h.runtime.moduleGenerations('hot-b')[0].generation, oldGeneration)
-  assert.deepEqual(await injected(), ['USER', 'CHANGED', 'hot-b'], '损坏当前成员时完整回退到上一代')
-  writeFileSync(pointer, '{}')
-  migrateLegacyModules(moduleRoot)
-  assert.equal(readFileSync(pointer, 'utf8'), '{}', '启动不使用旧定义覆盖受损的本地代')
+  assert.deepEqual(await injected(), ['USER', 'CHANGED'])
+  writeFileSync(settings, settingsText)
+  await h.runtime.refresh('hot-b')
+  writeFileSync(settings, '{}')
   writeModuleFixture('hot-a', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-a', text: 'HEALTHY-UPDATE', position: 'after-user' }],
   })
-  await h.assemble(agent)
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE'], '损坏提交无上一代时撤回贡献，健康模块更新')
-  writeModuleFixture('hot-a', {
-    modules: ['rule-engine'], promptConfigs: [{ id: 'hot-a', text: 'HEALTHY-AFTER-PARSE-ERROR', position: 'after-user' }],
-  })
   await assert.rejects(h.runtime.refresh(), /运行时配装更新失败/)
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR'], '坏指针不阻止其他模块更新')
+  assert.ok((await injected()).includes('HEALTHY-UPDATE'), '共享设置损坏不会阻止其他模块更新')
   assert.ok(h.runtime.publicationFailures().some(failure => failure.moduleId === undefined), '全量失败有诊断')
-  writeFileSync(pointer, savedPointer)
+  writeFileSync(settings, settingsText)
   writeModuleFixture('hot-b', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-b', text: 'RECOVERED-B', position: 'after-user' }],
   })
   await h.runtime.refresh('hot-b')
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR', 'RECOVERED-B'])
+  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE', 'RECOVERED-B'])
   assert.deepEqual(h.runtime.publicationFailures(), [], '定向重试验证全部存活 Agent 后清除旧全量诊断')
   setModuleEnabled(moduleRoot, 'hot-b', false)
   await h.runtime.refresh()
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR'])
+  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE'])
   setModuleEnabled(moduleRoot, 'hot-a', false)
   await h.runtime.refresh()
   assert.deepEqual(await injected(), ['USER'])
@@ -421,10 +453,12 @@ function installFixture(id, definition, files = {}) {
   return dir
 }
 
-function writeModuleFixture(id, { modules, promptConfigs = [], variables }, files) {
+function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerSettings, version }, files) {
   return installFixture(id, {
     id, name: id, modules: [...new Set(modules.map(name => ['prompt-config-engine', 'declared-triggers'].includes(name) ? 'rule-engine' : name))],
     rules: promptConfigs.map(config => fixtureRule(config)),
     ...(variables === undefined ? {} : { variables }),
+    ...(layerSettings === undefined ? {} : { layerSettings }),
+    ...(version === undefined ? {} : { version }),
   }, files)
 }

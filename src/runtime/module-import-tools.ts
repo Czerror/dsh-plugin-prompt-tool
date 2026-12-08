@@ -41,7 +41,7 @@ export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHos
         state: 'ready', summary: preview.summary, sourceDigest: preview.sourceDigest, previewRevision: preview.previewRevision,
         ...(preview.prepared.report === undefined ? {} : { report: preview.prepared.report }),
       } as unknown as Record<string, ToolExecutionSuccess['value']>
-      const result = await installModulePackage(host.root, files, request, { preserveAssets: true, signal: exec.signal })
+      const result = await installModulePackage(host.root, preview, request, { preserveAssets: true, signal: exec.signal })
       const saved = { state: 'imported', ...result, name: preview.summary.targetName, persisted: true }
       try {
         exec.signal.throwIfAborted()
