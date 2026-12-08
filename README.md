@@ -61,6 +61,8 @@ dsh --profile web
 
 ## 数据与升级
 
+要按规则 ID 手改 YAML，在工作台的模块卡中打开「更多 → 规则 YAML」，点击「生成／刷新 YAML」。在该模块的 `rules/` 里编辑 `<规则 ID>.yml`、`_settings.yml` 或 `variables.yml`，回到对话框勾选文件并应用。生成、保存草稿和刷新均保留当前运行版本；显式应用成功后才提交修改。[具名 YAML 的刷新与冲突](docs/subsystems/ui-workbench.md#具名规则-yaml)
+
 已安装模块保存在 `$DSH_HOME/.prompt-tool/modules/<id>/`，在工作台或模块工具中编辑。安装和导出使用完整的 `module.yml`。停用模块会撤回运行贡献，并保留本地提交和数据。分享导出排除私有 `memory.md`、`data/` 和全局变量。跨版本迁移见[升级与降级](docs/asset-transfer.md#升级与降级)。
 
 升级插件后，重启对应的 DSH 应用或服务以加载新代码。升级不会覆盖已有模块定义或私有数据；需要新版内置模块配置时，请显式更新用户副本。旧版内容模块也不会自动移除，升级后请检查已启用的模块。
