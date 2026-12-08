@@ -7,7 +7,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
+import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -28,6 +30,7 @@ const hasEveryService = () => true
 /** 只替代 Agent/模型驱动；注册、scope 路由与注入执行器使用真实实现。 */
 async function liveAssembly(t, enabledModules) {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
@@ -40,8 +43,8 @@ async function liveAssembly(t, enabledModules) {
   const runtime = createAgentAssembly(root, { moduleRoot, enabledModules, warn: (message) => warnings.push(message) })
   t.after(async () => { await runtime.dispose(); await root.fiber.dispose() })
   const makeAgent = async (id, depth = 0) => {
-    const events = []
-    const agent = { id, options: {}, session: { id, header: { delegationDepth: depth }, snapshotEvents: () => events } }
+    const session = await createUnpublishedSession(root, { id, meta: { delegationDepth: depth } })
+    const agent = { id, options: {}, session }
     agent.ctx = createScope(root, agent).ctx
     agents.push(agent)
     await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
@@ -124,9 +127,23 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   assert.ok(system.sections.some((section) => section.text === 'SYSTEM'))
   assert.ok(system.contexts.some((context) => context.text === 'CONTEXT'))
   const record = (type) => {
-    const events = main.session.snapshotEvents()
-    const event = { seq: events.length + 1, type, data: {} }
-    events.push(event)
+    if (type === 'assistant/message') {
+      const turn = main.session.snapshotEvents().filter(event => event.type === 'turn/start').length + 1
+      main.session.append('turn/start', { turn })
+      main.session.append('step/start', { turn, step: 1 })
+      const event = main.session.append(type, {
+        turn, step: 1, stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: 'assistant fixture' }],
+          source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+        }),
+      }, { surfaceOp: 'append' })
+      main.session.append('step/end', { turn, step: 1 })
+      main.session.append('turn/end', { turn, reason: { kind: 'completed' } })
+      h.root.emit(scopeTarget(main.session, main), 'session/event', main.session, event)
+      return
+    }
+    const event = main.session.append(type, { compactionId: `compaction-${main.session.seq}`, turn: 1 })
     h.root.emit(scopeTarget(main.session, main), 'session/event', main.session, event)
   }
   record('assistant/message')
@@ -270,9 +287,18 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   await h.runtime.refresh()
   assert.deepEqual(await injected(), ['USER'])
   assert.deepEqual(await childText(), ['USER'])
-  const assistant = { seq: 1, type: 'assistant/message', data: {} }
-  agent.session.snapshotEvents().push(assistant)
-  h.root.emit(scopeTarget(agent.session, agent), 'session/event', agent.session, assistant)
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('step/start', { turn: 1, step: 1 })
+  const assistantEvent = agent.session.append('assistant/message', {
+    turn: 1, step: 1, stream: [],
+    message: createAssistantMessage({
+      content: [{ type: 'text', text: 'assistant fixture' }],
+      source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+    }),
+  }, { surfaceOp: 'append' })
+  agent.session.append('step/end', { turn: 1, step: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  h.root.emit(scopeTarget(agent.session, agent), 'session/event', agent.session, assistantEvent)
   assert.deepEqual(await injected(), ['USER', 'COUNT'])
   assert.deepEqual(await childText(), ['USER'], '共享定义的计数按 Agent 隔离')
   setModuleEnabled(moduleRoot, 'hot-b', true)

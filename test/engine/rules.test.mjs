@@ -2,21 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { compileRules, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
 import { registerAction } from '../../engine/actions/index.mjs'
 import { createRuleRuntime, mountRuleSources } from '../../engine/rule-runtime.mjs'
 import { ruleFrame, ruleMatches } from '../../engine/conditions/evaluation.mjs'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-
-const require = createRequire(import.meta.url)
-const systemPromptRequire = createRequire(require.resolve('@deepseek-ai/dsh-system-prompt'))
-const hostPlugin = async name => (await import(pathToFileURL(systemPromptRequire.resolve(name)).href)).default
 
 function harness(services = {}) {
   const events = new Map()
@@ -99,7 +97,6 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {
   const root = new Context()
-  await root.plugin(await hostPlugin('@deepseek-ai/dsh-session'))
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   const main = actor()
@@ -134,7 +131,6 @@ test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众
 
 test('章节按画布跨档排序，同名贡献独立投递且规则按原名匹配', async t => {
   const root = new Context()
-  await root.plugin(await hostPlugin('@deepseek-ai/dsh-session'))
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())
@@ -179,11 +175,11 @@ test('章节按画布跨档排序，同名贡献独立投递且规则按原名�
 
 test('独立装配动作按原名组合并在解除后撤回', async t => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())
-  const { Session } = await import(pathToFileURL(systemPromptRequire.resolve('@deepseek-ai/dsh-session')).href)
-  const session = Session.create('standalone-sections')
+  const session = await createUnpublishedSession(root, { id: 'standalone-sections' })
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   registerAction(root, { kind: 'assembly', id: 'append', target: { sections: { append: [{ name: 'brief', text: 'APPEND' }] } } })
@@ -196,7 +192,7 @@ test('独立装配动作按原名组合并在解除后撤回', async t => {
   const closed = await root.systemPrompt.assemble({ session })
   assert.ok(closed.systemUpdates(false).some(({ message }) => message.source.sections.some(entry => entry.name === section.name)))
   for (const [removed, actionId] of [['ONE', undefined], ['TWO', undefined], ['ONE', 'same-action'], ['TWO', 'same-action']]) {
-    const target = Session.create((actionId ?? 'anonymous') + '-' + removed)
+    const target = await createUnpublishedSession(root, { id: (actionId ?? 'anonymous') + '-' + removed })
     target.append('turn/start', { turn: 1 })
     target.append('step/start', { turn: 1, step: 1 })
     const offs = new Map(['ONE', 'TWO'].map(text => [text, registerAction(root,
@@ -246,9 +242,14 @@ test('冷恢复以原声明识别经宿主插值的同名章节', async t => {
     else process.env.DSH_HOME = previousHome
     rmSync(home, { recursive: true, force: true })
   })
-  const runtime = async () => {
+  const runtime = async (memory = false) => {
     const root = new Context()
-    await root.plugin(await hostPlugin('@deepseek-ai/dsh-session'))
+    if (memory) await root.plugin(MemorySessionDataService)
+    else {
+      await root.plugin(SessionStore)
+      await root.plugin(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
+      await root.plugin(SessionDataPersisted)
+    }
     await root.plugin(SessionProjections)
     await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
     const rules = createRuleRuntime(root)
@@ -260,7 +261,7 @@ test('冷恢复以原声明识别经宿主插值的同名章节', async t => {
     { kind: 'assembly', id: 'append', target: { sections: { append: [{ name: 'brief', text: 'APPEND' }] } } },
   ] }]) }]
   const first = await runtime()
-  const session = first.root.sessions.create('cold-sections')
+  const session = await createLiveSession(first.root, { id: 'cold-sections' })
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   first.root.systemPrompt.variable('model', () => 'FIRST')
@@ -274,14 +275,21 @@ test('冷恢复以原声明识别经宿主插值的同名章节', async t => {
   assert.equal(readdirSync(directory).length, 1)
   assert.deepEqual((await first.root.systemPrompt.assemble({ session })).systemUpdates(false), [])
   assert.equal(readdirSync(directory).length, 1)
-  const second = await runtime()
+  const second = await runtime(true)
   second.root.systemPrompt.variable('model', () => 'SECOND')
   second.rules.replace(source(['B {{model}}']))
-  const { Session } = await import(pathToFileURL(systemPromptRequire.resolve('@deepseek-ai/dsh-session')).href)
-  const restored = Session.create(session.id, session.snapshotEvents(), session.header, session.inheritedEventCount)
+  const restored = replaySessionFixture(second.root, {
+    id: session.id,
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  })
   const assembled = await second.root.systemPrompt.assemble({ session: restored })
   assert.equal(assembled.sections.find(entry => entry.text.startsWith('B ')).name, original)
-  const fork = first.root.sessions.fork(session.id, undefined, 'cold-fork')
+  const forkData = await session.readonlyView().fork('cold-fork', { at: session.seq - 1 })
+  const fork = Session.fromData(forkData, { mode: 'create' })
+  t.after(() => forkData.close())
   const forked = await second.root.systemPrompt.assemble({ session: fork })
   assert.equal(forked.sections.find(entry => entry.text.startsWith('B ')).name, original)
 })

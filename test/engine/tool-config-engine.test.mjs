@@ -247,6 +247,46 @@ test('delegate 执行器：取消、准备失败与失效步骤保留官方结�
   }
 })
 
+test('delegate 嵌套调用继承父执行环境，本地工具在远端环境下 fail-closed', async t => {
+  const { root, agent, scope } = await realHarness(t)
+  const remote = { id: 'build-host', cwd: '/srv/app' }
+  const boundTargets = [], localRuns = []
+  await mountTools(scope, ctx => {
+    ctx.tools.register({
+      name: 'bound-target', description: 'Bound target', parameters: { type: 'object', properties: {} },
+      environment: 'bound', output: { schema: { type: 'object' }, render: () => [] },
+      execute: async (_args, exec) => { boundTargets.push(exec.environment); return {} },
+    })
+    ctx.tools.register({
+      name: 'local-target', description: 'Local target', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute: async () => { localRuns.push(true); return {} },
+    })
+    apply(ctx, { tools: [
+      { ...toolOf({ kind: 'delegate', tool: 'bound-target' }), id: 'probe-bound', name: 'probe_bound' },
+      { ...toolOf({ kind: 'delegate', tool: 'local-target' }), id: 'probe-local', name: 'probe_local' },
+    ] })
+  })
+
+  const signal = new AbortController().signal
+  const call = async name => {
+    const delegate = root.tools.get(name, agent)
+    assert.ok(delegate)
+    return delegate.execute({}, {
+      name, callId: `${name}-call`, rootCallId: `${name}-call`, agent, signal,
+      environment: remote, token: Symbol(name), deferContext() {}, concludeTurn() {},
+    })
+  }
+  const bound = await call('probe_bound')
+  assert.equal(bound.ok, true)
+  assert.deepEqual(boundTargets, [remote])
+
+  const local = await call('probe_local')
+  assert.equal(local.ok, false)
+  assert.match(local.error, /runs only in the local environment/)
+  assert.deepEqual(localRuns, [])
+})
+
 test('shell 执行器：无会话 cwd 时拒绝执行，不回退宿主进程目录', async () => {
   const { tool } = registerTool(toolOf({ kind: 'shell', command: 'echo SHELL_RAN' }))
   const result = await tool.execute({}, { signal: new AbortController().signal })

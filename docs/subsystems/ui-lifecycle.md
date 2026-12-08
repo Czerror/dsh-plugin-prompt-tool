@@ -4,7 +4,7 @@
 
 `src/client/index.ts` 在宿主上下文安装样式与 locale，装配 ConfigForms、会话适配、工作台数据及手动诊断 owner。样式模块求值只收集样式数据，`ctx.effect` 安装样式并在释放时移除本次创建的节点。连接重置只触发一次 `models` 缓存刷新，失败静默且不阻塞启动。
 
-ConfigForms 的 `mutate` 返回 `false` 时显示失败并保留保存基线。当前会话来自 `ctx.uiSession.adapter.current` 的作用域绑定；模型从官方 sessions 投影读取，通过 `selectModel` 写回。模块编辑主语由每次请求声明，独立于宿主会话预设。目录选择使用 `ctx.uiWorkspace.pickDirectory()`，打开路径使用 `remote.session.openWorkspacePath`。
+ConfigForms 的 `mutate` 返回 `false` 时显示失败并保留保存基线。当前会话来自 `ctx.uiSession.adapter.current` 的作用域绑定；模型从官方 sessions 投影读取，通过 `selectModel` 写回。模块编辑主语由每次请求声明，独立于宿主会话预设。目录选择使用 `ctx.uiWorkspace.pickDirectory()`，打开路径使用 `remote.desktopFiles.open`。
 
 ## Slot 契约
 

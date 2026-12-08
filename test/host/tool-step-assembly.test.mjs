@@ -1,4 +1,5 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -124,7 +125,7 @@ test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
 for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影（${opaque ? '后装' : '早装'}）`, async t => {
   const require = createRequire(import.meta.url)
   const peer = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
-  const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session')).href)
+  const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session-store')).href)
   const id = opaque ? 'opaque-step-projection' : 'step-projection'
   mkdirSync(join(moduleRoot, id), { recursive: true })
   writeFileSync(join(moduleRoot, id, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [
@@ -167,6 +168,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   root.effect(() => installRegistryRoots(root))
   if (!opaque) await root.plugin(ptc)
   await root.plugin(Loop, { agents: [] })
+  await root.plugin(MemorySessionDataService)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
   class Model extends LlmAdapter {

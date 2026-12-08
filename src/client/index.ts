@@ -80,7 +80,7 @@ export function apply(ctx: ClientContext): void {
       subscribeSessionChange: subscribeCurrent,
       pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
       openPath: async (path) => {
-        const result = await ctx.remote.session.openWorkspacePath({ path })
+        const result = await ctx.remote.desktopFiles.open({ path })
         if (!result.ok) throw new Error(result.error.message)
       },
       // 当前会话模型选择：投影 modelSelection.next ?? 宿主默认（UI 回退）；
