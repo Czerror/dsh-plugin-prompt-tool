@@ -19,7 +19,7 @@ import { PARAM_KEYS, readModulesEnabled } from '../config.ts'
 import { peekModelCatalog, type ModelDetection } from './models.ts'
 import { enabledModuleIds, readGlobalLayerSettingsSafe } from '../host/config-store.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
-import { isEditableModuleDir, packageEngineDir, resolveModuleDir, userModulesDir } from '../host/module-dirs.ts'
+import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
 import { readOfficialOrderSegments, type OfficialOrderLookup } from '../shared/official-orders.ts'
 import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
@@ -316,11 +316,10 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
 /** 该模块目录的声明面（与门的判据同源）。
- *  定义不可解析时返回 undefined＝**未知**：调用方照既有语义放行，绝不把「读不到」降级成「没声明」。
- *  `byModuleId` 为真时先按 id 解析目录（`listModules` 只给 id）。 */
-export function declarationsOf(target: string, byModuleId = false): Set<string> | undefined {
+ *  定义不可解析时返回 undefined＝**未知**：调用方照既有语义放行，绝不把「读不到」降级成「没声明」。 */
+export function declarationsOf(dir: string): Set<string> | undefined {
   try {
-    return moduleDeclarations(byModuleId ? resolveModuleDir(target) : target)
+    return moduleDeclarations(dir)
   } catch {
     return undefined
   }
@@ -340,9 +339,9 @@ const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
 })
 
 /** 规则正文损坏不影响该模块的身份与能力事实。 */
-function moduleFactsOf(moduleId: string): ModuleFacts | undefined {
+function moduleFactsOf(dir: string): ModuleFacts | undefined {
   try {
-    return moduleFactsView(readModuleFacts(moduleId))
+    return moduleFactsView(readModuleFacts(dir))
   } catch {
     return undefined
   }
@@ -570,9 +569,9 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     // 「与某官方预设同名」误报成模块损坏，并据此禁用它的启用开关。
     // 逐模块事实与 /bootstrap 的 moduleFacts 同源：装配集合视图一次全局读即可，
     // 不必按模块逐个聚合读；算不出事实的模块 facts 缺席（broken 等），不影响整个响应。
-    meta.modules = listModules().map((preset) => {
-      const facts = moduleFactsOf(preset.id)
-      const declares = declarationsOf(preset.id, true)
+    meta.modules = listModules().map(({ directory, ...preset }) => {
+      const facts = directory === undefined ? undefined : moduleFactsOf(directory)
+      const declares = directory === undefined ? undefined : declarationsOf(directory)
       return {
         ...preset,
         enabled: enabledSet.has(preset.id),

@@ -22,6 +22,7 @@ export interface ToolsEditorDraft {
   fields: Map<string, FieldDraft>
   loaded: boolean
   error: string
+  saveError?: string
   saving: boolean
   publicationPending?: boolean
   publicationError?: string
@@ -42,15 +43,8 @@ export function createWorkspaceDrafts(): WorkspaceDrafts {
     variables: new Map(), fields: new Map(), expanded: new Map() }
 }
 
-/**
- * 池自答：指定主语（模块）有没有未保存的输入；不给主语问「任意模块」。
- *
- * 同一条判据服务两处消费——覆盖导入守卫问某个模块、离开前保存问全局——所以只留这一份实现。
- * 无主语（草稿无法归属任何模块）不算脏：它既不阻塞也没可写盘的内容。
- */
-export function poolDirty(drafts: WorkspaceDrafts, moduleId?: string): boolean {
-  // 无主语：草稿无法归属任何模块，既不阻塞也没有可写盘的内容（调用方无须自己判这一条）。
-  if (moduleId === undefined) return false
+/** 覆盖导入前检查目标模块的共享草稿。 */
+export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const owner = (key: string): boolean => key.startsWith(`${moduleId}:`)
   const rules = drafts.rules.get(moduleId)
   const tools = drafts.tools.get(moduleId)

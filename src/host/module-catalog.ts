@@ -8,11 +8,12 @@ import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
 import { isModuleId } from '../shared/module-ids.ts'
-import { assertModuleDirectory, assertModuleId, modulePathExists } from './module-install.ts'
+import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
 import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec, loadModuleSpec } from './module-spec.ts'
+import type { ModuleSummary } from '../shared/bridge-contract.ts'
 
 /**
  * 内置空白模板（唯一的内存形态模板）：`moduleClone('blank')` 的源。
@@ -48,35 +49,31 @@ function blankModuleDefinition(targetId: string): Document<YAMLMap> {
 }
 
 /** 本插件模块清单；所有目录按同一身份与组合源规则列举。 */
-export function listModules(moduleRoot = userModulesDir()): Array<{ id: string; name: string; user: boolean; renderable: boolean; description?: string; meta?: Record<string, unknown> }> {
-  const scan = (dir: string): Array<{ id: string; name: string; user: boolean; renderable: boolean; description?: string; meta?: Record<string, unknown> }> => {
-    try {
-      return readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && isModuleId(entry.name))
-        .flatMap((entry) => {
-          try {
-            const spec = loadModuleMetadataSpec(assertModuleDirectory(dir, entry.name))
-            if (typeof spec.id !== 'string' || spec.id.length === 0) return []
-            // 切换值用目录名（与 resolveModuleDir 路径一致）；name 保持 spec.name 契约。
-            return [{
-              id: entry.name,
-              name: spec.name,
-              user: true,
-              renderable: Array.isArray(spec.modules) || (typeof spec.composition === 'string' && spec.composition.length > 0),
-              ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
-              ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
-            }]
-          } catch (error) {
-            return [{ id: entry.name, name: entry.name, user: true, renderable: false, broken: String((error as Error).message ?? error) }]
-          }
-        })
-    } catch {
-      return []
-    }
+export function listModules(moduleRoot = userModulesDir()): Array<ModuleSummary & { directory?: string }> {
+  try {
+    return listModuleDirectoryPaths(moduleRoot).flatMap((entry): Array<ModuleSummary & { directory?: string }> => {
+      const { id } = entry
+      if ('broken' in entry) return [{ id, name: id, user: true, renderable: false, broken: entry.broken }]
+      const directory = entry.dir
+      try {
+        const spec = loadModuleMetadataSpec(directory)
+        if (typeof spec.id !== 'string' || spec.id.length === 0) return []
+        return [{
+          id,
+          directory,
+          name: spec.name,
+          user: true,
+          renderable: Array.isArray(spec.modules) || (typeof spec.composition === 'string' && spec.composition.length > 0),
+          ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
+          ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
+        }]
+      } catch (error) {
+        return [{ id, directory, name: id, user: true, renderable: false, broken: String((error as Error).message ?? error) }]
+      }
+    }).sort((a, b) => a.id.localeCompare(b.id))
+  } catch {
+    return []
   }
-  const byId = new Map<string, { id: string; name: string; user: boolean; renderable: boolean }>()
-  for (const preset of scan(moduleRoot)) byId.set(preset.id, preset)
-  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
 /** 插件目录模板清单（「新建」选择器与首次种子化数据源；不直接出现在模块列表）。 */

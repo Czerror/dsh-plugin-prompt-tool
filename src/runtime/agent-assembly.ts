@@ -45,7 +45,8 @@ import { createPublicationQueue } from './publication-queue.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
 import type { PersonaCapture } from './persona-registration.ts'
 import { MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, enabledRowIds } from '../shared/engine-capabilities.ts'
-import { enableTablePath, readGlobalLayerSettings } from '../host/config-store.ts'
+import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '../host/config-store.ts'
+import { readLayerSettings } from '../host/module-layer-settings.ts'
 import { createGenerationRecoveryState } from '../host/generation-recovery-state.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.mjs'
 import { ensureProgramRoot } from '../../engine/tool-registry-root.mjs'
@@ -106,9 +107,10 @@ export interface AgentAssemblyOptions {
    * **启用即配装**：列了 A+B 就装 A+B，追加 C 就是 A+B+C。每个模块各自贡献自己的
    * 提示词配置、引擎参数与能力声明，彼此不合并、不互相改写。配置执行按各卡的持久序号，
    * `agent-request` 后序覆盖前序；启用表顺序仅保留模块身份与拒绝文案里的候选提示顺序，不再决定工具写入目标。
+   * 传入已读取的配置时可复用它。单独读取启用表和异步发布复核时由回调自行读取当前配置。
    * 返回空数组表示没有模块参与装配（此时不注册任何贡献）。
    */
-  enabledModules: () => readonly string[]
+  enabledModules: (source?: StorageConfigSnapshot['source']) => readonly string[]
   /** AgentSetup 窗口内接住的同层人设声明；缺失只影响同层接管，遮蔽祖先声明不依赖它。 */
   personaCapture?: PersonaCapture
   warn?: (message: string) => void
@@ -635,6 +637,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
 
   // 模块设置变化时再算运行输入签名；普通请求沿用已接受的规则。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
+  const readAssemblyModuleIds = (): readonly string[] => {
+    const { source } = readStorageConfig(options.moduleRoot)
+    // 全局层校验失败时停止更新贡献，等配置恢复后再装配。
+    readLayerSettings(source.layerSettings)
+    return options.enabledModules(source)
+  }
   type Definition = { dir: string; stamp: string } & ReturnType<typeof readRuntimeModuleSpec>
   type DefinitionSource = Definition | { error: unknown; stamp?: string; dependencies?: ReadonlyMap<string, string> }
   const readSources = new Map<string, DefinitionSource>()
@@ -710,8 +718,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     isCurrentPublication = file => files.has(file) ? fileStamp(file) === files.get(file)
       : observed.has(file) && dependencyStamp(file) === observed.get(file)
     // 部署配置属于整份装配，读取失败不能伪装成每个模块各自失败。
-    readGlobalLayerSettings(options.moduleRoot)
-    const ids = [...options.enabledModules()]
+    const ids = [...readAssemblyModuleIds()]
     const stamp = assemblyStamp(ids)
     const scopedIds = stamp === processStamp ? moduleIds : undefined
     watchSources()
@@ -986,8 +993,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       await publication.flush(undefined, false)
       await pending
       // 热读失败保留旧贡献；初次装配仍按 manifest 的全局参数软失败约定处理。
-      readGlobalLayerSettings(options.moduleRoot)
-      const ids = options.enabledModules()
+      const ids = readAssemblyModuleIds()
       watchSources()
       const stamp = assemblyStamp(ids)
       const current = mounts.get(agent.id)

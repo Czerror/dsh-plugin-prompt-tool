@@ -10,7 +10,6 @@ export function ModuleExportDialog(props: { module: { id: string; name: string }
   const { t, module } = props
   const id = useId()
   const [mode, setMode] = useState<'zip' | 'definition'>('zip')
-  const [memoryChoices, setMemoryChoices] = useState<Record<string, 'include' | 'exclude'>>({})
   const [preview, setPreview] = useState<ModuleExportResult>()
   const [phase, setPhase] = useState<'reading' | 'ready' | 'downloading' | 'done' | 'error'>('reading')
   const [error, setError] = useState('')
@@ -25,7 +24,7 @@ export function ModuleExportDialog(props: { module: { id: string; name: string }
     ready.current = false
     setPhase('reading')
     setError('')
-    void bridgeCall('exportModule', { id: module.id, mode, memoryChoices, preview: true }).then((response) => {
+    void bridgeCall('exportModule', { id: module.id, mode, preview: true }).then((response) => {
       if (sequence !== version.current) return
       if (!response.ok) { setError(response.message ?? t('card.operationFailed')); setPhase('error'); return }
       setPreview(response.value)
@@ -33,11 +32,10 @@ export function ModuleExportDialog(props: { module: { id: string; name: string }
       ready.current = true
     })
     return () => { version.current += 1; ready.current = false }
-  }, [module.id, mode, memoryChoices, retry, t])
+  }, [module.id, mode, retry, t])
   const invalidate = (): void => { ready.current = false; version.current += 1; setPhase('reading') }
-  const unresolved = (preview?.memoryConflicts ?? []).some((entry) => memoryChoices[entry.id] === undefined)
   const blocked = mode === 'zip' && (preview?.blockers?.length ?? 0) > 0
-  const canDownload = phase === 'ready' && !unresolved && !blocked && preview?.revision !== undefined
+  const canDownload = phase === 'ready' && !blocked && preview?.revision !== undefined
   const download = async (): Promise<void> => {
     if (!ready.current || !canDownload || pending.current) return
     pending.current = true
@@ -45,7 +43,7 @@ export function ModuleExportDialog(props: { module: { id: string; name: string }
     const sequence = version.current
     setPhase('downloading')
     try {
-      const response = await bridgeCall('exportModule', { id: module.id, mode, memoryChoices, expectedRevision: preview.revision })
+      const response = await bridgeCall('exportModule', { id: module.id, mode, expectedRevision: preview.revision })
       if (sequence !== version.current) return
       if (!response.ok) throw new Error(response.message ?? t('card.operationFailed'))
       const exported = response.value
@@ -85,17 +83,7 @@ export function ModuleExportDialog(props: { module: { id: string; name: string }
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className={shared.confirmError}>{error}</p>}
       {phase === 'done' && <p role="status">{t('assetExport.downloaded')}</p>}
       {preview && <>
-        {(preview.memoryConflicts?.length ?? 0) > 0 && <fieldset disabled={phase === 'downloading'}>
-          <legend>{t('assetExport.conflicts')}</legend>
-          {preview.memoryConflicts!.map((entry) => <div key={entry.id}>
-            <strong>{entry.name} · {entry.id}</strong>
-            {(['include', 'exclude'] as const).map((choice) => <label className={shared.exportOption} key={choice}><input type="radio" name={`${id}-${entry.id}`} checked={memoryChoices[entry.id] === choice}
-              onChange={() => { invalidate(); setMemoryChoices((current) => ({ ...current, [entry.id]: choice })) }} />{t(`assetExport.${choice}`)}</label>)}
-          </div>)}
-        </fieldset>}
-        {Object.values(memoryChoices).includes('include') && <p>{t('assetExport.included')}</p>}
         <details><summary>{t('assetImport.files', { count: preview.files?.length ?? 0 })}</summary><ul>{preview.files?.map((file) => <li key={file.path}>{file.path} · {file.bytes} B</li>)}</ul></details>
-        <p>{t('assetExport.excluded', { count: preview.excludedMemoryCount ?? 0 })}</p>
         <p>{t('assetExport.boundary')}</p>
         {(preview.blockers?.length ?? 0) > 0 && <div role={blocked ? 'alert' : undefined}>{blocked && <p>{t('assetExport.blocked')}</p>}<ul>{preview.blockers!.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
         {(preview.warnings?.length ?? 0) > 0 && <details open><summary>{t('assetImport.warnings')}</summary><ul>{preview.warnings!.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}

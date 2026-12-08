@@ -6,11 +6,11 @@ import { configIdentityKey } from '../../../shared/module-config-order.ts'
 import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
-import { canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
+import { canEditModule, canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
-import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
+import { canSubmitRules, hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
 import { instructionFileIdOf } from '../../data/prompt-config-content.ts'
 import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
 import { isModuleSettingsCard, moduleSettingsLayers, toolSettingsDeclared, type LayerCardView } from '../../data/layer-cards.ts'
@@ -205,8 +205,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (props.browse) { props.browse.expanded = key; props.browse.publish?.() }
     if (!props.browse?.publish) setExpanded(key)
   }
-  useEffect(() => { order.reset() }, [enabledModules.map(module => module.id).join('\u0000'), order.reset])
-  useEffect(() => { void order.load() }, [revisions, store.meta.modules, order.load])
+  const enabledModuleKey = enabledModules.map(module => module.id).join('\u0000')
+  useEffect(() => { order.reset() }, [enabledModuleKey, order.reset])
+  useEffect(() => { void order.load() }, [revisions, enabledModuleKey, store.moduleContentRevision, order.load])
   const saveOrder = async (sourceId: string, targetId: string): Promise<boolean> => {
     const cards = order.configs
     if (sortDisabled || order.snapshot === undefined || orderBlocked()) return false
@@ -259,17 +260,39 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   useLayoutEffect(() => {
     if (activeSettings) settingsHeading.current?.focus({ preventScroll: true })
   }, [activeSettings])
-  const batchOwners = new Set(visibleRows.map(row => row.editor))
-  const batchDisabled = visibleRows.length === 0 || owners.some(({ moduleId: id, draft, editor }) => batchOwners.has(editor)
-    && (readOnly(id) || !draft.loaded || draft.busy !== undefined || hasRuleFields(draft) || draft.remote !== undefined))
+  const batchKeys = new Map<string, Set<string>>()
+  if (showList) for (const { moduleId, entry } of visibleRows) {
+    let keys = batchKeys.get(moduleId)
+    if (keys === undefined) batchKeys.set(moduleId, keys = new Set())
+    keys.add(entry.key)
+  }
+  const canBatch = ({ moduleId: id, draft }: ModuleRuleEditor, writable: boolean): boolean =>
+    batchKeys.has(id) && writable && canSubmitRules(draft)
+  const batchDisabled = !owners.some(owner => canBatch(owner, !readOnly(owner.moduleId)))
+  const batchControls = useRef<HTMLDivElement>(null)
+  const deferredSave = useRef<{ moduleId: string; save: () => void }>(undefined)
+  const saveDeferred = (): void => {
+    const pending = deferredSave.current
+    deferredSave.current = undefined
+    if (pending && canEditModule(store.getFields(), store.meta.modules, pending.moduleId)) pending.save()
+  }
+  useLayoutEffect(() => {
+    if (showList) return saveDeferred
+  }, [showList])
   const batchSetEnabled = (enabled: boolean): void => {
-    if (batchDisabled) return
-    for (const { entry, editor } of visibleRows) {
-      if ((entry.value.enabled !== false) !== enabled) editor.patch(entry.key, { ...entry.value, enabled })
+    const { modulesEnabled } = store.getFields()
+    const factsById = new Map(store.meta.modules?.map(module => [module.id, module.facts]))
+    const targets = owners.filter(owner => canBatch(owner, canEditSubject({ modulesEnabled, moduleFacts: factsById.get(owner.moduleId) })))
+    if (targets.length === 0) return
+    for (const { moduleId, editor } of targets) {
+      editor.setEnabled(batchKeys.get(moduleId)!, enabled)
+      if (deferredSave.current?.moduleId === moduleId) deferredSave.current = undefined
     }
     props.onRuleEdit?.()
-    for (const editor of batchOwners) void editor.submit()
+    for (const { editor } of targets) void editor.submit()
   }
+  const winnerBlocks = new Map<string, boolean>()
+  const winnerBlocked = (draft: ModuleRuleEditor['draft']): boolean => !canSubmitRules(draft) || rulesDirty(draft)
   const visibleIdentities = new Set(showList ? visibleRows.map(row => row.identity) : [])
   const peersByPosition = new Map<string, ModuleConfigOrderEntry[]>()
   const peerIndex = new Map<string, number>()
@@ -560,7 +583,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>
     <div className={css.ruleSearchBar}>
       <SearchInput inline aria-label={t('rules.search')} placeholder={t('rules.search')} value={props.keyword ?? filter} onChange={event => changeFilter(event.target.value)} />
-      <div className={css.ruleBatchActions} role="group" aria-label={t('rules.batchActions')}>
+      <div ref={batchControls} className={css.ruleBatchActions} role="group" aria-label={t('rules.batchActions')}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveDeferred() }}>
         <button type="button" data-batch="enable" disabled={batchDisabled}
           onClick={() => batchSetEnabled(true)}>{t('rules.enableVisible')}</button>
         <button type="button" data-batch="disable" disabled={batchDisabled}
@@ -616,6 +640,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const pendingWinner = draft.activationPending === entry.value.id && ruleFeedback(draft, editor, t).activationTarget === entry.value.id
         const selectableWinner = enabledIds.has(id) && entry.value.groupScope === 'cross-module'
           && (pendingWinner || entry.value.exclusive === true) && Boolean(entry.value.group)
+        let winnerDisabled = readOnly(id) || modulePending || order.busy
+        if (selectableWinner && !winnerDisabled) {
+          if (pendingWinner) winnerDisabled = draft.busy !== undefined
+          else {
+            if (!winnerBlocks.has(id)) winnerBlocks.set(id, winnerBlocked(draft))
+            winnerDisabled = winnerBlocks.get(id)!
+          }
+        }
         const name = entry.value.name || entry.value.id
         const state = t(entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
         return <li key={key} data-module-id={id}>
@@ -631,15 +663,22 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             <small>{state}</small>
           </button>
           {showList && selectableWinner && <button type="button" className={css.ruleWinner}
-            disabled={readOnly(id) || modulePending || order.busy || (pendingWinner ? draft.busy !== undefined : needsOrderBlock(draft))}
+            disabled={winnerDisabled}
             aria-label={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
             title={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
             onClick={event => {
               event.stopPropagation()
-              const rule = entry.value
-              if (!pendingWinner && rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
-              if (pendingWinner) retryRules({ moduleId: id, draft, editor }, rule.id)
-              else retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
+              const module = store.meta.modules?.find(item => item.id === id)
+              if (module?.enabled !== true || !canEditSubject({ modulesEnabled: store.getFields().modulesEnabled, moduleFacts: module.facts })
+                || getEnableState().busy || order.busy) return
+              if (pendingWinner) {
+                if (draft.busy === undefined && draft.activationPending === entry.value.id
+                  && ruleFeedback(draft, editor, t).activationTarget === entry.value.id) retryRules({ moduleId: id, draft, editor }, entry.value.id)
+              } else if (!winnerBlocked(draft)) {
+                const rule = entry.value
+                if (rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
+                retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
+              }
             }}>{pendingWinner ? '↻' : '✓'}</button>}
           {showList && moveButtons(row.identity, orderEntry, `${id} / ${name}`)}
         </li>
@@ -674,6 +713,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {selected && <div className={css.ruleDetail}>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
+        deferSave={(target, save) => {
+          if (!(target instanceof Node) || !batchControls.current?.contains(target)
+            || !canBatch(selected, canEditModule(store.getFields(), store.meta.modules, selected.moduleId))) return false
+          deferredSave.current = { moduleId: selected.moduleId, save }
+          return true
+        }}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
         moduleName={modules.find(module => module.id === selected.moduleId)?.name || selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}

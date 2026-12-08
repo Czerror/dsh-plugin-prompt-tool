@@ -51,6 +51,7 @@ export function useCustomToolsEditor(props: {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(!editor.loaded)
   const [loadError, setLoadError] = useState(editor.error)
+  const [saveError, setSaveError] = useState(editor.saveError)
   const [publication, setPublication] = useState({ pending: editor.publicationPending === true, error: editor.publicationError })
   const disabled = props.disabled === true || loading || loadError.length > 0
   // 卸载只抑制旧视图提示，共享草稿仍接纳保存结果。
@@ -72,6 +73,7 @@ export function useCustomToolsEditor(props: {
     setSaving(editor.saving)
     setLoading(!editor.loaded)
     setLoadError(editor.error)
+    setSaveError(editor.saveError)
     setPublication({ pending: editor.publicationPending === true, error: editor.publicationError })
   }, [editor])
   refreshRef.current = refresh
@@ -99,13 +101,9 @@ export function useCustomToolsEditor(props: {
       return
     }
     void owner.save().then((customResult) => {
-      if (!active.current) return
-      if (customResult === undefined || !customResult.ok) {
-        props.onNotice('error', customResult === undefined ? t('customTools.saveFailed') : ('message' in customResult ? customResult.message : undefined) ?? t('customTools.saveFailed'))
-        return
-      }
+      if (!active.current || !customResult?.ok) return
       props.onNotice(editor.publicationPending ? 'error' : 'ok', editor.publicationError ?? (editor.publicationPending ? t('publication.pending') : t('customTools.saved', { count: editor.saved.length })))
-    }).catch(() => { if (active.current) props.onNotice('error', t('customTools.saveFailed')) })
+    }).catch(() => { /* 工具草稿保留失败原因，重挂后仍可回显。 */ })
   }
   const autosave = useAutosave(moduleId ?? '', save)
   const focusSelection = (): void => {
@@ -154,6 +152,7 @@ export function useCustomToolsEditor(props: {
       {loading && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
       {loadError && <p role="alert">{loadError} <Button shape="pill" size="md" variant="outline" type="button"
         aria-label={t('customTools.retry')} title={t('customTools.retry')} onClick={() => { void owner.load() }}>{t('customTools.retryButton')}</Button></p>}
+      {saveError && <p role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         retryButtonLabel={t('publication.retryButton')}
         disabled={saving}

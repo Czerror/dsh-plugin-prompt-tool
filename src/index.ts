@@ -232,8 +232,8 @@ registerTuiCommand(
       const mounted = createAgentAssembly(actx, {
         moduleRoot: modulesDir(),
         sessionVariables,
-        enabledModules: () => runtime.modulesEnabled
-          ? enabledModuleIds(modulesDir())
+        enabledModules: source => runtime.modulesEnabled
+          ? enabledModuleIds(modulesDir(), source)
           : [],
         personaCapture,
         warn: (message) => warn(ctx, message),
