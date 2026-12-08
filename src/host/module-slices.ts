@@ -3,7 +3,7 @@
  *
  * 写事务原语（锁、版本摘要、共享引用守卫、错误协议）来自 `module-write.ts`。
  */
-import { cpSync, lstatSync, readFileSync } from 'node:fs'
+import { cpSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
@@ -17,7 +17,7 @@ import { nextConfigSequence } from '../shared/module-config-order.ts'
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
 }
-import { assertModuleId, assertModuleDefinitionSource, assertModuleTree } from './module-install.ts'
+import { assertModuleId, assertModuleDefinitionSource, assertModuleTree, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
@@ -382,8 +382,35 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
 export function materializeModuleDefinition(directory: string): ModuleDefinitionSnapshot {
   const { dir, text } = readDefinitionText(directory)
   const snapshot = snapshotFromText(dir, text)
-  writeModuleFiles(snapshot, undefined, undefined, () => assertSource(snapshot))
+  const files = moduleFiles(snapshot)
+  assertSource(snapshot)
+  initializeNamedModuleFiles(dir, files)
   return snapshot
+}
+
+/** 配装只在整个切片目录缺失时物化，读者一次看到完整的提交。 */
+export function restoreModuleRules(directory: string): void {
+  if (modulePathExists(join(directory, RULES_DIR)) || !modulePathExists(join(directory, MODULE_DEFINITION_FILE))) return
+  const dir = canonicalDirectory(directory)
+  if (dirname(dir) === canonicalDirectory(packageModulesDir())) return
+  const rules = join(dir, RULES_DIR)
+  withModuleLock(dirname(dir), basename(dir), () => {
+    if (modulePathExists(rules) || !modulePathExists(join(dir, MODULE_DEFINITION_FILE))) return
+    const identity = moduleDirectoryIdentity(dir)
+    const { text } = readDefinitionText(dir)
+    const snapshot = snapshotFromText(dir, text)
+    const files = moduleFiles(snapshot)
+    const stage = mkdtempSync(join(dir, '.rules-recovery-'))
+    try {
+      initializeNamedModuleFiles(stage, files)
+      if (moduleDirectoryIdentity(dir) !== identity) throw sourceConflict()
+      assertSource(snapshot)
+      projectedSnapshot(snapshot) // 复核同一快照读取的模板与包内回退定义。
+      if (!modulePathExists(rules)) renameSync(join(stage, RULES_DIR), rules)
+    } finally {
+      try { rmSync(stage, { recursive: true, force: true }) } catch { /* 私有暂存清理失败不影响发布结果。 */ }
+    }
+  })
 }
 
 /** 从已解析交换定义生成切片，模板与组合仍以暂存目录里的实际文件为准。 */
@@ -391,11 +418,11 @@ export function materializeModuleDocument(directory: string, doc: ModuleDefiniti
   const dir = canonicalDirectory(directory)
   assertModuleId(basename(dir))
   const snapshot = validateModuleDefinitionDocument(dir, doc, doc.toString())
-  writeModuleFiles(snapshot, validate, builtinSource)
+  initializeNamedModuleFiles(dir, moduleFiles(snapshot, validate, builtinSource))
 }
 
-function writeModuleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void,
-  builtinSource?: string, beforeWrite?: () => void): void {
+function moduleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void,
+  builtinSource?: string): Record<string, string> {
   const { dir } = snapshot
   const { dependencies } = projections.get(snapshot)!
   validate?.(snapshot, (file, encoding) => {
@@ -406,10 +433,12 @@ function writeModuleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapsh
   const packageRoot = canonicalDirectory(packageModulesDir())
   const fallback = join(packageRoot, basename(dir))
   if (builtinSource !== fallback && [...dependencies.keys()].some(file => file.startsWith(fallback + sep))) {
+    const definition = join(fallback, MODULE_DEFINITION_FILE)
+    const revision = templateDependencyRevision(definition)
     assertModuleDefinitionSource(packageRoot, basename(dir))
+    recordDependency(dependencies, definition, revision)
   }
-  beforeWrite?.()
-  initializeNamedModuleFiles(dir, namedModuleFiles(snapshot))
+  return namedModuleFiles(snapshot)
 }
 
 function readDefinitionText(directory: string): { dir: string; text: string } {

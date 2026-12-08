@@ -61,7 +61,9 @@ dsh --profile web
 
 ## 数据与升级
 
-首次安装会把完整的 `module.yml` 拆到 `rules/` 下。每个 `<规则 ID>.yml` 保存一条规则正文，`variables.yml` 保存模块变量值。`_settings.yml` 的 `module` 段保存名称、模块版本、能力和参数，`rules` 映射保存规则的顺序、启停和互斥。安装后即使移走原 `module.yml`，也可编辑、配装或导出模块。[具名规则 YAML](docs/subsystems/ui-workbench.md#具名规则-yaml)
+首次安装会在模块目录保留完整的 `module.yml`，同时生成 `rules/`。每个 `<规则 ID>.yml` 保存一条规则正文，`variables.yml` 保存模块变量值。`_settings.yml` 的 `module` 段保存名称、模块版本、能力和参数，`rules` 映射保存规则的顺序、启停和互斥。[具名规则 YAML](docs/subsystems/ui-workbench.md#具名规则-yaml)
+
+配装优先读取 `rules/`。仅当整个目录不存在时，插件才从同一模块的 `module.yml` 重建切片。已有目录里缺少文件或 YAML 损坏时会报告错误，方便就地修复。升级前只有切片的模块，在插件启动时会从当前有效切片补出根文件。日常编辑写入切片，备份最新配置请使用工作台导出。
 
 已安装模块保存在 `$DSH_HOME/.prompt-tool/modules/<id>/`。外部手改后刷新工作台即可重读正文，下一次实际配装采用当前文件。导出会重新组装完整的 `module.yml`。停用模块会撤回运行贡献并保留文件。分享导出排除私有 `memory.md`、`data/` 和全局变量。[升级与降级](docs/asset-transfer.md#升级与降级)
 

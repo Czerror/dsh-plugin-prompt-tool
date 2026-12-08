@@ -129,7 +129,7 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   assert.match(readFileSync(join(target, 'rules', '_settings.yml'), 'utf8'), /live:/)
   assert.equal(readFileSync(join(target, 'rules', 'variables.yml'), 'utf8').trim(), '{}')
   assert.deepEqual(readdirSync(join(target, 'rules')).sort(), ['_settings.yml', 'live.yml', 'variables.yml'])
-  assert.deepEqual(readdirSync(target).sort(), ['keep.txt', 'rules'])
+  assert.deepEqual(readdirSync(target).sort(), ['keep.txt', 'module.yml', 'rules'])
 
   // 2) 用 v2 预览取凭据。
   const previewRes = fakeRes()

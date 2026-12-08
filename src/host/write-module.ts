@@ -43,7 +43,7 @@ function removeLegacyArtifacts(directory: string): void {
   for (const name of LEGACY_ARTIFACTS) rmSync(join(directory, name), { recursive: true, force: true })
 }
 
-/** 只有明确传入的非空内容才更新内容资产；空值保留原文件。正文归 module.yml，这里只剩 agents.md。 */
+/** 只有明确传入的非空内容才更新指令文件；空值保留原文件，规则正文由具名切片保存。 */
 function writeContentAssets(directory: string, agentsText?: string): void {
   const path = join(directory, 'agents.md')
   if (typeof agentsText !== 'string' || agentsText.trim().length === 0) return
@@ -130,6 +130,7 @@ export function finalizeModuleCandidate(
   // 复制现有用户模块时沿用旧语义：只保证可读与切片重建，不额外用组合/customTools 校验拒绝复制。
   materializeModuleDocument(candidate, doc, options.validate === false ? undefined
     : (snapshot, read) => validateModule(snapshot, undefined, read), options.builtinSource)
+  atomicWriteTextFile(join(candidate, MODULE_DEFINITION_FILE), doc.toString())
 }
 
 /** 原地调用只更新内容资产和清理旧产物；安装与复制经候选目录交换。 */
