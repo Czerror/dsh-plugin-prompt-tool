@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
@@ -78,7 +78,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.match(onDisk, /COMMITTED/)
   writeFileSync(ruleFile, onDisk.replace('COMMITTED', 'EXTERNAL'))
   spec.rules[0].then[0].config.text = 'EXTERNAL'
-  writeFileSync(join(dir, 'module.yml'), 'BROKEN EXCHANGE SOURCE')
+  unlinkSync(join(dir, 'module.yml'))
   writeFileSync(join(dir, 'rules', 'orphan.yml'), 'FORGED SLICE')
   writeFileSync(join(dir, 'memory.md'), 'PRIVATE MEMORY')
   const before = state(dir)
@@ -91,7 +91,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.deepEqual(writes, [])
   assert.deepEqual(state(dir), before)
   assert.equal(readFileSync(join(dir, 'rules', 'orphan.yml'), 'utf8'), 'FORGED SLICE')
-  assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), 'BROKEN EXCHANGE SOURCE')
+  assert.equal(existsSync(join(dir, 'module.yml')), false)
   const copy = duplicateUserModule(id, moduleRoot)
   assert.equal(copy.ok, true, JSON.stringify(copy))
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
@@ -103,15 +103,15 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const definition = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
   assert.match(definition.content, /owner comment/)
   assert.match(definition.content, /EXTERNAL/)
-  assert.doesNotMatch(definition.content, /BROKEN EXCHANGE SOURCE|FORGED SLICE/)
+  assert.doesNotMatch(definition.content, /FORGED SLICE/)
   const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision })
   const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
   assert.deepEqual(files.map(file => file.path).sort(), ['assets/notice.txt', 'module.yml'])
   const plain = await install(files, 'plain-copy')
-  const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }, { path: 'rules/_commit.json', content: '{}' }, { path: 'rules/.objects/forged.yml', content: 'FORGED OBJECT' }]
+  const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }]
   const beforeInput = JSON.stringify(drifted)
   const attached = await install(drifted, 'slice-copy')
-  assert.equal(JSON.stringify(drifted), beforeInput, '入站切片从未反向覆盖来源定义或源对象')
+  assert.equal(JSON.stringify(drifted), beforeInput, '入站切片不覆盖交换定义')
   for (const id of [plain.id, attached.id]) {
     const copied = join(moduleRoot, id)
     const restored = readRulesDir(copied)
@@ -177,7 +177,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   const peer = current.rules.find(rule => rule.id === 'peer')
   assert.equal(editModuleRuleContent(aliasDir, { previousId: peer.id, rule: { ...peer, name: 'Peer' } }, current.revisions).rule.name, 'Peer')
   const aliasExport = await exportModulePackage(moduleRoot, { id: aliasedId, mode: 'definition' })
-  assert.match(aliasExport.content, /then: \*actions/)
+  assert.deepEqual(parse(aliasExport.content).rules.slice(0, 2).map(item => item.then[0].config.text), ['ORIGINAL', 'ORIGINAL'])
   assert.match(aliasExport.content, /summary: \*soloBody/)
   const anchorFile = join(aliasDir, 'rules', 'anchor.yml')
   const anchorText = readFileSync(anchorFile, 'utf8')

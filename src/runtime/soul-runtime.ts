@@ -1,6 +1,7 @@
 /** Soul宿主接线：历史只读句柄、检索授权与SELF/维护共享owner。 */
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText, digest } from './soul-delivery.ts'
-import { readNamedModuleManifest } from '../host/module-local-state.ts'
+import { namedRuleFileStamp } from '../host/module-local-state.ts'
+import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -87,7 +88,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const readSelfBudget = (dir: string): number => {
     const hit = budgets.get(dir)
     let stamp = ''
-    try { stamp = readNamedModuleManifest(dir)?.generation ?? '' }
+    try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) }
     catch { return hit?.value ?? validateSelfBudget() }
     if (hit !== undefined && hit.stamp === stamp && performance.now() - hit.checkedAt < 1000) return hit.value
     let value = hit?.value ?? validateSelfBudget()

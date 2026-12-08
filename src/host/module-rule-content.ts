@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { readNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
-import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedRuleSettings, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
+import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
 import { canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -27,10 +27,9 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
   assertRuleFileId(id)
   const dir = canonicalDirectory(directory)
   return withModuleLock(dirname(dir), basename(dir), () => {
-    const { source, revision: manifestRevision, manifest } = readNamedModuleMeta(dir)
-    if (manifest?.hasSourceAliases && (manifest.aliasRuleIds === undefined || manifest.aliasRuleIds.includes(id))) return undefined
+    const { source, settings } = readNamedModuleMeta(dir)
     if (!Array.isArray(source.modules)) throw new ModuleWriteError('当前组合没有可编辑的 modules 清单')
-    const settings = readNamedRuleSettings(dir)
+    if (!settings) return undefined
     const state = settings.rules.get(id)
     if (!state) throw conflict(id)
     const before = readNamedRuleBody(dir, id)
@@ -69,7 +68,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const changed = ruleRevision !== before.revision
     const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
-    const definitionRevision = namedDefinitionRevision(manifestRevision, settings, variables, member =>
+    const definitionRevision = namedDefinitionRevision(settings, variables, member =>
       member === id ? targetRevision : revisionOf(readNamedRuleFile(dir, member + '.yml')))
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,

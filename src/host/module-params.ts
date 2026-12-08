@@ -3,8 +3,7 @@
  * （`buildModuleConfigsFromParams`）、组合渲染（`renderComposition`）与模块事实
  * （`resolveModuleFacts` / `readModuleFacts`）。从原 `manifest.ts` 按簇拆出。
  *
- * 原文件头总述（模块模板单一参数 YAML 的加载与引擎参数解析）随参数/装配代码落在本簇：
- * 一个模块 = 一个 module.yml:
+ * 模块的非规则定义来自已安装的 `_settings.yml`；包内模板仍从交换定义读取：
  *   - modules/layerSettings/content/meta 全部是直读参数,无模板语法;
  *   - rules 是唯一条件→动作来源；layerSettings 只展平仍属能力的共享参数;
  *   - 组合模块的行级 config 由参数桥 buildModuleConfigsFromParams 按 params

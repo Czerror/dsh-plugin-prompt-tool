@@ -315,7 +315,7 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
 
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
-/** 该模块目录的声明面（`module.yml` 顶层键名，与门的判据同源）。
+/** 该模块目录的声明面（与门的判据同源）。
  *  定义不可解析时返回 undefined＝**未知**：调用方照既有语义放行，绝不把「读不到」降级成「没声明」。
  *  `byModuleId` 为真时先按 id 解析目录（`listModules` 只给 id）。 */
 export function declarationsOf(target: string, byModuleId = false): Set<string> | undefined {
@@ -565,7 +565,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
     // 启用表是「参与运行时装配」的唯一事实来源；随每个模块下发，UI 的开关据此显示。
     const enabledSet = new Set(enabledModuleIds(userModulesDir()))
-    // 模块的 broken 只来自本插件自己的 module.yml 解析结果（module-catalog.ts#listModules）。
+    // 模块的 broken 来自本插件读取模块元数据的结果（module-catalog.ts#listModules）。
     // 模块不进入官方 agentPresets 注册表，故不叠加官方 roster 的同名诊断——那会把
     // 「与某官方预设同名」误报成模块损坏，并据此禁用它的启用开关。
     // 逐模块事实与 /bootstrap 的 moduleFacts 同源：装配集合视图一次全局读即可，
@@ -654,7 +654,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     // 模板无 pre-step 配置（layer 缺省即 pre-step）时开关关闭且禁编辑。
     let templatePreStepCount = 0
     if (activeDir.length > 0) {
-      // 只对声明面登记的节按声明填：`moduleFacts` 是身份与引擎事实（不是 module.yml 的节），不受声明面影响。
+      // 只对声明面登记的节按声明填；moduleFacts 是身份与引擎事实。
       const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
       if (paramsDeclared) moduleParams = {}
       try {
@@ -689,10 +689,10 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     }
   }
 
-  /** 激活模块的引擎参数子集（/param-overrides 读取；module.yml 按 mtime 缓存）。 */
+  /** 激活模块的引擎参数子集，读取模块设置。 */
   const readParamOverrides = (dir: string): Record<string, unknown> => {
     try {
-      const spec = loadModuleSpec(dir)
+      const spec = loadModuleMetadataSpec(dir)
       const params: Record<string, unknown> = {}
       for (const key of PARAM_KEYS) {
         if (key === 'promptConfigs') continue
@@ -707,8 +707,8 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     }
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
-    const spec = loadModuleSpec(dir)
-    const facts = readModuleFacts(dir)
+    const spec = loadModuleMetadataSpec(dir)
+    const facts = resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
     const params = resolveModuleParams(spec, {})
     mergeModuleConfigFallbacks(params, facts)
     return Object.fromEntries(Object.entries(params).filter(([key]) => PARAM_KEYS.has(key)))

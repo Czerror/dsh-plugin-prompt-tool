@@ -1,12 +1,11 @@
 /**
- * 已提交模块加载：把固定代读成 `ModuleSpec`，
+ * 模块加载：把具名规则与模块设置读成 `ModuleSpec`，
  * 并把存储根的全局层引擎参数作为兜底输入挂上（`globalParams`）。从原 `manifest.ts` 按簇拆出。
  */
 import { lstatSync } from 'node:fs'
 import { assertModuleId } from './module-install.ts'
 import { basename, join, resolve, sep } from 'node:path'
-import { RULES_DIR } from './paths.ts'
-import { MODULE_LOCAL_COMMIT_FILE } from './module-local-state.ts'
+import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
 import { ensureModuleSlices, freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
@@ -120,7 +119,7 @@ export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) 
     configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
   const params = readModuleLayerSettings(parsed)
   if (parsed.layerSettings !== undefined || parsed.params !== undefined) parsed.params = params
-  // 缓存只存 module.yml 的事实：全局层每次现读，config.yml 改动不靠签名也能立即生效。
+  // 缓存只存模块自身定义，全局层每次现读。
   moduleSpecCache.set(dir, { revision: snapshot.revision, spec: structuredClone(parsed) })
   return withGlobalParams(parsed, dir)
 }
@@ -141,7 +140,7 @@ export function readModulesRevision(moduleRoot: string, ids: readonly string[]):
   if (moduleRoot !== userModulesDir()) stamp(enableTablePath(userModulesDir()))
   for (const id of ids) {
     assertModuleId(id)
-    stamp(join(moduleRoot, id, RULES_DIR, MODULE_LOCAL_COMMIT_FILE))
+    stamp(join(moduleRoot, id, RULES_DIR, RULES_SETTINGS_FILE))
   }
   return parts.join('|')
 }

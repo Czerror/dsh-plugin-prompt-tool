@@ -21,7 +21,7 @@ import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
 import { registerTuiCommand } from './runtime/tui.ts'
 import { registerTuiSettingsSection, settingsNamespace } from './runtime/tui-settings.ts'
-import { ensureModuleSeed, migrateLegacyModules } from './host/module-catalog.ts'
+import { ensureModuleSeed } from './host/module-catalog.ts'
 import { moduleDirExists } from './host/module-dirs.ts'
 import {
   Config,
@@ -69,7 +69,6 @@ export function apply(ctx: Context, configIn: Config): void {
   const settingsNs = settingsNamespace(ctx)
   // 包内目录与输出目录同名；启动只复制缺失项，现有用户定义不被重新铺写。
   ensureModuleSeed(modulesDir(), message => warn(ctx, message))
-  migrateLegacyModules(modulesDir(), message => warn(ctx, message))
   // 内置技能同一纪律：只补缺失项，已有目录不碰；删掉的会被这次启动补回。
   ensureSkillSeed()
   const readConfig = () => ({

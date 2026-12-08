@@ -17,7 +17,6 @@ import { ModuleWriteError, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { installModuleDirectory, leftoverStageWarning } from './module-install-transaction.ts'
-import { MODULE_LOCAL_INITIALIZED_FILE } from './module-local-state.ts'
 
 export const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
 
@@ -30,24 +29,16 @@ export interface WriteModuleOptions {
   warn?: (message: string) => void
 }
 
-function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void, read?: (file: string, encoding: 'utf8') => string, requireComposition = true): void {
+function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void, read?: (file: string, encoding: 'utf8') => string): void {
   const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir),
     rules: snapshot.rules, configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-  // 旧目录允许尚未声明组合的模块存在。只校验它实际声明的组合输入。
-  if (requireComposition || spec.modules !== undefined || spec.composition !== undefined) {
-    assertCompositionArray(renderComposition(spec, {}, snapshot.dir, read), spec)
-  }
+  assertCompositionArray(renderComposition(spec, {}, snapshot.dir, read), spec)
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
   if (Array.isArray(spec.meta?.stWarnings)) for (const warning of spec.meta.stWarnings) {
     if (typeof warning === 'string') warn?.(`prompt-tool: ST 导入兼容提示：${warning}`)
   }
-}
-
-/** 启动升级和完整安装在发布首代前校验同一份组合、工具和所读资产。 */
-export function migrateModuleDefinition(directory: string, warn?: (message: string) => void): void {
-  materializeModuleDefinition(directory, (snapshot, read) => validateModule(snapshot, undefined, read, false), warn)
 }
 
 function removeLegacyArtifacts(directory: string): void {
@@ -78,7 +69,7 @@ export function buildModuleCandidate(
   const renamed = targetId !== basename(source)
   const includesAsset = (name: string): boolean => {
     const root = name.toLowerCase()
-    return root !== MODULE_DEFINITION_FILE && root !== 'rules' && root !== MODULE_LOCAL_INITIALIZED_FILE && !LEGACY_ARTIFACTS.includes(root)
+    return root !== MODULE_DEFINITION_FILE && root !== 'rules' && !LEGACY_ARTIFACTS.includes(root)
   }
   const capture = (): string => {
     const before = directoryVersionOf(source, includesAsset)

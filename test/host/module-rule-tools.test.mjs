@@ -60,28 +60,36 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   return { root, scope, agent, targets, wrapper, install, call, success, file, dir, host }
 }
 
-test('具名规则从磁盘直接读写，装配校验使用同一正文', async t => {
-  const f = await setup(t, 'named-source')
+test('具名规则从磁盘直接读写，装配校验使用同一正文', async () => {
+  const id = 'named-source'
+  const dir = join(moduleRoot, id)
+  const rules = join(dir, 'rules')
+  const file = join(rules, 'mixed.yml')
+  mkdirSync(rules, { recursive: true })
+  writeFileSync(file, new Document(original).toString())
+  writeFileSync(join(rules, '_settings.yml'), 'module:\n  id: named-source\n  modules: []\nrules:\n  mixed:\n    order: 40\n')
+  writeFileSync(join(rules, 'variables.yml'), '{}\n')
   const { readModuleRules, editModuleRuleContent } = await import('../../src/host/module-rules.ts')
   const { loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
-  const file = join(f.dir, 'rules', 'mixed.yml')
   const body = parse(readFileSync(file, 'utf8'))
   body.name = '外部修改'
   writeFileSync(file, new Document(body).toString() + '# 保留作者注释\n')
-  const before = readModuleRules(f.dir)
+  const before = readModuleRules(dir)
   assert.equal(before.rules[0].name, '外部修改')
-  editModuleRuleContent(f.dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
+  editModuleRuleContent(dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
   assert.equal(parse(readFileSync(file, 'utf8')).name, '工作台修改')
   assert.match(readFileSync(file, 'utf8'), /保留作者注释/)
-  const settingsPath = join(f.dir, 'rules', '_settings.yml')
+  assert.equal(parse(exportModuleDefinitionText(dir)).rules[0].name, '工作台修改')
+  assert.equal(fs.existsSync(join(dir, 'module.yml')), false)
+  const settingsPath = join(rules, '_settings.yml')
   const settings = parse(readFileSync(settingsPath, 'utf8'))
   settings.rules.mixed.then = []
   writeFileSync(settingsPath, new Document(settings).toString())
-  assert.deepEqual(readModuleRules(f.dir).rules[0].then, original.then)
-  assert.equal(loadValidatedModuleDefinition(f.dir).rules[0].name, '工作台修改')
+  assert.deepEqual(readModuleRules(dir).rules[0].then, original.then)
+  assert.equal(loadValidatedModuleDefinition(dir).rules[0].name, '工作台修改')
   writeFileSync(file, new Document({ ...body, then: [] }).toString())
-  assert.deepEqual(readModuleRules(f.dir).rules[0].then, [])
-  assert.throws(() => loadValidatedModuleDefinition(f.dir), /non-empty/)
+  assert.deepEqual(readModuleRules(dir).rules[0].then, [])
+  assert.throws(() => loadValidatedModuleDefinition(dir), /non-empty/)
 })
 
 test('改名保留原正文注释，多文件提交失败不改动模块', async t => {
@@ -215,7 +223,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   const second = { id: 'second', then: [leaf('second-text', 'SECOND')] }
   const secondGeneration = editModuleRules(f.dir, { expectedRevisions: saved.revisions, edits: [{ previousId: null, rule: second }] })
   const changedSecond = { ...second, then: [leaf('second-text', 'UPDATE')] }
-  const commitFile = join(f.dir, 'rules', '_commit.json')
+  const settingsFile = join(f.dir, 'rules', '_settings.yml')
   const untouched = join(f.dir, 'rules', 'mixed.yml')
   const unrelated = readFileSync(untouched, 'utf8')
   writeFileSync(untouched, 'then: [')
@@ -226,7 +234,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
     broken = editModuleRuleContent(f.dir, { previousId: second.id, rule: changedSecond }, secondGeneration.revisions)
     assert.equal(readFileSync(untouched, 'utf8'), 'then: [', '单条保存只用其他规则的原字节计算版本')
   } finally { writeFileSync(untouched, unrelated) }
-  const commitBytes = readFileSync(commitFile, 'utf8')
+  const settingsBytes = readFileSync(settingsFile, 'utf8')
   const member = join(f.dir, 'rules', 'second.yml')
   const originalMember = readFileSync(member, 'utf8')
   const times = statSync(member)
@@ -234,7 +242,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   utimesSync(member, times.atime, times.mtime)
   assert.notEqual(broken.definitionRevision, secondGeneration.definitionRevision)
   assert.throws(() => editModuleRuleContent(f.dir, { previousId: second.id, rule: changedSecond }, { rules: { second: broken.ruleRevision } }))
-  assert.equal(readFileSync(commitFile, 'utf8'), commitBytes)
+  assert.equal(readFileSync(settingsFile, 'utf8'), settingsBytes)
   assert.equal(readModuleRules(f.dir).rules.find(rule => rule.id === 'second').then[0].config.text, 'BROKEN')
 })
 

@@ -3,9 +3,10 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
+import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -19,10 +20,10 @@ const { moduleRoot } = isolatedHome('pt-assembly-')
 const { prepareAssembly, createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
 const { mountRuleSources } = await import('../../engine/rule-runtime.mjs')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
-const { MODULE_LOCAL_COMMIT_FILE } = await import('../../src/host/module-local-state.ts')
+const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
+const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
+const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
-const { migrateLegacyModules } = await import('../../src/host/module-catalog.ts')
 
 /** 装配能力探针：装配只问「宿主是否提供该服务」，这里全部视为提供。 */
 const hasEveryService = () => true
@@ -63,6 +64,8 @@ async function liveAssembly(t, enabledModules) {
 test('真实注入：启用配置进入主/子会话正确位置，关闭项不注入，释放后不再贡献', async (t) => {
   const installed = writeModuleFixture('live-injection', {
     modules: ['prompt-config-engine'],
+    version: '2.4.7',
+    layerSettings: { 'agent-request': { modelProvider: 'fixture-provider' } },
     promptConfigs: [
       { id: 'main', text: 'MAIN', audience: 'main', position: 'before-all' },
       { id: 'child', text: 'CHILD', audience: 'subagent', position: 'after-user' },
@@ -71,7 +74,14 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
       { id: 'promoted', text: 'PROMOTED', promotion: 'main', audience: 'main', position: 'after-user' },
     ],
   })
-  writeFileSync(join(installed, 'module.yml'), 'rules: [')
+  renameSync(join(installed, 'module.yml'), join(installed, 'original-module.yml'))
+  const metadata = loadModuleMetadataSpec(installed)
+  assert.equal(metadata.name, 'live-injection')
+  assert.equal(metadata.version, '2.4.7')
+  assert.equal(metadata.params.modelProvider, 'fixture-provider')
+  const exported = parse(readModuleDefinitionExport(installed).text)
+  assert.equal(exported.version, '2.4.7')
+  assert.equal(exported.layerSettings['agent-request'].modelProvider, 'fixture-provider')
   const h = await liveAssembly(t, () => ['live-injection'])
   await h.runtime.refresh()
   const existing = readModuleRules(installed).rules.find(rule => rule.id === 'main')
@@ -182,18 +192,9 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   const healthy = writeModuleFixture('isolated-healthy', { modules: ['rule-engine'], promptConfigs: [
     { id: 'isolated-healthy', templateFile: 'body.txt', position: 'after-user' },
   ] }, { 'body.txt': 'HEALTHY' })
-  const legacy = join(moduleRoot, 'disabled-legacy')
-  mkdirSync(legacy)
-  writeFileSync(join(legacy, 'module.yml'), 'id: disabled-legacy\nrules: []\n')
-  migrateLegacyModules(moduleRoot)
-  const legacyPointer = readFileSync(join(legacy, 'rules', MODULE_LOCAL_COMMIT_FILE))
-  writeFileSync(join(legacy, 'module.yml'), 'id: disabled-legacy\nname: stale\nrules: []\n')
-  migrateLegacyModules(moduleRoot)
-  assert.deepEqual(readFileSync(join(legacy, 'rules', MODULE_LOCAL_COMMIT_FILE)), legacyPointer)
   const template = join(healthy, 'body.txt')
   const h = await liveAssembly(t, () => ['isolated-broken', 'isolated-healthy'])
   const agents = [await h.makeAgent('isolated-main'), await h.makeAgent('isolated-child', 1)]
-  assert.deepEqual(h.runtime.moduleGenerations('disabled-legacy'), [])
   assert.deepEqual(h.runtime.moduleGenerations('isolated-broken'), agents.map(agent => ({ agentId: agent.id })))
   const texts = async agent => (await h.inject(agent)).messages.flatMap(message => message.content.map(block => block.text))
   for (const agent of agents) {
@@ -256,9 +257,10 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   await assert.rejects(h.runtime.refresh('isolated-broken', oldGeneration), { code: 'rules-conflict' })
   assert.equal(rejectedMounts, 1, '过期代不触发运行发布')
   h.root.systemPrompt.section.mock.restore()
-  const committedPointer = readFileSync(join(brokenDir, 'rules', MODULE_LOCAL_COMMIT_FILE))
+  const publishedRule = join(brokenDir, 'rules', 'isolated-broken-section.yml')
+  const committedRule = readFileSync(publishedRule)
   await h.runtime.refresh('isolated-broken', newGeneration)
-  assert.deepEqual(readFileSync(join(brokenDir, 'rules', MODULE_LOCAL_COMMIT_FILE)), committedPointer, '重试只发布')
+  assert.deepEqual(readFileSync(publishedRule), committedRule, '重试只发布')
   assert.ok(h.runtime.moduleGenerations('isolated-broken').every(item => item.generation === newGeneration))
   await h.runtime.dispose()
   for (const agent of agents) {
@@ -318,8 +320,6 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   })
   await h.runtime.refresh('hot-a')
   assert.deepEqual(await injected(), ['USER', 'CHANGED', 'hot-b'])
-  const pointer = join(moduleRoot, 'hot-b', 'rules', MODULE_LOCAL_COMMIT_FILE)
-  const savedPointer = readFileSync(pointer)
   const changed = writeModuleFixture('hot-b', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-b', text: 'NEW-B', position: 'after-user' }],
   })
@@ -332,30 +332,25 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   writeFileSync(named, 'id: [')
   assert.deepEqual(await injected(), ['USER', 'CHANGED', 'NEW-B'], '普通请求继续使用已接受的规则')
   writeFileSync(named, original)
-  writeFileSync(pointer, '{}')
-  migrateLegacyModules(moduleRoot)
-  assert.equal(readFileSync(pointer, 'utf8'), '{}', '启动不使用旧定义覆盖受损的本地代')
+  const settings = join(changed, 'rules', RULES_SETTINGS_FILE)
+  const settingsText = readFileSync(settings)
+  writeFileSync(settings, '{}')
   writeModuleFixture('hot-a', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-a', text: 'HEALTHY-UPDATE', position: 'after-user' }],
   })
   await assert.rejects(h.runtime.refresh(), /运行时配装更新失败/)
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE', 'NEW-B'], '损坏清单保留存活会话已有贡献，健康模块更新')
-  writeModuleFixture('hot-a', {
-    modules: ['rule-engine'], promptConfigs: [{ id: 'hot-a', text: 'HEALTHY-AFTER-PARSE-ERROR', position: 'after-user' }],
-  })
-  await assert.rejects(h.runtime.refresh(), /运行时配装更新失败/)
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR', 'NEW-B'], '坏清单不阻止其他模块更新')
+  assert.ok((await injected()).includes('HEALTHY-UPDATE'), '共享设置损坏不会阻止其他模块更新')
   assert.ok(h.runtime.publicationFailures().some(failure => failure.moduleId === undefined), '全量失败有诊断')
-  writeFileSync(pointer, savedPointer)
+  writeFileSync(settings, settingsText)
   writeModuleFixture('hot-b', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-b', text: 'RECOVERED-B', position: 'after-user' }],
   })
   await h.runtime.refresh('hot-b')
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR', 'RECOVERED-B'])
+  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE', 'RECOVERED-B'])
   assert.deepEqual(h.runtime.publicationFailures(), [], '定向重试验证全部存活 Agent 后清除旧全量诊断')
   setModuleEnabled(moduleRoot, 'hot-b', false)
   await h.runtime.refresh()
-  assert.deepEqual(await injected(), ['USER', 'HEALTHY-AFTER-PARSE-ERROR'])
+  assert.deepEqual(await injected(), ['USER', 'HEALTHY-UPDATE'])
   setModuleEnabled(moduleRoot, 'hot-a', false)
   await h.runtime.refresh()
   assert.deepEqual(await injected(), ['USER'])
@@ -416,10 +411,12 @@ function installFixture(id, definition, files = {}) {
   return dir
 }
 
-function writeModuleFixture(id, { modules, promptConfigs = [], variables }, files) {
+function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerSettings, version }, files) {
   return installFixture(id, {
     id, name: id, modules: [...new Set(modules.map(name => ['prompt-config-engine', 'declared-triggers'].includes(name) ? 'rule-engine' : name))],
     rules: promptConfigs.map(config => fixtureRule(config)),
     ...(variables === undefined ? {} : { variables }),
+    ...(layerSettings === undefined ? {} : { layerSettings }),
+    ...(version === undefined ? {} : { version }),
   }, files)
 }

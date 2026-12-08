@@ -20,7 +20,6 @@ import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModul
 import { ruleInjections } from './rule-content.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { assertSlicableAliases, readModuleDefinitionExport, validateModuleDefinitionText } from './module-slices.ts'
-import { MODULE_LOCAL_INITIALIZED_FILE } from './module-local-state.ts'
 
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
@@ -58,7 +57,7 @@ function shareableFile(path: string): boolean {
 
 function isRuntimeArtifact(path: string): boolean {
   const root = path.split('/')[0]!.toLowerCase()
-  return root === 'rules' || root === MODULE_LOCAL_INITIALIZED_FILE || LEGACY_ARTIFACTS.includes(root)
+  return root === 'rules' || LEGACY_ARTIFACTS.includes(root)
 }
 
 type PackageFile = { path: string; bytes: Buffer }

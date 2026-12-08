@@ -198,7 +198,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const invalidFormat = fakeRes()
   writeFileSync(definitionFile, 'id: module-name-subject\nname: external\nmodules: []\nrules: []\nlayerSettings: []\n')
   await handlers.get(path)(fakeReq({ body: {}, headers: { 'x-module-id': 'module-name-subject' } }), invalidFormat)
-  assert.equal(invalidFormat.status, 200, '格式门只核对已提交清单')
+  assert.equal(invalidFormat.status, 200, '已安装模块格式门只读取具名设置')
   assert.equal(JSON.parse(invalidFormat.body).value.name, '新名')
 
   // 非正文 compactEdit 必须在提交及发布前拒绝，不能返回失败却已删除规则。
@@ -307,13 +307,12 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal((await retry(queuedReceipt.definitionRevision)).status, 409, '整体版本覆盖非目标规则，旧回执不能发布新内容')
 
   const { commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
-  const { readNamedModuleManifest } = await import('../../src/host/module-local-state.ts')
   const current = loadModuleDefinition(rulesDir)
   current.doc.set('name', 'Updated module metadata')
   commitModuleDefinition(current, current.doc)
-  const metadata = readNamedModuleManifest(rulesDir)
-  assert.notEqual(metadata.generation, queuedReceipt.definitionRevision)
-  writeFileSync(join(rulesDir, 'rules', '.objects', metadata.inputs), 'invalid inputs')
+  const settingsFile = join(rulesDir, 'rules', '_settings.yml')
+  assert.match(readFileSync(settingsFile, 'utf8'), /Updated module metadata/)
+  writeFileSync(settingsFile, 'module: [')
   const invalid = fakeRes()
   await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), invalid)
   assert.equal(invalid.status, 400, invalid.body)
@@ -323,7 +322,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
     edits: [{ previousId: 'keep', rule: { ...failed.rules[0], name: 'SHOULD NOT SAVE' } }],
   }, headers }), writeThroughFallback)
   assert.equal(writeThroughFallback.status, 400, writeThroughFallback.body)
-  assert.equal(readNamedModuleManifest(rulesDir).generation, metadata.generation)
+  assert.equal(readFileSync(settingsFile, 'utf8'), 'module: [')
 })
 
 test('契约：全部桥路径拒绝非 loopback，无一条绕过事务', async () => {

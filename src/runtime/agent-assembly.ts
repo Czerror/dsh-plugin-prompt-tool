@@ -30,8 +30,7 @@ import type { ModuleSpec } from '../host/module-spec.ts'
 import { modelRequestRules } from '../host/prompt-configs.ts'
 import { pluginKind, pluginOwner } from '../../engine/source-kind.mjs'
 import { assertModuleId } from '../host/module-install.ts'
-import { RULES_DIR } from '../host/paths.ts'
-import { MODULE_LOCAL_COMMIT_FILE } from '../host/module-local-state.ts'
+import { RULES_DIR, RULES_SETTINGS_FILE } from '../host/paths.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { readConfigOrder } from '../host/module-config-order.ts'
 import { rulePromptConfigOptions } from '../host/module-slices.ts'
@@ -634,7 +633,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     promote()
   })
 
-  // 提交记录变化时再算运行输入签名；纯变量值变化不触发重挂。
+  // 模块设置变化时再算运行输入签名；普通请求沿用已接受的规则。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
   type Definition = { dir: string; stamp: string; spec: ModuleSpec; generation: string; signature: string }
   type DefinitionSource = Definition | { error: unknown; stamp?: string }
@@ -644,7 +643,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     try {
       assertModuleId(id)
       const dir = resolveModuleDir(id, options.moduleRoot)
-      const file = join(dir, RULES_DIR, MODULE_LOCAL_COMMIT_FILE)
+      const file = join(dir, RULES_DIR, RULES_SETTINGS_FILE)
       stamp = fileStamp(file)
       files.set(file, stamp)
       const previous = readSources.get(id)
@@ -672,7 +671,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const mountedDependenciesCurrent = (current: Mounted): boolean => dependenciesCurrent(current.dependencies)
   const watchSources = (ids: readonly string[]): void => {
     const files = new Set([enableTablePath(options.moduleRoot), enableTablePath(userModulesDir()), ...publicationDependencies.keys(), ...ids
-      .map(id => { assertModuleId(id); return join(options.moduleRoot, id, RULES_DIR, MODULE_LOCAL_COMMIT_FILE) })])
+      .map(id => { assertModuleId(id); return join(options.moduleRoot, id, RULES_DIR, RULES_SETTINGS_FILE) })])
     for (const [file, listener] of watched) if (!files.has(file)) {
       unwatchFile(file, listener); watched.delete(file)
     }

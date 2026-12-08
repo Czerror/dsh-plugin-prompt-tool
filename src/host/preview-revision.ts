@@ -9,8 +9,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { MODULE_LOCAL_COMMIT_FILE, MODULE_LOCAL_INITIALIZED_FILE } from './module-local-state.ts'
-import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
+import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 import { moduleDirectoryIdentity } from './module-install.ts'
 
 /** 预览协议版本：字段语义变化时递增，纳入 revision 计算。 */
@@ -65,14 +64,11 @@ export function computePreviewRevision(input: PreviewRevisionInput): string {
 export function directoryVersionOf(dir: string, include?: (entry: string) => boolean): string | null {
   const identity = moduleDirectoryIdentity(dir)
   if (identity === undefined) return null
-  const rules = join(dir, RULES_DIR)
-  const committed = lstatSync(join(dir, MODULE_LOCAL_INITIALIZED_FILE), { throwIfNoEntry: false }) !== undefined
-    || (lstatSync(rules, { throwIfNoEntry: false })?.isDirectory()
-      && lstatSync(join(rules, MODULE_LOCAL_COMMIT_FILE), { throwIfNoEntry: false }) !== undefined)
+  const installed = lstatSync(join(dir, RULES_DIR, RULES_SETTINGS_FILE), { throwIfNoEntry: false })?.isFile()
   const hash = createHash('sha256').update(identity + '\0')
   const walk = (current: string, prefix: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (committed && prefix === '' && entry.name.toLowerCase() === MODULE_DEFINITION_FILE) continue
+      if (installed && prefix === '' && entry.name.toLowerCase() === MODULE_DEFINITION_FILE) continue
       if (prefix === '' && include !== undefined && !include(entry.name)) continue
       if (entry.isSymbolicLink()) throw new Error(`目标包含链接：${entry.name}`)
       const rel = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`
