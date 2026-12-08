@@ -35,7 +35,7 @@
 
 确认条件的 `after: { action: seed }` 保存相对动作 id，编译与挂载时补全模块/规则身份；模板复制与规则自动改名不重写内部引用。完整候选在写盘前校验目标存在、独立投递能力、身份唯一和依赖无环。工作台可添加/清除 `after` 与 `fallbackAfter`，清除即删键；示例默认值不因展示而写入，省略兜底表示持续等待。旧专用锚定策略和参数不作兼容或自动迁移。
 
-模块锁内复核目录、候选及所读字段的版本，写入变更的对象后原子替换提交记录。记录切换前失败时，旧代仍可读。切换后规则回执包含 `persisted` 与 `definitionRevision`。工作台通过 `publicationPending`、`publicationError` 和 `effectiveGenerations` 区分保存与运行生效。挂载失败的 Agent 可保留各自上次有效贡献，其余 Agent 可采用新代。桥接重试通过 `refreshOnly` 和 `expectedDefinitionRevision` 核对原代，只重试发布。
+单条正文在模块锁内校验目标规则版本，原子替换对应具名文件。一次保存需要更新多个文件时，先准备完整的候选目录，再通过模块目录交换一次发布。写入失败保留原版本。保存回执包含 `persisted` 与 `definitionRevision`。工作台通过 `publicationPending`、`publicationError` 和 `effectiveGenerations` 区分保存与运行生效。挂载失败的 Agent 可保留各自上次有效贡献，其余 Agent 可采用新版本。桥接重试通过 `refreshOnly` 和 `expectedDefinitionRevision` 核对原版本，只重试发布。
 
 跨模块选择逐模块提交；后续成员写入失败时，已保存的目标不回滚，响应仍返回目标当前规则和版本，以及 `persisted:true`、`publicationPending:true`、`publicationError` 和 `activationPending`（本次选择的规则 id）。此时重试须用返回的新版本再次提交该 `activateRuleId`，不重放已保存的正文；目标已经启用也仍完成成员关闭。客户端保留此选择并优先重试保存，成功后才走正常发布；纯运行发布失败才用 `refreshOnly`。不保存恢复日志或选择栈，不承诺跨文件崩溃原子性。
 
@@ -69,7 +69,7 @@ PTC 的 `ptcMainMode` 与 `ptcSubagentMode` 分别映射到 `present-as.mainMode
 
 ## 配置序号与跨模块排序
 
-本地清单的 `configOrder` 保存规则 ID 到非负安全整数的映射，导出仍使用同名字段。身份仍由模块 ID 和规则 ID 组成。同执行点按序排列，启用没有序号的规则追加到尾部。碰号时保留模块内部相对顺序。规则新建沿用现有参与模块的顺序追加策略。跨模块排序逐模块提交。
+具名规则的顺序来自 `_settings.yml` 中对应条目的 `order`，导出沿用完整定义的 `configOrder`。身份由模块 ID 和规则 ID 组成。同执行点按序排列，启用没有序号的规则追加到尾部。碰号时保留模块内部相对顺序。规则新建沿用现有参与模块的顺序追加策略。跨模块排序逐模块提交。
 
 排序接口提交完整身份集合与版本，包含 UI 过滤隐藏项。排序只改轻量映射，不复制正文、不改变互斥开关。官方 system/context 的 order 与 waterfall 注册顺序保持各自语义，见 [引擎顺序](engine-rules.md#提示词配置插入点与顺序)。
 

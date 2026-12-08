@@ -2,7 +2,7 @@
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts'
-import { ensureModuleSlices, isCurrentCompactRuleRevision } from '../../host/module-slices.ts'
+import { ensureModuleSlices } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
@@ -221,8 +221,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         if (record.refreshOnly === true) {
           if (runtime.gate(tx, 'rules').authorize() === undefined) return
           const committed = readModuleRules(dir)
-          if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision
-            && !isCurrentCompactRuleRevision(dir, committed.revisions, record.expectedDefinitionRevision as string)) {
+          if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
             tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
             return
           }

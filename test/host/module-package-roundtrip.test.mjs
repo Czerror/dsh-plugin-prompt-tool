@@ -159,7 +159,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   const makeRule = (id, actions) => `  - id: ${id}\n    then: ${actions}\n`
   const actions = '[{ id: inject, kind: inject-text, config: { text: &body ORIGINAL, summary: *body } }]'
   const aliased = 'id: aliased-rules\nmodules: []\nrules:\n'
-    + makeRule('anchor', '&actions ' + actions) + makeRule('peer', '*actions') + makeRule('solo', actions.replaceAll('body', 'soloBody'))
+    + makeRule('anchor', '&actions ' + actions + ' # original rule comment') + makeRule('peer', '*actions') + makeRule('solo', actions.replaceAll('body', 'soloBody'))
     + makeRule('unrelated', actions.replace('&body ', '').replace('*body', 'ORIGINAL'))
   await install([{ path: 'module.yml', content: aliased }], aliasedId)
   const aliasDir = join(moduleRoot, aliasedId)
@@ -179,6 +179,15 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   const aliasExport = await exportModulePackage(moduleRoot, { id: aliasedId, mode: 'definition' })
   assert.match(aliasExport.content, /then: \*actions/)
   assert.match(aliasExport.content, /summary: \*soloBody/)
+  const anchorFile = join(aliasDir, 'rules', 'anchor.yml')
+  const anchorText = readFileSync(anchorFile, 'utf8')
+  assert.match(anchorText, /original rule comment/)
+  writeFileSync(anchorFile, anchorText.replaceAll('ORIGINAL', 'EXTERNAL') + '# named author comment\n')
+  const splitAlias = (await exportModulePackage(moduleRoot, { id: aliasedId, mode: 'definition' })).content
+  assert.deepEqual(parse(splitAlias).rules.slice(0, 2).map(item => item.then[0].config.text), ['EXTERNAL', 'ORIGINAL'])
+  assert.match(splitAlias, /original rule comment/)
+  assert.match(splitAlias, /named author comment/)
+  assert.match(splitAlias, /summary: \*soloBody/)
 })
 
 test('同名包内模板回退只接受缺失资产，用户覆盖和包内变更使缓存失效', () => {

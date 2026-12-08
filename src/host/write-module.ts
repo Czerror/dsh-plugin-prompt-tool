@@ -46,8 +46,8 @@ function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: str
 }
 
 /** 启动升级和完整安装在发布首代前校验同一份组合、工具和所读资产。 */
-export function migrateModuleDefinition(directory: string): void {
-  materializeModuleDefinition(directory, (snapshot, read) => validateModule(snapshot, undefined, read, false))
+export function migrateModuleDefinition(directory: string, warn?: (message: string) => void): void {
+  materializeModuleDefinition(directory, (snapshot, read) => validateModule(snapshot, undefined, read, false), warn)
 }
 
 function removeLegacyArtifacts(directory: string): void {

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { writeNamedRuleFile } from './module-local-state.ts'
-import { assertRuleFileId, readNamedModuleMeta, readNamedRuleBody, readNamedRuleSettings, readNamedVariables, reconcileNamedRuleDocument, rememberRuntimeRuleEdit, rulePromptConfigOptions, ruleValueRevision, templateDependencyRevision } from './module-slices.ts'
+import { assertRuleFileId, readNamedModuleMeta, readNamedRuleBody, readNamedRuleSettings, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision, templateDependencyRevision, updateNamedRuleGeneration } from './module-slices.ts'
 import { canonicalDirectory, ModuleWriteError, record, withModuleLock } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -37,7 +37,6 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     if (before.revision !== expectedRevisions.rules![id]) throw conflict(id)
     const { order, ...fields } = state
     const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = edit.rule!
-    if (content.executionScope !== before.content.executionScope) return undefined
     const rule = { ...content, ...fields }
     const variables = readNamedVariables(dir)
     const moduleConfig = record(source.moduleConfigs) ? source.moduleConfigs['rule-engine'] : undefined
@@ -58,19 +57,23 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
       let previous
       try { previous = compileRules([{ ...before.content, ...fields }], options) }
       catch { return undefined }
-      if (!isDeepStrictEqual(ruleCrossValidation(candidate, basename(dir)), ruleCrossValidation(previous, basename(dir)))) return undefined
+      const beforeCross = ruleCrossValidation(previous, basename(dir))
+      const afterCross = ruleCrossValidation(candidate, basename(dir))
+      // 移除约束不会与其他规则引入新冲突；新配置 ID、独占段或投递标识仍需完整校验。
+      if (!afterCross.configIds.every(configId => beforeCross.configIds.includes(configId))
+        || !afterCross.complete.every((count, index) => count <= beforeCross.complete[index]!)
+        || !afterCross.delivery.every(entry => beforeCross.delivery.some(previousEntry => isDeepStrictEqual(previousEntry, entry)))) return undefined
       deferUntilRequest = preStepOnly(candidate) && preStepOnly(previous)
     } catch (error) {
       if (error instanceof ModuleWriteError) throw error
       throw new ModuleWriteError(String((error as Error).message ?? error))
     }
     const ruleRevision = ruleValueRevision(content)
-    const definitionRevision = ruleValueRevision([manifestRevision, settings.revision, variables.revision, id, ruleRevision])
-    if (ruleRevision !== before.revision) {
-      writeNamedRuleFile(dir, id + '.yml', reconcileNamedRuleDocument(before.doc, content))
-    }
-    rememberRuntimeRuleEdit(dir, { id, rule, previousRuleRevision: before.revision, ruleRevision, definitionRevision,
-      manifestRevision, settingsRevision: settings.revision, variablesRevision: variables.revision, dependencies }, deferUntilRequest && ruleRevision !== before.revision)
+    const changed = ruleRevision !== before.revision
+    const definitionRevision = updateNamedRuleGeneration(dir, manifestRevision, settings.revision, variables.revision,
+      { id, rule, previousRuleRevision: before.revision, ruleRevision, dependencies }, () => {
+        if (changed) writeNamedRuleFile(dir, id + '.yml', reconcileNamedRuleDocument(before.doc, content))
+      }, deferUntilRequest && changed)
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,
       deferUntilRequest: deferUntilRequest && ruleRevision !== before.revision }
   })

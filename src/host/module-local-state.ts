@@ -204,11 +204,16 @@ export function initializeNamedModuleFiles(directory: string, files: Record<stri
 }
 
 /** 旧版 #29 启动迁移按已校验的指针链重组最新状态。 */
-export function readModuleLocalCommit(directory: string): ModuleLocalCommit | undefined {
+export function readModuleLocalCommit(directory: string, previous = false): ModuleLocalCommit | undefined {
   const dir = canonicalDirectory(directory)
   const text = readPointerText(dir)
   if (text === undefined || namedManifest(dir, text)) return undefined
-  const head = parsePointer(dir, text)
+  let head = parsePointer(dir, text)
+  if (previous) {
+    const hash = head.version === 2 && 'parent' in head ? head.parent : head.previous
+    if (hash === undefined) return undefined
+    head = parsePointer(dir, readModuleLocalObject(dir, hash))
+  }
   const deltas: Array<Pointer & { parent: string; id: string; hash: string }> = []
   let pointer = head
   while (pointer.version === 2 && 'parent' in pointer) {

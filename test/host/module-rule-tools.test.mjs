@@ -73,11 +73,47 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   editModuleRuleContent(f.dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
   assert.equal(parse(readFileSync(file, 'utf8')).name, '工作台修改')
   assert.match(readFileSync(file, 'utf8'), /保留作者注释/)
+  const settingsPath = join(f.dir, 'rules', '_settings.yml')
+  const settings = parse(readFileSync(settingsPath, 'utf8'))
+  settings.rules.mixed.then = []
+  writeFileSync(settingsPath, new Document(settings).toString())
+  assert.deepEqual(readModuleRules(f.dir).rules[0].then, original.then)
   const runtime = createModuleRuntimeSnapshotReader()
   assert.equal(runtime.read(f.dir).rules[0].name, '工作台修改')
   writeFileSync(file, new Document({ ...body, then: [] }).toString())
   assert.deepEqual(readModuleRules(f.dir).rules[0].then, [])
   assert.throws(() => runtime.read(f.dir), /non-empty/)
+})
+
+test('改名保留原正文注释，多文件提交失败不改动模块', async t => {
+  const f = await setup(t, 'named-rename')
+  const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
+  const rules = join(f.dir, 'rules'), before = readModuleRules(f.dir)
+  const originalPath = join(rules, 'mixed.yml')
+  const authorText = readFileSync(originalPath, 'utf8') + '# 自写注释\n'
+  writeFileSync(originalPath, authorText)
+  mkdirSync(join(f.dir, 'data'))
+  const privateFile = join(f.dir, 'data', 'private.txt')
+  const unownedFile = join(rules, 'unowned.yml')
+  writeFileSync(privateFile, 'PRIVATE')
+  writeFileSync(unownedFile, 'unknown: keep\n')
+  const request = { expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: { ...before.rules[0], id: 'renamed' } }] }
+  const rename = fs.renameSync
+  const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(to).endsWith('_settings.yml')) throw new Error('模拟共享设置写入失败')
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  try { assert.throws(() => editModuleRules(f.dir, request), /模拟共享设置写入失败/) }
+  finally { mock.mock.restore(); syncBuiltinESMExports() }
+  const target = join(rules, 'renamed.yml')
+  assert.equal(fs.existsSync(target), false)
+  assert.equal(readFileSync(originalPath, 'utf8'), authorText)
+  editModuleRules(f.dir, request)
+  assert.match(readFileSync(target, 'utf8'), /自写注释/)
+  assert.equal(fs.existsSync(originalPath), false)
+  assert.equal(readFileSync(privateFile, 'utf8'), 'PRIVATE')
+  assert.equal(readFileSync(unownedFile, 'utf8'), 'unknown: keep\n')
 })
 
 test('规则工具完整往返：嵌套/else/来源参数和注释保留，开关与显式删除只作用目标规则', async t => {

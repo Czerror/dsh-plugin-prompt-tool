@@ -142,6 +142,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   const order = record(snapshot.source.configOrder) ? { ...snapshot.source.configOrder } : {}
   if (snapshot.source.configOrder !== undefined && !record(snapshot.source.configOrder)) throw new ModuleWriteError('configOrder 必须是对象')
   const touched = new Set<string>()
+  const renamed = new Map<string, string>()
   for (const edit of request.edits ?? []) {
     if (!record(edit) || Object.keys(edit).some(key => !['previousId', 'rule', 'settingsChanged'].includes(key))
       || (edit.settingsChanged !== undefined && typeof edit.settingsChanged !== 'boolean')
@@ -166,6 +167,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       rules[index] = replacement
       // index 仍对应 previousId；先原位更新，避免新身份找不到旧节点而丢失深层注释。
       ruleNodes.items[index] = replaceNode(snapshot.doc, ruleNodes.items[index], replacement)
+      if (edit.previousId !== edit.rule.id) renamed.set(edit.rule.id, edit.previousId!)
       if (edit.previousId !== edit.rule.id && Object.hasOwn(order, edit.previousId!)) {
         order[edit.rule.id] = order[edit.previousId!]; delete order[edit.previousId!]
         const pair = orderNodes.items.find(item => String(item.key) === edit.previousId)
@@ -262,7 +264,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   }
   let saved: ModuleDefinitionSnapshot | undefined
   try {
-    saved = commitModuleDefinition(snapshot, text)
+    saved = commitModuleDefinition(snapshot, text, undefined, renamed)
     onCommitted?.(saved.revision)
     invalidateModuleSpec(snapshot.dir)
     for (const candidate of crossCandidates) {

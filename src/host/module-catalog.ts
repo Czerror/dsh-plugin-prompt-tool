@@ -142,7 +142,7 @@ export function migrateLegacyModules(root = userModulesDir(), warn?: (message: s
     try {
       const dir = assertModuleDirectory(root, entry.name)
       if (readNamedModuleManifest(dir)) continue
-      if (modulePathExists(join(dir, MODULE_DEFINITION_FILE)) || readModuleLocalCommit(dir)) migrateModuleDefinition(dir)
+      if (modulePathExists(join(dir, MODULE_DEFINITION_FILE)) || readModuleLocalCommit(dir)) migrateModuleDefinition(dir, warn)
       else warn?.(`模块 ${entry.name} 缺少本地提交`)
     } catch (error) {
       warn?.(`模块 ${entry.name} 本地状态不可用：${String((error as Error).message ?? error)}`)

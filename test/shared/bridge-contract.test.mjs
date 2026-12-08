@@ -205,7 +205,8 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const rulesDir = join(userModulesDir(), 'compact-rejection')
   mkdirSync(rulesDir, { recursive: true })
   const rulesFile = join(rulesDir, 'module.yml')
-  writeFileSync(rulesFile, JSON.stringify({ id: 'compact-rejection', modules: [], rules: [{ id: 'keep', then: [{ id: 'text', kind: 'inject-text', config: { text: 'KEEP' } }] }] }))
+  const rules = ['keep', 'other'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id.toUpperCase() } }] }))
+  writeFileSync(rulesFile, JSON.stringify({ id: 'compact-rejection', modules: [], rules }))
   materializeModuleDefinition(rulesDir)
   writeFileSync(rulesFile, 'id: compact-rejection\nmodules: []\n')
   let publications = 0
@@ -233,7 +234,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(rulesRead.status, 200)
   const initialRules = JSON.parse(rulesRead.body).value
   effectiveGeneration = initialRules.definitionRevision
-  assert.deepEqual(initialRules.rules.map(rule => rule.id), ['keep'], '清单声明与具名正文可独立读回')
+  assert.deepEqual(initialRules.rules.map(rule => rule.id), ['keep', 'other'], '清单声明与具名正文可独立读回')
   const namedRule = join(rulesDir, 'rules', 'keep.yml')
   const rulesBytes = readFileSync(namedRule)
   const rejected = fakeRes()
@@ -271,7 +272,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(refreshed.status, 200, refreshed.body)
   const resumed = JSON.parse(refreshed.body).value
   assert.equal(resumed.rules[0].name, 'NEW', '重试发布现有磁盘定义')
-  assert.notEqual(resumed.definitionRevision, receipt.definitionRevision, '配装版本与紧凑保存令牌各自独立')
+  assert.equal(resumed.definitionRevision, receipt.definitionRevision, '配装和紧凑保存使用同一版本')
   assert.equal(resumed.publicationPending, false)
   assert.deepEqual(resumed.effectiveGenerations, [{ agentId: 'agent-a', generation: resumed.definitionRevision }])
 
@@ -292,8 +293,11 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), failedRead)
   const failed = JSON.parse(failedRead.body).value
   assert.equal(failed.rules[0].name, queuedReceipt.rule.name)
+  assert.equal(failed.definitionRevision, queuedReceipt.definitionRevision)
   assert.equal(failed.publicationError, publicationFailure)
   assert.equal(failed.publicationPending, true)
+  writeFileSync(join(rulesDir, 'rules', 'other.yml'), JSON.stringify({ ...rules[1], name: '手改其他规则' }))
+  assert.equal((await retry(queuedReceipt.definitionRevision)).status, 409, '整体版本覆盖非目标规则，旧回执不能发布新内容')
 
   const { commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { readNamedModuleManifest } = await import('../../src/host/module-local-state.ts')
