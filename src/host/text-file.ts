@@ -6,11 +6,6 @@ import { basename, dirname, join } from 'node:path'
 /** 新目标的建文件权限；仍交给内核按进程 umask 收敛，不在 helper 里越过用户的 umask 策略。 */
 const DEFAULT_MODE = 0o644
 
-/** 暂存名的唯一形态：`.<目标名>.tmp-<uuid>`。写入端与残留清扫端共用它——只认这一种名字，普通点文件与用户素材一律不碰。 */
-export function atomicTemporaryTarget(filename: string): string | undefined {
-  return /^\.(.+)\.tmp-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.exec(filename)?.[1]
-}
-
 export function atomicWriteTextFile(file: string, content: string, options: {
   /** 显式权限位；省略时精确保留目标现有权限位（目标不存在则按 DEFAULT_MODE 与 umask 新建）。 */
   mode?: number
@@ -23,7 +18,9 @@ export function atomicWriteTextFile(file: string, content: string, options: {
   // 已有目标或显式 mode：写后 chmod 精确设位（`writeFileSync` 的 mode 会被 umask 再掩一次，只会收窄）。
   // 新目标：不指定 mode，交给内核按 umask 建，免得绕过用户的 umask 策略放宽权限。
   const mode = options.mode ?? targetMode(file)
-  const temporary = join(dirname(file), `.${basename(file)}.tmp-${randomUUID()}`)
+  const uuid = randomUUID()
+  const namedTemporary = `.${basename(file)}.tmp-${uuid}`
+  const temporary = join(dirname(file), Buffer.byteLength(namedTemporary) <= 255 ? namedTemporary : `.tmp-${uuid}`)
   try {
     // 已解析权限：先按属主可读写建暂存，再 chmod 精确设位——暂存在设位前不得比目标更宽。
     writeFileSync(temporary, content, mode === undefined

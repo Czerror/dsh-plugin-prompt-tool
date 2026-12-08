@@ -5,9 +5,8 @@ import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts
 import { ensureModuleSlices } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
-import { refreshRuleYaml, RuleYamlApplyError } from '../../host/module-rule-yaml.ts'
+import { refreshRuleYaml } from '../../host/module-rule-yaml.ts'
 import { applyRuleYaml } from '../../host/module-rule-yaml-apply.ts'
-import { readModuleLocalCommitInfo } from '../../host/module-local-state.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -46,13 +45,13 @@ function publicationStatus(runtime: InstructionsRuntime, moduleId: string, gener
   }
 }
 
-async function retryPublication(runtime: InstructionsRuntime, moduleId: string, generation: string): Promise<RulePublicationFields> {
+async function publishRuleVersion(runtime: InstructionsRuntime, moduleId: string, generation: string, justCommitted = false): Promise<RulePublicationFields> {
   let failure: string | undefined
   try {
     if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
     else await runtime.deps.overridesChanged?.(moduleId)
   } catch (error) {
-    if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
+    if (!justCommitted && error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
     failure = `规则已保存，运行刷新失败：${String(error)}`
   }
   const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
@@ -63,39 +62,28 @@ async function retryPublication(runtime: InstructionsRuntime, moduleId: string, 
 export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
   return [
     runtime.register(BRIDGE_ENDPOINTS.ruleYaml, { handle: async (tx) => {
-      const { action, expectedModuleId, files, expectedDefinitionRevision } = tx.record
+      const { action, expectedModuleId, files } = tx.record
       if (typeof expectedModuleId !== 'string' || !expectedModuleId
-        || (action !== 'refresh' && action !== 'apply' && action !== 'retryPublication')
-        || (action === 'apply' ? !Array.isArray(files) || !files.length || !files.every(name => typeof name === 'string') : files !== undefined)
-        || (action === 'retryPublication' ? typeof expectedDefinitionRevision !== 'string' || !SHA256_HEX_RE.test(expectedDefinitionRevision) : expectedDefinitionRevision !== undefined)) {
-        tx.write(400, { ok: false, code: 'rule-yaml-invalid', message: '规则 YAML 操作、所选文件或发布版本无效' })
+        || (action !== 'refresh' && action !== 'apply')
+        || (action === 'apply' ? !Array.isArray(files) || !files.length || !files.every(name => typeof name === 'string') : files !== undefined)) {
+        tx.write(400, { ok: false, code: 'rule-yaml-invalid', message: '规则 YAML 操作或所选文件无效' })
         return
       }
       const dir = runtime.gate(tx, 'ruleYaml').authorize()
       if (!dir) return
       const moduleId = basename(dir)
       try {
-        if (action === 'retryPublication') {
-          const generation = readModuleLocalCommitInfo(dir)?.generation
-          if (generation === undefined || generation !== expectedDefinitionRevision) {
-            tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取', definitionRevision: generation })
-            return
-          }
-          const publication = await retryPublication(runtime, moduleId, generation)
-          tx.write(200, { ok: true, value: { files: [], definitionRevision: generation, ...publication } })
-          return
-        }
         if (action === 'refresh') {
           const snapshot = refreshRuleYaml(dir)
           tx.write(200, { ok: true, value: { ...snapshot, ...publicationStatus(runtime, moduleId, snapshot.definitionRevision) } })
           return
         }
-        const result = applyRuleYaml(dir, files as string[])
-        const publication = result.changed ? await runtime.schedulePublication(moduleId) : {}
-        tx.write(200, { ok: true, value: { ...result, ...publicationStatus(runtime, moduleId, result.definitionRevision), ...publication } })
+        const { publishRequired, ...result } = applyRuleYaml(dir, files as string[])
+        const publication = publishRequired ? await publishRuleVersion(runtime, moduleId, result.definitionRevision, true)
+          : publicationStatus(runtime, moduleId, result.definitionRevision)
+        tx.write(200, { ok: true, value: { ...result, ...publication } })
       } catch (error) {
-        if (error instanceof ModuleWriteError) tx.write(error.status, { ok: false, code: error.code, message: error.message,
-          ...(error instanceof RuleYamlApplyError ? { conflicts: error.conflicts } : {}) })
+        if (error instanceof ModuleWriteError) tx.write(error.status, { ok: false, code: error.code, message: error.message })
         else throw error
       }
     } }),
@@ -268,7 +256,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
             tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
             return
           }
-          const publication = await retryPublication(runtime, moduleId, committed.definitionRevision)
+          const publication = await publishRuleVersion(runtime, moduleId, committed.definitionRevision)
           tx.write(200, { ok: true, value: { ...committed, meta, ...publication } })
           return
         }

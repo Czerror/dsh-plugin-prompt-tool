@@ -32,7 +32,6 @@
 .commands li button { inline-size: 100%; justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .ruleYamlContent { display: grid; gap: 8px; padding: 6px; min-inline-size: 0; overflow-wrap: anywhere; }
 .ruleYamlContent p { margin: 0; }
-.ruleYamlAction[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .ruleYamlStatus:empty { position: absolute; }
 .ruleYamlFiles { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .ruleYamlFiles label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-block-start: 0.5px solid var(--dsw-alias-border-l1); cursor: pointer; }

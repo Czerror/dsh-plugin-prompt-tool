@@ -1,14 +1,14 @@
 import { basename, dirname } from 'node:path'
-import { isMap, parseDocument } from 'yaml'
+import { isDeepStrictEqual } from 'node:util'
+import { parseDocument } from 'yaml'
 import type { RuleYamlSnapshot } from '../shared/bridge-contract.ts'
 import type { RuleContent, RuleDefinition, RuleSettings } from '../shared/rules.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { assertCrossModuleGroups } from './module-rule-groups.ts'
-import { acceptRuleYamlDrafts, assertRuleYamlDraftsCurrent, readRuleYamlDrafts, RuleYamlApplyError } from './module-rule-yaml.ts'
-import type { RuleYamlDraft } from './module-rule-yaml.ts'
-import { assertRuleFileId, assertVariableValues, commitModuleDefinition, loadModuleDefinition, ruleValueRevision, validateModuleDefinitionText } from './module-slices.ts'
+import { readRuleYamlDrafts, ruleYamlError } from './module-rule-yaml.ts'
+import { commitModuleDefinition, loadModuleDefinition, reconcileModuleDefinition } from './module-slices.ts'
 import { invalidateModuleSpec } from './module-spec.ts'
-import { canonicalDirectory, ModuleWriteError, record, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
+import { ModuleWriteError, record } from './module-write.ts'
 import { RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 
 const stateFields = new Set(['order', 'enabled', 'group', 'groupScope', 'exclusive'])
@@ -18,11 +18,24 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function readYaml(draft: RuleYamlDraft): unknown {
-  const doc = parseDocument(draft.text, { logLevel: 'silent' })
-  const issue = doc.errors[0] ?? doc.warnings[0]
-  if (issue) throw issue
-  return doc.toJS()
+function validationFile(files: string[], reason: string, rules: readonly RuleDefinition[]): string {
+  if (files.includes(RULES_SETTINGS_FILE)
+    && (reason.startsWith('variablesEnabled ') || reason.startsWith('configOrder ') || reason.startsWith('规则 '))) return RULES_SETTINGS_FILE
+  if (files.includes(RULES_VARIABLES_FILE)
+    && (reason.startsWith('variables ') || reason.startsWith('变量'))) return RULES_VARIABLES_FILE
+  // 规则编译器以 rules[index] 或 rule <id> 开头；后续位置可以指向任意字段或分支。
+  const rule = rules.reduce<RuleDefinition | undefined>((best, candidate, index) => {
+    if (best && best.id.length >= candidate.id.length) return best
+    const prefix = `rule ${candidate.id}`
+    return reason.startsWith(`rules[${index}] `) || reason.startsWith(prefix + '.') || reason.startsWith(prefix + ':') ? candidate : best
+  }, undefined)
+  if (rule) {
+    const name = rule.id + '.yml'
+    if (files.includes(name)) return name
+    if (files.includes(RULES_SETTINGS_FILE)) return RULES_SETTINGS_FILE
+  }
+  const relatedRules = reason.startsWith('rules:') ? files.filter(name => name !== RULES_VARIABLES_FILE) : files
+  return (relatedRules.length ? relatedRules : files).join('、')
 }
 
 function readBody(value: unknown, id: string): RuleContent {
@@ -32,173 +45,96 @@ function readBody(value: unknown, id: string): RuleContent {
   return value as unknown as RuleContent
 }
 
-function readState(value: unknown): RuleState {
-  if (!record(value) || !record(value.rules) || typeof value.variablesEnabled !== 'boolean'
-    || Object.keys(value).some(key => key !== 'rules' && key !== 'variablesEnabled')) {
-    throw new ModuleWriteError('共享设置必须包含规则状态 rules 和布尔值 variablesEnabled')
-  }
+function readState(value: unknown, members: Record<string, string>): RuleState {
+  if (!record(value) || !record(value.rules) || !Object.hasOwn(value, 'variablesEnabled') || Object.keys(value).length !== 2
+    || Object.keys(value.rules).length !== Object.keys(members).length) throw new ModuleWriteError('共享设置必须包含现有规则状态和变量开关')
   for (const [id, state] of Object.entries(value.rules)) {
-    assertRuleFileId(id)
-    if (!record(state) || Object.keys(state).some(key => !stateFields.has(key))
-      || typeof state.order !== 'number' || !Number.isSafeInteger(state.order) || state.order < 0
-      || (Object.hasOwn(state, 'enabled') && typeof state.enabled !== 'boolean')
-      || (Object.hasOwn(state, 'exclusive') && typeof state.exclusive !== 'boolean')
-      || (Object.hasOwn(state, 'group') && typeof state.group !== 'string')
-      || (Object.hasOwn(state, 'groupScope') && state.groupScope !== 'module' && state.groupScope !== 'cross-module')) {
-      throw new ModuleWriteError(`规则 ${id} 的设置字段或序号无效`)
+    if (!Object.hasOwn(members, id) || !record(state) || !Object.hasOwn(state, 'order') || Object.keys(state).some(key => !stateFields.has(key))) {
+      throw new ModuleWriteError(`规则 ${id} 的共享设置无效`)
     }
   }
   return value as unknown as RuleState
 }
 
-function shouldApply(draft: RuleYamlDraft, candidate: string, current: string): boolean {
-  if (candidate === current || candidate === draft.baseRevision) return false
-  if (current !== draft.baseRevision) throw new RuleYamlApplyError([draft.name], '已提交版本和工作副本都有不同改动')
-  return true
-}
-
 export interface ApplyRuleYamlResult extends RuleYamlSnapshot {
   persisted: true
   changed: boolean
+  publishRequired: boolean
   draftStatusError?: string
   declaredKeys?: string[]
 }
 
 /** 只采纳所选成员的领域字段，所有改动共享同一个本地提交。 */
 export function applyRuleYaml(directory: string, names: readonly string[]): ApplyRuleYamlResult {
-  if (!Array.isArray(names) || names.length === 0 || names.some(name => typeof name !== 'string') || new Set(names).size !== names.length) {
-    throw new ModuleWriteError('请选择至少一个不重复的规则 YAML 文件')
-  }
-  const dir = canonicalDirectory(directory)
-  return withModuleLock(dirname(dir), basename(dir), () => {
-    const current = loadModuleDefinition(dir)
-    const drafts = readRuleYamlDrafts(dir, names, current)
-    const adopted = new Map<string, string>()
-    const bodies = new Map<string, RuleContent>()
-    let settings: RuleState | undefined
-    let variables: Record<string, string> | undefined
-    for (const draft of drafts) {
-      try {
-        const value = readYaml(draft)
-        if (draft.name === RULES_SETTINGS_FILE) {
-          const state = readState(value)
-          const revision = ruleValueRevision(state)
-          adopted.set(draft.name, revision)
-          if (shouldApply(draft, revision, current.revisions.settings)) {
-            const entries = Object.entries(state.rules)
-            if (entries.length !== current.rules.length || entries.some(([id]) => !Object.hasOwn(current.revisions.rules, id))) {
-              throw new ModuleWriteError('共享设置必须恰好包含全部现有规则')
-            }
-            settings = state
-          }
-        } else if (draft.name === RULES_VARIABLES_FILE) {
-          assertVariableValues(value)
-          const revision = ruleValueRevision(value)
-          adopted.set(draft.name, revision)
-          if (shouldApply(draft, revision, current.revisions.variables)) variables = value
-        } else {
-          const id = draft.name.slice(0, -4)
-          const body = readBody(value, id)
-          const revision = ruleValueRevision(body)
-          adopted.set(draft.name, revision)
-          if (shouldApply(draft, revision, current.revisions.rules[id]!)) bodies.set(id, body)
-        }
-      } catch (error) {
-        if (error instanceof RuleYamlApplyError) throw error
-        throw new RuleYamlApplyError([draft.name], errorMessage(error), 400)
-      }
-    }
-
-    const beforeReplace = () => assertRuleYamlDraftsCurrent(dir, drafts)
-    let committed = current
-    if (settings || variables || bodies.size > 0) {
-      const expected = { ...current.source }
-      const doc = current.doc
-      if (settings || bodies.size > 0) {
-        const rules = ((current.source.rules ?? []) as RuleDefinition[]).map(rule => {
-          const replacement = bodies.get(rule.id)
-          if (!settings && !replacement) return rule
-          const { enabled, group, groupScope, exclusive, ...body } = rule
-          if (settings) {
-            const { order: _order, ...fields } = settings.rules[rule.id]!
-            return { ...(replacement ?? body), ...fields }
-          }
-          return {
-            ...replacement!,
-            ...(enabled === undefined ? {} : { enabled }),
-            ...(group === undefined ? {} : { group }),
-            ...(groupScope === undefined ? {} : { groupScope }),
-            ...(exclusive === undefined ? {} : { exclusive }),
-          }
-        })
-        const moduleId = basename(dir), root = dirname(dir)
-        try {
-          assertCrossModuleGroups(root, [...new Set([...enabledModuleIds(root), moduleId])], new Map([[moduleId, rules]]))
-        } catch (error) {
-          throw new RuleYamlApplyError(settings ? [RULES_SETTINGS_FILE] : [...bodies.keys()].map(id => id + '.yml'),
-            errorMessage(error), error instanceof ModuleWriteError ? error.status : 400)
-        }
-        if (Object.hasOwn(current.source, 'rules')) {
-          expected.rules = rules
-          doc.set('rules', rules)
-        }
-      }
-      if (settings) {
-        const orders = Object.entries(settings.rules)
-        if (orders.some(([id, state]) => state.order !== current.configOrder[id])) {
-          const order = { ...current.source.configOrder as Record<string, number>, ...Object.fromEntries(orders.map(([id, state]) => [id, state.order])) }
-          const node = doc.get('configOrder', true)
-          if (isMap(node)) {
-            for (const [id, state] of orders) if (node.get(id) !== state.order) node.set(id, state.order)
-          } else {
-            doc.set('configOrder', doc.createNode(order))
-          }
-          expected.configOrder = order
-        }
-        if (settings.variablesEnabled !== current.variablesEnabled) {
-          if (settings.variablesEnabled) {
-            doc.delete('variablesEnabled')
-            delete expected.variablesEnabled
-          } else {
-            doc.set('variablesEnabled', false)
-            expected.variablesEnabled = false
-          }
-        }
-      }
-      if (variables) {
-        doc.set('variables', variables)
-        expected.variables = variables
-      }
-      const changedFiles = drafts.filter(draft =>
-        draft.name === RULES_SETTINGS_FILE ? settings : draft.name === RULES_VARIABLES_FILE ? variables : bodies.has(draft.name.slice(0, -4)),
-      ).map(draft => draft.name)
-      let prepared
-      try {
-        const text = serializeWithoutSharedAlias(doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-        prepared = validateModuleDefinitionText(dir, text)
-      } catch (error) {
-        const reason = errorMessage(error)
-        // 引擎的顶层字段校验带数组位置；把它还原为对应的已选规则文件名。
-        const position = /^rules\[(\d+)\] unknown fields:/.exec(reason)
-        const id = position && Array.isArray(expected.rules) ? expected.rules[Number(position[1])]?.id : undefined
-        throw new RuleYamlApplyError(typeof id === 'string' && bodies.has(id) ? [id + '.yml'] : changedFiles, reason, 400)
-      }
-      try {
-        committed = commitModuleDefinition(current, prepared.text, prepared, { locked: true, beforeReplace })
-      } catch (error) {
-        if (error instanceof RuleYamlApplyError) throw error
-        throw new RuleYamlApplyError(changedFiles, errorMessage(error), error instanceof ModuleWriteError ? error.status : 500)
-      }
-      invalidateModuleSpec(dir)
-    } else beforeReplace()
-
-    const changed = committed.revision !== current.revision
-    const result = { persisted: true as const, changed, ...(changed ? { declaredKeys: Object.keys(committed.source) } : {}) }
+  const current = loadModuleDefinition(directory)
+  const { drafts, accept } = readRuleYamlDrafts(current, names)
+  const edited = drafts.filter(draft => draft.changed)
+  const source = { ...current.source }
+  const bodies = new Map<string, RuleContent>()
+  let settings: RuleState | undefined
+  for (const draft of edited) {
     try {
-      return { ...acceptRuleYamlDrafts(dir, drafts, committed, adopted), ...result }
+      const doc = parseDocument(draft.text, { logLevel: 'silent' })
+      const issue = doc.errors[0] ?? doc.warnings[0]
+      if (issue) throw issue
+      const value: unknown = doc.toJS()
+      if (draft.name === RULES_SETTINGS_FILE) settings = readState(value, current.revisions.rules)
+      else if (draft.name === RULES_VARIABLES_FILE) {
+        if (!isDeepStrictEqual(value, current.variables)) source.variables = value
+      } else {
+        const id = draft.name.slice(0, -4)
+        bodies.set(id, readBody(value, id))
+      }
     } catch (error) {
-      // 本地提交已完成。回执失败仅影响比较基线，草稿仍可再次应用。
-      return { files: [], definitionRevision: committed.revision, ...result, draftStatusError: errorMessage(error) }
+      throw ruleYamlError(draft.name, error, 400)
     }
-  })
+  }
+
+  let rules = (source.rules ?? []) as RuleDefinition[]
+  if (settings || bodies.size) {
+    rules = rules.map(rule => {
+      const selected = settings?.rules[rule.id], replacement = bodies.get(rule.id)
+      if (!selected && !replacement) return rule
+      const body = replacement ?? Object.fromEntries(Object.entries(rule).filter(([key]) => !stateFields.has(key)))
+      const state = selected ?? Object.fromEntries(Object.entries(rule).filter(([key]) => stateFields.has(key)))
+      const { order: _order, ...fields } = state
+      return { ...body, ...fields } as RuleDefinition
+    })
+    if (Object.hasOwn(source, 'rules')) source.rules = rules
+    const root = dirname(current.dir), moduleId = basename(current.dir)
+    try {
+      assertCrossModuleGroups(root, [...new Set([...enabledModuleIds(root), moduleId])], new Map([[moduleId, rules]]))
+    } catch (error) {
+      throw ruleYamlError(settings ? RULES_SETTINGS_FILE : [...bodies.keys()].map(id => id + '.yml').join('、'), error, 400)
+    }
+  }
+  if (settings) {
+    const orders = Object.entries(settings.rules).map(([id, state]) => [id, state.order] as const)
+    if (orders.some(([id, order]) => order !== current.configOrder[id])) {
+      source.configOrder = { ...current.source.configOrder as Record<string, number>, ...Object.fromEntries(orders) }
+    }
+    if (settings.variablesEnabled === true) {
+      if (!current.variablesEnabled) delete source.variablesEnabled
+    } else source.variablesEnabled = settings.variablesEnabled
+  }
+
+  let committed = current
+  if (edited.length) {
+    try {
+      committed = commitModuleDefinition(current, reconcileModuleDefinition(current, source))
+    } catch (error) {
+      const files = edited.map(draft => draft.name)
+      throw ruleYamlError(validationFile(files, errorMessage(error), rules), error, 500)
+    }
+  }
+  const changed = committed.revision !== current.revision
+  const publishRequired = committed.revisions.settings !== current.revisions.settings
+    || [...bodies.keys()].some(id => committed.revisions.rules[id] !== current.revisions.rules[id])
+  if (publishRequired) invalidateModuleSpec(current.dir)
+  const result = { persisted: true as const, changed, publishRequired, ...(changed ? { declaredKeys: Object.keys(committed.source) } : {}) }
+  try {
+    return { ...accept(edited, committed), ...result }
+  } catch (error) {
+    return { files: [], definitionRevision: committed.revision, ...result, draftStatusError: errorMessage(error) }
+  }
 }

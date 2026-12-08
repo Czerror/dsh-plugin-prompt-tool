@@ -89,10 +89,13 @@ export interface ModuleCapabilityResult {
   publication?: { pending: boolean; error?: string }
 }
 
+export type RuleYamlAction = Omit<BridgeRequestMap['ruleYaml'], 'expectedModuleId'>
+  | { action: 'retryPublication'; expectedDefinitionRevision: string }
+
 /** 模块动作：总闸、能力增删、新建与开关落盘（模块页／切换器／能力列表用）。 */
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
-  ruleYaml: (body: BridgeRequestMap['ruleYaml']) => Promise<BridgeResponse<'ruleYaml'> & { workbenchDraftRetained?: boolean }>
+  ruleYaml: (moduleId: string, action: RuleYamlAction) => Promise<BridgeResponse<'ruleYaml'>>
   createModule: () => Promise<string | undefined>
   toggle: () => void
   createModuleCapability: (moduleId: string, action: 'create' | 'create-recipe', id: string) => Promise<ModuleCapabilityResult>

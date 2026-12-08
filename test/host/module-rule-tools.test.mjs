@@ -272,10 +272,13 @@ test('具名 YAML 刷新保留旧同名文件与手改正文，并更新干净�
   assert.equal(readFileSync(body, 'utf8'), draft)
 })
 
-test('具名 YAML 应用先验证全选集合，并保留并发启停', async t => {
+test('具名 YAML 应用先验证全选集合，并保留未选设置', async t => {
   const { applyRuleYaml } = await import('../../src/host/module-rule-yaml-apply.ts')
   const { refreshRuleYaml } = await import('../../src/host/module-rule-yaml.ts')
   const f = await setup(t, 'rule-yaml-apply')
+  const initial = await f.success('module_rules_read', { moduleId: 'rule-yaml-apply' })
+  await f.success('module_rules_edit', { moduleId: initial.moduleId, expectedRevisions: initial.revisions,
+    edits: [{ previousId: 'mixed', rule: { ...original, enabled: false }, settingsChanged: true }] })
   const baseline = refreshRuleYaml(f.dir)
   const body = join(f.dir, 'rules', 'mixed.yml'), variables = join(f.dir, 'rules', 'variables.yml')
   const bodyDraft = readFileSync(body, 'utf8').replace(original.name, '文件编辑') + '# 保留格式\n'
@@ -283,9 +286,6 @@ test('具名 YAML 应用先验证全选集合，并保留并发启停', async t 
   writeFileSync(variables, 'owner: 42\n')
   assert.throws(() => applyRuleYaml(f.dir, ['mixed.yml', 'variables.yml']), /variables\.yml/)
   assert.equal((await f.success('module_rules_read', { moduleId: 'rule-yaml-apply' })).definitionRevision, baseline.definitionRevision)
-  const before = await f.success('module_rules_read', { moduleId: 'rule-yaml-apply' })
-  await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: before.revisions,
-    edits: [{ previousId: 'mixed', rule: { ...original, enabled: false }, settingsChanged: true }] })
   writeFileSync(variables, 'owner: APPLIED\n')
   const saved = applyRuleYaml(f.dir, ['mixed.yml', 'variables.yml'])
   assert.equal(saved.changed, true)

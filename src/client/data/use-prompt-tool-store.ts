@@ -25,11 +25,10 @@ import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
-import { rulesDirty } from './rule-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { capabilityRefreshBody, createModuleActions } from './module-actions.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope } from '../../shared/module-variables.ts'
-import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, variablesDirty, type VariablesDraft } from './module-variables.ts'
+import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
@@ -283,39 +282,34 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     if (draft === undefined || draft.baseline !== undefined || draft.loading) return
     void refreshVariables(moduleId, scope)
   }, [refreshVariables, variablesDraftFor])
-  const ruleYaml = useCallback<ModuleActionsPort['ruleYaml']>(async body => {
-    const moduleId = body.expectedModuleId
-    const request = () => bridgeCall('ruleYaml', body, moduleId)
-    if (body.action === 'refresh') return request()
-    return enqueueRuleTask(async () => {
-      const result = await request()
-      if (!result.ok || body.action !== 'apply' || result.value.changed !== true) return result
-      const current = metaRef.current
-      const declared = result.value.declaredKeys
-      if (declared !== undefined && current.modules?.some(module => module.id === moduleId && !deepEqual(module.declares, declared))) {
-        publishMeta({ ...current, modules: current.modules.map(module => module.id === moduleId ? { ...module, declares: declared } : module) })
-      }
-      const files = body.files ?? []
-      let workbenchDraftRetained = false
-      const rules = editorDrafts.rules.get(moduleId)
-      if (rules && files.some(file => file !== 'variables.yml')) {
-        if (rules.busy !== undefined || rules.pending || rules.remote || rules.composing?.size || rulesDirty(rules)) workbenchDraftRetained = true
-        else if (rules.loaded) {
-          rules.loaded = false
-          publishDrafts(moduleId)
-        }
-      }
-      if (files.includes('variables.yml') || files.includes('_settings.yml')) {
-        for (const scope of ['module', 'global'] as const) {
-          const variables = editorDrafts.variables.get(subjectDraftKey(moduleId, scope)!)
-          if (variables === undefined) continue
-          if (variablesDirty(variables)) workbenchDraftRetained = true
-          else void refreshVariables(moduleId, scope)
-        }
-      }
-      return { ...result, workbenchDraftRetained }
-    })
-  }, [editorDrafts, enqueueRuleTask, publishDrafts, publishMeta, refreshVariables])
+  const ruleYaml = useCallback<ModuleActionsPort['ruleYaml']>(async (moduleId, body) => {
+    if (body.action === 'retryPublication') {
+      const { expectedDefinitionRevision } = body
+      const response = await bridgeCall('rules', { expectedModuleId: moduleId, refreshOnly: true, expectedDefinitionRevision }, moduleId)
+      if (!response.ok) return response
+      const { definitionRevision = expectedDefinitionRevision, publicationPending, publicationError } = response.value
+      return { ok: true, value: { files: [], definitionRevision, publicationPending, publicationError } }
+    }
+    const result = await bridgeCall('ruleYaml', { ...body, expectedModuleId: moduleId }, moduleId)
+    if (!result.ok || !result.value.changed) return result
+
+    const current = metaRef.current
+    const declared = result.value.declaredKeys
+    if (declared && current.modules?.some(module => module.id === moduleId && !deepEqual(module.declares, declared))) {
+      publishMeta({ ...current, modules: current.modules.map(module => module.id === moduleId ? { ...module, declares: declared } : module) })
+    }
+    const files = body.files ?? []
+    const rules = editorDrafts.rules.get(moduleId)
+    if (rules?.loaded && files.some(file => file !== 'variables.yml')) {
+      rules.loaded = false
+      publishDrafts(moduleId)
+    }
+    if (files.includes('variables.yml') || files.includes('_settings.yml')) {
+      const scope = variablesScopesRef.current.get(moduleId) ?? 'module'
+      if (editorDrafts.variables.has(subjectDraftKey(moduleId, scope)!)) void refreshVariables(moduleId, scope)
+    }
+    return result
+  }, [editorDrafts, publishDrafts, publishMeta, refreshVariables])
   const setModuleVariablesScope = useCallback((moduleId: string, scope: ModuleVariableScope): void => {
     if ((variablesScopesRef.current.get(moduleId) ?? 'module') === scope) return
     variablesScopesRef.current.set(moduleId, scope)

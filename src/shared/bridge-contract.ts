@@ -214,7 +214,7 @@ export interface BridgeRequestMap {
   /** 退役端点（410）：不再接受任何请求体。 */
   triggers: undefined
   rules: RulesRequest
-  ruleYaml: { expectedModuleId: string; action: 'refresh' | 'apply' | 'retryPublication'; files?: string[]; expectedDefinitionRevision?: string }
+  ruleYaml: { expectedModuleId: string; action: 'refresh' | 'apply'; files?: string[] }
   moduleVariables: ModuleVariablesRequest
   customTools: { customTools?: unknown[]; expectedModuleId?: string; refreshOnly?: boolean } | undefined
   /**

@@ -314,7 +314,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(readModuleLocalCommit(rulesDir).generation, metadata.generation)
 })
 
-test('具名 YAML 发布重试只采用已保存版本，保留随后手改的变量', async () => {
+test('具名 YAML 只发布需要装配的修改，发布重试保留后续草稿', async () => {
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const id = 'rule-yaml-publication'
@@ -323,14 +323,17 @@ test('具名 YAML 发布重试只采用已保存版本，保留随后手改的�
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, rules: [], variables: { color: 'red' } }))
   materializeModuleDefinition(dir)
   const retries = []
-  const handler = register({
+  const handlers = register({
     moduleDirectory: () => dir,
-    overridesChanged: async () => { throw new Error('publish unavailable') },
-    rulesChanged: async (moduleId, generation) => { retries.push([moduleId, generation]) },
-  }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.ruleYaml)
-  async function call(body) {
+    schedulePublication: () => { assert.fail('变量值无须装配，显式应用须取得实际发布结果') },
+    rulesChanged: async (moduleId, generation) => {
+      retries.push([moduleId, generation])
+      if (retries.length === 1) throw new Error('publish unavailable')
+    },
+  })
+  async function call(body, endpoint = BRIDGE_ENDPOINTS.ruleYaml) {
     const res = fakeRes()
-    await handler(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
     return JSON.parse(res.body)
   }
   const generated = await call({ action: 'refresh' })
@@ -340,11 +343,18 @@ test('具名 YAML 发布重试只采用已保存版本，保留随后手改的�
   const saved = await call({ action: 'apply', files: ['variables.yml'] })
   assert.equal(saved.ok, true)
   assert.equal(saved.value.persisted, true)
-  assert.equal(saved.value.publicationPending, true)
+  assert.equal(saved.value.publicationPending, undefined)
+  assert.deepEqual(retries, [])
+  const settings = join(dir, 'rules', '_settings.yml')
+  writeFileSync(settings, 'rules: {}\nvariablesEnabled: false\n')
+  const disabled = await call({ action: 'apply', files: ['_settings.yml'] })
+  assert.equal(disabled.value.persisted, true)
+  assert.equal(disabled.value.publicationPending, true)
+  assert.match(disabled.value.publicationError, /publish unavailable/)
   writeFileSync(file, 'color: green\n')
-  const retried = await call({ action: 'retryPublication', expectedDefinitionRevision: saved.value.definitionRevision })
+  const retried = await call({ refreshOnly: true, expectedDefinitionRevision: disabled.value.definitionRevision }, BRIDGE_ENDPOINTS.rules)
   assert.equal(retried.value.publicationPending, false)
-  assert.deepEqual(retries, [[id, saved.value.definitionRevision]])
+  assert.deepEqual(retries, [[id, disabled.value.definitionRevision], [id, disabled.value.definitionRevision]])
   assert.equal(loadModuleDefinition(dir).variables.color, 'blue')
   assert.equal(readFileSync(file, 'utf8'), 'color: green\n')
 })
