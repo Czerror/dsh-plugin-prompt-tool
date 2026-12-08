@@ -303,8 +303,11 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(failed.definitionRevision, queuedReceipt.definitionRevision)
   assert.equal(failed.publicationError, publicationFailure)
   assert.equal(failed.publicationPending, true)
-  writeFileSync(otherRule, JSON.stringify({ ...rules[1], name: '保存后再次手改其他规则' }))
+  const beforeRetry = publications
+  const peerText = readFileSync(otherRule, 'utf8')
+  writeFileSync(otherRule, peerText + '\n# 保存后只改注释\n')
   assert.equal((await retry(queuedReceipt.definitionRevision)).status, 409, '整体版本覆盖非目标规则，旧回执不能发布新内容')
+  assert.equal(publications, beforeRetry, '过期回执不能重新发布')
 
   const { commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const current = loadModuleDefinition(rulesDir)

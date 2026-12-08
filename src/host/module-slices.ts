@@ -129,7 +129,7 @@ export interface ModuleDefinitionValidationOptions {
   loadTemplate?: (file: unknown) => unknown
 }
 
-function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void, validateRules = true): Projection {
+function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void, validateRules = true, revisions?: RuleRevisions): Projection {
   assertCanonicalRuleSource(source)
   const rules = (source.rules ?? []) as RuleDefinition[]
   const seen = new Set<string>()
@@ -174,11 +174,11 @@ function projection(source: Record<string, unknown>, directory: string, validati
     }
     if (!Number.isSafeInteger(sequence)) throw new ModuleWriteError('规则顺序超出安全整数范围')
     settings[rule.id] = { order: sequence, ...(enabled === undefined ? {} : { enabled }), ...(group === undefined ? {} : { group }), ...(groupScope === undefined ? {} : { groupScope }), ...(exclusive === undefined ? {} : { exclusive }) }
-    ruleRevisions[rule.id] = digest(content)
+    if (revisions === undefined) ruleRevisions[rule.id] = digest(content)
   }
   const state = { rules: settings, variablesEnabled }
-  const revisions: RuleRevisions = { rules: ruleRevisions, settings: digest(state), variables: digest(variables) }
-  return { contents, settings, variables, variablesEnabled, revisions }
+  return { contents, settings, variables, variablesEnabled,
+    revisions: revisions ?? { rules: ruleRevisions, settings: digest(state), variables: digest(variables) } }
 }
 
 // 同名包内资产回退时，用户资产的缺失也是快照依赖。
@@ -217,20 +217,20 @@ function snapshotFromText(dir: string, text: string, validation: ModuleDefinitio
 }
 
 function snapshotFromDocument(dir: string, raw: string | undefined, getDocument: () => ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
-  namedRevision?: string, validateRules = true): ModuleDefinitionSnapshot {
+  named?: { revision: string; revisions: RuleRevisions }, validateRules = true): ModuleDefinitionSnapshot {
   assertCanonicalRuleSource(source)
   if (source.id !== undefined && source.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
   readModuleLayerSettings(source)
-  const revision = namedRevision ?? revisionOf(raw!)
+  const revision = named?.revision ?? revisionOf(raw!)
   const dependencies = new Map<string, string | undefined>()
   const projected = projection(source, dir, validation, file => {
     recordDependency(dependencies, file, templateDependencyRevision(file))
-  }, validateRules)
+  }, validateRules, named?.revisions)
   const configOrder = Object.fromEntries(Object.entries(projected.settings).map(([id, settings]) => [id, settings.order]))
   const rules = projected.contents.map(content => { const { order: _order, ...settings } = projected.settings[content.id]!; return { ...content, ...settings } }).sort((left, right) => configOrder[left.id]! - configOrder[right.id]!)
   let document: ReturnType<typeof parseDocument> | undefined
   let text = raw
-  const snapshot = { dir, file: namedRevision === undefined ? join(dir, MODULE_DEFINITION_FILE) : join(dir, RULES_DIR, RULES_SETTINGS_FILE),
+  const snapshot = { dir, file: named === undefined ? join(dir, MODULE_DEFINITION_FILE) : join(dir, RULES_DIR, RULES_SETTINGS_FILE),
     get doc() {
       if (document === undefined) {
         document = getDocument()
@@ -253,7 +253,8 @@ export function validateModuleDefinitionText(directory: string, text: string, op
   return snapshotFromText(directory, text, options)
 }
 
-export function validateModuleDefinitionDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], text: string, options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
+/** 直接校验安装或编辑候选中已经解析的 YAML 文档。 */
+export function validateModuleDefinitionDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], text = doc.toString(), options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
   return snapshotFromDocument(directory, text, () => doc, doc.toJS(), options)
 }
 
@@ -440,7 +441,7 @@ export function freezeModuleValue<T>(value: T): T {
   return value
 }
 
-export function readNamedModuleMeta(directory: string) {
+export function readNamedModuleMeta(directory: string, verifyBytes = false) {
   const dir = canonicalDirectory(directory)
   if (dirname(dir) === canonicalDirectory(packageModulesDir())) {
     const { text } = readDefinitionText(dir)
@@ -450,7 +451,7 @@ export function readNamedModuleMeta(directory: string) {
     if (source.id !== undefined && source.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
     return { dir, source, revision: revisionOf(text), declaredKeys: Object.keys(source), settings: undefined, doc, text }
   }
-  const settings = readNamedRuleSettings(dir)
+  const settings = readNamedRuleSettings(dir, verifyBytes)
   if (settings.module.id !== undefined && settings.module.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
   const declaredKeys = new Set(Object.keys(settings.module))
   if (settings.rules.size) declaredKeys.add('rules')
@@ -474,15 +475,20 @@ function readNamedYaml(dir: string, file: string, previous?: NamedYaml): NamedYa
 
 type NamedSettings = NamedYaml & { module: Record<string, unknown>; rules: Map<string, RuleSettings>; variablesEnabled: boolean; revision: string }
 const settingsCache = new Map<string, { stamp: string; settings: NamedSettings }>()
-export function readNamedRuleSettings(dir: string): NamedSettings {
+export function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings {
   let stamp: string
   try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     throw new ModuleWriteError('缺少 rules/_settings.yml，请重新安装或导入模块')
   }
   const cached = settingsCache.get(dir)
-  if (cached?.stamp === stamp) return cached.settings
-  const { doc, value, textRevision } = readNamedYaml(dir, RULES_SETTINGS_FILE)
+  if (!verifyBytes && cached?.stamp === stamp) return cached.settings
+  const yaml = readNamedYaml(dir, RULES_SETTINGS_FILE, cached?.settings)
+  if (cached && yaml === cached.settings) {
+    cached.stamp = stamp
+    return cached.settings
+  }
+  const { doc, value, textRevision } = yaml
   const states = doc.get('rules', true)
   if (!record(value) || !record(value.module)) throw new ModuleWriteError('_settings.yml 缺少 module 定义，请重新安装或导入模块')
   if (!record(value.rules) || !isMap(states) || (value.variablesEnabled !== undefined && typeof value.variablesEnabled !== 'boolean')) {
@@ -518,8 +524,11 @@ export function readNamedRuleBody(dir: string, id: string, previous?: NamedBody)
   return { ...yaml, content: content as unknown as RuleContent, revision: digest(value) }
 }
 
-export function readNamedVariables(dir: string) {
-  const { doc, value, textRevision } = readNamedYaml(dir, RULES_VARIABLES_FILE)
+type NamedVariables = NamedYaml & { value: Record<string, string>; revision: string }
+export function readNamedVariables(dir: string, previous?: NamedVariables): NamedVariables {
+  const yaml = readNamedYaml(dir, RULES_VARIABLES_FILE, previous)
+  if (yaml === previous) return previous
+  const { doc, value, textRevision } = yaml
   try { assertVariableValues(value) } catch (error) {
     throw new ModuleWriteError('variables.yml：' + String((error as Error).message ?? error))
   }
@@ -557,12 +566,12 @@ function namedSource(settings: NamedSettings, variables: Record<string, string>,
 }
 
 function readNamedDefinition(directory: string, validateRules: boolean, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
-  const meta = readNamedModuleMeta(directory)
+  const meta = readNamedModuleMeta(directory, previous !== undefined)
   const settings = meta.settings
   if (!settings) return snapshotFromDocument(meta.dir, meta.text, () => meta.doc, meta.source, {}, undefined, validateRules)
-  const variables = readNamedVariables(meta.dir)
-  const previousBodies = previous && namedDocuments.get(previous)?.bodies
-  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id, previousBodies?.get(id))]))
+  const previousDocuments = previous?.dir === meta.dir ? namedDocuments.get(previous) : undefined
+  const variables = readNamedVariables(meta.dir, previousDocuments?.variables)
+  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id, previousDocuments?.bodies.get(id))]))
   const source = namedSource(settings, variables.value, bodies)
   const generation = namedDefinitionRevision(settings, variables, id => bodies.get(id)!.textRevision)
   const snapshot = snapshotFromDocument(meta.dir, undefined, () => {
@@ -570,9 +579,9 @@ function readNamedDefinition(directory: string, validateRules: boolean, previous
     doc.contents = doc.get('module', true) as typeof doc.contents
     expandRuleAliases(doc, settings.module)
     return doc
-  }, source, {}, generation, validateRules)
-  snapshot.revisions.settings = settings.revision
-  snapshot.revisions.rules = Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision]))
+  }, source, {}, { revision: generation, revisions: {
+    settings: settings.revision, variables: variables.revision, rules: Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision])),
+  } }, validateRules)
   namedDocuments.set(snapshot, { settings, variables, bodies })
   return snapshot
 }
@@ -747,9 +756,10 @@ export function reconcileNamedRuleDocument(original: ModuleDefinitionSnapshot['d
 export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next: string | ModuleDefinitionSnapshot['doc'],
   prepared?: ModuleDefinitionSnapshot, renamed: ReadonlyMap<string, string> = new Map()): ModuleDefinitionSnapshot {
   const text = typeof next === 'string' ? next : next.toString()
-  const candidate = prepared?.dir === snapshot.dir && prepared.text === text ? prepared : snapshotFromText(snapshot.dir, text)
+  const candidate = prepared?.dir === snapshot.dir && prepared.text === text ? prepared
+    : typeof next === 'string' ? snapshotFromText(snapshot.dir, text) : validateModuleDefinitionDocument(snapshot.dir, next, text)
   const projected = projectedSnapshot(candidate)
-  const current = loadModuleDefinition(snapshot.dir)
+  const current = loadModuleDefinition(snapshot.dir, snapshot)
   if (current.revision !== snapshot.revision) throw sourceConflict()
   if (isDeepStrictEqual(candidate.source, current.source)) return current
   const documents = namedDocuments.get(current)!
@@ -798,7 +808,7 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
     for (const [name, content] of updates) writeNamedRuleFile(dir, name, content)
   }
   const verify = () => {
-    if (loadModuleDefinition(snapshot.dir).revision !== snapshot.revision) throw sourceConflict()
+    if (loadModuleDefinition(snapshot.dir, current).revision !== snapshot.revision) throw sourceConflict()
     projectedSnapshot(candidate)
   }
   const root = dirname(current.dir), id = basename(current.dir)
@@ -812,7 +822,7 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
     if (outcome.state === 'conflict') throw sourceConflict()
     if (outcome.state === 'recovery-required') throw new ModuleWriteError('模块保存恢复失败，原目录保留在 ' + outcome.backupPath, 500)
   } else withModuleLock(root, id, () => { verify(); apply(current.dir) })
-  return loadModuleDefinition(current.dir)
+  return loadModuleDefinition(current.dir, current)
 }
 
 /**
