@@ -2,9 +2,9 @@ import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { writeNamedRuleFile } from './module-local-state.ts'
-import { assertRuleFileId, readNamedModuleMeta, readNamedRuleBody, readNamedRuleSettings, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision, templateDependencyRevision, updateNamedRuleGeneration } from './module-slices.ts'
-import { canonicalDirectory, ModuleWriteError, record, withModuleLock } from './module-write.ts'
+import { readNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
+import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedRuleSettings, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
+import { canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
 const conflict = (id: string): ModuleWriteError => new ModuleWriteError('规则 ' + id + ' 正文已变化，请重新读取', 409, 'rules-conflict')
@@ -41,15 +41,12 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const variables = readNamedVariables(dir)
     const moduleConfig = record(source.moduleConfigs) ? source.moduleConfigs['rule-engine'] : undefined
     const strategy = record(moduleConfig) ? moduleConfig.strategyDir : undefined
-    const dependencies = new Map<string, string | undefined>()
     const options = {
       moduleId: basename(dir),
       configOrder: { [id]: order },
       variables: variables.value,
       variablesEnabled: settings.variablesEnabled,
-      promptConfigOptions: rulePromptConfigOptions(dir, strategy, dependency => {
-        dependencies.set(dependency, templateDependencyRevision(dependency))
-      }),
+      promptConfigOptions: rulePromptConfigOptions(dir, strategy),
     }
     let deferUntilRequest: boolean
     try {
@@ -70,11 +67,12 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     }
     const ruleRevision = ruleValueRevision(content)
     const changed = ruleRevision !== before.revision
-    const definitionRevision = updateNamedRuleGeneration(dir, manifestRevision, settings.revision, variables.revision,
-      { id, rule, previousRuleRevision: before.revision, ruleRevision, dependencies }, () => {
-        if (changed) writeNamedRuleFile(dir, id + '.yml', reconcileNamedRuleDocument(before.doc, content))
-      }, deferUntilRequest && changed)
+    const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
+    const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
+    const definitionRevision = namedDefinitionRevision(manifestRevision, settings, variables, member =>
+      member === id ? targetRevision : revisionOf(readNamedRuleFile(dir, member + '.yml')))
+    if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,
-      deferUntilRequest: deferUntilRequest && ruleRevision !== before.revision }
+      deferUntilRequest: deferUntilRequest && changed }
   })
 }

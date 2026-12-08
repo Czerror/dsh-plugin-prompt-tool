@@ -213,9 +213,10 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-broken', 'isolated-healthy'])
   }
   const recovered = readFileSync(named)
-  writeFileSync(named, 'id: [')
+  writeFileSync(named, 'id: isolated-broken\nthen: [{id: invalid, kind: unknown-fixture-action}]\n')
   const newcomer = await h.makeAgent('isolated-newcomer')
   assert.deepEqual(await texts(newcomer), ['USER', 'TEMPLATE-CHANGED'])
+  assert.ok(h.warnings.some(message => message.includes('unknown-fixture-action')), '配装报告可解析规则的语义错误')
   const beforeSave = readModuleRules(healthy)
   const rule = structuredClone(beforeSave.rules[0])
   rule.then[0].config.text = 'HEALTHY-SAVED'

@@ -248,6 +248,8 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(rejected.status, 400)
   assert.equal(JSON.parse(rejected.body).code, 'rules-invalid')
 
+  const otherRule = join(rulesDir, 'rules', 'other.yml')
+  writeFileSync(otherRule, JSON.stringify({ ...rules[1], name: '保存前手改其他规则' }))
   const edited = fakeRes()
   await rulesHandler(fakeReq({ body: {
     expectedModuleId: 'compact-rejection', compactEdit: true,
@@ -258,6 +260,11 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const receipt = JSON.parse(edited.body).value
   assert.equal(receipt.persisted, true)
   assert.equal(receipt.rule.name, 'NEW')
+  const reopened = fakeRes()
+  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), reopened)
+  const afterSave = JSON.parse(reopened.body).value
+  assert.equal(afterSave.rules[1].name, '保存前手改其他规则')
+  assert.equal(afterSave.definitionRevision, receipt.definitionRevision)
   assert.equal(receipt.publicationPending, true)
   assert.notEqual(receipt.definitionRevision, initialRules.definitionRevision)
   assert.deepEqual(receipt.effectiveGenerations, [{ agentId: 'agent-a', generation: initialRules.definitionRevision }])
@@ -296,7 +303,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(failed.definitionRevision, queuedReceipt.definitionRevision)
   assert.equal(failed.publicationError, publicationFailure)
   assert.equal(failed.publicationPending, true)
-  writeFileSync(join(rulesDir, 'rules', 'other.yml'), JSON.stringify({ ...rules[1], name: '手改其他规则' }))
+  writeFileSync(otherRule, JSON.stringify({ ...rules[1], name: '保存后再次手改其他规则' }))
   assert.equal((await retry(queuedReceipt.definitionRevision)).status, 409, '整体版本覆盖非目标规则，旧回执不能发布新内容')
 
   const { commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')

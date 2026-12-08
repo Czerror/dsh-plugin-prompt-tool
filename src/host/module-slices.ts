@@ -206,11 +206,11 @@ function projectedSnapshot(snapshot: ModuleDefinitionSnapshot): Projection {
   return cached.projected
 }
 
-function snapshotFromText(dir: string, text: string, validation: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
+function snapshotFromText(dir: string, text: string, validation: ModuleDefinitionValidationOptions = {}, validateRules = true): ModuleDefinitionSnapshot {
   const doc = parseDocument(text, { logLevel: 'silent' })
   if (doc.errors.length > 0) throw new ModuleWriteError(`模块 YAML 无法解析：${doc.errors[0]!.message}`)
   const source: unknown = doc.toJS()
-  return snapshotFromDocument(dir, text, doc, source, validation)
+  return snapshotFromDocument(dir, text, doc, source, validation, undefined, validateRules)
 }
 
 function snapshotFromDocument(dir: string, raw: string | undefined, doc: ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
@@ -466,11 +466,12 @@ export function readNamedModuleMeta(directory: string) {
   return { dir, source: readManifestInputs(dir, manifest), revision: manifest.generation, declaredKeys: manifest.declaredKeys, manifest }
 }
 
-type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown }
+type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown; textRevision: string }
 function readNamedYaml(dir: string, file: string): NamedYaml {
   try {
-    const doc = parseLocal(readNamedRuleFile(dir, file))
-    return { doc, value: doc.toJS() }
+    const text = readNamedRuleFile(dir, file)
+    const doc = parseLocal(text)
+    return { doc, value: doc.toJS(), textRevision: revisionOf(text) }
   } catch (error) {
     throw new ModuleWriteError(file + '：' + String((error as Error).message ?? error), 400, 'module-broken')
   }
@@ -482,7 +483,7 @@ export function readNamedRuleSettings(dir: string): NamedSettings {
   const stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE)
   const cached = settingsCache.get(dir)
   if (cached?.stamp === stamp) return cached.settings
-  const { doc, value } = readNamedYaml(dir, RULES_SETTINGS_FILE)
+  const { doc, value, textRevision } = readNamedYaml(dir, RULES_SETTINGS_FILE)
   const states = doc.get('rules', true)
   if (!record(value) || !record(value.rules) || !isMap(states) || typeof value.variablesEnabled !== 'boolean') {
     throw new ModuleWriteError('_settings.yml：规则状态或变量开关格式无效')
@@ -498,7 +499,7 @@ export function readNamedRuleSettings(dir: string): NamedSettings {
     rules.set(id, Object.fromEntries(['order', 'enabled', 'group', 'groupScope', 'exclusive']
       .filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]])) as unknown as RuleSettings)
   }
-  const settings = { doc, value, rules, variablesEnabled: value.variablesEnabled,
+  const settings = { doc, value, textRevision, rules, variablesEnabled: value.variablesEnabled,
     revision: digest([Array.from(rules), value.variablesEnabled]) }
   if (settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
   settingsCache.set(dir, { stamp, settings })
@@ -507,26 +508,26 @@ export function readNamedRuleSettings(dir: string): NamedSettings {
 
 export function readNamedRuleBody(dir: string, id: string) {
   const name = id + '.yml'
-  const { doc, value } = readNamedYaml(dir, name)
+  const { doc, value, textRevision } = readNamedYaml(dir, name)
   if (!record(value) || value.id !== id) throw new ModuleWriteError(name + '：规则身份不匹配')
   const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = value
-  return { doc, content: content as unknown as RuleContent, revision: digest(value) }
+  return { doc, content: content as unknown as RuleContent, revision: digest(value), textRevision }
 }
 
 export function readNamedVariables(dir: string) {
-  const { doc, value } = readNamedYaml(dir, RULES_VARIABLES_FILE)
+  const { doc, value, textRevision } = readNamedYaml(dir, RULES_VARIABLES_FILE)
   try { assertVariableValues(value) } catch (error) {
     throw new ModuleWriteError('variables.yml：' + String((error as Error).message ?? error))
   }
-  return { doc, value, revision: digest(value) }
+  return { doc, value, revision: digest(value), textRevision }
 }
 
-type RuleSummary = { context: string; members: bigint; rules: Record<string, string> }
-const ruleSummaries = new Map<string, RuleSummary>()
-const ruleMember = (id: string, revision: string): bigint => BigInt('0x' + digest([id, revision]))
-const moduleGeneration = (context: string, members: bigint): string => digest([context, members.toString(16)])
-const ruleContext = (manifest: string, settings: string, variables: string): string => digest([manifest, settings, variables])
-type NamedDocuments = { summary: RuleSummary; settings: NamedSettings; variables: ReturnType<typeof readNamedVariables>; bodies: Map<string, ReturnType<typeof readNamedRuleBody>> }
+export function namedDefinitionRevision(manifestRevision: string, settings: NamedSettings,
+  variables: ReturnType<typeof readNamedVariables>, bodyRevision: (id: string) => string): string {
+  return digest([manifestRevision, settings.textRevision, variables.textRevision, Array.from(settings.rules.keys(), bodyRevision)])
+}
+
+type NamedDocuments = { settings: NamedSettings; variables: ReturnType<typeof readNamedVariables>; bodies: Map<string, ReturnType<typeof readNamedRuleBody>> }
 const namedDocuments = new WeakMap<ModuleDefinitionSnapshot, NamedDocuments>()
 
 function namedSource(meta: ReturnType<typeof readNamedModuleMeta>, settings: NamedSettings, variables: Record<string, string>,
@@ -553,23 +554,17 @@ function namedSource(meta: ReturnType<typeof readNamedModuleMeta>, settings: Nam
 
 function readNamedDefinition(directory: string, validateRules: boolean): ModuleDefinitionSnapshot {
   const meta = readNamedModuleMeta(directory)
-  if (!meta.manifest) return snapshotFromText(meta.dir, readDefinitionText(meta.dir).text)
+  if (!meta.manifest) return snapshotFromText(meta.dir, readDefinitionText(meta.dir).text, {}, validateRules)
   const settings = readNamedRuleSettings(meta.dir)
   const variables = readNamedVariables(meta.dir)
   const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id)]))
   const source = namedSource(meta, settings, variables.value, bodies)
-  const context = ruleContext(meta.revision, settings.revision, variables.revision)
-  let members = 0n
-  for (const [id, body] of bodies) members ^= ruleMember(id, body.revision)
-  const generation = moduleGeneration(context, members)
+  const generation = namedDefinitionRevision(meta.revision, settings, variables, id => bodies.get(id)!.textRevision)
   const snapshot = snapshotFromDocument(meta.dir, undefined, new Document(source) as ReturnType<typeof parseDocument>, source, {},
     { generation, declaredKeys: Object.keys(source) }, validateRules)
   snapshot.revisions.settings = settings.revision
   snapshot.revisions.rules = Object.fromEntries(Array.from(bodies, ([id, body]) => [id, body.revision]))
-  const summary = { context, members, rules: { ...snapshot.revisions.rules } }
-  if (!ruleSummaries.has(meta.dir) && ruleSummaries.size >= 32) ruleSummaries.delete(ruleSummaries.keys().next().value!)
-  ruleSummaries.set(meta.dir, summary)
-  namedDocuments.set(snapshot, { summary: { ...summary }, settings, variables, bodies })
+  namedDocuments.set(snapshot, { settings, variables, bodies })
   return snapshot
 }
 
@@ -580,83 +575,6 @@ export function loadModuleDefinition(directory: string): ModuleDefinitionSnapsho
 
 export function loadValidatedModuleDefinition(directory: string): ModuleDefinitionSnapshot {
   return readNamedDefinition(directory, true)
-}
-
-type RuntimeDelta = {
-  id: string
-  rule: RuleDefinition
-  previousRuleRevision: string
-  ruleRevision: string
-  context: string
-  dependencies: ReadonlyMap<string, string | undefined>
-}
-const runtimeDeltas = new Map<string, Map<string, RuntimeDelta> | undefined>()
-
-export function updateNamedRuleGeneration(dir: string, manifest: string, settings: string, variables: string,
-  edit: Omit<RuntimeDelta, 'context'>, write: () => void, deferred: boolean): string {
-  const context = ruleContext(manifest, settings, variables)
-  let summary = ruleSummaries.get(dir)
-  if (summary?.context !== context || summary.rules[edit.id] !== edit.previousRuleRevision) {
-    readNamedDefinition(dir, false)
-    summary = ruleSummaries.get(dir)!
-  }
-  write()
-  summary.members ^= ruleMember(edit.id, edit.previousRuleRevision) ^ ruleMember(edit.id, edit.ruleRevision)
-  summary.rules[edit.id] = edit.ruleRevision
-  if (!deferred) return moduleGeneration(context, summary.members)
-  const delta = { ...edit, context }
-  let edits = runtimeDeltas.has(dir) ? runtimeDeltas.get(dir) : new Map<string, RuntimeDelta>()
-  if (edits) {
-    const prior = edits.get(delta.id)
-    edits.delete(delta.id)
-    edits.set(delta.id, prior?.ruleRevision === delta.previousRuleRevision ? { ...delta, previousRuleRevision: prior.previousRuleRevision } : delta)
-    if (edits.size > 32) edits = undefined
-  }
-  if (runtimeDeltas.size >= 32 && !runtimeDeltas.has(dir)) runtimeDeltas.delete(runtimeDeltas.keys().next().value!)
-  runtimeDeltas.set(dir, edits)
-  return moduleGeneration(context, summary.members)
-}
-
-type RuntimeDefinition = Omit<ModuleDefinitionSnapshot, 'doc' | 'text'>
-export function createModuleRuntimeSnapshotReader() {
-  const snapshots = new Map<string, { snapshot: RuntimeDefinition; summary: RuleSummary | undefined }>()
-  return {
-    read(directory: string, options: { fresh?: boolean } = {}): RuntimeDefinition {
-      const dir = canonicalDirectory(directory)
-      const stored = snapshots.get(dir)
-      const recent = runtimeDeltas.get(dir)
-      if (options.fresh === false && stored && (!runtimeDeltas.has(dir) || recent)) {
-        const previous = stored.snapshot
-        const edits = [...(recent?.values() ?? [])].filter(edit => previous.revisions.rules[edit.id] !== edit.ruleRevision)
-        if (!edits.length) return previous
-        if (edits.every(edit => previous.revisions.rules[edit.id] === edit.previousRuleRevision
-          && stored.summary?.context === edit.context
-          && [...edit.dependencies].every(([file, revision]) => templateDependencyRevision(file) === revision))) {
-          const byId = new Map(edits.map(edit => [edit.id, edit]))
-          const replace = (rule: RuleDefinition) => byId.get(rule.id)?.rule ?? rule
-          const rules = previous.rules.map(replace)
-          const revisions = { ...previous.revisions, rules: { ...previous.revisions.rules, ...Object.fromEntries(edits.map(edit => [edit.id, edit.ruleRevision])) } }
-          const summary = stored.summary!
-          let members = summary.members
-          for (const edit of edits) members ^= ruleMember(edit.id, edit.previousRuleRevision) ^ ruleMember(edit.id, edit.ruleRevision)
-          const next = { ...previous, rules, revisions, revision: moduleGeneration(summary.context, members),
-            source: { ...previous.source, rules: (previous.source.rules as RuleDefinition[]).map(replace) } }
-          snapshots.set(dir, { snapshot: next, summary: { ...summary, members } })
-          runtimeDeltas.delete(dir)
-          return next
-        }
-      }
-      const next = loadValidatedModuleDefinition(dir)
-      snapshots.set(dir, { snapshot: next, summary: namedDocuments.get(next)?.summary })
-      runtimeDeltas.delete(dir)
-      return next
-    },
-    retain(directories: readonly string[]) {
-      const current = new Set(directories)
-      for (const dir of snapshots.keys()) if (!current.has(dir)) snapshots.delete(dir)
-    },
-    dispose() { snapshots.clear() },
-  }
 }
 
 export function readModuleDeclaredKeys(directory: string): Set<string> {
@@ -781,7 +699,9 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
   const manifest = readNamedModuleManifest(current.dir)!
   if (manifest.hasSourceAliases) {
     const base = parseLocal(readModuleLocalObject(current.dir, manifest.exportBase))
-    reconcileYaml(base, base.contents, base.toJS(), candidate.source)
+    reconcileYaml(base, base.contents, base.toJS(), current.source)
+    expandRuleAliases(base, current.source)
+    reconcileYaml(base, base.contents, current.source, candidate.source)
     serializeWithoutSharedAlias(base, candidate.source, '保存会改变 YAML 共享引用')
   }
 

@@ -188,6 +188,12 @@ test('模块包往返保留声明、同序规则与 YAML 引用，拒绝跨界�
   assert.match(splitAlias, /original rule comment/)
   assert.match(splitAlias, /named author comment/)
   assert.match(splitAlias, /summary: \*soloBody/)
+  const edited = readModuleRules(aliasDir)
+  const unlinked = edited.rules.find(rule => rule.id === 'unrelated')
+  const switched = editModuleRules(aliasDir, { expectedRevisions: edited.revisions,
+    edits: [{ previousId: unlinked.id, rule: { ...unlinked, enabled: false }, settingsChanged: true }] })
+  assert.equal(switched.rules.find(rule => rule.id === unlinked.id).enabled, false)
+  assert.deepEqual(switched.rules.slice(0, 2).map(item => item.then[0].config.text), ['EXTERNAL', 'ORIGINAL'])
 })
 
 test('同名包内模板回退只接受缺失资产，用户覆盖和包内变更使缓存失效', () => {

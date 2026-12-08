@@ -9,7 +9,7 @@ import { RULES_DIR } from './paths.ts'
 import { MODULE_LOCAL_COMMIT_FILE } from './module-local-state.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
-import { createModuleRuntimeSnapshotReader, ensureModuleSlices, freezeModuleValue, readNamedModuleMeta } from './module-slices.ts'
+import { ensureModuleSlices, freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
 import { revisionOf } from './module-write.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
@@ -87,30 +87,17 @@ function withGlobalParams(spec: ModuleSpec, dir: string): ModuleSpec {
   return { ...spec, globalParams: params }
 }
 
-export function createRuntimeModuleReader() {
-  const snapshots = createModuleRuntimeSnapshotReader()
-  const views = new WeakMap<object, { spec: ModuleSpec; signature: string }>()
-  return {
-    read(dir: string, options?: { fresh?: boolean }): { spec: ModuleSpec; generation: string; signature: string } {
-      const snapshot = snapshots.read(dir, options)
-      let view = views.get(snapshot)
-      if (view === undefined) {
-        const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-        const spec = { ...inputs, id: inputs.id ?? basename(dir), rules: snapshot.rules,
-          ruleRevisions: Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`])),
-          configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-        const params = readModuleLayerSettings(spec)
-        if (spec.layerSettings !== undefined || spec.params !== undefined) spec.params = params
-        const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
-        view = { spec: freezeModuleValue(spec), signature }
-        views.set(snapshot, view)
-      }
-      const spec = freezeModuleValue(withGlobalParams(view.spec, dir))
-      return { spec, generation: snapshot.revision, signature: revisionOf(view.signature + JSON.stringify(spec.globalParams ?? {})) }
-    },
-    retain: snapshots.retain,
-    dispose: snapshots.dispose,
-  }
+export function readRuntimeModuleSpec(dir: string): { spec: ModuleSpec; generation: string; signature: string } {
+  const snapshot = loadModuleDefinition(dir)
+  const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
+  const local = { ...inputs, id: inputs.id ?? basename(dir), rules: snapshot.rules,
+    ruleRevisions: Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`])),
+    configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
+  const params = readModuleLayerSettings(local)
+  if (local.layerSettings !== undefined || local.params !== undefined) local.params = params
+  const spec = freezeModuleValue(withGlobalParams(local, dir))
+  const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
+  return { spec, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
 }
 
 /** 目录事实与参数只依赖非规则输入；规则正文的错误由规则读取入口回报。 */

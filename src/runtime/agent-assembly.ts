@@ -24,7 +24,7 @@ import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import { MANIFEST_CHECK_SERVICE, SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
 import { packageEngineDir, resolveModuleDir, userModulesDir } from '../host/module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
-import { createRuntimeModuleReader, loadModuleSpec, readModulesRevision } from '../host/module-spec.ts'
+import { loadModuleSpec, readModulesRevision, readRuntimeModuleSpec } from '../host/module-spec.ts'
 import { createProcessHostControls } from '../../engine/host-control-process.mjs'
 import type { ModuleSpec } from '../host/module-spec.ts'
 import { modelRequestRules } from '../host/prompt-configs.ts'
@@ -377,7 +377,6 @@ function duplicateDedupeIdentities(prepared: PreparedAssembly[]): DuplicateIdent
 }
 
 export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions): AgentAssemblyRuntime {
-  const runtimeReader = createRuntimeModuleReader()
   const deferredRules = new Set<string>()
   let adoptingDeferred = false
   const variableStore = createModuleVariableAdapter(options.moduleRoot, {
@@ -640,7 +639,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   type Definition = { dir: string; stamp: string; spec: ModuleSpec; generation: string; signature: string }
   type DefinitionSource = Definition | { error: unknown; stamp?: string }
   const readSources = new Map<string, DefinitionSource>()
-  const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[], deltas?: ReadonlySet<string>) => new Map<string, DefinitionSource>(ids.map(id => {
+  const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[]) => new Map<string, DefinitionSource>(ids.map(id => {
     let stamp: string | undefined
     try {
       assertModuleId(id)
@@ -650,7 +649,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       files.set(file, stamp)
       const previous = readSources.get(id)
       if (targets && !targets.includes(id) && previous?.stamp === stamp) return [id, previous]
-      return [id, { dir, stamp, ...runtimeReader.read(dir, { fresh: !deltas?.has(id) }) }]
+      return [id, { dir, stamp, ...readRuntimeModuleSpec(dir) }]
     } catch (error) {
       warnOnce(`模块 ${id} 读取失败：${failureReason(error)}`)
       return [id, { error, stamp }]
@@ -702,7 +701,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
   }
   const replace = async (targets: readonly Agent[], retry: readonly string[] | boolean = false, attempt = 0,
-    expected?: { id: string; generation: string }, moduleIds?: readonly string[], deltas?: ReadonlySet<string>): Promise<void> => {
+    expected?: { id: string; generation: string }, moduleIds?: readonly string[]): Promise<void> => {
     const files = new Map([options.moduleRoot, userModulesDir()].map(root => {
       const file = enableTablePath(root)
       return [file, fileStamp(file)] as const
@@ -717,7 +716,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const live = targets.filter(agent => active && !disposed.has(agent))
     const failures: Error[] = []
     const candidates = []
-    const definitions = readDefinitions(ids, files, moduleIds, deltas)
+    const definitions = readDefinitions(ids, files, moduleIds)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
       if ('error' in source) throw source.error
@@ -933,7 +932,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const prepared = preparedDefinitions.get(id)
       readSources.set(id, prepared && 'error' in prepared ? { error: prepared.error, stamp: source.stamp } : source)
     }
-    runtimeReader.retain([...readSources.values()].flatMap(source => 'dir' in source ? [source.dir] : []))
     publicationDependencies = observed
     watchSources(ids)
     for (const { agent, prepared } of candidates) {
@@ -963,10 +961,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const live = [...known].filter(agent => !disposed.has(agent))
       const targets = live.filter(agent => moduleIds === undefined || moduleIds.some(id =>
         enabled.includes(id) || mounts.get(agent.id)?.moduleIds.includes(id)))
-      const deltas = new Set(moduleIds?.filter(id => deferredRules.delete(id) && retry !== true && !retry.includes(id)))
-      if (moduleIds === undefined) deferredRules.clear()
-      adoptingDeferred = deltas.size > 0
-      try { await replace(targets, retry, 0, expected, moduleIds, deltas) }
+      if (moduleIds === undefined) {
+        adoptingDeferred = deferredRules.size > 0
+        deferredRules.clear()
+      } else for (const id of moduleIds) if (deferredRules.delete(id)) adoptingDeferred = true
+      try { await replace(targets, retry, 0, expected, moduleIds) }
       finally { adoptingDeferred = false; isCurrentPublication = undefined }
       return targets.length === live.length
     }),
@@ -1064,7 +1063,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     processSources.clear()
     publicationDependencies = new Map()
     return publication.dispose().then(() => pending).then(async () => {
-      runtimeReader.dispose()
       await processControls.dispose()
       for (const id of mounts.keys()) await release(id)
     })
@@ -1135,7 +1133,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       publicationDependencies = new Map()
       await publication.dispose()
       await pending
-      runtimeReader.dispose()
       await processControls.dispose()
       for (const id of mounts.keys()) await release(id)
     },
