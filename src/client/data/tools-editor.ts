@@ -9,7 +9,7 @@
  */
 import type { ToolsEditorDraft, ToolDraft, WorkspaceDrafts } from './workspace-drafts.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
-import { bridgeCall, type BridgeResult } from './bridge-client.ts'
+import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { beginLatest, isLatest } from './resource-track.ts'
 import { readPublication } from '../../shared/publication.ts'
 
@@ -43,16 +43,15 @@ export interface ToolsEditorDependencies {
 
 /**
  * 保存前清理：工具 `parameters` 的空 key 待编辑行（与 `saveModuleVariables` 的保存端清理对齐）。
- * 判定「有没有未保存输入」用的是 `saved`，因此这里也把清理结果写回 `saved`，否则那行空 key 会让卡片永远是脏的。
+ * 保存应答只确认这份序列化后的工具，空参数统一省略。
  */
 function cleanTools(tools: ToolDraft[]): ToolDraft[] {
   return tools.map((tool) => {
     const params = tool.parameters !== null && typeof tool.parameters === 'object' && !Array.isArray(tool.parameters)
       ? tool.parameters as Record<string, unknown> : {}
-    const clean: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(params)) if (key.trim().length > 0) clean[key] = value
+    const clean = Object.entries(params).filter(([key]) => key.trim().length > 0)
     const next = { ...tool }
-    if (Object.keys(clean).length > 0) next.parameters = clean
+    if (clean.length > 0) next.parameters = Object.fromEntries(clean)
     else delete next.parameters
     return next
   })
@@ -127,22 +126,28 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
   }
   const save = async (): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
     if (draft.saving) return undefined
-    const submitted = cleanTools(draft.tools)
+    const sending = draft.tools
+    const submitted = cleanTools(sending)
     const sequence = beginLatest(draft)
     draft.saving = true
+    draft.saveError = undefined
     changed()
     try {
       const result = await deps.request({ customTools: submitted, expectedModuleId: moduleId })
       if (!isLatest(draft, sequence)) return undefined
-      // 保存失败只把结果交给调用方去提示：草稿的 `error` 属读取态，不被写失败污染（与原实现一致）。
       if (result.ok) {
         draft.saved = submitted
+        if (draft.tools === sending) draft.tools = submitted
+        draft.loaded = true
         const publication = readPublication(result.value)
         draft.publicationPending = publication.pending
         draft.publicationError = publication.error
-      }
-      deps.onDeclared?.()
+        deps.onDeclared?.()
+      } else draft.saveError = result.message ?? 'customTools.saveFailed'
       return result
+    } catch (error) {
+      if (isLatest(draft, sequence)) draft.saveError = errorMessage(error)
+      throw error
     } finally {
       if (isLatest(draft, sequence)) {
         draft.saving = false
