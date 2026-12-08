@@ -715,7 +715,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   }
 
   const variableView = (dir: string): ModuleVariablesSnapshot => ({
-    ...readModuleVariables(dir, { writable: isEditableModuleDir(dir) }),
+    ...readModuleVariables(dir),
     publicationPending: pendingVariableSettings.has(dir),
     ...(pendingVariableSettings.has(dir) ? { publicationError: pendingVariableSettings.get(dir)! } : {}),
   })

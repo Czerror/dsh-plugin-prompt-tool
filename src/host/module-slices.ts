@@ -206,11 +206,14 @@ function projectedSnapshot(snapshot: ModuleDefinitionSnapshot): Projection {
   return cached.projected
 }
 
-function snapshotFromText(dir: string, text: string, validation: ModuleDefinitionValidationOptions = {}, validateRules = true): ModuleDefinitionSnapshot {
+function parseDefinition(text: string) {
   const doc = parseDocument(text, { logLevel: 'silent' })
   if (doc.errors.length > 0) throw new ModuleWriteError(`模块 YAML 无法解析：${doc.errors[0]!.message}`)
-  const source: unknown = doc.toJS()
-  return snapshotFromDocument(dir, text, () => doc, source, validation, undefined, validateRules)
+  return doc
+}
+
+function snapshotFromText(dir: string, text: string, validation: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
+  return validateModuleDefinitionDocument(dir, parseDefinition(text), text, validation)
 }
 
 function snapshotFromDocument(dir: string, raw: string | undefined, getDocument: () => ReturnType<typeof parseDocument>, source: unknown, validation: ModuleDefinitionValidationOptions = {},
@@ -246,9 +249,12 @@ function snapshotFromDocument(dir: string, raw: string | undefined, getDocument:
 }
 
 /** 导入、预览与规则 validateOnly 复用同一完整定义校验，不访问或写入切片。 */
-export function validateModuleDefinitionText(directory: string, text: string, options: ModuleDefinitionValidationOptions = {}, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
-  if (previous?.dir === directory) projectedSnapshot(previous)
+export function validateModuleDefinitionText(directory: string, text: string, options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
   return snapshotFromText(directory, text, options)
+}
+
+export function validateModuleDefinitionDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], text: string, options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
+  return snapshotFromDocument(directory, text, () => doc, doc.toJS(), options)
 }
 
 /** 展开当前文档中已无法表达目标值的引用，保留仍有效的锚点与注释。 */
@@ -372,22 +378,37 @@ function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, st
   ])
 }
 
-export function materializeModuleDefinition(directory: string, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void): ModuleDefinitionSnapshot {
+export function materializeModuleDefinition(directory: string): ModuleDefinitionSnapshot {
   const { dir, text } = readDefinitionText(directory)
   const snapshot = snapshotFromText(dir, text)
+  writeModuleFiles(snapshot, undefined, undefined, () => assertSource(snapshot))
+  return snapshot
+}
+
+/** 从已解析交换定义生成切片，模板与组合仍以暂存目录里的实际文件为准。 */
+export function materializeModuleDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void, builtinSource?: string): void {
+  const dir = canonicalDirectory(directory)
+  assertModuleId(basename(dir))
+  const snapshot = validateModuleDefinitionDocument(dir, doc, doc.toString())
+  writeModuleFiles(snapshot, validate, builtinSource)
+}
+
+function writeModuleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void,
+  builtinSource?: string, beforeWrite?: () => void): void {
+  const { dir } = snapshot
+  const { dependencies } = projections.get(snapshot)!
   validate?.(snapshot, (file, encoding) => {
     const bytes = readFileSync(file)
-    recordDependency(projections.get(snapshot)!.dependencies, file, revisionOf(bytes))
+    recordDependency(dependencies, file, revisionOf(bytes))
     return bytes.toString(encoding)
   })
   const packageRoot = canonicalDirectory(packageModulesDir())
-  const fallback = join(packageRoot, basename(dir)) + sep
-  if ([...projections.get(snapshot)!.dependencies.keys()].some(file => file.startsWith(fallback))) {
+  const fallback = join(packageRoot, basename(dir))
+  if (builtinSource !== fallback && [...dependencies.keys()].some(file => file.startsWith(fallback + sep))) {
     assertModuleDefinitionSource(packageRoot, basename(dir))
   }
-  assertSource(snapshot)
+  beforeWrite?.()
   initializeNamedModuleFiles(dir, namedModuleFiles(snapshot))
-  return snapshot
 }
 
 function readDefinitionText(directory: string): { dir: string; text: string } {
@@ -423,9 +444,11 @@ export function readNamedModuleMeta(directory: string) {
   const dir = canonicalDirectory(directory)
   if (dirname(dir) === canonicalDirectory(packageModulesDir())) {
     const { text } = readDefinitionText(dir)
-    const source: unknown = parseLocal(text).toJS()
+    const doc = parseDefinition(text)
+    const source: unknown = doc.toJS()
     assertCanonicalRuleSource(source)
-    return { dir, source, revision: revisionOf(text), declaredKeys: Object.keys(source), settings: undefined }
+    if (source.id !== undefined && source.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
+    return { dir, source, revision: revisionOf(text), declaredKeys: Object.keys(source), settings: undefined, doc, text }
   }
   const settings = readNamedRuleSettings(dir)
   if (settings.module.id !== undefined && settings.module.id !== basename(dir)) throw new ModuleWriteError('模块定义身份不匹配')
@@ -536,7 +559,7 @@ function namedSource(settings: NamedSettings, variables: Record<string, string>,
 function readNamedDefinition(directory: string, validateRules: boolean, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
   const meta = readNamedModuleMeta(directory)
   const settings = meta.settings
-  if (!settings) return snapshotFromText(meta.dir, readDefinitionText(meta.dir).text, {}, validateRules)
+  if (!settings) return snapshotFromDocument(meta.dir, meta.text, () => meta.doc, meta.source, {}, undefined, validateRules)
   const variables = readNamedVariables(meta.dir)
   const previousBodies = previous && namedDocuments.get(previous)?.bodies
   const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id, previousBodies?.get(id))]))
@@ -570,7 +593,7 @@ export function readModuleDeclaredKeys(directory: string): Set<string> {
 export function readModuleVariableMembers(directory: string) {
   const meta = readNamedModuleMeta(directory)
   const settings = meta.settings
-  if (!settings) return loadModuleDefinition(meta.dir)
+  if (!settings) return snapshotFromDocument(meta.dir, meta.text, () => meta.doc, meta.source, {}, undefined, false)
   const variables = readNamedVariables(meta.dir)
   return { variables: variables.value, variablesEnabled: settings.variablesEnabled,
     revisions: { variables: variables.revision, settings: settings.revision } }

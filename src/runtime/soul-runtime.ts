@@ -131,7 +131,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const readValue = (id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined => {
     const dir = source(id, agent, signal)
-    if (!readModuleVariables(dir, { runtime: true }).enabled) return undefined
+    if (!readModuleVariables(dir).enabled) return undefined
     if (key === 'session.id') return agent.session.id
     if (key === 'session.audience') return (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
     if (key === 'clock.iso') return new Date().toISOString()
@@ -186,7 +186,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
       const parts = deriveSoulSelfParts(dir, agent, readSelfBudget(dir), learning, facts, sourceText => {
         if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-        const snapshot = readModuleVariables(dir, { runtime: true })
+        const snapshot = readModuleVariables(dir)
         if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: '' }
         const session = sessionOwner().read(dir, agent.session.id)
         const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables, session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) })
@@ -234,7 +234,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
           ...handoff,
         ], sourceText => {
           if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-          const snapshot = readModuleVariables(dir, { runtime: true })
+          const snapshot = readModuleVariables(dir)
           if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: snapshot.revisions.settings }
           const session = sessionOwner().read(dir, agent.session.id)
           const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,

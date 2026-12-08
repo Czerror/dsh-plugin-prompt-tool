@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
-import { parseDocument, stringify, YAMLMap } from 'yaml'
+import { Document, parseDocument, YAMLMap } from 'yaml'
 // 引擎 ESM 是权威校验实现，由构建器同源打包。
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { assertCanonicalRuleSource } from './module-slices.ts'
@@ -90,7 +90,7 @@ export function validateCharacterSpec(spec: ModuleSpec): void {
 }
 
 export type PreparedImport = {
-  state: 'ready'; kind: ImportKind; spec: ModuleSpec; yaml: string; files: AssetFile[]
+  state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: AssetFile[]
   sourceName: string; sourceDigest: string; report?: StConversionReport; avatar?: Buffer; sourceText?: string
 } | { state: 'needs-order-selection'; candidates: StOrderGroupSummary[]; sourceName: string }
   | { state: 'needs-kind-selection'; kinds: ImportKind[]; sourceName: string }
@@ -140,23 +140,23 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
     || (isPngBuffer(decodeAssetFile(file)) && !(structured.length === 1 && /^avatar\.png$/i.test(file.path))))
   if (candidates.length === 0) throw new Error(`${files[0]!.path}: 未发现可识别的预设或角色内容`)
   if (target === 'character' && candidates.length !== 1) throw new Error('角色库每次只能导入一张角色卡，请逐张预览')
-  const parts: Array<{ spec: ModuleSpec; report?: StConversionReport; kind: ImportKind; yaml: string; file: AssetFile; sourceText: string; avatar?: Buffer }> = []
+  const parts: Array<{ spec: ModuleSpec; report?: StConversionReport; kind: ImportKind; doc: ReturnType<typeof parseDocument>; file: AssetFile; sourceText: string; avatar?: Buffer }> = []
   for (const file of candidates) {
     try {
       const bytes = decodeAssetFile(file)
       const png = isPngBuffer(bytes) ? decodePngCharacterCard(bytes) : undefined
       const sourceText = png?.jsonText ?? new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       if (png !== undefined || /\.json$/i.test(file.path)) JSON.parse(sourceText)
-      const doc = parseDocument(sourceText, { logLevel: 'silent' })
+      let doc: ReturnType<typeof parseDocument> = parseDocument(sourceText, { logLevel: 'silent' })
       if (doc.errors.length > 0 || !(doc.contents instanceof YAMLMap)) throw new Error(doc.errors[0]?.message ?? '内容必须是已知格式的对象')
       const raw: unknown = doc.toJS({ maxAliasCount: 100 })
       let kind = classify(raw, target)
       if (kind === 'native-preset' && isRecord(raw)) {
         const fragment = Array.isArray(raw.rules) && !['version', 'engineCompat', 'modules', 'composition', 'customTools', 'content'].some(key => key in raw)
-        let selfContained = false
-        try { validateCharacterSpec(raw as unknown as ModuleSpec); selfContained = true } catch { /* 完整预设仍可由候选物化校验其附件与模块。 */ }
-        if (selfContained && fragment && !/^(?:module|preset)\.ya?ml$/i.test(file.path) && !/^converted\.ya?ml$/i.test(file.path) && choices.sourceKind === undefined) {
-          return { state: 'needs-kind-selection', kinds: ['native-preset', 'native-character'], sourceName: file.path }
+        if (fragment && named.length === 0 && choices.sourceKind === undefined) {
+          let selfContained = false
+          try { validateCharacterSpec(raw as unknown as ModuleSpec); selfContained = true } catch { /* 完整预设走候选校验。 */ }
+          if (selfContained) return { state: 'needs-kind-selection', kinds: ['native-preset', 'native-character'], sourceName: file.path }
         }
         if (choices.sourceKind === 'native-character' || /^converted\.ya?ml$/i.test(file.path)) {
           validateCharacterSpec(raw as unknown as ModuleSpec)
@@ -187,27 +187,27 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         const converted = convertStToModuleWithReport(raw, posix.basename(file.path).replace(/\.[^.]+$/, ''), options)
         spec = converted.spec
         report = converted.report
+        doc = new Document<YAMLMap>(spec)
       }
       if (target === 'character') validateCharacterSpec(spec)
-      parts.push({ spec, report, kind, yaml: kind.startsWith('native-') ? doc.toString() : stringify(spec, { lineWidth: 0 }), file, sourceText, ...(png === undefined ? {} : { avatar: png.avatar }) })
+      parts.push({ spec, report, kind, doc, file, sourceText, ...(png === undefined ? {} : { avatar: png.avatar }) })
     } catch (error) { throw new Error(`${file.path}: ${error instanceof Error ? error.message : String(error)}`) }
   }
   if (parts.length > 1 && parts.some(part => part.kind.startsWith('native-'))) throw new Error(`多个定义候选不能自动合并：${candidates.map(file => file.path).join('、')}`)
   const first = parts[0]!
-  let yaml = first.yaml
+  let doc = first.doc
   let report = first.report
   if (parts.length > 1) {
     const merged = mergeStModulesWithReport(parts.map(part => part.spec))
-    yaml = stringify(merged.spec, { lineWidth: 0 })
+    doc = new Document<YAMLMap>(merged.spec)
     report = mergeStConversionReports(parts.map(part => part.report!), parts.map((part, index) => ({ sourceName: part.file.path, idMap: merged.idMap.get(index) })))
   }
-  const doc = parseDocument(yaml)
   if (choices.targetId !== undefined) doc.set('id', choices.targetId)
   if (choices.targetName !== undefined) doc.set('name', choices.targetName)
   const spec = doc.toJS() as ModuleSpec
   try { assertModuleId(spec.id) } catch (error) { throw new Error(`${first.file.path}: ${String(error)}`) }
   if (typeof spec.name !== 'string' || spec.name.trim().length === 0) throw new Error(`${first.file.path}: 名称必须为非空字符串`)
-  yaml = doc.toString()
+  const yaml = doc.toString()
   const resources = files.filter(file => !candidates.includes(file))
   if (target === 'character' && resources.some(file => !/^avatar\.png$/i.test(file.path))) throw new Error('角色片段只支持内嵌内容和 avatar.png；其他附件请从预设页导入')
   const avatarFile = resources.find(file => /^avatar\.png$/i.test(file.path))
@@ -218,6 +218,6 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
     preparedFiles.push({ path: 'card.json', content: first.sourceText, encoding: 'utf8' })
   }
   if (first.avatar !== undefined && !resources.some(file => file.path.toLowerCase() === 'avatar.png')) preparedFiles.push({ path: 'avatar.png', content: first.avatar.toString('base64'), encoding: 'base64' })
-  return { state: 'ready', kind: first.kind, spec, yaml, files: preparedFiles, sourceName: candidates.map(file => file.path).join('、'), sourceDigest,
+  return { state: 'ready', kind: first.kind, spec, doc, yaml, files: preparedFiles, sourceName: candidates.map(file => file.path).join('、'), sourceDigest,
     ...(report === undefined ? {} : { report }), ...(avatar === undefined ? {} : { avatar }), sourceText: first.sourceText }
 }

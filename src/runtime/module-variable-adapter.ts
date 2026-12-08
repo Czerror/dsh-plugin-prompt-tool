@@ -36,14 +36,14 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
     read: (id: string, context: VariableEvaluationContext = {}) => {
       assertModuleId(id)
       context.signal?.throwIfAborted()
-      const state = readModuleVariables(join(moduleRoot, id), { runtime: true })
+      const state = readModuleVariables(join(moduleRoot, id))
       const owner = options.sessionVariables?.()
       // 持久会话变量按真实 Agent 身份取。
       const sessionId = context.agent ? sessionOf(context) : undefined
       const assertCurrent = (current: VariableEvaluationContext = {}) => {
         current.signal?.throwIfAborted()
         const dir = assertModuleSnapshotSource(moduleRoot, id)
-        if (!readModuleVariables(dir, { runtime: true }).enabled) throw new ModuleWriteError('变量求值已关闭')
+        if (!readModuleVariables(dir).enabled) throw new ModuleWriteError('变量求值已关闭')
         if (owner && sessionId !== undefined && (options.sessionVariables?.() !== owner || sessionOf(current) !== sessionId)) throw new ModuleWriteError('会话变量来源或身份已变化')
       }
       if (!state.enabled || !owner || sessionId === undefined) return { ...state, assertCurrent }
@@ -53,7 +53,7 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
     },
     readRuntime: (id: string, key: string, context: VariableEvaluationContext = {}) => {
       sessionOf(context)
-      if (!readModuleVariables(join(moduleRoot, id), { runtime: true }).enabled) return undefined
+      if (!readModuleVariables(join(moduleRoot, id)).enabled) return undefined
       return options.runtimeValue?.(id, key, context.agent as Agent, context.signal)
     },
     commit: (id: string, request: VariableEdit, context: VariableEvaluationContext = {}) => {

@@ -63,7 +63,7 @@ function snapshot(module: ModuleVariableMembers, global: GlobalSnapshot): Module
     revisions: { global: global.revision, module: module.revisions.variables, settings: module.revisions.settings }, enabled: module.variablesEnabled }
 }
 
-export function readModuleVariables(directory: string, _options: { writable?: boolean; runtime?: boolean } = {}): ModuleVariablesSnapshot {
+export function readModuleVariables(directory: string): ModuleVariablesSnapshot {
   return snapshot(readModuleVariableMembers(directory), readGlobal())
 }
 

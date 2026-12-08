@@ -2,12 +2,12 @@
  * 模块目录清单与管理：列举、种子化、从内置模板新建、复制、删除与在文件管理器中打开。
  * 从原 `manifest.ts` 按簇拆出；目录写通道只在这里，写盘纪律与原实现一致。
  */
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
+import type { YAMLMap } from 'yaml'
 import { isModuleId } from '../shared/module-ids.ts'
-import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { assertModuleDirectory, assertModuleId, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
@@ -33,8 +33,8 @@ const BLANK_MODULE_TEMPLATE: Record<string, unknown> = {
 }
 
 /** 引擎内组装空白模板的 `module.yml`：身份跟随目标目录名，同一输入逐字节稳定；文件头注释说明它是组装的内置模板。 */
-function blankModuleDefinitionText(targetId: string): string {
-  const doc = new Document(structuredClone(BLANK_MODULE_TEMPLATE))
+function blankModuleDefinition(targetId: string): Document<YAMLMap> {
+  const doc = new Document<YAMLMap>(structuredClone(BLANK_MODULE_TEMPLATE))
   doc.set('id', targetId)
   // 块注释的每行都以 `# ` 起（yaml 库不自动补空格），与包内其它 module.yml 的注释风格一致。
   doc.commentBefore = [
@@ -44,7 +44,7 @@ function blankModuleDefinitionText(targetId: string): string {
     'variables 等节——客户端把内容写进来时，写路径按既有语义为它建立第一节声明（写成功即声明）。',
     '不预置任何配置卡：新建出来的模块是干净起点，唯一入口是页级「添加」。',
   ].join('\n').replace(/^/gm, ' ')
-  return doc.toString()
+  return doc
 }
 
 /** 本插件模块清单；所有目录按同一身份与组合源规则列举。 */
@@ -150,7 +150,7 @@ function requireInstalled(result: ModuleInstallOutcome, conflictMessage: string,
 }
 
 /**
- * 引擎内组装内置空白模板：Document API 生成 `module.yml`，由安装事务暂存并交换，
+ * 使用 YAML 文档组装内置空白模板，由安装事务暂存并交换，
  * 失败不留半个模块。
  */
 function writeBlankModule(root: string, targetId: string, warn?: (message: string) => void): void {
@@ -158,16 +158,12 @@ function writeBlankModule(root: string, targetId: string, warn?: (message: strin
     root,
     id: targetId,
     expectedVersion: null,
-    build: (candidate) => {
-      writeFileSync(join(candidate, MODULE_DEFINITION_FILE), blankModuleDefinitionText(targetId), 'utf8')
-      finalizeModuleCandidate(candidate, targetId, undefined, { validate: false })
-    },
+    build: (candidate) => finalizeModuleCandidate(candidate, targetId, blankModuleDefinition(targetId), undefined, { validate: false }),
   })
   requireInstalled(result, `目标模块已存在：${targetId}`, warn)
 }
 /** 完整复制到隐藏候选；只更新定义 ID 和已知共享引擎配置位置。 */
 function copyModuleDirectory(source: string, root: string, targetId: string, warn?: (message: string) => void): void {
-  loadModuleSpec(source)
   const result = installModuleDirectory({
     root,
     id: targetId,

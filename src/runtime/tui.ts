@@ -140,11 +140,11 @@ export function registerTuiCommand(
             const candidate = await readSoulUpgradePreview(directory)
             if (candidate.status !== 'ready' || !candidate.files.length) return { kind: 'error', text: JSON.stringify(candidate) }
             const choices = { targetId: request.moduleId, overwrite: true }
-            const preview = moduleImportPreview(userModulesDir(), candidate.files, choices)
-            if (!('prepared' in preview)) throw new Error('升级候选需要额外选择')
             const owner = knowledge?.(), previewKey = JSON.stringify([invocation.agent.id, request.moduleId])
             if (!owner) throw new Error('升级知识库持久状态不可用')
             if (request.action === 'preview') {
+              const preview = moduleImportPreview(userModulesDir(), candidate.files, choices)
+              if (!('prepared' in preview)) throw new Error('升级候选需要额外选择')
               const current = owner.status(directory)
               if (current.state === 'unavailable') throw new Error('升级知识库授权不可用：' + current.reason)
               upgradePreviews.set(previewKey, { owner, revision: current.binding?.revision ?? null, preview: preview.previewRevision })
