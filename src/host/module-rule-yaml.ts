@@ -26,8 +26,17 @@ export interface RuleYamlDraft extends Baseline {
   baselineToken: string
 }
 
+export class RuleYamlApplyError extends ModuleWriteError {
+  readonly conflicts: string[]
+
+  constructor(files: string[], reason: string, status: 400 | 403 | 409 | 500 = 409) {
+    super(`${files.join('、')}：${reason}`, status, status === 409 ? 'rule-yaml-conflict' : 'rule-yaml-invalid')
+    this.conflicts = files
+  }
+}
+
 function conflict(name: string, reason: string) {
-  return new ModuleWriteError(`${name}：${reason}`, 409, 'rule-yaml-conflict')
+  return new RuleYamlApplyError([name], reason)
 }
 
 function workingCopy(directory: string) {
@@ -128,9 +137,9 @@ function baseFor(entry: Entry | undefined, file: Observed): Baseline | undefined
 }
 
 function memberRevisions(snapshot: ModuleDefinitionSnapshot): Map<string, string> {
-  const members = new Map(Object.entries(snapshot.revisions.rules!).map(([id, revision]) => [id + '.yml', revision]))
-  members.set(RULES_SETTINGS_FILE, snapshot.revisions.settings!)
-  members.set(RULES_VARIABLES_FILE, snapshot.revisions.variables!)
+  const members = new Map(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id + '.yml', revision]))
+  members.set(RULES_SETTINGS_FILE, snapshot.revisions.settings)
+  members.set(RULES_VARIABLES_FILE, snapshot.revisions.variables)
   return members
 }
 
@@ -220,7 +229,7 @@ export function readRuleYamlDrafts(directory: string, names: readonly string[], 
     if (!file || file === 'unsafe' || !base || !baselines) throw conflict(name, '缺少已生成的普通文件或比较基线')
     let text: string
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes) } catch {
-      throw new ModuleWriteError(`${name}：文件必须是 UTF-8`)
+      throw new RuleYamlApplyError([name], '文件必须是 UTF-8', 400)
     }
     return { name, text, byteRevision: file.byteRevision, baseRevision: base.baseRevision,
       fileToken: file.token, directoryToken: copy.identity, baselineToken: baselines.token }

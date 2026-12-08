@@ -14,6 +14,7 @@ import {
 import { bridgeViewFromBoot, fieldsFromView } from './prompt-tool-view.ts'
 import {
   EMPTY_SWITCHES,
+  deepEqual,
   shouldReloadAfterModuleSave,
   snapshotSwitches,
   switchesEqual,
@@ -24,10 +25,11 @@ import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
+import { rulesDirty } from './rule-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { capabilityRefreshBody, createModuleActions } from './module-actions.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope } from '../../shared/module-variables.ts'
-import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
+import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, variablesDirty, type VariablesDraft } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
@@ -281,6 +283,39 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     if (draft === undefined || draft.baseline !== undefined || draft.loading) return
     void refreshVariables(moduleId, scope)
   }, [refreshVariables, variablesDraftFor])
+  const ruleYaml = useCallback<ModuleActionsPort['ruleYaml']>(async body => {
+    const moduleId = body.expectedModuleId
+    const request = () => bridgeCall('ruleYaml', body, moduleId)
+    if (body.action === 'refresh') return request()
+    return enqueueRuleTask(async () => {
+      const result = await request()
+      if (!result.ok || body.action !== 'apply' || result.value.changed !== true) return result
+      const current = metaRef.current
+      const declared = result.value.declaredKeys
+      if (declared !== undefined && current.modules?.some(module => module.id === moduleId && !deepEqual(module.declares, declared))) {
+        publishMeta({ ...current, modules: current.modules.map(module => module.id === moduleId ? { ...module, declares: declared } : module) })
+      }
+      const files = body.files ?? []
+      let workbenchDraftRetained = false
+      const rules = editorDrafts.rules.get(moduleId)
+      if (rules && files.some(file => file !== 'variables.yml')) {
+        if (rules.busy !== undefined || rules.pending || rules.remote || rules.composing?.size || rulesDirty(rules)) workbenchDraftRetained = true
+        else if (rules.loaded) {
+          rules.loaded = false
+          publishDrafts(moduleId)
+        }
+      }
+      if (files.includes('variables.yml') || files.includes('_settings.yml')) {
+        for (const scope of ['module', 'global'] as const) {
+          const variables = editorDrafts.variables.get(subjectDraftKey(moduleId, scope)!)
+          if (variables === undefined) continue
+          if (variablesDirty(variables)) workbenchDraftRetained = true
+          else void refreshVariables(moduleId, scope)
+        }
+      }
+      return { ...result, workbenchDraftRetained }
+    })
+  }, [editorDrafts, enqueueRuleTask, publishDrafts, publishMeta, refreshVariables])
   const setModuleVariablesScope = useCallback((moduleId: string, scope: ModuleVariableScope): void => {
     if ((variablesScopesRef.current.get(moduleId) ?? 'module') === scope) return
     variablesScopesRef.current.set(moduleId, scope)
@@ -721,6 +756,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     setModuleVariablesEnabled,
     saveModuleVariables,
     retryModuleVariablesPublication,
+    ruleYaml,
     toggle,
     createModuleCapability,
     removeModuleCapability,

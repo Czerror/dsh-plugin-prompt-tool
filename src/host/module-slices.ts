@@ -17,7 +17,7 @@ export function nextModuleConfigSequence(current: Record<string, number>, reserv
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
 }
 import { assertModuleId, assertModuleDefinitionSource, moduleDirectoryIdentity } from './module-install.ts'
-import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, ModuleWriteError, record, revisionOf, SHARED_ALIAS_CODE, withModuleLock } from './module-write.ts'
+import { active, serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canonicalDirectory, directoryKey, ModuleWriteError, record, revisionOf, SHARED_ALIAS_CODE, withModuleLock } from './module-write.ts'
 import { markModuleLocalInitialized, moduleLocalObjectStamp, readModuleLocalCommit, readModuleLocalCommitInfo, readModuleLocalObject, readModuleLocalObjects, readModuleLocalPointerRevision, readPreviousModuleLocalCommit, MODULE_LOCAL_COMMIT_FILE, publishModuleLocalCommit, writeModuleLocalObject, writeModuleLocalCommit } from './module-local-state.ts'
 import type { ModuleLocalCommit, VerifiedModuleObjects } from './module-local-state.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
@@ -653,11 +653,12 @@ function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, befo
   return replacement
 }
 
-export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next: string | ModuleDefinitionSnapshot['doc'], prepared?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
+export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next: string | ModuleDefinitionSnapshot['doc'], prepared?: ModuleDefinitionSnapshot,
+  options?: { locked: true; beforeReplace: () => void }): ModuleDefinitionSnapshot {
   const text = typeof next === 'string' ? next : next.toString()
   const candidate = prepared?.dir === snapshot.dir && prepared.text === text ? prepared : snapshotFromText(snapshot.dir, text)
   const projected = projectedSnapshot(candidate)
-  return withModuleLock(dirname(snapshot.dir), basename(snapshot.dir), () => {
+  const write = () => {
     const previous = installed(snapshot.dir)
     if (previous.generation !== snapshot.revision) throw sourceConflict()
     if (isDeepStrictEqual(candidate.source, snapshot.source)) return snapshot
@@ -682,11 +683,17 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
     }, () => {
       if (installed(snapshot.dir).generation !== previous.generation) throw sourceConflict()
       projectedSnapshot(candidate)
-    })
+    }, options && (() => {
+      if (installed(snapshot.dir).generation !== previous.generation) throw sourceConflict()
+      options.beforeReplace()
+    }))
     candidate.revision = commit.generation
     candidate.file = snapshot.file
     return candidate
-  })
+  }
+  if (!options) return withModuleLock(dirname(snapshot.dir), basename(snapshot.dir), write)
+  if (!active.has(directoryKey(snapshot.dir))) throw sourceConflict()
+  return write()
 }
 
 /**

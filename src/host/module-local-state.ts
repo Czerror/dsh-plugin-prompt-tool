@@ -422,7 +422,7 @@ export function writeModuleLocalObject(directory: string, content: string): stri
 }
 
 /** 调用方先验证整份候选；通过本模块写入的所有对象落盘后才发布引用。 */
-export function publishModuleLocalCommit(directory: string, references: ModuleLocalReferences, beforePublish?: () => void): ModuleLocalCommit {
+export function publishModuleLocalCommit(directory: string, references: ModuleLocalReferences, beforePublish?: () => void, beforeReplace?: () => void): ModuleLocalCommit {
   const dir = canonicalDirectory(directory)
   const next = generation(references)
   const previousText = readPointerText(dir)
@@ -444,6 +444,7 @@ export function publishModuleLocalCommit(directory: string, references: ModuleLo
   atomicWriteTextFile(file, text, { beforeReplace: () => {
     beforePublish?.()
     verifyModuleLocalGeneration(dir, commit)
+    beforeReplace?.()
   } })
   if (previous === undefined) markModuleLocalInitialized(dir)
   return commit

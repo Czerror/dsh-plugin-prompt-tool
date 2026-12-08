@@ -314,6 +314,41 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(readModuleLocalCommit(rulesDir).generation, metadata.generation)
 })
 
+test('具名 YAML 发布重试只采用已保存版本，保留随后手改的变量', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const id = 'rule-yaml-publication'
+  const dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, rules: [], variables: { color: 'red' } }))
+  materializeModuleDefinition(dir)
+  const retries = []
+  const handler = register({
+    moduleDirectory: () => dir,
+    overridesChanged: async () => { throw new Error('publish unavailable') },
+    rulesChanged: async (moduleId, generation) => { retries.push([moduleId, generation]) },
+  }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.ruleYaml)
+  async function call(body) {
+    const res = fakeRes()
+    await handler(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    return JSON.parse(res.body)
+  }
+  const generated = await call({ action: 'refresh' })
+  assert.equal(generated.ok, true)
+  const file = join(dir, 'rules', 'variables.yml')
+  writeFileSync(file, 'color: blue\n')
+  const saved = await call({ action: 'apply', files: ['variables.yml'] })
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.persisted, true)
+  assert.equal(saved.value.publicationPending, true)
+  writeFileSync(file, 'color: green\n')
+  const retried = await call({ action: 'retryPublication', expectedDefinitionRevision: saved.value.definitionRevision })
+  assert.equal(retried.value.publicationPending, false)
+  assert.deepEqual(retries, [[id, saved.value.definitionRevision]])
+  assert.equal(loadModuleDefinition(dir).variables.color, 'blue')
+  assert.equal(readFileSync(file, 'utf8'), 'color: green\n')
+})
+
 test('契约：全部桥路径拒绝非 loopback，无一条绕过事务', async () => {
   const scanned = await scanEveryBridgePath(() => fakeReq({ body: {}, remoteAddress: '203.0.113.1' }))
   for (const [path, status, payload] of scanned) {

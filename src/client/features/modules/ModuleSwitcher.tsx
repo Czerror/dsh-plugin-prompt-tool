@@ -319,7 +319,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           setImportOpen(false)
         }} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} onClose={() => setExportTarget(undefined)} />}
-      {ruleYamlTarget && <ModuleRuleYamlDialog key={ruleYamlTarget.id} t={t} module={ruleYamlTarget} onClose={() => setRuleYamlTarget(undefined)} />}
+      {ruleYamlTarget && <ModuleRuleYamlDialog key={ruleYamlTarget.id} t={t} module={ruleYamlTarget}
+        ruleYaml={store.ruleYaml} onClose={() => setRuleYamlTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('moduleSwitcher.delete.cancel')}

@@ -513,7 +513,12 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   triggers: { triggers: unknown[]; revision: string; meta: TriggerEditorMeta }
   rules: RulesSnapshot | CompactRulesSnapshot
-  ruleYaml: RuleYamlSnapshot & PublicationFields & { effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
+  ruleYaml: RuleYamlSnapshot & PublicationFields & {
+    changed?: boolean
+    declaredKeys?: string[]
+    draftStatusError?: string
+    effectiveGenerations?: RulesSnapshot['effectiveGenerations']
+  }
   moduleVariables: ModuleVariablesSnapshot
   customTools: { customTools?: unknown[] } & PublicationFields
   importModulePackage: {
