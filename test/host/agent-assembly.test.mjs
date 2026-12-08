@@ -3,7 +3,7 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -155,6 +155,7 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
       { id: 'b', kind: 'inject-text', config: { id: 'chain-b', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-B', position: 'after-user' } },
     ],
   }] })
+  fs.rmSync(join(chainDir, 'rules'), { recursive: true })
   const checks = { main: 0, child: 0 }
   const releases = []
   for (const [key, agent] of [['main', main], ['child', child]]) {
@@ -194,20 +195,33 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
     { id: 'isolated-healthy', templateFile: 'body.json', position: 'after-user' },
   ] }, { 'body.json': JSON.stringify({ text: 'HEALTHY' }) })
   const template = join(healthy, 'body.json')
+  const sourceFile = join(healthy, 'module.yml')
+  const source = readFileSync(sourceFile)
+  const healthyRules = join(healthy, 'rules')
+  fs.rmSync(healthyRules, { recursive: true })
+  assert.throws(() => loadModuleMetadataSpec(healthy), /缺少 rules/)
+  assert.equal(fs.existsSync(healthyRules), false, '只读检查不物化缺失切片')
   const h = await liveAssembly(t, () => ['isolated-broken', 'isolated-healthy'])
   const agents = [await h.makeAgent('isolated-main'), await h.makeAgent('isolated-child', 1)]
-  assert.deepEqual(h.runtime.moduleGenerations('isolated-broken'), agents.map(agent => ({ agentId: agent.id })))
+  assert.deepEqual(h.runtime.moduleGenerations('isolated-broken').map(({ agentId }) => agentId), agents.map(agent => agent.id))
+  assert.deepEqual(readdirSync(healthyRules).sort(), ['_settings.yml', 'isolated-healthy.yml', 'variables.yml'])
+  assert.deepEqual(readFileSync(sourceFile), source, '启用模块从完整定义恢复规则切片')
   const texts = async agent => (await h.inject(agent)).messages.flatMap(message => message.content.map(block => block.text))
   for (const agent of agents) {
     assert.deepEqual(await texts(agent), ['USER', 'HEALTHY'])
     assert.deepEqual(h.runtime.moduleIds(agent.id), ['isolated-healthy'])
   }
+  assert.deepEqual(readFileSync(sourceFile), source, '配装保留完整定义原字节')
   assert.ok(h.warnings.some(message => message.includes('isolated-broken')), '诊断标识故障模块')
   writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-CHANGED' }))
   await h.assemble(agents[0])
   for (const agent of agents) assert.deepEqual(await texts(agent), ['USER', 'TEMPLATE-CHANGED'], '已启用来源按实际模板更新')
-  writeFileSync(named, valid)
-  write('isolated-broken', 'RECOVERED')
+  fs.rmSync(healthyRules, { recursive: true })
+  const recoveredRule = parse(valid.toString())
+  recoveredRule.then[0].config.text = 'RECOVERED'
+  writeFileSync(named, JSON.stringify(recoveredRule))
+  await h.runtime.refresh()
+  assert.deepEqual(fs.readdirSync(healthyRules).sort(), ['_settings.yml', 'isolated-healthy.yml', 'variables.yml'])
   await h.runtime.refresh('isolated-broken')
   await h.runtime.refresh('isolated-broken')
   for (const agent of agents) {

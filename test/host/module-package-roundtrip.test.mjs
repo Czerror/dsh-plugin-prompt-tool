@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
@@ -37,6 +38,19 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'module.yml'), JSON.stringify(source(seed)))
   }
+  const rootOnly = fixture('root-only')
+  const rootSource = readFileSync(join(rootOnly, 'module.yml'), 'utf8')
+  const slicesOnly = fixture('slices-only', source('slices-only', { rules: [rule('hello', 'USER EDIT')] }))
+  materializeModuleDefinition(slicesOnly)
+  unlinkSync(join(slicesOnly, 'module.yml'))
+  const rulePath = join(slicesOnly, 'rules', 'hello.yml')
+  const originalRule = readFileSync(rulePath, 'utf8')
+  const partial = join(moduleRoot, 'partial-slices')
+  mkdirSync(join(partial, 'rules'), { recursive: true })
+  const partialRoot = fixture('partial-root')
+  const partialRootDefinition = readFileSync(join(partialRoot, 'module.yml'), 'utf8')
+  mkdirSync(join(partialRoot, 'rules'))
+  writeFileSync(join(partialRoot, 'rules', 'user.yml'), 'PRESERVED')
   const damagedStage = join(moduleRoot, `.${blocked}.install-ABC123`)
   mkdirSync(moduleRoot, { recursive: true })
   writeFileSync(damagedStage, 'BROKEN STAGE')
@@ -53,12 +67,26 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   }
   syncBuiltinESMExports()
   let seeded
-  try { seeded = ensureModuleSeed(moduleRoot, message => warnings.push(message)) }
+  try {
+    seeded = ensureModuleSeed(moduleRoot, message => warnings.push(message))
+    assert.deepEqual(ensureModuleSeed(moduleRoot).created, [])
+  }
   finally { mock.restoreAll(); syncBuiltinESMExports() }
   assert.equal(existsSync(join(moduleRoot, blocked)), false, '受阻模块不能被同名种子盖掉')
   assert.equal(readFileSync(damagedStage, 'utf8'), 'BROKEN STAGE')
   assert.deepEqual(seeded.created, [healthy], '健康模块继续播种')
+  assert.deepEqual(parse(readFileSync(join(moduleRoot, healthy, 'module.yml'), 'utf8')), source(healthy))
+  assert.equal(readRulesDir(rootOnly).contents[0].then[0].config.text, 'SOURCE')
+  assert.equal(readFileSync(join(rootOnly, 'module.yml'), 'utf8'), rootSource)
+  assert.match(readFileSync(join(slicesOnly, 'module.yml'), 'utf8'), /USER EDIT/)
+  assert.equal(readFileSync(rulePath, 'utf8'), originalRule)
+  assert.deepEqual(state(partial), ['rules'])
+  assert.deepEqual(state(join(partial, 'rules')), [])
+  assert.equal(readFileSync(join(partialRoot, 'module.yml'), 'utf8'), partialRootDefinition)
+  assert.deepEqual(state(partialRoot), ['module.yml', 'rules'])
+  assert.equal(readFileSync(join(partialRoot, 'rules', 'user.yml'), 'utf8'), 'PRESERVED')
   assert.ok(warnings.some(message => message.includes(blocked)), '坏备份单独告警')
+  assert.ok(warnings.some(message => message.includes('partial-slices')), '不完整切片的补根失败单独告警')
   const id = 'roundtrip-source', dir = fixture(id)
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'PACKAGED TEMPLATE')
@@ -70,15 +98,16 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   }] })
   writeFileSync(join(dir, 'module.yml'), '# owner comment\n' + JSON.stringify(spec))
   materializeModuleDefinition(dir)
+  const rootDefinition = readFileSync(join(dir, 'module.yml'), 'utf8')
   const read = readModuleRules(dir)
   spec.rules[0].then[0].config.text = 'COMMITTED'
   editModuleRules(dir, { expectedRevisions: read.revisions, edits: [{ previousId: 'hello', rule: spec.rules[0] }] })
+  assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), rootDefinition, '保存规则不改写安装时定义')
   const ruleFile = join(dir, 'rules', 'hello.yml')
   const onDisk = readFileSync(ruleFile, 'utf8')
   assert.match(onDisk, /COMMITTED/)
   writeFileSync(ruleFile, onDisk.replace('COMMITTED', 'EXTERNAL'))
   spec.rules[0].then[0].config.text = 'EXTERNAL'
-  unlinkSync(join(dir, 'module.yml'))
   writeFileSync(join(dir, 'rules', 'orphan.yml'), 'FORGED SLICE')
   writeFileSync(join(dir, 'memory.md'), 'PRIVATE MEMORY')
   const before = state(dir)
@@ -91,9 +120,12 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.deepEqual(writes, [])
   assert.deepEqual(state(dir), before)
   assert.equal(readFileSync(join(dir, 'rules', 'orphan.yml'), 'utf8'), 'FORGED SLICE')
-  assert.equal(existsSync(join(dir, 'module.yml')), false)
+  assert.equal(existsSync(join(dir, 'module.yml')), true)
   const copy = duplicateUserModule(id, moduleRoot)
   assert.equal(copy.ok, true, JSON.stringify(copy))
+  const copiedRoot = readFileSync(join(moduleRoot, copy.id, 'module.yml'), 'utf8')
+  assert.match(copiedRoot, /EXTERNAL/)
+  assert.equal(parse(copiedRoot).id, copy.id)
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
   assert.match(copiedDefinition.content, /EXTERNAL/)
   assert.equal(readFileSync(join(moduleRoot, copy.id, 'memory.md'), 'utf8'), 'PRIVATE MEMORY')
@@ -114,6 +146,9 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.equal(JSON.stringify(drifted), beforeInput, '入站切片不覆盖交换定义')
   for (const id of [plain.id, attached.id]) {
     const copied = join(moduleRoot, id)
+    const installedRoot = readFileSync(join(copied, 'module.yml'), 'utf8')
+    assert.equal(parse(installedRoot).id, id)
+    assert.match(installedRoot, /EXTERNAL/)
     const restored = readRulesDir(copied)
     assert.equal(restored.contents[0].id, 'hello')
     assert.deepEqual(restored.contents[0].then, spec.rules[0].then)
@@ -138,7 +173,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
   const definition = '# original comment\nid: committed-source\nname: committed-source\nmodules: []\nvariables: {}\nvariablesEnabled: false\nconfigOrder: { second: 2, first: 2, future: 9 }\nunknown: &metadata { owner: Mia }\nother: *metadata\nrules:\n  - ' + JSON.stringify(rule('second', 'SECOND')) + '\n  - ' + JSON.stringify(rule('first', 'FIRST')) + '\n'
   await install([{ path: 'module.yml', content: definition }], id)
   const dir = join(moduleRoot, id)
-  const { isAlias, parse, parseDocument } = await import('yaml')
+  const { isAlias, parseDocument } = await import('yaml')
   const original = readModuleRules(dir)
   assert.deepEqual(original.rules.map(rule => rule.id), ['second', 'first'])
   const expected = parse(definition)

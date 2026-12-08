@@ -2,17 +2,20 @@
  * 模块目录清单与管理：列举、种子化、从内置模板新建、复制、删除与在文件管理器中打开。
  * 从原 `manifest.ts` 按簇拆出；目录写通道只在这里，写盘纪律与原实现一致。
  */
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
 import { isModuleId } from '../shared/module-ids.ts'
-import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, modulePathExists } from './module-install.ts'
+import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
 import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec, loadModuleSpec } from './module-spec.ts'
+import { readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
+import { withModuleLock } from './module-write.ts'
+import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
 
 /**
@@ -95,16 +98,51 @@ export function listBuiltinTemplates(): Array<{ id: string; name: string }> {
     return []
   }
 }
-/** 按包内同名定义补建缺失的内置模块；资产留在包内，已有用户目录保持原样。 */
+/** 只从用户当前切片补根，排他发布防止覆盖并发新建的定义。 */
+function restoreModuleDefinition(root: string, id: string): void {
+  withModuleLock(root, id, () => {
+    const dir = assertModuleDirectory(root, id)
+    const file = join(dir, MODULE_DEFINITION_FILE)
+    if (modulePathExists(file)) return
+    const identity = moduleDirectoryIdentity(dir)
+    const definition = readModuleDefinitionExport(dir)
+    const stage = mkdtempSync(join(dir, '.module-definition-'))
+    try {
+      const candidate = join(stage, MODULE_DEFINITION_FILE)
+      writeFileSync(candidate, definition.text, 'utf8')
+      if (moduleDirectoryIdentity(dir) !== identity || readModuleDefinitionExport(dir).revision !== definition.revision) {
+        throw new Error('补齐期间模块目录或规则已变化')
+      }
+      linkSync(candidate, file)
+    } finally {
+      rmSync(stage, { recursive: true, force: true })
+    }
+  })
+}
+
+/** 先补齐用户模块的缺失文件，再按包内定义补建整个缺失的内置模块。 */
 export function ensureModuleSeed(root = userModulesDir(), warn?: (message: string) => void): { created: string[] } {
   const created: string[] = []
   try {
     const blocked = recoverModuleInstallations(root, warn)
     mkdirSync(root, { recursive: true })
+    for (const entry of listModuleDirectoryPaths(root)) {
+      if (blocked.has(entry.id)) continue
+      try {
+        if ('broken' in entry) throw new Error(entry.broken)
+        const hasDefinition = modulePathExists(join(entry.dir, MODULE_DEFINITION_FILE))
+        if (!modulePathExists(join(entry.dir, RULES_DIR))) {
+          if (!hasDefinition) throw new Error('缺少 module.yml 和 rules/')
+          restoreModuleRules(entry.dir)
+        } else if (!hasDefinition) restoreModuleDefinition(root, entry.id)
+      } catch (error) {
+        warn?.(`prompt-tool: 模块 ${entry.id} 补齐失败：${String((error as Error).message ?? error)}`)
+      }
+    }
     for (const entry of readdirSync(packageModulesDir(), { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || blocked.has(entry.name)) continue
       const target = join(root, entry.name)
-      // 硬约束：只补缺失。目标已存在（无论用户是否改过）一律不碰，不比较内容。
+      // 包内定义只用于整个缺失的目标。
       if (modulePathExists(target)) continue
       const source = join(packageModulesDir(), entry.name)
       try {

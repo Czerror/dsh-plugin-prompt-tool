@@ -33,7 +33,7 @@ import { assertModuleId } from '../host/module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../host/paths.ts'
 import { ModuleWriteError, withModuleLock } from '../host/module-write.ts'
 import { readConfigOrder } from '../host/module-config-order.ts'
-import { rulePromptConfigOptions } from '../host/module-slices.ts'
+import { restoreModuleRules, rulePromptConfigOptions } from '../host/module-slices.ts'
 import { compileCustomTool, validateCustomTools } from '../host/custom-tools.ts'
 import { createRuleDiagnosticsLedger, emptyRuleDiagnostics, type RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
@@ -161,12 +161,13 @@ export interface PreparedAssembly {
 /**
  * 读一份模块的装配输入：切片、引擎模块、所需宿主能力。
  *
- * 纯读缝（只依赖包内引擎与模块目录），供挂载与回归测试共用；`hasService` 是宿主能力探针。
+ * 恢复缺失切片并读取装配输入；`hasService` 是宿主能力探针。
  */
 export async function prepareAssembly(
   moduleRoot: string, moduleId: string, hasService: (name: string) => boolean,
 ): Promise<PreparedAssembly> {
   const moduleDir = resolveModuleDir(moduleId, moduleRoot)
+  restoreModuleRules(moduleDir)
   return prepareDefinition(moduleRoot, moduleId, moduleDir, loadModuleSpec(moduleDir), hasService)
 }
 
@@ -646,7 +647,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   type Definition = { dir: string; stamp: string } & ReturnType<typeof readRuntimeModuleSpec>
   type DefinitionSource = Definition | { error: unknown; stamp?: string; dependencies?: ReadonlyMap<string, string> }
   const readSources = new Map<string, DefinitionSource>()
-  const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[]) => new Map<string, DefinitionSource>(ids.map(id => {
+  const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[], restoreRules = false) => new Map<string, DefinitionSource>(ids.map(id => {
     let stamp: string | undefined
     try {
       assertModuleId(id)
@@ -654,6 +655,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const file = join(dir, RULES_DIR, RULES_SETTINGS_FILE)
       stamp = fileStamp(file)
       files.set(file, stamp)
+      if (restoreRules && stamp === '') {
+        restoreModuleRules(dir)
+        stamp = fileStamp(file)
+        files.set(file, stamp)
+      }
       const previous = readSources.get(id)
       // 模板可能已修复，模块设置戳依然相同。
       if (targets && !targets.includes(id) && previous?.stamp === stamp
@@ -727,7 +733,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       ids.includes(id) || mounts.get(agent.id)?.moduleIds.includes(id)))
     const failures: Error[] = []
     const candidates = []
-    const definitions = readDefinitions(ids, files, scopedIds)
+    // 指定代的发布只核对已保存切片，且调用方已持有该模块的锁。
+    const definitions = readDefinitions(ids, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
       if ('error' in source) throw source.error
