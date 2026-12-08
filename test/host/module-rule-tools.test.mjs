@@ -243,3 +243,31 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   await tick()
   assert.equal((await f.call('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: pending.revisions, refreshOnly: true })).isError, true)
 })
+
+test('具名 YAML 刷新保留旧同名文件与手改正文，并更新干净设置', async t => {
+  const { refreshRuleYaml } = await import('../../src/host/module-rule-yaml.ts')
+  const f = await setup(t, 'rule-yaml-refresh')
+  const dir = join(f.dir, 'rules')
+  const variables = join(dir, 'variables.yml'), body = join(dir, 'mixed.yml'), settings = join(dir, '_settings.yml')
+  writeFileSync(variables, 'owner: LEGACY\n')
+  const inspect = snapshot => Object.fromEntries(snapshot.files.map(({ name, status }) => [name, status]))
+  assert.deepEqual(inspect(refreshRuleYaml(f.dir)), { 'mixed.yml': 'clean', '_settings.yml': 'clean', 'variables.yml': 'conflict' })
+  assert.equal(parse(readFileSync(body, 'utf8')).name, original.name)
+  const draft = readFileSync(body, 'utf8').replace(original.name, '手改草稿') + '# 作者注释\n'
+  writeFileSync(body, draft)
+  assert.equal(parse(exportModuleDefinitionText(f.dir)).rules[0].name, original.name)
+  const before = await f.success('module_rules_read', { moduleId: 'rule-yaml-refresh' })
+  const disabled = await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: before.revisions,
+    edits: [{ previousId: 'mixed', rule: { ...original, enabled: false }, settingsChanged: true }] })
+  const refreshed = refreshRuleYaml(f.dir)
+  assert.equal(refreshed.definitionRevision, disabled.definitionRevision)
+  assert.deepEqual(inspect(refreshed), { 'mixed.yml': 'modified', '_settings.yml': 'clean', 'variables.yml': 'conflict' })
+  assert.deepEqual(parse(readFileSync(settings, 'utf8')), { rules: { mixed: { order: 40, enabled: false } }, variablesEnabled: true })
+  assert.equal(readFileSync(body, 'utf8'), draft)
+  assert.equal(readFileSync(variables, 'utf8'), 'owner: LEGACY\n')
+  await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: disabled.revisions,
+    edits: [{ previousId: 'mixed', rule: { ...original, id: 'mixed-new', enabled: false } }] })
+  assert.deepEqual(inspect(refreshRuleYaml(f.dir)), { 'mixed-new.yml': 'clean', '_settings.yml': 'clean',
+    'variables.yml': 'conflict', 'mixed.yml': 'conflict' })
+  assert.equal(readFileSync(body, 'utf8'), draft)
+})

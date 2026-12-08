@@ -6,6 +6,7 @@ import { IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutl
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
+import { isWritableTarget } from '../../data/module-subject.ts'
 import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
@@ -14,6 +15,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ImportDialog } from '../../ui/ImportDialog.tsx'
 import { ModuleExportDialog } from './ModuleExportDialog.tsx'
+import { ModuleRuleYamlDialog } from './ModuleRuleYamlDialog.tsx'
 import { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
@@ -126,6 +128,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [exportTarget, setExportTarget] = useState<{ id: string; name: string }>()
+  const [ruleYamlTarget, setRuleYamlTarget] = useState<{ id: string; name: string }>()
   const [nameTarget, setNameTarget] = useState<ModuleSummary | undefined>()
   const [status, setStatus] = useState('all')
   const [expandedModule, setExpandedModule] = useState<string>()
@@ -316,6 +319,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           setImportOpen(false)
         }} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} onClose={() => setExportTarget(undefined)} />}
+      {ruleYamlTarget && <ModuleRuleYamlDialog key={ruleYamlTarget.id} t={t} module={ruleYamlTarget} onClose={() => setRuleYamlTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('moduleSwitcher.delete.cancel')}
@@ -386,6 +390,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           <div className={css.toolbar}>
           <Button variant="outline" shape="pill" size="sm" disabled={blocked || module.user !== true || module.facts?.editable !== true}
             onClick={() => setNameTarget(module)}>{t('moduleSwitcher.name.edit')}</Button>
+          {isWritableTarget([module], module.id) && <Button variant="outline" shape="pill" size="sm"
+            aria-label={t('ruleYaml.title', { name })}
+            onClick={() => setRuleYamlTarget({ id: module.id, name })}>{t('ruleYaml.open')}</Button>}
           <HintTooltip label={t('moduleSwitcher.export')}>
             <button type="button" className={styles.moduleIconButton}
               aria-label={t('moduleSwitcher.export.aria', { name })}

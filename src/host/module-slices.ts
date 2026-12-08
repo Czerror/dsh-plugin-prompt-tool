@@ -593,6 +593,12 @@ export function readRulesDir(directory: string) {
   return result
 }
 
+/** 显式生成的作者副本，沿用同一已验证提交的成员投影。 */
+export function ruleYamlContents(snapshot: ModuleDefinitionSnapshot): Record<string, string> {
+  const projected = projectedSnapshot(snapshot)
+  return { ...projected.files, [RULES_SETTINGS_FILE]: yaml({ rules: projected.settings, variablesEnabled: projected.variablesEnabled }) }
+}
+
 export function ensureModuleSlices(directory: string, _options: { writable?: boolean; force?: boolean; takeOwnership?: boolean } = {}): ModuleDefinitionSnapshot {
   return loadModuleDefinition(directory)
 }

@@ -5,6 +5,7 @@ import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts
 import { ensureModuleSlices } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
+import { refreshRuleYaml } from '../../host/module-rule-yaml.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -35,6 +36,22 @@ async function ruleEditorMeta(): Promise<RuleEditorMeta> {
 
 export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
   return [
+    runtime.register(BRIDGE_ENDPOINTS.ruleYaml, { handle: (tx) => {
+      const record = tx.record
+      if (record.action !== 'refresh' || typeof record.expectedModuleId !== 'string'
+        || record.files !== undefined || record.expectedDefinitionRevision !== undefined) {
+        tx.write(400, { ok: false, code: 'rule-yaml-invalid', message: '生成规则 YAML 需要显式指定模块及刷新操作' })
+        return
+      }
+      const dir = runtime.gate(tx, 'ruleYaml').authorize()
+      if (!dir) return
+      try {
+        tx.write(200, { ok: true, value: refreshRuleYaml(dir) })
+      } catch (error) {
+        if (error instanceof ModuleWriteError) tx.write(error.status, { ok: false, code: error.code, message: error.message })
+        else throw error
+      }
+    } }),
     runtime.register(BRIDGE_ENDPOINTS.promptConfigs, { handle: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
