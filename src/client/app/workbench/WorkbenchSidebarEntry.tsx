@@ -2,7 +2,6 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 type WorkbenchSidebarEntryProps = Pick<PropsRuntime<'sidebar.panellist'>, 'size'>
 
-/** 左侧导航入口图标；行选择由宿主 sidebar.panellist 负责。 */
 export function WorkbenchSidebarEntry({ size }: WorkbenchSidebarEntryProps) {
   return (
     <svg

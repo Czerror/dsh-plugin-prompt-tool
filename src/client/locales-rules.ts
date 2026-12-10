@@ -125,7 +125,6 @@ export const RULES_ZH = {
   'rules.clearCondition': '改为无条件', 'rules.condition': '条件 {index}',
   'rules.rawAction': '动作 JSON', 'rules.settings': '本层共享设置',
   'rules.expand': '展开 {name}', 'rules.collapse': '收起 {name}',
-  // 条件卡视图：一个条件作用域一张卡，卡头是摘要，展开才编辑。
   'rules.stepsTab': '规则',
   'rules.summary': '{conditions} 条件 · {actions} 动作',
   'rules.summary.branches': '{conditions} 条件 · {actions} 动作 · {branches} 分支',
@@ -139,9 +138,7 @@ export const RULES_ZH = {
   'rules.steps.not': '非({value})', 'rules.steps.and': '且', 'rules.steps.or': '或',
   'rules.steps.more': '{head} 等 {count} 项', 'rules.steps.listSeparator': '、',
   'rules.steps.yes': '是', 'rules.steps.no': '否',
-  // 动作卡里与动作类型名同名、但含义不同的字段（裁决档 / 事后判决）。
   'rules.actionField.action': '事后判决', 'rules.actionField.decision': '裁决',
-  // 页级创建：选完注入模板**只多这一步**选目标（已存在模块 / 新建空白模块）。
   'rules.create.title': '选择目标模块',
   'rules.create.new': '新建空白模块',
   'rules.create.newHint': '新建“默认模块”并写入模板，保存成功后启用模块，规则仍保持关闭。模块 id 由服务端定（预计 {id}，以服务端结果为准）。',

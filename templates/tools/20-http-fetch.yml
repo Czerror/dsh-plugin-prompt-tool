@@ -1,4 +1,3 @@
-# 自定义工具模板：HTTP 请求执行器（method/url/headers/body；{{args.x}} 插值）。
 id: http-fetch
 name: my_fetch
 description: 发起 HTTP 请求并返回响应

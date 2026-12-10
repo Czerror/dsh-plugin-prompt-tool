@@ -1,15 +1,3 @@
-/**
- * 提示词配置与人设相关的 UI 文案分区（官方 locale 命名空间 `prompt-tool`）。
- *
- * 约定（与 locales.ts 相同）：zh 是键类型事实源，en 用 Record<keyof typeof zh, string>
- * 强制键集一致；只放用户可见文案，provider/model id、路径、用户内容、协议 code 不进字典。
- *
- * 键前缀分区：`configs.`（列表与编辑器）、`card.`（配置卡）、`form.`（表单字段）、
- * `field.`（通用控件）、枚举显示标签（`layer.` / `strategy.` / …）、`strategyParam.`
- * （按内容策略拆解的参数）、`variables.`（模板变量）、`templates.`（模板浮层）、
- * `persona.`（人设卡）。枚举标签由 prompt-config-policy.ts 的值 → 键映射查表，
- * 未知值回退原始值，不误译。
- */
 export const PROMPTS_ZH = {
   'variables.deleteTitle': '清空模板变量？',
   'variables.deleteDescription': '清空该模块的全部模板变量；提示词配置仍保留。',
@@ -47,7 +35,6 @@ export const PROMPTS_ZH = {
   'configs.readOnly.system': '该模块只读，请选择可编辑模块。',
   'workspace.refreshing': '正在刷新，保留当前数据',
   'workspace.retry': '重新读取',
-  // 配置列表与编辑器（PromptConfigList / PromptConfigsEditor）。
   'configs.heading.all': '模块列表',
   'configs.heading.layer': '本层配置',
   'configs.meta': '{total} 条配置 · {enabled} 条启用；上下移动控制同层顺序。',
@@ -90,7 +77,6 @@ export const PROMPTS_ZH = {
   'configs.notice.deleted': '已删除',
   'configs.editor.aria': '主会话模块列表',
 
-  // 配置卡（PromptConfigCard）。
   'card.dragHint': '拖动调整顺序',
   'card.enableHint': '点击启用',
   'card.disableHint': '点击关闭',
@@ -113,7 +99,6 @@ export const PROMPTS_ZH = {
   'card.fileStatusDetail': '指令文件状态：{message}',
   'card.reloadFile': '重读',
 
-  // 表单字段（PromptConfigForm）。
   'form.section.basic': '基础信息',
   'form.navigation.label': '编辑配置',
   'form.navigation.conditions': '条件',
@@ -197,14 +182,12 @@ export const PROMPTS_ZH = {
   'form.identity.value.hint': '留空时使用配置标识',
   'form.subject.label': '匹配对象',
 
-  // 通用字段控件（OptionField / JsonField）。
   'field.default': '（默认）',
   'field.current': '{value}（当前值）',
   'field.json.invalid': 'JSON 无效',
   'field.json.mustBeObject': '必须是 JSON 对象',
   'field.json.advanced': '高级参数（JSON）',
 
-  // 注入层显示标签（PromptConfigList 筛选、配置卡 chips 与创建菜单）。
   'layer.pre-step': '前置步骤',
   'layer.system-section': '系统提示段',
   'layer.runtime-context': '运行上下文',
@@ -215,11 +198,9 @@ export const PROMPTS_ZH = {
   'layer.subagent-start': '子代理启动层',
   'layer.subagent-end': '子代理结束层',
 
-  // 枚举显示标签（值 → 键映射在 prompt-config-policy.ts）。
   'audience.none': '公用（缺省）',
   'audience.main': '仅主会话',
   'audience.subagent': '仅子代理',
-  // 条件判定的匹配对象与组合逻辑。
   'subject.toolArgs': '工具入参',
   'subject.toolResult': '工具结果',
   'subject.userMessage': '用户消息',
@@ -269,7 +250,6 @@ export const PROMPTS_ZH = {
   'selectiveLogic.2': 'NOT_ANY · 副键均不命中',
   'selectiveLogic.3': 'AND_ALL · 副键全部命中',
 
-  // 按内容策略拆解的参数（StrategyParamsFields）。
   'strategyParam.sectionName.label': '段名',
   'strategyParam.sectionName.hint': '留空时使用配置标识；同名段会覆盖已有段',
   'strategyParam.complete.label': '独占',
@@ -315,7 +295,6 @@ export const PROMPTS_ZH = {
   'strategyParam.emptyText': '空结果提示',
   'strategyParam.noParams': '本策略无额外参数；模板变量可在上方编辑。',
 
-  // 模板变量编辑器与模块级变量卡（VariablesEditor / PromptConfigsEditor）。
   'variables.title': '模板变量',
   'variables.scope.module': '模块范围',
   'variables.scope.global': '全局共享',
@@ -342,7 +321,6 @@ export const PROMPTS_ZH = {
   'variables.valuePlaceholder': '变量值',
   'variables.removeAria': '删除变量 {name}',
 
-  // 内置模板浮层（TemplatePicker）。
   'templates.aria': '选择内置模板',
   'templates.title': '选择内置模板（{layer}）',
   'templates.closeAria': '关闭模板选择',
@@ -364,7 +342,6 @@ export const PROMPTS_ZH = {
   'templates.layer.subagent-start': '子代理启动层',
   'templates.layer.subagent-end': '子代理结束层',
 
-  // 规则内的人设动作字段。
   'persona.audience': '人设受众',
   'persona.all': '主会话与子代理',
   'persona.mode': '内容',

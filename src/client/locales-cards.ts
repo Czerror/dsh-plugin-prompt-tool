@@ -1,19 +1,9 @@
-/**
- * 自定义工具与导入预览相关的 UI 文案分区（命名空间 `prompt-tool`）。
- *
- * 约定（与 locales.ts 相同）：zh 是键类型事实源，en 用 Record<keyof typeof zh, string>
- * 强制键集一致；只放用户可见文案，provider/model id、路径、用户内容、协议 code 不进字典。
- * 键前缀分区：`customTools.`（自定义工具列表容器）、`toolEditor.`（单张工具卡与字段编辑器）、
- * `importPreview.`／`assetImport.`（导入来源预览与安装）。
- */
 export const CARDS_ZH = {
   'modelRoute.idle.main': '未设置：选择模型（留空 = 继承当前会话）',
   'modelRoute.idle.subagent': '未设置：选择模型（留空 = 继承子代理当前请求）',
   'modelRoute.idle.host': '未设置：选择模型（当前继承宿主默认 {model}）',
 
-  // 自定义工具容器（CustomToolsCard）。
 
-  // 自定义工具容器（CustomToolsCard）。
   'customTools.aria': '自定义工具编辑',
   'customTools.fieldsAria': '自定义工具配置',
   'customTools.hint': '离开工具编辑区时保存有效修改。',
@@ -28,7 +18,6 @@ export const CARDS_ZH = {
   'customTools.duplicateId': '工具 id 已存在：{id}',
   'customTools.templateInserted': '已插入工具模板 {id}（保存后生效）',
 
-  // 单张工具卡与字段编辑器（CustomToolEditor）。
   'toolEditor.params.label': 'parameters（模型可见参数 schema）',
   'toolEditor.params.empty': '无参数；下方添加。required=true 时模型必须提供该参数。',
   'toolEditor.params.nameAria': '参数名',

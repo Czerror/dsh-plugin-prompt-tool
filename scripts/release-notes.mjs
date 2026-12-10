@@ -1,4 +1,3 @@
-// release-notes.mjs — 从 CHANGELOG 提取当前 package.json 版本的段落，供 Release 正文使用。
 import { readFileSync } from 'node:fs'
 
 const root = new URL('../', import.meta.url)

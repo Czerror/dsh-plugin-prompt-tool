@@ -1,4 +1,3 @@
-# module: soul-maintenance
 - id: soul-maintenance
   name: ./engine/soul-maintenance.mjs
   config:

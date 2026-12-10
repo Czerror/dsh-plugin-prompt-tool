@@ -1,4 +1,3 @@
-/** 本机知识库授权：只由用户命令确认，模块导出不包含官方持久域。 */
 import { constants, lstatSync, mkdirSync, realpath, realpathSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
@@ -61,7 +60,6 @@ const protectedPath = (path: string) => path.split('/').some(part => /^(?:\.soul
 function safePath(path: unknown): asserts path is string {
   if (typeof path !== 'string' || !path || path.includes('\\') || path.includes(':') || path.includes('\0') || isAbsolute(path) || path.split('/').some(p => !p || p === '.' || p === '..') || protectedPath(path)) throw new Error('知识库资料范围非法或属于保护区域')
 }
-/** 对每级组件拒绝链接；身份包含文件系统对象，不能仅比较路径字符串。 */
 function identity(path: string): string {
   const absolute = resolve(path), anchor = parse(absolute).root
   let current = anchor
@@ -74,7 +72,6 @@ function identity(path: string): string {
   if (!stat.isDirectory()) throw new Error('知识库根不是目录')
   return revisionOf(JSON.stringify([realpathSync(absolute), stat.dev, stat.ino, stat.birthtimeMs]))
 }
-// fs.realpath 与 realpathSync 保留同样的路径拼写，fs.promises.realpath 会展开 Windows 别名。
 const realpathAsync = promisify(realpath)
 function fileVersion(stat: Stats) {
   return revisionOf(JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]))
@@ -93,7 +90,6 @@ async function asyncIdentity(path: string, check: () => void): Promise<string> {
   if (!stat.isDirectory()) throw new Error('知识库根不是目录')
   const physical = await realpathAsync(absolute)
   check()
-  // 短名、挂载点等别名会让字面路径与 realpath 不同却指向同一目录，只能按对象身份判断变化。
   const resolved = await lstat(physical)
   check()
   if (!resolved.isDirectory() || resolved.dev !== stat.dev || resolved.ino !== stat.ino) throw new Error('知识库实际路径已变化，请重新预览')
@@ -204,7 +200,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     for (const [id, value] of table.entries()) {
       if (value.projects?.some(row => row.path === path)) controls.delete(id)
     }
-    for (const listener of changeListeners) { try { listener() } catch { /* 继续通知其他授权使用方。 */ } }
+    for (const listener of changeListeners) { try { listener() } catch {} }
   })
   const projectIdentity = projects.read
   const prepareProjects = async (value: Binding, signal?: AbortSignal, sessionId?: string) => {
@@ -216,7 +212,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     await table.put(id, value)
     const revision = consolidationRevision(value)
     if (controls.get(id)?.revision !== revision) controls.set(id, { revision, token: Symbol() })
-    for (const listener of changeListeners) { try { listener() } catch { /* 通知失败不撤销已持久化事实。 */ } }
+    for (const listener of changeListeners) { try { listener() } catch {} }
   }
   const evidence = createSoulEvidence(loadSession)
   const observationCursors = new Map<string, number>()
@@ -237,14 +233,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       histories: value.histories?.filter(row => !row.automatic || recordedSources.has(row.id) || row.revoked),
     }))
   }
-  // Observation cursors and automatically indexed events are derived state;
-  // they must not invalidate a user command's control-version CAS token.
   const observationControlSnapshot = (value: Binding) => {
     const copy = structuredClone(value)
-    // Session/project discovery is derived from the current cwd; explicit project commands still CAS in manage().
     delete copy.projects
-    // Participants are created and advanced by observation; user control uses
-    // explicit project/enable/source records instead.
     delete copy.participants
     copy.histories = copy.histories?.filter(row => !row.automatic || row.revoked)
     return JSON.stringify({ ...copy, revision: undefined })
@@ -385,7 +376,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const content = readFileSync(join(value.root, row.path), 'utf8')
         if (revisionOf(content) !== row.version) continue
         documents.push({ kind: 'knowledge', moduleId: basename(directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: row.path, scope: row.scope, sourceId: row.id, revision: row.version, content })
-      } catch { /* 不可用的不可变版本停止使用，不扫描替代文件。 */ }
+      } catch {}
     }
     return { state: project ? 'ready' : 'pending-classification', documents, histories }
   }
@@ -504,9 +495,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const data = (event as unknown as { data: { source?: { kind?: string }; content?: Array<{ type: string; text?: string }> } }).data
         const participant = value.participants?.findLast(row => row.sessionId === source.sessionId)
         const original = data.content?.filter(row => row.type === 'text').map(row => row.text ?? '').join('\n')
-        // 否定临时范围的表述不构成临时限制，其他临时措辞仍阻止直接采纳。
         const scopeText = original?.replace(/(?:不|并非|绝非|不是)(?:只|仅仅|仅)?(?:是|限于|限)?(?:这次|本次|暂时|今天|当前任务)|not (?:just |only )(?:this time|temporar\w*)/gi, '')
-        // 语义识别归模型；作者、长期范围和核心确认门由真实原始事件约束。
         const direct = parsed.basis === 'explicit-long-term' && !participant?.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof scopeText === 'string' && /以后|今后|长期|始终|总是|from now on|always|going forward/i.test(scopeText) && !/这次|本次|暂时|今天|当前任务|just this|this time|temporar/i.test(scopeText) && !/身份|核心|原则|锁定|identity|principle|locked/i.test(original!) && !['core', 'locked'].includes(parsed.layer)
         if (parsed.previous && !owner.learning(directory, sessionId).some(row => row.id === parsed.previous && row.layer === parsed.layer && row.scope === source.scope)) throw new Error('被替换学习不存在或不适用')
         const access = sources(directory, sessionId), dependencies = new Map<string, string>(), roots = new Set<string>(), supporting = new Set<string>(), derivedRefs = new Set<string>()
@@ -532,7 +521,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             const event = events.get(seq)
             if (!event || revisionOf(JSON.stringify(event)) !== origin.versions[index]) throw new Error('学习证据版本变化')
             const data = (event as unknown as { data: { id?: string; source?: { kind?: string } } }).data
-            // 只把经核实的真实用户消息计为独立经历；摘要和委派不创造根。
             if (event.type === 'user/message' && data.source?.kind === 'user' && data.id && !value.participants?.some(row => row.sessionId === origin.sessionId && row.parent)) {
               const root = data.id
               roots.add(root)
@@ -545,7 +533,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         for (const ref of parsed.assessment?.counterRefs ?? []) await visit(ref, false)
         const currentParticipant = value.participants?.findLast(row => row.sessionId === sessionId && row.generation === value.continuity?.generation)
         const rootSession = await loadEvidence(currentParticipant?.rootSessionId ?? sessionId)
-        // 最后一次加载可能使已检查来源变化；提交前同步复核完整依赖。
         const finalAccess = sources(directory, sessionId)
         const finalHistoryAt = evidence.histories(finalAccess.histories)
         for (const [id, version] of dependencies) {
@@ -665,7 +652,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const root = next.participants?.findLast(row => row.sessionId === sessionId && row.generation === next.continuity?.generation)?.rootSessionId
           try {
             if (root && !visibleRecords(directory, sessionId).some(row => row.pending)) await assisted.clearBacklog(JSON.stringify([directory, next.assistedIdentity ?? next.moduleIdentity, root]))
-          } catch { /* 发布已生效，提示重置失败不能撤销正文。 */ }
+          } catch {}
           return { state: 'published', candidateId: id, revision: next.revision, reference: row }
         }))
       } catch (error) { return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' } }
@@ -699,10 +686,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             for (const row of value.projects ?? []) {
               if (row.identity !== current.identity) continue
               try { if ((await projects.prepare(row.path)).identity === row.identity) matches.push(row) }
-              catch { /* 其他会话失效项目不作为cwd归属依据。 */ }
+              catch {}
             }
             if (new Set(matches.map(row => row.identity)).size === 1) (next.projects ??= []).push({ sessionId, ...current })
-          } catch { /* 目录不能匹配已声明项目时保持待归类。 */ }
+          } catch {}
         }
         let participant = next.participants?.find(row => row.sessionId === sessionId && row.generation === control.generation)
         if (participant && attached && eventSeq !== undefined) participant.cursor = Math.max(participant.cursor, eventSeq - 1)
@@ -810,7 +797,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const raw = table.get(revisionOf(key(directory)))
       if (!raw || !managed.some(value => value.directory === raw.directory)) throw new Error('受管知识资料不属于当前模块授权')
       const path = relative(raw.root, absolute).split('\\').join('/')
-      // 接入根内的未知资料仍待归类；不能经通用文件工具绕过登记。
       if (!sessionId || write || !sources(directory, sessionId).documents.some(item => item.path === path)) throw new Error('受管知识资料未授权，不能经通用文件工具访问')
     },
     async manage(directory, request, sessionId, signal) {
@@ -972,7 +958,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       evidence.dispose()
       projects.dispose()
       controls.clear()
-      for (const listener of changeListeners) { try { listener() } catch { /* 释放继续清理其余监听。 */ } }
+      for (const listener of changeListeners) { try { listener() } catch {} }
       changeListeners.clear(); previews.clear(); bindingPreviews.clear()
       await Promise.allSettled(pending); await assisted.dispose(); await domain.close()
     },
@@ -991,14 +977,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     try {
       const next = structuredClone(requireBinding(value.directory))
       for (const row of next.projects ?? []) {
-        try { await projects.prepare(row.path) } catch { /* 单个失效项目不阻止其他会话恢复；读取时仍严格核对。 */ }
+        try { await projects.prepare(row.path) } catch {}
       }
       reconcile(value.directory, next)
       if (next.records?.length !== value.records?.length) {
         next.revision = revisionOf(randomUUID())
         await saveBinding(id, next)
       }
-    } catch { /* 不可用来源保持原状；不扫描释放期间的新会话材料。 */ }
+    } catch {}
   }
   return owner
 }

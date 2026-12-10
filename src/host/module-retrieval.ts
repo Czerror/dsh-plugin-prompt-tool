@@ -1,4 +1,3 @@
-/** 检索只读权威来源；引用携定位和版本，不携访问权限。 */
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -31,7 +30,6 @@ export function retrievalEventRevision(event: RetrievalEvent): string {
   if (!revision) { revision = digest(JSON.stringify(event)); eventRevisions.set(event, revision) }
   return revision
 }
-/** 官方快照不可变且seq连续；追加只处理后缀，替换快照则重建。 */
 export function createRetrievalEventProjection(legacyUserText = false) {
   let previous: readonly RetrievalEvent[] = [], latestUser = -1, contentBytes = 0
   let bySeq = new Map<number, RetrievalEvent>(), contents = new Map<number, string>(), calls = new Map<string, { name: string; derived: boolean }>()
@@ -144,7 +142,6 @@ function filePaths(scope: RetrievalScope): string[] {
 }
 
 export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession?: LoadRetrievalSession, withEvidence: <T>(callback: (verify?: () => Promise<void>) => Promise<T>, signal?: AbortSignal) => Promise<T> = callback => callback()) {
-  // Reuse derived event data only; event authorization is rechecked on every operation and hit.
   const projectors = new Map<string, { project: ReturnType<typeof createRetrievalEventProjection>; weight: number }>()
   let projectionCacheBytes = 0
   const project = (id: string, events: readonly RetrievalEvent[]) => {
@@ -153,7 +150,7 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
     else entry = { project: createRetrievalEventProjection(true), weight: 0 }
     projectors.set(id, entry)
     const projection = entry.project(events)
-    // shortcut: weight estimates serialized content plus 64 B/event, not V8 heap; tune only with heap profiling.
+    // shortcut: 缓存按内容估算权重；调整每事件开销前应测量实际堆占用。
     const weight = projection.contentBytes + events.length * 64
     projectionCacheBytes += weight - entry.weight
     entry.weight = weight
@@ -197,7 +194,6 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     const events = rawEvents.filter(event => !scope.eventAllowed || scope.eventAllowed(id, event))
     assertSessionAuthorized(scope, id)
     const prior = indexes.get(id)
-    // 官方事件快照不可变；纯追加只索引后缀，替换或恢复则重建派生索引。
     const appendOnly = prior !== undefined && events.length >= prior.events.length && prior.events.every((event, i) => events[i] === event)
     const rows = appendOnly ? [...prior.rows] : []
     for (const event of events.slice(appendOnly ? prior.events.length : 0)) {
@@ -215,7 +211,6 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     await verifyEvidence?.()
     const current = scopeOf()
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir) throw new Error('检索模块未授权')
-    // 最后一次await后统一复核全部命中，先前收集的正文不能跨异步撤权返回。
     for (const { reference } of hits) {
       if (reference.kind === 'session') {
         assertSessionAuthorized(current, reference.sessionId)

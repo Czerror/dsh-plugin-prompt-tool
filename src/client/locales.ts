@@ -1,12 +1,3 @@
-/**
- * 提示词工具 UI 文案字典（官方 locale 命名空间 `prompt-tool`）。
- *
- * 约定：
- * - 只放用户可见文案；provider/model id、文件路径、用户内容、协议 code 不进字典。
- * - zh 是唯一事实源：键类型由它派生，en 用 Record<Key, string> 强制键集一致
- *   （缺键/多键都是编译错误，等价于官方类型化 register 的运行时校验）。
- * - 渲染时经 {@link Translate} 求值（调用时读当前语言），不在模块顶层缓存译文。
- */
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PARAMS_EN, PARAMS_ZH } from './locales-params.ts'
 import { PROMPTS_EN, PROMPTS_ZH } from './locales-prompts.ts'
@@ -16,7 +7,6 @@ import { RULES_EN, RULES_ZH } from './locales-rules.ts'
 import { DIAGNOSTIC_EN, DIAGNOSTIC_ZH } from './locales-diagnostics.ts'
 import { PROMPT_TOOL_NS } from '../shared/namespace.ts'
 
-/** 官方 locale 服务注册用的命名空间（与 settings 共用同一字面量真源）。 */
 export { PROMPT_TOOL_NS }
 
 const ZH_CORE = {
@@ -126,13 +116,6 @@ const ZH_CORE = {
   'moduleSwitcher.notice.enableFailed': '切换模块启用状态失败：{reason}',
 } as const
 
-/**
- * 字典键（zh 为唯一事实源；新增文案先加 zh，en 缺键即编译失败）。
- *
- * 文本量大的 feature 按归档计划 §8.3.1 分词典：核心词条留在本文件，其余按 feature
- * 放进 locales-params / locales-prompts / locales-cards，注册时合并为同一命名空间，
- * 不复制第二套翻译框架。
- */
 export type PromptToolLocaleKey =
   | keyof typeof ZH_CORE
   | keyof typeof PARAMS_ZH
@@ -252,7 +235,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
 const ZH: Record<PromptToolLocaleKey, string> = { ...ZH_CORE, ...PARAMS_ZH, ...PROMPTS_ZH, ...CARDS_ZH, ...TRIGGERS_ZH, ...RULES_ZH, ...DIAGNOSTIC_ZH }
 const EN: Record<PromptToolLocaleKey, string> = { ...EN_CORE, ...PARAMS_EN, ...PROMPTS_EN, ...CARDS_EN, ...TRIGGERS_EN, ...RULES_EN, ...DIAGNOSTIC_EN }
 
-/** 官方 locale 服务的最小使用面（便于 node:test 用 mock 覆盖注册/释放）。 */
 export interface PromptToolLocaleRegistry {
   register(
     ns: typeof PROMPT_TOOL_NS,
@@ -260,7 +242,6 @@ export interface PromptToolLocaleRegistry {
   ): () => void
 }
 
-/** 命名空间翻译函数（调用时读当前语言）。 */
 export type PromptToolTranslate = Translate<PromptToolLocaleKey>
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -274,7 +255,6 @@ export const PROMPT_TOOL_DICTS: { zh: Record<PromptToolLocaleKey, string>; en: R
   en: EN,
 }
 
-/** 注册 zh/en 字典；返回官方 locale 服务的幂等 disposer。 */
 export function registerPromptToolLocale(locale: PromptToolLocaleRegistry): () => void {
   return locale.register(PROMPT_TOOL_NS, PROMPT_TOOL_DICTS)
 }

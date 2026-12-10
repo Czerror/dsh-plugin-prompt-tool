@@ -1,12 +1,3 @@
-/**
- * store 的视图端口：卡片与测试按**端口**声明依赖，不再各自 `Pick` 那 61 个成员。
- *
- * 端口按域切，每个端口对应一组同源成员（订阅通道、草稿池、某类资产的读写）。
- * 类型只是 `PromptToolStore` 的投影——**运行期零变化**：store 仍是一个扁平对象，
- * `PromptToolStore = 各端口交叉`，迁移可以逐个调用点进行。
- *
- * 新增卡片时先回答「我需要哪几个端口」，再在 props 上写交叉；不要回退到 Pick 大接口。
- */
 import type { EngineMeta } from '../prompt-tool-types.ts'
 import type { Fields, HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
 import type { ModuleActions } from './module-actions.ts'
@@ -20,25 +11,20 @@ import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
-/** 模块事实与字段订阅：几乎每张卡都要。 */
 export interface ModuleFactsPort {
   meta: EngineMeta
   fields: Fields
-  /** fields 外部订阅通道（usePromptToolFields）：patch/load 变更后通知；`getFields` 返回引用稳定快照。 */
   getFields: () => Fields
   subscribeFields: (listener: () => void) => () => void
 }
 
-/** 工作台共享草稿池：模块参数、层设置、资产卡等共用同一份按主语索引的草稿。 */
 export interface DraftsPort {
   editorDrafts: WorkspaceDrafts
-  /** 草稿修订号与订阅：同一参数的多个镜像渲染点据此同步未完成的输入。 */
   getDraftRevision: (moduleId?: string) => number
   subscribeDrafts: (listener: () => void, moduleId?: string) => () => void
   publishDrafts: (moduleId?: string) => void
 }
 
-/** 公共参数：模块参数与全局层参数共用一套读写（落盘分别走 `persist*`）。 */
 export interface ParamsPort {
   moduleParamsOf: (moduleId: string) => ParamSnapshot
   ensureModuleParams: (moduleId: string) => void
@@ -52,7 +38,6 @@ export interface ParamsPort {
   retryParamPublication: (scope: 'module' | 'global', moduleId?: string) => Promise<void>
 }
 
-/** 模板变量：按主语的读数、草稿写入与保存／发布重试。 */
 export interface VariablesPort {
   moduleVariables: (moduleId: string) => ModuleVariablesView
   ensureModuleVariables: (moduleId: string) => void
@@ -63,10 +48,8 @@ export interface VariablesPort {
   retryModuleVariablesPublication: (moduleId: string) => Promise<boolean>
 }
 
-/** 指令文件：草稿池读取、显式保存、重读与逐文件策略。 */
 export interface InstructionFilesPort {
   getInstructionPool: () => InstructionDraftPool
-  /** 指令卡正文镜像进草稿池：fileId 是身份，text 是这条通道唯一接受的字段。 */
   patchInstructionText: (fileId: string, text: string) => void
   persistInstructionFiles: (fileIds?: readonly string[]) => Promise<boolean>
   reloadInstructionFile: (fileId: string) => Promise<void>
@@ -74,22 +57,18 @@ export interface InstructionFilesPort {
   updateInstructionPolicy: (fileId: string, override: InstructionPolicyFileOverride | null) => Promise<boolean>
 }
 
-/** 规则编辑：已绑定模块身份的规则事务与模板建卡。 */
 export interface RuleEditingPort {
-  /** 变更模块内容的目录刷新会推进此版本，供排序读取识别内容失效。 */
   moduleContentRevision: number
   reconcileRules: () => void
   enqueueRuleTask: <T>(task: () => Promise<T>) => Promise<T>
   createTemplateRule: ReturnType<typeof createTemplateRuleWriter>
 }
 
-/** 能力写入的发布结果：成功但运行发布失败时 `publication.pending` 为真。 */
 export interface ModuleCapabilityResult {
   ok: boolean
   publication?: { pending: boolean; error?: string }
 }
 
-/** 模块动作：总闸、能力增删、新建与开关落盘（模块页／切换器／能力列表用）。 */
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
   createModule: () => Promise<string | undefined>
@@ -101,7 +80,6 @@ export interface ModuleActionsPort {
   dirtySwitches: boolean
 }
 
-/** 通知与加载：全局提示、重载与字段补丁。 */
 export interface NoticePort {
   notice: string
   noticeKind: 'ok' | 'error'
@@ -111,7 +89,6 @@ export interface NoticePort {
   loading: boolean
 }
 
-/** 当前会话模型事实（模型路由卡）。 */
 export interface ModelsPort {
   ensureModelReasoning: (provider: string, model: string) => void
   modelCatalog: Record<string, string[]>
@@ -119,7 +96,6 @@ export interface ModelsPort {
   hostDefaultModel?: HostDefaultModel
 }
 
-/** 宿主能力面：目录选择、打开路径、会话模型与官方预设投影。 */
 export interface HostApiPort {
   api: PromptToolHostApi
 }

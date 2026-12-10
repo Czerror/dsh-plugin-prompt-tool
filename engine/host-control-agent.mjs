@@ -1,6 +1,5 @@
 import { agentHostControls, hostControlDescriptor } from './host-control-catalog.mjs'
 
-/** 来源寿命由运行时的 record 拥有；不保存另一份 Agent 或步骤状态。 */
 export function createHostControlAgent(records, onOutcome, agent, ctx, eventFrame) {
   const controls = agentHostControls()
   const entries = key => [...records()].flatMap(record => record.hostControls.get(key) ?? [])
@@ -37,7 +36,7 @@ export function createHostControlAgent(records, onOutcome, agent, ctx, eventFram
     },
     observe(step) {
       for (const { key } of controls) for (const observation of step?.[`${key}Observations`] ?? []) {
-        try { onOutcome?.(observation) } catch { /* 只读诊断不改变已接受装配 */ }
+        try { onOutcome?.(observation) } catch {}
       }
     },
     reset() { for (const owner of owners.values()) owner?.reset?.() },

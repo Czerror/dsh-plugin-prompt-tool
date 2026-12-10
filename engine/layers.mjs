@@ -1,8 +1,3 @@
-/**
- * layers — 非 pre-step 的官方层级接线。
- * 所有注册都只作用于本插件提示词配置;单条失败 warnOnce 后继续。
- */
-
 import {
   MAX_TRACKED_SESSIONS,
   getService,
@@ -25,15 +20,8 @@ import { textRegistrationName, identityStampOf, actionStamp, injectedMessage, fi
 import { createSectionPresentation } from './sections.mjs'
 
 const name = 'prompt-config-engine'
-// 同一宿主会话共享投递账本，避免预设作用域重挂后重投同一次结束通知。
-// B4 保留原状（不迁 `sessionState`）：外层确实是「按会话索引」的 WeakMap，但它存的不是
-// 会话条目而是**第二层索引**——内层 `Map` 按 `${runId}:${config.id}` 去重，那是运行级的键，
-// 与统一接口的「按会话索引」不同层；套上去只剩一个改了名字的 WeakMap。内层的
-// `delete(最旧)` 也是与 `clear()` 不同的另一档淘汰策略（见下方 `runs` 的保留理由）。
 const subagentEndDeliveries = new WeakMap()
 
-/** 单条文本型配置的完整文本:texts 数组按空行拼接（单一文本字段）。
- *  keep=官方变量通道按 assembly 求值的名字，静态 pass 命中即原样保留引用。 */
 function configText(config, registries, warnOnce, context, asynchronous = false) {
   const registry = registries.get(config)
   if (config.params?.templateEvaluation === true) {
@@ -53,31 +41,20 @@ function configText(config, registries, warnOnce, context, asynchronous = false)
   return officialChannelText(text, `${config.layer} ${config.id}`, registry, warnOnce)
 }
 
-/** 官方 prompt 变量名规则（与官方 system-prompt 的 VARIABLE_NAME 一致）。 */
 const OFFICIAL_NAME_RE = /^[a-z][a-z0-9_]*$/
-/** 引用形态（仅名字，无 `::` 参数）：事实与内容变量引用都用这一形态。 */
 const NAME_REFERENCE_RE = /\{\{\s*([A-Za-z0-9_.\u4e00-\u9fff-]+)\s*\}\}/g
 
-/** 名字哈希（djb2 → base36）：非法官方名改写的确定性后缀。 */
 function shortHash(text) {
   let hash = 5381
   for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0
   return hash.toString(36)
 }
 
-/** 非法官方名的确定性改写：sv_<ascii slug>_<hash>；slug 为空（纯中文名）时只用 hash。 */
 function officialAliasOf(name) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
   return `sv_${slug.length > 0 ? `${slug}_` : ''}${shortHash(name)}`
 }
 
-/**
- * 注册官方 prompt 变量（systemPrompt.variable，按 assembly 求值）：
- *   - 运行时事实（ST 运行时宏 + 时间类）：值随每次 assembly 现算，不再在注册期冻结为空；
- *   - 官方通道文本里被引用、且已声明的内容变量：值 = 会话变量覆盖 ?? 声明值。
- * 非法官方名（中文/大写/连字符）改写成确定性别名并改写文本引用；注册失败的名字退回静态解析。
- * @returns 各配置独立的引用白名单与别名；同一作用域内等价绑定只注册一次。
- */
 function registerOfficialVariables(ctx, configs, warnOnce, keep, shared) {
   const registries = new Map(configs.map((config) => [config, { protect: new Set(), alias: new Map(), registered: new Set() }]))
   const systemPrompt = getService(ctx, 'systemPrompt')
@@ -86,7 +63,6 @@ function registerOfficialVariables(ctx, configs, warnOnce, keep, shared) {
   const reserved = new Set()
   const facts = new Set()
   for (const config of configs) {
-    // 持久值在各正文 provider 被调用时读取，使后卡看到前卡刚提交的变量。
     if (config.params?.templateEvaluation === true || config.variableStore !== undefined) continue
     const referenced = new Set()
     for (const text of config.texts) {
@@ -110,8 +86,6 @@ function registerOfficialVariables(ctx, configs, warnOnce, keep, shared) {
       if (!declared && !isFact) continue
       let official = isFact ? name.toLowerCase() : OFFICIAL_NAME_RE.test(name) ? name : officialAliasOf(name)
       try {
-        // 内容绑定包含局部命名空间：会话覆盖也可以再引用其中的变量。
-        // 纯事实不属于任何配置的内容命名空间，所有大小写变体复用规范名。
         const signature = isFact ? `fact:${official}` : JSON.stringify([config.sourceModuleId, name, config.variableStore === undefined ? Object.entries(config.variables).sort(([a], [b]) => a.localeCompare(b)) : null])
         let binding = bindings.get(signature)
         if (binding === undefined) {
@@ -128,7 +102,6 @@ function registerOfficialVariables(ctx, configs, warnOnce, keep, shared) {
             const snapshot = variablesDisabled ? undefined : config.variableStore?.read(config.sourceModuleId, context)
             const variables = variablesDisabled ? {} : snapshot?.effective ?? config.variables
             const value = Object.hasOwn(variables, source) ? String(variables[source]) : runtimeFactValue(source, session) ?? ''
-            // 变量值内的 {{pick}} 同样要有位置身份（配置 id + 声明名），否则同会话下多个变量的首个 pick 撞值。
             const expanded = Object.hasOwn(snapshot?.session ?? {}, source) ? value
               : interpolateVariables(value, variables, session, undefined, `variable:${config.sourceModuleId}:${config.id}:${name}`, new Set(Object.keys(snapshot?.session ?? {})))
             return officialChannelText(expanded, `variable ${official}`, { alias: new Map(), registered: new Set() }, warnOnce)
@@ -157,25 +130,17 @@ function registerOfficialVariables(ctx, configs, warnOnce, keep, shared) {
   return registries
 }
 
-/** 非法名的引用改写：`{{中文名}}` → `{{sv_中文_<hash>}}`（仅已注册成功的别名）。 */
 function rewriteOfficialAliases(text, alias) {
   if (alias.size === 0) return text
   return text.replace(NAME_REFERENCE_RE, (whole, name) => alias.has(name) ? `{{${alias.get(name)}}}` : whole)
 }
 
-/** agent/request 与 tools/* 层的作用域过滤。 */
 export function matchesAgentScope(config, agent, payload) {
   if (config.audience != null && agent?.session == null) return false
   if (!matchesAudience(config.audience, isDelegated(agent?.session) ? 'subagent' : 'main')) return false
   return matchesModel(config.modelScope, modelOf(payload, agent))
 }
 
-/**
- * 官方插值通道（system-section / runtime-context）出口清洗：本项目解析后仍残留的
- * 引用一律剥离，官方严格插值因此看不到未注册引用（既不抛错也不留字面）。
- * 只在本项目的宽容解析之后调用；其他层（pre-step / agent-request）
- * 不经官方插值，保持原有宽容语义。
- */
 function officialChannelText(text, label, registry, warnOnce) {
   const result = stripUnresolvedRefs(rewriteOfficialAliases(text, registry.alias), registry.registered)
   if (result.stripped.length > 0) {
@@ -185,7 +150,6 @@ function officialChannelText(text, label, registry, warnOnce) {
   return result.text
 }
 
-/** 只合并排序后同来源、同官方档位和位置的连续 merged 卡，不跨过穿插段。 */
 function textLayerGroups(configs) {
   const sorted = [...configs].sort(compareTextPlacement)
   const groups = []
@@ -203,15 +167,12 @@ function textLayerGroups(configs) {
   return groups
 }
 
-/** system-section:注册静态 system prompt 段(支持官方 {{variable}} 渲染与 merged 拼接)。 */
 function wireSystemSections(ctx, configs, registry, warnOnce, keep, ordered, sourceError) {
   const systemPrompt = getService(ctx, 'systemPrompt')
   if (systemPrompt === undefined || typeof systemPrompt.section !== 'function') {
     if (configs.length > 0) warnOnce(`${name}: systemPrompt service unavailable — system-section configs skipped`)
     return
   }
-  // 人设段（deployment:persona-prefix/suffix）由官方 @deepseek-ai/dsh-persona 行注册
-  // （preset.yml 顶层 persona 段驱动）；本层只处理其余 system-section 配置。
   for (const group of textLayerGroups(configs)) {
     const base = group[0]
     try {
@@ -234,7 +195,6 @@ function wireSystemSections(ctx, configs, registry, warnOnce, keep, ordered, sou
         ...(base.params?.complete === true ? { complete: true } : {}),
       }), `${name}: section ${base.id}`)
       ordered.sections.push(orderedEntry(entryName, base))
-      // suppressRuntimeContext 抑制该 scope 的动态 runtime-context 快照（多段重复调用幂等）。
       if (base.params?.suppressRuntimeContext === true) {
         keep(systemPrompt.suppressRuntimeContext(), `${name}: suppressRuntimeContext ${base.id}`)
       }
@@ -252,7 +212,6 @@ async function resolvedContextText(ctx, config, context, registry, warnOnce) {
   if (context.signal?.aborted || resolved == null) return ''
   if (config.fill === 'soul-self') return resolved.text ?? ''
   const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.sourceModuleId, context)
-  // 声明值是默认层：variableStore 的 effective 只覆盖同名键，不能把未覆盖的声明整体吞掉。
   const declared = config[SESSION_VARIABLES_DISABLED] === true ? {} : config.variables ?? {}
   const variables = { ...declared, ...snapshot?.effective, ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}) }
   const literalKeys = new Set(Object.keys(snapshot?.session ?? {}).filter(key => !Object.hasOwn(resolved.variables ?? {}, key)))
@@ -260,7 +219,6 @@ async function resolvedContextText(ctx, config, context, registry, warnOnce) {
     const texts = config.texts.length ? config.texts : [resolved.text ?? '']
     return officialChannelText(await renderTemplateAsync({ ...config, texts }, context, { enabled: config[SESSION_VARIABLES_DISABLED] !== true, warn: warnOnce }), `runtime-context ${config.id}`, registry, warnOnce)
   }
-  // 模板位置身份 = 配置 id（texts 合并与 resolved.text 是同一位置的两个互斥分支）；缺省会退化成 [会话, 出现序号]。
   const rendered = config.texts.length > 0 ? interpolateVariables(config.texts.join('\n\n'), variables, session, undefined, config.id, literalKeys)
     : typeof resolved.text === 'string' ? interpolateVariables(resolved.text, variables, session, undefined, config.id, literalKeys) : ''
   return officialChannelText(rendered, `runtime-context ${config.id}`, registry, warnOnce)
@@ -280,7 +238,6 @@ function contextHolder() {
   }
 }
 
-/** 条件化文本保留官方排序占位；仅在本次真实 assembly 填充，不缓存 context 身份。 */
 function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, ordered, sourceError) {
   if (!configs.length) return []
   const systemPrompt = getService(ctx, 'systemPrompt')
@@ -293,9 +250,6 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
     const section = layer === 'system-section'
     const base = group[0]
     const entryName = textRegistrationName(base, section ? 'sectionName' : 'contextName')
-    // runtime-context 在官方 refreshContext 里按注册 provider 重算：provider 必须返回当前文本，
-    // 否则 assemble 钩子的填充会在请求前被 marker 覆盖。system-section 不重算，仍用 marker 占位。
-    // 步骤优先分区；裸装配才按 Agent，refresh 由适配器投影原装配的步骤。
     const holderOf = section ? undefined : contextHolder()
     try {
       keep(systemPrompt[section ? 'section' : 'context']({
@@ -356,7 +310,6 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
 
 }
 
-/** runtime-context:注册运行时上下文；静态文本支持 merged，动态策略在官方 assembly waterfall 中填充。 */
 function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered, sourceError) {
   const disposers = []
   const systemPrompt = getService(ctx, 'systemPrompt')
@@ -364,8 +317,6 @@ function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered
     if (configs.length > 0) warnOnce(`${name}: systemPrompt service unavailable — runtime-context configs skipped`)
     return disposers
   }
-  // 模板专属策略（strategyDir 懒加载）与 placeholder 一样由 waterfall 按 assembly 消费
-  // resolve——`config.resolve` 只在这两层被调用，按静态注册会让「配了没效果也不报错」。
   const needsResolver = (config) => config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy)
   const staticConfigs = configs.filter((config) => !needsResolver(config))
   for (const group of textLayerGroups(staticConfigs)) {
@@ -390,8 +341,6 @@ function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered
       warnOnce(`${name}: runtime-context config ${base.id} failed: ${String(error?.message ?? error)}`)
     }
   }
-  // 官方 provider 必须同步：注册函数 provider 读取 holder，再在 waterfall 中填充。
-  // 官方 refreshContext 会用注册 provider 重算 contexts；返回 holder 当前值，填充才不会被 reset。
   const placeholders = configs.filter(needsResolver)
     .sort(compareTextPlacement)
   if (placeholders.length === 0) return disposers
@@ -401,7 +350,6 @@ function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered
   for (const config of placeholders) {
     try {
       const contextName = textRegistrationName(config, 'contextName')
-      // 同 Agent 的不同步骤也各有文本槽，不能用最新一次正文覆盖重试。
       const holderOf = contextHolder()
       keep(systemPrompt.context({
         name: contextName,
@@ -441,8 +389,6 @@ function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered
 }
 
 /**
- * 插件来源的 user 消息：与 anchor-turn / progress-reminder 同一形状。
- *
  * `kind` 必须是**生产者名**而不是裸 `plugin`：会话格式 v4 把 `{ kind: 'plugin', plugin }`
  * 列为退役包装并直接拒绝（`dsh-session-format-v3-to-v4` 的 `assertV4MessageSources` /
  * `assertV4SourceRowAdmission` 一律抛 `format v4 message requires a producer-owned source kind`），
@@ -458,7 +404,6 @@ export function pluginMessage(prefix, text, summary) {
   }
 }
 
-/** 层级文本：按声明变量插值后按空行拼接；不走官方插值通道（非 system-section）。 */
 function layerText(config, agent, warnOnce) {
   try {
     if (config.params?.templateEvaluation === true) return renderTemplate(config, { agent }, { enabled: config[SESSION_VARIABLES_DISABLED] !== true, warn: warnOnce })
@@ -475,48 +420,15 @@ function layerText(config, agent, warnOnce) {
   }
 }
 
-/**
- * 轮次停止层（`turn-stop` 与续跑动作）的续跑上限：**每个来源（模块）**每轮 1 次、
- * 每会话 3 次，均为引擎常量。不暴露为配置——强制续跑失控会把会话卡在停不下来的
- * 循环里；官方桥在同一位置也只留了 TODO(stop-loop-guard) 而未实现上限。
- */
 export const TURN_STOP_MAX_PER_TURN = 1
 export const TURN_STOP_MAX_PER_SESSION = 3
 
-/** 会话内保留的轮次计数上限（与 deliberation-gate 同规模）。 */
 export const TURN_STOP_MAX_TRACKED_TURNS = 8
 
-/**
- * 续跑预算（唯一实现）：所有 turn-stop 注入共用它，
- * 上限是引擎常量而不是配置——强制续跑失控会把会话卡在停不下来的循环里。
- * **一份预算覆盖一个来源模块**（规则运行时按模块传入同一份），因此同模块的多条
- * turn-stop 动作合计每轮 1 次、每会话 3 次。
- * 三步语义刻意与迁移前逐行一致：
- *   entry(...)    取条目（含创建与超限轮次淘汰的副作用），在条件判定**之前**调用；
- *   available(...) 只读判定，不落账；
- *   claim(...)    落账，必须在 steer **之前**调用（steer 抛错也不允许重试越过预算）。
- */
 export function createTurnStopBudget() {
-  /**
-   * 会话预算条目（`sessionState`：统一访问接口，策略逐条声明）。
-   *
-   * 键类型 `session.id`；淘汰策略超限 `clear()` 全清（与迁移前的会话态记账同档：
-   * 第 `MAX_TRACKED_SESSIONS` 个会话仍会清空整个容器）；**不声明复位**——预算是纯增量、
-   * 不可从事件流重建的计数（与 `progress-reminder` 同档），丢失时机必须与迁移前逐字一致，
-   * compaction 也不重置它。
-   *
-   * 本函数没有 ctx，只有 turn-stop 注入消费预算。
-   * `sessionState` 只在声明了 `reset` 时才读 ctx，因此这里传
-   * `undefined` 合法且零开销（详见 shared.mjs 的 JSDoc 与 test/engine/session-state.test.mjs）。
-   */
   const state = sessionState(undefined, () => ({ turns: new Map(), total: 0 }))
 
   const stateOf = (sessionId, turn) => {
-    // 对外仍是 `(sessionId, turn)`：按 id 造一次性键宿主，`keyOf` 取的就是 `.id`，与旧的
-    // 记账写法写进同一个槽位、同一个 clear 时机。
-    // 唯一差异在**无 id 的会话**（`sessionId === undefined`）：`sessionState` 刻意不记账
-    // （见 shared.mjs），下方 turn-stop 层在 `entry()` 前守卫 `session?.id === undefined`，
-    // 故该路径不可达；这里兜底一个新条目，避免将来误用时抛 TypeError。
     const entry = state.get({ id: sessionId }) ?? { turns: new Map(), total: 0 }
     if (!Number.isFinite(turn)) return entry
     if (!entry.turns.has(turn) && entry.turns.size >= TURN_STOP_MAX_TRACKED_TURNS) {
@@ -540,11 +452,6 @@ export function createTurnStopBudget() {
   }
 }
 
-/**
- * turn-stop：命中条件时阻止本轮停止并强制续跑一步，上限在引擎内。
- * options.turnStopBudgets 由调用方传入时按同一份预算记账（规则运行时按模块一份），
- * 缺省仍按 sourceModuleId 各建一份。
- */
 function wireTurnStops(ctx, configs, warnOnce, on, turnStopBudgets) {
   const disposers = []
   if (configs.length === 0) return disposers
@@ -567,7 +474,6 @@ function wireTurnStops(ctx, configs, warnOnce, on, turnStopBudgets) {
         if (!budget.available(entry, turn)) return
         const text = layerText(config, agent, warnOnce)
         if (text.length === 0) return
-        // 计数在 steer 之前落账：steer 抛错也不允许下一步重试越过预算。
         budget.claim(entry, turn)
         const message = pluginMessage(`turn-stop-${config.id}`, text, `turn-stop ${config.id}`)
         agent.steer({ ...message, source: { ...message.source, ...identityStampOf(config), ...actionStamp(config, session) } })
@@ -579,7 +485,6 @@ function wireTurnStops(ctx, configs, warnOnce, on, turnStopBudgets) {
   return disposers
 }
 
-/** 沿官方持久 session 血缘找根会话，不根据当前 UI 会话或预设名称猜测。 */
 function mainSessionForChild(ctx, id) {
   const agents = getService(ctx, 'agents')
   const sessions = getService(ctx, 'sessions')
@@ -598,14 +503,10 @@ function mainSessionForChild(ctx, id) {
   }
 }
 
-/** 子代理生命周期：启动注入子代理；结束默认观察，可显式给所属主会话投递上下文。 */
 function wireSubagentEvents(ctx, configs, warnOnce, on) {
   const disposers = []
   const startConfigs = configs.filter((config) => config.layer === 'subagent-start')
   const endConfigs = configs.filter((config) => config.layer === 'subagent-end')
-  // B4 保留原状（不迁 `sessionState`）：键是 `runId`（运行标识）而不是 session，不属于
-  // 「按会话索引」的会话态，套统一接口会把语义挪到错误的键上；它的 `delete(最旧)` 也是与
-  // `clear()` 不同的另一档淘汰策略，无等价证明前保留。
   const runs = new Map()
   if (endConfigs.length > 0) {
     disposers.push(ctx.on('subagent/start', (info) => {
@@ -614,7 +515,6 @@ function wireSubagentEvents(ctx, configs, warnOnce, on) {
       const session = child?.session ?? getService(ctx, 'sessions')?.get?.(info.id)
       if (session === undefined) return
       const mainId = mainSessionForChild(ctx, info.id)
-      // shortcut: 有界运行记录；极端并发超过上限时，结束事件仍可通过存活会话血缘定位。
       if (runs.size >= MAX_TRACKED_SESSIONS) runs.delete(runs.keys().next().value)
       runs.set(info.runId, { id: info.id, mainId, agent: child, session, model: modelOf(info, child) })
     }))
@@ -657,7 +557,6 @@ function wireSubagentEvents(ctx, configs, warnOnce, on) {
           if (!actionMatches(config, frame)) continue
           if (!matchesModel(config.modelScope, modelOf(frame.subject))) continue
           if (config.params?.action !== 'inject-main') {
-            // 模板本意是逐次记录；命中本身已由装配实例的判定账本记 hit，这里不占告警名额。
             ctx.logger?.info?.(`${name}: subagent-end ${config.id} matched (observe only)`)
             continue
           }
@@ -674,7 +573,6 @@ function wireSubagentEvents(ctx, configs, warnOnce, on) {
           if (delivered === undefined) { delivered = new Map(); subagentEndDeliveries.set(main.session, delivered) }
           const key = `${info.runId}:${config.id}`
           if (delivered.has(key)) continue
-          // shortcut: 会话内保留最近的投递记录；超大历史改用持久事件索引时可取消此上限。
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value)
           delivered.set(key, true)
           main.inject(pluginMessage(`subagent-end-${config.id}`, text, `subagent-end ${config.id}`))
@@ -687,25 +585,16 @@ function wireSubagentEvents(ctx, configs, warnOnce, on) {
   return disposers
 }
 
-/** 注册名与序号：字段只在注册点算一次，重排器只消费这里的结果。 */
 function orderedEntry(name, config) {
   return { name, sequence: config.sequence ?? config.order ?? 0, order: config.order ?? 0 }
 }
 
-/**
- * 实际注册名按 configOrder（sequence）排序；同序号保持注册序，同名只留一次。
- * 名字来自注册点而不是事后从 configs 推导，避免 regular/conditional/placeholder 三条路径漂移。
- */
 function orderedNamesOf(entries) {
-  // configOrder 优先；同序号回到官方 order（而不是接线顺序），最后 stable 保留注册顺序。
   return [...new Set([...entries]
     .sort((left, right) => left.sequence - right.sequence || (left.order ?? 0) - (right.order ?? 0))
     .map((entry) => entry.name))]
 }
 
-/**
- * 运行时上下文按 configOrder 回填插件登记的槽位；其余上下文沿用宿主顺序。
- */
 function registerDeliveryOrder(ctx, keep, collection, names) {
   if (typeof names !== 'function' && names.length < 2) return
   keep(ctx.on('system-prompt/assemble', async (assembly, context, next) => {
@@ -726,15 +615,7 @@ function registerDeliveryOrder(ctx, keep, collection, names) {
   }, { prepend: true }), `${name}: ${collection} order`)
 }
 
-/**
- * 把非 pre-step 提示词配置接入其声明的官方层级通道。
- * @param options.agent 当前 ctx 所属的真实 Agent；固定效果的受众在注册前匹配。
- * @param options.turnStopBudgets 可选的续跑预算映射（键 = 模块 id，来源缺失用空串兜底）；
- *   规则运行时按模块传入同一份，使同模块的 turn-stop 动作共享上限。
- * @returns 聚合 disposer：回收监听器及段/上下文/变量注册；后者也绑定 ctx fiber，重复释放幂等。
- */
 export function wireLayers(ctx, configs, warnOnce, options = {}) {
-  // 固定效果必须在目标 Agent 注册前筛选；空正文不能撤销官方 complete/suppress 声明。
   configs = configs.filter(config => {
     if (config.layer !== 'system-section' || config.audience == null
       || config.params?.complete !== true && config.params?.suppressRuntimeContext !== true) return true
@@ -742,7 +623,6 @@ export function wireLayers(ctx, configs, warnOnce, options = {}) {
     return matchesAudience(config.audience, isDelegated(options.agent.session) ? 'subagent' : 'main')
   })
   configs = [...configs].sort(compareConfigSequence)
-  // 没有注入通道的层（`tool-pipeline`）在这里没有分派：显式告警一次，别让 config 级入口静默丢弃。
   for (const config of configs) {
     if (!INJECTION_LAYERS.includes(config.layer)) warnOnce(`${name}: ${config.id}: layer ${String(config.layer)} 没有注入通道，已跳过（工具链的裁决请用 decision / append-context）`)
   }
@@ -759,8 +639,6 @@ export function wireLayers(ctx, configs, warnOnce, options = {}) {
     for (const release of owned.splice(0).reverse()) { try { release() } catch {} }
   }
   try {
-    // 注册即纳入 owned，后续注册失败也能释放已取得的变量和监听器。
-    /** 实际注册名与序号：重排器只认这里，不从 configs 反推。 */
     const ordered = options.ordered ?? { sections: [], contexts: [] }
     const registry = registerOfficialVariables(ctx, configs.filter((config) => config.layer === 'system-section' || config.layer === 'runtime-context'), warnOnce, keep, options.sharedVariables)
     const conditional = configs.filter(config => ['system-section', 'runtime-context'].includes(config.layer)
@@ -788,7 +666,6 @@ export function wireLayers(ctx, configs, warnOnce, options = {}) {
   }
 }
 
-/** 按实际文本组保留注册；共享排序投影变化不撤销未变化组的 provider。 */
 export function createLayerRuntime(ctx, warnOnce, options = {}) {
   let records = []
   let sectionNames = []

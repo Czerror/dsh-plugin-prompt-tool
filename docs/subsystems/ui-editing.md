@@ -2,14 +2,6 @@
 
 ## 首屏读取与更新
 
-    打开任一原生工作台入口
-      -> 激活独立 WorkspaceStoreOwner 并按需 store.load()
-      -> bridgeCall("bootstrap") 聚合 descriptor、meta、变量和 promptConfigs
-      -> fieldsFromView() 合并 value/base 与 moduleParams
-      -> useRuleEditor() 去重读取 /rules，建立正文、settings、variables 的 revisions 基线
-      -> /models 按需加载并缓存模型目录
-      -> page selector 订阅 fields 引用
-
 bootstrap 是首屏聚合请求，不因筛选或输入字符增加 bridge 请求。模型目录保持惰性加载；筛选、状态筛选和搜索在客户端完成。
 
 `bootstrap` 对显式模块目录只解析一次，身份、参数、能力、变量及配置投影来自同一份定义。没有模块主语时的字段缺席规则见 [Bridge 主语](ui-bridge.md#模块主语策略)。

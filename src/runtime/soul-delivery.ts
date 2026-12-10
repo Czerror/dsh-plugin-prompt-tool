@@ -1,4 +1,3 @@
-/** SELF 可见投递协议；不拥有业务授权或贡献裁剪。 */
 import { createHash } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SoulSelfParts } from '../host/soul-self.ts'
@@ -73,7 +72,6 @@ export function createSoulDelivery() {
 export function proposeSoulDelivery(parts: SoulSelfParts, previous: SoulDeliverySource['soulDelivery'] | undefined, sessionId: string, audience: string, budget: number, waterKnown: boolean) {
   const entries = [['identity', parts.identity], ...parts.learning.map(row => [row.id, row.text]), ...parts.facts.map(row => [row.id, row.text])] as Array<[string, string]>
   const current = Object.fromEntries(entries.map(([key, text]) => [key, digest(text)]))
-  // 未知不是恢复正常；仅保留已送达警告的摘要，不缓存其正文。
   if (!waterKnown && previous?.parts['pressure:warning']) current['pressure:warning'] = previous.parts['pressure:warning']
   let summary = summarize(current)
   if (previous?.digest === summary) return null

@@ -4,7 +4,6 @@ import css from './HintTooltip.module.css'
 import { fitHintTooltipPosition, type HintTooltipPosition } from './hint-tooltip-position.ts'
 import { shouldLockFocus } from './hint-tooltip-focus.ts'
 
-/** 悬停延迟：与 pointer 模式保持一致，失焦回到悬停时复用同一节奏。 */
 const HOVER_DELAY_MS = 500
 
 interface HintAnchorProps {
@@ -18,7 +17,6 @@ interface HintAnchorProps {
   'aria-describedby'?: string
 }
 
-/** 统一说明浮窗：只复用宿主视觉 token；定位走 body portal，悬停跟随指针，聚焦跟随控件。 */
 export function HintTooltip(props: { label: string; children: ReactElement<HintAnchorProps> }): ReactNode {
   const id = useId()
   const anchor = useRef<HTMLElement | null>(null)
@@ -29,7 +27,6 @@ export function HintTooltip(props: { label: string; children: ReactElement<HintA
   const pointerDownAt = useRef(0)
   const triggers = useRef({ hover: false, focus: false })
   const [position, setPosition] = useState<HintTooltipPosition | null>(null)
-  // Switch 等函数组件不透传 ref/焦点事件；只为这种锚点补一个可冒泡的 DOM owner。
   const source: ReactElement<HintAnchorProps> = typeof props.children.type === 'string'
     ? props.children : <span>{props.children}</span>
   const childRef = source.props.ref
@@ -70,7 +67,6 @@ export function HintTooltip(props: { label: string; children: ReactElement<HintA
       setPosition(null)
       return
     }
-    // 鼠标仍悬停时不要立刻弹出：点击后按钮失焦会瞬间闪一次；回到悬停延迟。
     showTimer.current = setTimeout(() => {
       showTimer.current = null
       setPosition({ kind: 'pointer', ...pointer.current })
@@ -163,8 +159,6 @@ export function HintTooltip(props: { label: string; children: ReactElement<HintA
         return
       }
       focusTarget.current = event.target instanceof HTMLElement ? event.target : null
-      // 鼠标点击也会触发 focus（checkbox 等控件点击后同样匹配 :focus-visible）：
-      // 只有键盘聚焦才锁定聚焦说明，否则点击按钮后它失焦或卸载会让浮窗在旁边闪一次。
       const keyboard = shouldLockFocus({ element: focusTarget.current ?? event.currentTarget, pointerDownAt: pointerDownAt.current, now: Date.now() })
       triggers.current.focus = keyboard
       cancelShow()

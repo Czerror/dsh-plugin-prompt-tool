@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 
 export const MAX_REFERENCE_CHARS = 8192
 
-/** seq 是持久日志身份；不排序为数值区间，也不以相同正文替代。 */
 export function sessionReferenceText(events, seqs) {
   if (!Array.isArray(seqs) || seqs.length === 0 || seqs.length > 2048 || new Set(seqs).size !== seqs.length || seqs.some(seq => !Number.isSafeInteger(seq) || seq < 0)) throw new Error('检索引用事件身份无效')
   const bySeq = new Map(events.map(event => [event.seq, event]))

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/** 从共享参数目录、九层契约和真实模板重建根 module.yml；YAML 统一使用 Document API。 */
 import { readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
@@ -11,9 +10,7 @@ import { compileRules } from '../engine/rule-spec.mjs'
 
 const root = new URL('../', import.meta.url)
 const output = new URL('module.yml', root)
-/** 退役入口不进入参考清单；旧声明需显式转换，运行时不兼容双读。 */
 const RETIRED_MODULE_NAMES = new Set(['prompt-config-engine', 'declared-triggers'])
-/** 只有本地源目录：官方切块已随「与预设彻底解耦」清理，`library/` 不再存在。 */
 const moduleNames = readdirSync(new URL('engine/compositions/source/local/', root))
   .filter(name => name.endsWith('.yml'))
   .map(name => name.slice(0, -4))
@@ -48,7 +45,6 @@ const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsW
   if (template.errors.length) throw template.errors[0]
   const spec = template.toJS()
   spec.enabled = false
-  // 顶层 layer 提供注入缺省层与展示归属；取不到时使用动作自己的层。
   const layer = spec.layer ?? spec.then.find(action => action.kind === 'inject-text')?.config?.layer
   const contract = LAYER_CONTRACTS[layer]
   for (const action of spec.then) {

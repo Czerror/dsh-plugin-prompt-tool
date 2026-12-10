@@ -19,7 +19,6 @@ export function validatePersonaAction(action) {
   if (action.waterfallPosition !== undefined && action.waterfallPosition !== 'default') throw new TypeError('persona is prepared before assemble; waterfallPosition is not supported')
 }
 
-/** 已获准动作的完整候选；所有校验和正文求值都早于撤销旧注册。 */
 export function planPersonaActions(entries, context, prompt, adapter, variableStore, warn, preview = false) {
   const flags = {}
   for (const { action } of entries) for (const field of ['complete', 'includeRuntimeContext']) {
@@ -54,7 +53,6 @@ export function planPersonaActions(entries, context, prompt, adapter, variableSt
     identityEntries: entries.filter(entry => entry.action.stripDefaultIdentity !== undefined) }
 }
 
-/** 变换已接受装配，不重读 provider，也不接管原声明的生命周期。 */
 export function stripPersonaIdentity(assembly, plan, report, agentId) {
   let result = assembly
   for (const entry of plan?.identityEntries ?? []) {
@@ -64,7 +62,7 @@ export function stripPersonaIdentity(assembly, plan, report, agentId) {
     const matched = !(target === 'preset' && plan.customPrefix) && typeof section?.text === 'string' && (target === 'preset'
       ? section.text.startsWith(identity) && /^(?:\s|$)/.test(section.text.slice(identity.length)) : section.text === identity)
     try { report?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${target}`, outcome: 'hit',
-      identityOutcome: matched ? 'matched' : 'target-mismatch', definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId }) } catch { /* 诊断不改变装配 */ }
+      identityOutcome: matched ? 'matched' : 'target-mismatch', definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId }) } catch {}
     if (matched) {
       const transform = value => value?.name === name ? { ...value, text: section.text.slice(identity.length) } : value
       result = { ...result, sections: result.sections.map(transform) }

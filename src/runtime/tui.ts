@@ -1,4 +1,3 @@
-/** /prompt-tool 命令：读取规则定义，通过统一事务切换总开关与互斥组。 */
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import type { ModelDetection } from './models.ts'
@@ -18,16 +17,13 @@ import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { moduleImportPreview } from '../host/module-package.ts'
 import { userModulesDir } from '../host/module-dirs.ts'
 
-/** dsh-tui 全局开关：键名与 settings 路径一致（settings mutate）。 */
 const TUI_GLOBAL_SWITCHES: ReadonlyArray<readonly [key: string, label: string]> = [
   ['modulesEnabled', '模块运行总开关'],
 ]
 
-/** dsh-tui 参数开关：写激活模块 module.yml（settings 不再承载引擎参数）。 */
 const TUI_PARAM_SWITCHES = Object.entries(ENGINE_PARAM_DEFINITIONS)
   .filter(([, definition]) => definition.kind === 'boolean').map(([key]) => [key, key] as const)
 
-/** 激活模块参数（status 显示与参数开关来源；settings 不再承载引擎参数）。 */
 function readModuleParams(moduleDir: string | undefined): Record<string, unknown> {
   if (moduleDir === undefined || moduleDir.length === 0) return {}
   try {
@@ -63,13 +59,11 @@ function renderTuiStatus(source: TuiSource, params: Record<string, unknown>, rul
   return lines.join('\n')
 }
 
-/** 详情呈现唯一声明，不把动作投影误当可独立启停的配置。 */
 function renderConfigDetail(id: string, rules: RuleDefinition[]): string {
   const rule = rules.find(item => item.id === id)
   return rule === undefined ? `未找到规则 ${id}` : JSON.stringify(rule, null, 2)
 }
 
-/** 解析 on/off/toggle 三种输入。 */
 function parseTuiBoolean(token: string | undefined, current: boolean): boolean | undefined {
   if (token === 'on') return true
   if (token === 'off') return false
@@ -83,13 +77,6 @@ function asCommandAction(token: string): CommandAction | undefined {
   return token === 'on' || token === 'off' || token === 'toggle' ? token : undefined
 }
 
-/**
- * 解析可含空格的标识符与末尾动作。
- *
- * 斜杠命令没有 shell 引号语义，因此动作只认“最后一个独立 token”。config 的
- * 详情形态没有动作；只有去掉末尾动作后的候选 id 已存在时才把末尾 token 视为
- * 动作，避免把普通 id 误拆。
- */
 function parseIdentifierAndAction(
   tokens: readonly string[],
   exists: (id: string) => boolean,
@@ -104,10 +91,8 @@ function parseIdentifierAndAction(
   return { id: tokens.join(' ') }
 }
 
-/** 参数保存回调：写这次显式声明的模块 module.yml；失败必须抛给命令层渲染为错误。 */
 export type SaveModuleParam = (moduleId: string, key: string, value: unknown) => void | Promise<void>
 
-/** 通过 DSH 命令注册表暴露 /prompt-tool，Web 与 dsh-tui 都能执行。 */
 export function registerTuiCommand(
   ctx: Context,
   ns: string,
@@ -120,7 +105,6 @@ export function registerTuiCommand(
   knowledge?: () => SoulKnowledgeOwner | undefined,
 ): void {
   ctx.inject(['settings'], (sctx: Context) => {
-    /** 用户显式声明过的 TUI 会话主语（按发起命令的 Agent）：只记用户说的，不持久化、不跨会话共享。 */
     const sessionSubjects = new Map<string, string>()
     const upgradePreviews = new Map<string, { owner: SoulKnowledgeOwner; revision: string | null; preview: string }>()
     return sctx.commands.register({
@@ -176,7 +160,6 @@ export function registerTuiCommand(
             return { kind: 'success', text: JSON.stringify(result) }
           } catch (error) { return { kind: 'error', text: `知识库操作拒绝：${String((error as Error).message)}` } }
         }
-        // 命令由用户直接调用；JSON 保留来源路径中的空格，不经过 token 拆分。
         const dataImport = /^data-import\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
         if (dataImport) {
           try {
@@ -204,8 +187,6 @@ export function registerTuiCommand(
             '      /prompt-tool config <id> on|off|toggle\n' +
             '模块参数与规则读写要先声明主语（`module <模块id>`，可写在单条命令前覆盖）；没有声明就没有目标。',
         })
-        // 主语由**用户自己声明**：`module <模块id>` 记到该 Agent 的会话上，也可写在单条命令前覆盖。
-        // 插件不猜目标；没声明过就不调用任何模块写盘路径。
         const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)
         const sessionKey = invocation.agent?.id ?? ''
         const declares = raw[0] === 'module'
@@ -222,9 +203,7 @@ export function registerTuiCommand(
         const noTarget = (): CommandResult => ({ kind: 'error', text: declared === undefined
           ? '没有声明模块目标：用 /prompt-tool module <模块id> 声明本次会话主语，或写成 /prompt-tool module <模块id> …'
           : `未找到模块 ${declared}：模块存储根下没有 ${declared}/module.yml` })
-        // 声明不成立就不记：错 id 不能把会话主语悄悄换掉。
         if (declares && (declared === undefined || moduleDir.length === 0)) return noTarget()
-        /** 子命令形状确认后才记主语：`module A <非法子命令>` 只报用法，不动会话主语。 */
         const commitSubject = (): void => { if (declares && declared !== undefined) sessionSubjects.set(sessionKey, declared) }
         const persistModuleParam = async (key: string, value: unknown): Promise<CommandResult | undefined> => {
           if (declared === undefined || moduleDir.length === 0) return noTarget()
@@ -300,7 +279,6 @@ export function registerTuiCommand(
           return usage()
         }
         const globalSwitch = TUI_GLOBAL_SWITCHES.some(([candidate]) => candidate === key)
-        // 模块参数必须声明主语；没有声明就没有目标，不回退任何默认模块。
         if (!globalSwitch && (declared === undefined || moduleDir.length === 0)) return noTarget()
         commitSubject()
         const currentValue = globalSwitch ? source[key as keyof PromptSettings] : params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
@@ -312,7 +290,6 @@ export function registerTuiCommand(
         if (globalSwitch) {
           await sctx.settings.mutate(ns, modulesEnabledOps(next))
         } else {
-          // 参数开关：写这次声明的模块 module.yml（settings 不再承载引擎参数）。
           const failure = await persistModuleParam(key, next)
           if (failure !== undefined) return failure
         }

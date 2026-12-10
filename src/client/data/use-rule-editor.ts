@@ -6,10 +6,8 @@ import type { DraftsPort, RuleEditingPort } from './store-ports.ts'
 
 export interface ModuleRuleEditor { moduleId: string; draft: RulesDraft; editor: RuleEditor }
 
-/** 规则编辑器从 store 转交出去的能力面：草稿池与规则事务。 */
 export type RuleEditorStore = DraftsPort & RuleEditingPort
 
-/** 规则按模块共享草稿；读取集合＝装配集合里各模块自己的 id（没有「当前模块」特例）。 */
 export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly string[]): ModuleRuleEditor[] {
   const identity = JSON.stringify([...new Set(moduleIds)].filter(Boolean))
   const ids = useMemo(() => JSON.parse(identity) as string[], [identity])
@@ -31,7 +29,6 @@ export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly
       isCurrent: () => active.current.includes(moduleId), changed: () => store.publishDrafts(moduleId),
     }) }
   }), [identity, store.editorDrafts, store.enqueueRuleTask, store.publishDrafts, store.reconcileRules])
-  // 未加载的草稿才重读：全局加载（改总闸、导入）会把 loaded 清成 false，届时按各模块主语重取一次。
   const pending = editors.filter(({ draft }) => !draft.loaded && !draft.retryCreate).map(({ moduleId }) => moduleId).join(',')
   useEffect(() => {
     for (const { editor, draft } of editors) if (!draft.loaded && !draft.retryCreate) void editor.load()

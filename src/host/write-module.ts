@@ -1,4 +1,3 @@
-/** 模块完整定义校验与隔离安装候选。 */
 import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
@@ -43,7 +42,6 @@ function removeLegacyArtifacts(directory: string): void {
   for (const name of LEGACY_ARTIFACTS) rmSync(join(directory, name), { recursive: true, force: true })
 }
 
-/** 只有明确传入的非空内容才更新指令文件；空值保留原文件，规则正文由具名切片保存。 */
 function writeContentAssets(directory: string, agentsText?: string): void {
   const path = join(directory, 'agents.md')
   if (typeof agentsText !== 'string' || agentsText.trim().length === 0) return
@@ -51,10 +49,6 @@ function writeContentAssets(directory: string, agentsText?: string): void {
   atomicWriteTextFile(path, agentsText)
 }
 
-/**
- * 把 source 的模块资产复制到已存在的空候选目录，并完成定义身份、内容资产、完整性校验与切片。
- * 候选目录由调用方创建（安装事务或 stage）；helper 不做目录交换。
- */
 export function buildModuleCandidate(
   candidate: string,
   source: string,
@@ -106,7 +100,6 @@ export function buildModuleCandidate(
   finalizeModuleCandidate(candidate, targetId, doc, agentsText, { ...options, builtinSource: isBuiltin ? builtin : undefined })
 }
 
-/** 改名后不再共享原 ID 的内置资产；先补包内快照，再由用户文件覆盖。 */
 function copyBuiltinModuleAssets(candidate: string, sourceId: string): void {
   const builtin = findModuleDir(packageModulesDir(), sourceId)
   if (builtin === undefined || !existsSync(join(builtin, 'assets'))) return
@@ -115,9 +108,6 @@ function copyBuiltinModuleAssets(candidate: string, sourceId: string): void {
   cpSync(assets, join(candidate, 'assets'), { recursive: true })
 }
 
-/**
- * 候选资产已就绪，统一完成模块身份、内容资产、完整校验与切片。
- */
 export function finalizeModuleCandidate(
   candidate: string,
   targetId: string,
@@ -127,13 +117,11 @@ export function finalizeModuleCandidate(
 ): void {
   setModuleDefinitionId(doc, targetId)
   writeContentAssets(candidate, agentsText)
-  // 复制现有用户模块时沿用旧语义：只保证可读与切片重建，不额外用组合/customTools 校验拒绝复制。
   materializeModuleDocument(candidate, doc, options.validate === false ? undefined
     : (snapshot, read) => validateModule(snapshot, undefined, read), options.builtinSource)
   atomicWriteTextFile(join(candidate, MODULE_DEFINITION_FILE), doc.toString())
 }
 
-/** 原地调用只更新内容资产和清理旧产物；安装与复制经候选目录交换。 */
 export function writeModule(options: WriteModuleOptions): string {
   const allowed = ['modulesRoot', 'moduleId', 'targetModuleId', 'sourceDir', 'agentsInstructionText', 'warn']
   const unknown = Object.keys(options).filter(key => !allowed.includes(key))

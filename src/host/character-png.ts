@@ -7,7 +7,6 @@ export function isPngBuffer(buffer: Buffer): boolean {
   return buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
 }
 
-/** host、上传入口与 CLI 共用；完整 chunk 边界及解压上限在读取时检查。 */
 export function decodePngCharacterCard(buffer: Buffer): { jsonText: string; avatar: Buffer } {
   if (!isPngBuffer(buffer)) throw new Error('不是有效的 PNG 文件')
   const chunks: Array<{ keyword: string; text: string }> = []

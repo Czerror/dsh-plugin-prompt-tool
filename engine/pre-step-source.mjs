@@ -1,18 +1,8 @@
-/**
- * pre-step-source — 一次 pre-step 注册所携带的事实。
- *
- * 来源生产者（mountRuleSources / 直接 inject-text）在这里绑定自己的 ctx；执行 owner
- * （coordinator 或独立 apply）只合并来源、检查 promotion 唯一性，并按 rule 分派判定上报。
- * 本模块不做注入、不排序、不读会话。
- */
-
-/** 来源身份前缀的唯一出处；调用方不要再手写 `module:` / `preset:`。 */
 export const moduleSourceId = moduleId => `module:${moduleId}`
 export const presetSourceId = id => `preset:${id}`
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** 来源 ctx 绑定一次；批执行传入的 ctx 不覆盖来源自己的 scope。 */
 export function createPreStepSource(options) {
   if (!isRecord(options)) throw new TypeError('pre-step source options must be an object')
   const { sourceId, configs, ruleActions, ctx, onOutcome, promotion } = options
@@ -50,7 +40,6 @@ export function createPreStepSource(options) {
   }
 }
 
-/** 所有有 owner 的来源必须引用同一个实例；返回该 owner（没有则 undefined）。 */
 export function promotionOwnerOf(sources) {
   const owners = sources.map(source => source.promotion).filter(owner => owner !== undefined)
   if (owners.length > 1 && owners.some(owner => owner !== owners[0])) {
@@ -59,10 +48,6 @@ export function promotionOwnerOf(sources) {
   return owners[0]
 }
 
-/**
- * 合并来源，建立唯一的 promotion owner 与按 rule 分派的判定上报。
- * 有实际工作（configs/ruleActions 非空）却没有 promotion，或 owner 不一致，都 fail loud。
- */
 export function composePreStepSources(sources) {
   if (!Array.isArray(sources)) throw new TypeError('pre-step sources must be an array')
   if (sources.length === 0) return { configs: [], ruleActions: [] }
@@ -78,7 +63,6 @@ export function composePreStepSources(sources) {
   if (hasWork && promotion === undefined) {
     throw new TypeError('pre-step sources need one promotion owner before batch execution')
   }
-  // rule → source sink；只保留首个来源，避免同一条规则被来源重复声明时重复记账。
   const sinks = new Map()
   const collect = (entry, sink) => {
     if (!isRecord(entry) || !isRecord(entry.rule) || typeof sink !== 'function' || sinks.has(entry.rule)) return

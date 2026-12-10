@@ -1,13 +1,10 @@
-/** ST 转换出口的载荷构造：把一条转换中间产物包成 `inject-text` 规则。运行时不调用。 */
 import type { RuleAction, RuleDefinition } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** 这些是规则级字段，不进入动作 payload；层另写入 payload。 */
 const RULE_LEVEL_KEYS = ['name', 'enabled', 'group', 'groupScope', 'exclusive', 'sequence', 'fieldSources', 'origin'] as const
 
-/** 退役策略在入口拒绝：引擎侧本就不认它，静默转换只会产出必然被拒的规则。 */
 function assertConvertible(config: PromptConfigSpec): void {
   if (!record(config) || typeof config.id !== 'string' || config.id.length === 0) throw new TypeError('旧提示词配置必须有 id')
   if (config.strategy === 'custom-fallback') {
@@ -15,7 +12,6 @@ function assertConvertible(config: PromptConfigSpec): void {
   }
 }
 
-/** 可供外部导入复用的纯转换；投递身份、策略与官方位置原样保留。 */
 export function promptConfigToRule(config: PromptConfigSpec): RuleDefinition {
   assertConvertible(config)
   const layer = config.layer ?? 'pre-step'

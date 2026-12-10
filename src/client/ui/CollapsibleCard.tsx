@@ -1,4 +1,3 @@
-/** 通用折叠卡片：设置区块统一折叠入口（除模块列表外全部卡片化）。 */
 import { useId, useState, type HTMLAttributes, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular } from './icons.tsx'

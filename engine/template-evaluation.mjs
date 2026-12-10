@@ -1,4 +1,3 @@
-/** 有界模板解析与原生求值；只返回正文和变更，不持有或写入持久状态。 */
 import { Buffer } from 'node:buffer'
 import { interpolateVariables, isReservedInterpolationName, normalizeMacroSyntax } from './interpolate.mjs'
 
@@ -12,7 +11,6 @@ function byteLength(text) {
   return size
 }
 
-/** JSON 单花括号及字符串内的右括号不构成模板边界。 */
 function macroEnd(text, start, depth = 0) {
   const frames = [{ braces: 0, brackets: 0, quote: false, escape: false }]
   if (depth >= MAX_DEPTH) throw new RangeError('Template depth exceeds 32')
@@ -38,7 +36,6 @@ function macroEnd(text, start, depth = 0) {
   return -1
 }
 
-/** ST 编辑残片不是可执行表达式；只保留顶层尾部未知裸名，不放宽操作或嵌套语法。 */
 function isLiteralFragment(text) {
   const match = /^\{\{\s*([A-Za-z0-9_.\u4e00-\u9fff-]+)\s*\}?$/.exec(text.trimEnd())
   if (!match) return false
@@ -47,7 +44,6 @@ function isLiteralFragment(text) {
     && !/^(?:(?:session|module|global|runtime)(?:\.|$)|(?:set|add|get|inc|dec)(?:global)?var$|char$|charifnotgroup$|user$|trim$|ERA$)/i.test(key)
 }
 
-/** 转换端和求值端共用边界与预算；出现身份不含正文字符偏移。 */
 export function transformTemplate(text, macro) {
   let work = 0, occurrence = 0
   function walk(source, depth = 0) {
@@ -78,7 +74,6 @@ export function transformTemplate(text, macro) {
   return walk(text)
 }
 
-/** 当前层第一个分隔符；嵌套表达式里的分隔符属于子表达式。 */
 export function splitTemplateArgument(text) {
   for (let index = 0; index < text.length; index++) {
     if (text.startsWith('{{', index)) {
@@ -93,7 +88,7 @@ export function splitTemplateArgument(text) {
 function addValue(value, increment) {
   const current = value || '0'
   let parsed
-  try { parsed = JSON.parse(current) } catch { /* 非 JSON 继续按数值或文本处理。 */ }
+  try { parsed = JSON.parse(current) } catch {}
   if (Array.isArray(parsed)) { parsed.push(increment); return JSON.stringify(parsed) }
   if (Number.isNaN(Number(increment)) || Number.isNaN(Number(current))) return (value || '') + increment
   const result = Number(current) + Number(increment)

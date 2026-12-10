@@ -144,8 +144,6 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: 'OLD HISTORY' }], source: { kind: 'user' } }))
   await manage({ action: 'enable' })
   await owner.observe(dir, agent.session.id)
-  // Commands.execute appends command lifecycle events; the runtime observes them
-  // before the command handler reaches the knowledge CAS queue.
   const commandAgentHandle = await root.agents.create({ sessionId: 'command-cas', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   handles.push(commandAgentHandle)
   const commandAgent = commandAgentHandle.agent

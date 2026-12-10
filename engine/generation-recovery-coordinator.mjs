@@ -2,7 +2,6 @@ import { historyEvents } from './history.mjs'
 
 const visible = content => Array.isArray(content) && content.some(block => block.type !== 'reasoning' && (block.type !== 'text' || block.text?.trim()))
 
-/** 候选只在 durable turn/end 后发布；流与结算共用官方 turn/step。 */
 export function recoveryCoordinator(ctx, agent, config, options, isActive) {
   let frame
   let emitted
@@ -31,7 +30,6 @@ export function recoveryCoordinator(ctx, agent, config, options, isActive) {
   return {
     mark(reason) { if (frame && !frame.signal?.aborted) frame.reason = reason },
     dispose() { offRequest(); offEvent() },
-    // 迟到idle回调不能跨过新的用户执行边界。
     unchanged(candidate) {
       const latest = historyEvents(agent.session).findLast(event => event.type === 'turn/start')
       return !latest || latest.data?.turn === candidate.turn

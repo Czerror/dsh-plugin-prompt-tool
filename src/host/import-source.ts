@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Document, parseDocument, YAMLMap } from 'yaml'
-// 引擎 ESM 是权威校验实现，由构建器同源打包。
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { assertCanonicalRuleSource } from './module-slices.ts'
 import { ruleInjections } from './rule-content.ts'
@@ -37,7 +36,6 @@ export function decodeAssetFile(file: AssetFile): Buffer {
   return bytes
 }
 
-/** 校验传输路径和字节；外层目录由载体入口剥离一次，显式来源顺序保持不变。 */
 export function normalizeAssetFiles(files: AssetFile[]): AssetFile[] {
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_ASSET_FILES) throw new Error('导入文件数量为空或超限')
   const seen = new Set<string>()
@@ -70,7 +68,6 @@ export function assetSourceDigest(files: AssetFile[]): string {
   return hash.digest('hex')
 }
 
-/** 角色片段只接受自包含配置，验证时不得读取上传来源以外的磁盘文件。 */
 export function validateCharacterSpec(spec: ModuleSpec): void {
   assertCanonicalRuleSource(spec)
   readModuleLayerSettings(spec)
@@ -120,7 +117,6 @@ function classify(raw: unknown, target: 'preset' | 'character'): ImportKind {
   return 'st-character'
 }
 
-/** 字节集合 → 同一规范化候选；没有目标写入和静默的未知 JSON 回退。 */
 export function prepareImport(input: AssetFile[], target: 'preset' | 'character', choices: ImportChoices = {}): PreparedImport {
   const files = normalizeAssetFiles(input)
   const sourceDigest = assetSourceDigest(files)
@@ -155,7 +151,7 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         const fragment = Array.isArray(raw.rules) && !['version', 'engineCompat', 'modules', 'composition', 'customTools', 'content'].some(key => key in raw)
         if (fragment && named.length === 0 && choices.sourceKind === undefined) {
           let selfContained = false
-          try { validateCharacterSpec(raw as unknown as ModuleSpec); selfContained = true } catch { /* 完整预设走候选校验。 */ }
+          try { validateCharacterSpec(raw as unknown as ModuleSpec); selfContained = true } catch {}
           if (selfContained) return { state: 'needs-kind-selection', kinds: ['native-preset', 'native-character'], sourceName: file.path }
         }
         if (choices.sourceKind === 'native-character' || /^converted\.ya?ml$/i.test(file.path)) {

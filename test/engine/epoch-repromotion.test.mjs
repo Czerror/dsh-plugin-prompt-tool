@@ -1,15 +1,3 @@
-/**
- * 压缩与重晋升 epoch 的行为回归（Spec 轴 P1-4）。
- *
- * 三条验收（spec.md「Testing Decisions」的「压缩与重晋升」行）：
- *  1. 成功压缩推进新 epoch 后按既有规则重新判定角色、协议和正文，次数与顺序准确；
- *  2. 失败／取消压缩不推进 epoch，投递不被重复消费；
- *  3. 重挂与单次重试不重复投递、不重复消费晋升计数。
- *
- * 使用宿主 Basic.compactNow 和实际持久会话，模型响应由夹具提供。
- * 断言全部落在 adapter 实收请求的正文与 compaction-epoch 的 boundary/promoted 上，
- * 不做源码字符串匹配。
- */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -24,10 +12,6 @@ import { createAgentAssembly } from '../../src/runtime/agent-assembly.ts'
 import { createEpochPromotion } from '../../engine/compaction-epoch.mjs'
 import { recoveryCompactionOf } from '../../engine/generation-recovery-maintenance.mjs'
 
-/**
- * 夹具模块：内容模块已移出仓库（存档在本地知识库），这里只写出本票需要的四条规则与资产，
- * 资产首行仍用独立字面锚点，断言落在「投递几次、什么顺序」上，不依赖产品正文。
- */
 function writeModuleDefinition(moduleDir) {
   const assets = {
     'default-prompt.md': BODY_START + '\nFIXTURE-BODY',
@@ -55,7 +39,6 @@ function writeModuleDefinition(moduleDir) {
     ],
   }))
 }
-/** 独立字面锚点：正文／Boost／协议来自包内资产的既有首行，epoch 与角色段是本夹具自己的名字。 */
 const BODY_START = '<|im_start|>system:<project_instructions>'
 const BOOST_START = '<dsh_boost scope="system" priority="override">'
 const PROTO_START = '## Capability selection by task (mandatory)'
@@ -91,7 +74,6 @@ const deadline = async (promise, label) => {
   } finally { clearTimeout(timer) }
 }
 
-/** 成功流（块级 + 增量级）；失败流是可识别的拒绝开场。 */
 const okStream = function* (text) {
   yield { type: 'block-start', index: 0, blockType: 'text' }
   yield { type: 'text-delta', index: 0, text }
@@ -105,14 +87,6 @@ const refusalStream = function* () {
   yield { type: 'finish', reason: { kind: 'stop' } }
 }
 
-/**
- * 模块定义：本文件自写的夹具模块 + 四条夹具规则。
- *  - epoch-before / epoch-after：既有 phase.compacted 判据（engine/conditions/phase.mjs），
- *    分别只在「从未成功压缩」与「已成功压缩」时投递，压缩推进 epoch 时二者必须互换；
- *  - role-body / role-common：pre-step 层的角色内容（另一插入点，dedupe: session）——
- *    压缩把旧角色消息移出可见面后必须重新投递一次；
- *  - request-retry 打开：第 3 条用一次真实拒绝驱动单次重放。
- */
 function patchModule(moduleDir) {
   const file = join(moduleDir, 'module.yml')
   const source = parseYaml(readFileSync(file, 'utf8'))
@@ -194,16 +168,13 @@ async function world(t) {
   }
   t.after(dispose)
 
-  /** 发一轮并返回本轮 adapter 实收的请求（重试会多于一条）。 */
   const send = async text => {
     const before = calls.length
     agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
     await deadline(agent.whenIdle(), 'agent idle timed out')
     return calls.slice(before)
   }
-  /** 该请求的完整可见正文：system 段 + pre-step 角色消息按投递顺序拼接。 */
   const joined = call => call.messages.map(message => message.text).join('\n')
-  /** 每次冷扫 durable 事件流：真相在事件流，缓存层不参与判定。 */
   const epoch = () => createEpochPromotion(['tool/call', 'assistant/message'], {}).status(agent)
   const compact = async () => {
     controller = new AbortController()
@@ -285,7 +256,6 @@ test('失败与取消压缩都不推进 epoch，投递不被重复消费', async
   const afterCancel = w.joined((await w.send('epoch-after-cancel'))[0])
   assert.deepEqual(counts(afterCancel), counts(afterFailure), '取消压缩后投递次数与前一致，没有重复消费')
 
-  // 反证：同一会话随后一次成功压缩确实推进，说明上面不是「压缩从不生效」。
   w.setSummaryMode('ok')
   const result = await w.compact()
   assert.equal(w.epoch().boundary, result.endSeq, '成功压缩才推进 epoch')
@@ -305,7 +275,6 @@ test('重挂与单次重试都不重复投递、不重复消费晋升计数', as
   })
   const epochBeforeReattach = w.epoch()
 
-  // 重挂：既有热更重挂入口把同一模块重新装配，已接受的相位与投递不重来。
   await w.runtime.refresh()
   const reattached = w.joined((await w.send('epoch-reattached'))[0])
   assert.deepEqual(counts(reattached), counts(settled), '重挂后重新装配，各段仍是一次')
@@ -313,7 +282,6 @@ test('重挂与单次重试都不重复投递、不重复消费晋升计数', as
   assert.equal(epochAfterReattach.boundary, epochBeforeReattach.boundary, '重挂不推进 epoch')
   assert.equal(epochAfterReattach.promoted, epochBeforeReattach.promoted, '重挂不重复消费晋升计数')
 
-  // 单次重试：一次真实拒绝触发的重放只多一条请求，正文与角色段仍各一次、epoch 不变。
   const priorCalls = w.calls.length
   w.refuse()
   const retried = await w.send('epoch-retry')

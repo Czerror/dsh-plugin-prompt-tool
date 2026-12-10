@@ -1,6 +1,5 @@
 name: release
 
-# publish 成功后才建 Release；发布失败不产生 Release，重跑 release 也不会重发 npm
 on:
   workflow_run:
     workflows: [publish]

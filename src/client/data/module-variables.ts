@@ -26,12 +26,10 @@ export interface VariablesDraft {
   latest: number
 }
 
-/** 变量草稿的唯一构造点：草稿表按主语键（`${moduleId}:${scope}`）索引，无主语不建键。 */
 export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft {
   return { scope, variables: {}, enabled: true, loading: false, saving: false, error: '', latest: 0 }
 }
 
-/** 某模块的模板变量读数：范围、值、开关与状态都按主语取（store 的 VariablesPort 返回它）。 */
 export interface ModuleVariablesView {
   scope: ModuleVariableScope
   values: Record<string, string>
@@ -48,7 +46,6 @@ export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving
 
 type Request = (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>
 
-/** 响应只进入发起请求的草稿；新请求和已有编辑分别保留自己的版本。 */
 export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request): Promise<void> {
   const sequence = beginLatest(draft)
   draft.loading = true
@@ -76,7 +73,6 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
   } finally { if (isLatest(draft, sequence)) draft.loading = false }
 }
 
-/** 只刷新已提交定义，既不重放变量写入，也不确认调用方尚未保存的新草稿。 */
 export async function retryModuleVariablesPublication(moduleId: string, baseline: VariablesBaseline,
   request: (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
@@ -89,7 +85,6 @@ export async function retryModuleVariablesPublication(moduleId: string, baseline
   return { baseline: baselineWithPending, ...(publication.error === undefined ? {} : { publicationError: publication.error }) }
 }
 
-/** 变量值与开关各自提交版本；成功只确认请求快照，不接管调用方的新草稿。 */
 export async function saveModuleVariables(moduleId: string, baseline: VariablesBaseline,
   desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
   request: (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>,
@@ -99,8 +94,6 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
   if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request) : { baseline }
-  // 有前状态才带版本期望；没有前状态（合成基线只用于未声明节的首次创建）就**整键缺席**——
-  // 只留键而值是 undefined 经 JSON 会变成 `{}`，服务端读不到期望版本反而拒绝，所以连键一起省。
   const expectedRevisions = {
     ...(valuesChanged && Object.hasOwn(baseline.revisions, baseline.scope) ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
     ...(enabledChanged && Object.hasOwn(baseline.revisions, 'settings') ? { settings: baseline.revisions.settings } : {}),

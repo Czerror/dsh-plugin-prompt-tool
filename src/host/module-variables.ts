@@ -1,4 +1,3 @@
-/** 两级持久变量：全局先锁、模块后锁，单域提交校验全部读取依赖。 */
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { basename, dirname } from 'node:path'
@@ -90,7 +89,6 @@ function checkRevisions(request: ModuleVariablesEdit, module: ModuleVariableMemb
     || Object.hasOwn(request.expectedRevisions, 'settings') && request.expectedRevisions.settings !== module.revisions.settings) throw conflict()
 }
 
-/** 会话域提交沿用全局→模块锁，跨异步持久化保留实际读取域的版本。 */
 export function withVariableDependencies<T>(directory: string, expected: Partial<ModuleVariableRevisions>, action: () => T): T {
   const initial = readNamedModuleMeta(directory)
   readGlobal()

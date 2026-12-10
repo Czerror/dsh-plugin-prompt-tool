@@ -1,4 +1,3 @@
-/* 状态圆点保留柔和静态光晕，辅助旁边的状态文字。 */
 .dot {
   display: inline-block;
   width: 6px;

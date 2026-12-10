@@ -7,12 +7,11 @@ import ui from '../../ui/controls.module.css'
 
 export const asTriggerRecord = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
-/** 规则字段随外部快照更新；未完成输入仍归用户所有。 */
 export function triggerJsonText(fields: Map<string, FieldDraft>, key: string, value: unknown): FieldDraft {
   const existing = fields.get(key)
   if (existing !== undefined) {
     if (existing.text !== existing.source || existing.error) return existing
-    try { if (deepEqual(JSON.parse(existing.text), value)) return existing } catch { /* 使用当前值 */ }
+    try { if (deepEqual(JSON.parse(existing.text), value)) return existing } catch {}
   }
   const text = JSON.stringify(value, null, 2) ?? '{}'
   return { source: text, text, error: '' }

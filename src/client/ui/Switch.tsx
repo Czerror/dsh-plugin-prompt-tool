@@ -3,7 +3,6 @@ import { useContext } from 'react'
 import { AutoSaveSelection } from './AutoSaveSelection.ts'
 import css from './primitives.module.css'
 
-/** 受控开关：原生按钮承担 Enter/Space，视觉状态直接使用 aria-checked。 */
 export function Switch({ checked, onChange, label, disabled, className }: {
   checked: boolean
   onChange: (checked: boolean) => void

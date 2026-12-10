@@ -1,12 +1,6 @@
 # 资产导入与模块导出
 
-资产语义由 host 识别。页面选择来源、显示预览并提交用户决定。`module.yml` 用于交换完整定义，首次安装将各字段写入对应的具名文件。角色卡导入为普通模块，模块记忆和工作区指令正文各有独立所有者。
-
 ## 输入与入口
-
-已有模块从旧目录预览并补入私有数据，见[模块私有数据导入](subsystems/params-migration.md#模块私有数据预览与导入)。
-
-模块页支持文件夹、ZIP、原生 JSON/YAML 定义，以及 ST 预设、PNG/JSON 角色卡和世界书。所有来源共用预览与安装链，角色卡不建立独立角色库或专属目录。
 
 规则的 `templateFile` 应指向独立模板资产，例如 `./assets/prompt.txt`。相对路径形式的 `composition` 也需要独立的组合文件。导入和运行读取都会检查两种路径，拒绝引用模块根目录的 `module.yml` 或 `rules/`。若旧模块把交换定义用作模板，请将所需内容另存为资产，再重新导入。
 
@@ -56,17 +50,3 @@ ZIP 排除本地提交及规则对象、旧投影目录、`memory.md`、`data/`�
 4. 返回新版时，若要采纳旧版编辑，先从旧版取得最新完整定义，再在新版显式导入。使用导入覆盖时先核对目标、完整定义和资产预览。
 
 工作台与公开 API（`exportModulePackage` / `expandModuleSource`）的 ZIP、仅定义 YAML 与文件夹出口共用资源清单和分享规则。省略目标时下载为 `<id>.zip`，已存在目标拒绝覆盖。
-
-## 模块归属
-
-| 文件 | 责任 |
-|---|---|
-| `shared/asset-transfer.ts`、`bridge-contract.ts` | 字节、选择、摘要与响应契约 |
-| `host/import-source.ts`、`character-png.ts` | 内容判别、转换、来源报告、受限 PNG 解码 |
-| `host/asset-sources.ts`、`asset-archive.ts`、`shared/asset-path.ts` | 生命周期暂存、ZIP 载体；相对路径边界校验由 shared 原语承载（ZIP/上传/模块包共用） |
-| `host/module-package.ts` | 预览、严格候选、安装与导出 |
-| `host/module-dirs.ts`、`module-catalog.ts`、`module-capabilities.ts`、`module-install.ts`、`write-module.ts`、`module-install-transaction.ts`、`module-write.ts`、`module-slices.ts` | 合法身份、根归属、复制、候选校验、安装事务、本地提交与完整定义重组 |
-| `host/module-files.ts`、`host/legacy-export.ts` | 模块私有文件（memory.md、assets/、data/）；历史分享证明兼容 |
-| `client/data/use-import-preview-flow.ts`、`ui/ImportDialog.tsx` | 读取到结果的统一生命周期与共享呈现 |
-
-安全与文件行为通过公共接口验证；浏览器验收检查文件输入、确认、过期、取消、错误和键盘操作。验证环境隔离 cwd 与 DSH_HOME，不操作运行中服务。

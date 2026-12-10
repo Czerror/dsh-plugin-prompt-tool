@@ -9,9 +9,6 @@ export function preparePreStepFilter(action, plugin) {
   }
   const sources = NAME_LIST.parse(action.sources, plugin, `${label}.sources`)
   const keepKinds = NAME_LIST.parse(action.keepKinds, plugin, `${label}.keepKinds`)
-  // `blockPlugins`（B8 T8，2026-09-22 拍板「大小写不敏感的精确等值」）：与上面两种白名单**正交**，
-  // 因此可共存——白名单决定「留哪些 kind」，本名单决定「再剔掉哪些插件」。未声明或空名单 =
-  // 不过滤（空集没有可剔对象；这与白名单「空 = 全拦」的语义**相反**，勿沿用邻居语义）。
   const parsedBlockPlugins = NAME_LIST.parse(action.blockPlugins, plugin, `${label}.blockPlugins`)
   const blockPlugins = parsedBlockPlugins === undefined || parsedBlockPlugins.size === 0
     ? undefined
@@ -41,11 +38,9 @@ export function preparePreStepFilter(action, plugin) {
       if (blockPlugins !== undefined) {
         messages = messages.filter((message) => {
           const source = message?.source
-          // 插件来源（v4 或旧日志）的判定收在 source-kind；漏掉会让 blockPlugins 逃生阀静默失效。
           const isPlugin = isPluginKind(source?.kind)
           if (!isPlugin) return true
           const name = source?.plugin
-          // 只认插件自报的字符串身份；非字符串一律不拦（宁可少拦，不可误删上下文）。
           return typeof name !== 'string' || !blockPlugins.has(name.toLowerCase())
         })
       }

@@ -3,12 +3,10 @@ import type { PublicationFailure } from '../shared/publication.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 
 interface PublicationQueueOptions {
-  /** 返回 true 表示本次成功验证了全部存活 Agent，可清除此前全量失败。 */
   publish(moduleIds: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<boolean | void>
   warn(message: string): void
 }
 
-/** 保存防抖与请求前冲刷共用待发布集合；回调只消费当批快照。 */
 export function createPublicationQueue(options: PublicationQueueOptions) {
   const serial = createTargetQueue()
   const ids = new Set<string>()
@@ -44,7 +42,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
       const message = error instanceof Error ? error.message : String(error)
       const at = Date.now()
       for (const id of modules ?? [undefined]) errors.set(id ?? '', { ...(id === undefined ? {} : { moduleId: id }), message, at })
-      try { options.warn(message) } catch { /* 日志故障不覆盖原发布异常。 */ }
+      try { options.warn(message) } catch {}
       throw error
     }
   }

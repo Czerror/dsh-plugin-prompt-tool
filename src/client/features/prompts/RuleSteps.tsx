@@ -1,13 +1,3 @@
-/**
- * 规则卡内部的条件卡视图（「一个条件一张卡，对应它的动作」）。
- *
- * 结构对应引擎真值（`engine/branch.mjs#expandActions`）：
- *   IF 卡        = 规则级条件，卡内是它的直属动作；
- *   分支卡       = `then` 里的分支节点 `{if, then, else}`，卡头即「当 ⟨条件⟩ → ⟨动作⟩」；
- *   动作卡       = 叶子动作，可展开改字段；
- *   否则卡       = 规则级 `else`。
- * 每张卡都是 TagInput 式的小卡：卡头单行摘要，展开才编辑，右侧 ↑↓ 与 × 。
- */
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
@@ -127,7 +117,6 @@ function LibraryProperties({ t, item, targets, disabled, onAdd }: {
   </div>
 }
 
-// 条件 not 的编辑路径沿用字段 owner 的 :not:0，定义中的 not 本身并非数组。
 function definitionPath(path: string): Array<string | number> {
   return path.split(':').filter((part, index, parts) => !(part === '0' && parts[index - 1] === 'not'))
     .map(part => /^\d+$/.test(part) ? Number(part) : part)
@@ -158,10 +147,8 @@ interface CanvasIdentity {
   objects: WeakMap<object, string>
   paths: Map<string, { value: unknown; id: string }>
 }
-// 不持久化身份；按仍存在的子树引用搬迁，原位字段替换保留旧节点身份。
 const canvasIdentities = new WeakMap<Map<string, RuleCanvasView>, Map<string, CanvasIdentity>>()
 
-/** 移动 / 删除两个按钮：动作卡与分支卡共用。 */
 function NodeActions(props: { t: PromptToolTranslate; id: string; index: number; total: number; disabled?: boolean; onMove: (offset: -1 | 1) => void; onRemove: () => void }): ReactNode {
   const { t } = props
   return <>
@@ -207,7 +194,6 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        {/* 类型切换留在卡内：换类型等于换一份参数骨架，动作 id 不变。 */}
         <FormField label={t('triggers.actionType')}><MenuSelect ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
           options={(props.scopeConditional ? context.meta.actions.filter(item => item.supportsWhen) : context.meta.actions).map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
           onChange={kind => {
@@ -228,10 +214,6 @@ function ActionFields(props: {
   </div>
 }
 
-/**
- * 规则卡的条件/动作编辑面：一个条件作用域一张卡，卡内是它对应的动作。
- * 添加沿用「选择后添加」的 tag 式交互；`then` 里的分支节点在这里成为一等公民。
- */
 export function RuleStepsPanel(props: {
   t: PromptToolTranslate
   rule: RuleDefinition

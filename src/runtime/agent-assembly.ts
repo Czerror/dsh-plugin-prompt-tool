@@ -1,18 +1,3 @@
-/**
- * agent-assembly — 运行时配装通道。
- *
- * 目标形态：模块不再靠「注册进官方 agent-presets + 由宿主 Loader 挂载插件树」装配，
- * 而是插件在**每个 Agent 自己的 scope** 里建一份装配。
- *
- * 判据（与原模块形态逐项对齐，能力一项不删）：
- *   - 挂的是插件自己的引擎模块（`engine/*.mjs` 的 `apply(ctx, config)`），
- *     不再声明 `agent.cordis.yml` 这类「给宿主 Loader 用的组合本体」；
- *   - 官方工具行（`dsh-tool-*` 等）由宿主提供；模块人设通过 systemPrompt 注册，
- *     本通道**不**装第二棵官方插件树——那些包也不在插件包的解析面内；
- *   - 规则从校验发布的 rules/ 快照编译；工具与子代理策略从模块定义内联装配。
- *
- * 与官方挂载并存时不会重复：官方树里没有引擎行，引擎贡献只由本通道提供。
- */
 import { existsSync, lstatSync, readFileSync, statSync, unwatchFile, watchFile } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -53,42 +38,24 @@ import { ensureProgramRoot } from '../../engine/tool-registry-root.mjs'
 
 import { actionAudiences, compileRules, completeRuleSections, instantiateCompiledRules } from '../../engine/rule-spec.mjs'
 import type { RuleAudience } from '../../engine/rule-spec.mjs'
-// 与引擎注册侧共用主子身份判据。
 import { isDelegated } from '../../engine/shared.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 import { soulReminderOf, soulRuntimeValueOf } from './soul-runtime.ts'
-// 去重身份判据的唯一来源。
 import { identityOf } from '../../engine/delivery.mjs'
-// 条件在真实挂载 scope 绑定；准备期只保留经过预检的定义快照。
 import { loadStandingMountFor } from '../../engine/conditions/index.mjs'
-// 私有工具适配器的服务名真值源（与引擎侧同一份）。
 import { toolServiceName } from '../../engine/service-names.mjs'
-// discovery 声明的 adapter 行依赖（kind → 引擎行 id）在准备期校验。
 import { assertDiscoveryRows } from '../../engine/discovery.mjs'
 
-/** 引擎模块的受管配置字段：值按历史语义相对模块根书写（如 `../<id>/custom-tools`）。 */
 const MANAGED_FIELDS = ['configsDir', 'strategyDir', 'policyFile', 'rulesFile'] as const
 
-/** 私有工具适配器依赖的服务；适配器仍复用包内引擎入口。 */
 const PRIVATE_SERVICES: Record<string, string> = Object.fromEntries(Object.values(MODULE_TOOL_CAPABILITIES).map(id => [id, toolServiceName(id)]))
 
 export interface AgentAssemblyRuntime {
-  /** 等待当前排队的装配任务收敛（测试与诊断用；生产路径不依赖它）。 */
   settled(): Promise<void>
-  /** 某个 Agent 当前是否装上了配装（装配失败的 Agent 不在其中）。 */
   hasMounted(sessionId: string): boolean
-  /**
-   * 这个 Agent 当前装着哪几层**规则模块**，按**启用表顺序**给出（装配失败的为空数组）。
-   *
-   * 人设与其他动作共用启用来源。写入目标来自每次调用显式声明的 `moduleId`（ADR-0014）。
-   * 取它而不是问宿主「这个会话绑定了哪个官方预设」，因为模块早已与官方预设解耦。
-   */
   moduleIds(sessionId: string): readonly string[]
-  /** 当前装配实例的规则判定账本快照；释放后的读取由调用方（端点）按实例生命周期处理。 */
   ruleDiagnostics(): RuleDiagnosticsSnapshot
-  /** 保存完成后重装存活 Agent；省略 id 表示启用表或部署开关改变。 */
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
-  /** 写盘后合并发布；显式 refresh 与请求前读取会消费同一队列。 */
   schedule(moduleId?: string): void
   adoptAtNextRequest(moduleId: string, generation: string): boolean
   publicationFailures(): PublicationFailure[]
@@ -98,34 +65,12 @@ export interface AgentAssemblyRuntime {
 
 export interface AgentAssemblyOptions {
   sessionVariables?: () => SessionVariableOwner | undefined
-  /** 装配期运行时事实（角色委派写入的 role 等）；与会话变量同源按会话隔离。 */
   moduleRoot: string
-  /**
-   * 参与装配的模块 id 列表（= 存储根 `config.yml` 启用表）。
-   * 已启用定义暂时不可读时由本通道保留旧贡献，不把读取失败当作停用。
-   *
-   * **启用即配装**：列了 A+B 就装 A+B，追加 C 就是 A+B+C。每个模块各自贡献自己的
-   * 提示词配置、引擎参数与能力声明，彼此不合并、不互相改写。配置执行按各卡的持久序号，
-   * `agent-request` 后序覆盖前序；启用表顺序仅保留模块身份与拒绝文案里的候选提示顺序，不再决定工具写入目标。
-   * 传入已读取的配置时可复用它。单独读取启用表和异步发布复核时由回调自行读取当前配置。
-   * 返回空数组表示没有模块参与装配（此时不注册任何贡献）。
-   */
   enabledModules: (source?: StorageConfigSnapshot['source']) => readonly string[]
-  /** AgentSetup 窗口内接住的同层人设声明；缺失只影响同层接管，遮蔽祖先声明不依赖它。 */
   personaCapture?: PersonaCapture
   warn?: (message: string) => void
 }
 
-/**
- * 受管字段的路径换算：`configsDir` / `strategyDir` / `policyFile` / `rulesFile`
- * 一律解析到**当前模块目录内的真实位置**——声明怎么写都按模块目录作基准，三种形态同结果：
- *   - `./configs`（新形态）→ `<模块目录>/configs`；
- *   - `../<id>/triggers.yml`（历史形态：`ENGINE_MANAGED_PATHS` 的改写成这样，语义是
- *     「从历史引擎位置 `<模块根>/.engine/` 回到 `<模块根>/<id>/`」）→ `<模块目录>/triggers.yml`；
- *   - `../subagent-tools/policy.yml`（已退役策略的历史形态）→ 同样按模块目录作基准，
- *     用于兼容既有预设里仍写着该路径的值；引擎继续负责资源越界校验。
- * 已是 `file:` URL 的值原样保留。
- */
 function absolutizeManagedFields(
   config: Record<string, unknown>, moduleDir: string,
 ): Record<string, unknown> {
@@ -134,7 +79,6 @@ function absolutizeManagedFields(
     const value = out[field]
     if (typeof value !== 'string' || value.length === 0) continue
     if (value.startsWith('file:')) continue
-    // 组合源的 ../configs 等相对模块内的历史引擎位置；../<id>/ 则相对共享引擎。
     const base = value.startsWith('../') && !value.startsWith(`../${basename(moduleDir)}/`)
       ? join(moduleDir, '.engine') : moduleDir
     out[field] = pathToFileURL(resolve(base, value)).href
@@ -142,7 +86,6 @@ function absolutizeManagedFields(
   return out
 }
 
-/** 该模块 id 是不是插件自带的引擎能力（官方工具行与未知 id 一律跳过）。 */
 function engineModuleFile(engineDir: string, id: string): string | undefined {
   const file = join(engineDir, `${id}.mjs`)
   return existsSync(file) ? file : undefined
@@ -154,15 +97,9 @@ export interface PreparedAssembly {
   services: Set<string>
   moduleId: string
   variablesEnabled?: boolean
-  /** 模块声明了、但只能由会话原有预设挂载的官方 recipe 行。 */
   skippedOfficialRows: string[]
 }
 
-/**
- * 读一份模块的装配输入：切片、引擎模块、所需宿主能力。
- *
- * 恢复缺失切片并读取装配输入；`hasService` 是宿主能力探针。
- */
 export async function prepareAssembly(
   moduleRoot: string, moduleId: string, hasService: (name: string) => boolean,
 ): Promise<PreparedAssembly> {
@@ -186,10 +123,6 @@ async function prepareDefinition(
   if (facts.effectiveModules === null) throw new Error(`模块 ${moduleId} 的模块声明无效，无法配装`)
   const configsByModule = facts.effectiveConfigs ?? {}
   const ruleConfig = absolutizeManagedFields(configsByModule['rule-engine'] ?? {}, moduleDir)
-  // 公共参数区的模型路由/采样参数（`layerSettings` 的 agent-request / subagent-start）在装配期
-  // 转成请求补丁：参数桥是它们的唯一可写入口，`request-params` 是它们唯一的执行点。
-  // 合成规则与模块规则**一起编译**（不能事后推进已编译结果），只活在本次装配里，
-  // 不进 module.yml / rules 切片；作者手写了同名 id 时让位给作者的定义。
   const declaredRules = spec.rules ?? []
   const syntheticRules = modelRequestRules(resolveModuleParams(spec, {}))
     .filter(rule => !declaredRules.some(declared => declared.id === rule.id))
@@ -204,7 +137,6 @@ async function prepareDefinition(
     promptConfigOptions,
   })
   for (const rule of rules) rule.promptConfigOptions = runtimePromptConfigOptions
-  // 声明了 discovery 的规则必须把对应 adapter 行列进 modules；缺行在准备期就失败。
   assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
   const engineDir = packageEngineDir()
   const services = new Set<string>()
@@ -214,7 +146,6 @@ async function prepareDefinition(
   for (const id of disabledRows) if (OFFICIAL_RECIPE_ROWS.includes(id)) skippedOfficialRows.push(id)
   for (const id of enabledRowIds(facts)) {
     if (id === 'rule-engine') continue
-    // 退役引擎名按白名单过滤：不装配、不报错（它们承载的是旧格式规则，改写由用户或模型完成）。
     if (id === 'prompt-config-engine' || id === 'declared-triggers') continue
     const privateService = PRIVATE_SERVICES[id]
     if (privateService !== undefined) {
@@ -222,8 +153,6 @@ async function prepareDefinition(
       services.add(privateService)
     }
     const file = engineModuleFile(engineDir, id)
-    // 官方组合行与能力 recipe（只有 library yml、没有 engine mjs）由会话原有预设提供。
-    // 仍声明它们时只记录诊断，不假装已挂载。
     if (file === undefined) {
       if (OFFICIAL_RECIPE_ROWS.includes(id)) skippedOfficialRows.push(id)
       continue
@@ -240,7 +169,6 @@ async function prepareDefinition(
       config.resourceRoot = pathToFileURL(moduleRoot + sep).href
       delete config.presetRoot
     }
-    // 引擎自带的声明就绪校验（未知键 fail loud）在装配期先跑一次，避免挂载到一半才炸。
     const contract = (module as { configContract?: { parse?: (value: unknown, name: string) => unknown } }).configContract
     contract?.parse?.(config, id)
     modules.push({ id, apply: module.apply, config })
@@ -276,38 +204,18 @@ function dependenciesCurrent(files: ReadonlyMap<string, string>, stamp = depende
   } catch { return false }
 }
 
-/** 上报点只读 message（本文件的 `warn`、settings-bridge 的 `String(error)`）：原因写进文本。 */
 const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-/**
- * 「同一份 rule/action 身份」的指纹：两个模块带同一份指纹 = 模块被整份复制（rule id 与
- * 动作 id 都保留），而不是两块卡有意共享一个去重身份。编译产物里
- * `ruleId` / `ruleActionIndex` 就是这两个稳定 id（见 `engine/rule-spec.mjs`）。
- */
 function ruleKeyOf(config: Record<string, unknown>): string {
   return `${String(config.ruleId)}\u0000${String(config.ruleActionIndex)}`
 }
 
-/**
- * 同时启用的模块间重复去重身份（F16(b)）：**只可见化，不拒绝**——复制模块后两者同时启用
- * 是合法操作，整体拒绝会让该 Agent 的全部装配失败，违背「失败不伤会话」。
- *
- * 去重判据带**模块维**（`engine/executor.mjs#identityHit`：模块 + 通道 + 身份），因此同身份
- * 的两个模块**各自注入**、不再互相压制；告警说的是「两份正文都会留在上下文里」这件事。
- * 两条通道都要查：`plugin`（消息来源身份，进 `source.plugin`）与 `sourceKind`（进
- * `source.kind`）——它们各是一份独立的判据，漏查任一条就让「两模块带同一身份」不可见。
- * `suspectedCopy` 标出「同一份 rule/action 身份被两个模块各带一份」，那才是复制模块的指纹；
- * 只有一份（或 rule/action 身份不同）时是两个模块各自声明了同一个身份，措辞不劝改。
- * sourceKind 未显式声明时按配置 id 编译成 `plugin:<id>`：那只是自身 id 的编译产物，同 id 的
- * 两个模块也各按模块维记一份、不再互相压制，所以它不是一笔去重账——照它告警是假警报。
- */
 interface DuplicateIdentity { channel: 'plugin' | 'kind'; identity: string; suspectedCopy: boolean; moduleIds: string[] }
 
 function completeSectionsOf(prepared: PreparedAssembly[], audience: RuleAudience): string[] {
   return prepared.flatMap(item => completeRuleSections(item.rules, audience).map((id: string) => `${item.moduleId}/${id}`))
 }
 
-/** 这份模块是否声明了某受众会执行的 assembly.sections.append（用于与 complete 的已知受众互斥）。 */
 function hasSectionAppend(rules: readonly unknown[], audience: RuleAudience): boolean {
   return rules.some((rule) => {
     const candidate = rule as {
@@ -321,7 +229,6 @@ function hasSectionAppend(rules: readonly unknown[], audience: RuleAudience): bo
   })
 }
 
-/** 跨模块互斥组在统一候选上校验；排序与动态命中都不能替作者选择赢家。 */
 function validateCrossModuleGroups(prepared: PreparedAssembly[]): void {
   const groups = new Map<string, Array<{ moduleId: string; rule: { id?: string; enabled?: boolean; exclusive?: boolean; groupScope?: string } }>>()
   for (const source of prepared) for (const rule of source.rules as Array<{ id?: string; group?: string; groupScope?: string; enabled?: boolean; exclusive?: boolean }>) {
@@ -354,13 +261,8 @@ function dedupeConfigsOf(prepared: PreparedAssembly[]): Array<{ moduleId: string
 }
 
 function duplicateDedupeIdentities(prepared: PreparedAssembly[]): DuplicateIdentity[] {
-  // 每个配置贡献两条通道：plugin 身份（引擎 identityOf：`identity.value`，schema 保证非空）与显式 sourceKind。
   const declarations = dedupeConfigsOf(prepared).flatMap(({ moduleId, config }) => {
     const pluginIdentity = identityOf(config)
-    // 缺省 sourceKind 由**配置 id** 编成 `plugin:<id>`（schema.mjs 的归一，已落在 compiledConfig 里），
-    // 只有显式声明的才与它不同。identityStampOf 的回退按去重身份编，真实链路不达（schema 总会填
-    // kind），拿它当基线会把按 id 编出的缺省误判成显式声明（显式 identity / merged 组时）。
-    // 「缺省不算一笔账」是本侧语义：只可见化显式声明，故与缺省比对后再决定要不要报 kind 通道。
     const declaredKind = pluginOwner(config.sourceKind) !== String(config.id) ? config.sourceKind : undefined
     return [
       { key: pluginKind(pluginIdentity), channel: 'plugin' as const, identity: pluginIdentity, copyKey: ruleKeyOf(config), moduleId },
@@ -425,7 +327,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     if (options.warn !== undefined) options.warn(message)
     else ctx.logger?.warn?.(message)
   }
-  // 官方 persona 行以公开 config 提供人设声明；解析不到就当没有继承源，不阻断装配。
   let personaPlugin: Plugin | undefined
   let personaKnowledge: Promise<void> | undefined
   const readPersonaKnowledge = (): Promise<void> => {
@@ -438,7 +339,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }).catch((error: unknown) => { warn(error) })
     return personaKnowledge
   }
-  // 官方 FiberState.ACTIVE 是 const enum，没有运行期导出。
   const liveFiber = (fiber: Fiber): boolean => fiber.uid !== null && fiber.state === 2
   const officialAt = (scope: ScopeKey): Fiber | undefined => {
     const fibers = [...(personaPlugin ? ctx.registry.get(personaPlugin)?.fibers ?? [] : [])].filter(fiber => liveFiber(fiber) && scopeOf(fiber.ctx) === scope)
@@ -453,10 +353,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     return { name, text: String(fiber.config?.[field] ?? ''), order: prompt.getSectionOrder(prefix ? 'DEPLOYMENT_PERSONA_PREFIX' : 'DEPLOYMENT_PERSONA_SUFFIX'),
       ...(!root && prefix && fiber.config?.complete === true ? { complete: true } : {}) }
   }
-  /**
-   * 同名段的继承源：同层被接住的声明优先，其次沿 scope 链找最近的官方 persona 行，最后是根部署人设。
-   * 找不到就是没有继承源——遮蔽一个不存在的声明本身无害，不再因为「未观察」拒绝配装。
-   */
   const inheritedSection = (scope: ScopeKey, name: string): PromptSection | undefined => {
     const captured = options.personaCapture?.records(scope).find(record => record.name === name)
     if (captured !== undefined) return captured.section
@@ -468,9 +364,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
     return undefined
   }
-  // 跨模块重复身份按「身份 → 模块集」只报一次：反复重装（每次保存、每个新 Agent）不刷屏；
-  // 装上第二处（新模块）时再加报一次。集合建在 mount 工厂级，故跨 refresh()（切预设、重装）
-  // 存活——同一重复不再告警是刻意的，要重新看到需重载插件。
   const reportedDuplicates = new Set<string>()
   const warnOnce = (message: string): void => {
     if (reportedDuplicates.has(message)) return
@@ -636,11 +529,9 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     promote()
   })
 
-  // 模块设置变化时再算运行输入签名；普通请求沿用已接受的规则。
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
   const readAssemblyModuleIds = (): readonly string[] => {
     const { source } = readStorageConfig(options.moduleRoot)
-    // 全局层校验失败时停止更新贡献，等配置恢复后再装配。
     readLayerSettings(source.layerSettings)
     return options.enabledModules(source)
   }
@@ -661,7 +552,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         files.set(file, stamp)
       }
       const previous = readSources.get(id)
-      // 模板可能已修复，模块设置戳依然相同。
       if (targets && !targets.includes(id) && previous?.stamp === stamp
         && (!('error' in previous) || previous.dependencies === undefined || dependenciesCurrent(previous.dependencies))) return [id, previous]
       return [id, { dir, stamp, ...readRuntimeModuleSpec(dir, previous && 'snapshot' in previous ? previous.snapshot : undefined) }]
@@ -723,7 +613,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const observed = new Map<string, string>()
     isCurrentPublication = file => files.has(file) ? fileStamp(file) === files.get(file)
       : observed.has(file) && dependencyStamp(file) === observed.get(file)
-    // 部署配置属于整份装配，读取失败不能伪装成每个模块各自失败。
     const ids = [...readAssemblyModuleIds()]
     const stamp = assemblyStamp(ids)
     const scopedIds = stamp === processStamp ? moduleIds : undefined
@@ -733,7 +622,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       ids.includes(id) || mounts.get(agent.id)?.moduleIds.includes(id)))
     const failures: Error[] = []
     const candidates = []
-    // 指定代的发布只核对已保存切片，且调用方已持有该模块的锁。
     const definitions = readDefinitions(ids, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
@@ -775,7 +663,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     for (const [id, source] of definitions) {
       try {
         if ('error' in source) {
-          // 缓存的失败也要保留它实际读到的依赖，等待文件变化触发重试。
           for (const [file, version] of source.dependencies ?? []) if (!observed.has(file)) observed.set(file, version)
           throw source.error
         }
@@ -851,7 +738,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
       candidates.push({ agent, prepared, previous: previous === undefined ? undefined : { ...previous }, goodSnapshot })
     }
-    // 准备期会让出事件循环；变更中的候选不得盖上较新定义的版本戳。
     if (!batchCurrent()) return retryChanged()
     for (const item of candidates.flatMap(candidate => candidate.prepared)) {
       for (const id of item.skippedOfficialRows) {
@@ -876,7 +762,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules[audience].join('、')}）与 complete；请在同一受众二选一`)
       }
     }
-    // 跨来源冲突仍在撤旧之前拒绝，不替用户选择赢家。
     for (const { agent, prepared } of candidates) validatePrepared(agent, prepared)
     validateCrossModuleGroups([...processCandidates.values()].filter((source): source is PreparedAssembly => source !== null))
     const changed: typeof candidates = []
@@ -915,7 +800,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       for (const { agent, previous, goodSnapshot } of changed.reverse()) {
         if (!active || disposed.has(agent)) continue
         try {
-          // 候选初始化成功不等于整批提交成功，回滚不能留下已撤候选的成功快照。
           if (goodSnapshot === undefined) lastGood.delete(agent)
           else lastGood.set(agent, new Map(goodSnapshot))
           if (error !== null && typeof error === 'object' && 'recoveryFailed' in error && error.recoveryFailed === true && !mounts.has(agent.id)) continue
@@ -934,7 +818,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       throw error
     }
     if (!active) return false
-    // Agent 批次异常会在上面回滚并抛出；process 只在该批次可发布后提交。
     for (const [id, item] of processCandidates) {
       if (item === null && !processSources.has(id)) continue
       let accepted = false
@@ -999,7 +882,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       for (const id of deferredRules) publication.schedule(id)
       await publication.flush(undefined, false)
       await pending
-      // 热读失败保留旧贡献；初次装配仍按 manifest 的全局参数软失败约定处理。
       const ids = readAssemblyModuleIds()
       watchSources()
       const stamp = assemblyStamp(ids)
@@ -1007,7 +889,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const dependenciesUnchanged = current !== undefined && mountedDependenciesCurrent(current)
       if (current?.stamp !== stamp || !dependenciesUnchanged) {
         const definitions = dependenciesUnchanged ? readDefinitions(ids) : undefined
-        // 内容签名不变时只更新代与戳，例如纯变量值变化或有效输入等价的回退。
         if (current !== undefined && definitions !== undefined && unchanged(definitions, current.content)) {
           current.stamp = stamp
           for (const item of current.prepared) {
@@ -1049,12 +930,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         if (deferredRules.size > 0 || adoptingDeferred) await ensureFresh(agent)
         return next()
       }, { prepend: true }),
-      // `agent/created` 对四种来源都触发（startup / resume / clear / compact），每次都是一个新
-      // Agent。**装配失败不得冒泡**：该事件的监听器被 await，抛错会让会话创建整个失败
-      // （`dsh-agent` 的 runtime-types 契约），那会违背「任何一步停下插件都完整可用」。
-      // 装载后由 mounts 的身份判据挡住重复；失败的不记入，避免重试风暴。
       ctx.on('agent/created', async ({ agent }) => {
-        // 宿主在首条请求前等待此 Promise；失败只告警，不中止官方会话创建。
         await serial(async () => {
           try {
             await install(agent)
@@ -1086,7 +962,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       for (const id of mounts.keys()) await release(id)
     })
   }, 'prompt-tool assembly runtime')
-  // 已存在的 Agent 与进程贡献共用一次初始读取。没有 Agent 时仍需装配进程规则。
   let existing: readonly Agent[] = []
   try { existing = ctx.get('agents')?.list() ?? [] } catch (error) { warn(error) }
   if (existing.length === 0) publication.schedule()

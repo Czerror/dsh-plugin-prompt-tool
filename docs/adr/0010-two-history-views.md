@@ -18,18 +18,7 @@
 
 ## 消费点归属
 
-| 消费点 | 视图 | 理由 |
-|---|---|---|
-| 去重（`executor#injectedMessage`、`hasInBatch`） | 当前上下文 | 「这条身份还在模型眼前吗」；被遮蔽后应重新注入 |
-| 锚定确认与兜底轮数（`conditions/anchor`） | 当前上下文（轮数按 `seq` 去重） | 看**可见的**首条 assistant 推理；位置替换后同一事件可占多个节点 |
-| `count` 的重建 | 按信号：消息类 → 当前上下文；`tool-call` / `turn` → 完整历史 | surface 不承载后两者，一律迁会让它们冷启动重建恒为 0 |
-| `session` 谓词的 `present` | 按 `type`：消息类 → 当前上下文；其余 → 完整历史 | 同上；非消息类型若读当前上下文会恒真或恒假 |
-| `condition-facts#lastAssistantText`（`turn-stop` 的当前可见末条 assistant 文本） | 当前上下文 | 模型现在看到的末条 |
-| `interpolate#lastMessageOf`（`{{lastusermessage}}` / `{{lastcharmessage}}`） | 当前上下文 | 这两个宏是官方按可见消息求值的运行时事实 |
-| `context-activation#conversationMessages` | 当前上下文（按 `seq` 去重） | 关键词只由模型看得见的对话触发 |
-| `st-render#generationKey` | **完整历史** | 帧边界与 `tool/call` 折叠都是 log-only 事件；用当前上下文会让那些分支变成死代码，且与降级路径结论不同 |
-| `compaction-epoch#scan`（门控冷启动） | **完整历史** | 「本会话曾经 tool/call 过」是状态性历史事实，压缩遮蔽不该抹掉它 |
-| `actions/assembly#fillUnlocked` | **完整历史** | 解锁名单不能因压缩而丢，否则已发现的工具被裁 |
+见[历史读取与去重](../subsystems/engine-rules.md#历史读取与去重)。
 
 ## 取舍
 
@@ -39,11 +28,9 @@
 
 ## 后续
 
-- 宿主扩大 `SURFACE_EVENT_TYPES` 时需同步 `SURFACE_MESSAGE_TYPES`（`engine/history.mjs` 有 `shortcut:` 升级条件标注）。
-- `compaction-epoch` 的「压缩即重置」仍是**事件维近似**：用 surface 代次替换会改语义（非压缩 replace 也会推进代次、且代次只给整数、定不出边界 seq），升级条件写在 `isSuccessfulCompactionEnd` 的 JSDoc 里。
+- 同步宿主的消息事件集合。普通 replace 也会推进代次，压缩重置须取得压缩边界 seq。
 - `engine/actions/content.mjs` 的 anchor-notice 解析器缓存接不到成功压缩的信号，压缩后其 `source.summary` 措辞可能滞后——只影响文案，不影响注入与否。
 
 ## 与历史决策的关系
 
-- [ADR-0007](0007-unified-condition-action-rules.md) 规定条件与动作的语义；本 ADR 只补充**这些谓词读哪一份历史**。
-- [ADR-0008](0008-module-slices-memory-assembly.md) 的模块切片与内存配装不变：本轮不写任何落盘格式。
+[ADR-0007](0007-unified-condition-action-rules.md)

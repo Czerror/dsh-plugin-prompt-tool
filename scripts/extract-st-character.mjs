@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-/**
- * SillyTavern 角色卡 PNG → JSON 提取。
- *
- * 角色卡 PNG 的 JSON 藏在 tEXt chunk（键 chara）里：
- *   V1：chara = base64(明文 JSON)
- *   V2：chara = base64(zlib 压缩 JSON)
- *
- * 用法:
- *   node scripts/extract-st-character.mjs <card.png> [out.json]   # 提取角色卡 JSON
- *
- * 提取出的角色卡 JSON 直接在工作台「模块」页导入——单 JSON 导入自动走
- * convertStToModule 完整转换链路（角色设定/系统提示/开场白/备用开场白/世界书/
- * setvar-getvar 变量/模块装配），无需脚本侧二次转换。
- * （旧 --preset 简化映射会丢失世界书/变量，已移除。）
- *
- * 前置: 无依赖（Node 内置 zlib / fs）。
- */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { decodePngCharacterCard } from '../src/host/character-png.ts'
 

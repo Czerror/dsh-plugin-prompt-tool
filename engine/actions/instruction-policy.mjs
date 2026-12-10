@@ -2,7 +2,6 @@ import { labelOf } from './shared.mjs'
 
 const validFileId = value => typeof value === 'string' && value.trim().length > 0
 
-/** 仅声明当前 Agent 要求关闭的既有 fileId；实际身份由协调器从当前官方消息确认。 */
 export function prepareInstructionPolicy(action, plugin) {
   const label = labelOf(action)
   if (action.fileIds !== undefined && (!Array.isArray(action.fileIds) || action.fileIds.some(fileId => !validFileId(fileId)))) {

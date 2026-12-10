@@ -111,7 +111,6 @@ function bindAdmissionTracking(ctx) {
           let queued = pending.get(context.session)
           if (queued === undefined) pending.set(context.session, queued = new Map())
           for (const [id, bodies] of writes) queued.set(id, bodies)
-          // The host consumes each batch synchronously; retain a bounded tail for independent callers.
           while (queued.size > Math.max(maxPendingAdmissions, writes.size)) queued.delete(queued.keys().next().value)
         }
         return updates
@@ -258,7 +257,6 @@ function comparePlacement(a, b) {
 }
 
 function placeSections(sections, names) {
-  // Stable sort keeps declared order for entries whose order was omitted.
   if (sections.some((section, index) => index > 0 && comparePlacement(sections[index - 1], section) > 0)) {
     sections = sections.toSorted(comparePlacement)
   }
@@ -278,7 +276,6 @@ function placeSections(sections, names) {
     }
     return previous = order === section.order ? section : { ...section, order }
   })
-  // At the upper end of the finite range move the tied predecessors down instead.
   if (overflow) for (let i = result.length - 2; i >= 0; i--) {
     const section = result[i], next = result[i + 1]
     if (compareSection(section, next) >= 0) {
@@ -311,7 +308,6 @@ function finalizeSections(assembly, names, previous, authored = new Map(), withd
   return { assembly: { ...rest, sections }, authored: named.authored }
 }
 
-/** Reconcile after the rules but before the host sorts and admits the presentation. */
 function createRootSectionPresentation(ctx) {
   const owners = new Set()
   const warnOnce = createWarnOnce(ctx, 'prompt-tool sections')
@@ -368,7 +364,6 @@ function createRootSectionPresentation(ctx) {
   }
 }
 
-/** The last action to register repositions the one outer reconciler for the entire host. */
 export function createSectionPresentation(ctx, names, standalone = false) {
   const root = cordisRoot(ctx) ?? ctx
   let presentation = sectionPresentations.get(root)
@@ -386,7 +381,6 @@ export function createSectionPresentation(ctx, names, standalone = false) {
   }
 }
 
-/** Keep withdrawal state alive for already-admitted sections after an action leaves. */
 export function bindStandaloneSections(ctx) {
   const listener = createSectionPresentation(ctx, () => [], true)
   listener.bind()

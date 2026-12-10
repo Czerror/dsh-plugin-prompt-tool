@@ -1,4 +1,3 @@
-/** 标签输入：数组逐项保留，兼容既有逗号分隔字符串。 */
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { HintTooltip } from './HintTooltip.tsx'
 import { IconCloseFillRegular } from './icons.tsx'

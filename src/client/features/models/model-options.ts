@@ -22,7 +22,6 @@ export function parseModelChoice(value: string): ModelSelection | undefined {
   }
 }
 
-/** 将完整模型目录展平为按 provider 连续分组的下拉选项。 */
 export function buildModelOptions(
   catalog: Record<string, readonly string[]>,
   extras: readonly ModelSelection[] = [],
@@ -47,18 +46,6 @@ export function buildModelOptions(
   return options
 }
 
-/**
- * 思维程度选项：只展示该 provider/model 路由真实声明的档位。
- *
- * - 目录未收录 / 尚未查到（known=false）：返回空列表，UI 不展示档位选择，也不用固定
- *   列表伪造能力（M-12）。
- * - 查过但不提供推理档位（known=true, efforts 空）：同样返回空列表。
- * - 已保存但不在目录中的值：保留为唯一可选项并标注，用户切换界面后仍然可回显，
- *   不会因为目录缺项把存量值吞掉。
- *
- * @param view 该路由的推理元数据视图（来自 store.modelReasoning）。
- * @param current 当前生效的档位值（会话选择 / 插件参数），空字符串表示未设置。
- */
 export function buildEffortOptions(view: ModelReasoningView | undefined, current: string): MenuSelectOption[] {
   const known = view?.known === true
   const declared = known && Array.isArray(view.efforts) ? view.efforts : []

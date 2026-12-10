@@ -1,4 +1,3 @@
-/** lifecycle 域端点：模块删除/复制/打开/改名/启用与排序。 */
 import { basename } from 'node:path'
 import { cloneBuiltinModule, duplicateUserModule, openModuleLocation } from '../../host/module-catalog.ts'
 import { removeUserModule } from '../../host/module-capabilities.ts'
@@ -12,7 +11,6 @@ import { BRIDGE_ENDPOINTS, readEditTarget } from '../../shared/bridge-contract.t
 import { published, type PublicationFields } from '../../shared/publication.ts'
 import { isRecord, SHA256_HEX_RE, type BridgeRuntime } from '../bridge-runtime.ts'
 
-/** 本域用到的运行时面：只用这些，不加宽（新域照此声明自己的面）。 */
 type LifecycleRuntime = Pick<BridgeRuntime,
   'deps' | 'register' | 'gate' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
 
@@ -25,8 +23,6 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         tx.write(400, { ok: false, code: 'module-delete-rejected', message: '缺少模块 id' })
         return
       }
-      // 当前使用中的模块不可删除（先切换再删）。optional：编辑目标只当「在用」判据，
-      // 不核形状——损坏的模块必须仍能删掉；声明不存在即没有在用模块。
       const activeDir = runtime.gate(tx, 'moduleDelete').inspect()
       if (activeDir === undefined) return
       if (record.refreshOnly === true) {
@@ -38,14 +34,11 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         tx.write(400, { ok: false, code: 'module-in-use', message: `模块「${id}」正在使用中，请先切换其他模块再删除` })
         return
       }
-      // 删除插件自有模块存储中的用户副本，包内模板保留。
-      // 模块不在宿主预设注册表里，删除后无需撤销任何官方登记。
       const result = removeUserModule(id)
       if (!result.ok) {
         tx.write(400, { ok: false, code: 'module-delete-rejected', message: result.message })
         return
       }
-      // 删除已提交：运行发布失败回 200 + 待发布，客户端按已删除处理并保留重试。
       const publication = await runtime.schedulePublication(undefined, 'list')
       if (publication.publicationPending) runtime.deps.warn?.(`删除模块 ${id} 后刷新运行实例失败：${publication.publicationError}`)
       tx.write(200, {
@@ -170,7 +163,6 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         tx.write(400, { ok: false, code: 'module-enable-rejected', message: 'enabled 必须是布尔值' })
         return
       }
-      // 只允许启用磁盘上真实存在的模块：启用表写进一个不存在的 id 会让装配静默少装一个。
       if (record.enabled && !moduleDirExists(userModulesDir(), id)) {
         tx.write(400, { ok: false, code: 'module-enable-rejected', message: `模块 ${id} 不存在` })
         return
@@ -210,7 +202,6 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         await run
         return
       }
-      // 客户端无参数读取序列化为 {}；与空请求体一样读取全局排序。
       const writing = body.entries !== undefined || body.expectedRevision !== undefined
       if ((body.moduleId !== undefined && (typeof body.moduleId !== 'string' || readEditTarget(body.moduleId) !== body.moduleId))
         || (writing && (typeof body.expectedRevision !== 'string' || !SHA256_HEX_RE.test(body.expectedRevision)
@@ -234,7 +225,6 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
             }
           }
           const snapshot = readModuleConfigOrder(userModulesDir(), moduleId)
-          // 读响应不带发布字段：没有写盘时 published() 只是占位，不能被当成「已持久化」事实。
           tx.write(200, { ok: true, value: writing ? { ...snapshot, ...publication } : snapshot })
         } catch (error) {
           runtime.writeModuleOrderError(tx.write, error)

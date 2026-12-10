@@ -22,7 +22,6 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const home = tempDir('pt-upgrade-'), original = process.env.DSH_HOME
   process.env.DSH_HOME = home
   t.after(() => { if (original === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = original })
-  // 对照当前分发资源构造用户副本；不固定内置正文、模块数量或默认行为。
   const seed = readdirSync(packageModulesDir()).map(id => join(packageModulesDir(), id)).find(dir => {
     const value = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
     return value.modules?.includes('soul-maintenance')
@@ -183,7 +182,6 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const beta = join(f.root, 'modules', 'beta')
   mkdirSync(beta)
   writeFileSync(join(beta, 'module.yml'), 'id: beta\nmodules: []\nrules: []\n')
-  // 在大小写不敏感的文件系统上，用同一目录的另一种拼写确认预览。
   const alias = join(f.root, 'modules', 'BETA')
   const root = join(existsSync(alias) ? alias : beta, 'data')
   mkdirSync(root)

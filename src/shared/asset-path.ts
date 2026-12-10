@@ -1,4 +1,3 @@
-/** 压缩包/上传内的相对路径：三处入口共用最严规则，返回原路径。 */
 export function assertSafeRelativePath(path: string): string {
   if (typeof path !== 'string' || path.length === 0 || path.length > 1024
     || path.includes('\\') || path.startsWith('/') || /[\p{Cc}<>:"|?*]/u.test(path)) {

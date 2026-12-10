@@ -14,26 +14,12 @@ import sharedCss from '../../ui/controls.module.css'
 import featureCss from './tools.module.css'
 
 const styles = { ...sharedCss, ...featureCss }
-/** 内置工具名（delegate 提示）。 */
 const BUILTIN_TOOL_NAMES = Object.values(MODULE_TOOL_NAMES)
 
-/**
- * execute.kind 下拉取值：必须与 engine/tool-definition.mjs:79 的校验列表逐值一致
- * （引擎侧的取值校验由 test/host/module-content-assets.test.mjs 的 validateDefinition 行为断言覆盖）。
- */
 export const KIND_OPTIONS = ['shell', 'http', 'delegate', 'fs', 'ask-user'] as const
-/** fs 的 action 取值：与 engine/tool-definition.mjs:96 的 read/write/append/list/delete 同域（引擎另收 {{args.*}} 模板，UI 不提供）。 */
 export const FS_ACTIONS = ['read', 'write', 'append', 'list', 'delete'] as const
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] as const
 const SHELLS = ['pwsh', 'powershell', 'cmd', 'sh', 'bash'] as const
-/**
- * parameters 行的 type 下拉：前 7 项 = engine/tool-definition.mjs:4 `JSON_SCHEMA_TYPES`（物化后的类型集）。
- * 末两项 `json` / `oneOf` 是 **UI 专有**的作者侧形态：引擎只校验物化结果，`type: 'json'` / `type: 'oneOf'`
- * 会被直接拒绝（tool-definition.mjs:17 的报错即为此而写）；二者由 host 保存前的
- * parameterSchemaSpecToJsonSchema 物化——`json` → 仅注释节点（任意 JSON），`oneOf` → 分支联合。
- * 因此行编辑器必须把「无 type 的节点」显示为 json、把 oneOf 节点显示为 oneOf（见下方 type 推导），
- * 不能把这两个值当成引擎类型（物化后的类型集由 test/host/module-content-assets.test.mjs 的 validateDefinition 行为断言覆盖）。
- */
 export const SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'null', 'array', 'object', 'json', 'oneOf'] as const
 
 import type { ToolDraft } from '../../data/workspace-drafts.ts'
@@ -43,7 +29,6 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
 
-/** parameters 行式编辑：key + type 下拉 + required 开关 + description，可增删。 */
 function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft | undefined; disabled: boolean; onChange: (value: ToolDraft | undefined) => void; onRemove: (value: ToolDraft | undefined) => void }): ReactNode {
   const { t, disabled } = props
   const params = asRecord(props.value)
@@ -105,7 +90,6 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
   )
 }
 
-/** 本 feature 内的 JSON 草稿：非法中间态不回弹，失焦后只提交对象。 */
 function ToolJsonField(props: { t: PromptToolTranslate; label: string; value: ToolDraft; drafts?: Map<string, FieldDraft>; draftKey: string; onChange: (value: ToolDraft) => void }): ReactNode {
   const { t } = props
   const serialized = JSON.stringify(props.value, null, 2)
@@ -139,7 +123,6 @@ function ToolJsonField(props: { t: PromptToolTranslate; label: string; value: To
   </FormField>
 }
 
-/** 所选自定义工具的字段和管理命令。 */
 export function CustomToolEditor(props: {
   t: PromptToolTranslate
   tool: ToolDraft

@@ -2,12 +2,6 @@ import { labelOf } from './shared.mjs'
 import { editResultText, validateResultTextEdits } from '../result-text.mjs'
 import { resultTextOwners } from '../result-text-owners.mjs'
 
-/**
- * tool-result —— 工具结果结算后的处理（post 相）。
- *
- * 从原 `decision` 拆出：只读这一相的字段。`text` 仅 replace / block 使用；
- * 异常一律 `next()`（接受），绝不让结果处理把工具调用变成失败。
- */
 export function prepareToolResult(action, plugin) {
   const label = labelOf(action)
   const mode = action.action ?? 'accept'

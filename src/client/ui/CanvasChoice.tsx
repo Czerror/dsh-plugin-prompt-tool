@@ -44,7 +44,6 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
     onKeyDown={event => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
       event.stopPropagation()
-      // Chromium 的搜索框会先清空查询，阻止对话框收到默认的关闭请求。
       if (event.target === search.current && search.current.value) {
         event.preventDefault()
         onClose()

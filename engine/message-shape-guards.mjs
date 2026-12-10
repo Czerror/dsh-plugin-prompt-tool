@@ -29,7 +29,6 @@ export function prepareMessageShapeGuards(entries, frame, _preview, owner, conte
   if (owner === undefined || entries.length === 0) return
   const checking = checkingFrame(frame)
   owner.setEnabled(entries.some(entry => actionMatches(entry, checking)), context)
-  // Local normalization does not satisfy a branch that relies on the full guard.
   for (const entry of entries) actionMatches(entry, frame)
 }
 export function registerMessageShapeGuards(agent) {

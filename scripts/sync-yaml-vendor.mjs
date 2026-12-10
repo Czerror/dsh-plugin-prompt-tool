@@ -1,17 +1,3 @@
-/**
- * sync-yaml-vendor — 刷新 engine/vendor/yaml。
- *
- * 生成目录里的引擎必须在没有插件 node_modules 的环境运行，因此运行时 YAML
- * 解析器使用 npm `yaml` 的浏览器 ESM 构建（node_modules/yaml/browser），
- * 由本脚本整体同步进 engine/vendor/yaml：
- *   - browser/index.js（default 导出包装）
- *   - browser/dist/（完整 ESM 实现，与源码逐字节一致）
- *   - LICENSE
- *   - 元数据 package.json（记录版本与来源）
- *
- * 用法：pnpm sync:yaml
- * 升级流程：pnpm add yaml@<version>（或按依赖范围重装）→ pnpm sync:yaml。
- */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

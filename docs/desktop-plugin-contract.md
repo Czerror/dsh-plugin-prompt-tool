@@ -9,15 +9,6 @@
 
 ## 1. 桌面版是什么
 
-桌面应用是完整 dsh Web 应用外的一层 Electron 壳：Electron 以 RunAsNode 子进程启动共享 profile runner，主窗口立即从打包静态资源加载 Web 入口，等待 Host 启动注入后在**同一个文档**里激活客户端插件。Web 负责 RPC 与流，桌面载体把本地页面接到已认证的 Host 上。
-
-| 事实 | 值 |
-|---|---|
-| 应用文档来源 | `dsh-app://app/`（本地静态文件，不走 Host） |
-| 默认端口 | 由系统分配（`apps/desktop-host/src/index.ts:30` 的 `--port 0`），可由 `webserver.config.port` patch 覆盖 |
-| profile | `$DSH_HOME/profiles/desktop`，Electron 独占 |
-| 发布身份 | Electron 壳与 `@deepseek-ai/dsh` 恒为同一精确版本；升级 dsh 必须发布新 Desktop 版本 |
-
 **对本插件最重要的一条**：桌面壳**不提供插件扩展点**。应用 preload 只向 `dsh-app://app` 文档暴露启动就绪、致命启动失败上报、原生目录选择、`__DSH_HOST_PATHS__` 桥接和租约范围内的 Browser 桥接；插件的安装与激活一律通过共享的 Web 插件管理器与认证 HTTP 路由，**任何渲染进程都拿不到文件系统访问、原始 Electron IPC、shell 或任意 pnpm 参数**。
 
 ## 2. 插件在桌面版的装配链
@@ -25,14 +16,6 @@
 Desktop 从 web 模板初始化 `$DSH_HOME/profiles/desktop`，随后加载该目录。本插件作为外部 bundle 加入 `dsh.profile.bundles`。该 profile 由 Electron 独占，CLI 拒绝使用 `desktop` 名称（大小写不敏感）。
 
 官方包通过 runtime resolution 解析，不在 profile 的 `node_modules` 建链接，启动不运行 pnpm。签名 runtime 资源内部的物理 `node_modules` 不属于 profile 装配面。
-
-本插件的声明（三处缺一不可）：
-
-| 声明 | 位置 | 作用 |
-|---|---|---|
-| `dsh.bundle.patch` | `package.json` | 指向 `./cordis.patch.yml`，声明这是一个 profile 组合层 |
-| insert 行 | `cordis.patch.yml` | `- insert: [{ id: prompt-tool, name: dsh-plugin-prompt-tool }]` |
-| `dsh.client` + `exports["./client"]` | `package.json` | 声明浏览器半侧 roster 条目与产物入口 |
 
 装包时的硬规则：`dsh.bundle` 缺失的依赖只会被装成**普通依赖**并收到 stderr 警告，不会成为 profile 层（`packages/boot/plugin-manager/src/operations.ts:101-104`）；`dsh.bundle.patch` 引用的每个 patch 文件都会被预校验，任一不可解析即整体失败。
 
@@ -47,8 +30,6 @@ Desktop 从 web 模板初始化 `$DSH_HOME/profiles/desktop`，随后加载该�
 5. 遥测 disable patch
 
 两种形态：按 `id` 替换目标行的**整个 config（不深合并）**，或 `- insert:` 插入新行。patch 目标不存在只打 stderr 警告；**空文件或纯注释文件会导致启动失败**，禁用某一层必须显式写 `[]`。
-
-本插件只在 profile patch 层插入一行，不覆盖任何官方行。
 
 ## 4. 客户端半侧的 roster 规则
 
@@ -91,27 +72,7 @@ Desktop 从 web 模板初始化 `$DSH_HOME/profiles/desktop`，随后加载该�
 
 ## 6. 客户端插件可用与禁用的接口
 
-两端一致、可放心依赖：
-
-- `ctx.slots` 全套：`register` / `inject` / `registerFactory` / `entries` / `entriesOfSlot` / `snapshot` / `subscribe` / `getVersion`
-- 设置面：`ctx.configForms.get(entryId)`、`describe()`、`whileServed(namespaces, register)`；`ctx.settingsSchema`
-- **`ctx.settings` 是 Host 服务，浏览器半侧不存在**
-- `ctx.remote.*` 与 `ctx.remote.$on()`
-
-桌面版独有、可探测使用的桥：
-
-| 桥 | 用途 |
-|---|---|
-| `dshDesktop.protocolVersion === 1` | 桌面判定（Web 不存在） |
-| `html[data-platform]` | 平台判定 |
-| `dshDesktop.browser` | 侧栏浏览器租约（只有 lease 与 URL 穿层） |
-| `dshDesktop.shortcuts` / `.keyboard` | 快捷键 |
-| `dshDesktop.updates.status/open/subscribe` | 只读更新态（不接受版本、产物 URL 或安装授权） |
-| `__DSH_HOST_PATHS__.pathFor(file)` | 拖入文件转 `@path` 引用 |
-| `__DSH_DIRECTORY_PICKER__.pick()` | 原生目录选择 |
-| `__DSH_LOCALE__.read/onChange` | 语言 |
-
-明确拿不到：`fs`、`nodeIntegration`、原始 `ipcRenderer`、任意 pnpm 参数、Host 端口；非 `dsh-app://app` 文档与 `dsh-app://app` 的子框架只拿到 `{ protocolVersion: 1 }`。
+`ctx.settings` 仅在 Host。完整 `dshDesktop` 接口只向 `dsh-app://app` 主框架开放。
 
 ## 7. 适配约束
 
@@ -139,17 +100,3 @@ Desktop 从 web 模板初始化 `$DSH_HOME/profiles/desktop`，随后加载该�
 ## 8. 已知残留
 
 - 模块导出仍由 `src/client/features/modules/ModuleExportDialog.tsx` 使用 blob URL 与 `a[download]`，60 秒后回收 URL。rc.3 的 `apps/desktop/src/file-actions.ts` 已有 `will-download` 处理，但只接管带 `#dsh-download=` 的官方请求；本插件未走该接口，下载交互仍由 Electron 默认流程决定，需按目标桌面版本实测。
-
-工作台已采用原生导航、会话分页与右侧 tab，不再有悬浮入口或其 localStorage 位置偏好。
-
-## 9. 与本文相关的官方文档/源码不一致
-
-本文不维护随版本漂移的官方注释差异清单。遇到文档与类型冲突，先核对目标发布版本的实现；本地 rc.3 源码只能作为对应版本的依据，不能替代 rc.2 发布契约。
-
-## 10. 更新本文的方式
-
-改动本插件的桌面版适配时：
-
-1. 先在官方工作树核对对应文件（本文引用的行号会随官方版本漂移，行号失效时按符号名重新定位）。
-2. 只记录稳定契约及必要版本条件；一次性探测和历史排查结论不保留在本文。
-3. 交付前运行 `git -C <repo> diff --check`，并核对本文中的路径与命令仍然存在。

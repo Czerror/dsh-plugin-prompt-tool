@@ -4,7 +4,6 @@ export function optionalBoolean(value, field, fallback) {
   return value
 }
 
-/** 键集合归一化：非字符串数组 / 非数组一律 fail loud；空白键丢弃。 */
 export function keyList(value, field) {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
@@ -13,7 +12,6 @@ export function keyList(value, field) {
   return value.map((item) => item.trim()).filter((item) => item.length > 0)
 }
 
-/** 名称集合：与 tool-filter 的 nameSet 同严格度（空串不是合法名称）。 */
 export function nameList(value, field) {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || item.length === 0)) {
@@ -22,7 +20,6 @@ export function nameList(value, field) {
   return [...new Set(value)]
 }
 
-/** 计数上下限：缺省 = 不设该侧；非安全非负整数一律 fail loud。 */
 export function boundOf(value, field) {
   if (value === undefined) return undefined
   if (!Number.isSafeInteger(value) || value < 0) {

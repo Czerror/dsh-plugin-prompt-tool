@@ -5,7 +5,6 @@ import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { buildEffortOptions, buildModelOptions, modelChoiceValue, parseModelChoice } from './model-options.ts'
 import styles from '../../ui/controls.module.css'
 
-/** 官方当前会话选择独立于模块规则；不再写旧的 layerSettings.model*。 */
 export function CurrentSessionModel(props: { store: HostApiPort & ModelsPort & NoticePort; t: PromptToolTranslate }): ReactNode {
   const { store, t } = props, face = store.api.sessionModel
   const view = useSyncExternalStore(face.subscribe, face.snapshot)

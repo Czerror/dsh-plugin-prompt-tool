@@ -7,7 +7,6 @@ import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 
 interface GroupRule { id?: string; group?: string; groupScope?: string; enabled?: boolean; exclusive?: boolean }
 
-/** 先核参与者身份与路径，再允许任何定义读取。 */
 export function assertCrossModuleParticipantPaths(moduleRoot: string, moduleIds: readonly string[]): void {
   for (const moduleId of moduleIds) {
     try { assertModuleId(moduleId) } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error), 403, 'module-readonly') }
@@ -20,7 +19,6 @@ export function assertCrossModuleParticipantPaths(moduleRoot: string, moduleIds:
   }
 }
 
-/** 校验一组模块定义的跨模块互斥候选；调用方可用 overrides 做未写盘的目标投影。 */
 export function assertCrossModuleGroups(
   moduleRoot: string,
   moduleIds: readonly string[],

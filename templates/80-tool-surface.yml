@@ -1,15 +1,4 @@
-# 模板：工具面收窄（核心文件与任务集）+ 按需解锁
-#
-# `tool-visibility` 声明常驻集、目录与 SDK 正文的呈现、执行闸和发现来源。
-# 首轮提示由同规则的普通注入动作组合；常驻名单只写一次。
-#
-# 本模板只带规则、不带 `modules` 声明：用模板建模块时要自己把提供方行带进装配。
-# `requireMatch` 只在名单**全部**缺失时放弃裁剪；缺一两个提供方只是少一个常驻工具，
-# 收窄照常生效（提供方被替换或关闭不是声明错位）。dsh-ops 的替换名也写在 allow：
-# 未安装替换插件的部署里这些名字缺席（惰性），不产生任何影响。
-#
-# 发现适配器由 `tool-search` 行提供（模块必须列该行）；解锁名从持久 `tool/call` 参数回收，
-# 因此下一步请求即可见，压缩遮蔽后仍然保留。
+# 使用 discovery: { kind: tools } 时，模块的 modules 需声明 tool-search。
 id: tool-surface-resident
 name: 工具面收窄（核心文件与任务集）
 enabled: true
@@ -27,7 +16,6 @@ then:
       - skill_search
       - skill_load
       - tool_search
-      # 平台各自的 bash 名，以及 dsh-ops 的全量替换名；没装该插件时缺席即惰性。
       - bash
       - ops_bash
       - ops_read_files
@@ -51,8 +39,6 @@ then:
       - ops_discover_tools
       - ops_status
     discovery: { kind: tools }
-    # 名单里的名字一个都不存在时才放弃裁剪、暴露完整目录（fail-open）；
-    # 部分缺失不触发放宽——提供方被替换或关闭是正常部署差异。
     requireMatch: true
   - if:
       count:

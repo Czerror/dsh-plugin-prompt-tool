@@ -4,7 +4,6 @@ import { validateCommandConfine, commandConfineState, installCommandConfine } fr
 import { validateRepeatCompactionAction, bindRepeatCompactionDependencies, registerRepeatCompaction } from './repeat-compaction-policy.mjs'
 import { validateMessageShapeGuardsAction, bindMessageShapeGuardsDependencies, registerMessageShapeGuards, prepareMessageShapeGuards } from './message-shape-guards.mjs'
 
-// 身份与归属只有这一份；具体值和实际可用性仍由能力实现拥有。
 const command = { key: 'command', state: commandConfineState, install: installCommandConfine, channel: 'host:command-confine' }
 const repeatCompaction = { key: 'repeatCompaction', prepareOrder: 3, sharedFrame: true, contextOwner: true, needsAssembly: true,
   create: registerRepeatCompaction, dependencyOrder: 9,

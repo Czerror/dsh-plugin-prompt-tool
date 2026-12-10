@@ -1,4 +1,3 @@
-/** 同模块共享一个维护owner；成员拥有授权，最后释放使异步工作失效。 */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginMessage } from '../../engine/layers.mjs'
@@ -55,7 +54,6 @@ export function createSoulMaintenanceProvider(options: { refreshRetrieval: (agen
           if (!valid()) return
           refreshSoulSelf(owner.sourceModuleDir, index, { expectedRevision: revision, signal, budgetBytes: owner.config.budgetBytes })
         })) } catch (error) {
-          // 宿主在回调进入前同步拒绝占用竞争；按间隔重试，不忙等。
           if (!entered && valid()) { state.state = 'waiting'; return }
           throw error
         }

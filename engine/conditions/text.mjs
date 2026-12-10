@@ -38,7 +38,6 @@ export function createTextPredicate(options = {}) {
       throw new TypeError(`predicates: ${field} must be a boolean when present`)
     }
   }
-  // 与 anchor-match 逐例等价的关键：匹配器就是 anchor-match 的匹配器，本层不加也不减语义。
   const matcher = createAnchorMatcher({
     keys,
     secondaryKeys,

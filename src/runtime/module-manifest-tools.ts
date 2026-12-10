@@ -1,4 +1,3 @@
-/** 通用 manifest 工具：只解释模块清单声明的操作，不认业务字段。 */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'

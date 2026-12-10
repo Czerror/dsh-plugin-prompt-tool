@@ -1,4 +1,3 @@
-/** instructions 域端点：指令文件（AGENTS.md 等）读写、指令策略与声明规则事务。 */
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts'
@@ -21,13 +20,8 @@ import {
   type BridgeRuntime,
 } from '../bridge-runtime.ts'
 
-/** 本域用到的运行时面：只用这些，不加宽（新域照此声明自己的面）。 */
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'register' | 'gate' | 'schedulePublication'>
 
-/**
- * 规则编辑器元数据（谓词/动作/位置清单）：动态 import 而非静态——`rule-spec.mjs` 是纯 JS，
- * 静态引入会把整个引擎拖进插件的模块图。ESM 自带缓存，这里每次取值不会重复解析。
- */
 async function ruleEditorMeta(): Promise<RuleEditorMeta> {
   const { getRuleEditorMeta } = await import(pathToFileURL(join(packageEngineDir(), 'rule-spec.mjs')).href) as { getRuleEditorMeta: () => RuleEditorMeta }
   return getRuleEditorMeta()
@@ -41,11 +35,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
         return
       }
-      // 实际生效配置 = 模块定义编译出的规则（`rules/` 切片）与指令文件卡；
-      // settings 不再承载 promptConfigs（旧覆盖层已退役）。
       const dir = runtime.gate(tx, 'promptConfigs').inspect()
       if (dir === undefined) return
-      // 独立文件来源：与 /bootstrap 共用同一读取入口，附正文、字节版本与读取状态。
       const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
       tx.write(200, {
         ok: true,
@@ -78,8 +69,6 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         })
         return
       }
-      // 白名单与上下文都由服务端本次重新解析：客户端提交的 contextId 只用于
-      // 说明「它是按哪次读取起草的」，过期工作区（切会话/外部改动上下文）一律拒绝。
       const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
       if (contextId !== scope.context.contextId) {
         tx.write(409, {
@@ -103,13 +92,11 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         tx.write(outcome.status, { ok: false, code: outcome.code, message: outcome.message })
         return
       }
-      // 正文写入是文件事实，不触发模块重建：运行时下一次读取直接看新文件。
       tx.write(200, { ok: true, value: { fileId: outcome.fileId, revision: outcome.revision } })
     } }),
     runtime.register(BRIDGE_ENDPOINTS.instructionsPolicy, { handle: async (tx) => {
       const record = tx.record
       const file = instructionPolicyPath()
-      // 省略 policy = 读取：损坏/版本不认识时带 error 返回，客户端据此禁用保存。
       if (record.policy === undefined) {
         const snapshot = readInstructionPolicy(file)
         tx.write(200, {
@@ -148,7 +135,6 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
     } }),
     runtime.register(BRIDGE_ENDPOINTS.rules, { handle: async (tx) => {
       const record = tx.record
-      // 声明面只在读侧拦：这次请求要落盘（编辑或刷新发布）就放行，写完 rules 段才存在。
       const writing = record.refreshOnly === true
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined

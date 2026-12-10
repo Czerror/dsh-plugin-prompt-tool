@@ -1,14 +1,3 @@
-// verify-package.mjs — 发版前打包完整性验证。
-//
-// 用法:pnpm verify:pack
-//
-// 常规 test 跑的是仓库源码，看不见 package.json#files 的漏配——漏掉一个目录要等装完才发现。
-// 本脚本把包真的打出来验证，任一情况失败即退出码 1：
-//   1. 必需目录（lib / engine / modules / skills / templates）或顶层文件缺失；
-//   2. 安装后与仓库逐文件 SHA256 不一致，或文件数不等（内容漂移）；
-//   3. tarball 装进临时项目后，包内引擎加载不了主入口、编译不了规则，或模块库与随包技能缺失。
-//
-// 写盘范围仅限系统临时目录，结束后清理；不触碰仓库与运行中的 DSH。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -18,11 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-/** 入口必需目录与当前存在的随包资源；资源内容可替换或移除。 */
 const REQUIRED_DIRS = ['lib', 'engine', ...['modules', 'skills', 'templates'].filter(name => statSync(join(root, name), { throwIfNoEntry: false })?.isDirectory())]
 const REQUIRED_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE']
 
-/** 在临时项目里跑：主入口可用 + 包内引擎真编译一条自建规则。 */
 const SMOKE = `import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -78,11 +65,6 @@ const listFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((en
   const path = join(dir, entry.name)
   return entry.isDirectory() ? listFiles(path) : [path]
 })
-/**
- * npm / pnpm 在 Windows 上是 .cmd，Node 拒绝直接 execFile，因此经 shell 执行；
- * 命令拼成**单个字符串**（不传 args 数组）——带 args 数组的 shell 调用已弃用（DEP0190）。
- * 参数全部是本脚本控制的常量路径，无外部输入。
- */
 const quote = (value) => `"${value}"`
 const run = (command, options = {}) => execFileSync(command, { stdio: 'pipe', windowsHide: true, shell: true, ...options })
 
@@ -111,7 +93,6 @@ try {
   mkdirSync(project)
   const { packageManager, devDependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'verify-pack', private: true, type: 'module', packageManager }))
-  // 真实 registry 安装固定官方基线，复用仓库明确锁定的依赖与补丁。
   const workspace = parse(readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8'))
   const overrides = { ...workspace.overrides, ...Object.fromEntries(Object.entries(devDependencies).filter(([name]) => name.startsWith('@deepseek-ai/'))) }
   const patchedDependencies = Object.fromEntries(Object.entries(workspace.patchedDependencies ?? {}).map(([name, path]) => [name, resolve(root, path).replaceAll('\\', '/')]))

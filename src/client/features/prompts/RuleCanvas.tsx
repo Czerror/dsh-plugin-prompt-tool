@@ -54,7 +54,6 @@ const FILE_GAP = 24
 const fileStride = FILE_HEIGHT + FILE_GAP
 const READABLE_SCALE = .75
 const CANVAS_GAP = 12
-// Keep all incident edges highlighted. Bound moving marks for high-degree nodes.
 const MAX_FLOW_EDGES = 8
 const OBSTACLE = '[data-canvas-obstacle], [data-instruction-inspector]'
 
@@ -82,7 +81,6 @@ function readCanvasArea(stage: HTMLElement, obstacles: ReadonlySet<HTMLElement>)
       top: rect.top - top - CANVAS_GAP, bottom: rect.bottom - top + CANVAS_GAP })
   }
   if (base.bottom <= base.top) return
-  // Keep the rectangles around each panel so an already visible node stays in place.
   let spaces = [base]
   for (const panel of panels) {
     const next = spaces.flatMap(rect => {
@@ -225,7 +223,6 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
   const halfWidth = width / 2
   const halfHeight = 10
   let point: RoutePoint | undefined
-  // Prefer the target side of the line, where separate branches have already diverged.
   for (const { axis, low, high, cross, length } of ranked) {
     const alongInset = (axis === 0 ? halfWidth : halfHeight) + 3
     const acrossInset = (axis === 0 ? halfHeight : halfWidth) + 3

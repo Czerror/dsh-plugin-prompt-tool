@@ -6,8 +6,6 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// W2 收尾：指令文件来源的范围与防护回归（T11–T13 中 host 侧尚未覆盖的部分）。
-// 只断言行为：端点防护、目录/越界符号链接不进入白名单、两个会话/工作区互不串。
 const home = mkdtempSync(join(tmpdir(), 'pt-guard-home-'))
 process.env.DSH_HOME = home
 const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
@@ -98,9 +96,7 @@ test('指令文件端点与非预设写端点同防护：非 loopback 403、非 
 test('目录候选与越界符号链接都不进入白名单，也不能被写（T13）', async () => {
   const dirWorkspace = mkdtempSync(join(tmpdir(), 'pt-guard-dir-'))
   mkdirSync(join(dirWorkspace, '.git'), { recursive: true })
-  // 名为 AGENTS.md 的目录：不是普通文件，必须跳过。
   mkdirSync(join(dirWorkspace, 'AGENTS.md'), { recursive: true })
-  // 指向工作区外的符号链接：解析后越出获准范围，必须跳过（不得把写入带出工作区）。
   let linked = false
   try {
     symlinkSync(join(outside, 'SECRET.md'), join(dirWorkspace, 'CLAUDE.md'), 'file')
@@ -157,7 +153,6 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
   )
 
   const aFile = a.body.instructions.files.find((file) => file.scope === 'project')
-  // 用 A 的 contextId 但声称是 B 会话：工作区事实由服务端解析，必须拒绝。
   const crossWrite = await call(BRIDGE_ENDPOINTS.agentsFile, {
     sessionId: 'session-b',
     contextId: a.body.instructions.context.contextId,
@@ -178,7 +173,6 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
   assert.equal(write.status, 200, '冷态会话只允许写入其已探测的工作区文件')
   assert.equal(readFileSync(join(rootB, 'CLAUDE.md'), 'utf8'), 'WORKSPACE B UPDATED\n')
 
-  // 没有存活句柄或持久化记录的会话不借用别的工作区。
   const cold = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-gone' })
   assert.equal(cold.body.instructions.context.source, 'deploy-cwd')
   assert.deepEqual(cold.body.instructions.files.map((file) => file.scope), ['global'])
@@ -198,7 +192,6 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
     const boot = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-r' })
     const file = boot.body.instructions.files.find((item) => item.scope === 'project')
     assert.ok(file, '工作区文件卡在场')
-    // 只在写暂存文件的那一刻改写目标：模拟外部写入落在「读快照之后、rename 之前」的窗口里。
     const real = fs.writeFileSync.bind(fs)
     t.mock.method(fs, 'writeFileSync', (path, ...rest) => {
       real(path, ...rest)

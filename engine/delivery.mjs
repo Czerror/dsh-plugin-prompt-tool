@@ -37,7 +37,6 @@ export function identityHit(source, config, value) {
   return moduleId === undefined || moduleId === moduleIdOf(config, 'sourceModuleId')
 }
 
-/** 投递关联与去重读取相同的可见内容，投影删除的消息不能再充当事实。 */
 export function visibleMessages(session) {
   const events = historyEvents(session)
   const visible = viewRestricted(session, events) ? session.surface.nodes.map(seq => events[seq]) : events
@@ -66,7 +65,6 @@ export function actionStamp(config, session) {
   }
 }
 
-/** 运行时上下文仍以序号辅助同档排序；系统段的名字同时是宿主持久投递身份。 */
 export function textRegistrationName(config, field) {
   const explicit = config.params?.[field]
   if (typeof explicit === 'string' && explicit.length > 0) return explicit
@@ -75,7 +73,6 @@ export function textRegistrationName(config, field) {
   return `prompt-tool:${String(config.sequence).padStart(16, '0')}:${config.sourceModuleId}:${config.id}`
 }
 
-/** after 需要动作的严格证据；去重的宽松身份命中不能代替这份关联。 */
 export function findActionDelivery(session, config, messages = visibleMessages(session)) {
   if (config === undefined || session?.id === undefined) return undefined
   let found

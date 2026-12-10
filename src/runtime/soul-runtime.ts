@@ -1,4 +1,3 @@
-/** Soul宿主接线：历史只读句柄、检索授权与SELF/维护共享owner。 */
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText, digest } from './soul-delivery.ts'
 import { namedRuleFileStamp } from '../host/module-local-state.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
@@ -83,7 +82,6 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return null
   }
   const assisted = createSoulAssisted(ctx, () => knowledge?.(), source, admit)
-  // 定义暂时损坏时保留最近有效预算，不降低可用快照的注入上限。
   const budgets = new Map<string, { stamp: string; checkedAt: number; value: number }>()
   const readSelfBudget = (dir: string): number => {
     const hit = budgets.get(dir)
@@ -96,7 +94,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       const facts = readModuleFacts(dir)
       if (facts.sourceMode !== 'unknown') value = validateSelfBudget(facts.effectiveConfigs?.['soul-maintenance']?.budgetBytes)
     }
-    catch { /* 定义内容读取与预算校验失败不覆盖最近有效值。 */ }
+    catch {}
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
     return value
   }

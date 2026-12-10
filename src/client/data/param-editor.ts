@@ -1,4 +1,3 @@
-/** 参数读改写的 owner：条目、有效基线、已存键与迟到应答只在此处维护。 */
 import { bridgeCall } from './bridge-client.ts'
 import { deepEqual } from './dirty-state.ts'
 import { buildParamOverrides, EMPTY_PARAMS, paramSnapshot, readParamOverridesPatch, updateLoadedParamKeys, type ParamSnapshot } from './param-overrides.ts'
@@ -27,7 +26,6 @@ export interface ParamEditorDependencies {
   changed: () => void
   edited: () => void
   showNotice: (kind: 'ok' | 'error', message: string) => void
-  /** 入队前捕获跨域刷新资格，成功后才执行；规则/变量草稿不归参数 owner。 */
   prepareRefresh: (scope: 'module' | 'global') => () => Promise<void>
 }
 
@@ -39,7 +37,6 @@ export interface ParamEditor extends ParamsPort {
 
 const emptyEntry = (): ParamEntry => ({ values: { ...EMPTY_PARAMS }, baseline: { ...EMPTY_PARAMS }, loadedKeys: new Set(), loaded: false })
 
-/** 每个工作台一个实例；接线可随渲染更新，参数状态始终留在闭包中。 */
 export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
   const entries = new Map<string, ParamEntry>()
   const reading = new Set<string>()
@@ -82,7 +79,6 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     if (!entry.loaded) { deps.showNotice('error', MODULE_PENDING_MESSAGE); return }
     const refresh = deps.prepareRefresh('module')
     await deps.enqueue(async () => {
-      // 模块保存沿用执行时快照；与全局参数的入队时快照不同。
       const submitted = entry.values
       const overrides = buildParamOverrides(submitted, { loadedKeys: entry.loadedKeys, baseline: entry.baseline })
       const result = await bridgeCall('paramOverrides', { overrides, expectedModuleId: moduleId }, moduleId)
@@ -118,12 +114,10 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     })
   }
 
-  /** 参数发布态：组件据此显示「已保存，待发布」与重试入口。 */
   const publicationOf = (scope: 'module' | 'global', moduleId?: string): { pending: boolean; error?: string } => {
     const entry = scope === 'global' ? global : entryOf(moduleId ?? '')
     return { pending: entry.publicationPending === true, ...(entry.publicationError === undefined ? {} : { error: entry.publicationError }) }
   }
-  /** 只重试运行发布：不重写参数，重试与保存共用同一队列。 */
   const retryParamPublication = async (scope: 'module' | 'global', moduleId?: string): Promise<void> => {
     if (scope === 'module' && (moduleId === undefined || !deps.canEdit(moduleId))) {
       deps.showNotice('error', NO_SUBJECT_MESSAGE)

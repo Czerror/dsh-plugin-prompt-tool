@@ -1,8 +1,3 @@
-/**
- * Narrow adapters around the two official owners used by ticket 28.
- * The owners keep their algorithms; this file only supplies rule gating.
- */
-
 import { Context, symbols } from '@deepseek-ai/cordis'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { createRequire } from 'node:module'
@@ -55,7 +50,6 @@ export function bindRepeatCompactionDependencies(rule, moduleId, statusFor, onOu
   } })
 }
 
-/** Session policies keep the original post-execute and pruner consumers. */
 export function registerRepeatCompaction(agent, ctx, onOutcome) {
   const repeatSessions = new Set(), prunerBlockedSessions = new Set()
   let active = true
@@ -91,7 +85,6 @@ export function registerRepeatCompaction(agent, ctx, onOutcome) {
   }
 }
 
-/** Remove only reminders produced by the official repeat guard. */
 export function filterRepeatReminderDecision(decision, enabled) {
   if (!enabled || !isRecord(decision) || !Array.isArray(decision.additionalContexts)) return decision
   const additionalContexts = decision.additionalContexts.filter(message => message?.source?.kind !== 'repeat-tool-reminder')
@@ -100,11 +93,6 @@ export function filterRepeatReminderDecision(decision, enabled) {
     : { ...decision, additionalContexts }
 }
 
-/**
- * Gate the current official pruner instance without replacing its owner.
- * `ownsSession` returns undefined for sessions outside this policy, otherwise
- * a boolean deciding whether the official method may run.
- */
 export function installPrunerGate(ctx, ownsSession) {
   if (!ctx || typeof ownsSession !== 'function') throw new TypeError('pruner gate requires a context and session predicate')
   let official

@@ -5,7 +5,6 @@ export function validateCommandConfine(action) {
   if (action.value !== true || action.maxPerTurn !== undefined || (action.waterfallPosition !== undefined && action.waterfallPosition !== 'default')) throw new TypeError('command confine requires value true and process calls, not Agent deliveries')
 }
 
-/** Process-only command invocation selection; never retains Agent or Session facts. */
 export function createCommandConfine() {
   const sources = new Map(), owners = new WeakMap(), live = new Set()
   return {
@@ -26,7 +25,6 @@ export function createCommandConfine() {
     async install(ctx, Provider) {
       const dependency = ctx.inject(['sandbox'], dependent => {
         const owner = dependent.sandbox[symbols.original] ?? dependent.sandbox
-        // The caller supplies the class resolved from the official host package.
         if (!Provider || Object.getPrototypeOf(owner) !== Provider.prototype || owners.has(owner)
           || typeof Provider.prototype.confine !== 'function' || owner.confine !== Provider.prototype.confine) return
         const original = owner.confine, descriptor = Object.getOwnPropertyDescriptor(owner, 'confine')

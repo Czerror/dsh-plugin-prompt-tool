@@ -298,7 +298,6 @@ test('同名包内模板回退只接受缺失资产，用户覆盖和包内变�
   const packageAsset = join(packaged, 'assets', 'notice.json')
   writeFileSync(packageAsset, '"PACKAGE"')
 
-  // 包目录解析到临时夹具，后续模板路径与文件内容仍由真实文件系统检查。
   for (const name of ['existsSync', 'lstatSync', 'realpathSync']) {
     const original = fs[name]
     mock.method(fs, name, (path, ...args) => original(

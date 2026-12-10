@@ -17,8 +17,6 @@ ConfigForms 的 `mutate` 返回 `false` 时显示失败并保留保存基线。�
 
 slot 使用 ctx.slots.inject() 等待声明，再调用 ctx.slots.register()。右侧服务通过 ctx.inject 动态等待，其注册与释放归注入上下文；晚到不阻塞另外两个入口。左侧导航与 main 使用同 key，由宿主选择主面板。模块运行总闸只在画布模块侧栏设置，不另设 settings tab。
 
-注册先通过 `ctx.slots.inject()` 等待槽位声明，再调用 `ctx.slots.register()`。右侧服务通过 `ctx.inject` 延迟接入和释放，左侧主面板与会话分页独立注册。左侧导航与主面板使用同 key，由宿主选择主面板。模块运行总闸 `modulesEnabled` 由 ConfigForms 持有，设置位于画布模块侧栏。
-
 `ctx.workspaceFiles` 的路径域是 workspace，模块的路径域是 DSH_HOME。模块资源由工作台就地编辑。
 
 ## 入口与关闭行为
@@ -39,4 +37,4 @@ slot 使用 ctx.slots.inject() 等待声明，再调用 ctx.slots.register()。�
 
 ## 桌面接入
 
-工作台使用同一 Slot 与客户端服务。装配缺席时核对[桌面插件装配与客户端 roster](../desktop-plugin-contract.md#2-插件在桌面版的装配链)；桌面路径与原生选择器适配见[桌面适配约束](../desktop-plugin-contract.md#7-适配约束)。
+[桌面插件契约](../desktop-plugin-contract.md)

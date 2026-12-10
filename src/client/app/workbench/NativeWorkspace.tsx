@@ -22,7 +22,6 @@ export interface NativeWorkspaceOwner {
   subscribeMainSession(listener: () => void): () => void
 }
 
-/** 唯一常驻节点只持有数据，不产生 DOM、入口或诊断请求。 */
 export function NativeWorkspaceData({ owner }: { owner: NativeWorkspaceOwner }): ReactNode {
   const activity = useSyncExternalStore(owner.state.subscribe, owner.state.getSnapshot, owner.state.getSnapshot)
   return <WorkspaceStoreOwner api={owner.api} settings={owner.settings} holder={owner.holder} active={activity.active} />

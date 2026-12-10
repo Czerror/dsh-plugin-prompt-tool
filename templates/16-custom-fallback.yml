@@ -1,6 +1,3 @@
-# 先投递锚句，仅确认该次投递后的模型推理，再注入正文。
-# 默认持续等待；需要兜底时在 anchor 下显式添加 fallbackAfter: N。
-# 默认等待下一次正常请求；续跑通过既有 turn-stop 规则显式配置。
 id: example-custom-fallback
 name: 示例：锚句确认后注入
 enabled: false
@@ -21,7 +18,7 @@ then:
       sourceKind: plugin
       form: notice
       params:
-        text: "" # 自定义锚句，要求模型输出约定确认词
+        text: ""
   - if:
       anchor:
         subject: assistantReasoning
@@ -44,4 +41,4 @@ then:
           sourceKind: plugin
           form: notice
           params:
-            text: "" # 自定义正文
+            text: ""

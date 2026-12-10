@@ -11,7 +11,6 @@ const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string(
 const definition = defineDomain({ name: 'prompt_tool_soul_assisted', version: 1, tables: { budgets: domainTable(budget) } })
 export type AssistedBudget = z.infer<typeof budget>
 
-/** 根回合消费在调用前落盘；重启后未结算预留仍占用，不恢复次数。 */
 export async function openAssistedBudget(facility: DomainFacility) {
   const domain = await facility.open(definition), table = domain.table('budgets'), queue = createTargetQueue()
   const empty = (): AssistedBudget => ({ attempts: [], backlog: [], notified: false, stopped: false })

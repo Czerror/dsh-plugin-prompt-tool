@@ -35,7 +35,6 @@ export const configContract = defineConfig({
   }),
 })
 
-// 逐 Unicode 字符比较周期，内存只随最长周期增长，不保留整段推理。
 function repeatDetector(threshold, maxCycle) {
   const tail = []
   tail.length = maxCycle
@@ -59,7 +58,6 @@ function repeatDetector(threshold, maxCycle) {
   }
 }
 
-// 只保存行摘要；窗口与单行都有上限，引用与代码围栏不计入材料判据。
 function materialDetector(config, previous) {
   const counts = new Map()
   let line = '', fenced = false, overflow = false, chars = 0, lines = 0, repeated = 0, dominant = 0
@@ -156,7 +154,6 @@ export function apply(ctx, raw, options = {}) {
         const kind = chunk.type === 'text-delta' ? 'text' : chunk.type === 'reasoning-delta' ? 'reasoning' : undefined
         if (kind === undefined || closed.has(chunk.index)) { yield chunk; continue }
         if (!open.has(chunk.index)) open.set(chunk.index, { type: kind, text: '' })
-        // 已闭合工具也要保留原始finish语义，不把工具回合伪装成普通stop。
         const safe = !hasToolCall && [...open.values()].every(block => block.type === 'text' || block.type === 'reasoning')
         if (kind === 'text' && chunk.text.trim()) visibleText = true
         let cutoff = safe ? detectors[kind](chunk.text) : undefined

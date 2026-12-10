@@ -1,7 +1,6 @@
 import type { RuleEditor, RulesDraft } from '../../data/rule-drafts.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 
-/** 规则卡和模块列表共享恢复操作。当前草稿与已保存版本各有一份回执。 */
 export function ruleFeedback(draft: RulesDraft, editor: RuleEditor, t: PromptToolTranslate) {
   let issue: string | undefined
   if (draft.pending) issue = t('rules.savePending')

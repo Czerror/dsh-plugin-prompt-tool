@@ -1,4 +1,3 @@
-/** 经验证规则切片的局部事务；正文和状态各有独立 CAS。 */
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
@@ -20,7 +19,6 @@ function publicSnapshot(snapshot: ModuleDefinitionSnapshot, rules = snapshot.rul
 }
 export function readModuleRules(directory: string): ModuleRulesSnapshot { return publicSnapshot(loadModuleDefinition(directory)) }
 
-/** 递归更新被编辑规则，保留未改动节点的注释；动作以稳定 id 对齐，不按新位置误认。 */
 function replaceNode(doc: ReturnType<typeof parseDocument>, original: unknown, value: unknown): Node {
   if (isScalar(original) && (value === null || typeof value !== 'object')) {
     const node = original.clone() as Scalar; node.value = value; return node
@@ -62,7 +60,6 @@ export interface ModuleRuleCreateRequest {
   expectedRulesAbsent?: true
 }
 
-/** 服务端直写模板规则：目标内分配 id，版本和源 CAS 仍由同一规则事务负责。 */
 export function createModuleRule(directory: string, request: ModuleRuleCreateRequest): { snapshot: ModuleRulesSnapshot; createdRuleId: string } {
   if (!record(request) || Object.keys(request).some(key => !['rule', 'expectedRulesAbsent'].includes(key))
     || !record(request.rule) || (request.expectedRulesAbsent !== undefined && request.expectedRulesAbsent !== true)) {
@@ -70,7 +67,6 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
   }
   if (typeof request.rule.id !== 'string') throw new ModuleWriteError('规则创建载荷不合法')
   try { assertRuleFileId(request.rule.id) } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
-  // shortcut: 最多重试三次并发追加；若宿主竞争持续，应进入显式冲突重试。
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = loadModuleDefinition(directory)
     if (request.expectedRulesAbsent === true && Object.hasOwn(current.source, 'rules')) {
@@ -165,7 +161,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     if (index < 0) { rules.push(replacement); ruleNodes.items.push(snapshot.doc.createNode(replacement)) }
     else {
       rules[index] = replacement
-      // index 仍对应 previousId；先原位更新，避免新身份找不到旧节点而丢失深层注释。
       ruleNodes.items[index] = replaceNode(snapshot.doc, ruleNodes.items[index], replacement)
       if (edit.previousId !== edit.rule.id) renamed.set(edit.rule.id, edit.previousId!)
       if (edit.previousId !== edit.rule.id && Object.hasOwn(order, edit.previousId!)) {
@@ -185,7 +180,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       if (peers.some(rule => rule.exclusive === true)) for (const peer of peers) if (peer !== target) peer.enabled = false
     }
   }
-  // projection 已把 configOrder 校验为数字；这里只做 unknown → number 的类型收窄，不改写回值。
   const orderBefore = record(snapshot.source.configOrder) ? snapshot.source.configOrder : {}
   const current = Object.fromEntries(Object.entries(order).map(([id, value]) => [id, Number(value)]))
   let tail: number | undefined
@@ -212,7 +206,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   else if (Object.keys(orderBefore).length > 0) snapshot.doc.delete('configOrder')
   let expected = { ...snapshot.source, rules, configOrder: order } as Record<string, unknown>
   if (!snapshot.doc.has('configOrder')) delete expected.configOrder
-  // 跨模块互斥只触及当前参与装配的模块与显式目标；停用模块的草稿不读不写。
   const root = dirname(snapshot.dir), moduleId = basename(snapshot.dir)
   const participants = [...new Set([...enabledModuleIds(root), moduleId])]
   const overrides = new Map<string, readonly RuleDefinition[]>([[moduleId, rules]])
@@ -246,14 +239,12 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       }
     }
   }
-  // 所有参与者在提交前再次核对完整定义版本；任一成员变化则整次启用拒绝，不先写目标。
   for (const candidate of crossCandidates) {
     const current = loadModuleDefinition(candidate.snapshot.dir, candidate.snapshot)
     if (current.revision !== candidate.snapshot.revision) throw new ModuleWriteError('跨模块互斥成员已变化，请重新读取后保存', 409, 'rules-conflict')
   }
   assertCrossModuleGroups(root, participants, overrides)
   const text = serializeWithoutSharedAlias(snapshot.doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-  // 与保存共用完整候选校验，但验证请求不写切片或完整定义。
   const prepared = validateModuleDefinitionDocument(snapshot.dir, snapshot.doc, text)
   if (request.validateOnly) return publicSnapshot(snapshot, rules)
   let saved: ModuleDefinitionSnapshot | undefined

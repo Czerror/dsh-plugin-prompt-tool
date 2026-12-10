@@ -1,6 +1,5 @@
 import { useEffect, useRef, type FocusEvent } from 'react'
 
-/** 离开编辑区域才提交；焦点事件沿 React 树识别同区域的 portal。 */
 export function useAutosave(identity: string, save: () => void, deferBlur?: (target: EventTarget | null, save: () => void) => boolean) {
   const frame = useRef<number>(undefined)
   const composing = useRef(false)
@@ -23,7 +22,6 @@ export function useAutosave(identity: string, save: () => void, deferBlur?: (tar
   useEffect(() => {
     composing.current = false; focused.current = false; pending.current = false
     return () => {
-      // 折叠可能先于焦点回调卸载子编辑器，只兑现同身份已经发生的离区提交。
       const leaving = frame.current !== undefined && !focused.current && !composing.current && latest.current.identity === identity
       cancel(); pending.current = false
       if (leaving) latest.current.save()

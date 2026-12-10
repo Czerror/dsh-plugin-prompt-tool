@@ -57,7 +57,6 @@ function selectedRuleIdentity(expanded: string | undefined): [string, string] | 
       return [identity[0], identity[1]]
     }
   } catch {
-    // 共享选择也可能是指令文件 ID。
   }
 }
 
@@ -92,20 +91,14 @@ export interface RulesWorkspaceProps {
   beforeCards?: ReactNode
   viewFilter?: string; onViewFilterChange?: (value: string) => void
   keyword?: string; onKeywordChange?: (value: string) => void
-  /** 层内设置：主语＝该实例卡所属模块，由调用方传进第三参；第四参是该卡内工具模板入口。 */
   renderLayerSettings?: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
-  /** 指令文件卡的设置区：卡是全局段、没有归属模块，主语由装配层按启用模块逐个给出。 */
   renderInstructionSettings?: (config: PromptConfigDraft) => ReactNode
   hasLayerSettings?: (layer: string, moduleId: string) => boolean
-  /** 某层某模块的卡片（不含 add 与 missingCapability）：规则卡与能力补卡的搜索共用。 */
   layerCards?: (layer: string, moduleId: string) => readonly LayerCardView[]
   renderModuleSettings?: (moduleId: string, layer: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
-  /** 模板选择器按注入层分组。 */
   createItems?: readonly ModuleCreateItem[]
 }
 
-/** 两个受众页共用各模块规则草稿；排序只写身份，指令文件只走原文件通道。
- *  **没有「当前模块」**：每张规则卡的主语是它自己所属的模块（`owners` 的 moduleId）。 */
 export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const { store, t } = props, fields = usePromptToolFields(store, value => value)
 
@@ -146,7 +139,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const enabledModules = modules.filter(module => module.enabled === true)
   const enabledIds = new Set(enabledModules.map(module => module.id))
   const [editingModule, editingKey] = (!moduleFilter && !allModules ? selectedRuleIdentity(expanded) : undefined) ?? []
-  // 参与范围内停用当前模块后，只保留正在编辑的规则。
   const pinnedModule = editingModule !== undefined && !enabledIds.has(editingModule) && editingModule !== diagnosticTarget?.moduleId ? editingModule : undefined
   const creationRecovery = (): string => {
     if (!showList) return ''
@@ -160,7 +152,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const ownerIds = (moduleFilter ? modules.filter(module => module.id === moduleFilter)
     : allModules ? modules : modules.filter(module => enabledIds.has(module.id) || module.id === diagnosticTarget?.moduleId || module.id === pinnedModule))
     .filter(module => moduleDeclares(modules, module.id, 'rules') !== false).map(module => module.id)
-  // 排序请求生命周期归 useModuleConfigOrder（全仓唯一一份实现）；页面只提供「保存成功后要刷新哪些编辑器」。
   const ownersRef = useRef<ModuleRuleEditor[]>([])
   const order = useModuleConfigOrder(t, async () => {
     const activeIds = new Set(ownersRef.current.map(owner => owner.moduleId))
@@ -182,7 +173,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   ownersRef.current = owners
   const revisions = JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
   const [discard, setDiscard] = useState<string>()
-  // 逐模块可编辑判据：判据来源是该模块自己的事实（/meta 的 modules[].facts）。
   const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module =>
     canEditSubject({ modulesEnabled: fields.modulesEnabled, moduleFacts: module.facts })).map(module => module.id)),
   [fields.modulesEnabled, store.meta.modules])
@@ -333,9 +323,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     clone.then = clone.then.map(action => { if (action.kind !== 'inject-text') return action; const { id: _sourceId, ...config } = asTriggerRecord(action.config); return { ...action, config } })
     select(configIdentityKey({ moduleId, configId: editor.add({ ...clone, id, enabled: false }) }))
   }
-  // 页级创建编排（T18 唯一入口）：下拉 → 模板浮层 → 只加一步选目标 → 写入所选模块。
-  // 主语来自目标选择，不存在「当前模块」；写入只落在该目标模块自己已读回的草稿上。
-  // 候选＝**只列可写用户模块**（启用状态与总闸不参与目标判据）；写入前还会再判一次。
   const create = useTemplateCreate({
     store,
     t,
@@ -514,7 +501,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const retryRules = ({ moduleId, draft, editor }: ModuleRuleEditor, activationTarget?: string, run = editor.retry): void => {
     const before = draft.saved
     void run().then(() => {
-      // 接纳已写盘的快照会替换 saved，运行发布仍待完成时也会替换。
       if (activationTarget === undefined || draft.saved === before || draft.activationPending !== undefined) return
       const rule = draft.saved.find(rule => rule.id === activationTarget)
       if (rule) refreshExclusivePeers(moduleId, rule)

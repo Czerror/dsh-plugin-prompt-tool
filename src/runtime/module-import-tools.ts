@@ -1,4 +1,3 @@
-/** 所有已支持来源均通过模块导入预览、凭据与候选安装。 */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
@@ -8,7 +7,6 @@ import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
 
-/** 工具没有上传来源存储：HTTP 的 sourceId 有意不在工具接受面内。 */
 const IMPORT_TOOL_FIELDS = new Set<string>(ASSET_IMPORT_FIELD_KEYS.filter(key => key !== 'sourceId'))
 
 export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHost, 'root' | 'rebuild'>): () => void {
@@ -33,9 +31,7 @@ export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHos
       const files = await expandModuleSource(args.files as AssetFile[])
       exec.signal.throwIfAborted()
       const request = args as AssetImportRequest
-      // 导入创建（或覆盖）一个新模块：主语由目标 id/名称声明，没有既有模块可作目标。
       const preview = moduleImportPreview(host.root, files, request)
-      // 共享报告是具名接口；SDK 的 JSON 索引签名不推导其字段，值仍由官方输出校验。
       if (!('prepared' in preview)) return { ...preview } as unknown as Record<string, ToolExecutionSuccess['value']>
       if (args.preview !== false) return {
         state: 'ready', summary: preview.summary, sourceDigest: preview.sourceDigest, previewRevision: preview.previewRevision,

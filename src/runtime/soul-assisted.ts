@@ -65,7 +65,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       const { owner, key, directory } = identity(id, agent)
       const view: Record<string, unknown> = { state: 'idle', ...observations.get(key), budget: owner.assisted.read(key) }
       try { if (!owner.recording(directory, agent.session.id).pending) delete view.notice }
-      catch { /* 无准备或证据暂不可用时保留提示。 */ }
+      catch {}
       return view
     } catch (error) { return { state: 'unavailable', reason: String(error) } }
   }
@@ -155,7 +155,6 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         if (usage && usage.outputTokens > limits.outputTokens) { overrun = true; throw new Error('模型实际输出超过请求上限，候选拒绝') }
         observation.state = 'candidate'
         await agent.whenIdle(); valid()
-        // 只在短提交窗口进入维护；生成与等待不占用Agent维护锁。
         await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => agent.runMaintenance(async activitySignal => {
           valid()
           committing = true

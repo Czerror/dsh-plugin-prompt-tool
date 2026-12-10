@@ -2,7 +2,6 @@ import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.t
 
 export type WorkspaceSidebar = 'modules' | 'diagnostics' | 'rules' | 'library' | 'hidden'
 
-/** 仅保留可恢复的浏览上下文；确认、导入、拖拽与业务草稿仍由各自 owner 管理。 */
 export interface ConfigPageBrowse {
   filter: string
   viewFilter: string

@@ -83,7 +83,6 @@ export function installOfficialToolLimitOwners(ctx) {
         if (definition.name !== targetName) return Reflect.apply(register, target, [definition, options])
         const owner = { kind: source.limit, ctx: caller, active: true, installed: () => active,
           ...(source.limit === 'read' ? { config: { ...config }, apply: source.apply } : {}) }
-        // The registry dispatches this exact identity through its normal policy and approval pipeline.
         const mounted = { ...definition, execute(args, exec) {
           const step = toolStepFor(exec)
           const projected = owner.kind === 'read' ? readLimitsDefinition(definition, step)

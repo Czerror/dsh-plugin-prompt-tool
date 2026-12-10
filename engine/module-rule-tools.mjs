@@ -1,4 +1,3 @@
-/** 完整模块规则工具，按声明等待宿主 provider。 */
 import { toolServiceName } from './service-names.mjs'
 
 export const name = 'module-rule-tools'

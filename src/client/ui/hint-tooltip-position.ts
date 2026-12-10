@@ -5,7 +5,6 @@ export type HintTooltipPosition =
 const clamp = (value: number, min: number, max: number): number =>
   max < min ? min : Math.min(Math.max(value, min), max)
 
-/** 把说明浮窗贴近指针或聚焦控件，并限制在视口内。 */
 export function fitHintTooltipPosition(
   position: HintTooltipPosition,
   bubble: { width: number; height: number },

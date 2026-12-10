@@ -1,4 +1,3 @@
-/** 判断与执行声明编辑文案；已知字段名称本地化，配置值保留协议原文。 */
 export const TRIGGERS_ZH = {
   'triggers.label.host-control': '宿主能力控制',
   'triggers.label.capability': '宿主能力',

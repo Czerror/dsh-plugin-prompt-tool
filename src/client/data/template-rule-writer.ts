@@ -8,7 +8,6 @@ import type { ModuleActions } from './module-actions.ts'
 
 export type TemplateWriteResult = BridgeResult<RulesSnapshot> & { unconfirmed?: boolean; moduleEnabled?: boolean; moduleEnableError?: string; refreshError?: string; localConflict?: boolean }
 
-/** 操作完成后先接纳共享事实；视图只拥有选择意图、提示与展开。 */
 export function createTemplateRuleWriter(deps: {
   drafts: WorkspaceDrafts
   modules: () => readonly ModuleSummary[] | undefined

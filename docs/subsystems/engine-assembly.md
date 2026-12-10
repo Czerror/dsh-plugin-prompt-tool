@@ -30,16 +30,11 @@
 
 普通保存不等待后台发布；失败只写日志和 `/meta` 的 `publicationFailures`，不进入 `moduleWarnings` 或工作台。显式刷新发布健康模块后仍返回故障诊断；切片已提交后的失败及显式重试失败，均保留 `persisted/publicationPending`。
 
-磁盘保存与发布的交界见 [保存确认](params-write.md#磁盘保存与发布确认)，外部来源转换见 [SillyTavern 导入](../SillyTavern.md)，设计决策见 [ADR-0013](../adr/0013-native-context-module-state.md)。
-
 ## 原生运行与工具面
 
 ### 工具、能力与公开入口
 
-工具名称与能力归属的唯一目录为 `src/shared/engine-capabilities.ts` 的 `MODULE_TOOL_NAMES` / `MODULE_TOOL_CAPABILITIES`。注册、委托建议与补装消费该目录。
-
-
-未声明的工具能力不注册。五个模块工具外壳通过 `ctx.inject` 等待各自 `pt-module-*` provider，贡献随 disposer 撤回。来源模块内的模板变量按该来源读写；模型工具目标由调用方显式 moduleId 声明，缺声明拒绝，执行 Agent 的配装记录只作候选提示。`expectedModuleId` 仅作身份一致性校验，不选择模块或目录。模块规则正文要调模块工具时，必须把来源模块 id 写死（例如 `moduleId: your_module_id`）；引擎不提供模块身份插值宏，模块复制或改名后需同步正文。
+正文中写死的工具 `moduleId` 随模块复制或改名手动更新。
 
 旧 character/world_book/session_var 工具、对应能力与 ST 运行文件退出公开面；外部标准中的世界书名称仍可出现在导入类型和来源记录中。没有新旧双读、角色专属存储，也没有任意路径工具：模块私有文件只允许 memory.md、assets/（只读）与 data/（只追加）。
 
@@ -55,13 +50,6 @@
 
 `repeat-tool-reminder` 与 `compaction-tool-result-pruner` 是独立的 `host-control` 能力，`value: true` 分别停用官方重复工具调用提醒与工具结果修剪。缺少 owner 时仅暂停命中分支，owner 晚到在下一次正常装配恢复；关闭规则影响后续步骤，已接受调用保留快照。重复提醒过滤只移除官方来源，其他 stop、block、追加上下文和普通压缩保持不变。修剪按 Agent/session 隔离，disposer 与 owner 释放撤回后续正常装配贡献；repeat 取消透传已接受的官方结果，不泛化取消服务方法。成功压缩推进 Epoch，失败压缩不推进。
 
-- 普通规则按真实执行点判定。条件/动作资格先于模板求值，禁用或受众不符的 setter 不影响 reader。
-- `template-evaluation.mjs` 返回正文、读取域和单域变更集；`template-frame.mjs` 通过显式变量 adapter 读取、CAS 提交和发布。
-- 执行身份由运行 Agent、取消信号与官方 turn/step durable 边界确定；assembly 与其后的 pre-step 共用同一次执行。账本独立于 mount，提交后重挂或重复出口只重用结果。
-- 同执行后续卡读取前卡提交的值；变量 revision 只作 CAS，不成为重放键。冲突最多重试当前未提交卡，保留其随机抽样。
-- 发布失败返回/记录已持久化状态，只重试发布；不重复自增。普通预览或无法确认真实执行身份时只读，赋值拒绝。人设挂载预检通过模板 owner 在副本中验证 module/global 变更集，不提交、不重试发布、不读取或消费执行凭据；真正带执行身份的装配仍走原 CAS 与单次提交。同步人设的 session 赋值在预检和执行两阶段都拒绝。
-- 账本有界且在进程内；不承诺任意崩溃后的跨进程 exactly-once。
-
 人设适配器归主插件运行态。包补丁只注册 `dsh-plugin-prompt-tool`，不覆盖官方 system-prompt 的 inject/intercept，不要求它等待 Loader 或本插件服务。独立人设早入口已移除。
 
 persona 动作与普通规则共用来源、if/then/else、启停和 configOrder，由统一 ruleRuntime 持有资格、最后有效贡献、替换与 disposer。所有启用模块的命中动作按既有顺序分别聚合 prefix/suffix；非空片段用两个换行连接，显式空串阻止继承但不清除其它片段，字段全省略才读取官方。主子按真实 Agent 分别聚合；complete/includeRuntimeContext 显式值冲突拒绝整组。旧顶层 persona、config.yml.personaSources 与独立正文 bridge 已退役，读取根拒绝且不自动迁移，需用户手工重建。
@@ -73,32 +61,6 @@ persona 动作与普通规则共用来源、if/then/else、启停和 configOrder
 AgentSetup 捕获的同层声明保留原 PromptSection 与 owner 生存状态：命中时暂撤，完全失配、事实不可用或卸载时恢复；原 owner 已释放则不复活。窗口之外的同层声明无法安全撤换时报告错误并保旧。条件失配与错误不同：失配撤回插件贡献、真实回到官方；配置、求值或注册失败保留最后有效组，不半提交。来源停用、规则删除及 Agent 释放均沿 ruleRuntime 清理，不保留第二条 persona fiber/signature。升级代码、patch 或 bundle 后需要用户重启服务，插件不自行重启。
 
 ## 统一入口与模块职责
-
-| 文件或目录 | 职责 |
-|---|---|
-| `rule-spec.mjs` | 唯一规则编译、身份和字段校验 |
-| `branch.mjs` | 分支判据与展开；host 完整树遍历共用同一语法 |
-| `rule-runtime.mjs` | 按 Agent 的来源增量、同点排序、资格、作用域挂载和释放 |
-| `host-control-catalog.mjs` | 宿主能力的静态身份、执行范围、原值校验与进程/Agent接线登记 |
-| `host-control-agent.mjs` | Agent宿主能力的来源贡献、原阶段准备、事件/按需接线、观测与释放协调 |
-| `host-control-process.mjs` | 进程宿主能力的来源发布、可选接入、可用性观测、撤回与释放 |
-| `conditions/` | 谓词、三值条件与通道事实 |
-| `actions/` | 实际动作；`content.mjs` 只选择正文 |
-| `executor.mjs` | pre-step 资格快照、批处理、位置、去重与提交 |
-| `pre-step-source.mjs` | 来源形状、ctx 绑定、promotion 唯一性与判定上报分派 |
-| `layers.mjs` | 非 pre-step 层、官方同步 provider 和条件化文本 |
-| `context-activation.mjs` | batch/history 扫描、候选选择、递归、时间窗和诊断 |
-| `template-evaluation.mjs` | 有界模板解析与原生 module/global 操作 |
-| `template-frame.mjs` | 显式变量 adapter、执行凭据、持久提交和发布重试 |
-| `history.mjs`、`compaction-epoch.mjs` | 可见/完整历史与 epoch-aware 晋升 |
-| `discovery.mjs` | 发现引擎：共享搜索/排序/截断渲染与按 agent 键控的适配器注册表 |
-| `tool-search.mjs`、`skill-search.mjs` | 工具与技能的发现适配器：注册元数据，并各自注册工具 |
-| `tool-config-engine.mjs` | 自定义工具定义到官方注册；shell 超时/输出上限与 fs 真实路径 containment |
-| `instruction-files.mjs` | 指令文件探测的判据：候选清单、目录链与项目根标记的单一来源 + 引擎侧异步执行器 |
-| `env-safety.mjs` | `env-facts` 使用的敏感环境名与安全环境白名单 |
-| `path-safety.mjs` | `instruction-hint` 与 custom `fs` 共用的 realpath containment（symlink/junction 不越信任根） |
-
-相对路径均基于包根的 `engine/`。`actions.mjs`、`predicates.mjs`、`strategies.mjs` 只是已有入口，不把实现堆回 barrel。`engine/vendor/yaml/` 是版本化分发快照，通过 package script 生成，不手改。
 
 宿主能力目录是内部静态接线，不提供动态注册协议。具体能力仍拥有值、字段冲突、真实owner、平台和发行指纹政策。通用条件求值器执行接入侧绑定的依赖，不导入目录或具体能力；冻结结果、短路、局部自依赖绕过、诊断及与非宿主检查的交错顺序保持原语义。
 
@@ -132,9 +94,7 @@ Agent接入保持步骤准备、真实接受、Hook事件与工具后处理各�
 4. **配置**：`configContract.parse(raw, plugin)` 缺省或为函数；准备期调用以提前拒绝非法配置，`apply` 内可再次解析取得规范化配置。
 5. **清理**：`apply` 返回的函数由装配 scope 作为 disposer 收走；不返回则依赖注册时自带的 effect。
 
-**不做通用能力注册表**：引擎之间按名调用目前只有发现引擎一个真实消费者（`promptToolDiscovery`，见 `discovery.mjs`）。等到出现第二个按能力解析的消费者（例如技能面成为可见面的发现来源），再按两个真实用例定接口；在此之前，新增引擎照抄 `discovery.mjs` 的「服务名 + 注册表 + 按 agent 键控」形状，而不是先建注册表。
-
-**触发式债务**：`apply` 内二次解析配置与加载器准备期解析并存（如上）；发现适配器的宿主挂载与行挂载不对称（宿主挂载的 `skill-search` 不登记 adapter，今天无消费者）。两者都等具体触发条件再动，不在本轮顺手改。
+发现由 `promptToolDiscovery` 按 Agent 提供。有第二个能力解析消费者时再设计通用注册表。
 
 ## 默认身份接管
 
@@ -166,10 +126,6 @@ adapter 的目录、权限、原子写与版本责任归接入方。缺少 adapt
 
 runtime 事实授权按真实 Agent 的有效规则来源校验；persona 动作使用同一来源身份读取，条件候选只读，正文同步出口仍拒绝 session setter。不存在独立人设来源授权旁路。
 
-各变量域的读取与求值见 [模板求值](variables.md#模板求值)。
-
 ## 重建与验证
 
-服务端构建与动态装配共用随包 `engine/` 的模块状态。`verify:pack` 在从 tarball 安装的项目中核验普通入口、旧入口退役与规则编译。
-
-源文件与随包产物的生成命令见 [package.json](../../package.json) 中的 scripts。根 `module.yml` 的生成入口是 `rebuild:module-template`，示例默认关闭，普通规则变量需手动建立。交付检查遵循仓库约定，宿主与包接入另核对 `verify:host`、`verify:pack`。永久测试断言公共行为，覆盖注入、写盘、bridge 载荷、安全拒绝和 UI 入口注册，期望来自独立规格或字面样例。
+运行 `build` 后用 `verify:pack` 核对安装包入口和规则编译。

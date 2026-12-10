@@ -1,8 +1,3 @@
-/**
- * 引擎能力在模块定义上的创建与删除：模块声明、能力数据段、该能力的显式参数与行配置
- * 一起增删（`createModuleCapability` / `removeModuleCapability`）。从原 `manifest.ts` 按簇拆出；
- * 每次提交都过共享引用守卫，能力登记表是唯一事实源。
- */
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
@@ -19,7 +14,6 @@ import { renderComposition, resolveModuleFacts } from './module-params.ts'
 import { invalidateModuleSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
-/** 向 module.yml 的 modules 追加功能模块；空数组保持按需装配语义。 */
 export function appendModuleCapabilities(
   doc: ReturnType<typeof parseDocument>,
   additions: readonly string[],
@@ -36,9 +30,7 @@ export function appendModuleCapabilities(
   doc.set('modules', modules)
 }
 
-// shortcut: 清理失败只保证残留路径，不保证完整旧副本；恢复完整性成为硬要求时，
-// 改为保留 stage 并由启动/显式清理入口回收。
-/** 删除模块后清理隐藏 stage；失败时残留内容留在 stage 内（可能已被部分删除），路径交给调用方提示。 */
+// shortcut: 清理失败只返回残留路径，部分删除后的 stage 不能用作完整备份。
 function discardDeletedStage(stage: string, backupPath: string): { ok: true; backupPath?: string } {
   try {
     rmSync(stage, { recursive: true, force: true })
@@ -48,12 +40,6 @@ function discardDeletedStage(stage: string, backupPath: string): { ok: true; bac
   }
 }
 
-/** 删除具有合法身份的模块目录（模块根/<id>）；隐藏备份不经公共接口删除。
- *  仅作用于插件自有模块根，包内置模板不受影响；路径越界与非法 id 拒绝。
- *  模块不在宿主预设注册表里，删除后无需撤销官方登记；调用方按需重建当前模块。
- *
- *  先同卷 rename 到隐藏 stage、再清理：rename 失败时原目录完整不动；清理失败时
- *  删除已提交（模块已从根目录移出），旧副本尽力留在隐藏目录并返回路径（可能不完整）。 */
 export function removeUserModule(id: string, moduleRoot = userModulesDir()): { ok: true; backupPath?: string } | { ok: false; message: string } {
   let stage: string | undefined
   let backupPath: string | undefined
@@ -61,22 +47,18 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
     withModuleLock(dirname(moduleRoot), 'config', () => withModuleLock(moduleRoot, id, () => {
       const target = assertModuleDirectory(moduleRoot, id)
       assertModuleTree(target)
-      // stage 与 target 同目录（同卷），rename 才是原子换位而不是跨卷复制。
       stage = mkdtempSync(join(dirname(target), `.${id}.delete-`))
       const trash = join(stage, id)
       try {
         renameSync(target, trash)
       } catch (error) {
-        // rename 失败：原目录未动，清掉空 stage 后按原错误返回。
-        // shortcut: 空 stage 清理失败会留下空隐藏目录；不掩盖 rename 原错误，也不返回路径。
-        try { rmSync(stage, { recursive: true, force: true }) } catch { /* 空 stage 不掩盖原错误 */ }
+        try { rmSync(stage, { recursive: true, force: true }) } catch {}
         throw error
       }
       backupPath = trash
       invalidateModuleSpec(target)
     }))
   } catch (error) {
-    // rename 已成功即删除已提交：锁释放等后续错误不能把已移出的目录报成失败。
     if (stage !== undefined && backupPath !== undefined) return discardDeletedStage(stage, backupPath)
     return { ok: false, message: `删除失败：${error instanceof Error ? error.message : String(error)}` }
   }
@@ -100,8 +82,6 @@ export interface ModuleCapabilityRemoveResult {
   capabilityIds: string[]
 }
 
-/** 在内存候选文档中展开能力/recipe，校验成功后一次原子替换 module.yml。 */
-/** 能力拥有的顶层数据段键（能力登记表的 `ownSection`）：守卫的 owns 从这里推，不硬编码。 */
 function sectionKeysOf(capabilityIds: readonly string[]): string[] {
   const keys = new Set<string>()
   for (const id of capabilityIds) {
@@ -126,7 +106,6 @@ export function createModuleCapability(
     throw new Error(`未知引擎能力或 recipe：${request.action === 'create' ? request.capabilityId : request.recipeId}`)
   }
   const currentFacts = resolveModuleFacts(source, moduleDir, true)
-  // 创建检查磁盘声明，而不是实际装配：历史策略虽然已经运行，仍需允许补齐 modules。
   const additions = capabilityIds
     .filter((id) => !isModuleCapabilityDeclared(id, currentFacts))
     .flatMap((id) => moduleCapability(id)?.moduleKeys.slice(0, 1) ?? [])
@@ -143,7 +122,6 @@ export function createModuleCapability(
   for (const [key, value] of Object.entries(recipe?.initialParams ?? {})) {
     if (!Object.prototype.hasOwnProperty.call(sourceParams, key)) doc.setIn(engineParamPath(key), value)
   }
-  // 拥有顶层数据段的能力（`ownSection`）：启用即写入可用骨架，保证"模块在 ⇒ 数据在"。
   let sectionWritten = false
   for (const id of capabilityIds) {
     const section = moduleCapability(id)?.ownSection
@@ -182,16 +160,12 @@ export function createModuleCapability(
   if (addedModules.length === 0 && recipe !== undefined && Object.entries(recipe.initialParams ?? {}).every(([key]) => Object.prototype.hasOwnProperty.call(sourceParams, key))) {
     return { changed: false, addedModules, capabilityIds }
   }
-  // 直调提交的路径同样过守卫：section 键取自能力登记表，不硬编码。
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', ...sectionKeysOf(capabilityIds)], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
   invalidateModuleSpec(moduleDir)
   return { changed: true, addedModules, capabilityIds }
 }
 
-/** 删除能力：模块声明、顶层数据段，以及该能力的**显式参数与行配置**一起移除。
- *  参数在 ⇒ 装配在（见 impliedModulesFromParams）：留下参数会让移除立刻被隐含装配拉回来，
- *  所以"移除能力"必须是完整移除。未登记参数、其他能力的数据与未知字段一律不动。 */
 export function removeModuleCapability(
   moduleDir: string,
   capabilityId: string,
@@ -207,7 +181,6 @@ export function removeModuleCapability(
   const removedModules = modules.filter((module) => capability.moduleKeys.includes(module))
   const section = capability.ownSection
   const sectionPresent = section !== undefined && source[section.key] !== undefined && source[section.key] !== null
-  // 该能力的显式参数键与行配置：与模块声明同生共死。
   const paramKeys = ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === capabilityId
     && Object.prototype.hasOwnProperty.call(params, key))
   const configs = (source.moduleConfigs ?? {}) as Record<string, unknown>
@@ -222,7 +195,6 @@ export function removeModuleCapability(
   for (const rowId of configRows) doc.deleteIn(['moduleConfigs', rowId])
   const candidate = doc.toJS() as ModuleSpec
   assertCompositionArray(renderComposition(candidate, {}, moduleDir), candidate)
-  // 与创建同一条守卫：删能力拥有 modules、能力自己的数据段、参数与行配置。
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', 'moduleConfigs', ...(section === undefined ? [] : [section.key])], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
   invalidateModuleSpec(moduleDir)

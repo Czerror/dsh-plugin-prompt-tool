@@ -37,8 +37,6 @@ export const inject = [
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(installStyles)
-  // 官方 locale 字典：注册挂 effect（卸载/重挂自动释放，不会重复注册同一命名空间）。
-  // 命名空间在 locales.ts 里并入官方 LocaleNamespaceMap，slot 注册据此拿到 typed t。
   ctx.effect(() => registerPromptToolLocale(ctx.locale))
   const t = ctx.locale.bind(PROMPT_TOOL_NS)
   const workspaceState = createNativeWorkspaceState()
@@ -47,9 +45,6 @@ export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
   ctx.effect(() => () => { diagnostics.dispose(); holder.dispose(); workspaceState.dispose() })
   ctx.effect(() => subscribeConfigurationChanges(() => diagnostics.invalidate()))
-  // 官方连接世代重建（connection/reset）后，宿主的模型目录缓存可能已过期：
-  // 显式刷新一次（越过 10 分钟 TTL），下一次打开工作台即命中新目录。
-  // 目录刷新不是关键路径，失败静默。
   ctx.effect(() => ctx.on('connection/reset', () => {
     diagnostics.invalidate()
     if (workspaceState.getSnapshot().active) {
@@ -57,8 +52,6 @@ export function apply(ctx: ClientContext): void {
       void bridgeCall('models', { refresh: true }).catch(() => undefined)
     }
   }))
-  // 0.1.7 ui-settings：标准字段读写复用 ConfigForms 的共享镜像与写入队列。
-  // locale 与 settings 共用同一命名空间字面量；换 Loader 行 id 装配时 client transport 需同步（已知边界）。
   const scope = ctx.configForms.get<Record<string, unknown>>(PROMPT_TOOL_NS)
   const settings: PromptToolSettingsTransport = {
     scope,
@@ -68,9 +61,6 @@ export function apply(ctx: ClientContext): void {
       diagnostics.invalidate()
     },
   }
-  // 当前会话 id：官方在 alpha.2 把「当前选中会话」移出 Session Controller
-  // （ISessions 注释：navigation belongs to view owners），SessionListState 不再
-  // 有 current；改由 ui-session 的作用域绑定读取。
   const sessionApi = (sessionId?: string): PromptToolHostApi => {
     const currentSessionId = () => sessionId
     const subscribeCurrent = () => () => {}
@@ -83,13 +73,10 @@ export function apply(ctx: ClientContext): void {
         const result = await ctx.remote.desktopFiles.open({ path })
         if (!result.ok) throw new Error(result.error.message)
       },
-      // 当前会话模型选择：投影 modelSelection.next ?? 宿主默认（UI 回退）；
-      // 写入走官方 session.selectModel（对当前会话生效 + 宿主持久化为新会话默认）。
       sessionModel: createSessionModelFace(
         {
           currentSessionId,
           subscribeCurrent,
-          // sessionId 是官方 brand 字符串：结构同源，按官方签名断言对齐。
           binding: (id) => ctx.sessions.binding(id as Parameters<typeof ctx.sessions.binding>[0]),
           subagentAddress: (id) => ctx.sessions.subagentAddress(id as Parameters<typeof ctx.sessions.subagentAddress>[0]),
         },
@@ -97,7 +84,6 @@ export function apply(ctx: ClientContext): void {
       ),
     }
   }
-  // main 面板卸载对话作用域后，仍使用进入面板前最后选中的官方会话。
   let mainSessionId = readCurrentSessionId(ctx.uiSession.adapter, ctx.sessions)
   const mainListeners = new Set<() => void>()
   ctx.effect(() => ctx.uiSession.adapter.current.subscribe(() => {

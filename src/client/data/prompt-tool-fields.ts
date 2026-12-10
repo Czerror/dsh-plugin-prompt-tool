@@ -1,20 +1,16 @@
-/** 提示词工具客户端状态模型与稳定默认值（无网络、无 React）。 */
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey, type EngineParams } from '../../shared/engine-params.ts'
 import { INJECTION_POINT_ORDER } from '../../shared/engine-capabilities.ts'
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
 
-/** 宿主默认模型回显（agent-default-model settings：provider/model/reasoningEffort；插件参数未设置 = 继承宿主）。 */
 export interface HostDefaultModel {
   provider?: string
   model?: string
   reasoningEffort?: string
 }
 
-/** 全部引擎参数都可从公共参数入口读写；模型参数归 `main-model` / `subagent-model` 卡。 */
 export type SharedParamKey = EngineParamKey
 export const SHARED_PARAM_KEYS = ENGINE_PARAM_KEYS
 
-/** 参数草稿类型从宿主契约派生：所有值在草稿里按文本编辑。 */
 type EngineParamDrafts = {
   [K in SharedParamKey]-?: NonNullable<EngineParams[K]> extends string | string[] ? string : NonNullable<EngineParams[K]>
 }
@@ -25,35 +21,21 @@ export interface Fields extends EngineParamDrafts {
   agentsText: string
   agentsPath: string
   modulesEnabled: boolean
-  /** 指令文件卡投影输出；唯一输入是 /bootstrap 会话段，不是编辑源。 */
   instructionCards: PromptConfigDraft[]
 }
 
-/**
- * /meta 的**列表类事实键**（对应 getEngineMeta() 下发的列表）：EMPTY_META 按本表派生空表，
- * 新增列表键只改这一处。产品代码不直接 import engine/*.mjs；唯一 typed 适配面是 data/rule-facts.ts。键名清单留在此处；
- * 漏掉必备键会在下面 EMPTY_META 的 `: EngineMeta` 赋值处直接编译报错（缺键会被列出）。
- * 对象型契约在 EMPTY_META 中单独初始化。
- */
 const META_LIST_KEYS = [
   'layers', 'strategies', 'slotKinds', 'positions', 'dedupes', 'promotions',
   'audienceModes', 'modelScopes', 'roles', 'mergeModes', 'fills', 'subjects',
 ] as const satisfies readonly MetaListKey[]
 
-/** EngineMeta 里字符串列表型的键。 */
 type MetaListKey = { [K in keyof EngineMeta]-?: NonNullable<EngineMeta[K]> extends string[] ? K : never }[keyof EngineMeta]
 
-/**
- * 按键名清单派生空表（`Record<K, string[]>` 而非索引签名）：返回类型保留显式键，
- * 因此下面 `: EngineMeta` 的赋值仍会在漏掉必备列表键时编译报错。
- */
 const emptyLists = <K extends MetaListKey>(keys: readonly K[]): Record<K, string[]> =>
   Object.fromEntries(keys.map((key): [K, string[]] => [key, []])) as Record<K, string[]>
 
 export const EMPTY_META: EngineMeta = {
-  // bootstrap 返回前的加载快照；收到响应后整体替换。
   layerOrder: INJECTION_POINT_ORDER,
-  // 与 layers 同步为空：缺这个键会让 RuleFields 落到自由文本输入而不是空下拉（版本错配时可手打任意层名）。
   injectionLayers: [],
   ...emptyLists(META_LIST_KEYS),
   editorGroups: [],
@@ -70,6 +52,5 @@ export const EMPTY_FIELDS: Fields = {
   modulesEnabled: true,
   instructionCards: [],
 }
-/** 编译期契约：公共参数必须进入 Fields；规则所有的模型参数不得混入。 */
 type MissingEngineParamKeys = Exclude<SharedParamKey, keyof Fields>
 const _assertEngineParamsInFields: MissingEngineParamKeys extends never ? true : false = true

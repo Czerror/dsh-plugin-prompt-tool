@@ -1,4 +1,3 @@
-/** transfer 域端点：上传暂存、模块包导入/导出。 */
 import type { IncomingMessage } from 'node:http'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
@@ -24,7 +23,6 @@ function uploadFileName(req: IncomingMessage): string {
   }
 }
 
-/** 本域用到的运行时面：只用这些，不加宽（新域照此声明自己的面）。 */
 type TransferRuntime = Pick<BridgeRuntime,
   'deps' | 'register' | 'descriptor' | 'assetSources' | 'finishModuleChange' | 'schedulePublication'>
 
@@ -50,7 +48,6 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
     } }),
     runtime.register(BRIDGE_ENDPOINTS.importModulePackage, { handle: async (tx) => {
       const record = tx.record
-      // refreshOnly：只重建已安装模块，不读取来源、不重新安装。
       if (record.refreshOnly === true) {
         const targetId = typeof record.targetId === 'string' ? record.targetId : ''
         if (targetId.length === 0 || Object.keys(record).some(key => key !== 'targetId' && key !== 'refreshOnly')) {
@@ -65,8 +62,6 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
         tx.write(200, { ok: true, value: { id: targetId, ...publication } })
         return
       }
-      // 入口校验先于任何转换与写盘：非法 preview/摘要/顺序组类型一律 400，
-      // 不静默回落到"直接写入"，也不在拒绝前创建目录或备份。
       const request = readImportRequestParams(record)
       if (!request.ok) {
         tx.write(400, { ok: false, code: 'module-package-invalid', message: request.message })

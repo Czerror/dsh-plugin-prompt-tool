@@ -8,7 +8,6 @@ import css from './rules.module.css'
 
 export interface StepCreation { active: string; select: (path: string) => void }
 
-/** 同一规则只展开当前列表的创建控件，其他列表保留入口。 */
 export function StepAdd(props: { creation: StepCreation; path: string; label: string; disabled?: boolean; children: ReactNode }): ReactNode {
   const panelId = useId(), open = props.creation.active === props.path
   return <div className={css.stepAdd}>

@@ -2,7 +2,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import { openSessionVariables } from '../host/session-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 
-/** 可选官方持久能力迟到时再接入，不阻塞原有module/global域。 */
 export function installSessionVariables(ctx: Context): () => SessionVariableOwner | undefined {
   let owner: SessionVariableOwner | undefined
   ctx.inject(['storageDomain'], scope => {

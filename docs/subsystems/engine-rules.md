@@ -12,21 +12,6 @@
 
 受众事实由纯模块 `engine/audience.mjs#audienceOf`（条件树）与 `engine/rule-spec.mjs#actionAudiences`（编译后动作）派生：`scope.audience` 精确收窄（同节点带 `modelScope: pro|flash` 时不算精确），`all` 求交、`any` 保守、`not`/`notAny` 只对精确子节点取补，无法收窄的条件按两个受众处理。规则级 `else` 的动作自带 `not(if)`，不再叠加规则级 `if`。宿主装配只读这个结果，不自行遍历条件树。raw rule（编辑器/UI）的只读投影走 `engine/rule-facts.mjs#ruleFacts`：受众是 then/else/嵌套分支动作可能受众的并集，未知时按两个受众处理；空集由 client 展示层按未知处理（见 [客户端受众投影](../../src/client/data/rule-facts.ts)）；它同时回答是否包含 context activation。`ruleFacts` 是展示上界，不参与执行门控。
 
-| 动作 | 执行点与边界 |
-|---|---|
-| persona | 原官方 assemble 前准备并聚合身份；audience 可限定 main/subagent，省略覆盖两类，支持动态条件 |
-| inject-text | config.layer 指定六个可注入层；agent-request、llm-stream、tool-pipeline 只作动作展示归属 |
-| assembly | system-prompt/assemble 的系统段 / 运行上下文投影（工具面不再由它承担） |
-| tool-visibility | system-prompt/assemble 下游：一份名单拥有工具目录、SDK 正文、执行闸与发现来源；受众使用 scope 条件 |
-| request-params | agent/request；patch/unset 按官方 LlmCallConfig 校验 |
-| stream-output | llm/stream；pass 透传或 replace 替换为 text，不修改请求 |
-| request-retry | llm/stream；有界拒绝前缀判定，命中后按配置正文至多真实重放一次 |
-| tool-gate | tools/pre-execute 的裁决：allow / deny / ask |
-| tool-result | tools/post-execute 的 accept / replace / block；edit-text 在真实结果内容出口编辑已验证片段 |
-| append-context | tools/post-execute 后追加上下文；续跑统一用 inject-text 的 turn-stop 层 |
-| pre-step-filter | 前置消息来源/插件过滤 |
-| inbox-prepend | inbox 通知补充上下文 |
-
 普通 `request-retry` 动作是默认关闭的有界拒绝重试：在 `llm/stream` 下游调用前缓冲开头约 400 个文本字符后判定，匹配范围最多前 600 个字符，遇到推理增量、工具调用或 `finish` 提前决定；块级正文与 `text-delta` 用同一份累积，同一 `index` 已有增量时不再并入块正文。命中后只透传首尝试已到手的 `usage`、结束上游，再以「原 `messages` 末尾追加一条 `user` 正文」发起一次真实 `llm.stream`；不改原 `messages` 元素、不写 durable 历史、不新增用户轮、不改 provider/model/工具目录/取消身份，输出块与 `replayState` 归第二次尝试。一次原始请求最多两次实际调用：首请求与重放请求的 `options` 都进同一 claim 集合，多来源命中共享一次额度，同值共存、异值告警并保留先到装配；第二次不再进入本能力，其自身失败直接冒泡，不叠加本来源的重试。正文优先取 `templateFile`（与 `inject-text` 同一模板解析与越界校验），缺模板时用 `text`；空正文挂载期拒绝。`authored` 目的（`options.purpose`）与已取消请求不重放。用量只沿官方出口，未取得时不补零；命中的首尝试 `finish` 走透传分支，不会与第二次混合。已知代价：追加的 `user` 正文在 wire 层会被部分 provider 并入最后一条 user 消息，且它不落 durable 历史，压缩或恢复后无法重建——这是「不改原 options 与持久历史」的取舍，不是缺陷。
 
 `assembly` 的 `target.sections.append` 按段名在已有系统段正文后追加一次渲染文本，保留原 `order`/`interpolate`，不设置 `complete`；同一装配内 `once` 去重，目标缺失只告警。追加文本走内置插值/动态宏（至少 `{{CWD}}`），模块持久变量不在该动作的插值域。旧 `workspaceLine` 可用「`phase` 条件 + 追加 persona 段 + `\n当前工作目录：{{CWD}}`」表达；旧 `phase1FirstCallInstruction` 用受控相位条件 + 追加目标段名表达，二者都不恢复旧参数键。append 与同一受众的已知 `complete` 显式互斥：装配准备期拒绝，不依赖官方 assemble 在 waterfall 后静默还原。任意第三方 `complete` 不可由本插件观察，仍会被官方还原丢弃；这是明确边界。
@@ -39,32 +24,7 @@
 
 缺省 `mode: prefix` 只使用 `keys` 作字面前缀匹配（ASCII 忽略大小写）；其它匹配选项在该模式下拒绝。`mode: scan` 复用既有匹配器的 `secondaryKeys`、`logic`、`caseSensitive`、`wholeWords`、`useRegex`、`wordBoundary`。未配置 `fallbackAfter` 持续等待；正整数 N 表示第 N 个含所选内容块的完整输出仍未命中时放行。缺少该内容块的输出、流式片段和中断的模型消息不计数。
 
-```yaml
-id: confirm-then-inject
-enabled: false
-layer: pre-step
-then:
-  - id: seed
-    kind: inject-text
-    config:
-      strategy: static
-      position: before-all
-      dedupe: session
-      text: 请在推理开头写“已确认”，再处理任务。
-  - if:
-      anchor:
-        subject: assistantReasoning
-        keys: [已确认]
-        after: { action: seed }
-    then:
-      - id: body
-        kind: inject-text
-        config:
-          strategy: static
-          position: before-all
-          dedupe: session
-          text: 此处填写确认后要注入的正文。
-```
+[锚句确认模板](../../templates/16-custom-fallback.yml)
 
 `after.action` 只引用同一规则的稳定动作 id；规则复制或自动改名不需改内部引用。条件按事件 seq 只观察目标实际投递之后的输出，候选生成、入队或方法调用不算投递；目标未接纳或已不再可见时返回 UNAVAILABLE，不能经 not/else 提前放行。保存与编译拒绝缺引用、自引用、依赖环、同规则投递身份歧义，以及无法证明独立投递的 system-section 或 merged 目标；可引用 separate 模式的 pre-step、runtime-context、turn-stop 注入动作。
 
@@ -74,23 +34,13 @@ then:
 
 ### 条件判定与事件载荷
 
-同一调用帧的规则判定共享，跨执行点重新判定；after-next 动作先调用下游再判定。动作级条件要匹配本点实际事实，规则级条件则在各执行点独立按三值语义处理。
-
-- pre-step 有本批真实用户文本；按任务给子代理分档应在这里使用 `scope.audience: subagent`。
-- tools 通道有工具名、参数或结果；names/source/text 按动作的 channel 白名单校验。
-- subagent/start/end 有 provider/id/local 等事件事实，不含任务正文；文本 subject 用 subagentInfo。
-- llm/stream 自身无文本 subject；引擎可由 sessionId 查回 Agent，因此 phase/session/count/anchor 等依赖会话的条件可用，查不到为 UNAVAILABLE。
-- system-section/runtime-context 的普通文本贡献支持规则级条件及嵌套 if/then/else，在每次 assembly 按该执行点事实求值，不动态重注册段。inject-text 的 complete/suppressRuntimeContext 属固定注册效果，动态 if 组合仍在编译期拒绝；persona 动作由 assemble 前准备阶段支持动态选项。
+[官方事件与载荷](../injection-point-contracts.md#官方支持与插件映射)
 
 固定系统段可通过 `config.audience: main/subagent` 限定受众；complete 和 suppressRuntimeContext 都在该 Agent 注册前筛选，非目标受众不注册这些效果。省略受众覆盖主/子两类。独占检查按受众分别聚合：主/子各一条可以同模块或跨模块共存，同受众重叠（包括未限定受众的段）在发布前拒绝；官方人设 complete 也只与该 Agent 的规则比较。`assembly.sections.append` 与 complete 使用同一受众聚合：同受众存在已知 complete 时拒绝 append，append 不会改写 complete 段。
 
 插件管理路径自动传递真实 Agent。独立代码调用 `mountRuleSources`、`applyPromptConfigSources`、`wireLayers` 或 `registerAction` 时，受众限定的固定系统段要求在目标 Agent scope 调用并传入 `options.agent`；共享 standing scope 的文件式入口无法确定受众，明确拒绝该组合。pre-step 来源由 `createPreStepSource` 构造，`applyPromptConfigSources(sources, options)` 从 `source.ctx` 取作用域，不再另收 ctx。普通正文与未限定受众的固定效果保持原注册方式，不能通过返回空正文解除独占或上下文抑制。
 
-工具名单的 allow/deny 互斥。request-params 的 replace:true 必须同时给 provider 与 model。拒绝非法候选发生在保存和挂载前；运行失败按该动作的明确降级报告，不能据一次静态校验声称模型已收到内容。
-
 ## 提示词配置插入点与顺序
-
-九层展示序来自 `LAYER_ORDER`；六层可注入清单来自 `getEngineMeta().injectionLayers`。agent-request、llm-stream、tool-pipeline 分别使用请求参数、流输出和工具动作，不能作为 inject-text 的 config.layer。规则顶层 layer 是动作未写 config.layer 时的缺省及展示归属。详细载荷见 [九层契约](../injection-point-contracts.md)。
 
 跨模块同点顺序来自 module.yml.configOrder；同点动作按声明顺序，显式 channelOrder 冲突拒绝。order 只管所属官方插入点的位置，不建立跨层总顺序。pre-step 中注入和过滤可以交错 flush，后批继续排在仍存活的同位置消息之后。
 
@@ -144,10 +94,6 @@ surface 缺失或非法时可见视图退回完整日志；合法空 nodes 就�
 无协调器的 standalone 路径（`applyPromptConfigSources` 单独执行批）是例外：`prepend` 只由 `options.prepend` 与配置的 `prepend` 决定，纯 `ruleAction` 的 `pre-step-filter` 拿不到最外层，`skill-surface` 在那种部署里可能删不掉官方目录。出现第二个无协调器消费者时，把「需要最外层」上收到动作语义再统一，而不是给判据加更多特例。
 
 协调器服务 v2 持有唯一的 promotion pool/pair，并把它暴露给来源生产者；`registerPreset(sourceId, source)` 消费 source 自带的 ctx/onOutcome/promotion，不再改写 `config.resolve`，也不再从 config 反推模块。批执行由 `runPreStepBatch({ sources })` 合并来源，判定上报使用对象形状；pre-step 来源的 `source.ctx` 绑定 `resolve`，条件帧使用批级 ctx。
-
-逐文件关闭只过滤能够可靠识别的未来官方正文和 change 元数据；无法识别或无法分段时保留并报告。不撤回历史、不补回官方预算裁掉的内容，不以文件卡开关阻止官方磁盘读取。重新开启也不强制重放。
-
-普通规则可声明 `instruction-policy` 动作并给出现有 `fileIds`，只为当前真实 Agent 增加局部关闭贡献。该动作不写共享 `instructions.yml`、不复制正文；多个规则按文件叠加，撤回一条仍保留其它关闭贡献，全部撤回后按最新共享值放行。无可靠 Agent、身份或分段时沿放行诊断，不把规则状态扩成全局开关。
 
 ### 指令提示的晋升与重置
 

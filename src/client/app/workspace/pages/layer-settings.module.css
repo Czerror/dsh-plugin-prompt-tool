@@ -25,7 +25,6 @@
   gap: 8px;
 }
 
-/* 搜索仅隐藏分组；作者布局不得覆盖原生 hidden。 */
 .group[hidden],
 .asset[hidden] { display: none; }
 

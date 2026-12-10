@@ -1,4 +1,3 @@
-/** 接入侧绑定检查及局部绕过；求值侧只执行，不认识能力种类。 */
 export function bindHostDependency(rule, slot, dependency) {
   rule.hostDependencies ??= new Map()
   const dependencies = rule.hostDependencies.get(slot) ?? []

@@ -1,4 +1,3 @@
-# module: retrieval
 - id: retrieval
   name: ./engine/retrieval.mjs
   config:

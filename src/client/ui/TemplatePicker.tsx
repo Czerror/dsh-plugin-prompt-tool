@@ -6,7 +6,6 @@ import css from './CanvasChoice.module.css'
 import styles from './controls.module.css'
 import type { PromptConfigTemplateEntry } from '../prompt-tool-types.ts'
 
-/** 模板分组标题（模板库按官方批次命名，与配置卡的注入层标签分开）。 */
 const TEMPLATE_LAYER_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'pre-step': 'templates.layer.pre-step',
   'system-section': 'templates.layer.system-section',
@@ -23,7 +22,6 @@ export function TemplatePicker(props: {
   t: PromptToolTranslate
   templates: PromptConfigTemplateEntry[]
   onPick: (entry: PromptConfigTemplateEntry) => void
-  /** 可选：自定义工具模板（「工具」分组；点击经 onPickTool 回调工具定义）。 */
   toolTemplates?: Array<{ file: string; spec: Record<string, unknown> }>
   onPickTool?: (spec: Record<string, unknown>) => void
   onClose: () => void
@@ -86,41 +84,21 @@ export function TemplatePicker(props: {
   )
 }
 
-/** 目标选择的候选行：候选**只列可写模块**，由调用方按共享判据过滤后传入。 */
 export interface TemplateTargetListEntry {
   id: string
   name?: string
-  /** 是否在装配集合（存储根启用表）里；仅作展示，可写性已由过滤保证。 */
   enabled?: boolean
 }
 
-/**
- * 待创建模块的 id 预览：目录名**已存在**就说明服务端会加后缀（`blank` → `blank-2`）。
- * 判据是「已存在的模块目录」全集（含未启用），不是候选列表——复制源模板本身不会出现在
- * 候选里，但它可能已经（或历史上曾经）作为模块目录存在于用户根下，只看候选就会预览错一位。
- * 预览仍不承诺结果（多级后缀/不在 /meta 时偏乐观），文案里已写「以服务端结果为准」。
- */
 export const newModuleIdPreview = (templateId: string, existingIds: readonly string[]): string =>
   existingIds.includes(templateId) ? `${templateId}-2` : templateId
 
-/**
- * 选完模板后的**唯一**追加步骤：目标模块（已存在 / 新建空白模块）。
- *
- * 这里是「一步」的边界：对话框只回两种结果——选中某个已存在模块的 id，或让调用方用**既有**
- * 新建动作建一个新模块（`onCreate` 返回新模块 id，失败返回 undefined）。
- * 主语一律来自所选目标，不引入任何「当前模块」语义。
- */
 export function TemplateTargetPicker(props: {
   t: PromptToolTranslate
-  /** 候选：**只列可写模块**（调用方按共享判据过滤后传入）。 */
   modules: readonly TemplateTargetListEntry[]
-  /** 已存在的模块目录 id 全集（含未启用）：只影响新建 id 预览，不影响可选性。 */
   existingIds?: readonly string[]
-  /** 新建空白模块的复制源模板 id（只用于展示预览；真实名字由服务端定）。 */
   newModuleTemplate: string
-  /** 选中已存在模块：主语就是它，创建动作立刻带上这个 id。 */
   onPick: (moduleId: string, newlyCreated?: boolean) => void
-  /** 新建空白模块：走既有新建动作，返回新模块 id（失败 undefined，对话框内就地报错）。 */
   onCreate?: () => Promise<string | undefined>
   onClose: () => void
 }): ReactNode {

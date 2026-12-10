@@ -36,22 +36,6 @@ const PREPARERS = {
   'tool-visibility': prepareToolVisibility,
 }
 
-/**
- * 注入整批编译与动作准备共用选项校验；不装配服务，也不单独编译注入叶子。
- *
- * @param action `{ kind, id?, ... }`，形状见 {@link ACTION_KINDS}。
- * @param options.plugin 调用方插件名（错误消息 / 告警 / disposer 标签），与
- *   与规则运行时 `mountRuleSources` 同一约定；缺省 `prompt-actions`。
- * @param options.warnOnce 复用宿主模块的告警器；缺省为本文件自己的 warnOnce。
- * @param options.when 可选判定：不命中（非 `true`）即放行下游、不执行本动作。仅对
- *   {@link ON_REGISTERED_KINDS} 里的动作有效；对 `inject-text` / `guard` 传它会挂载期报错
- *   （那两类不走 `on(...)`，静默忽略就是"配了没效果"）。
- * @param options.prepend 让本动作落在宿主 waterfall 的**最外层**（否决型动作需要）。同样只对
- *   `ON_REGISTERED_KINDS` 有效；它表达的是**位置**，不承担声明之间的排序。
- * @param options.promptConfigOptions 宿主提供的 createPromptConfigs 选项（模板基准和策略目录），不从动作数据读取。
- * @param options.agent 当前挂载 scope 的真实 Agent；受众限定的固定系统段必须显式提供。
- * @returns 已校验的动作类别与调用方插件名。
- */
 export function validateActionOptions(action, options = {}) {
   const kind = action?.kind
   const plugin = typeof options.plugin === 'string' && options.plugin.length > 0 ? options.plugin : DEFAULT_PLUGIN
@@ -62,7 +46,6 @@ export function validateActionOptions(action, options = {}) {
     const feature = options.when !== undefined ? 'a when predicate' : 'prepend'
     throw new TypeError(`${plugin}: action ${kind} does not support ${feature} — 它不经 on(...) 注册（inject-text 注册层、guard 注册 agent scope 的最终拒绝）`)
   }
-  // `maxPerTurn` 与 `when` 的支持面相同：都只对经 `on(...)` 注册的动作有效。
   if (!actionSupportsWhen(kind) && action?.maxPerTurn !== undefined) {
     throw new TypeError(`${plugin}: action ${kind} does not support maxPerTurn — 它不经 on(...) 注册`)
   }
@@ -73,7 +56,6 @@ export function validateActionOptions(action, options = {}) {
   return { kind, plugin }
 }
 
-/** 纯准备阶段返回真实 ctx 的绑定函数；options.on 可由统一规则收集实际执行点。 */
 export function prepareAction(action, options = {}) {
   const { kind, plugin } = validateActionOptions(action, options)
   if (kind === 'persona') {
@@ -98,17 +80,14 @@ export function prepareAction(action, options = {}) {
     const collect = (disposer) => { if (typeof disposer === 'function') disposers.push(disposer) }
     const missHandlers = []
     const onMiss = (callback) => { if (typeof callback === 'function') missHandlers.push(callback) }
-    const missAll = (...args) => { for (const callback of missHandlers) { try { callback(...args) } catch { /* 撤销失败不得反过来打断装配 */ } } }
+    const missAll = (...args) => { for (const callback of missHandlers) { try { callback(...args) } catch {} } }
     const on = withWhen(options.on ?? channelBinder(ctx, kind, plugin, options.prepend === true), options.when, warnOnce, phase, missAll)
-    // 每轮预算的轮边界由 durable 事件驱动（与谓词的 observe 同一事件源，但**独立记账**：
-    // 预算是「本动作生效次数」，不是 durable 事件计数）。
     const take = (subject) => budget?.take(subject) ?? true
     const dispose = () => {
       for (const release of disposers.splice(0)) {
         try {
           release()
         } catch {
-          // 释放失败不得反过来打断卸载流程。
         }
       }
     }
@@ -117,13 +96,11 @@ export function prepareAction(action, options = {}) {
       bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent })
       keepDisposer(ctx, dispose, `${plugin}: action ${labelOf(action)}`)
     } catch (error) { dispose(); throw error }
-    // 调用方（rule-runtime）把 miss 挂到该动作的条目上；没有回调时保持 undefined。
     dispose.miss = missHandlers.length === 0 ? undefined : missAll
     return dispose
   }
 }
 
-/** 校验后把动作接到其合法通道，返回释放函数。 */
 export function registerAction(ctx, action, options = {}) {
   return prepareAction(action, options)(ctx)
 }

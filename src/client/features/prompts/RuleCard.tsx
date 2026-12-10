@@ -29,10 +29,8 @@ import css from './rules.module.css'
 export function RuleCard(props: {
   t: PromptToolTranslate; entry: RuleEntry; draft: RulesDraft; editor: RuleEditor; meta: EngineMeta
   disabled?: boolean; onDuplicate: () => void
-  /** 折叠卡状态池（工作台草稿池，跨折叠与切页保留）。 */
   expandedRows: Map<string, boolean>
   source?: string
-  /** 本卡的主语（它所属的模块）：层内设置按它取，不从任何会话状态兜底。 */
   moduleId: string
   moduleName: string
   moduleEnabled: boolean
@@ -98,7 +96,6 @@ export function RuleCard(props: {
   }, [drawer, props.dismissDrawer])
   const disabled = props.disabled === true
   const nodes = [...nodeList(rule.then), ...nodeList(rule.else)]
-  // 路径上带条件的动作必须支持条件（event 生命周期）；引擎在编译期拒绝其余组合。
   const unsupported = conditionalActions(nodes, rule.if !== undefined)
     .some(action => draft.meta?.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
   const totals = countNodes(nodes)
@@ -115,7 +112,6 @@ export function RuleCard(props: {
     if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
   }, props.deferSave)
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
-  // 完整提交资格与未完成草稿仍由 editor 判定。
   const save = (): void => { if (draft.loaded) autosave.flush() }
   useLayoutEffect(() => {
     if (!props.leaveSave) return

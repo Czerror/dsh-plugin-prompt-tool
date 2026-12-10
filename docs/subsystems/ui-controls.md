@@ -2,13 +2,6 @@
 
 ## 控件与焦点
 
-普通输入使用 `TextInput`，搜索用 `SearchInput`，操作用 `Button`，单选用 `MenuSelect`，二态用 `Switch`。`ui/` 持有控件尺寸、焦点、禁用、圆角与危险态；业务页只负责排列。正文和 JSON 编辑器使用共享全宽 textarea，保留手动纵向缩放与 `field-sizing: content`。标签列表保留原始数组，回车或失焦新增，输入法组词期间不提交。
-
-- FormField：以非交互的字段名称和 `aria-labelledby` 关联控件，维护说明与错误关联；MenuSelect 转发 id 与 ARIA 到真实触发器，hint 可内联或使用 HintTooltip。名称及名称旁的空白不会聚焦编辑框或打开下拉，控件内部点击和键盘操作保持有效。
-- ImportPreviewCard：导入预览卡，展示服务端同源转换报告与有损信息（warning/info/被排除条目各自滚动容器）；导入预览共用。
-- CanvasChoice：短列表直接选，长列表与分组选项使用可搜索的原生对话框。模板与目标模块选择复用原生对话框。
-- SearchInput：共用搜索输入，保留搜索图标、清空位置和主题焦点环。
-- StatusBadge：状态点和文字由同一 tone 驱动。模块卡将启用状态仅显示在开关，不重复显示状态文字；展开指示与名称共同行排列。
 - DialogSurface：预设操作的 portal 浮层；ConfirmDialog 复用 DialogSurface 的警告对话、初始焦点与还焦能力。确认按钮沿用 `.pillButton[data-danger]`，取消按钮的 ref 承载初始焦点与 busy 还焦。
 - Menu 在定位完成的可见帧聚焦首个可用项，统一处理上下键、Home/End、Escape/Tab、禁用项及焦点恢复。
 
@@ -19,16 +12,6 @@ fieldset 禁用时 MenuSelect 同时拒绝 portal 中的选择。Tooltip 的键�
 菜单失焦通过 `relatedTarget` 识别自身触发器和 portal 条目，跨 portal 的焦点归属在下一帧复核。焦点复核后再卸载菜单，保留真实鼠标的 click。
 
 表单反馈就地显示，字段错误用 `aria-invalid` 和 `aria-describedby` 关联，单一 live region 播报结果。加载保留已有数据，无可呈现数据才显示骨架；保存仅禁用冲突动作。删除及丢弃使用 `ConfirmDialog`，初始焦点落在取消，请求期间防重复，失败保留对话框，关闭还焦。
-
-## Tabs
-
-所有 tablist 遵循自动激活模式：
-
-- 当前 tab 的 tabIndex 为 0，其余为 -1（roving tabIndex）。
-- ArrowLeft/ArrowRight 循环移动；Home/End 跳到首尾。
-- 选择后把 DOM 焦点移到新 tab。
-- tab 拥有稳定 id 与 aria-controls；panel 使用 role=tabpanel 和 aria-labelledby。
-- `nextTabIndex()` 持有纯索引逻辑。
 
 ## Dialog、表单与排序
 
@@ -71,8 +54,6 @@ fieldset 禁用时 MenuSelect 同时拒绝 portal 中的选择。Tooltip 的键�
 标题栏及面板几何由宿主持有，工作台填满原生 Slot；业务浮层按[桌面窗口 chrome 契约](../desktop-plugin-contract.md#71-窗口-chrome-让位消费官方-css-变量)让位一次。
 
 ## 契约测试
-
-规则装配、磁盘写入、Bridge 信任边界、保存冲突和安装分发由现有核心用例与 `verify:host`、`verify:pack` 覆盖。常驻用例的增补及测试环境按[测试准入](../agents/verification.md#测试准入)执行。
 
 ### 浏览器验收
 

@@ -1,11 +1,8 @@
-/** 自定义工具的保存校验与物化：只编译定义，不注册或执行工具，不修改输入。 */
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
-// 仓库根 ESM 引擎文件由 tsdown 作为源码依赖打包。
 import { validateDefinition } from '../../engine/tool-definition.mjs'
 import { validateCustomToolIdentities } from '../shared/engine-capabilities.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 
-/** 官方 DSL → 运行时 JSON Schema；非法字段抛错，id 必填，空 name 回落 id。 */
 export function compileCustomTool(tool: Record<string, unknown>): Record<string, unknown> {
   if (tool === null || typeof tool !== 'object' || Array.isArray(tool)) {
     throw new TypeError('custom tool must be an object')
@@ -35,7 +32,6 @@ export function compileCustomTool(tool: Record<string, unknown>): Record<string,
   return next
 }
 
-/** 先拒绝非法/重复身份，再完整编译每条定义（包括停用条目），供 bridge 写盘前调用。 */
 export function validateCustomTools(tools: readonly unknown[]): string[] {
   const errors = validateCustomToolIdentities(tools)
   if (errors.length > 0) return errors

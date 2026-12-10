@@ -1,9 +1,3 @@
-# 模板：子代理状态 / 记忆维护（audience=subagent 专用注入）
-# 用途：把 ST 的「角色状态跟踪 + 关系记忆」委派给子代理完成——引擎保持确定性
-#       （插值/匹配/注入），智能判断（何时更新、更新成什么）交给委派子代理，
-#       写入经 module_variables 持久变量与 module_file_append 文件工具。
-# 接入：声明 module-variable-tools、module-file-tools；默认关闭。
-# 先在工作台的模块变量卡手动建立 stateKeys，例如「心情, 接受值, 关系进度」。
 id: subagent-maintenance
 name: 子代理状态/记忆维护
 enabled: false

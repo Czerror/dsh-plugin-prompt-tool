@@ -4,7 +4,6 @@ import { toolStepFor } from './tool-scope.mjs'
 
 const validationLookups = new WeakSet()
 
-/** run_code 是官方执行器生成的保留传输，只在模型 schema 出口投影说明。 */
 export function applyTransportDescriptions(assembly, step) {
   if (step === undefined || step.transportDescriptionsApplied) return assembly
   step.transportDescriptionsApplied = true
@@ -30,7 +29,6 @@ export function toolDescriptionObservation(plan, step) {
     reason: [plan.observation.reason, ...reasons].filter(Boolean).join('; ') }
 }
 
-/** 技能目录仍归官方；这里只读验证本步骤已接受的说明目标。 */
 export async function settleSkillDescriptions(ctx, context) {
   const step = toolStepFor(context)
   if (step === undefined || step.skillDescriptionsSettled || !step.skillDescriptions?.some(plan => plan.entries.length > 0)) return
@@ -68,7 +66,6 @@ export function skillDescriptionObservation(plan, step) {
   return { ...plan.observation, outcome: 'unavailable', identityOutcome: 'target-mismatch', reason: reasons.join('; ') }
 }
 
-/** 装配目录首次渲染只消费本步骤已验证的说明，不开放 pending 服务读取。 */
 export async function readSkillCatalog(skills, lookup, context) {
   validationLookups.add(lookup)
   const result = await skills.list(lookup)
@@ -81,7 +78,6 @@ export async function readSkillCatalog(skills, lookup, context) {
   return described === view ? result : result.map(skill => described.get(skill.name))
 }
 
-/** 只在模型步骤或工具调用中读取精确 Agent 的已封存配置；管理界面不改写。 */
 export function installSkillDescriptionProjection(ctx) {
   const calls = new AsyncLocalStorage()
   let active = true

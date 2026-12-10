@@ -15,8 +15,6 @@ import featureCss from './prompts.module.css'
 const styles = { ...sharedCss, ...featureCss }
 
 
-/** 两级持久变量共用一张卡；保存走 /module-variables 的范围与版本事务。
- *  模块值拥有同名覆盖，全局值在同一安装内共享。 */
 export function TemplateVariablesModuleCard(props: {
   t: PromptToolTranslate
   scope: ModuleVariableScope
@@ -46,7 +44,6 @@ export function TemplateVariablesModuleCard(props: {
   const inherited = Object.keys(props.inheritedVariables).filter(key => !Object.hasOwn(props.templateVariables, key))
   const enabled = props.templateVariablesEnabled
   const addRef = useRef<HTMLButtonElement>(null)
-  // 空态也保留本层创建入口，不依赖已退场的顶部变量菜单。
   const clearAll = async (): Promise<void> => {
     if (disabled) return
     if (await props.saveTemplateVariables({}) === false) throw new Error(t('variables.deleteFailed'))

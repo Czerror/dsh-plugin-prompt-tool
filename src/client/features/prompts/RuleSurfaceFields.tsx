@@ -23,7 +23,6 @@ function patched(value: RecordValue, patch: RecordValue): RecordValue {
   return next
 }
 
-/** 名单始终以数组保存；未声明与显式空名单由模式选择器区分。 */
 function NameList(props: FieldContext & { label: string; value: unknown; onChange: (value: unknown) => void }): ReactNode {
   if (props.value !== undefined && !names(props.value)) return <TriggerJsonField {...props} shape="array" />
   return <TagInput label={props.label} value={props.value ?? []} disabled={props.disabled}
@@ -85,11 +84,6 @@ function TextSurfaceFields(props: SurfaceProps & { target: 'sections' | 'context
   </>
 }
 
-/**
- * 工具可见面：一份声明拥有 allow/deny、发现工具与 requireMatch。
- * 名单两种模式都保留（官方 ToolRestriction 的 and/or 语义）；选择模式只切换主名单，
- * 不删除作者已写的另一份。
- */
 export function VisibilityFields(props: SurfaceProps): ReactNode {
   const { t, value } = props
   const patch = (change: RecordValue): void => props.onChange(patched(value, change))

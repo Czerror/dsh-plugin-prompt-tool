@@ -1,4 +1,3 @@
-/** 只读就绪证据；文件齐全、候选渲染与实际投递分别报告。 */
 import { runModuleManifest } from './module-manifest.ts'
 import { readModuleFile } from './module-files.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'

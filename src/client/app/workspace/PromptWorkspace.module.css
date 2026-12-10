@@ -1,4 +1,3 @@
-/* 工作台只有 canvas 一个主滚动根；页面响应以宿主容器宽度为准。 */
 .shell {
   position: relative;
   container: workspace / inline-size;

@@ -1,4 +1,3 @@
-/** 显式会话短状态；真实会话选路径，正文与账本事件分开持久。 */
 import { basename, dirname, join } from 'node:path'
 import { assertModuleSnapshotSource, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { readModuleFile } from './module-files.ts'

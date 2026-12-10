@@ -19,7 +19,6 @@ import css from './rules.module.css'
 
 export interface FieldContext { t: PromptToolTranslate; fields: Map<string, FieldDraft>; fieldKey: string; disabled?: boolean; engineMeta?: EngineMeta; onDraft: () => void }
 const FIELD_LABELS: Record<string, PromptToolLocaleKey> = { layer: 'form.layer.label', strategy: 'form.strategy.label', position: 'form.position.label', audience: 'form.audience.label', modelScope: 'form.modelScope.label', subject: 'form.subject.label', mergeMode: 'form.merge.label', dedupe: 'form.dedupe.label', promotion: 'form.promotion.label', configKind: 'form.kind.label', role: 'form.role.label', fill: 'form.fill.label', order: 'form.order.label',
-  // 动作字段：tool-gate 的 `decision` 与 tool-result 的 `action` 是动作类型名之外的两份含义，不能借 triggerLabel。
   action: 'rules.actionField.action', decision: 'rules.actionField.decision' }
 const INJECTION_PLACEMENT = new Set(['layer', 'position', 'mergeMode', 'role', 'order', 'subject', 'audience', 'dedupe'])
 export { cleared } from '../../data/workspace-drafts.ts'
@@ -29,7 +28,6 @@ function moveConditionDrafts<T>(fields: Map<string, T>, from: string, to: string
   for (const [key, value] of values) fields.set(to + key.slice(from.length), value)
 }
 
-/** 删除条件节点时，同步移动仍保留的原始字段草稿。 */
 export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, index: number): void {
   const retained = [...fields]
   cleared(fields, prefix)
@@ -41,7 +39,6 @@ export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, 
     else if (at > index) fields.set(prefix + ':' + (at - 1) + (separator < 0 ? '' : tail.slice(separator)), value)
   }
 }
-/** 标量就地编辑，对象平铺；未知字段随对象保留，深结构用 JSON。 */
 export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; example?: Record<string, unknown>; omit?: string[]; configOmit?: string[]; depth?: number; injectionConfig?: boolean; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
   const { t } = props
   const values = Object.entries({ ...props.example, ...props.value }).filter(([key]) => !props.omit?.includes(key))
@@ -75,8 +72,6 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key)
     if (choices !== undefined && typeof value === 'string') return <FormField key={key} label={label}><MenuSelect compact ariaLabel={label} value={value} disabled={props.disabled}
       options={choices.some(option => option.value === value) ? choices : [...choices, { value, label: value }]} onChange={patch} /></FormField>
-    // 动作的 config.layer 只能选引擎真正可注入的六层；
-    // 其余 layer 下拉（视图筛选等）仍是九层。`:config` 前缀只有 inject-text 会产生。
     const layerOptions = props.fieldKey.endsWith(':config') ? props.engineMeta?.injectionLayers : props.engineMeta?.layers
     const enums = key === 'layer' ? layerOptions : key === 'strategy' ? props.engineMeta?.strategies
       : key === 'position' ? props.engineMeta?.positions : key === 'audience' ? ['', ...(props.engineMeta?.audienceModes ?? [])]

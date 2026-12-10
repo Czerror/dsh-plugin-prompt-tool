@@ -5,11 +5,6 @@ import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest } from './resource-track.ts'
 import { readPublication } from '../../shared/publication.ts'
 
-/**
- * 需要「先重新读取」才能继续的拒绝码：这些失败重放保存只会重复同一次拒绝。
- * `rules-conflict`／`module-changed` 是目标版本已变，必须读回新版本；
- * `shared-alias` 是 YAML 共享引用连带改了别人的字段，得先让用户解除引用再重读。
- */
 const READ_FIRST_CODES: readonly string[] = ['rules-conflict', 'module-changed', 'shared-alias']
 
 function validSnapshot(value: RulesSnapshot | undefined): value is RulesSnapshot {
@@ -19,7 +14,6 @@ function validSnapshot(value: RulesSnapshot | undefined): value is RulesSnapshot
     && Array.isArray(value.meta?.actions) && Array.isArray(value.meta.predicates)
 }
 
-/** key 只归编辑器；重命名不能改变正在输入的字段身份。 */
 export interface RuleEntry { key: string; previousId: string | null; value: RuleDefinition; deleted?: boolean }
 export interface RulesDraft {
   entries: RuleEntry[]
@@ -102,7 +96,6 @@ interface RuleEditorDependencies {
   isCurrent: () => boolean
   changed: () => void
 }
-/** 读取、编辑、改名、激活和整组响应都通过这一 owner，不写旧配置段。 */
 export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: RuleEditorDependencies) {
   const clearFailure = (): void => {
     draft.retry = undefined; draft.retrySave = undefined; draft.error = undefined; draft.errorCode = undefined
@@ -145,7 +138,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       returned.delete(saved.id)
       const base = sent?.value ?? (entry.previousId === null ? undefined : before.get(entry.previousId))
       const value = structuredClone(saved)
-      // 服务端互斥状态与在途正文分别合入，不能用旧整卡把同组关闭结果覆盖回来。
       if (base !== undefined) for (const key of new Set([...Object.keys(base), ...Object.keys(entry.value)])) {
         const field = key as keyof RuleDefinition
         if (!deepEqual(entry.value[field], base[field])) {
@@ -208,7 +200,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       const saved = result.value
       const remote = new Map(saved.rules.map(rule => [rule.id, rule]))
       const edits = request.edits ?? []
-      // 读取只能确认目标内容。创建的宿主分配身份、跨模块选择的完成度无法从同名或目标启停推断。
       if (request.createRule || request.activateRuleId) {
         draft.error = '尚不能确认创建或跨模块选择的结果，请核对原模块。'
         return false
@@ -370,7 +361,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     try {
       const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
         ? deps.request(request) : undefined)
-      // 入口确认操作资格；入队后的显式目标事务与结果归共享草稿，不随切页取消。
       if (!isLatest(draft, sequence) || result === undefined) return false
       const compactValue = result?.ok && compactEdit ? result.value : undefined
       const compactResult = compactValue && 'rule' in compactValue
@@ -414,7 +404,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const target = index + offset
     if (!Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length || target < 0 || target >= list.length) return false
     ;[list[index], list[target]] = [list[target], list[index]]
-    // 位置缓存属于旧子树；模块校验已确认它们均为干净格式缓存。
     const prefixes = [`${path}:${index}`, `${path}:${target}`]
     for (const name of draft.fields.keys()) if (prefixes.some(prefix => name === prefix || name.startsWith(prefix + ':'))) draft.fields.delete(name)
     patch(key, value)

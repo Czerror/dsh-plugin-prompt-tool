@@ -1,8 +1,3 @@
-/**
- * 本文件读写模块清单与具名规则，组合完整定义并计算保存回执的版本。
- *
- * 写事务原语（锁、版本摘要、共享引用守卫、错误协议）来自 `module-write.ts`。
- */
 import { cpSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -13,7 +8,6 @@ import type { Alias, Scalar, YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 
-/** host 侧尾部序号：shared 抛普通 Error，这里转 ModuleWriteError（路由按 400/409 处理）。 */
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
 }
@@ -24,9 +18,7 @@ import { serializeWithoutSharedAlias, assertPlain, assertUnownedUnchanged, canon
 import { initializeNamedModuleFiles, namedRuleFileStamp, namedRulesDirectory, readNamedRuleBytes, removeNamedRuleFile, writeNamedRuleFile } from './module-local-state.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
-// 引擎是规则语义的唯一校验器。
 import { assertRuleId, compileRules } from '../../engine/rule-spec.mjs'
-// 保留名由插值器的内建与动态宏目录共同定义。
 import { isReservedInterpolationName } from '../../engine/interpolate.mjs'
 import { loadTemplate } from '../../engine/schema.mjs'
 import { assertModuleAssetReference, resolveModuleReadPath } from './module-file-path.ts'
@@ -40,7 +32,6 @@ export const ruleValueRevision = (value: unknown): string => revisionOf(JSON.str
 const digest = ruleValueRevision
 const yaml = (value: unknown): string => new Document(value).toString()
 
-/** 两级持久变量共用边界；错误只标识键，不输出变量内容。 */
 export function assertVariableValues(value: unknown): asserts value is Record<string, string> {
   if (!record(value)) throw new ModuleWriteError('variables 必须是平铺字符串对象')
   const entries = Object.entries(value)
@@ -57,20 +48,12 @@ export function assertVariableValues(value: unknown): asserts value is Record<st
   if (bytes > 4 * 1024 * 1024) throw new ModuleWriteError('variables 总量超过 4 MiB')
 }
 
-/** 文件身份校验不依赖操作系统是否区分大小写。 */
 export function assertRuleFileId(id: unknown): asserts id is string {
   assertRuleId(id)
   if (typeof id !== 'string' || id.startsWith('_') || id.toLowerCase() === 'variables'
     || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)) throw new ModuleWriteError(`规则标识是保留文件名：${String(id)}`)
 }
 
-/**
- * module.yml 的形状校验：**只拒绝结构错误**，旧内容按白名单加载。
- *
- * 旧格式（`promptConfigs` / `triggers` / 退役引擎名 / 旧规则快捷键 / 旧模型键）不再阻断加载：
- * 定义照常读取，未注册的参数由 `readModuleLayerSettings` 的键白名单过滤，旧内容不参与执行。
- * 语法迁移不在产品内提供——用户自行改写 `rules`，或交给内置技能由模型完成。
- */
 export function assertCanonicalRuleSource(source: unknown): asserts source is Record<string, unknown> {
   if (!record(source)) throw new ModuleWriteError('module.yml 必须是对象')
   if (Object.hasOwn(source, 'persona')) throw new ModuleWriteError('顶层 persona 已退役；请手工重建为 rules 中的 persona 动作', 400, 'persona-format-retired')
@@ -125,7 +108,6 @@ interface Projection {
   revisions: RuleRevisions
 }
 export interface ModuleDefinitionValidationOptions {
-  /** 交换预览只从上传文件与可信包内资产读取模板，禁止访问真实用户目标目录。 */
   loadTemplate?: (file: unknown) => unknown
 }
 
@@ -167,7 +149,6 @@ function projection(source: Record<string, unknown>, directory: string, validati
     contents.push(content)
     let sequence = order[rule.id]
     if (sequence === undefined) {
-      // 只有真正需要分配时才计算；所有卡都有号时，MAX_SAFE_INTEGER 的既有序号不会触发上限检查。
       tail ??= nextModuleConfigSequence(order)
       sequence = tail
       tail += 10
@@ -181,7 +162,6 @@ function projection(source: Record<string, unknown>, directory: string, validati
     revisions: revisions ?? { rules: ruleRevisions, settings: digest(state), variables: digest(variables) } }
 }
 
-// 同名包内资产回退时，用户资产的缺失也是快照依赖。
 export function templateDependencyRevision(file: string): string | undefined {
   assertNoModuleLinks(file)
   try { return revisionOf(readFileSync(file)) }
@@ -191,7 +171,6 @@ export function templateDependencyRevision(file: string): string | undefined {
   }
 }
 
-// 投影仅对应不可变原文；调用方可编辑的 doc/source 不作为缓存键或缓存内容。
 const projections = new WeakMap<ModuleDefinitionSnapshot, { text: string; dir: string; projected: Projection; dependencies: Map<string, string | undefined> }>()
 function recordDependency(dependencies: Map<string, string | undefined>, file: string, revision: string | undefined): void {
   if (dependencies.has(file) && dependencies.get(file) !== revision) throw sourceConflict()
@@ -248,17 +227,14 @@ function snapshotFromDocument(dir: string, raw: string | undefined, getDocument:
   return snapshot
 }
 
-/** 导入、预览与规则 validateOnly 复用同一完整定义校验，不访问或写入切片。 */
 export function validateModuleDefinitionText(directory: string, text: string, options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
   return snapshotFromText(directory, text, options)
 }
 
-/** 直接校验安装或编辑候选中已经解析的 YAML 文档。 */
 export function validateModuleDefinitionDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], text = doc.toString(), options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
   return snapshotFromDocument(directory, text, () => doc, doc.toJS(), options)
 }
 
-/** 展开当前文档中已无法表达目标值的引用，保留仍有效的锚点与注释。 */
 function expandRuleAliases(doc: ModuleDefinitionSnapshot['doc'], value: unknown): void {
   const anchors = new Map<string, unknown>()
   const walk = (node: unknown, expected: unknown): unknown => {
@@ -280,7 +256,6 @@ function expandRuleAliases(doc: ModuleDefinitionSnapshot['doc'], value: unknown)
   doc.contents = walk(doc.contents, value) as typeof doc.contents
 }
 
-/** 具名正文沿用原 AST；规则跨文件引用在独立文件中展开。 */
 function moduleMetadata(source: Record<string, unknown>, settings: ReadonlyMap<string, RuleSettings>): Record<string, unknown> {
   const { rules, variables, variablesEnabled: _enabled, configOrder, ...metadata } = source
   if (rules !== undefined) metadata.rules = []
@@ -289,7 +264,6 @@ function moduleMetadata(source: Record<string, unknown>, settings: ReadonlyMap<s
   return metadata
 }
 
-/** 切片合并后的排列可能将仍属于同一文件的标量引用移到锚点前。 */
 function preserveSettingsAliasOrder(settings: ModuleDefinitionSnapshot['doc']): void {
   const firstUses = new Map<string, Alias>()
   const replacements = new Map<Scalar | Alias, Scalar | Alias>()
@@ -317,7 +291,6 @@ function preserveSettingsAliasOrder(settings: ModuleDefinitionSnapshot['doc']): 
 function namedModuleFiles(snapshot: ModuleDefinitionSnapshot): Record<string, string> {
   const { contents, settings, variables, variablesEnabled } = projectedSnapshot(snapshot)
   const source = snapshot.doc.clone()
-  // 在重排节点前区分原文中同名的各组锚点，保证每个别名仍指向原目标。
   renameConflictingAnchors(source, new Map())
   const rules = source.get('rules', true)
   const originals = new Map(isSeq(rules) ? rules.items.flatMap(rule => isMap(rule) ? [[rule.get('id'), rule] as const] : []) : [])
@@ -388,7 +361,6 @@ export function materializeModuleDefinition(directory: string): ModuleDefinition
   return snapshot
 }
 
-/** 配装只在整个切片目录缺失时物化，读者一次看到完整的提交。 */
 export function restoreModuleRules(directory: string): void {
   if (modulePathExists(join(directory, RULES_DIR)) || !modulePathExists(join(directory, MODULE_DEFINITION_FILE))) return
   const dir = canonicalDirectory(directory)
@@ -405,15 +377,14 @@ export function restoreModuleRules(directory: string): void {
       initializeNamedModuleFiles(stage, files)
       if (moduleDirectoryIdentity(dir) !== identity) throw sourceConflict()
       assertSource(snapshot)
-      projectedSnapshot(snapshot) // 复核同一快照读取的模板与包内回退定义。
+      projectedSnapshot(snapshot)
       if (!modulePathExists(rules)) renameSync(join(stage, RULES_DIR), rules)
     } finally {
-      try { rmSync(stage, { recursive: true, force: true }) } catch { /* 私有暂存清理失败不影响发布结果。 */ }
+      try { rmSync(stage, { recursive: true, force: true }) } catch {}
     }
   })
 }
 
-/** 从已解析交换定义生成切片，模板与组合仍以暂存目录里的实际文件为准。 */
 export function materializeModuleDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void, builtinSource?: string): void {
   const dir = canonicalDirectory(directory)
   assertModuleId(basename(dir))
@@ -615,7 +586,6 @@ function readNamedDefinition(directory: string, validateRules: boolean, previous
   return snapshot
 }
 
-/** 编辑读取当前具名文件；完整语义编译属于装配和主动保存。 */
 export function loadModuleDefinition(directory: string, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
   return readNamedDefinition(directory, false, previous)
 }
@@ -676,7 +646,6 @@ function renameConflictingAnchors(node: Parameters<typeof visit>[0], nextSuffix:
   })
 }
 
-/** 从保留的来源 AST 投影具名正文，保留仍能表达当前定义的别名。 */
 export function readModuleDefinitionExport(directory: string): {text: string; revision: string} {
   const snapshot = loadValidatedModuleDefinition(directory)
   const files = namedDocuments.get(snapshot)
@@ -854,11 +823,6 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
   return loadModuleDefinition(current.dir, current)
 }
 
-/**
- * 模块文件读-改-写（parseDocument 保留注释与未知键；mutate 内 setIn/deleteIn）。
- *
- * `owns` 必填：调用方声明这次编辑**拥有**哪些顶层键，其余键必须逐字不变（见 `SHARED_ALIAS_CODE`）。
- */
 export function withModuleDefinition(
   directory: string,
   mutate: (doc: ReturnType<typeof parseDocument>, source: Record<string, unknown>) => void,

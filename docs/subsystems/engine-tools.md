@@ -46,8 +46,6 @@ Native 工具声明由宿主在每次模型步骤开始时同步捕获。模块�
 
 按需发现由同一份声明的 `discovery` 字段拥有（`{ kind }`，工具名与解锁键由适配器元数据提供；可选写 `tool`/`key` 只作断言）：动作在首次装配时用 `ctx.get('promptToolDiscovery')` 按 agent 解析适配器，从本会话 durable `tool/call` 与 PTC 嵌套 `tool/ptc-dispatch` 参数提取显式字符串名单，只做加法且不能越过 deny。两类事件名由 `engine/history.mjs` 的 `TOOL_INVOCATION_EVENT_TYPES` 统一；观察工具执行时读两类，观察模型动作/相位晋升仍只看顶层 `tool/call`。工具本身由适配器行注册——声明了 `discovery` 的模块必须把对应行（`tools` → `tool-search`、`skills` → `skill-search`）列进 `modules`，缺行在装配准备期失败。工具名按真实注册名称匹配；坏参数逐条忽略，缺会话回落静态 allow；适配器未注册时告警一次并跳过解锁回收，不阻断装配。
 
-首轮提示用同模板普通 inject-text 动作组合 count 条件与 session 去重；strategy: placeholder、fill: tool-catalog、params.action 引用同规则 tool-visibility 动作。只读变量 RESIDENT_TOOLS 取引用声明的静态 allow 去 deny，再按所有工具面动作结算后的最终准入过滤；另一动作的 deny 也会移除该名字。runtime-context 的目录 resolver 延迟到全部来源结算后回填，普通带副作用模板不重复求值；pre-step 位于 resolve → assemble 之后，按原 `modelSelection` 对象与 Agent 的唯一关联读取 sealed 步骤。关联歧义、pending 或 closed 时跳过目录指引，不按模型字符串或 Agent 最新一步猜测。裸装配按最终目录与 SDK 展示信息回填；没有步骤且观测不到工具面时才保留声明名单回退。DISCOVERY_TOOL 来自当前 Agent 的发现适配器工具名。
-
 发现搜索读取当前 Agent 根公开的候选。根未公开完整绑定时结果会注明目录不全。非 MCP 解锁沿用旧调用参数，从会话新增事件增量恢复，并在下一模型步骤生效。每个动作最多缓存 1024 个解锁名，超限后按公开候选重读历史，候选变化时重新核对；无法读取完整绑定时，未知名称需显式列入 allow。
 
 MCP 目录和按需加载归各服务器的官方加载器 `mcp__<server>__load_tools`。插件能从当前 Agent 的工具定义验证加载器时，保留该加载器。额外允许同一个已观测的官方按需实例为当前 Agent 注册的工具。eager 工具和无法确认注册归属的工具继续按静态 allow 收窄。显式 deny 优先，宿主仍负责步骤、注册、审批。插件搜索和旧解锁历史忽略 MCP 名称。
@@ -55,8 +53,6 @@ MCP 目录和按需加载归各服务器的官方加载器 `mcp__<server>__load_
 模型提示以可观察的就绪与完成状态为准：`query` 命中仅表示发现候选，`toolNames` 回执仅表示提交解锁名单；下一次模型请求的工具声明（PTC 为 `tools:sdk`）包含目标工具才表示可调用，不必等待用户下一轮。工具操作完成仍以实际调用结果和所需证据为准。技能收窄提示在工作前搜索相关技能；名称和简介只用于判断适用性，适用技能正文通过 `skill_load` 在下一次模型请求进入上下文后，才可据其要求执行；当前可见正文已加载时复用，无适用技能时继续任务。
 
 tool-catalog 使用普通只读变量插值；`templateEvaluation: true` 在编译时拒绝，避免目录事实被持久变量求值覆盖。被引用动作须声明 allow，未知引用或错误动作种类拒绝；发现适配器不可用时跳过提示并告警。
-
-模块的 `tool-visibility` 规则打开即收窄；`modules` 同时列 `tool-search` 行，工具由该行注册、元数据由发现注册表按 agent 解析，常驻集来自同一声明。普通提示动作在可见用户消息数不超过一条时自动列出**当前可见**的常驻工具并提示发现解锁，按当前上下文去重；观测不到工具面时回落声明名单，观测到工具面但一个常驻名都不在时跳过提示，因此部署层登记的替换名若未安装就不会被宣告。需要晋升门时显式加规则条件；不由引擎偷偷恢复首轮全工具目录。
 
 ## 工具呈现（present-as）
 
@@ -76,13 +72,6 @@ tool-catalog 使用普通只读变量插值；`templateEvaluation: true` 在编�
 
 ```yaml
 modules: [generation-recovery]
-moduleConfigs:
-  generation-recovery:
-    enabled: true
-    audience: all
-    textRepeatChars: 4096
-    reasoningRepeatChars: 8192
-    maxCycleChars: 256
 ```
 
 `audience` 可为 `all`、`main`、`subagent`，缺省为 `all`。正文和推理各自检测连续精确重复：至少三个完整周期，并达到各自字符阈值才截断。阈值最小为 3；周期上限默认 256，允许 1–1024 个 Unicode 字符。检测按字符推进，大 delta 内达到阈值就切到该处，不依赖提供方如何分块。引擎直接调用的 `enabled` 缺省关闭，选择组合行后由该行显式开启。

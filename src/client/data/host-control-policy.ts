@@ -21,7 +21,6 @@ export function changeHostCapability(action: Record<string, unknown>, next: unkn
   else updated.capability = next
   if (next === action.capability) return updated
   const initial = (capabilities.get(String(next))?.initialValue ?? readLimits)()
-  // 旧编辑入口仅对布尔能力转换协议名，非字符串的对象/字符串能力仍走读取额度兜底。
   updated.value = typeof next === 'string' || initial === true ? initial : readLimits()
   cleared(context.fields, context.fieldKey + ':value')
   return updated

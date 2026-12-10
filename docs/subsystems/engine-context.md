@@ -10,10 +10,6 @@
 
 可见投递链的增量索引绑定真实 Session、surface 及其代次，并记录日志与节点游标。普通 append 仅消费新增部分；replace/project、代次变化或游标失效时冷重建，恢复后的新 Session 从当前可见事实重建。取消的提议不算接纳，链中段移出或基线正文改写后重新补齐当前基线。索引只缓存已验证的可见链，权限与当前来源仍每次复核，不作为第二份持久投递账本。
 
-隔离公开 `renderChanges` 配对中，10k 日志连续 5 次无变化调用的新增投递链返回事件数由 100000 降为 0，总返回事件数由 150000 降为 50000；既有 `withEvidence` 全量读取仍在。该计数不代表整体零扫描或耗时显著加速，10k 日志也不等于 10k 可见节点。
-
-<a id="soul-证据准备与资源边界"></a>
-
 ## 证据准备与资源边界
 
 知识 owner 管理项目身份、证据操作与历史装载。启动仅按账本 origin 和持久来源元数据恢复登记，不预载历史正文。
@@ -58,23 +54,7 @@ search/open 工具只注册一次，多个来源模块按Agent聚合授权，释
 
 模块可以用 [宿主控制](engine-host-controls.md) 按 Agent 暂停官方工具结果裁剪。启用 [生成恢复的维护压缩](engine-tools.md#重复输出安全截断) 后，恢复流程向当前 Agent 的官方压缩服务请求一次 `compactNow`。
 
-生成恢复按需从宿主解析官方 Basic 实例。安装依赖检查使用 `verify:host`，维护请求和裁剪的实际效果通过隔离会话验证。
-
-<a id="self动态内容与维护心跳"></a>
-
 ## 动态账本上下文与维护心跳
-
-模块通过 `modules: [rule-engine]` 和普通 `inject-text` 动作注入账本动态上下文（SELF）：
-
-```yaml
-config:
-  strategy: placeholder
-  fill: soul-self
-  layer: runtime-context
-  order: 133
-  params:
-    contextName: agent:soul-self
-```
 
 `soul-self` 是已有 `fill` 字段的内置取值，不是独立能力行。引擎在实际求值时把来源模块、当前 Agent 与取消信号交给插件的 SELF owner；条件、受众、启停、排序和卸载沿用规则引擎。未声明规则时不注入，不需要模块 JS 资产或服务名参数。此内容源也支持 `pre-step`，遵循 placeholder 的插入点限制。
 

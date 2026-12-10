@@ -1,4 +1,3 @@
-/** 已启用配置卡的排序：序号归各模块提交状态。 */
 import { createHash } from 'node:crypto'
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
@@ -83,7 +82,6 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
     for (const [id, sequence] of Object.entries(next)) input.snapshot.doc.setIn(['configOrder', id], sequence)
     return [{ ...input, raw, next: input.snapshot.doc.toString() }]
   })
-  // 全部目标在首次写入前校验；同进程请求串行，外部编辑在每次原子替换前再次校验。
   const verify = (change: ModuleOrderInput) => {
     const dir = assertModuleDirectory(root, change.moduleId)
     if (dir !== change.dir || loadModuleDefinition(dir).revision !== change.snapshot.revision) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
@@ -97,7 +95,6 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
       invalidateModuleSpec(change.dir)
     }
   } catch (error) {
-    // 只恢复仍是本次写入的提交代。
     const failures: unknown[] = []
     for (const { change, revision } of written.reverse()) {
       try {
@@ -113,7 +110,6 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
   return changes.map(change => change.moduleId)
 }
 
-/** 新卡或与其他启用模块碰号的卡接在尾部；已保存且无冲突的顺序保持。 */
 export function appendModuleConfigOrder(root: string, moduleId: string): string[] {
   const others = readInputs(root, enabledModuleIds(root).filter(id => id !== moduleId))
   const input = readInput(root, moduleId)
@@ -135,16 +131,11 @@ export function appendModuleConfigOrder(root: string, moduleId: string): string[
   return writeOrders(root, [input], new Map([[moduleId, assigned]]))
 }
 
-/**
- * 其他启用模块的已用序号：读 projection 后的 configOrder（未登记卡已由 projection 兜底编号）。
- * 规则事务用它跨模块避碰；任一模块定义读不到时跳过该模块，不阻塞当前模块。
- */
 export function reservedConfigSequences(root: string, moduleId: string): number[] {
   return enabledModuleIds(root)
     .filter((id) => id !== moduleId)
     .flatMap((id) => {
       try {
-        // projection 已为每张卡生成序号；读不到定义的模块跳过，不阻塞当前模块。
         return Object.values(loadModuleDefinition(assertModuleDirectory(root, id)).configOrder)
       } catch {
         return []
@@ -152,7 +143,6 @@ export function reservedConfigSequences(root: string, moduleId: string): number[
     })
 }
 
-/** 默认重排启用集合；指定模块只交换其现有槽位，不接受客户端序号、正文或路径。 */
 export function saveModuleConfigOrder(root: string, expectedRevision: string, entries: ModuleConfigIdentity[], moduleId?: string): string[] {
   const inputs = readInputs(root, moduleId === undefined ? undefined : [moduleId])
   const current = snapshotOf(inputs)

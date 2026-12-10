@@ -8,7 +8,6 @@ import { assertModuleDirectory, assertModuleId, assertModuleSnapshotSource } fro
 import { join } from 'node:path'
 import { loadModuleDefinition } from '../host/module-slices.ts'
 
-/** 引擎只收受控来源身份；读取新快照和发布切片均不重挂 Agent。 */
 export interface VariableEvaluationContext { agent?: unknown; signal?: AbortSignal }
 export interface VariableRuntimeOptions {
   sessionVariables?: () => SessionVariableOwner | undefined
@@ -38,7 +37,6 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
       context.signal?.throwIfAborted()
       const state = readModuleVariables(join(moduleRoot, id))
       const owner = options.sessionVariables?.()
-      // 持久会话变量按真实 Agent 身份取。
       const sessionId = context.agent ? sessionOf(context) : undefined
       const assertCurrent = (current: VariableEvaluationContext = {}) => {
         current.signal?.throwIfAborted()

@@ -1,4 +1,3 @@
-/** 通用 manifest 驱动的模块数据装配：清单在 assets/manifest.yml，只写 data/。 */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
@@ -109,7 +108,6 @@ function nextEntry(moduleDir: string, manifest: Manifest): { kind: string; path:
   return null
 }
 
-/** 只建 data/ 下声明过的目录；逐级检查链接，拒绝顺着链接落盘。 */
 function ensureDirectory(moduleDir: string, path: string): void {
   const { path: dataRelative } = moduleFilePath(moduleDir, path, ['data'])
   let current = ensureDataDirectory(moduleDir)
@@ -134,11 +132,7 @@ export interface ManifestResult {
   entries: ManifestEntry[]
 }
 
-/**
- * next：按 dirs → files → checks 顺序返回第一条缺失（ok=是否已完成）；
- * check：返回全部检查结果（ok=是否全部通过）；apply：建目录 + 只落缺失文件（ok=执行完成）。
- * shortcut: 装配无锁且逐文件写入，并发调用可能留下部分结果；等需要回滚或并发保证时升级成事务。
- */
+/** 装配无锁且逐文件写入，并发调用可能留下部分结果 */
 export function runModuleManifest(moduleDir: string, action: ManifestAction): ManifestResult {
   const manifest = readModuleManifest(moduleDir)
   if (action === 'next') {
@@ -153,7 +147,6 @@ export function runModuleManifest(moduleDir: string, action: ManifestAction): Ma
   for (const path of manifest.dirs) {
     const { file } = moduleFilePath(moduleDir, path, ['data'])
     if (modulePathExists(file)) {
-      // 已存在的目录也要过链接与真实路径检查：跳过不等于放行。
       if (!statSync(resolveModuleFilePath(moduleDir, path, ['data'])).isDirectory()) {
         throw new Error(`清单目录不是普通目录：${path}`)
       }
@@ -176,7 +169,6 @@ export function runModuleManifest(moduleDir: string, action: ManifestAction): Ma
     if (stat.size > DEFAULT_MAX_BYTES) throw new Error(`清单来源超过 1 MiB：${entry.from}`)
     ensureDirectory(moduleDir, dirname(entry.to))
     const resolved = resolveModuleFilePath(moduleDir, entry.to, ['data'])
-    // wx：即使检查与写入之间出现同名文件也不覆盖。
     writeFileSync(resolved, readFileSync(source), { flag: 'wx' })
     entries.push({ kind: 'file', path: entry.to, skipped: false })
   }

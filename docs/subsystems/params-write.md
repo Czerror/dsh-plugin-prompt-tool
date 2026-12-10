@@ -1,7 +1,5 @@
 # 规则与共享参数保存
 
-规则正文和顺序写入模块的具名规则文件，共享参数和模块名称保存在 `_settings.yml` 的 `module` 段。先按[编辑目标](../architecture-params.md#部署设置与编辑目标)确定本次模块，再按下文对应版本域提交。变量写入见[持久变量事务](variables.md#持久变量事务)。
-
 ## 规则动作的持久化约束
 
 规则的 `executionScope` 缺省为 `agent`，进程级命令规则使用 `process`。规则正文和启停由具名规则文件保存，随完整定义复制和导出。[宿主控制动作](engine-host-controls.md)
@@ -49,14 +47,6 @@
 
 模型卡的路由/采样在 prepareAssembly 转成两条受众限定的 request-params 合成规则，不写回规则文件。也可显式写 request-params 动作。未配置模型参数继承宿主，不修改全局默认模型。子代理递归深度归宿主官方委派管理（`subagent.maxDepth`），插件不再提供逐模块深度配置。
 
-```text
-共享参数草稿 → /param-overrides → saveModuleParams → 完整定义提交
-规则草稿 → /rules → editModuleRules → 完整候选校验与提交
-两级变量草稿 → /module-variables → editModuleVariables → 单域提交
-规则或参数保存 → 验证候选 → 切换本地提交 → 发布给受影响 Agent
-变量内容更新 → 发布快照 → 下一求值读取，不重新配装
-```
-
 共享参数的空字符串/空列表表示删键，false/0 保留。这个规则不适用于模板变量或规则正文；具名空变量和空正文都合法。只发送已存在或用户修改的参数，不把下拉默认项和能力行默认值固化进定义。
 
 `/param-overrides` 的 `overrides` 只返回模块显式持久键，`effective` 返回白名单内有效参数，包含全局回退及能力组合默认。客户端用有效读数作显示与比较基线，用显式键记录删除语义；未编辑默认值不写盘。声明 `modules` 或 `moduleConfigs` 的模块即使没有 `layerSettings`，也可读取能力默认参数。
@@ -83,5 +73,3 @@ PTC 的 `ptcMainMode` 与 `ptcSubagentMode` 分别映射到 `present-as.mainMode
 - 提交前失败返回原错误。磁盘提交后的运行发布失败通过 `publicationPending` 与 `publicationError` 表示。后台运行失败见日志与 `/meta.publicationFailures`。规则端点另返回各 Agent 已生效版本。
 - `refreshOnly` 等待真实发布结果，成功才返回 `publicationPending:false`，同版本已生效则跳过重挂。请求保留端点所需的定位身份（id/targetId/expectedModuleId/主语头）；混入写载荷一律返回 400。跨模块互斥的 `activationPending` 例外见[规则事务与互斥](#规则事务与互斥)。
 - 客户端发送共享 request/value map，宿主复检类型、大小、目标与版本。草稿、失焦、队列以及收到持久应答后的处理见[保存保护](ui-editing.md#保存保护)，主语载荷见 [bridge 主语策略](ui-bridge.md#模块主语策略)。
-
-后台发布合并、发请求前的 freshness 检查及重挂时序见[引擎装配与发布](engine-assembly.md)。
