@@ -56,7 +56,6 @@ function interceptRegistryRoots(root, state) {
           const saved = Object.getOwnPropertyDescriptor(registry, 'include')
           const include = registry.include
           if (saved === undefined ? !Object.isExtensible(registry) : !saved.configurable) return target.setRoot(registry)
-          // setRoot supplies the scope-filtered registrations synchronously.
           const interceptedInclude = function (source) {
             state.sources.set(registry, source)
             const projected = projectProgramSource(source)
@@ -113,7 +112,6 @@ export function programEntryFor(tools, agent) {
   }
 }
 
-/** A module may fill an empty selection without replacing a live root in the same scope. */
 export function mountProgramRoot(ctx, PtcToolRegistry) {
   try {
     new PtcToolRegistry(ctx, { name: 'run_code' }).mountRoot()
@@ -124,7 +122,6 @@ export function mountProgramRoot(ctx, PtcToolRegistry) {
   }
 }
 
-/** Preserve opaque roots and report that their definitions could not be captured. */
 export async function ensureProgramRoot(agent) {
   const ctx = agent.ctx
   const tools = ctx.get('tools')

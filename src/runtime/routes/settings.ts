@@ -1,17 +1,13 @@
-/** settings 域端点：settings 总闸与全局键写入（引擎参数不进这里）。 */
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { PARAM_KEYS, readModulesEnabled } from '../../config.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
-/** 本域用到的运行时面：只用这些，不加宽（新域照此声明自己的面）。 */
 type SettingsRuntime = Pick<BridgeRuntime, 'ns' | 'scope' | 'register' | 'gate' | 'descriptor'>
 
 export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => void> {
   return [
     runtime.register(BRIDGE_ENDPOINTS.mutate, { handle: async (tx) => {
-      // optional：空目标 = 只改全局键、descriptor 不投影 moduleId；目标只当身份用，
-      // 形状检查关掉——总闸开关不该被某个损坏模块挡住。
       const dir = runtime.gate(tx, 'mutate').inspect()
       if (dir === undefined) return
       const record = tx.record
@@ -19,7 +15,6 @@ export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => vo
         tx.write(400, { ok: false, code: 'settings-rejected', message: 'malformed bridge settings request' })
         return
       }
-      // 引擎参数按模块/全局层存储：settings mutate 只接受全局键。
       const paramOp = record.ops.find((op) => {
         const path = (op as { path?: unknown })?.path
         return Array.isArray(path) && path.length > 0 && typeof path[0] === 'string' && PARAM_KEYS.has(path[0])
@@ -40,7 +35,6 @@ export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => vo
         tx.write(409, { ok: false, code: 'settings-rejected', message })
         return
       }
-      // mutate 后必须重查宿主拿新 view（缓存已失效，跳过旧值）。
       runtime.descriptor.invalidate()
       const descriptor = runtime.descriptor.find()
       if (descriptor === undefined) {

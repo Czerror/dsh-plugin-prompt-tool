@@ -89,7 +89,6 @@ export function compileWhen(node, context = {}) {
     )
   }
   const options = objectOrUndefined(value, `when.${key}`) ?? {}
-  // 条件上下文只补宿主查询、共享晋升池和同规则动作引用，不建立第二套运行状态。
   if (key === 'anchor') {
     return withAvailableInput(key, options, createAnchorPredicate(options, context))
   }
@@ -99,11 +98,9 @@ export function compileWhen(node, context = {}) {
   if (key === 'phase') {
     return withAvailableInput(key, options, createPhasePredicate({ ...options, promotionPool: context.promotionPool }))
   }
-  // 变量谓词自带三值处理：适配器缺失返回 UNAVAILABLE，不走通道事实的 availableInput。
   if (key === 'variable') {
     return createVariablePredicate(options, { store: context.variableStore, moduleId: context.moduleId })
   }
-  // manifest 谓词同样自带三值：读取器未绑定或清单不可读时为 UNAVAILABLE。
   if (key === 'manifest') {
     return createManifestPredicate(options, { manifestCheck: context.manifestCheck, moduleId: context.moduleId })
   }

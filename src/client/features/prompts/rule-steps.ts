@@ -1,10 +1,3 @@
-/**
- * 规则节点（动作 / 分支）的分类、摘要与计数：折叠卡上的文字只从真值派生，不存第二份。
- *
- * 引擎真值（engine/branch.mjs#expandActions）：动作的生效条件 = 根到该节点路径上
- * 所有 `if` 的合取；分支 `then` 侧继承「父链 ∧ 本层 if」，`else` 侧继承「父链 ∧ ¬本层 if」。
- * 所以界面按「一个条件作用域 = 一张卡」组织，不存在「第 i 个条件配第 i 个动作」。
- */
 import type { RuleAction, RuleCondition } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { triggerLabel } from './rule-labels.ts'
@@ -13,7 +6,6 @@ import {
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
 } from './prompt-config-policy.ts'
 
-/** 一个 `then`／`else` 项：动作，或内嵌 `if/then/else` 的分支（引擎允许任意嵌套）。 */
 export type RuleNode = RuleAction | RuleBranch
 export interface RuleBranch extends Record<string, unknown> {
   if?: RuleCondition
@@ -24,25 +16,20 @@ export interface RuleBranch extends Record<string, unknown> {
 export const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
-/** 动作节点的判据只有 `kind`；分支与无法识别的节点都没有它。 */
 export const isActionNode = (node: unknown): node is RuleAction => {
   const kind = asRecord(node).kind
   return typeof kind === 'string' && kind.length > 0
 }
 export const isBranchNode = (node: unknown): node is RuleBranch => !isActionNode(node) && Array.isArray(asRecord(node).then)
-/** 既不是动作也不是分支：保留原值走 JSON 编辑，绝不猜成动作。 */
 export const isUnknownNode = (node: unknown): boolean => !isActionNode(node) && !isBranchNode(node)
 export const nodeList = (value: unknown): RuleNode[] => Array.isArray(value) ? value as RuleNode[] : []
 
-/** 摘要里的枚举上限：超过就退化成「前两项 等 N 项」，卡头永远单行。 */
 const SUMMARY_LIMIT = 2
 
-/** 值以内联标签显示的技术键；缺省时按原值显示。 */
 const VALUE_LABEL_KEYS: Record<string, Record<string, PromptToolLocaleKey>> = {
   subject: SUBJECT_LABEL_KEYS,
   audience: AUDIENCE_LABEL_KEYS,
   modelScope: MODEL_SCOPE_LABEL_KEYS,
-  // 层键集由共享契约的联合类型约束，这里只当字符串索引读。
   layer: LAYER_LABEL_KEYS as Record<string, PromptToolLocaleKey>,
   strategy: STRATEGY_LABEL_KEYS,
   position: POSITION_LABEL_KEYS,
@@ -67,7 +54,6 @@ function valueText(t: PromptToolTranslate, key: string, value: unknown): string 
   return clipped(t, entries.map(([field, item]) => `${triggerLabel(t, field)}=${valueText(t, field, item)}`), t('rules.steps.listSeparator'))
 }
 
-/** 单个条件（含组合递归）的摘要；畸形条件退化为项数，不猜结构。 */
 export function conditionSummary(t: PromptToolTranslate, condition: RuleCondition | undefined): string {
   if (condition === undefined) return t('triggers.unconditional')
   const record = asRecord(condition)
@@ -87,7 +73,6 @@ export function conditionSummary(t: PromptToolTranslate, condition: RuleConditio
   return detail.length === 0 ? triggerLabel(t, kind) : t('rules.steps.condition', { kind: triggerLabel(t, kind), detail })
 }
 
-/** 注入正文的首行摘要：去掉 Markdown 标题记号与空行，超长截断。 */
 function textLead(text: string): string {
   for (const raw of text.split('\n')) {
     const line = raw.replace(/^[#>\s*-]+/, '').trim()
@@ -96,7 +81,6 @@ function textLead(text: string): string {
   return ''
 }
 
-/** 动作摘要：类型 + 执行层 + 策略 + 正文首行（或 request-params 的覆盖项）。 */
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
   const config = asRecord(action.config)
   const parts = [triggerLabel(t, String(action.kind))]
@@ -111,7 +95,6 @@ export function actionSummary(t: PromptToolTranslate, action: RuleAction): strin
   return parts.join(' · ')
 }
 
-/** 递归统计生效动作数与分支数（卡头摘要用）。 */
 export function countNodes(nodes: readonly RuleNode[]): { actions: number; branches: number } {
   return nodes.reduce((total, node) => {
     if (!isBranchNode(node)) return { actions: total.actions + 1, branches: total.branches }
@@ -124,7 +107,6 @@ export function countNodes(nodes: readonly RuleNode[]): { actions: number; branc
   }, { actions: 0, branches: 0 })
 }
 
-/** 整条规则已用的动作 id：嵌套后新建动作必须在**全规则**范围内唯一（引擎拒绝重复 id）。 */
 export function collectActionIds(nodes: readonly RuleNode[], into: Set<string> = new Set()): Set<string> {
   for (const node of nodes) {
     if (isActionNode(node)) into.add(node.id)
@@ -133,7 +115,6 @@ export function collectActionIds(nodes: readonly RuleNode[], into: Set<string> =
   return into
 }
 
-/** 叶子节点数（含组合条件展开）与作用域条件计数，供卡头摘要。 */
 export function countConditions(condition: RuleCondition | undefined): number {
   if (condition === undefined) return 0
   const record = asRecord(condition)
@@ -145,7 +126,6 @@ export function countConditions(condition: RuleCondition | undefined): number {
   return 1
 }
 
-/** 路径上带条件的叶子动作：这些动作必须是 event 生命周期，否则引擎拒绝（rule-spec.mjs:143）。 */
 export function conditionalActions(nodes: readonly RuleNode[], inherited = false, into: RuleAction[] = []): RuleAction[] {
   for (const node of nodes) {
     if (isActionNode(node)) { if (inherited) into.push(node); continue }
@@ -158,10 +138,6 @@ export function conditionalActions(nodes: readonly RuleNode[], inherited = false
   return into
 }
 
-/**
- * JSON 面板的结构门槛：动作要有非空 `id` + `kind`，分支要有 `then` 数组（可递归嵌套）。
- * 分支节点没有 `kind`，不能再用「每个 then 项都必须是动作」判定，否则合法规则被报成非法 JSON。
- */
 export function isValidNode(node: unknown): boolean {
   if (isBranchNode(node)) {
     const record = asRecord(node)

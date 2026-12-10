@@ -1,7 +1,6 @@
 import { agentOf, sessionOf, modelOf } from './subject.mjs'
 import { SUBJECT_FIELDS } from '../condition-facts.mjs'
 
-/** 缺少真实事件事实不是 false；尤其不能经 not 反转成允许。 */
 export const UNAVAILABLE = Symbol('condition-input-unavailable')
 
 export function conditionInputAvailable(kind, options, payload) {
@@ -20,7 +19,6 @@ export function conditionInputAvailable(kind, options, payload) {
     if (typeof payload === 'string') return true
     const field = Object.hasOwn(SUBJECT_FIELDS, options.subject) ? SUBJECT_FIELDS[options.subject] : undefined
     if (field === undefined || typeof payload?.[field] !== 'string') return false
-    // 归一化器可把缺载荷投影为空文本；保留原参数表时必须区分缺事实与确实为空。
     if (Array.isArray(payload.args)) {
       if (options.subject === 'toolArgs') return payload.args[0] != null && Object.hasOwn(payload.args[0], 'arguments')
       if (options.subject === 'toolResult') return payload.args.length > 1 && payload.args[1] !== undefined

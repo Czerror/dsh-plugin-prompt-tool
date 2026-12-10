@@ -1,4 +1,3 @@
-/** 模块变量工具只调用持久变量所有者；内容更新不重装 Agent。 */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'

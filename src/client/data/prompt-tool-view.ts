@@ -1,4 +1,3 @@
-/** settings/bootstrap 载荷到客户端 Fields 的纯映射。 */
 import { EMPTY_FIELDS, type Fields } from './prompt-tool-fields.ts'
 import { PROMPT_TOOL_NS } from '../../shared/namespace.ts'
 import type { BridgeResponse } from '../../shared/bridge-contract.ts'
@@ -30,15 +29,11 @@ export function fieldsFromView(res: BridgeResponse<'bootstrap'>): Fields {
   }
   return next
 }
-/** /bootstrap 已携带 descriptor；归一成 fieldsFromView 使用的结果形状。 */
 export function bridgeViewFromBoot(boot: BridgeResponse<'bootstrap'>): BridgeResponse<'bootstrap'> {
   if (!boot.ok) return boot
-  // 只归一化 `value`（补 ns、透传 base/revision）；**extras 原样传递**——它们本来就属于这次响应，
-  // 逐个搬运等于在这里维护第二份清单（旧实现正因如此漏掉了 meta／promptConfigs 等会话段）。
   return {
     ...boot,
     value: {
-      // 客户端没有 Loader 入口，settings ns 只能是编译期常量；换行 id 装配需同步（宿主侧已动态解析）。
       ns: PROMPT_TOOL_NS,
       value: boot.value.value,
       base: boot.value.base,

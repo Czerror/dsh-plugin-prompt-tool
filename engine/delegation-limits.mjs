@@ -119,7 +119,7 @@ export function bindDelegationLimitsDependencies(rule, moduleId, entries, onOutc
       if (reasons.length === 0) return true
       try { onOutcome?.({ moduleId, ruleId: rule.id, channel: 'host:delegation-limits', outcome: 'unavailable',
         identityOutcome: 'condition-unavailable', definitionRevision: rule.definitionRevision, actionId: action.id,
-        agentId: agent?.id, reason: reasons.join('; ') }) } catch { /* 诊断不改变资格 */ }
+        agentId: agent?.id, reason: reasons.join('; ') }) } catch {}
       return false
     })
   }

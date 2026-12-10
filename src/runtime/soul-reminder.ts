@@ -1,4 +1,3 @@
-/** 未结提醒的确认态来自真实会话事件；候选求值不产生状态。 */
 import { eventMessage } from '../../engine/delivery.mjs'
 import { isSuccessfulCompactionEnd } from '../../engine/compaction-epoch.mjs'
 import type { RuleSoulReminder, SoulReminderFact } from '../../engine/rule-runtime.mjs'

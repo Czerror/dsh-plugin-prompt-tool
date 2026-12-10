@@ -1,4 +1,3 @@
-/** 模块私有文件工具：只调用 host owner，不触达规则或装配。 */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'

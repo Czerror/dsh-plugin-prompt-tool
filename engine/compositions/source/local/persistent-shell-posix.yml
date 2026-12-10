@@ -1,9 +1,3 @@
-# module: persistent-shell-posix
-# source: engine/compositions/source/local/persistent-shell-posix.yml (本地适配)
-# based on: dsh-v0.1.5-rc.2 minimal/agent.cordis.yml#persistent-shell
-# commit: fb2c4b9e698e30edb738bca4cf0618587db7d203
-# 本地差异：Windows 禁用整组；POSIX 缺少 /bin/bash 时从 PATH 查找 bash。
-# 保留原组内服务、工具配置与隔离域，不改变工具名和权限边界。
 
 - id: persistent-shell-posix
   name: cordis:group

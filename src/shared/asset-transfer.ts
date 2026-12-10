@@ -1,8 +1,6 @@
-/** 载体和解码后的资源集合使用同一上限。 */
 export const MAX_ASSET_BYTES = 64 * 1024 * 1024
 export const MAX_ASSET_FILES = 2048
 
-/** 资产传输使用显式编码；省略编码仅兼容旧文本请求。 */
 export interface AssetFile {
   path: string
   content: string
@@ -37,12 +35,10 @@ export interface AssetImportRequest extends ImportChoices {
   expectedPreviewRevision?: string
 }
 
-/** bridge 写端点额外接受 refreshOnly（只重建已安装模块）；模型工具接受面不含它。 */
 export interface BridgeAssetImportRequest extends AssetImportRequest {
   refreshOnly?: boolean
 }
 
-/** 导入请求顶层字段的唯一表；HTTP 与工具接受面从它派生（工具有意排除上传来源 `sourceId`）。 */
 export const ASSET_IMPORT_FIELDS = {
   files: true,
   sourceId: true,

@@ -42,7 +42,6 @@ export function readLimitsStatus(agent, context, limits) {
   } catch { return { available: false, reason: 'official read owner dependencies unavailable' } }
 }
 
-/** 同字段同值共存，不同字段可组合；异值候选不挑赢家。 */
 export function planReadLimits(entries, frame, preview = false) {
   if (!preview && frame.readLimitsPlan !== undefined) return frame.readLimitsPlan
   const checking = { ...frame, ignoreReadLimitsDependency: true, onOutcome: undefined,
@@ -59,7 +58,6 @@ export function planReadLimits(entries, frame, preview = false) {
 
 export const isReadLimitsAction = action => action.kind === 'host-control' && action.capability === 'file-read-limits'
 
-/** 显式依赖沿结构分支关联，不扫描正文，也不影响同规则的独立兄弟分支。 */
 export function bindReadLimitsDependencies(rule, moduleId, entries, onOutcome) {
   const controls = rule.actions.filter(isReadLimitsAction).map(action => ({ action,
     dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)) }))
@@ -79,7 +77,7 @@ export function bindReadLimitsDependencies(rule, moduleId, entries, onOutcome) {
       if (status.available && !conflict) return true
       try { onOutcome?.({ moduleId, ruleId: rule.id, channel: 'host:file-read-limits', outcome: 'unavailable',
         identityOutcome: 'condition-unavailable', definitionRevision: rule.definitionRevision, actionId: action.id, agentId: agent?.id,
-        reason: conflict ? `file-read-limits ${[...plan.conflicts].join(', ')} conflict` : status.reason }) } catch { /* 诊断不改变资格 */ }
+        reason: conflict ? `file-read-limits ${[...plan.conflicts].join(', ')} conflict` : status.reason }) } catch {}
       return false
     })
   }
@@ -104,7 +102,6 @@ export function prepareReadLimits(entries, frame, preview = false) {
   return { values: status.available ? plan.values : Object.freeze({}), observations }
 }
 
-/** 模型工具说明和执行读取同一个已接受值；保留其它来源的描述与参数。 */
 export function readLimitsDefinition(definition, step) {
   const owner = officialToolLimitOwner(definition)
   const limits = step?.readLimits

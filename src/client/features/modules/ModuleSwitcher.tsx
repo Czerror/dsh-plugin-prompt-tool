@@ -1,4 +1,3 @@
-/** 浏览范围的模块卡片和独立写入对话框。 */
 import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
@@ -150,12 +149,10 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     store.showNotice(result.refreshError === undefined ? 'ok' : 'error', result.refreshError === undefined ? success : t('moduleSwitcher.notice.refreshFailed'))
   }
 
-  // 预览流程（与角色卡 JSON 导入共用同一状态机）：确认回传来源摘要 + 预览版本。
   const flow = useImportPreviewFlow({
     directoryTooLarge: t('assetImport.directoryTooLarge'),
     preview: (request) => previewAsset('importModulePackage', request),
     commit: async (preview) => {
-      // 覆盖导入会替换目标模块的定义：该模块自己的草稿还在时先拦住（不问任何会话级目标）。
       const targetId = preview.summary?.targetId
       if (preview.overwrite && targetId !== undefined) {
         if (poolDirty(store.editorDrafts, targetId)) return { ok: false, message: t('assetImport.draftBlocked') }
@@ -172,9 +169,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     },
   })
 
-  /** 删除模块（物理删除用户目录副本；插件目录模板保留，可经「新建模块」还原）。 */
   const deleteModule = async (id: string): Promise<void> => {
-    // 没有会话级「在用模块」：不带主语即无声明（「在用」保护在人设引用那一侧，服务端另有判据）。
     const res = await store.moduleActions.remove(id)
     if (res.ok) {
       if (res.publication?.pending) {
@@ -184,7 +179,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         return
       }
       const backupPath = res.value.backupPath
-      // 服务端刷新失败也回 200（删除已提交）；客户端 refresh 失败则用顶层 refreshError。
       const refreshError = res.refreshError
       if (backupPath !== undefined || refreshError !== undefined) {
         const message = backupPath === undefined
@@ -201,7 +195,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     }
   }
 
-  /** 复制模块：用户目录完整副本，id 自动递增（<id>-copy / <id>-copy-2 / …）。 */
   const duplicateModule = async (id: string): Promise<void> => {
     const res = await store.moduleActions.duplicate(id)
     report(res, res.ok ? t('moduleSwitcher.notice.duplicated', { id: res.value.id }) : '',
@@ -209,7 +202,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       () => store.moduleActions.retryDuplicate(id))
   }
 
-  /** 打开模块文件夹（宿主系统文件管理器；失败时提示路径）。 */
   const openLocation = async (id: string): Promise<void> => {
     const res = await store.moduleActions.open(id)
     if (res.ok) {
@@ -219,7 +211,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     }
   }
 
-  /** 新建：从插件目录模板复制到用户目录（还原/自定义起点）；自定义入口重名自动递增。 */
   const cloneModule = async (id: string, autoSuffix = false): Promise<void> => {
     if (creatingRef.current) return
     creatingRef.current = true; setCreating(true)
@@ -241,12 +232,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     } finally { creatingRef.current = false; setCreating(false) }
   }
 
-  /**
-   * 启用/停用模块 = 改存储根 `config.yml` 的启用表。
-   *
-   * 启用即配装：打开 A、再打开 B 就是 A+B 的组合，追加 C 就是 A+B+C——每个模块各自
-   * 贡献自己的配置与参数，互不合并。
-   */
   const setModuleEnabled = async (id: string, enabled: boolean): Promise<void> => {
     const { busy, refreshFailed } = getEnableState()
     if (busy || refreshFailed) return
@@ -356,8 +341,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const name = module.name || module.id
     const enabled = module.enabled === true
     const current = props.scope === `module:${module.id}`
-    // 不可渲染（缺 modules/组合文件，包内也无同名模板可回退）：灰显禁切换，
-    // 提示还原路径——避免点击后宿主挂载失败的哑弹。
     const blocked = module.renderable === false || module.broken !== undefined
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>

@@ -1,6 +1,5 @@
 import { hostControlDescriptor, processHostControls } from './host-control-catalog.mjs'
 
-/** Process contributions outlive individual Agents; the caller owns the publication boundary. */
 export function createProcessHostControls(ctx, record) {
   const sources = new Map()
   const installations = new Map()
@@ -14,7 +13,7 @@ export function createProcessHostControls(ctx, record) {
         if (!installations.has(owner)) {
           installations.set(owner, (async () => {
             try { disposers.set(owner, await owner.install(ctx)) }
-            catch { installations.delete(owner) } // Optional owner resolution is retried on the next publication.
+            catch { installations.delete(owner) }
           })())
         }
         await installations.get(owner)

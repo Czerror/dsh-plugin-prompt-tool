@@ -17,7 +17,6 @@ import featureCss from './prompts.module.css'
 
 const styles = { ...sharedCss, ...featureCss }
 
-/** 上下文激活的具名副键逻辑。 */
 const SELECTIVE_LOGIC_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   AND_ANY: 'selectiveLogic.0',
   NOT_ALL: 'selectiveLogic.1',
@@ -25,24 +24,16 @@ const SELECTIVE_LOGIC_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   AND_ALL: 'selectiveLogic.3',
 }
 
-/**
- * 层专属实例字段的键清单（与 engine/layers.mjs 的真实消费一一对应）：
- * 末尾的 JSON 兜底按此剔除已结构化的键，同一取值不会同时出现两份输入。
- * tool-pipeline 不在此表：它已无注入通道，params 只作历史数据保留。
- * turn-stop（续跑上限是引擎常量）没有可写实例字段，只拿到只读说明。
- */
 const LAYER_PARAM_KEYS: Record<string, readonly string[]> = {
   'runtime-context': ['contextName'],
   'subagent-end': ['action'],
 }
 
-/** 只读层的说明键：没有可写参数是设计事实，用一句说明代替空白的策略区。 */
 const LAYER_READ_ONLY_NOTES: Record<string, PromptToolLocaleKey> = {
   'turn-stop': 'strategyParam.turnStopNote',
   'subagent-end': 'strategyParam.subagentEndNote',
 }
 
-/** 引擎枚举 → 显示键：未知旧值仍由 OptionField 自己保留，避免旧配置无法编辑。 */
 const SUBAGENT_END_ACTION_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   observe: 'strategyParam.endAction.observe',
   'inject-main': 'strategyParam.endAction.injectMain',
@@ -55,7 +46,6 @@ function selectOptions(t: PromptToolTranslate, options: readonly string[], value
   return entries
 }
 
-/** 共享枚举下拉：保持未知当前值可见，避免旧配置无法编辑。 */
 export function OptionField(props: { t: PromptToolTranslate; label: string; hint?: string; className?: string; value: string | undefined; options: readonly string[]; fallback: string; onChange: (value: string) => void; keepCurrent?: boolean; labelKeys?: Record<string, PromptToolLocaleKey>; disabled?: boolean }): ReactNode {
   const options = selectOptions(props.t, props.options, props.value)
   return (
@@ -71,10 +61,7 @@ export function OptionField(props: { t: PromptToolTranslate; label: string; hint
     </FormField>
   )
 }
-/** JSON 对象文本域：解析失败只在本地标红，不污染草稿。 */
 export function JsonField(props: { t: PromptToolTranslate; label: string; value: Record<string, unknown> | undefined; onChange: (value: Record<string, unknown> | undefined) => void; fieldDrafts?: Map<string, FieldDraft>; draftKey?: string; disabled?: boolean }): ReactNode {
-  // 依赖序列化结果而非对象引用：父级 patch 会让 params 产生新引用（即使内容未变），
-  // 旧写法会把用户未提交的编辑重置；引用不变时 useMemo 不再重复序列化。
   const serialized = useMemo(() => JSON.stringify(props.value ?? {}, null, 2), [props.value])
   const [draft, updateDraft] = useFieldDraft(props.fieldDrafts, props.draftKey, serialized)
   const { text, error } = draft
@@ -107,7 +94,6 @@ export function JsonField(props: { t: PromptToolTranslate; label: string; value:
   )
 }
 
-/** 原始输入归工作台；视图卸载不清理尚未接受的 JSON 或数字中间态。 */
 function useFieldDraft(fields: Map<string, FieldDraft> | undefined, key: string | undefined, source: string): [FieldDraft, (next: FieldDraft) => void] {
   const [draft, setDraft] = useState<FieldDraft>(() => (key === undefined ? undefined : fields?.get(key)) ?? { source, text: source, error: '' })
   const update = (next: FieldDraft): void => { if (key !== undefined) fields?.set(key, next); setDraft(next) }
@@ -147,7 +133,6 @@ export function NumberField(props: { t: PromptToolTranslate; label: string; hint
   </div>
 }
 
-/** 布尔开关行（params 结构化编辑与条件判定开关共用）；disabled 只用于条件判定区（策略区整体在 fieldset 内）。 */
 function ParamToggle(props: { label: string; hint?: string; className?: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }): ReactNode {
   const control = (
     <span className={styles.configEnable}><Switch label={props.label} checked={props.checked} disabled={props.disabled} onChange={props.onChange} /></span>
@@ -160,7 +145,6 @@ function ParamToggle(props: { label: string; hint?: string; className?: string; 
   )
 }
 
-/** params 文本域（结构化编辑用）：失焦写入草稿 params。 */
 function ParamTextarea(props: { label: string; hint?: string; className?: string; value: string; onChange: (value: string) => void }): ReactNode {
   return (
     <FormField label={props.label} hint={props.hint} hintMode="tooltip" className={props.className}>
@@ -175,7 +159,6 @@ function ParamTextarea(props: { label: string; hint?: string; className?: string
   )
 }
 
-/** params 单行文本域（结构化编辑用）。 */
 function ParamInput(props: { label: string; hint?: string; className?: string; value: string; onChange: (value: string) => void }): ReactNode {
   return (
     <FormField label={props.label} hint={props.hint} hintMode="tooltip" className={props.className}>
@@ -184,13 +167,6 @@ function ParamInput(props: { label: string; hint?: string; className?: string; v
   )
 }
 
-/**
- * 按 layer / strategy 拆解 params 为结构化编辑框（替代裸 JSON）：
- *   层专属 → system-section（段名/独占/动态抑制）、runtime-context（注册名）、
- *   subagent-end（结束动作）；
- *   placeholder → fill 模板参数（text/envKeys/limit/fields/providers/emptyBehavior/emptyText）；
- * 无固定字段的策略回退 JSON 编辑（保留任意 params 能力）。
- */
 export function StrategyParamsFields(props: { t: PromptToolTranslate; strategy: string; layer?: string; contract?: LayerContract; params: Record<string, unknown> | undefined; onPatch: (params: Record<string, unknown>) => void; fieldDrafts?: Map<string, FieldDraft>; draftScope?: string }): ReactNode {
   const { strategy, layer, params, onPatch } = props
   const t = props.t
@@ -201,9 +177,6 @@ export function StrategyParamsFields(props: { t: PromptToolTranslate; strategy: 
   const set = (key: string, next: unknown): void => onPatch({ ...value, [key]: next })
   const options = (key: string, fallback: readonly string[]): readonly string[] => props.contract?.params[key]?.values ?? fallback
   if (layer === 'system-section') {
-    // 普通系统段参数；官方身份字段由规则中的 persona 动作编辑。
-    // 未结构化的键仍走高级 JSON：手写/导入的其它 params（例如 templateEvaluation）不被吞掉，
-    // 提交时把结构化值并回，避免保存一次丢掉段名与 complete。
     const sectionKeys = ['sectionName', 'complete', 'suppressRuntimeContext']
     const sectionRest = Object.fromEntries(Object.entries(value).filter(([key]) => !sectionKeys.includes(key)))
     const sectionCovered = Object.fromEntries(Object.entries(value).filter(([key]) => sectionKeys.includes(key)))
@@ -225,11 +198,6 @@ export function StrategyParamsFields(props: { t: PromptToolTranslate; strategy: 
     const raw = value[key]
     return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined
   }
-  /**
-   * 层专属实例字段：只暴露 engine/layers.mjs 真实消费的 params（留空即引擎缺省），
-   * 让此前只能写高级 JSON 的四层有可发现入口。层字段与 strategy 字段正交
-   * （runtime-context 的 placeholder 是唯一交集），故先渲染层字段再落到策略分支。
-   */
   const layerFields: ReactNode = layer === 'runtime-context' ? (
     <ParamInput className={styles.fieldSpan3} label={t('strategyParam.contextName.label')} hint={t('strategyParam.contextName.hint')}
       value={str('contextName')} onChange={(next) => set('contextName', next)} />
@@ -306,20 +274,15 @@ export function StrategyParamsFields(props: { t: PromptToolTranslate; strategy: 
       </>
     )
   }
-  // 无策略参数的配置（static 等）：模块级内容变量已展开进 variables（官方插值
-  // 机制，由上方 VariablesEditor 结构化编辑），params 为空时不再渲染 JSON 框。
   if (Object.keys(value).length === 0) {
     return (
       <>
         {layerFields}
-        {/* 有层字段时不喊「无参数」：可编辑实例参数就在上面，提示只会与界面自相矛盾。 */}
         {layerFields === undefined && <p className={styles.configFieldHint}>{t('strategyParam.noParams')}</p>}
         {readOnlyNote !== undefined && <p className={styles.configFieldHint}>{t(readOnlyNote)}</p>}
       </>
     )
   }
-  // 层字段之外仍有 params（未知键 / 旧数据）时继续走高级 JSON：新增分支既不吞未知
-  // 资产，也不把已结构化的键重复渲染一遍；JSON 提交时把结构化值原样并回，避免丢字段。
   if (layerFields !== undefined) {
     return (
       <>
@@ -335,19 +298,15 @@ export function StrategyParamsFields(props: { t: PromptToolTranslate; strategy: 
   return <JsonField t={t} label={t('field.json.advanced')} value={value} fieldDrafts={props.fieldDrafts} draftKey={`${props.draftScope}:params`} onChange={(next) => { if (next !== undefined) onPatch(next) }} />
 }
 
-/** 模板变量键值对编辑器（替代 JSON）：每行 key + value，可增删。工作台「模板变量」卡片复用。 */
 export function VariablesEditor(props: { t: PromptToolTranslate; value: Record<string, string> | undefined; disabled?: boolean; hideHeading?: boolean; onChange: (value: Record<string, string> | undefined) => void; onRemove?: (value: Record<string, string> | undefined) => void }): ReactNode {
   const t = props.t
   const values = props.value ?? {}
   const duplicateErrorId = useId()
   const [duplicate, setDuplicate] = useState<{ key: string; text: string }>()
   const order = useRef(Object.keys(values))
-  // 数字名称会被对象枚举移到最前；显示顺序只随本编辑器的行操作变化。
   order.current = [...order.current.filter(key => Object.hasOwn(values, key)), ...Object.keys(values).filter(key => !order.current.includes(key))]
   const entries = order.current.map((key): [string, string] => [key, values[key]!])
   const commit = (next: Array<[string, string]>, update = props.onChange) => {
-    // 保留空 key 行（「添加变量」新增的待编辑行）；空 key 由保存端（saveModuleParams）
-    // 统一清理，避免新增行被立即过滤导致按钮失效。
     order.current = [...new Set(next.map(([key]) => key))]
     update(next.length > 0 ? Object.fromEntries(next) : undefined)
   }

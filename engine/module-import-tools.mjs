@@ -1,4 +1,3 @@
-/** 角色卡库工具预设模块。 */
 import { toolServiceName } from "./service-names.mjs"
 
 export const name = "module-import-tools"

@@ -4,7 +4,6 @@ on:
   push:
     tags: ['v*']
 
-# Trusted Publisher 由 npm 校验 OIDC 身份，无需 NPM_TOKEN
 permissions:
   id-token: write
   contents: read

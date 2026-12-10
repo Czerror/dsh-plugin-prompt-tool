@@ -5,18 +5,6 @@ export const ACTION_DEGRADE = Object.freeze({
   silent: 'silent',
 })
 
-/**
- * 动作的声明：**合法事件通道** + **降级语义** + 触发时机 + **声明字段**。
- * `events` 是动作允许注册的官方事件：经 `on(...)` 注册的动作（`channelBinder`）注册到声明外的
- * 事件在挂载期 fail loud；`inject-text` 不经 `channelBinder`，它的真实通道由
- * `actionExecutionPoint`（派生自 `schema.mjs` 每层的 `channel`）决定——下面那行 `events`
- * 对它只是**文档面**（零校验、零消费），判断层是否可注入不要以它为准；
- * `services` 是它允许触碰的宿主服务方法（同一纪律的文档面）；
- * `fields` 是该类动作自己的声明键（白名单写在这里**一份**，`rule-spec.mjs` 的未知键
- * 检查从这里派生）。通用键 `id/kind/channelOrder/waterfallPosition/maxPerTurn` 由
- * {@link ACTION_FIELDS} 统一补上；`if`/`then`/`else` 刻意不在名单里——带 `kind`
- * 的动作写分支键会被编译期点名拒绝（`expandActions` 只认无 `kind` 的分支节点）。
- */
 export const ACTION_KINDS = Object.freeze({
   'host-control': {
     title: '宿主能力控制',
@@ -167,10 +155,8 @@ export const ACTION_KINDS = Object.freeze({
   },
 })
 
-/** 所有动作共用键：身份、同点定位与每轮预算。 */
 const COMMON_ACTION_FIELDS = ['id', 'kind', 'channelOrder', 'waterfallPosition', 'maxPerTurn']
 
-/** 每类动作的允许键集合（通用键 + `ACTION_KINDS[kind].fields`）。 */
 export const ACTION_FIELDS = Object.freeze(Object.fromEntries(
   Object.entries(ACTION_KINDS).map(([kind, meta]) => [kind, new Set([...COMMON_ACTION_FIELDS, ...meta.fields])]),
 ))

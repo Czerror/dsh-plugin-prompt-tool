@@ -1,4 +1,3 @@
-/** 操作期间只固定引用验证元数据，原始会话由每次消费者自行释放。 */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
@@ -18,7 +17,6 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
   const admissions: Array<() => boolean> = []
   const advance = () => { while (admissions[0]?.()) admissions.shift() }
   const identity = (id: string, seq: number) => JSON.stringify(['r', id, seq])
-  // 固定长度摘要与0/1公开标记使完整JSON元组在读取前即可精确计量。
   const weight = (id: string, seq: number) => Buffer.byteLength(JSON.stringify(['r', id, seq, '0'.repeat(64), 0])) + 1
   const reserve = (selected: Map<string, Set<number>>, keys: Set<string>, signal: AbortSignal): Promise<() => void> => {
     const rows = [...selected].flatMap(([id, seqs]) => [...seqs].map(seq => ({ key: identity(id, seq), bytes: weight(id, seq), reference: true })))
@@ -82,7 +80,6 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
           void Promise.resolve().then(() => loadSession?.(id, controller.signal)).then(session => {
             controller.signal.throwIfAborted()
             if (loading.get(id) === created) loading.delete(id)
-            // live Session也只向本次共享消费者提供同一不可变快照。
             const events = session?.snapshotEvents()
             return session && events ? { id: session.id, snapshotEvents: () => events } : undefined
           }).then(resolve, reject).finally(() => {

@@ -2,7 +2,6 @@ import { cloneElement, isValidElement, useId, type AriaAttributes, type ReactNod
 import { HintTooltip } from './HintTooltip.tsx'
 import styles from './controls.module.css'
 
-/** 字段名称仅作说明；用 aria-labelledby 命名控件，不扩展点击区域。 */
 export function FormField(props: { label: string; hint?: string; error?: string; hintMode?: 'inline' | 'tooltip'; className?: string; children: ReactNode }): ReactNode {
   const id = useId()
   const labelId = `${id}-label`

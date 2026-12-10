@@ -1,4 +1,3 @@
-/** soul 账本业务 owner：身份来自宿主，历史只追加。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
@@ -42,7 +41,6 @@ export function readSoulLedgerProjection(moduleDir: string) {
   const content = readModuleFile(moduleDir, SOUL_LEDGER_PATH).content
   const parsed = rowsOf(content)
   const boundary = boundaryOf(moduleDir, content)
-  // 内容链识别改写，逻辑身份随私有数据复制；inode不是持久记录身份。
   let prefix = hash(ledgerIdentity(moduleDir) + ':' + (boundary?.identity ?? ledgerIdentity(moduleDir)))
   let offset = 0
   let index = 0

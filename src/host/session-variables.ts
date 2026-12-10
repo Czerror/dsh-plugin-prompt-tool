@@ -1,4 +1,3 @@
-/** 会话变量的唯一owner：官方Domain持久化，事务、迁移和元数据留在此处。 */
 import { randomUUID } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -66,7 +65,6 @@ export async function openSessionVariables(facility: DomainFacility): Promise<Se
         if (dependencies !== undefined && (dependencies === null || typeof dependencies !== 'object' || Array.isArray(dependencies) || Object.entries(dependencies).some(([key, value]) => !['module', 'global', 'settings'].includes(key) || !(key === 'global' && value === null) && !(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))))) throw new ModuleWriteError('会话变量读取依赖版本非法')
         assertVariableValues(Object.fromEntries(Object.entries(request.changes).map(([key, value]) => [key, value === null ? '' : value])))
         const target = location(directory, sessionId)
-        // 所有会话写与持久变量共用全局锁，域内排队避免不同会话互相误报busy。
         return queue.run('variables', () => {
           assertActive(); options.signal?.throwIfAborted(); options.assertAuthorized?.()
           assertModuleDirectory(dirname(directory), basename(directory))

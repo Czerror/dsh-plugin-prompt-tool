@@ -310,7 +310,6 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
     assert.equal(nextCalls, knownTrue ? 0 : 1)
     assert.equal(chunks.some(chunk => chunk.text === 'REPLACED'), knownTrue)
     await h.emit('subagent/end', { id: 'absent-child', runId: 'unknown-run' })
-    // observe-only 命中走 info 通道（逐次记录），不再占用按消息去重的告警名额。
     assert.equal(h.infos.some(message => message.includes('observe only')), knownTrue)
     assert.equal(h.warnings.some(message => message.includes('observe only')), false)
     dispose()
@@ -341,7 +340,6 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   ] }])
   const dispose = mountRuleSources(h.ctx, [{ moduleId: 'module', rules }])
   const agent = actor()
-  // 冷路径：宿主已把 `persisted` 那条持久化，memo 是空的（本次装配没走过 session/event）。
   const events = [{
     type: 'user/message',
     seq: 1,
@@ -415,8 +413,6 @@ test('规则来源挂载失败携带模块身份，并撤回此前的段、变�
 })
 
 test('variablesEnabled=false 停止读取持久变量：内建与空占位保留，同批其他模块照常', async () => {
-  // 真值源：同一份声明（owner=MODULE），只有顶层开关不同——两模块同批（各自来源）注入，
-  // 差异只能来自开关：停用模块不读取持久快照，启用模块读取当前值。
   const module = variablesEnabled => compileRules([{ id: 'vars', then: [
     textAction('vars-text', 'owner={{owner}} other={{other}} home={{DSH_HOME}}', { position: 'after-all' }),
   ] }], { variables: { owner: 'MODULE' }, variablesEnabled })
@@ -430,12 +426,10 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
   const texts = (await h.run('agent/pre-step', [{ agent, messages }], () => ({ kind: 'enter', messages })))
     .messages.flatMap(message => message.content.map(block => block.text))
   dispose()
-  // 两个来源各自成批：不靠先后，按内容认领（同值 order 下批间顺序不是契约）。
   const ownerLines = texts.filter(text => text.startsWith('owner=')).sort()
   assert.equal(texts.includes('USER'), true, '用户消息原样保留')
   assert.equal(ownerLines.length, 2, '同会话两个模块都注入：停用不影响其他模块')
   assert.equal(texts.filter(text => text.includes('{{DSH_HOME}}')).length, 0, '内置事实两边都真的解析（不残留字面）')
-  // 不写死 DSH_HOME 的真值：runner 注入的与宿主回退值都成立。
   assert.deepEqual(ownerLines.map(line => line.replace(/home=.*/, 'home=<resolved>')), [
     'owner= other={{other}} home=<resolved>',
     'owner=CURRENT other=OTHER home=<resolved>',
@@ -443,15 +437,12 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
-  // 拼错字段在编译期拒绝，不能静默扩大工具裁决范围。
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },
   ] }]), /action deny: unknown config key\(s\) toolName — allowed keys: .*reason/)
-  // 关键拒绝：request-params 的动作级 when 今天被静默忽略（补丁无条件生效）。
   assert.throws(() => compileRules([{ id: 'req', then: [
     { id: 'patch', kind: 'request-params', patch: { maxTokens: 10 }, when: { scope: { modelScope: 'pro' } } },
   ] }]), /action patch: "when" 已退役，改用 "if"/)
-  // 关键拒绝：request-params 的 patch / unset 子键拼错或值非法时补丁静默不生效（LlmCallConfig 键集）。
   assert.throws(() => compileRules([{ id: 'req', then: [
     { id: 'p', kind: 'request-params', patch: { maxToken: 10 } },
   ] }]), /action p\.patch\.maxToken is not a LlmCallConfig field/)
@@ -461,45 +452,35 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
   assert.throws(() => compileRules([{ id: 'req', then: [
     { id: 'v', kind: 'request-params', patch: { maxTokens: 'ten' } },
   ] }]), /action v\.patch\.maxTokens has an invalid value/)
-  // 关键拒绝：replace=true 会整体丢掉下游 provider/model，缺一即不可用（与 config 层同判据）。
   for (const patch of [{}, { model: 'deepseek-pro' }, { provider: 'deepseek' }]) {
     assert.throws(() => compileRules([{ id: 'req', then: [
       { id: 'r', kind: 'request-params', replace: true, patch },
     ] }]), /r\.patch requires provider and model when replace=true/)
   }
-  // 边界：replace=true 且两者齐全时照常编译。
   assert.equal(compileRules([{ id: 'req', then: [
     { id: 'r', kind: 'request-params', replace: true, patch: { provider: 'deepseek', model: 'deepseek-pro' } },
   ] }]).length, 1)
-  // 关键拒绝：replace 非布尔今天静默退化成「只合并 patch」（`=== true` 才整体替换，与 config 层对称）。
   for (const value of ['yes', 1, null]) {
     assert.throws(() => compileRules([{ id: 'req', then: [
       { id: 'r', kind: 'request-params', replace: value, patch: { maxTokens: 10 } },
     ] }]), /r\.replace must be a boolean \(省略 = false\)/)
   }
-  // 关键拒绝：inject-text.config 的未知键（同一份提示词配置白名单）。
   assert.throws(() => compileRules([{ id: 'r', then: [textAction('a', 'A', { typoKey: 1 })] }]),
     /action a config: unknown config key\(s\) typoKey — allowed keys: .*text/)
-  // 关键拒绝：prepend 是未文档化的注册后门，动作层与 config 层都取消且无等价替代。
   assert.throws(() => compileRules([{ id: 'r', then: [
     { id: 'a', kind: 'assembly', prepend: true, target: { sections: { remove: ['x'] } } },
   ] }]), /`prepend` 已取消.*waterfallPosition: outermost/)
   assert.throws(() => compileRules([{ id: 'r', then: [textAction('a', 'A', { prepend: true })] }]),
     /`prepend` 已取消.*waterfallPosition: outermost/)
-  // 关键拒绝：动作级 match 出现即拒——函数形态过不了 structuredClone（DataCloneError），
-  // 对象/字符串形态恒命中，三种都指回规则级 `if`（声明路径写不了函数）。
   for (const value of [() => true, 'x', { keys: ['x'] }]) {
     assert.throws(() => compileRules([{ id: 'strip', then: [
       { id: 'a', kind: 'assembly', match: value, target: { sections: { remove: ['x'] } } },
     ] }]), /action a\.match 已取消.*rule\.if/, `match=${typeof value} 也要拒绝并指回 rule.if`)
   }
-  // 关键拒绝（F24）：动作级 enabled/group/exclusive 属于规则层，运行期会被逐条覆盖。
   for (const [field, value] of [['enabled', true], ['group', 'g'], ['exclusive', true]]) {
     assert.throws(() => compileRules([{ id: 'r', then: [textAction('a', 'A', { [field]: value })] }]), new RegExp(`rule\\.${field}`))
   }
-  // 边界：互斥判据只在规则层——规则级 group/exclusive 照常编译。
   assert.equal(compileRules([{ id: 'r', group: 'g', exclusive: true, then: [textAction('a', 'A')] }]).length, 1)
-  // G07：带 kind 的动作写分支键时 expandActions 只认无 kind 的分支节点，分支被静默丢掉。
   for (const key of ['if', 'then', 'else']) {
     const node = { id: 'a', kind: 'tool-gate', decision: 'deny', [key]: key === 'if' ? { scope: { audience: 'main' } } : [] }
     assert.throws(() => compileRules([{ id: 'g', then: [node] }]), /action a 写了 .*分支必须写成无 `kind` 的节点/)

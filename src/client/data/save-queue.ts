@@ -1,4 +1,3 @@
-/** 失败不阻断后续任务的最小串行队列。 */
 import { createTargetQueue } from '../../shared/target-queue.ts'
 export interface SerialTaskQueue {
   enqueue<T>(task: () => Promise<T>): Promise<T>

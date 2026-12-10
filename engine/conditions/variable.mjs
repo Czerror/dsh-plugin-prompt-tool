@@ -1,16 +1,9 @@
-/**
- * variable 谓词：把来源变量及受控运行事实接进规则条件。
- *
- * 适配器由挂载期绑定（`variableStore.read(moduleId)` → { module, global, effective, enabled }），
- * 与模板求值共用同一个 owner；编译期没有适配器，判定为 UNAVAILABLE（三值语义，不能经 not 反转）。
- */
 import { UNAVAILABLE } from './availability.mjs'
 import { agentOf } from './subject.mjs'
 
 const OPS = new Set(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte', 'present', 'absent'])
 const SCOPES = new Set(['effective', 'session', 'module', 'global', 'runtime'])
 
-/** 严格数字：空串与空白不算数字（`Number('')` 是 0，是陷阱）；非有限数不算数字。 */
 function numeric(text) {
   if (text.trim().length === 0) return undefined
   const value = Number(text)
@@ -19,10 +12,10 @@ function numeric(text) {
 
 /**
  * @param {object} options
- * @param {string} options.key 变量名（模块声明，引擎不认前缀）
- * @param {'eq'|'ne'|'in'|'gt'|'gte'|'lt'|'lte'|'present'|'absent'} [options.op] 缺省 eq
- * @param {string|string[]} [options.value] in 用数组；present/absent 不收
- * @param {'effective'|'session'|'module'|'global'|'runtime'} [options.scope] 缺省 effective（会话覆盖模块再覆盖全局）
+ * @param {string} options.key
+ * @param {'eq'|'ne'|'in'|'gt'|'gte'|'lt'|'lte'|'present'|'absent'} [options.op]
+ * @param {string|string[]} [options.value]
+ * @param {'effective'|'session'|'module'|'global'|'runtime'} [options.scope]
  * @param {{ store?: { read: (moduleId: string) => { module?: Record<string, string>, global?: Record<string, string>, effective?: Record<string, string>, enabled?: boolean } }, moduleId?: string }} [context]
  */
 export function createVariablePredicate(options = {}, context = {}) {
@@ -54,7 +47,6 @@ export function createVariablePredicate(options = {}, context = {}) {
   const store = context.store
   const moduleId = context.moduleId
   const predicate = payload => {
-    // 适配器缺失（准备期、复制协议未接）是「缺事实」，不是「变量为假」。
     if (store === undefined || typeof store.read !== 'function') return UNAVAILABLE
     if (typeof moduleId !== 'string' || moduleId.length === 0) return UNAVAILABLE
     const readContext = { agent: agentOf(payload), signal: payload?.signal }
@@ -70,7 +62,6 @@ export function createVariablePredicate(options = {}, context = {}) {
     const present = Object.hasOwn(values, key)
     if (op === 'present') return present
     if (op === 'absent') return !present
-    // 键缺失不是错误：比较类按假处理（作者写 present 才能区分「没有」）。
     if (!present) return false
     const actual = values[key]
     if (typeof actual !== 'string') return false

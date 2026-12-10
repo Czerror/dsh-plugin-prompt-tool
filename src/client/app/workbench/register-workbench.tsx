@@ -15,7 +15,6 @@ export const WORKBENCH_VIEW_ID = 'prompt-tool-workbench'
 export interface NativeWorkbenchRenderProps { sessionId?: string; visible?: boolean; placement: 'main' | 'sidebar' | 'conversation' }
 export interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props: NativeWorkbenchRenderProps) => ReactNode }
 
-/** Registers host-owned surfaces; no overlay or DOM event interception. */
 export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbenchFace): () => void {
   const disposers: Array<() => void> = []
   const own = (value: unknown): void => { if (typeof value === 'function') disposers.push(value as () => void) }

@@ -1,17 +1,11 @@
-/**
- * AgentSetup 窗口内捕获同层官方人设。规则运行时暂撤后可原样恢复，
- * 原所有者显式撤销或释放后不再恢复；祖先声明由官方 scope 链自然继承。
- */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import { PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import { scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 
-/** 本插件接管的人设槽位；只有这两个名字参与捕获与遮蔽。 */
 const PERSONA_SECTION_NAMES = [PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION] as const
 
-/** 被接住的同层声明：`off` 撤销它，`section` 是被撤下的原对象。 */
 export interface CapturedSection {
   name: string
   section: PromptSection
@@ -19,17 +13,11 @@ export interface CapturedSection {
   suspend(): (() => void) | undefined
 }
 export interface PersonaCapture {
-  /** 该 scope 在 AgentSetup 窗口内注册的同名人设段，按注册顺序。 */
   records(scope: ScopeKey): readonly CapturedSection[]
   dispose(): void
 }
 
-/**
- * 只接住两个官方人设槽位，窗口是 `agents.create` / `agents.resume` 的 setup 回调。
- * 窗口之外（含本插件自己的装配注册）一律不捕获。
- */
 export function installPersonaCapture(ctx: Context): PersonaCapture {
-  // 弱引用：scope 释放后捕获记录随之回收，不随会话数增长。
   const records = new WeakMap<ScopeKey, CapturedSection[]>()
   const pending = new Set<ScopeKey>()
   let active = true

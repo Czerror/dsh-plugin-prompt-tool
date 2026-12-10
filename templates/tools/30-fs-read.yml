@@ -1,4 +1,3 @@
-# 自定义工具模板：工作区内文件读取（路径越界拒绝）。
 id: fs-read
 name: my_read
 description: 读取工作区内文件内容

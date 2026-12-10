@@ -1,4 +1,3 @@
-# 完整规则事务；先读取规则和版本，只改需要的字段。
 id: delegate-module-rules-edit
 name: my_module_rules_edit
 description: 按读取版本编辑当前模块的完整规则

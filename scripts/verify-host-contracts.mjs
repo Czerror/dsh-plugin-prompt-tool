@@ -1,17 +1,3 @@
-// verify-host-contracts.mjs — 官方发布包基线验证。
-//
-// 用法:node scripts/verify-host-contracts.mjs
-//
-// 报告每个直接官方依赖的声明范围、实际安装版本、解析目标，并在下列任一情况下失败：
-//   1. 声明的官方包未安装，或安装版本不满足声明范围；
-//   2. 安装版本与锁文件不一致，或声明丢失最低宿主版本；
-//   3. 解析目标落在仓库 node_modules 之外（典型为 ../deepseek-harness 源码 link）；
-//   4. src/engine 的类型、Client 值或 Host 值导入不符合各自依赖契约；
-//   5. `dsh.client.inject` 声明的包没有对应的开发依赖；
-//   6. `engines.dsh` 不接受某个已安装官方 dsh 包的版本，或下限低于已验证的宿主基线。
-//   7. 插件官方档位分组与已安装发布类型的键集合不一致。
-//
-// 只读：不写盘、不安装、不触碰当前运行中的 DSH。
 import { existsSync, globSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,7 +23,6 @@ const lockedImporter = lock.importers?.['.'] ?? {}
 const failures = []
 const rows = []
 
-// 从根图逐包解析依赖与 peer，拒绝同号但落到另一棵树的实例。
 const visited = new Set()
 function verifyGraph(directory) {
   const actual = realpathSync(directory)
@@ -114,7 +99,6 @@ for (const section of ['peerDependencies', 'devDependencies', 'dependencies']) {
   }
 }
 
-// AST 区分纯类型、运行时 import 和引擎 importHostPackage。
 const sourceFiles = globSync(['src/**/*', 'engine/**/*'], {
   cwd: root, exclude: ['**/node_modules/**', '**/lib/**', '**/dist/**'],
 }).filter((file) => /\.(?:[cm]?[jt]s|tsx)$/.test(file)).map(file => join(root, file))
@@ -127,7 +111,6 @@ for (const file of sourceFiles) {
   }
 }
 
-// 包名边仍参与 factory 到达；开发依赖提供发布类型，服务等待由 Cordis inject 负责。
 for (const name of manifest.dsh?.client?.inject ?? []) {
   if (manifest.devDependencies?.[name] === undefined) {
     failures.push(`dsh.client.inject: ${name} 缺少 devDependencies 声明`)
@@ -139,7 +122,6 @@ for (const specifier of manifest.dsh?.client?.external ?? []) {
   }
 }
 
-// engines.dsh 是安装与 profile 启动的拒绝依据；声明必须覆盖实际安装的全部官方 dsh 包。
 const dshVersions = {}
 for (const [name] of Object.entries(manifest.devDependencies ?? {})) {
   if (!name.startsWith(`${OFFICIAL_SCOPE}dsh-`)) continue
@@ -150,7 +132,6 @@ for (const problem of enginesDshProblems(manifest.engines?.dsh, dshVersions)) {
   failures.push(`engines.dsh: ${problem}`)
 }
 
-// 以已安装发布类型为真值，不读取同版本号的源码 checkout，也不执行宿主运行时。
 const promptPackage = installedPackage('@deepseek-ai/dsh-system-prompt')
 if (promptPackage !== undefined) {
   try {

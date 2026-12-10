@@ -1,27 +1,3 @@
-/**
- * tool-visibility —— 工具可见面：一份声明拥有「模型看得见什么、调得动什么」。
- *
- * SDK 与执行准入在宿主捕获正文前结算；独立的工具 schema 复用同一份策略：
- *  1. 装配目录（tools 数组）——本轮的呈现面；
- *  2. tools:sdk 段正文——模型读到的工具声明；
- *  3. 执行面：步骤集合封存名单，guard 读取同一准入；无集合调用保守判定。
- *
- * 旧实现把同一个意图拆成三条声明（assembly / sdk-strip / guard），其中 guard 属固定
- * 注册效果、不能带规则级 if，于是「有条件下架」被迫再复制一份名单。这里把名单收在
- * 一个动作里：条件由规则引擎在装配通道逐轮求值，执行闸按当前条件**重挂或撤销**，
- * 因此不再有跨轮粘性。
- *
- * 名单语义对齐官方 ToolRestriction（deepseek-harness packages/core/tools/src/index.ts:701-706）：
- * allow 与 deny 可以同时给，判据是「先按 allow 保留，再按 deny 剔除」。requireMatch 只在
- * allow 模式有意义，判据是「这份名单与装配面整体错位」：名单里的名字**一个都不在**目录与
- * 原集合里，才放宽 allow（fail-open）并告警，deny 始终保留。只缺一部分是提供方被
- * 替换或关闭的正常部署差异，收窄照常生效、缺项只留一条诊断；解锁名是只做加法的提示，
- * 不参与这个判定。
- *
- * 原集合的官方 scope/when 与替换、移除始终是上限；不注册额外 restriction，
- * 发现目录因此仍读取原候选，插件收窄不能变成注册目录权限。
- */
-
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Context } from '@deepseek-ai/cordis'
 import { RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.mjs'
@@ -43,7 +19,6 @@ function parseDiscovery(action, label, plugin) {
   if (typeof kind !== 'string' || kind.length === 0) {
     throw new TypeError(`${plugin}: ${label}.discovery.kind is required`)
   }
-  // 只有支持「按名解锁」的数据源才能被可见面消费：技能面没有解锁名单语义。
   if (!UNLOCKABLE_DISCOVERY_KINDS.has(kind)) {
     throw new TypeError(`${plugin}: ${label}.discovery.kind ${JSON.stringify(kind)} has no unlock semantics — 可用：${[...UNLOCKABLE_DISCOVERY_KINDS].join(', ')}`)
   }
@@ -53,26 +28,18 @@ function parseDiscovery(action, label, plugin) {
     if (typeof discovery[field] !== 'string' || discovery[field].length === 0) {
       throw new TypeError(`${plugin}: ${label}.discovery.${field} must be a non-empty string`)
     }
-    // 工具身份归 adapter 元数据；声明里写这两个键只作断言（不匹配时告警，不改变实际行为）。
     result[field] = discovery[field]
   }
   return result
 }
 
 
-/** 同一份 mask 的稳定身份：名单变化必须重挂执行闸，不能沿用旧名单。 */
 function maskKey(mask) {
   const list = (set) => set === undefined ? '' : [...set].sort().join(',')
   return `allow:${list(mask.allow)}|deny:${list(mask.deny)}|require:${mask.requireMatch ? 1 : 0}`
 }
 
-/**
- * 从完整历史回收解锁名（判据与旧 assembly.allowFrom 逐条对齐）：认顶层 `tool/call`
- * 与 PTC 嵌套 `tool/ptc-dispatch` 里精确等于发现工具的调用，参数解析失败逐条跳过；
- * 解锁只做加法，不能越过 deny。读完整历史而非可见面：压缩遮蔽那条调用后仍要保留。
- */
 function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label, candidates, limit = Infinity) {
-  // 发现工具是解锁通道本身：它必须恒在放行集里，否则白名单会把它一起裁掉、从此无法解锁。
   into.add(tool)
   let events
   try {
@@ -82,7 +49,6 @@ function fillUnlocked(into, session, offset, tool, key, warnOnce, plugin, label,
     return 'unavailable'
   }
   for (const event of events) {
-    // PTC 下 run_code 里的嵌套调用落为 tool/ptc-dispatch，不是顶层 tool/call。
     if (!TOOL_INVOCATION_EVENT_TYPES.includes(event?.type) || event?.data?.name !== tool) continue
     const raw = event.data.arguments
     let parsed
@@ -117,7 +83,6 @@ export function prepareToolVisibility(action, plugin) {
     throw new TypeError(`${plugin}: ${label}.discovery requires allow — 解锁只对白名单有意义`)
   }
   const mask = createMask(action, label, plugin)
-  // requireMatch 只对白名单有意义（与 assembly / sdk-strip 同判据）：黑名单没有「必需名单」。
   if (mask.requireMatch && mask.allow === undefined) {
     throw new TypeError(`${plugin}: ${label}.requireMatch only applies to allow — deny lists have no required names`)
   }
@@ -127,12 +92,10 @@ export function prepareToolVisibility(action, plugin) {
     const prepared = new WeakMap()
     if (standalone) collect(installStandaloneToolWire(mountCtx))
     const canUpdateGuard = agent => agent?.ctx != null && (!standalone || scopeTarget(agent, scopeOf(agent.ctx))[Context.filter](mountCtx))
-    /** 无集合调用保守判定；有集合时只读所属步骤的封存准入。 */
     const capability = createAgentCapability((agent) => {
       let tools
       try { tools = agent.ctx.tools } catch { tools = agent.ctx.get('tools') }
       if (tools === undefined) return undefined
-      // unlocked：本会话装配时冻结的解锁名快照（await next() 期间别的装配会重填共享集合）。
       const state = { blocks: name => mask.blocks(name) }
       const disposers = []
       try {
@@ -169,21 +132,17 @@ export function prepareToolVisibility(action, plugin) {
           }))
         }
       } catch (error) {
-        // 已收集的 disposer 交给声明表统一撤销。
         warnOnce(`${plugin}: tool-visibility action ${label} failed to mount execution gate: ${String(error?.message ?? error)}`)
       }
       return { disposers, data: state }
     })
 
-    // 重挂判定用**本会话的快照**：共享集合在别的装配里会被重填，不能当身份。
     const syncGate = (agent, unlocked) => {
       const key = `${maskKey(mask)}|unlock:${unlocked === undefined ? '' : [...unlocked].sort().join(',')}`
       capability.sync(agent, key)
     }
 
     collect(capability.releaseAll)
-    // 条件为假时 rule-runtime 不进入 handler：未命中回调负责撤掉上一轮注册的执行闸。
-    // 裸预览没有 Agent，不能撤已登记的会话闸。
     onMiss((frame) => {
       const agent = frame?.subject?.agent ?? frame?.args?.[1]?.agent
       if (canUpdateGuard(agent)) capability.release(agent.session)
@@ -192,8 +151,6 @@ export function prepareToolVisibility(action, plugin) {
     const prepare = (context, available, complete, definitions) => {
       const step = toolStepFor(context)
       const agent = context?.agent
-      // 解锁名先回收，后续裁剪与执行准入共用同一快照。
-      // 工具名与参数键来自发现注册表的 adapter 元数据；声明里的同名字段只作断言。
       let unlocked
       if (discovery !== undefined) {
         const registry = typeof mountCtx.get === 'function' ? mountCtx.get(DISCOVERY_SERVICE) : undefined
@@ -236,7 +193,6 @@ export function prepareToolVisibility(action, plugin) {
       try {
         if (updateGuard) syncGate(agent, unlocked)
       } catch (error) {
-        // 闸注册失败必须留痕；呈现面照常结算，绝不把异常抛给装配。
         warnOnce(`${plugin}: tool-visibility action ${label} failed to sync execution gate: ${String(error?.message ?? error)}`)
       }
       const plan = complete ? toolSurfacePlan(mask, available) : { failOpen: false, missing: [] }
@@ -322,7 +278,6 @@ export function prepareToolVisibility(action, plugin) {
         return result
       } catch (error) {
         if (step !== undefined) throw error
-        // 呈现面失败只告警：执行闸已在上面同步过，deny 仍然拦得住。
         warnOnce(`${plugin}: tool-visibility action ${label} failed, keeping the assembled surface: ${String(error?.message ?? error)}`)
         return assembled
       }

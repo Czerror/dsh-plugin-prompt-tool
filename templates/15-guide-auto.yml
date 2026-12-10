@@ -1,5 +1,3 @@
-# 模板：按当前批次全部真实用户文本选择引导；正文留空，由用户填写后启用。
-# minChars/maxChars 含端点；复杂度由正则或长度分支表达，无专用策略参数。
 id: example-guide-auto
 name: 示例：每轮引导
 enabled: false
@@ -19,7 +17,7 @@ then:
       any:
         - text:
             subject: userMessage
-            keys: ['复杂|重构|排查'] # 按需替换分类表达式
+            keys: ['复杂|重构|排查']
             useRegex: true
         - text:
             subject: userMessage
@@ -32,7 +30,7 @@ then:
           strategy: static
           position: after-user
           dedupe: batch
-          text: "" # 复杂任务引导
+          text: ""
     else:
       - id: weak-guide
         kind: inject-text
@@ -41,4 +39,4 @@ then:
           strategy: static
           position: after-user
           dedupe: batch
-          text: "" # 简单任务引导
+          text: ""

@@ -1,4 +1,3 @@
-/** 原始上传只进入当前 bridge 生命周期拥有的暂存目录。 */
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,14 +17,13 @@ export function createAssetSources(root: string): {
 } {
   const entries = new Map<string, { dir: string; name: string; expires: number; ready: boolean }>()
   let disposed = false
-  // 只回收带本插件标记且过期的来源；未知目录和链接不碰。
   if (existsSync(root)) for (const child of readdirSync(root, { withFileTypes: true })) {
     if (!child.isDirectory() || child.isSymbolicLink() || !child.name.startsWith('source-')) continue
     try {
       const dir = join(root, child.name)
       const record = JSON.parse(readFileSync(join(dir, 'owner.json'), 'utf8')) as { owner?: unknown; expires?: unknown }
       if (record.owner === OWNER && typeof record.expires === 'number' && record.expires < Date.now()) rmSync(dir, { recursive: true, force: true })
-    } catch { /* 占用或未知内容保留，不能影响 bridge 注册。 */ }
+    } catch {}
   }
   const release = (id: string): boolean => {
     const entry = entries.get(id)
@@ -36,7 +34,7 @@ export function createAssetSources(root: string): {
   }
   const cleanup = (): void => {
     for (const [id, entry] of entries) if (entry.expires < Date.now()) {
-      try { release(id) } catch { /* 等文件句柄释放后的下一次清理，不让定时器抛异常。 */ }
+      try { release(id) } catch {}
     }
   }
   const timer = setInterval(cleanup, 60_000)
@@ -75,7 +73,7 @@ export function createAssetSources(root: string): {
       disposed = true
       clearInterval(timer)
       for (const id of entries.keys()) {
-        try { release(id) } catch { /* 在途上传的 finally 或下次启动按标记回收。 */ }
+        try { release(id) } catch {}
       }
     },
   }

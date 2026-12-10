@@ -1,4 +1,3 @@
-/** 上下文激活诊断的只读类型声明。 */
 export interface ContextActivationDiagnosticsSnapshot {
   records: Array<{ id: string; stage: string; reason: string; [key: string]: unknown }>
   truncated: boolean

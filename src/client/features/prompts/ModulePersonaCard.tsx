@@ -1,4 +1,3 @@
-/** 人设动作字段只修改所属规则草稿，保存与冲突由规则编辑器管理。 */
 import { useId, type ReactNode } from 'react'
 import type { RuleAction } from '../../../shared/rules.ts'
 import type { PromptToolTranslate } from '../../locales.ts'

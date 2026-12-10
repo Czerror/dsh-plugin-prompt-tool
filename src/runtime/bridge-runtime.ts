@@ -1,14 +1,3 @@
-/**
- * 桥运行态：一次 `registerSettingsBridge` 的共享态与共享 helper 只在这里建一次。
- *
- * 域文件（`routes/*.ts`）只写端点自己的业务判断；注册通道、descriptor 缓存、上传暂存、
- * 两条串行队列（能力 / 排序）、变量保存与运行发布、change 回调，以及 meta/describe 聚合、
- * 指令作用域解析、导入参数校验这些跨域基建全从这里取，域里不自建状态。
- *
- * 两个注入域（`settings+webServer` 与 `agents+tools+webServer`）共用同一个运行时：
- * 作用域由 `attachSettingsScope`／`attachAgentScope` 在各自的 `ctx.inject` 回调里挂上，
- * **先挂作用域、再注册端点**——handler 只可能在挂上之后被调用。
- */
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 import { createHash } from 'node:crypto'
@@ -65,56 +54,28 @@ import {
   type EngineMetaLayerContract,
 } from '../shared/bridge-contract.ts'
 
-/** 自建 loopback settings bridge：替代 registerConfigurableProviders，避免模型设置区出现插件条目。 */
-/**
- * 桥的宿主依赖面：`registerSettingsBridge` 需要宿主提供的全部能力都在这里，
- * 不再靠位置对齐（此前 11 个位置参数里 8 个可选，测试必须数逗号跳过前项）。
- *
- * 除 `ns`／`models` 外其余都是可选的晚到能力：缺哪个就少哪一类端点的效果，
- * 不影响其余端点注册。
- */
 export interface BridgeDeps {
-  /** settings namespace；宿主 `settings.describe()` 按它定位本插件目录。 */
   ns: string
-  /** 当前模型探测结果（/meta 与 /bootstrap 的模型能力事实）。 */
   models: () => ModelDetection
-  /**
-   * 请求声明的编辑目标（`x-module-id` 头解析而来）：`ok` 定位那个模块，未声明 = 无目标
-   * （由 handler 按策略拒绝），不再由 host 回退启用表首项。编辑器因此不必依赖某个全局单选
-   * ——配置卡自己的模块身份决定写哪里。
-   */
   moduleDirectory?: (moduleId?: string) => string
-  /** 参数写入后重建指定模块；省略身份表示启用表变化，刷新全部运行实例。 */
   overridesChanged?: (moduleId?: string) => void | Promise<void>
   rulesChanged?: (moduleId: string, expectedGeneration: string) => void | Promise<void>
   scheduleRuleAdoption?: (moduleId: string, generation: string) => boolean
   moduleGenerations?: (moduleId: string) => Array<{ agentId: string; generation?: string }>
-  /** 模块已完整安装后的刷新回调；失败返回未生效诊断，不再物化或撤销安装。 */
   moduleInstalled?: (id: string) => void | Promise<void>
-  /** 能力/recipe 提交后刷新回调；失败保留已提交定义并明确报告。 */
   capabilityChanged?: (moduleId?: string) => void | Promise<void>
-  /** 新建、复制或删除模块后重建全部运行实例（目标可能已不存在）。 */
   moduleListChanged?: () => void | Promise<void>
-  /** 写盘后只登记后台发布；安装提交仍先失效技能目录，重试继续走上述同步回调。 */
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
-  /** 当前后台发布失败，不投影到模块页的 moduleWarnings。 */
   publicationFailures?: () => readonly PublicationFailure[]
-  /** 当前装配实例的规则判定账本；无装配时返回空账。 */
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
-  /** 非致命清理/重装告警（如安装成功但暂存目录清理失败）。 */
   warn?: (message: string) => void
 }
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** 写一次响应；事务的 `tx.write` 与门内判据共用这一个形态。 */
 export type BridgeWrite = (status: number, body: unknown) => void
 
-/**
- * 解析请求体里的可选 sessionId：缺失/undefined 合法（= 无本地会话），
- * 类型错误或超长报错，避免「静默按无会话处理」把工作区读成另一份。
- */
 export function readSessionIdField(body: unknown): { ok: true; sessionId?: string } | { ok: false; message: string } {
   if (body === undefined || body === null) return { ok: true }
   if (!isRecord(body)) return { ok: false, message: 'body must be an object' }
@@ -127,27 +88,16 @@ export function readSessionIdField(body: unknown): { ok: true; sessionId?: strin
   return { ok: true, sessionId: trimmed }
 }
 
-/** SHA-256 摘要（十六进制）：预览凭据字段的唯一合法形状。 */
 export const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
-/** promptOrderCharacterId 上界：ST character_id 实际很短，超长一律按非法输入拒绝。 */
 export const MAX_ORDER_CHARACTER_ID_LENGTH = 128
 
-/** 导入端点（模块包 / 角色卡）的入口参数。 */
 export interface ImportRequestParams extends AssetImportRequest {
-  /** 省略 / false = 显式提交；true = 只读预览（不落盘）。 */
   preview: boolean
   expectedSourceDigest?: string
-  /** 预览返回的版本凭据：绑定文件、选组、转换器与目标身份，服务端提交时重算。 */
   expectedPreviewRevision?: string
   promptOrderCharacterId?: string
 }
 
-/**
- * 解析导入请求参数：严格区分「缺省」与「非法类型」，不做 truthy 转换。
- * 字符串 "true"、数值、null、数组、对象都是错误请求，必须在 mkdir / rename /
- * 写文件 / 备份 / rebuild 之前以 400 拒绝——预览参数不是权限凭证，也不能靠类型
- * 静默回落成"直接写入"。
- */
 export function readImportRequestParams(record: Record<string, unknown>):
   | { ok: true; params: ImportRequestParams }
   | { ok: false; message: string } {
@@ -191,7 +141,6 @@ export function readImportRequestParams(record: Record<string, unknown>):
   }
 }
 
-/** 上传条目容器：缺失 = 空；不是数组或含非对象条目一律 fail closed。 */
 export function readBridgeFiles(files: unknown): AssetFile[] {
   if (!Array.isArray(files) || files.length === 0) throw new Error('files 必须是非空数组')
   const entries: AssetFile[] = []
@@ -204,7 +153,6 @@ export function readBridgeFiles(files: unknown): AssetFile[] {
   return entries
 }
 
-/** 存活本地 Agent 的会话 cwd；无 agents 服务 / 未知 session / 无 cwd 时返回 undefined（不猜）。 */
 export function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
     | { get?: (id: string) => unknown }
@@ -214,7 +162,6 @@ export function localAgentCwd(ctx: Context, sessionId: string): string | undefin
   return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
 }
 
-/** 文件卡视图：正文/版本/读取状态来自本次一致读取，策略字段保留生成卡上的值。 */
 function withSnapshot(
   card: Record<string, unknown> & { params: Record<string, unknown> },
   file: InstructionFileSnapshot,
@@ -236,7 +183,6 @@ function withSnapshot(
   }
 }
 
-/** 本次工作区的指令文件卡：正文/版本/读取状态来自同一次一致读取。 */
 export function mergeInstructionCards(files: readonly InstructionFileSnapshot[]): unknown[] {
   const defaults = agentsFileCardSpecs(files)
   return files.flatMap((file, index) => {
@@ -247,28 +193,19 @@ export function mergeInstructionCards(files: readonly InstructionFileSnapshot[])
   })
 }
 
-/** 本次请求的指令文件读取范围（正文真相源：探测到的工作区文件）。 */
 export interface ResolvedInstructionScope {
   context: InstructionContextView
   cards: AgentsFileCard[]
   files: InstructionFileSnapshot[]
 }
 
-/**
- * 负责人事实：全仓没有写 `true` 的生产者，载荷恒为 null——「官方未装配」是插件观察不到的
- * 否定事实，不猜也不捏造 false（见 ADR-0009）。
- */
 export function instructionOwner(): InstructionsOwnerView {
   return { officialInstructions: null }
 }
 
 export async function resolveInstructionScope(ctx: Context, sessionId: string | undefined): Promise<ResolvedInstructionScope> {
-  // 读放宽、写不放宽：拿不到会话工作区时按官方 agent-instructions 的口径回退到
-  // 部署进程 cwd，并如实标记来源；写通道白名单仍只由本次探测到的文件构成，
-  // 回退不扩大可写范围。
   let sessionCwd = sessionId === undefined ? undefined : localAgentCwd(ctx, sessionId)
   if (sessionCwd === undefined && sessionId !== undefined) {
-    // 浏览历史会话不会创建 Agent；只读官方元数据即可恢复它的工作区。
     const persistence = ctx.get?.('sessionPersistence') as {
       stat(id: string): Promise<{ header: { cwd?: unknown } } | undefined>
     } | undefined
@@ -284,9 +221,9 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
   let agent: { ctx?: Context; session?: { deriveMessages?: () => unknown } } | undefined
   try {
     agent = sessionId === undefined ? undefined : (ctx.get?.('agents') as { get?: (id: string) => unknown } | undefined)?.get?.(sessionId) as typeof agent
-  } catch { /* 已卸载的 Agent 上下文按未知处理。 */ }
+  } catch {}
   let coordinator: { instructionPolicyOf?: (target: unknown, messages?: unknown[]) => Record<string, string[]> | undefined } | undefined
-  try { coordinator = agent?.ctx?.get?.(PRE_STEP_COORDINATOR_SERVICE) as typeof coordinator } catch { /* unknown */ }
+  try { coordinator = agent?.ctx?.get?.(PRE_STEP_COORDINATOR_SERVICE) as typeof coordinator } catch {}
   let localPolicy: Record<string, string[]> | undefined
   let visibleMessages: unknown[] | undefined
   try {
@@ -294,10 +231,10 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
       const derived = agent.session.deriveMessages()
       if (Array.isArray(derived)) visibleMessages = derived
     }
-  } catch { /* 当前 Agent 可见面不可读时不伪造局部控制状态。 */ }
+  } catch {}
   try {
     if (visibleMessages !== undefined) localPolicy = coordinator?.instructionPolicyOf?.(agent, visibleMessages)
-  } catch { /* 不投影未知的局部状态。 */ }
+  } catch {}
   const controlledFiles = new Set(Object.keys(localPolicy ?? {}))
   const scopedFiles = cards.map(readAgentsFileSnapshot).map(file => {
     if (localPolicy === undefined) return file
@@ -315,8 +252,6 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
 
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
-/** 该模块目录的声明面（与门的判据同源）。
- *  定义不可解析时返回 undefined＝**未知**：调用方照既有语义放行，绝不把「读不到」降级成「没声明」。 */
 export function declarationsOf(dir: string): Set<string> | undefined {
   try {
     return moduleDeclarations(dir)
@@ -325,11 +260,9 @@ export function declarationsOf(dir: string): Set<string> | undefined {
   }
 }
 
-/** 声明面准入：未知一律放行；明确下发时「任一节存在」即算已声明（与 `DECLARED_SECTIONS` 同口径）。 */
 export const declaresAny = (declares: Set<string> | undefined, sections: readonly string[]): boolean =>
   declares === undefined || sections.some((section) => declares.has(section))
 
-/** 下发给客户端的 5 键投影：`effectiveConfigs` 与服务端装配专用的 `disabledRows` 不出桥。 */
 const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   declaredModules: facts.declaredModules,
   effectiveModules: facts.effectiveModules,
@@ -338,7 +271,6 @@ const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   editable: facts.editable,
 })
 
-/** 规则正文损坏不影响该模块的身份与能力事实。 */
 function moduleFactsOf(dir: string): ModuleFacts | undefined {
   try {
     return moduleFactsView(readModuleFacts(dir))
@@ -347,24 +279,18 @@ function moduleFactsOf(dir: string): ModuleFacts | undefined {
   }
 }
 
-/** 将 moduleConfigs/行默认投影为 UI 字段兜底；显式 params 永远优先。 */
 function mergeModuleConfigFallbacks(params: Record<string, unknown>, facts: ModuleFacts): void {
   for (const [key, value] of Object.entries(moduleParamFallbacks(facts.effectiveConfigs ?? {}))) {
     if (!Object.hasOwn(params, key)) params[key] = value
   }
 }
 
-/** `createBridgeRuntime` 的入口参数：宿主 Context、依赖面与 settings namespace。 */
 export interface BridgeRuntimeOptions {
   ctx: Context
   deps: BridgeDeps
   ns: string
 }
 
-/**
- * 串行队列：同一存储卷上的写入依次执行。两个使用者（能力提交 / 模块排序与启用）＝真 seam。
- * 链尾只吞掉自己的错误（否则一次失败会毒化后面的排队者），任务的拒绝仍原样返回给调用方。
- */
 export interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
 }
@@ -374,39 +300,24 @@ export function createSerialQueue(): SerialQueue {
   return { run: task => queue.run('global', task) }
 }
 
-/** 桥运行态：域文件从这里取全部共享态与共享 helper。 */
 export interface BridgeRuntime {
-  /** 宿主依赖面（provider 与刷新回调）。 */
   readonly deps: BridgeDeps
-  /** settings namespace（`settings.mutate` 用）。 */
   readonly ns: string
-  /** settings+webServer 注入域（`attachSettingsScope` 之后有效）。 */
   readonly scope: Context
-  /** agents+tools+webServer 注入域（`attachAgentScope` 之后有效），诊断端点读 agents/tools 用。 */
   readonly agentScope: Context
-  /** 绑上 settings 域（在它的 `ctx.inject` 回调里调一次），建 descriptor 缓存与上传暂存；返回该域的 disposer。 */
   attachSettingsScope(scope: Context): () => void
-  /** 绑上第二个注入域（在它的 `ctx.inject` 回调里调一次）。 */
   attachAgentScope(scope: Context): void
-  /** 主注入域的注册点：路径 + 事务入口，返回 disposer。 */
   register(endpoint: string, spec: BridgeRouteSpec): () => void
-  /** 第二个注入域的注册点：同一个事务入口，另一个作用域的 webServer；返回 disposer。 */
   registerAgentRoute(endpoint: string, spec: BridgeRouteSpec): () => void
-  /** 过门：`inspect` = 读前闸（含声明面），`authorize` = 写前闸（复检）。 */
   gate(tx: BridgeTransaction, key: BridgeEndpointKey): GateHandle
-  /** descriptor 缓存（30s TTL）：读、按目标投影、失效。 */
   readonly descriptor: {
     find(): SettingsDescriptor | undefined
     forTarget(descriptor: SettingsDescriptor, dir: string): SettingsDescriptor
     invalidate(): void
   }
-  /** 上传暂存源（settings 域建，随该域销毁）。 */
   readonly assetSources: ReturnType<typeof createAssetSources>
-  /** 能力/recipe 写入队列：同一存储卷上的变更串行。 */
   readonly capabilityQueue: SerialQueue
-  /** 模块排序与启用共用的写入队列。 */
   readonly moduleOrderQueue: SerialQueue
-  /** 写盘已完成：执行运行发布并返回统一结果，不写响应。 */
   finishModuleChange(activate: () => void | Promise<void>): Promise<PublicationState>
   runOverridesChange(moduleId?: string): Promise<PublicationState>
   refreshModuleList(): Promise<PublicationState>
@@ -417,9 +328,7 @@ export interface BridgeRuntime {
   readParamOverrides(dir: string): Record<string, unknown>
   readParamEffective(dir: string): Record<string, unknown>
   variableView(dir: string): ModuleVariablesSnapshot
-  /** 提交变量与开关；仅实际改变开关时刷新运行实例。 */
   saveVariables(dir: string, request: ModuleVariablesEdit): Promise<ModuleVariablesResult>
-  /** 仅重试待发布的开关并读回变量，不重放写入。 */
   refreshVariables(dir: string): Promise<ModuleVariablesResult>
 }
 
@@ -432,12 +341,9 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   let cachedDescriptor: SettingsDescriptor | undefined
   let cachedAt = 0
   const DESCRIPTOR_TTL_MS = 30_000
-  /** 官方刻度取值失败只告警一次：本函数被 /meta 与 /bootstrap 共用，不能每次调用都刷屏。 */
   let warnedOfficialOrders = false
-  // 值更新已由 owner 发布；只有开关的配装失败需要重试运行刷新。
   const pendingVariableSettings = new Map<string, string>()
 
-  /** 作用域只在对应注入域挂上后可用；端点永远在挂上之后才注册。 */
   const attached = <T>(value: T | undefined, label: string): T => {
     if (value === undefined) throw new Error(`prompt-tool: ${label} scope is not attached`)
     return value
@@ -447,10 +353,8 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
 
   const attachSettingsScope = (scope: Context): (() => void) => {
     scopeRef = scope
-    // 重挂后按基线语义重查宿主：descriptor 缓存不跨作用域存活。
     cachedDescriptor = undefined
     cachedAt = 0
-    // 上传暂存根归插件自己的状态目录（与 modules / config.yml 同级），不再平级散落在 DSH_HOME 下。
     const sources = createAssetSources(join(storageRoot(), 'uploads'))
     uploads = sources
     return sources.dispose
@@ -459,7 +363,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     agentScopeRef = scope
   }
 
-  /** 写盘已完成：等待重建；失败不覆盖持久化结果，只把它报成待发布。 */
   const finishModuleChange = async (activate: () => void | Promise<void>): Promise<PublicationState> => {
     try {
       await activate()
@@ -476,7 +379,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
       const result = await finishModuleChange(() => schedule(moduleId, reason))
       return result.publicationPending ? result : { persisted: true }
     }
-    // 兼容只提供同步发布回调的嵌入宿主；生产宿主总是接入统一调度器。
     return reason === 'installed' ? finishModuleChange(() => deps.moduleInstalled?.(moduleId!))
       : reason === 'capability' ? finishModuleChange(() => deps.capabilityChanged?.(moduleId))
         : reason === 'list' ? refreshModuleList() : runOverridesChange(moduleId)
@@ -487,27 +389,12 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     write(status, { ok: false, code, message: String((error as Error)?.message ?? error) })
   }
 
-  /**
-   * 本次请求的主语头解析结果：每次调用重新解析。头**完全没有** = 未声明（无目标）；
-   * 带了身份但形状非法 = `invalid`，由 `route` 显式拒绝，端点 handler 拿不到它。
-   */
   const subjectHeader = (req: IncomingMessage): ReturnType<typeof readSubjectHeader> =>
     readSubjectHeader(req.headers[EDIT_TARGET_HEADER])
-  /**
-   * 本次请求的编辑目标目录：只按声明定位（未声明 → 空串，由 handler 决定是否拒绝），
-   * 交给注入的实现解析。所有「读/写哪个模块的配置」都走这里，端点不再各自记一个全局目标。
-   */
   const editDir = (req: IncomingMessage): string => {
     const subject = subjectHeader(req)
     return deps.moduleDirectory?.(subject.state === 'ok' ? subject.id : undefined) ?? ''
   }
-  /**
-   * 所有端点的唯一注册形态：边界（loopback/Origin、POST、32 MiB、JSON 形状）由事务统一完成，
-   * `spec.handle` 只写业务判断。路径仍由各端点从 `BRIDGE_ENDPOINTS` 取。
-   *
-   * 主语头形状在事务边界**之后**判定：`invalid` 一律 400 并终止，与端点自身策略（required/optional/none）无关；
-   * 放在 handler 内层是为了不把 403（非 loopback）/405（非 POST）挡在自守边界之前。
-   */
   const route = (endpoint: string, spec: BridgeRouteSpec): ReturnType<typeof bridgeTransaction> => bridgeTransaction({
     ...spec,
     handle: async (tx) => {
@@ -541,34 +428,23 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     cachedAt = now
     return cachedDescriptor
   }
-  /** 已解析的编辑目标只投影到本次响应，不改宿主设置或缓存描述符。 */
   const descriptorForTarget = (descriptor: SettingsDescriptor, dir: string): SettingsDescriptor => {
     const value = { ...asRecord(descriptor.value) }
     value.modulesEnabled = readModulesEnabled(value)
     if (dir.length > 0) value.moduleId = basename(dir)
     return { ...descriptor, value }
   }
-  /** mutate 成功后强制失效，下次 findDescriptor 重查宿主（响应必须带新 view）。 */
   const invalidateDescriptor = (): void => {
     cachedDescriptor = undefined
   }
 
-  /** 引擎能力矩阵（meta 端点与 /bootstrap 共用）：动态 import 引擎 schema。
-   *  `EngineMetaLayerContract` 是跨 `.mjs` 边界的断言：形状由 engine/schema.mjs 的 `getEngineMeta`
-   *  保证，运行期由契约测试的字段清单与层序断言兜底（这里是唯一需要断言的地方）。 */
   const loadEngineMeta = async (): Promise<Record<string, unknown> & EngineMetaLayerContract> => {
     const engineMetaUrl = pathToFileURL(join(packageEngineDir(), 'schema.mjs'))
     const { getEngineMeta } = await import(engineMetaUrl.href) as {
       getEngineMeta: () => Record<string, unknown> & EngineMetaLayerContract
     }
     const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
-    // 启用表是「参与运行时装配」的唯一事实来源；随每个模块下发，UI 的开关据此显示。
     const enabledSet = new Set(enabledModuleIds(userModulesDir()))
-    // 模块的 broken 来自本插件读取模块元数据的结果（module-catalog.ts#listModules）。
-    // 模块不进入官方 agentPresets 注册表，故不叠加官方 roster 的同名诊断——那会把
-    // 「与某官方预设同名」误报成模块损坏，并据此禁用它的启用开关。
-    // 逐模块事实与 /bootstrap 的 moduleFacts 同源：装配集合视图一次全局读即可，
-    // 不必按模块逐个聚合读；算不出事实的模块 facts 缺席（broken 等），不影响整个响应。
     meta.modules = listModules().map(({ directory, ...preset }) => {
       const facts = directory === undefined ? undefined : moduleFactsOf(directory)
       const declares = directory === undefined ? undefined : declarationsOf(directory)
@@ -581,8 +457,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     })
     meta.builtinTemplates = listBuiltinTemplates()
     const warnings: string[] = []
-    // 全局层（config.yml 的 layerSettings）解析失败是**可诊断软失败**：首屏与装配都照常，
-    // 诊断随 /meta 与 /bootstrap 的 moduleWarnings 下发（模块页 role=alert 可见）。
     const globalLayerError = readGlobalLayerSettingsSafe(userModulesDir()).error
     if (globalLayerError !== undefined) {
       warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令卡的全局开关暂不可用）：${globalLayerError}`)
@@ -590,17 +464,12 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     if (warnings.length > 0) meta.moduleWarnings = warnings
     const publicationFailures = deps.publicationFailures?.()
     if (publicationFailures !== undefined && publicationFailures.length > 0) meta.publicationFailures = publicationFailures
-    // 编辑组主归属与引擎 meta 同源组合下发：layerOrder 由引擎 schema 提供（不另写层序清单），
-    // editorGroups 来自共享契约。逐条挑白名单字段，避免将来给契约加字段就顺带泄漏到浏览器。
     meta.editorGroups = ENGINE_EDITOR_GROUP_MAP.map(({ id, displayLayer, relatedLayers, hook }) => ({
       id,
       displayLayer,
       ...(relatedLayers === undefined ? {} : { relatedLayers }),
       hook,
     }))
-    // 官方装配刻度（B8 T4）：只下发**运行期求值**的区段边界，不抄任何数值（手抄数值正是
-    // 版本漂移的来源）。任一档位取不到有限数（官方改名、方法缺失、服务降级）⇒ 整张表缺席
-    // 并只告警一次；绝不下发部分区段——那样 UI 会展示一份看似完整、实则缺口的刻度。
     const systemPrompt = settingsContext().get?.('systemPrompt') as OfficialOrderLookup | undefined
     const officialOrders = systemPrompt === undefined ? undefined : readOfficialOrderSegments(systemPrompt)
     if (officialOrders === undefined) {
@@ -614,14 +483,9 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     return meta
   }
 
-  /** describe 运行时事实（describe 端点与 /bootstrap 共用）：检测状态、宿主默认模型、
-   *  模型目录缓存、激活模块参数。不触网（模型目录只读 10min 缓存）。 */
   const collectDescribeExtras = async (activeDir: string): Promise<BridgeSessionExtras> => {
-    // 模块段的声明面快照：只对声明面登记的节按声明填（未声明的节不下发，客户端也就不会去读）。
     const declares = activeDir.length > 0 ? declarationsOf(activeDir) : undefined
     const detection = deps.models()
-    // 宿主默认模型（agent-default-model settings：主对话新会话默认）：
-    // 插件参数未设置（空 = 继承宿主）时回显给客户端（模型名下拉候选/状态行）。
     let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
     try {
       const selection = settingsContext().settings.describe().find((entry) => String(entry.ns) === 'agent-default-model')?.value as
@@ -638,38 +502,25 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
         if (Object.keys(hostDefaultModel).length === 0) hostDefaultModel = undefined
       }
     } catch {
-      // 宿主未装配 agent-default-model 时忽略。
     }
-    // 模型目录移出关键路径：/describe 只读缓存（未命中返回空），
-    // 查询由独立 /models 端点触发（客户端惰性加载，不阻塞工作台）。
-    // 目录缓存按当前 bridge Context 隔离：另一个插件实例/测试 Context 不共享结果。
     const modelCatalog = peekModelCatalog(settingsContext())
-    // 引擎参数按模块存储：/describe 附带激活模块参数（settings 已不承载；
-    // 客户端 fields 参数键由此合并；指令卡只来自 /bootstrap 会话段）。
-    // 空主语就没有模块段：不拿包内默认模块冒充当前模块，两个键整体缺席（不是空对象）。
     let moduleParams: Record<string, unknown> | undefined
     let moduleFacts: ModuleFacts | undefined
-    // 当前模块模板消息批层（pre-step）配置数：UI 消息批层入口开关联动——
-    // 模板无 pre-step 配置（layer 缺省即 pre-step）时开关关闭且禁编辑。
     let templatePreStepCount = 0
     if (activeDir.length > 0) {
-      // 只对声明面登记的节按声明填；moduleFacts 是身份与引擎事实。
       const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
       if (paramsDeclared) moduleParams = {}
       try {
-        // 聚合响应复用端点已解析的请求目录，与 overrides、配置卡和变量同源。
         const spec = loadModuleMetadataSpec(activeDir)
         const facts = resolveModuleFacts(spec, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
           moduleParams = resolveModuleParams(spec, {})
           mergeModuleConfigFallbacks(moduleParams, facts)
         }
-        // effectiveConfigs 只用于服务端把已存在的 moduleConfigs 回显到已知字段；
-        // 不把整份行级配置（可能含路径/未知字段）发送到浏览器。
         moduleFacts = moduleFactsView(facts)
         if (declaresAny(declares, ['rules'])) {
           try { templatePreStepCount = (loadModuleSpec(activeDir).rules ?? []).filter(rule => rule.layer === 'pre-step').length }
-          catch { /* 规则读取会报告正文错误，模块事实仍可返回。 */ }
+          catch {}
         }
       } catch (error) {
         if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
@@ -688,7 +539,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     }
   }
 
-  /** 激活模块的引擎参数子集，读取模块设置。 */
   const readParamOverrides = (dir: string): Record<string, unknown> => {
     try {
       const spec = loadModuleMetadataSpec(dir)
@@ -742,7 +592,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   }
   const refreshVariables = async (dir: string): Promise<ModuleVariablesResult> => {
     await refreshVariableSettings(dir)
-    // 先重试运行发布，再读视图恢复切片，保持已保存定义的发布顺序。
     return { ...variableView(dir), ...published(pendingVariableSettings.get(dir)) }
   }
 

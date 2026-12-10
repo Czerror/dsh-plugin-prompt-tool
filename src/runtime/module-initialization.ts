@@ -5,10 +5,8 @@ interface InitializationOwner {
   failed(error: unknown): void
 }
 
-// 官方 FiberState.ACTIVE；该 const enum 没有运行期导出。
 const ACTIVE = 2
 
-/** 只跟踪装配拥有的初始化后代；任务执行异常不经过 Fiber 生命周期。 */
 export function createModuleInitialization(ctx: Context) {
   type Group = { fibers: Map<number, Fiber>; owner: InitializationOwner; active: boolean; failed: boolean }
   const groups = new Map<number, Group>()

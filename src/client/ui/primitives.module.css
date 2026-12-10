@@ -1,4 +1,3 @@
-/* 插件持有几何与交互；颜色只依赖公开语义别名。 */
 .button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; cursor: pointer; color: var(--dsw-alias-label-primary); background: transparent; }
 .sm { height: 28px; border-radius: var(--dsw-radius-sm, 8px); padding: 0 10px; font: 12px/18px system-ui, sans-serif; }
 .md { height: 36px; border-radius: var(--dsw-radius-md, 12px); padding: 0 14px; font: 14px/22px system-ui, sans-serif; }
@@ -10,7 +9,6 @@
 .outline { border: .5px solid var(--dsw-alias-border-l3); }
 .button:focus-visible, .switch:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .switch { box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 999px; corner-shape: round; background: transparent; cursor: pointer; }
-/* 点击区域可扩展，轨道始终遵循官方 36×20 / 滑块 16×16 几何。 */
 .switchTrack { box-sizing: border-box; display: block; flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-border-l3); }
 .switch[aria-checked='true'] .switchTrack { background: var(--dsw-alias-brand-primary); }
 .switch:disabled { cursor: default; opacity: .5; }

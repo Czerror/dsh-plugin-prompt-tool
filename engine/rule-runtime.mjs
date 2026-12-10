@@ -21,9 +21,6 @@ import { resultTextOwners } from './result-text-owners.mjs'
 import { bindResultTextDependencies } from './result-text.mjs'
 
 const noNext = new Set(['agent/inbox/inserted', 'agent/turn-stopping', 'subagent/start', 'subagent/end'])
-// 判据与 `order.mjs#compareConfigSequence` 有意不同：这里在同通道同点内按 moduleId 字母序 +
-// 规则声明序（ruleIndex）定位，`compareConfigSequence` 按 `sequence`（= 编辑器顺序，缺省回退
-// `order`）+ `ruleId` 排。收敛到 `ruleId` 会打断现网依赖的「编辑器顺序 = 执行顺序」，别顺手统一。
 const compare = (a, b) => a.action.channelOrder - b.action.channelOrder
   || a.moduleId.localeCompare(b.moduleId) || a.ruleIndex - b.ruleIndex || a.action.actionIndex - b.action.actionIndex
 
@@ -80,19 +77,13 @@ function pointHandler(ctx, point, snapshot, warnOnce, report, isActive, assembly
   }
 }
 
-/** 所有来源只进入这个装配入口；受众限定固定效果要求 ctx 属于 options.agent 的 scope。 */
 function mountSources(ctx, sources, options = {}) {
   validateDeliverySources(sources)
   const pool = options.promotionPool
-  // 条件绑定**在这里**发生：`compileRules` 编译期没有挂载 scope 的 ctx（preset 条件在那边恒
-  // UNAVAILABLE 且静默）。必须早于事件订阅与动作注册——动作级 `actionWhen.observe` 是订阅通道，
-  // 绑晚了那一类谓词会漏事件。`standingMountFor` 是可选兜底（官方包缺席＝没有兜底，不是错误）。
   const warnOnce = options.warnOnce ?? createWarnOnce(ctx, options.plugin ?? 'rule-engine')
   const releases = []
   const points = new Map()
   const injections = new Map(sources.map(source => [source.moduleId, { moduleId: source.moduleId, sourceId: moduleSourceId(source.moduleId), configs: [], ruleActions: [] }]))
-  // 动作级分支条件（actionWhen）也要喂 session/event：否则 else / 嵌套 if 里的 phase / count
-  // 谓词永远收不到事件，状态停在冷扫那一刻（规则级 when 已由 rules 覆盖，动作级单独补齐）。
   const bind = (item, on) => prepareAction(item.action, { plugin: options.plugin, warnOnce, promptConfigOptions: item.rule.promptConfigOptions, on,
     sectionOwner: [item.moduleId, item.rule.id, item.action.id] })(ctx)
   try {
@@ -161,14 +152,11 @@ function mountSources(ctx, sources, options = {}) {
             handler.resultTextPlan.onApplied = exec => observe(exec)
           }
           created.push(entry)
-          // handler 由稳定执行点统一分派；来源 disposer 只释放动作自身的副作用。
           return () => {}
         }
         let dispose
         try { dispose = bind(item, on) }
         catch (error) { throw sourceError(error, moduleId) }
-        // 未命中通知：条件为假时动作不会进入 handler，撤销型动作（tool-visibility 的执行闸）
-        // 只能靠这条回调收手——否则第一轮为真后永久留闸。
         if (typeof dispose?.miss === 'function') {
           for (const entry of created) entry.miss = dispose.miss
         }
@@ -178,7 +166,6 @@ function mountSources(ctx, sources, options = {}) {
       if (!handlers.length) continue
       options.collectPoint(point, handlers)
     }
-    // 各来源共用运行时拥有的晋升相位对，事件只由相位池喂入。
     const promotion = options.promotion
     const preStep = [...injections.values()]
       .filter(source => source.configs.length || source.ruleActions.length)
@@ -200,7 +187,6 @@ function mountSources(ctx, sources, options = {}) {
   }
 }
 
-/** 稳定执行点持有有序快照；来源仅在规则实例改变时重新绑定和注册。 */
 export function createRuleRuntime(ctx, options = {}) {
   const warnOnce = options.warnOnce ?? createWarnOnce(ctx, options.plugin ?? 'rule-engine')
   const coordinatorOf = () => {
@@ -250,7 +236,6 @@ export function createRuleRuntime(ctx, options = {}) {
     releaseMemo = ctx.on('session/event', (session, event) => confirmDelivered(memo, session, event))
     try {
       releaseFallback = ctx.on('agent/pre-step', async (payload, next) => {
-        // 取得本次完整来源快照后才进入宿主，途中更新不会拼接两个版本的批次。
         const coordinator = coordinatorOf()
         if (coordinator !== registeredCoordinator) {
           for (const release of registrations.values()) release()
@@ -402,7 +387,7 @@ export function createRuleRuntime(ctx, options = {}) {
       const outcome = frame.decisions.get(entry.rule)?.outcome ?? 'miss'
       try { options.onOutcome?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${entry.action.stripDefaultIdentity}`, outcome,
         identityOutcome: outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
-        definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id }) } catch { /* 诊断不改变装配 */ }
+        definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id }) } catch {}
     }
     if ([...frame.decisions.values()].some(decision => decision.outcome === 'error')) throw new Error('persona condition evaluation failed; keeping previous contribution')
     const prompt = getService(ctx, 'systemPrompt')
@@ -571,7 +556,7 @@ export function createRuleRuntime(ctx, options = {}) {
             outcome: reasons.length > 0 ? 'unavailable' : outcome,
             identityOutcome: reasons.length > 0 ? 'target-mismatch' : hit ? 'matched' : outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
             ...(reasons.length > 0 ? { reason: reasons.join('; ') } : conditionReason === undefined ? {} : { reason: conditionReason }) })
-          if (step == null) { try { options.onOutcome?.(plan.observation) } catch { /* 诊断不改变装配 */ } }
+          if (step == null) { try { options.onOutcome?.(plan.observation) } catch {} }
           else {
             const plans = step[field] ??= []
             plans.push(Object.freeze(plan))
@@ -615,17 +600,17 @@ export function createRuleRuntime(ctx, options = {}) {
       const result = applyTransportDescriptions(assembly, toolStepFor(context))
       await settleSkillDescriptions(ctx, context)
       for (const observation of assemblyPersonaPlans.get(context)?.instructionsObservations ?? []) {
-        try { options.onOutcome?.(observation) } catch { /* 只读诊断不改变装配 */ }
+        try { options.onOutcome?.(observation) } catch {}
       }
       for (const observation of toolStepFor(context)?.subagentObservations ?? []) {
-        try { options.onOutcome?.(observation) } catch { /* 只读诊断不改变已接受装配 */ }
+        try { options.onOutcome?.(observation) } catch {}
       }
       hostControls.observe(toolStepFor(context))
       for (const plan of toolStepFor(context)?.toolDescriptions ?? []) if (plan.owner === ctx) {
-        try { options.onOutcome?.(toolDescriptionObservation(plan, toolStepFor(context))) } catch { /* 只读诊断不改变已接受装配 */ }
+        try { options.onOutcome?.(toolDescriptionObservation(plan, toolStepFor(context))) } catch {}
       }
       for (const plan of toolStepFor(context)?.skillDescriptions ?? []) if (plan.owner === ctx) {
-        try { options.onOutcome?.(skillDescriptionObservation(plan, toolStepFor(context))) } catch { /* 只读诊断不改变已接受装配 */ }
+        try { options.onOutcome?.(skillDescriptionObservation(plan, toolStepFor(context))) } catch {}
       }
       return result
     },
@@ -652,7 +637,6 @@ export function createRuleRuntime(ctx, options = {}) {
   return runtime
 }
 
-/** 兼容一次性挂载；增量调用者持有 createRuleRuntime 的来源集合。 */
 export function mountRuleSources(ctx, sources, options = {}) {
   validateDeliverySources(sources)
   const runtime = createRuleRuntime(ctx, options)

@@ -1,4 +1,3 @@
-/** ZIP 仅负责载体，不决定资产语义或写入目标。 */
 import { ZipReader, ZipWriter, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js'
 import type { AssetFile } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'

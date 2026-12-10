@@ -1,4 +1,3 @@
-/** 模块私有文件的唯一路径语言：memory.md 根文件、assets/ 只读、data/ 只追加。 */
 import { mkdirSync } from 'node:fs'
 import { basename, join, posix } from 'node:path'
 import { assertSafeRelativePath } from '../shared/asset-path.ts'
@@ -8,7 +7,6 @@ import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 
-/** 运行资产不能指向交换定义或插件的本地提交记录。 */
 export function assertModuleAssetReference(path: string, field: 'composition' | 'templateFile'): void {
   const root = posix.normalize(path.replaceAll('\\', '/')).split('/')[0]!.split(':')[0]!.replace(/[. ]+$/, '').toLowerCase()
   if (root === MODULE_DEFINITION_FILE || root === RULES_DIR) {
@@ -19,7 +17,6 @@ export function assertModuleAssetReference(path: string, field: 'composition' | 
 export type ModuleFileRoot = 'assets' | 'data'
 
 export interface ModuleFilePathOptions {
-  /** 允许模块根的 memory.md（读与追写）。 */
   allowRootMemory?: boolean
 }
 
@@ -28,7 +25,6 @@ export interface ModuleFilePath {
   file: string
 }
 
-/** 只做词法与允许根校验，不触盘：清单里尚未落盘的目标路径也要能校验。 */
 export function moduleFilePath(
   moduleDir: string, path: string, roots: readonly ModuleFileRoot[], options: ModuleFilePathOptions = {},
 ): ModuleFilePath {
@@ -43,12 +39,6 @@ export function moduleFilePath(
   return { path, file: join(moduleDir, ...path.split('/')) }
 }
 
-/**
- * 解析模块内相对路径并要求真实路径落在模块目录内。
- *
- * 先做词法校验与链接检查（保留「包含链接」的可诊断文案），再用 `resolveRealWithin`
- * 拦悬空链接与真实路径越界；返回真实路径，调用方后续 IO 不再经过链接。
- */
 export function resolveModuleFilePath(
   moduleDir: string, path: string, roots: readonly ModuleFileRoot[], options: ModuleFilePathOptions = {},
 ): string {
@@ -57,7 +47,6 @@ export function resolveModuleFilePath(
   return resolveRealWithin(file, [moduleDir], '模块文件路径')
 }
 
-/** 只读资产按同名模块回退；空文件、链接和读取失败都不是缺失。 */
 export function resolveModuleReadPath(
   moduleDir: string, path: string, roots: readonly ModuleFileRoot[], options: ModuleFilePathOptions = {},
   dependOn?: (file: string) => void,
@@ -78,7 +67,6 @@ export function resolveModuleReadPath(
   return file
 }
 
-/** 只创建一级 data/；中间目录不替调用方发明，缺失时由真实路径解析报错。 */
 export function ensureDataDirectory(moduleDir: string): string {
   const dir = join(moduleDir, 'data')
   assertNoModuleLinks(dir)

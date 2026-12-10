@@ -1,4 +1,3 @@
-# 模块导入预览；保存模板时按实际工具目录补装 module-import-tools。
 id: delegate-module-import
 name: my_module_import_preview
 description: 预览模块导入来源、降级报告与版本凭据

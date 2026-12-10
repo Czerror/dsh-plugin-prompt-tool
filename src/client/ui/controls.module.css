@@ -1,6 +1,3 @@
-/* 共享 UI chrome。 */
-
-/* 视觉隐藏但保留可访问性（隐藏 file input 由按钮触发时使用）。 */
 .visuallyHidden {
   position: absolute;
   width: 1px;
@@ -55,7 +52,6 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  /* 遮罩与内容一起避开标题栏，内边距不重复累加标题栏高度。 */
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   max-height: 100dvh;
   overflow-y: auto;
@@ -199,7 +195,6 @@
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 
-/* 窄面板（侧边栏工作台）里的设置行：标题说明在上，控件独占一行，避免被长路径挤成竖排。 */
 .settingRowStack {
   display: flex;
   min-width: 0;
@@ -211,7 +206,6 @@
 
 .settingRowStack[hidden] { display: none; }
 
-/* 模型与采样参数按控件内容横排，窄面板自然换行。 */
 .sessionModelRow {
   display: flex;
   min-width: 0;
@@ -232,11 +226,9 @@
 
 .rowGroup { min-width: 0; }
 
-/* 模块卡片：对齐官方主菜单 agent 预设（自定义预设组）的卡片样式。 */
 .moduleGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
-  /* 同行卡片等高，短描述不把卡片压矮。 */
   grid-auto-rows: 1fr;
   min-width: 0;
   gap: 12px;
@@ -262,7 +254,6 @@
   align-items: flex-start;
   gap: 8px;
 }
-/* 名称可原位编辑；其余卡体不承担点击，管理动作仍在卡脚。 */
 .moduleCardBody {
   display: flex;
   min-width: 0;
@@ -315,7 +306,6 @@
   padding: 6px 10px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
-/* 卡片标题行右侧状态徽章槽位（胶囊外观由 StatusBadge 提供）。 */
 .moduleHeadBadge { flex: none; margin-left: auto; }
 .moduleIconButton {
   position: relative;
@@ -341,7 +331,6 @@
 }
 .dirCardActions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-/* 全选按钮选中态：与统计筛选卡选中态同语言（accent 边框 + ring）。 */
 .listFilterRow .pillButton[data-active] {
   border-color: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-label-primary);
@@ -380,7 +369,6 @@
   cursor: pointer;
 }
 
-/* 数字框 + 开关组成的右侧控件组：窄面板内保持同一行。 */
 .inlineControls {
   display: flex;
   flex: 0 0 auto;
@@ -388,7 +376,6 @@
   gap: 8px;
 }
 
-/* 标签输入：紧凑词卡与行内输入。 */
 .tagInput {
   display: flex;
   min-width: 0;
@@ -468,7 +455,6 @@
 .notice { font: 12px/18px system-ui, sans-serif; color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary)); overflow-wrap: anywhere; }
 .noticeError { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); }
 
-/* 提示词配置列表：卡片 + 开关 + 四按钮 + 表单。 */
 .configList { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 .configCard {
   container: config-card / inline-size;
@@ -520,7 +506,6 @@
   background: var(--dsw-alias-bg-layer-2);
 }
 .configForm[hidden] { display: none; }
-/* 层设置中的共享编辑器使用平面小节，独立卡片保持原有折叠形态。 */
 .moduleEmbedded,
 .moduleEmbeddedBody {
   display: flex;
@@ -571,7 +556,6 @@
   min-width: 0;
   max-width: 100%;
   min-height: 72px;
-  /* 随内容自适应拉高（长文本不再挤在小编辑框）；resize: vertical 仍可手动覆盖。 */
   field-sizing: content;
   max-height: max(72px, 60dvh);
   box-sizing: border-box;
@@ -610,14 +594,12 @@
 .emptyState p { max-width: 520px; margin: 0; color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 .readOnly { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 
-/* 次级按钮语义变体：显式声明，避免未来主按钮规则误伤。 */
 .pillButton[data-variant='secondary'] {
   border-color: var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
   background: transparent;
 }
 
-/* 列表过滤行：卡片包裹 + 单行布局（配置列表与技能列表共用），内含搜索框、视图／来源下拉与紧凑胶囊按钮。 */
 .listFilterRow {
   display: flex;
   min-width: 0;
@@ -630,7 +612,6 @@
   background: var(--dsw-alias-bg-layer-3);
 }
 
-/* 紧凑触发器留在卡片内，菜单由插件自己的 body portal 渲染。 */
 .menuSelect,
 .menuSelectOwner {
   display: inline-flex;
@@ -671,7 +652,6 @@
   .segmentedFilter > button:focus-visible { outline: 2px solid Highlight; }
 }
 
-/* 批量启用/禁用按钮组：过滤行最右侧，仅作用于过滤后可见规则。 */
 .batchControls {
   display: flex;
   flex: none;
@@ -681,7 +661,6 @@
   margin-left: auto;
 }
 
-/* 加载骨架保留布局占位，不使用循环装饰动画。 */
 .skeletonStack {
   display: grid;
   gap: 10px;
@@ -694,7 +673,6 @@
   background: var(--dsw-alias-bg-layer-2);
 }
 
-/* 忙碌状态小圆环：currentColor 自适应主/次按钮前景色。 */
 .spinner {
   display: inline-block;
   width: 12px;
@@ -737,18 +715,14 @@
 }
 
 
-/* 模板变量键值对行：两输入 + 删除按钮水平排列。 */
 .variableRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .variableRow .configInput { flex: 0 1 auto; }
 .variableRow .pillButton { flex: 0 0 auto; }
 
-/* 模板选择弹窗按层分组。 */
 .templateGroup { display: flex; flex-direction: column; gap: 4px; }
 .templateGroup + .templateGroup { margin-top: 12px; }
 .templateGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); padding: 0 4px; }
 
-/* 导入预览的有损信息列表：服务端有界数据全部展示，长列表在容器内滚动
-   （可聚焦，支持键盘滚动），不做二次截断，也不隐藏条目。 */
 .previewGroup { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .previewGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
 .previewList {
@@ -764,8 +738,6 @@
 .previewItem { overflow-wrap: anywhere; }
 .previewLocation { display: block; font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
 
-/* 列表操作区高度由页面 owner 测量，短视口解除 sticky。
-   工具条自身不画背景：区内每行都是不透明卡片，吸顶可读性由卡片提供。 */
 .pageActions { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px 0; }
 [data-sticky-disabled='true'] .pageActions { position: relative; top: auto; }
 .actionFeedback { min-width: 0; font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
@@ -806,8 +778,6 @@
   .moduleCard[data-active] { border-color: Highlight; }
 }
 
-/* 模块页专属样式（模块卡脚、导出对话框与运行总闸）；模块卡体与角色卡共用上面的 .moduleCard*。 */
-/* 卡脚上的激活开关：与右侧的导出/复制/打开/删除拉开，避免误点。 */
 .moduleActivate { margin-right: auto; }
 .moduleBlocked {
   flex: none;
@@ -830,6 +800,5 @@
 .exportOption small { color: var(--dsw-alias-label-secondary); }
 .exportContent summary { min-height: 44px; cursor: pointer; align-content: center; }
 
-/* 模块运行总闸：按钮行占满整行，文字与开关一起贴最右（父级 flex: 0 0 auto 撑不到行右端）。 */
 .moduleGlobalSwitch { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 6px; }
 .moduleGlobalSwitch > span:first-child { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; }

@@ -2,7 +2,6 @@ import { bridgeCall } from './bridge-client.ts'
 import { createInstructionEditor, type InstructionIngestInput, type createInstructionPolicyState } from './instruction-editor.ts'
 import { unsavedInstructionDrafts } from './instruction-drafts.ts'
 
-/** 入口给出本次会话；迟到的读取和写入只更新原编辑器。 */
 export function createWorkspaceInstructions(sessionId: string | undefined, notify: (kind: 'ok' | 'error', message: string) => void,
   policyState: ReturnType<typeof createInstructionPolicyState>) {
   const listeners = new Set<() => void>()

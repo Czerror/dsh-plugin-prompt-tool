@@ -1,4 +1,3 @@
-/** 可复用导入按钮：隐藏原生 file input，统一触发、目录模式与重复选择重置。 */
 import { useRef, type ReactNode } from 'react'
 import { HintTooltip } from './HintTooltip.tsx'
 import { Button } from './Button.tsx'

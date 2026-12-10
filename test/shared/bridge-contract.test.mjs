@@ -4,8 +4,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeReq, fakeRes, handlerTable, isolatedHome } from '../fixtures/host-harness.mjs'
-// 隔离 DSH_HOME：夹具登记 after 清理并在文件末尾还原旧值（别让后续用例读到临时 HOME）；
-// 设置必须在动态 import 那些 import 时冻结路径的模块之前。
 const { home } = isolatedHome('pt-contract-')
 process.env.DSH_HOME = home
 const {
@@ -15,12 +13,10 @@ const { registerSettingsBridge } = await import('../../src/runtime/settings-brid
 const { bridgeTransaction } = await import('../../src/runtime/bridge-transaction.ts')
 const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
 const bridgeDisposers = []
-// 先放掉本轮注册的端点，再让夹具的 after 清掉 home（登记顺序即执行顺序）。
 test.after(() => {
   for (const dispose of bridgeDisposers) dispose()
 })
 
-// 跨端契约测试：shared 常量（client 消费）必须与 server 注册路由逐点一致。
 
 function makeHarness(otherServices = {}, logger = undefined) {
   const table = handlerTable()
@@ -65,7 +61,6 @@ function txReq({ method = 'POST', remoteAddress = '127.0.0.1', headers = { host:
   }
 }
 
-/** 事务级假响应：记录状态、头、正文与 writeHead 次数。 */
 function txRes() {
   const state = { status: undefined, body: '', writes: 0 }
   return {
@@ -75,7 +70,6 @@ function txRes() {
   }
 }
 
-/** 事务级假依赖：编辑目标固定（字段形状判断归各端点，事务不管）。 */
 function txDeps(overrides = {}) {
   return { editDir: () => 'module-dir', ...overrides }
 }
@@ -110,21 +104,18 @@ test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', asy
 })
 
 test('契约：桥事务的 body 两态——json 解析空体、none 不消费请求流', async () => {
-  // json（缺省）：空请求体解析成空对象（形状校验由 handler 按字段做，现有端点在缺字段时自回 400）。
   let jsonRecord
   const json = txRes()
   await bridgeTransaction({ body: 'json', handle: (tx) => { jsonRecord = tx.record; tx.write(400, { ok: false, code: 'field-missing' }) } }, txDeps())(txReq(), json)
   assert.deepEqual(jsonRecord, {})
   assert.equal(json.state.status, 400)
 
-  // 省略 body 即 json：默认档与显式声明行为一致。
   let defaultRecord
   const fallback = txRes()
   await bridgeTransaction({ handle: (tx) => { defaultRecord = tx.record; tx.write(200, { ok: true, value: {} }) } }, txDeps())(txReq(), fallback)
   assert.deepEqual(defaultRecord, {})
   assert.equal(fallback.state.status, 200)
 
-  // none：不解析、也**不消费请求流**——原始流端点（上传）要自己读 tx.req。
   let noneRecord, readByTransaction = false
   const none = txRes()
   const req = txReq({ chunks: ['not json at all'] })
@@ -201,7 +192,6 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(invalidFormat.status, 200, '已安装模块格式门只读取具名设置')
   assert.equal(JSON.parse(invalidFormat.body).value.name, '新名')
 
-  // 非正文 compactEdit 必须在提交及发布前拒绝，不能返回失败却已删除规则。
   const rulesDir = join(userModulesDir(), 'compact-rejection')
   mkdirSync(rulesDir, { recursive: true })
   const rulesFile = join(rulesDir, 'module.yml')

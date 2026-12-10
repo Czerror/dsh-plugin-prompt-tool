@@ -1,25 +1,8 @@
-/**
- * SillyTavern 预设 → 本项目单文件预设转换引擎（纯函数，无文件 IO）。
- *
- * 按需转换原则：只按注入层级映射 SillyTavern 实际内容，不注入本项目默认内容。
- *   - prompts[] → promptConfigs：role=system → system-section（可拼接）；
- *     其余 → pre-step（role/position/dedupe 按 ST 语义）；
- *   - 角色卡正文（chara_card_v3：data 内层；旧版顶层直存）→ promptConfigs：
- *     description/personality/scenario 拼接为「角色设定」system-section，
- *     system_prompt / post_history_instructions → system-section，
- *     first_mes → pre-step 开场白（dedupe=session 每会话一次）；
- *   - 采样参数（temperature/openai_max_tokens/reasoning_effort）**不转译**：
- *     模型参数由「模型设置」UI 统一管理（模块级 params.model*，writeModule 渲染
- *     agent-request patch），ST 卡固化值会覆盖用户在模型设置里的设置，故剥离；
- *   - modules 按需组装：rule-engine 始终，system-section 注入需要
- *     persona（complete: false 允许 system-section 生效），上下文条目使用模块规则与记忆工具。
- */
 import { createHash } from 'node:crypto'
 import type { ModuleSpec } from './module-spec.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
 import { promptConfigToRule } from './rule-builder.ts'
-// 与写盘链路共用同一道规则校验。
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { mapRuleInjections, ruleInjections } from './rule-content.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
@@ -29,56 +12,23 @@ import type {
   StConversionReport,
 } from '../shared/bridge-contract.ts'
 import { prepareStText } from './st-template.ts'
-// 保留名判据（内置变量 + 运行时宏）与插值引擎同源，不再手抄一份表。
 import { isReservedInterpolationName } from '../../engine/interpolate.mjs'
 
-/** 转换器版本：报告用它解释本次生成使用了哪一版语义（语义调整时同步递增）。
- *  v2：pre-step 角色统一降级为 user（原角色只作来源元数据）+ 选组优先级修正常量事实。
- *  v3：世界书触发键（keys/secondaryKeys）的未定义宏登记为空占位并产出可见诊断。 */
 export const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
 
-/** 报告的展示上限：只截断观测数据，不改变转换结果。 */
 const REPORT_ENTRY_LIMIT = 500
 const REPORT_DIAGNOSTIC_LIMIT = 200
 
-/**
- * pre-step 只接受 user：宿主把本批消息逐条写成 `user/message` 事件，事件校验要求
- * `role === 'user'`。ST 侧的 assistant/system 角色在导入期统一降级为 user，原角色
- * 保留在 source.original.role，条目按 degraded 记录并带同一原因码。
- */
 const ST_PRE_STEP_ROLE = 'user'
 const ST_ROLE_DOWNGRADE_CODE = 'assistant-role-downgrade'
 
-/**
- * 导入的 `system-section` 卡统一落在这个官方装配档位。
- *
- * 取值依据：官方 `SECTION_ORDERS`（`@deepseek-ai/dsh-system-prompt`，经 `getSectionOrder` 求值）里
- * `DEPLOYMENT_PERSONA_PREFIX`(0) 与 `PLAN_POLICY`(500) 之间的空档，**不与任何官方档位同值**。
- * 官方按 `order` 再按名字排序。引擎按 `configOrder` 计算装配有效顺序，拖拽保留段名与注册档位。
- * 官方调整档位时按 `src/shared/official-orders.ts` 的同源纪律复核本值。
- */
 const SYSTEM_SECTION_SLOT = 100
 
-/**
- * `enable_web_search: false` 时被拒绝的 web 工具名。
- * 一条 tool-visibility 声明承载这一份名单——目录、SDK 正文与执行面同时生效，
- * 边界必须同一判据，不得各写一份（见 engine/actions.mjs 的 (5) 类说明）。
- */
 const ST_WEB_TOOLS = ['web_search', 'web_fetch'] as const
 
-/** ST marker prompts（marker: true）：content 不发送给模型（仅标记注入位置，ST
- *  以运行时内容填充该位置）；SPresetSettings 是旧版 ST 的预设设置 dump（正则
- *  脚本/扩展配置/ToolBindings，动辄数百 KB）。两者转换时整体丢弃并计数进
- *  meta.stDroppedMarkers——防止设置 dump 与位置占位污染 promptConfigs 与注入。 */
 
-/** 合并后的最终 id 映射：来源索引 → 该来源 promptConfigs 下标 → 合并后的配置 id。 */
 export type MergeIdMap = Map<number, Map<number, string>>
 
-/**
- * 合并多个转换结果为一个预设，并返回「来源 + 生成配置下标 → 最终 id」的同一份映射。
- *
- * 报告必须消费这份映射，而不是按后缀规则另行推测：后缀分配只发生在这里一次。
- */
 export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpec; idMap: MergeIdMap } {
   const rules: RuleDefinition[] = []
   const seen = new Set<string>()
@@ -93,9 +43,6 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
   for (const [sourceIndex, spec] of specs.entries()) {
     if (spec.variablesEnabled !== false) mergeVariables(spec.variables)
     const perSource = new Map<number, string>()
-    // 各来源的先后由它自己的 configOrder 表达（缺失项按数组顺序接在尾部，与
-    // `module-slices.ts` 的 `order[rule.id] ?? tail` 同口径），不能退回 rules 数组顺序。
-    // 排序携带原下标：报告的 targetIndex 是生成配置的下标，不随合并顺序改变。
     const sequenceOf = (config: unknown): number => {
       const id = config !== null && typeof config === 'object' ? String((config as RuleDefinition).id ?? '') : ''
       const sequence = spec.configOrder?.[id]
@@ -107,7 +54,6 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
       if (config === null || typeof config !== 'object' || Array.isArray(config)) continue
       const entry = config as RuleDefinition
       const base = String(entry.id ?? '')
-      // 防御：无 id 配置（异常输入）跳过，避免合并出空 id / -2 后缀的垃圾条目。
       if (base.length === 0) continue
       let id = base
       for (let suffix = 2; seen.has(id); suffix++) id = `${base}-${suffix}`
@@ -151,7 +97,6 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
   }
   const stripSuffix = (name: string): string => name.replace(/（SillyTavern 转换）$/, '')
   const spec: ModuleSpec = {
-    // 多源合并：id 拼接（2 + beta-2-42 → 2-beta-2-42），避免与任一源预设冲突。
     id: specs.length > 1 ? specs.map((item) => item.id).join('-') : specs[0]!.id,
     name: specs.map((item) => stripSuffix(item.name)).join(' × ') + '（SillyTavern 合并）',
     version: '1.0.0',
@@ -162,45 +107,32 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
     modules,
     moduleConfigs,
-    // 合并后的顺序仍是配置序号：按拼接顺序编号，与各来源自己的 configOrder 口径一致。
     configOrder: Object.fromEntries(rules.map((rule, index) => [String(rule.id), index * 10])),
     rules,
   }
   return { spec, idMap }
 }
 
-/** 合并多个转换结果为一个预设（角色卡 × 响应预设 → 单预设）。 */
 export function mergeStModules(specs: ModuleSpec[]): ModuleSpec {
   return mergeStModulesWithReport(specs).spec
 }
 
-/** 转换选项：多 prompt_order 分组时显式选择来源角色，避免照搬「默认任取首组」。 */
 export interface StConversionOptions {
   characterId?: string
 }
 
-/** prompt_order 分组候选：预览选组 UI 与实际转换消费同一份事实。 */
 export interface StOrderGroupSummary {
   characterId: string
   entries: number
 }
 
-/** prompt_order 选择结果：命中组、候选与拒绝原因三者互斥。 */
 interface StOrderResolution {
   groups: Array<Record<string, unknown>>
-  /** 实际采用的顺序表；undefined = 无顺序表可用（回退 prompts 数组顺序）。 */
   group?: Record<string, unknown>
-  /** 多组且按优先级无法明确选择时的有界候选（不宣称已转换）。 */
   needsSelection?: StOrderGroupSummary[]
-  /** 输入本身非法（显式选择不存在、重复 character_id、多组歧义）。 */
   error?: string
 }
 
-/**
- * 选组优先级（唯一实现，转换与预览共用）：
- *   请求显式选择 → 文件内 character_id → 全局组 100001 → 仅有一组时回退。
- * 显式选择必须命中，命中失败不回落；重复 character_id 无法明确对应，一律拒绝。
- */
 function resolveStOrder(record: Record<string, unknown>, options: StConversionOptions): StOrderResolution {
   if (!Array.isArray(record.prompt_order)) return { groups: [] }
   const groups = record.prompt_order.filter((entry): entry is Record<string, unknown> =>
@@ -234,10 +166,6 @@ function resolveStOrder(record: Record<string, unknown>, options: StConversionOp
   return { groups, group }
 }
 
-/**
- * 预览选组状态：多组且按优先级无法明确选择时给出候选，让 UI 先让用户选组再重新预览；
- * 候选状态不代表已转换，调用方不得据此启用确认或提交。
- */
 export function stOrderSelectionState(card: unknown, options: StConversionOptions = {}):
   { needsSelection: true; candidates: StOrderGroupSummary[] }
   | { needsSelection: false; error?: string } {
@@ -248,15 +176,10 @@ export function stOrderSelectionState(card: unknown, options: StConversionOption
   return { needsSelection: false }
 }
 
-/** SillyTavern JSON 预设卡片 → 本项目 ModuleSpec（导入端点直接消费）。 */
 export function convertStToModule(card: unknown, baseName: string, options: StConversionOptions = {}): ModuleSpec {
   return convertStToModuleWithReport(card, baseName, options).spec
 }
 
-/**
- * 同源转换 + 结构化报告：预览与实际提交共用这一个纯函数实现，
- * 报告只是派生元数据（不进 module.yml、不作写入凭证）。
- */
 export function convertStToModuleWithReport(
   card: unknown,
   baseName: string,
@@ -267,15 +190,13 @@ export function convertStToModuleWithReport(
     ? (record.prompts as Array<Record<string, unknown>>).filter((item) => item !== null && typeof item === 'object')
     : []
   // prompt_order（per-character 顺序 + 禁用标记）：ST 中 RELATIVE 注入的排列顺序
-  // 完全由 prompt_order 数组顺序决定（injection_order 只对 in-chat 注入有效）；
-  // 缺失/无效时回退 prompts 数组顺序。enabled=false 的条目即使 prompts 内未标也禁用。
+  // 完全由 prompt_order 数组顺序决定（injection_order 只对 in-chat 注入有效）。
   const orderIndex = new Map<string, number>()
   const orderEnabled = new Map<string, boolean>()
   const orderGroups: StConversionReport['orderGroups'] = []
   let ordered = false
   {
     const resolved = resolveStOrder(record, options)
-    // 预览已在候选状态下让用户选组；走到转换仍无法明确选择时 fail loud，不默认任取首组。
     if (resolved.error !== undefined) throw new TypeError(resolved.error)
     if (resolved.needsSelection !== undefined) throw new TypeError('SillyTavern prompt_order 包含多个角色，请提供 character_id 或导出全局预设')
     const { groups, group } = resolved
@@ -297,11 +218,8 @@ export function convertStToModuleWithReport(
     }
   }
   const configs: Array<Record<string, unknown>> = []
-  /** ST prompt 卡的顺序意图（prompt_order 名次 × 10）：出口写进顶层 configOrder，不留在卡里。 */
   const stSequences = new Map<string, number>()
-  /** `enable_web_search: false` 的一条工具可见面规则（目录 + SDK 正文 + 执行面）。 */
   const webRules: RuleDefinition[] = []
-  // 世界书配置 id → 来源条目 id：键宏诊断必须定位到源条目，不按 id 前缀反推。
   const worldBookSources = new Map<string, string>()
   const droppedMarkers: string[] = []
   const diagnostics: StConversionDiagnostic[] = []
@@ -312,7 +230,6 @@ export function convertStToModuleWithReport(
   let needsReview = 0
   let reportTruncated = false
   let sourceInputs = 0
-  // 同一生成点维护完整事实；展示限长不能抹掉后续告警或兼容字段。
   const note = (code: string, message: string, extra: { entryId?: string; field?: string } = {}, severity: StConversionDiagnostic['severity'] = 'warning'): void => {
     const key = JSON.stringify([code, extra.entryId])
     if (diagnosticKeys.has(key)) return
@@ -329,12 +246,9 @@ export function convertStToModuleWithReport(
     })
   }
   const recordEntry = (entry: StConversionEntryReport): void => {
-    // 模型工具要求无损 JSON，省略未声明的可选字段。
     for (const key of Object.keys(entry) as Array<keyof StConversionEntryReport>) if (entry[key] === undefined) delete entry[key]
     classifications[entry.classification] += 1
     if (reportEntries.length >= REPORT_ENTRY_LIMIT) { reportTruncated = true; return }
-    // 绑定同源生成配置的下标：多文件合并后报告据此把 targetId 重写为最终 id，
-    // 不再按后缀规则另行推测（推测会在跨来源重名时给出错误的"看起来正确"的 id）。
     let targetIndex: number | undefined
     if (entry.targetId !== undefined) {
       for (let index = configs.length - 1; index >= 0; index--) {
@@ -343,14 +257,11 @@ export function convertStToModuleWithReport(
     }
     reportEntries.push(targetIndex === undefined ? entry : { ...entry, targetIndex })
   }
-  /** info 级诊断：进入报告但**不**改变既有 stWarnings 表现。 */
   const noteInfo = (code: string, message: string, extra: { entryId?: string; field?: string } = {}): void => {
     note(code, message, extra, 'info')
   }
   let systemSectionCount = 0
-  // 角色卡正文：chara_card_v3 实际内容在 data 内层（顶层为同步冗余），旧版顶层直存。
   const body = (record.data !== null && typeof record.data === 'object' ? record.data as Record<string, unknown> : record) as Record<string, unknown>
-  // 不复制或执行扩展脚本，也不修改调用方持有的原始角色卡。
   const extensions = body.extensions !== null && typeof body.extensions === 'object'
     ? body.extensions as Record<string, unknown>
     : undefined
@@ -360,29 +271,19 @@ export function convertStToModuleWithReport(
   const bodyText = (key: string): string => typeof body[key] === 'string' ? (body[key] as string).trim() : ''
   const cardName = (typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim()
     : typeof body.name === 'string' && body.name.trim().length > 0 ? (body.name as string).trim() : '')
-  // 声明字段与自定义占位进 variables；赋值指令保持模板，由运行时帧负责。
   const variables: Record<string, string> = {}
   if (cardName && (body.description !== undefined || body.first_mes !== undefined || body.character_book !== undefined)) {
     variables.char = cardName
   }
-  // 导入只保留模板，不执行 set/add/inc：否则禁用卡和重复引用会污染变量。
   const clean = (text: string): string => prepareStText(text, cardName)
-  // ST 字段宏 → 内容变量（决策：登记为内容变量，不写进模型人设段）。宏名与键名一致，
-  // 登记后由引擎正常解析，工作台「模板变量」卡可编辑；值同样过一遍 ST 清洗，避免
-  // {{char}} 之类的字面随值泄漏。字段缺失时不登记——若正文引用了它，由下方
-  // 「未定义自定义宏登记」补空占位（保持「不留字面」语义）。
   for (const key of ['description', 'personality', 'scenario', 'persona'] as const) {
     const value = bodyText(key)
     if (value.length > 0) variables[key] = clean(value)
   }
   // ST 的世界书扫描字段来自 globalScanData（script.js:4626-4634）：creatorNotes 取
   // data.creator_notes、characterDepthPrompt 取 data.extensions.depth_prompt.prompt。
-  // 这里把 creator_notes 登记为内容变量，供 matchCreatorNotes 扫描开关按需并入；
-  // depth_prompt 的变量在同名配置生成处登记（两处都只在有内容时登记，缺省零噪音）。
   const creatorNotes = bodyText('creator_notes')
   if (creatorNotes.length > 0) variables.creator_notes = clean(creatorNotes)
-  // 角色卡正文 → 提示词配置：角色设定（描述/性格/场景）拼接、系统提示、后续指令、开场白。
-  // order 取负值使角色卡内容排在响应预设 prompts（order≥100）之前。
   const characterDefinition = [bodyText('description'), bodyText('personality'), bodyText('scenario')]
     .filter((text) => text.length > 0).join('\n\n')
   const characterDefinitionClean = clean(characterDefinition)
@@ -407,14 +308,11 @@ export function convertStToModuleWithReport(
   if (postHistoryClean.length > 0) {
     sourceInputs += 1
     configs.push({ id: 'post-history-instructions', name: '后续指令', strategy: 'static', order: -10, text: postHistoryClean, layer: 'system-section', mergeMode: 'merged' })
-    // ST 的 post_history_instructions 语义是「历史之后覆盖」，DSH 只能放 system-section。
-    // 只作 info 记录，不改变既有 stWarnings 表现（兼容旧展示与旧断言）。
     noteInfo('st-post-history', 'ST post_history_instructions 放入 system-section，不等于历史后覆盖', { entryId: 'post-history-instructions', field: 'post_history_instructions' })
     recordEntry({ sourceId: 'post_history_instructions', sourceIndex: 0, targetId: 'post-history-instructions',
       layer: 'system-section', order: -10, classification: 'degraded', codes: ['post-history-position'] })
     systemSectionCount += 1
   }
-  // 示例对话保留为一次性的角色消息，不与实际开场白拼成同一消息。
   const examples = bodyText('mes_example')
   if (examples.length > 0) {
     const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -434,7 +332,6 @@ export function convertStToModuleWithReport(
         const entryIndex = ++index
         const targetId = `dialogue-example-${entryIndex}`
         const order = -60 + entryIndex / 1000
-        // pre-step 只发出 user；示例对话的 assistant 轮次降级，原角色仅作来源记录。
         const downgraded = part.role === 'assistant'
         exampleDowngraded ||= downgraded
         configs.push({ id: targetId, name: `示例对话 ${entryIndex}`, strategy: 'static', text,
@@ -450,12 +347,6 @@ export function convertStToModuleWithReport(
       noteInfo('st-example-role', 'DSH pre-step 只接受 user 角色：示例对话的 assistant 轮次降级为 user，原角色保留在 source.original.role', { entryId: 'mes_example', field: 'mes_example' })
     }
   }
-  // 外部世界书转为普通规则，扫描与选择由原生 activation 声明。
-  // 形态兼容：entries 可能是数组（角色卡 CCv2/CCv3、spec v2）或对象
-  // （ST 编辑器内部格式，键为字符串序数）。
-  // 别名收敛：角色卡用 keys/secondary_keys/insertion_order/enabled/id，
-  // ST 编辑器内部格式用 key/keysecondary/order/disable/uid——两套名字都真实
-  // 存在，漏读会让关键词条目失去触发条件。
   const book = body.character_book ?? (body.entries !== undefined ? body : undefined)
   if (book !== null && typeof book === 'object' && !Array.isArray(book)) {
     const rawEntries = (book as Record<string, unknown>).entries
@@ -481,18 +372,13 @@ export function convertStToModuleWithReport(
       const rawSecondary = entry.secondary_keys ?? entry.keysecondary
       const secondaryKeys = Array.isArray(rawSecondary)
         ? rawSecondary.map(key => prepareStText(String(key), cardName, false)).filter((key) => key.trim().length > 0) : []
-      // 常驻兼容：ST 编辑器内部格式用 constant，角色卡（CCv2/CCv3）world entries 用 add_always。
       const constant = entry.constant === true || entry.add_always === true
-      // 启用兼容：disable 是 ST 编辑器内部格式（disable=true 禁用），enabled 是角色卡格式。
       const enabled = entry.disable !== undefined ? entry.disable !== true : entry.enabled !== false
-      // ST 降序选择候选后 unshift，最终正文低 order 在前；选择优先级留给选择器。
       const stOrder = typeof entry.insertion_order === 'number'
         ? entry.insertion_order
         : (typeof entry.order === 'number' ? entry.order : 100)
       const ext = entry.extensions !== null && typeof entry.extensions === 'object' && !Array.isArray(entry.extensions)
         ? entry.extensions as Record<string, unknown> : {}
-      // 字段别名收敛：每个作用域内按「主名 → 兼容别名」取首个非 undefined 值，
-      // extensions 整体优先于条目顶层；用 !== undefined 判定，false/0 不当缺省丢弃。
       const option = (...names: string[]): unknown => {
         for (const scope of [ext, entry]) {
           for (const name of names) if (scope[name] !== undefined) return scope[name]
@@ -512,7 +398,6 @@ export function convertStToModuleWithReport(
         excludeRecursion: 'exclude_recursion', preventRecursion: 'prevent_recursion',
         delayUntilRecursion: 'delay_until_recursion', useGroupScoring: 'use_group_scoring',
       })) {
-        // ST 内嵌 extensions 的导出形状为蛇形（use_probability）；既有驼峰拼写仍是主名。
         const value = option(source, target, ...(target === 'useProbability' ? ['use_probability'] : []))
         if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') activation[target] = value
       }
@@ -523,10 +408,6 @@ export function convertStToModuleWithReport(
       ].filter(([snake, camel]) => option(snake!, camel!) === true).map(([, , key]) => key!)
       if (scanVariables.length > 0) activation.scanVariables = scanVariables
       const sourceRole = original.role
-      // 角色过滤（ST 1.19 条目级条件）：真实形态是嵌套对象 `{ names, tags, isExclude }`
-      // （world-info.js:2125-2132 规范化、:4815-4843 求值），不是三个顶层字段。本项目没有
-      // 「运行时切换角色」这一层（预设与角色在导入期绑定），因此不实现过滤、也不据此跳过
-      // 条目（避免静默丢失），只保留原始字段并对实际启用的条目显式告警。
       const rawFilter = entry.characterFilter
       const filterSource = rawFilter !== null && typeof rawFilter === 'object' && !Array.isArray(rawFilter)
         ? rawFilter as Record<string, unknown> : undefined
@@ -555,17 +436,11 @@ export function convertStToModuleWithReport(
         entryCodes.push('system-role-downgrade')
         note('st-worldbook-role', 'DSH pre-step 不接受 system 角色：世界书 system 消息降级为 user，原角色保留在 source.original', { entryId: sourceId, field: 'role' })
       } else if (sourceRole === 2) {
-        // assistant 只能由模型侧事件产生：导入期就降级，运行时出口不会再出现非法角色。
         entryCodes.push(ST_ROLE_DOWNGRADE_CODE)
         noteInfo('st-worldbook-role-assistant', 'DSH pre-step 只接受 user 角色：世界书 assistant 消息降级为 user，原角色保留在 source.original.role', { entryId: sourceId, field: 'role' })
       }
-      // STscript 自动化与 outlet：ST 独立世界书的这两个字段是**顶层驼峰**
-      // （automationId / outletName），编辑器内部格式写在 extensions 蛇形别名里——只查蛇形
-      // 会漏检真实信号。两者都只保留事实，不作为注入依据。
       const rawAutomationId = option('automation_id', 'automationId')
       const rawOutletName = option('outlet_name', 'outletName')
-      // 两个字段的类型都是字符串（STscript 脚本名 / outlet 名）：非字符串形态（数字 0、
-      // 布尔、对象）视为未设置——否则 String(0)/String(false) 非空会被误报成依赖自动化。
       const automationId = typeof rawAutomationId === 'string' ? rawAutomationId.trim() : ''
       const outletName = typeof rawOutletName === 'string' ? rawOutletName.trim() : ''
       if (automationId.length > 0) original.automationId = rawAutomationId
@@ -578,8 +453,6 @@ export function convertStToModuleWithReport(
       }
       if (automationId.length > 0) {
         entryCodes.push('automation-dependent')
-        // 无主键且非常驻的条目在 ST 侧同样只能靠自动化触发：文案必须说明它不会自动注入，
-        // 否则「保留了字段」会被读成「内容还在生效」。
         const onlyAutomation = keys.length === 0 && secondaryKeys.length === 0 && constant !== true
         note('st-worldbook-automation', onlyAutomation
           ? '该条目依赖 STscript 自动化触发，本项目不执行自动化；它没有主键也非常驻，因此不会自动注入'
@@ -610,10 +483,6 @@ export function convertStToModuleWithReport(
         codes: entryCodes })
     }
   }
-  // ST 的角色深度提示词（char-data.js:73-76：{ prompt, depth, role }）：ST 只在群聊里
-  // 自动注入（group-chats.js:459-464），world-info 的 matchCharacterDepthPrompt 也读它。
-  // 本项目没有群聊：默认注入会造成「ST 不注入而我们注入」的反向不等价，因此保留为一条
-  // **禁用**配置——内容、来源与原因码都在产物里，用户可手动启用；正文不进模型上下文。
   const depthPromptRaw = extensions?.depth_prompt
   const depthPromptSource = depthPromptRaw !== null && typeof depthPromptRaw === 'object' && !Array.isArray(depthPromptRaw)
     ? depthPromptRaw as Record<string, unknown> : undefined
@@ -636,8 +505,6 @@ export function convertStToModuleWithReport(
   const firstMes = clean(bodyText('first_mes'))
   if (firstMes.length > 0) {
     sourceInputs += 1
-    // 开场白：ST 的 assistant 侧开场白在 pre-step 降级为 user + 每会话一次
-    // （dedupe=session 避免每轮重复注入），原角色仅作来源记录。
     configs.push({
       id: 'first-mes', name: '开场白', strategy: 'static', order: -40, text: firstMes,
       layer: 'pre-step', mergeMode: 'merged', role: ST_PRE_STEP_ROLE, position: 'before-all', dedupe: 'session',
@@ -648,8 +515,6 @@ export function convertStToModuleWithReport(
       classification: 'degraded', codes: [ST_ROLE_DOWNGRADE_CODE] })
     noteInfo('st-first-mes-role', 'DSH pre-step 只接受 user 角色：ST 开场白降级为 user，原角色保留在 source.original.role', { entryId: 'first_mes', field: 'first_mes' })
   }
-  // 备用开场白（alternate_greetings）：首条已启用；备用条目转禁用配置（UI 可切换启用，
-  // fallback 起点——引擎按 order 排序，同一 dedupe=session 身份不重复注入）。
   const alternateGreetings = Array.isArray(body.alternate_greetings)
     ? (body.alternate_greetings as unknown[]).map((item) => typeof item === 'string' ? item : '').map(clean).filter((item) => item.length > 0)
     : []
@@ -683,13 +548,6 @@ export function convertStToModuleWithReport(
     const rawId = typeof prompt.identifier === 'string' ? prompt.identifier : ''
     const sourceId = rawId.length > 0 ? rawId : `prompt-${index + 1}`
     sourceInputs += 1
-    // ST 系统/标记条目丢弃（计数供 meta 审计）：
-    //  - marker: true = ST 权威位置标记信号，content 不发送给模型（ST 以运行时
-    //    内容填充该位置）——marker 标志优先于 identifier 判定；
-    //  - SPresetSettings = 旧版 ST 预设设置 dump（正则脚本/扩展配置），无论
-    //    marker 标志整体丢弃；
-    //  - 非 marker 的 main/nsfw 等同名条目保留——社区预设存在借名装真实
-    //    提示词的合法用法（enabled 状态照常转换）。
     if (prompt.marker === true || rawId === 'SPresetSettings') {
       if (rawId.length > 0) droppedMarkers.push(rawId)
       recordEntry({ sourceId, sourceIndex: index, classification: 'excluded', codes: ['marker-dropped'] })
@@ -701,32 +559,20 @@ export function convertStToModuleWithReport(
       continue
     }
     const id = rawId.length > 0 && !/^[0-9a-f-]{36}$/i.test(rawId) ? rawId : `st-prompt-${index + 1}`
-    // ST 角色：system=系统消息（进 system-section 层，pre-step 无 system 角色）；
-    // user/assistant/model 进 pre-step，但 pre-step 只发出 user——ST 的 assistant
-    // 与 'model'（第三方扩展角色）在导入期统一降级，原角色仅作来源记录。
     const stRole = typeof prompt.role === 'string' ? prompt.role : 'system'
     const preStep = stRole !== 'system'
     const role = preStep ? ST_PRE_STEP_ROLE : 'system'
     const roleDowngraded = preStep && stRole !== 'user'
-    // ST 的 prompts[].system_prompt 是「内置/全局 prompt」的管理位（不可删除、不参与导出、
-    // 不在 append 候选里），发送角色与位置仍由 role 与 prompt_order 决定
-    // （openai.js:1187-1257、PromptManager.js:1723-1729）。因此只保留事实、不改层归属。
     const systemPromptFlag = prompt.system_prompt === true
-    // RELATIVE 注入顺序 = prompt_order 数组顺序（ST 忽略 injection_order）；
-    // 无映射时按数组索引，保持 ST 预设内相对顺序。顺序意图在出口统一写进顶层 configOrder。
     stSequences.set(id, ((rawId.length > 0 ? orderIndex.get(rawId) : undefined) ?? (ordered ? orderIndex.size + index : index)) * 10)
     const base = {
       id,
       name: typeof prompt.name === 'string' && prompt.name.length > 0 ? prompt.name : id,
-      // 保留 SillyTavern 启用状态：prompt_order 禁用标记优先，其次 prompts 内 enabled。
-      // 注意用原始 identifier 查表（UUID 会被 id 生成规则替换为 st-prompt-N，查生成 id 永远 miss）。
       enabled: (ordered ? orderEnabled.get(rawId) === true : prompt.enabled !== false)
         && !(Array.isArray(prompt.injection_trigger) && prompt.injection_trigger.length > 0),
       strategy: 'static',
-      // pre-step 卡不在卡里表达先后（顺序只由 configOrder 决定）；system-section 卡统一落档位。
       ...(preStep ? {} : { order: SYSTEM_SECTION_SLOT }),
       text: content,
-      // 来源元数据承载深度、触发、原角色与 system_prompt 管理位。
       params: { source: { format: 'sillytavern', id: sourceId, original: {
         position: prompt.injection_position ?? 0, depth: prompt.injection_depth ?? 4,
         order: prompt.injection_order ?? 100, role: stRole,
@@ -772,16 +618,10 @@ export function convertStToModuleWithReport(
       codes })
   }
 
-  // modules 按需组装：prompt-config-engine 始终。
   const modules = ['rule-engine', 'module-import-tools']
   if (configs.some((config) => config.strategy === 'context-activation')) modules.push('module-rule-tools', 'module-file-tools')
   modules.push('module-variable-tools', 'tool-config-engine')
   const moduleConfigs: Record<string, Record<string, unknown>> = {}
-  // enable_web_search 的落点：
-  //   true  → **本插件不再组装任何 web 工具行**：`tool-web` 已随「与预设彻底解耦」从模块库
-  //           退役，联网能力由会话原有的官方预设提供。这里只如实报告，不静默当作已启用。
-  //   false → 一条 tool-visibility 声明兜住「宿主 / 其他模块仍装配了 web 工具」的情形：
-  //           同一份 deny 名单同时裁目录、SDK 正文与执行面，不再拆成三条规则。
   if (record.enable_web_search === true) {
     noteInfo('st-web-search-preset-provided', 'enable_web_search: true —— web 工具行已从模块库退役，本插件不再组装；请确认会话预设装配了 web 工具', { field: 'enable_web_search' })
   } else if (record.enable_web_search === false) {
@@ -791,25 +631,17 @@ export function convertStToModuleWithReport(
   }
 
   const moduleId = stModuleId(baseName)
-  // 出口不变量：pre-step 只发出 user。各来源路径已在生成时逐条降级（原角色进
-  // source.original）；这里兜住任何遗漏，保证写进 module.yml 的角色可注入。
   for (const config of configs) {
     if (config.layer !== 'pre-step' || config.role === ST_PRE_STEP_ROLE) continue
     const requested = config.role
     config.role = ST_PRE_STEP_ROLE
     noteInfo('st-pre-step-role-fallback', `DSH pre-step 只接受 user 角色：${String(config.id)} 声明的 ${JSON.stringify(requested)} 已降级为 user`, { entryId: String(config.id), field: 'role' })
   }
-  // 未定义自定义宏登记：卡内文本引用了但无变量源的 {{key}}（非内置 / 非运行时宏）
-  // → 预设 variables 空值占位——插值替换为空不留字面；模板变量卡片可编辑默认值；
-  // 模块变量工具可在运行时显式更新相应的持久值。
   const MACRO_RE = /\{\{([A-Za-z0-9_.\u4e00-\u9fff-]+)\}\}/g
-  // 判定基准是「登记开始时的变量表」：同一宏在后续条目里仍算未解析，诊断才能定位到
-  // 每一条受影响的条目；登记动作本身幂等。
   const declaredKeys = new Set(Object.keys(variables).map((key) => key.toLowerCase()))
   const knownKeys = new Set(declaredKeys)
   const hasMacroSource = (key: string): boolean =>
     declaredKeys.has(key.toLowerCase()) || isReservedInterpolationName(key)
-  /** 登记未定义宏为空占位；返回识别到的未解析宏名（空数组表示全部已有来源）。 */
   const registerMacros = (raw: unknown): string[] => {
     const missing: string[] = []
     MACRO_RE.lastIndex = 0
@@ -822,7 +654,6 @@ export function convertStToModuleWithReport(
     }
     return missing
   }
-  /** 键宏诊断文案：不记录键正文与卡片内容，只说明失效原因与恢复路径。 */
   const KEY_MACRO_MESSAGE = '世界书触发键含未解析的 ST 宏：已登记为空占位，在「模板变量」中赋值后该键才会命中'
   for (const config of configs) {
     const params = config.params as Record<string, unknown> | undefined
@@ -834,9 +665,6 @@ export function convertStToModuleWithReport(
       ...(typeof configRecord.params?.text === 'string' ? [configRecord.params.text] : []),
     ]
     for (const raw of texts) registerMacros(raw)
-    // 触发键与正文共用同一份排除集与同一张变量表：ST 匹配前会对主键/副键求值
-    // （world-info.js:4915/4947），键里的 {{user}} 之类无源宏在本项目同样按空值处理，
-    // 不再以字面量参与匹配；受影响条目逐条产出可定位诊断。
     if (config.strategy === 'context-activation') {
       const entryId = worldBookSources.get(String(config.id))
       for (const [field, value] of [['keys', configRecord.params?.keys], ['secondaryKeys', configRecord.params?.secondaryKeys]] as const) {
@@ -863,9 +691,6 @@ export function convertStToModuleWithReport(
     },
     ...(reportTruncated ? { truncated: true } : {}),
   }
-  // 顺序的唯一来源是 module.yml 顶层的 configOrder：每张卡的顺序意图（ST prompt 卡取
-  // prompt_order 名次，其余卡取各自既有的 order 值）按升序编号。卡里的顺序字段只保留
-  // system-section 的官方档位，pre-step 不再带 order——先后从此只有一处表达。
   const sequenceIntent = (config: Record<string, unknown>): number => {
     const st = stSequences.get(String(config.id))
     if (st !== undefined) return st
@@ -875,7 +700,6 @@ export function convertStToModuleWithReport(
     [...configs].sort((left, right) => sequenceIntent(left) - sequenceIntent(right))
       .map((config, index) => [String(config.id), index * 10]),
   )
-  // 规则在出口一次成型：每条内容的注入动作 payload + 三条 Web 防护规则，直接就是 rules[]。
   const rules: RuleDefinition[] = [
     ...configs.map(config => promptConfigToRule(config as unknown as PromptConfigSpec)), ...webRules,
   ]
@@ -884,16 +708,12 @@ export function convertStToModuleWithReport(
     for (let suffix = 2; rules.some(rule => rule.id === id); suffix++) id = `st-persona-${suffix}`
     rules.push({ id, then: [{ id: 'persona', kind: 'persona', prefix: '', complete: false }] })
   }
-  // 与写盘链路同一道校验：不合法在这里失败，不留给物化阶段。
   compileRules(rules)
-  // 预设名优先取卡片 name 字段；缺失/空白时回退文件名（去 .json 的 baseName）。
   const spec: ModuleSpec = {
     id: moduleId,
     name: `${cardName || baseName}（SillyTavern 转换）`,
     version: '1.0.0',
     engineCompat: '>=0.4.2',
-    // 来源标记：角色管理页据此列出「从 SillyTavern 导入的预设」；
-    // stDroppedMarkers 审计丢弃的系统/标记条目（SPresetSettings 等）。
     meta: {
       source: 'sillytavern',
       ...(stWarnings.length > 0 ? { stWarnings } : {}),
@@ -908,21 +728,11 @@ export function convertStToModuleWithReport(
   return { spec, report }
 }
 
-/** 合并报告的一个来源：显示名 + 该来源的最终 id 映射（来自 {@link mergeStModulesWithReport}）。 */
 export interface MergeReportSource {
-  /** 来源显示名（上传文件显示名，不含绝对路径）。 */
   sourceName: string
-  /** 该来源的 promptConfigs 下标 → 合并后的最终 id。 */
   idMap?: Map<number, string>
 }
 
-/**
- * 多文件导入合并各自报告：条目/诊断有界截断、计数求和。
- *
- * 传入 `sources` 时，条目的 `targetId` 被重写为**合并后的最终 id**（消费
- * `mergeStModulesWithReport` 的同一份映射），并补上来源显示名与来源序号；
- * 诊断的 `targetId` 同样按映射定位。不传时保持旧行为（不重写）。
- */
 export function mergeStConversionReports(
   reports: StConversionReport[],
   sources: MergeReportSource[] = [],
@@ -969,10 +779,6 @@ export function mergeStConversionReports(
   }
 }
 
-/** ST 导入预设 id：必须是官方 agent-presets 可发现的目录名（形状判据见
- *  `shared/module-ids.ts` 的 `isModuleId`——含中文的目录会被宿主 discovery
- *  静默跳过，会话 resume 报 preset not found）。文件名 slug 化（去中文）；纯中文名退化为
- *  st-<文件名短哈希>（唯一且合法）；显示名 name 仍保留中文原名。 */
 export function stModuleId(baseName: string): string {
   const slug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   return slug || `st-${createHash('sha1').update(baseName).digest('hex').slice(0, 6)}`

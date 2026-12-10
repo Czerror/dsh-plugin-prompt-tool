@@ -1,4 +1,3 @@
-/** 官方待注入消息的逐文件过滤；不读取或改写会话历史。 */
 import { instructionBlocks } from '../../engine/instruction-blocks.mjs'
 
 const isRecord = (value: unknown): value is Record<string, any> =>
@@ -10,10 +9,6 @@ interface Change {
   [key: string]: unknown
 }
 
-/**
- * 路径来自 source.changes；标题仅用于定位正文，不用于恢复官方加载状态。
- * 重复标题、未知包装或来源与段落不一致时原样放行，避免误删其他文件。
- */
 export function filterOfficialInstructionMessages(
   messages: unknown[],
   isDisabled: (path: string, source: Record<string, unknown>) => boolean,
@@ -35,7 +30,6 @@ export function filterOfficialInstructionMessages(
     if (!changes.every(change => isRecord(change) && typeof change.path === 'string'
       && ['set', 'replace', 'remove'].includes(change.action)) || !Array.isArray(message.content)) return keepOriginal()
     const entries = changes as Change[]
-    // 替代基线的移除由共同引言表达，没有逐文件正文区间；不能把正文示例当移除段落。
     if (source.baseline === true && entries.some(entry => entry.action === 'remove')) return keepOriginal()
     const counts = new Map<string, number>()
     const keyOf = (path: string, action: string) => `${action}\0${path}`
@@ -86,7 +80,6 @@ export function filterOfficialInstructionMessages(
   return { messages: changed ? filtered : messages, diagnostics }
 }
 
-/** 只替换官方包装首行导语；正文、角色、source 与 change 元数据均保持。 */
 export function adaptOfficialInstructionIntros(
   messages: unknown[],
   introOf: (source: Record<string, unknown>) => string | undefined,

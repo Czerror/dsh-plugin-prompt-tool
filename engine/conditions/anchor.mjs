@@ -7,7 +7,6 @@ import { UNAVAILABLE } from './availability.mjs'
 const SUBJECTS = ['userMessage', 'assistantReasoning', 'assistantText', 'toolResult']
 const FIELDS = new Set(['subject', 'keys', 'secondaryKeys', 'caseSensitive', 'wholeWords', 'useRegex', 'logic', 'mode', 'wordBoundary', 'fallbackAfter', 'after'])
 
-/** 按所选来源取正文；缺少该来源的内容块不算一次相应输出。 */
 function outputText(subject, event, message) {
   if (subject === 'userMessage') {
     if (event.type !== 'user/message' || message.role !== 'user' || message.source?.kind !== 'user' || message.source?.plugin !== undefined) return undefined
@@ -19,7 +18,6 @@ function outputText(subject, event, message) {
   return blocks.length === 0 ? undefined : blocks.map(block => typeof block.text === 'string' ? block.text : '').join('\n')
 }
 
-/** 从当前可见、已结算消息重建确认；关联只从目标实际投递的日志序号之后开始。 */
 export function createAnchorPredicate(options = {}, context = {}) {
   for (const key of Object.keys(options)) if (!FIELDS.has(key)) throw new TypeError(`anchor: unknown field ${key}`)
   const subject = options.subject ?? 'assistantReasoning'

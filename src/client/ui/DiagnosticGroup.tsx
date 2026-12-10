@@ -2,7 +2,6 @@ import { useId, useState, type ReactNode, type Ref } from 'react'
 import { IconChevronDownOutlineRegular } from './icons.tsx'
 import css from './diagnostics.module.css'
 
-/** Render records on expansion. The rule navigator also opens specific ancestors on return. */
 export function DiagnosticGroup(props: {
   label: string
   meta?: ReactNode

@@ -1,11 +1,4 @@
-/**
- * 引擎参数卡、模块列表与通用 UI 控件相关的 UI 文案分区（命名空间 `prompt-tool`）。
- *
- * 约定（与 locales.ts 相同）：zh 是键类型事实源，en 用 Record<keyof typeof zh, string>
- * 强制键集一致；只放用户可见文案，provider/model id、路径、用户内容、协议 code 不进字典。
- */
 export const PARAMS_ZH = {
-  // 共享参数目录（shared/engine-params.ts）只给键名，显示标签一律 `param.<键>`。
   'param.modelProvider': '模型服务商',
   'param.modelName': '模型',
   'param.subagentModelProvider': '本地子代理请求服务商',
@@ -33,7 +26,6 @@ export const PARAMS_ZH = {
   'param.instructionHintSuffixTemplate': '附加提示模板',
   'param.instructionHintMessageTemplate': '消息提示模板',
 
-  // 参数卡通用文案。
   'param.hint': '{param}：{label}。空文本/列表回落模块默认；保存后用于后续 generation。',
   'param.inheritPresetDefault': '继承模块默认',
   'param.on': '开启',
@@ -47,17 +39,14 @@ export const PARAMS_ZH = {
   'modules.group.instruction-hint': '指令路径提示',
   'modules.group.tool-git-bash': 'Git Bash',
 
-  // 能力与模板创建菜单（EngineModuleList）。
   'modules.addTemplates': '添加注入模板',
   'modules.addTemplatesButton': '模板',
   'modules.addCapability': '添加能力 / 工具模块',
   'modules.addCapabilityItem': '添加模块 · {id}',
   'modules.createRecipeItem': '连锁创建 · {id}',
-  // 共享设置区的能力参数分组标题（按真实能力 card 分组，不另抄键表）。
   'modules.group.str-replace-editor': '编辑器',
   'modules.group.tool-config-engine': '工具配置',
   'modules.group.subagent-delegation': '子代理授权',
-  // 层设置区：参数分组标题按 card 派生，能力装配状态与移除入口都在本层设置区内。
   'modules.group.prompt-defaults': '提示词生成默认值',
   'modules.group.main-model': '主模型',
   'modules.group.subagent-model': '子代理模型',
@@ -69,8 +58,6 @@ export const PARAMS_ZH = {
   'modules.layer.removeTitle': '移除「{id}」能力？',
   'modules.layer.removeDesc': '从该模块移除该能力：模块声明与行配置一起移除，它的参数不再生效；其他能力与本层配置不受影响。',
 
-  // 声明面（ADR-0014）：通用资产卡未声明某节时只给添加入口；写路径建立声明后卡片随即出现。
-  // 指令卡参数组不走这里，它始终渲染，提示只用 `declare.createHint`。
   'declare.add': '添加{name}',
   'declare.createHint': '该模块尚未声明这一节；用下面的编辑器创建第一项并保存，服务端随即建立声明。',
 }
@@ -135,8 +122,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.layer.removeTitle': 'Remove the "{id}" capability?',
   'modules.layer.removeDesc': 'Removes this capability from its module: the module declaration and its row config go away and its parameters stop applying; other capabilities and this layer configs are unaffected.',
 
-  // Declaration surface (ADR-0014): an undeclared general asset card shows only an add entry; the write path creates the declaration.
-  // The instruction card's parameter groups always render and use `declare.createHint` only.
   'declare.add': 'Add {name}',
   'declare.createHint': 'This module does not declare this section yet; create the first item in the editor below and save — the server then establishes the declaration.',
 }

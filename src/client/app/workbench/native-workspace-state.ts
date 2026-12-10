@@ -1,13 +1,11 @@
 import { createWorkspaceBrowseState } from '../workspace/workspace-browse-state.ts'
 
-/** 三个入口共享导航；正文草稿归数据 owner。 */
 export function createWorkspaceViewState() {
   return { browse: createWorkspaceBrowseState() }
 }
 
 export type WorkspaceViewState = ReturnType<typeof createWorkspaceViewState>
 
-/** 只绑定实际可见槽位；隐藏的右侧 tab 不得改变操作会话。 */
 export function createNativeWorkspaceState() {
   let snapshot = { active: false }
   const surfaces = new Set<symbol>()

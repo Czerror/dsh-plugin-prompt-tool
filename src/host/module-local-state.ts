@@ -1,4 +1,3 @@
-/** 已安装模块的具名 YAML 文件读写。 */
 import { lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertPlain, ModuleWriteError } from './module-write.ts'
@@ -38,7 +37,6 @@ export function removeNamedRuleFile(directory: string, name: string): void {
   unlinkSync(file)
 }
 
-/** 仅用于尚未发布的安装候选。 */
 export function initializeNamedModuleFiles(directory: string, files: Record<string, string>): void {
   mkdirSync(join(directory, RULES_DIR))
   for (const [name, text] of Object.entries(files)) writeNamedRuleFile(directory, name, text)

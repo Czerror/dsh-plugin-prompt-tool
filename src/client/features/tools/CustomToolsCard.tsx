@@ -1,4 +1,3 @@
-/** 工具管理（tool-pipeline 层）：自定义工具定义。 */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
@@ -15,26 +14,20 @@ import featureCss from './tools.module.css'
 
 const styles = { ...sharedCss, ...featureCss }
 
-/** 工具草稿与保存由常驻页面持有；设置区只渲染同一份编辑内容。 */
 export function useCustomToolsEditor(props: {
   t: PromptToolTranslate
   onNotice: (kind: 'ok' | 'error', message: string) => void
   disabled?: boolean
-  /** **主语由归属方给**：`moduleId` 是这张卡所属模块＝每次请求的主语（读、写、草稿表都按它）；
-   *  没有归属模块时调用方不渲染本卡，草稿与请求都不会以空主语发出。 */
   moduleId?: string
   drafts?: WorkspaceDrafts
   onChooseTemplate?: (anchor: HTMLButtonElement) => void
-  /** 声明面明确未声明 `customTools`（＝本卡处于「创建第一节」模式）：照旧不发这次读（发了也是 400）。 */
   undeclared?: boolean
-  /** 创建模式下首次成功写盘后回调：调用方据此重读 `/meta`，卡片随即按正常形态出现。 */
   onDeclared?: () => void
 }): { content: ReactNode } {
   const { t } = props
   const moduleId = props.moduleId
   const undeclared = props.undeclared === true
   const editor = useMemo((): ToolsEditorDraft => {
-    // 无主语：不建工具草稿（空串键会与真模块混用），给一份不落表的空草稿。
     if (moduleId === undefined) return createToolsEditorDraft()
     const retained = props.drafts?.tools.get(moduleId)
     if (retained !== undefined) return retained
@@ -54,13 +47,9 @@ export function useCustomToolsEditor(props: {
   const [saveError, setSaveError] = useState(editor.saveError)
   const [publication, setPublication] = useState({ pending: editor.publicationPending === true, error: editor.publicationError })
   const disabled = props.disabled === true || loading || loadError.length > 0
-  // 卸载只抑制旧视图提示，共享草稿仍接纳保存结果。
   const active = useRef(true)
-  // owner 在渲染期建，但它的 `changed` 要调渲染镜像；镜像每次渲染重建，故用 ref 取最新的那个。
   const refreshRef = useRef<() => void>(() => {})
   const owner = useMemo(() => createToolsEditor(moduleId ?? '', editor, {
-    // 第三个实参 = `x-module-id`：主语＝这张卡所属的模块。服务端**没有任何回退**
-    // （未声明就是没有目标，模块类端点按空目标拒绝），所以这个实参必须带，且只能带该模块的 id。
     reader: { load: () => readCustomTools(moduleId ?? '', undeclared) },
     request: (body) => bridgeCall('customTools', body, moduleId ?? ''),
     isCurrent: () => active.current,
@@ -79,19 +68,16 @@ export function useCustomToolsEditor(props: {
   refreshRef.current = refresh
   useEffect(() => {
     active.current = true
-    // 模板入口由 data owner 写同一份草稿；它只能通过这里回到视图的渲染镜像。
     editor.refresh = refresh
     refresh()
     const cleanup = (): void => {
       active.current = false
       if (editor.refresh === refresh) editor.refresh = undefined
     }
-    // 无主语：不发模块类请求（卡片由 canEditSubject 判定为只读）。
     if (moduleId === undefined) return cleanup
     void owner.load()
     return cleanup
   }, [editor, owner, refresh, moduleId])
-  /** 工具改动只在可编辑时落到草稿；owner 负责草稿与重渲染。 */
   const updateTools = (next: ToolDraft[]): void => { if (!disabled) owner.mutate(next) }
   const save = (): void => {
     if (moduleId === undefined || disabled || editor.saving || deepEqual(editor.tools, editor.saved)) return
@@ -103,7 +89,7 @@ export function useCustomToolsEditor(props: {
     void owner.save().then((customResult) => {
       if (!active.current || !customResult?.ok) return
       props.onNotice(editor.publicationPending ? 'error' : 'ok', editor.publicationError ?? (editor.publicationPending ? t('publication.pending') : t('customTools.saved', { count: editor.saved.length })))
-    }).catch(() => { /* 工具草稿保留失败原因，重挂后仍可回显。 */ })
+    }).catch(() => {})
   }
   const autosave = useAutosave(moduleId ?? '', save)
   const focusSelection = (): void => {
@@ -112,7 +98,6 @@ export function useCustomToolsEditor(props: {
       target?.focus()
     })
   }
-  /** 创建使用草稿当前值，连续点击即使尚未重渲染也不会相互覆盖。 */
   const createTool = (): void => {
     if (saving) return
     if (disabled || !editor.loaded) {
@@ -222,7 +207,6 @@ export function useCustomToolsEditor(props: {
   ) }
 }
 
-/** 独立使用时仍由当前组件持有草稿，工作台通过页面钩子持有。 */
 export function CustomToolsCard(props: Parameters<typeof useCustomToolsEditor>[0]): ReactNode {
   return useCustomToolsEditor(props).content
 }

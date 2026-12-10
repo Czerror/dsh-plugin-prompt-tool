@@ -2,7 +2,6 @@ import { labelOf } from './shared.mjs'
 import { matchesAgentScope } from '../layers.mjs'
 import { assertReplacePatch } from '../schema.mjs'
 
-/** 浅合并或整体替换；unset 只删除值仍等于声明期望的键，保留其他来源的覆盖。 */
 function applyAgentRequestParams(params, base) {
   const patch = params.patch ?? {}
   if (params.replace === true) return { ...patch }
@@ -27,7 +26,6 @@ export function prepareRequestParams(action, plugin) {
   if (unset !== undefined && (unset === null || typeof unset !== 'object' || Array.isArray(unset))) {
     throw new TypeError(`${plugin}: ${label}.unset must be an object of { key: expectedValue }`)
   }
-  // 只接受布尔值，避免错误配置静默退化为浅合并。
   if (action.replace !== undefined && typeof action.replace !== 'boolean') {
     throw new TypeError(`${plugin}: ${label}.replace must be a boolean (省略 = false) — got ${JSON.stringify(action.replace)}`)
   }

@@ -1,4 +1,3 @@
-/** SELF 派生快照：骨架与事实共享，运行身份只在模型出口加入。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -22,7 +21,6 @@ export interface SoulSelfParts {
   facts: Array<{ id: string; text: string }>
 }
 
-/** 变化投递只比较实际获准展示的业务内容，不包含诊断遥测。 */
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
   if (!agent?.session?.id) throw new Error('SELF 缺少实际 Agent 身份')
   const ids = new Set<string>()

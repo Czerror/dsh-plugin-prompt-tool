@@ -1,4 +1,3 @@
-/** 有界导入队列：读取、暂存、预览和提交共享生命周期；结束与跳过明确分开。 */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StConversionReport, StOrderGroupCandidate } from '../../shared/bridge-contract.ts'
 import { MAX_BRIDGE_BODY_BYTES } from '../../shared/bridge-contract.ts'
@@ -113,7 +112,6 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       setKinds(response.kind === 'kinds' ? response.kinds : undefined)
       if (response.kind === 'ready') {
         const state: ImportPreviewState = { ...request, sourceDigest: response.sourceDigest ?? '', previewRevision: response.previewRevision, report: response.report, summary: response.summary, groupCharacterId: selected.current.promptOrderCharacterId }
-        // 服务端提供默认的新身份。确认始终绑定这一份预览，不自动改成覆盖。
         selected.current = { ...selected.current, targetId: response.summary?.targetId ?? selected.current.targetId, targetName: response.summary?.targetName ?? selected.current.targetName }
         setChoices(selected.current)
         ready.current = state
@@ -237,7 +235,6 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     setError('')
     setPhase('idle')
   }, [release])
-  /** 只重试已安装模块的运行发布；不重新导入。 */
   const retryPublication = useCallback(async (): Promise<void> => {
     if (submitting.current || result.current === undefined) return
     submitting.current = true

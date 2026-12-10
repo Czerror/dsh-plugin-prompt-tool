@@ -1,4 +1,3 @@
-/** 定向升级只生成候选，持久化仍由正式导入预览与重建事务拥有。 */
 import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
 import type { Document, YAMLSeq } from 'yaml'
 import { readFileSync } from 'node:fs'
@@ -13,7 +12,6 @@ import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 
-// 8431b2d7 有效提示资产基线；统一换行，用户未知正文必须先解决冲突。
 const ASSET_BASELINES: Record<string, string> = {
   'assets/tools.md': '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
   'assets/ledger.md': 'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
@@ -21,7 +19,6 @@ const ASSET_BASELINES: Record<string, string> = {
 
 const RULE_IDS = ['soul-ledger-open', 'soul-check']
 const VARIABLE_IDS = ['ledger_open', 'ledger_seq']
-// 9007bf28 modules/soul/module.yml：只保留本次升级拥有的两个完整规则。
 const BASELINE = `rules:
   - id: soul-check
     name: 检查失败处置
@@ -153,7 +150,6 @@ export function previewSoulUpgrade(source: string, baseline: string, newSeed: st
     return doc
   })
   const [document, base, seed] = documents
-  // 候选必须独立展开别名，否则JS共享对象会同步掩盖YAML连带修改。
   const expected = JSON.parse(JSON.stringify(document!.toJS())) as Rule
   const conflicts: string[] = []
   const changes: { id: string; before: unknown; after: unknown }[] = []

@@ -1,4 +1,3 @@
-/** 模型通过完整规则事务编辑 moduleId 声明的模块，读写不展开或重造注入叶子。 */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
@@ -10,7 +9,6 @@ import { ModuleWriteError } from '../host/module-write.ts'
 import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
-// 动作与条件目录归唯一引擎编译器。
 import { getRuleEditorMeta } from '../../engine/rule-spec.mjs'
 
 const schema = {

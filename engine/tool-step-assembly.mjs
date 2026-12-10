@@ -21,12 +21,10 @@ const guardToolStep = exec => {
   return undefined
 }
 
-/** 多个真实装配入口共用一个公开服务适配，集合只封存一次。 */
 export function installToolStepAssembly(ctx, options) {
   const root = cordisRoot(ctx)
   if (!guardedRoots.has(root)) {
     guardedRoots.add(root)
-    // 已发行集合可被原服务保留；唯一拒绝闸随 root 释放，只读取弱关联步骤。
     root.inject(['tools'], child => { child.tools.guard(guardToolStep) })
   }
   let installation = installations.get(root)
@@ -55,7 +53,6 @@ function createInstallation(ctx) {
   const offPresentation = ctx.on('system-prompt/assemble', (_assembly, context, next) => {
     const current = assemblyCalls.getStore()
     if (current === undefined || current.context !== context) return next()
-    // 宿主在 waterfall 返回后固定提交正文，再接回模型工具 schema。
     return Promise.resolve(next()).then(current.settlePresentation)
   }, { global: true, prepend: true })
   const selected = agent => [...owners].filter(owner => owner.knows(agent))
@@ -131,13 +128,11 @@ function createInstallation(ctx) {
         try { signal?.throwIfAborted() } catch (error) { if (step) step.status = 'closed'; throw error }
         if (step?.status === 'closed') throw unavailable()
         if (step?.status === 'sealed') return snapshots.get(step)
-        // A service decorator may call an older adapter while the outer adapter is waiting for it.
         const forwarding = assemblyCalls.getStore()
         if (active && forwarding?.context !== undefined && forwarding.agent === agent && forwarding.step === step) {
           if (forwarding.method === value) throw unavailable()
           forwarding.signal?.throwIfAborted()
           const captured = forwarding.context
-          // Keep the context identity used by rule preparation and deferred catalog rendering.
           if (context !== captured || step !== undefined && (context.toolSet !== wrapped || context.modelSelection !== step.modelSelection)) {
             const adapted = { ...context, ...(step === undefined ? {} : { toolSet: wrapped, modelSelection: step.modelSelection }) }
             for (const key of Reflect.ownKeys(captured)) if (!Object.hasOwn(adapted, key)) delete captured[key]

@@ -6,7 +6,6 @@ import { useAnchoredPopoverStyle } from './anchored-popover.ts'
 import { useDialogFocus } from './dialog-focus.ts'
 import styles from './controls.module.css'
 
-/** 共享 picker 表面：缺 anchor 时居中模态；传 anchor 时 body 顶层跟随触发按钮。 */
 export function DialogSurface(props: {
   title: string
   ariaLabel?: string

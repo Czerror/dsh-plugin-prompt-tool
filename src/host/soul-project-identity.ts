@@ -64,7 +64,6 @@ function footprint(path: string) {
   return { path: canonical, common, identity: (common ? 'git:' : 'directory:') + revisionOf(JSON.stringify([target, stat.dev, stat.ino, stat.birthtimeMs])), stamp: JSON.stringify([...stamps]) }
 }
 
-/** 只缓存解析结果；每次同步读取重新核对目录、祖先和Git指针。 */
 export function createProjectIdentities(invalidate: (path: string) => void) {
   const entries = new Map<string, { snapshot: ReturnType<typeof footprint>; ready: boolean }>()
   const lifetime = new AbortController()
@@ -85,10 +84,9 @@ export function createProjectIdentities(invalidate: (path: string) => void) {
       return queue.run(path, async () => {
         lifetime.signal.throwIfAborted(); signal?.throwIfAborted()
         if (entries.get(path)?.ready) {
-          try { return read(path) } catch { /* 失效后仅由异步路径重新解析。 */ }
+          try { return read(path) } catch {}
         }
         const snapshot = footprint(path), entry = { snapshot, ready: false }
-        // 持久绑定保存canonical路径，首次准备也以相同键交付。
         path = snapshot.path
         entries.set(path, entry)
         try {

@@ -8,7 +8,6 @@ import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import css from './module-picker-cards.module.css'
 
-/** 页级创建项。 */
 export interface ModuleCreateItem {
   id: string
   label: string
@@ -44,15 +43,12 @@ function CreateCommands({ label, trigger, items, onSelect }: {
 
 const noExcludedCapabilities: readonly string[] = []
 
-/** 模块能力创建面板按调用方提供的模块限定写入。 */
 export function ModuleCapabilityCreateMenu(props: {
   store: ModuleFactsPort & ModuleActionsPort
   t: PromptToolTranslate
   moduleId: string
-  /** 创建菜单归属的层；只列该层未声明的能力。 */
   layer: string
   onCreated?: (capabilityId: string) => void
-  /** 该页面不提供创建的能力（受众视图差异，如仅主对话生效的能力）。 */
   excludeCapabilities?: readonly string[]
 }): ReactNode {
   const { store, t, moduleId, layer } = props

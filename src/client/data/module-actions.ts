@@ -3,7 +3,6 @@ import { BLANK_MODULE_TEMPLATE } from './module-subject.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 
-/** 能力变更后的发布重试请求：只重建，不重复 create/remove。 */
 export const capabilityRefreshBody = (moduleId: string): { refreshOnly: true; expectedModuleId: string } => ({ refreshOnly: true, expectedModuleId: moduleId })
 
 export type ModuleActionResult<T> = BridgeResult<T> & {
@@ -24,7 +23,6 @@ interface ModuleEnableState {
   refreshFailed: boolean
 }
 
-/** 模块修改与事实刷新共用保存队列；刷新失败不重放已提交的操作。 */
 export function createModuleActions(deps: {
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
@@ -106,7 +104,6 @@ export function createModuleActions(deps: {
       () => bridgeCall('moduleName', { name, expectedRevision, expectedModuleId: id }, id),
       ({ revision }) => refresh({ moduleId: id, revision, previousRevision: expectedRevision })),
     open: (id: string) => bridgeCall('moduleOpen', { id }),
-    /** 下列 refreshOnly 只重建运行实例，不重跑创建/改名/启用/删除。 */
     retryName: (id: string) => write(() => bridgeCall('moduleName', { refreshOnly: true }, id),
       ({ revision }) => refresh({ moduleId: id, revision })),
     retryClone: (id: string) => write(() => bridgeCall('moduleClone', { id, refreshOnly: true })),

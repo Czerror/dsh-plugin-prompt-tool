@@ -1,4 +1,3 @@
-/* 统一规则卡、条件树和条件卡/动作卡的私有样式。 */
 .workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--dsw-alias-label-primary); font: 12px/18px system-ui, sans-serif; font-feature-settings: "cv01", "ss03"; }
 .workspaceContainer { container: rule-workspace / inline-size; min-width: 0; block-size: 100%; min-block-size: 0; }
 .ruleWorkspace[data-canvas-workspace] { position: relative; display: flex; block-size: 100%; min-block-size: 0; background: radial-gradient(#343b486b .8px, transparent .8px) 0 0 / 20px 20px #0e1116; color: #e7edf6; }
@@ -107,7 +106,6 @@
 }
 @container rule-workspace (width < 30rem) {
   .ruleListPane:has(> .ruleList):not([hidden]) { inset-inline-end: 8px; }
-  /* Leave a readable strip of canvas above the editor and keep its fit control reachable. */
   .ruleWorkspace { --pt-inspector-top: max(var(--pt-canvas-top, 68px), calc(100% - min(28rem, 44%))); }
   .ruleWorkspace :global([data-instruction-inspector]), .ruleWorkspace .moduleSettingsInspector,
   .canvasSurface .definitionDrawer, .canvasSurface .ruleCanvas:not(:has([data-library-open])) > .ruleProperties {
@@ -212,7 +210,6 @@
 .stepClose:disabled { cursor: default; opacity: .4; }
 .stepAdd { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
 
-/* 拖拽排序：源卡半透明，落点按指针上/下半区给出上缘或下缘指示线（与 ui/controls.module.css 的 .configCard 同款）。 */
 .workspace [data-dragging] { opacity: .4; }
 .workspace [data-drop-before] { box-shadow: 0 -2px 0 0 var(--dsw-alias-state-business-primary); }
 .workspace [data-drop-after] { box-shadow: 0 2px 0 0 var(--dsw-alias-state-business-primary); }

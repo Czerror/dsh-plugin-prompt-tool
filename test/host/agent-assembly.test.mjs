@@ -1,5 +1,4 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-// 自建模块验证真实装配的主子隔离、热更新和故障恢复，不固定内置模块内容。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -26,10 +25,8 @@ const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
 const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
 
-/** 装配能力探针：装配只问「宿主是否提供该服务」，这里全部视为提供。 */
 const hasEveryService = () => true
 
-/** 只替代 Agent/模型驱动；注册、scope 路由与注入执行器使用真实实现。 */
 async function liveAssembly(t, enabledModules) {
   const root = new Context()
   await root.plugin(MemorySessionDataService)
@@ -161,8 +158,6 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   for (const [key, agent] of [['main', main], ['child', child]]) {
     const prepared = await prepareAssembly(moduleRoot, 'managed-chain', hasEveryService)
     releases.push(mountRuleSources(agent.ctx, [{ moduleId: 'managed-chain', rules: prepared.rules }]))
-    // 计数注入在挂载缝绑定之后：含 `phase` 的规则会在挂载时重绑（订阅模式从挂载缝的追踪器池
-    // 取实例），绑定之前放进产物里的 when 会被覆盖。
     const evaluate = prepared.rules[0].when
     prepared.rules[0].when = Object.assign(subject => { checks[key]++; return evaluate(subject) }, evaluate)
   }
@@ -458,7 +453,7 @@ function installFixture(id, definition, files = {}) {
   for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body)
   const text = JSON.stringify(definition)
   let snapshot
-  try { snapshot = loadModuleDefinition(dir) } catch { /* 尚未安装的夹具从完整定义物化。 */ }
+  try { snapshot = loadModuleDefinition(dir) } catch {}
   if (snapshot) commitModuleDefinition(snapshot, text)
   else {
     writeFileSync(join(dir, 'module.yml'), text)

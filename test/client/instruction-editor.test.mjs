@@ -1,9 +1,3 @@
-/**
- * 指令文件编辑 owner 的 seam 回归（`src/client/data/instruction-editor.ts`）。
- *
- * 这些行为只在组合层成立：纯函数测试看不出「会话变了还在写」「冲突后没保留草稿」
- * 「策略 409 后仍用旧 revision」。断言落在注入的 request 载荷与 owner 的公共读数上。
- */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createInstructionEditor } from '../../src/client/data/instruction-editor.ts'
@@ -42,7 +36,6 @@ function makeEditor(responses = {}) {
   return { editor, calls, notices, setSession: (next) => { session = next } }
 }
 
-/** 一个已读入两个文件的 owner：两条都在同一上下文里、都已改过，可直接保存。 */
 function ready(responses) {
   const harness = makeEditor(responses)
   harness.editor.switchSession('session-a')
@@ -115,7 +108,6 @@ test('关闭编辑栏后只续写选中文件在途期间的新正文，采用�
 test('策略乐观并发：409 不更新快照，下一次请求仍带读取时的 revision', async () => {
   let attempt = 0
   const harness = makeEditor({
-    // 第一次 409，第二次成功：版本冲突不因重试而自愈，但用户再点一次应当带同一基线发出去。
     instructionsPolicy: () => {
       attempt += 1
       return attempt === 1

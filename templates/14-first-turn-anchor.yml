@@ -1,5 +1,3 @@
-# 直接匹配真实用户消息，再以普通动作注入自定义正文。
-# 确认词与正文由用户填写；复制分支可表达不同任务的注入规则。
 id: example-first-turn-anchor
 name: 示例：匹配后注入
 enabled: false
@@ -24,4 +22,4 @@ then:
       sourceKind: plugin
       form: notice
       params:
-        text: "" # 自定义正文
+        text: ""

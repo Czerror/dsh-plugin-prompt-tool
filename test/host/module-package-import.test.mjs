@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeHostContext } from '../fixtures/host-harness.mjs'
 
-// DSH_HOME 在加载被测模块前设置（风格一致；paths.ts 自 2026-10-16 起按调用求值，不再要求这个顺序），
-// 因此本文件用动态 import 加载 lib，避免污染真实用户预设目录。
 const home = mkdtempSync(join(tmpdir(), 'pt-package-import-'))
 process.env.DSH_HOME = home
 const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
@@ -17,7 +15,6 @@ const PREFIX = '/api/prompt-tool/settings'
 const PRESETS = join(storageRootOf(home), 'modules')
 
 function makeHarness() {
-  // 差异项用选项表达：本文件的 effect 要收集 disposer（after 统一释放），其余走 harness 默认值。
   return makeHostContext({ effect: (fn) => { const dispose = fn(); if (dispose) bridgeDisposers.push(dispose) } })
 }
 
@@ -57,7 +54,6 @@ async function importPackage(body) {
   const handler = register().get(`${PREFIX}/import-module-package`)
   assert.ok(handler, '/import-module-package 端点应注册')
   const res = fakeRes()
-  // 覆盖场景显式授权，并经实际预览取得本次提交凭据。
   const request = { ...body, overwrite: true }
   await handler(fakeReq({ ...request, preview: true }), res)
   if (res.status === 200 && JSON.parse(res.body).value?.state === 'ready') {
@@ -67,7 +63,6 @@ async function importPackage(body) {
   return { status: res.status, payload: JSON.parse(res.body) }
 }
 
-/** 合法模块包：定义只带 module.yml。 */
 function presetPackage(overrides = {}) {
   return {
     files: [
@@ -82,7 +77,6 @@ test('准备期被改动即拒写：预览后源内容变化，旧凭据提交�
   assert.ok(handler, '/import-module-package 端点应注册')
   const target = join(PRESETS, 'demo')
 
-  // 1) 用原始包预览并取得本次提交凭据（sourceDigest + previewRevision）。
   const previewRes = fakeRes()
   await handler(fakeReq({ ...presetPackage({}), overwrite: true, preview: true }), previewRes)
   assert.equal(previewRes.status, 200, previewRes.body)
@@ -90,7 +84,6 @@ test('准备期被改动即拒写：预览后源内容变化，旧凭据提交�
   assert.equal(preview.state, 'ready')
   assert.ok(typeof preview.previewRevision === 'string' && preview.previewRevision.length > 0)
 
-  // 2) 提交时源已变（多带一个文件），却仍用上一步的凭据 —— 必须被拒。
   const staleRes = fakeRes()
   await handler(fakeReq({
     ...presetPackage({ files: [{ path: 'demo/added-after-preview.txt', content: 'changed\n' }] }),
@@ -117,7 +110,6 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
       { path: 'window/keep.txt', content: text },
     ],
   })
-  // 1) 先真装一次，建立目标。
   const first = fakeRes()
   await handler(fakeReq({ ...pack('v1\n'), overwrite: true, preview: true }), first)
   const seed = JSON.parse(first.body).value
@@ -131,13 +123,11 @@ test('装载窗口：暂存期间目标被外部改动即拒装，外部内容�
   assert.deepEqual(readdirSync(join(target, 'rules')).sort(), ['_settings.yml', 'live.yml', 'variables.yml'])
   assert.deepEqual(readdirSync(target).sort(), ['keep.txt', 'module.yml', 'rules'])
 
-  // 2) 用 v2 预览取凭据。
   const previewRes = fakeRes()
   await handler(fakeReq({ ...pack('v2\n'), overwrite: true, preview: true }), previewRes)
   const preview = JSON.parse(previewRes.body).value
   assert.equal(preview.state, 'ready')
 
-  // 3) 暂存写盘期间往目标目录塞一个外部文件：模拟「装载窗口内目标被别人改动」。
   // 只能 mock 默认导出（CJS 对象）——ESM 命名空间的属性不可重定义。
   const fs = (await import('node:fs')).default
   const { syncBuiltinESMExports } = await import('node:module')

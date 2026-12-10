@@ -1,14 +1,3 @@
-/**
- * Bridge 请求体的运行期接受面：与 `BridgeRequestMap` 并列的唯一字段表。
- *
- * 每个端点两态之一：
- * - `{ body: 'none' }`：不解析请求体；
- * - `{ fields }`：由 `assertBridgeRequest` 在 handler 前统一 400。
- *
- * 覆盖是双向的：fields 态的键集必须与 `BridgeRequestMap` 的字段互为子集；none 态要求
- * 类型为 `undefined`。漏改任一侧在 typecheck 失败，不会有「表漏登记、运行期才 400」。
- * handler 只保留类型/枚举/互斥/身份/版本/读写组合等语义校验，不再手抄字段名单。
- */
 import {
   BRIDGE_ENDPOINTS,
   type BridgeEndpointKey,
@@ -32,7 +21,6 @@ export const BRIDGE_REQUEST_FIELDS = {
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  // 退役端点（410）：请求类型已改为 undefined，这里只有「无 body」这一事实。
   triggers: { body: 'none' },
   rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
@@ -54,15 +42,12 @@ export const BRIDGE_REQUEST_FIELDS = {
 } as const satisfies Record<BridgeEndpointKey, RequestFieldRule>
 
 type FieldRuleOf<K extends BridgeEndpointKey> = (typeof BRIDGE_REQUEST_FIELDS)[K]
-/** 请求类型去掉 undefined 的键集；undefined 端点没有请求字段。 */
 type RequestKeysOf<T> = T extends undefined ? never : keyof NonNullable<T>
 
-/** 失败用 `false` 而不是 `never`：`never extends true` 为真，会吞掉断言。 */
 type NoneCoverage<K extends BridgeEndpointKey> = FieldRuleOf<K> extends { body: 'none' }
   ? [BridgeRequestMap[K]] extends [undefined] ? true : false
   : true
 
-/** 双向：表键集与请求类型的字段互为子集。 */
 type FieldsCoverage<K extends BridgeEndpointKey> = FieldRuleOf<K> extends { fields: readonly (infer F)[] }
   ? [Exclude<F, RequestKeysOf<BridgeRequestMap[K]>>] extends [never]
     ? [Exclude<RequestKeysOf<BridgeRequestMap[K]>, F>] extends [never] ? true : false
@@ -73,7 +58,6 @@ type CoverageOf<K extends BridgeEndpointKey> = [NoneCoverage<K>] extends [true] 
 type CoverageMap = { [K in BridgeEndpointKey]: CoverageOf<K> }
 type BadCoverage = Exclude<CoverageMap[BridgeEndpointKey], true>
 
-/** 编译期断言：任一端点的类型与表不一致时，这里的赋值失败。 */
 const _requestShapeCoverage: BadCoverage extends never ? true : false = true
 void _requestShapeCoverage
 
@@ -82,7 +66,6 @@ const RULES_BY_PATH = new Map<string, RequestFieldRule>(
     .map(([key, rule]) => [BRIDGE_ENDPOINTS[key], rule]),
 )
 
-/** 断言一次请求只带该端点的顶层字段；body:none 端点不在这里拒绝。 */
 export function assertBridgeRequest(endpoint: string, record: Record<string, unknown>): void {
   const rule = RULES_BY_PATH.get(endpoint)
   if (rule === undefined) throw new Error('未登记请求字段：' + endpoint)

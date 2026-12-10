@@ -1,4 +1,3 @@
-/** 仅观测实际会话的请求压力；不执行压缩、模型调用或维护唤醒。 */
 interface PressureAgent { session: { requestHeader(): { config: { provider: string; model: string } } | undefined; requestContext(): { provider: string; model: string; contextWindow?: number } | undefined } }
 interface PressureContext { get(name: 'tokenMeter'): unknown }
 interface PressureMeter { measure(session: PressureAgent['session']): { totalTokens: number } }

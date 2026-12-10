@@ -1,4 +1,3 @@
-/** textarea 随内容自适应高度（field-sizing 的 JS 兜底：不支持的内核手动调整）。 */
 import type { ChangeEvent } from 'react'
 
 export function autoResizeTextarea(event: ChangeEvent<HTMLTextAreaElement>): void {

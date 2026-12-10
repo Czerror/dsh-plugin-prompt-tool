@@ -12,7 +12,6 @@ export interface MenuSelectOption {
   value: string
   label: string
   disabled?: boolean
-  /** 连续相同 group 的选项显示分组标题。 */
   group?: string
 }
 
@@ -20,7 +19,6 @@ export interface MenuSelectProps {
   value: string
   options: readonly MenuSelectOption[]
   onChange: (value: string) => void
-  /** 由关闭切到打开时调用：调用方据此在展开瞬间重新拉取选项，无需独立刷新按钮。 */
   onOpen?: () => void
   ariaLabel: string
   disabled?: boolean
@@ -36,7 +34,6 @@ export interface MenuSelectProps {
 
 export const CanvasChoiceContext = createContext<PromptToolTranslate | null>(null)
 
-/** 工作台使用直接单选或对话框，其他入口保留现有菜单。 */
 export function MenuSelect(props: MenuSelectProps): ReactNode {
   const t = useContext(CanvasChoiceContext)
   return t ? <CanvasChoice {...props} t={t} /> : <AnchoredSelect {...props} />
@@ -75,7 +72,6 @@ function AnchoredSelect(props: MenuSelectProps): ReactNode {
       const next = event.relatedTarget
       if (next instanceof Node && event.currentTarget.contains(next)) return
       ownsFocus.current = false
-      // 原生鼠标的focusout与focusin之间会执行微任务，须等焦点转移结束，避免卸载待点击选项。
       requestAnimationFrame(() => { if (!ownsFocus.current) setOpen(false) })
     }} onFocus={() => { ownsFocus.current = true }}>
     <Menu
@@ -108,7 +104,6 @@ function AnchoredSelect(props: MenuSelectProps): ReactNode {
           aria-describedby={props['aria-describedby']}
           disabled={disabled}
           onPointerDown={(event) => {
-            // 触屏会把邻近点击重定向到按钮；以原始落点保证可点击区域不越过可见边框。
             const rect = event.currentTarget.getBoundingClientRect()
             pointerBeganInside.current = event.clientX >= rect.left && event.clientX <= rect.right
               && event.clientY >= rect.top && event.clientY <= rect.bottom
@@ -119,7 +114,6 @@ function AnchoredSelect(props: MenuSelectProps): ReactNode {
             const inside = pointerBeganInside.current
             pointerBeganInside.current = true
             if (event.detail !== 0 && !inside) return
-            // 副作用留在事件处理器里，不进 setState 的 updater（StrictMode 会双调用 updater）。
             if (!open) props.onOpen?.()
             setOpen(!open)
           }}

@@ -14,7 +14,6 @@ const preStepOnly = (rules: CompiledRule[]): boolean => rules.every(rule => rule
     && execution.channel === 'agent/pre-step' && execution.phase === 'after-next' && execution.lifecycle === 'event'
 }))
 
-/** 只替换一份具名正文，改变全局校验约束时交给完整事务。 */
 export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expectedRevisions: Partial<RuleRevisions>) {
   if (!record(edit) || !record(edit.rule) || typeof edit.previousId !== 'string' || edit.previousId !== edit.rule.id
     || (edit.settingsChanged !== undefined && edit.settingsChanged !== false)) return undefined
@@ -55,7 +54,6 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
       catch { return undefined }
       const beforeCross = ruleCrossValidation(previous, basename(dir))
       const afterCross = ruleCrossValidation(candidate, basename(dir))
-      // 移除约束不会与其他规则引入新冲突；新配置 ID、独占段或投递标识仍需完整校验。
       if (!afterCross.configIds.every(configId => beforeCross.configIds.includes(configId))
         || !afterCross.complete.every((count, index) => count <= beforeCross.complete[index]!)
         || !afterCross.delivery.every(entry => beforeCross.delivery.some(previousEntry => isDeepStrictEqual(previousEntry, entry)))) return undefined

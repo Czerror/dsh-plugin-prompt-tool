@@ -1,4 +1,3 @@
-/** 模块交换：有界资源、完整候选与可恢复提交，Web 和 CLI 共用。 */
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
@@ -23,7 +22,6 @@ import { readModuleDefinitionExport, validateModuleDefinitionDocument, validateM
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
 const STORAGE_VERSION = 6
-/** 包内定义只认这一个文件名：模块规则体系不接受官方预设形态的包。 */
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex')
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -43,14 +41,11 @@ function ownedFile(path: string): boolean {
   const root = path.split('/')[0]!
   if (root.startsWith('.') || ['configs', 'custom-tools', 'subagent-tools', 'skills'].includes(root)) return false
   if (path === 'variables.yml' || path === MANIFEST) return false
-  // 根 agents.md 是模块自有旧内容资产，工作区指令文件绝不沿路径收集。
   return path === 'agents.md' || !/^(?:AGENTS|CLAUDE)(?:\.local)?\.md$/i.test(basename(path))
 }
 
-/** 先筛选再读取：派生切片和不分享的私有资产不参与读取、配额或导出版本。 */
 function shareableFile(path: string): boolean {
   const root = path.split('/')[0]!.toLowerCase()
-  // data/ 是模块私有的用户数据（账本、SELF、AGENTS.md 等），与 memory.md 同规则：不随包分享。
   return !['rules', 'rules.yml', 'agent.cordis.yml', 'triggers.yml', 'memory.md', 'data'].includes(root) && ownedFile(path)
 }
 
@@ -104,7 +99,6 @@ export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[
   let files = input
   if (files.length === 1 && /\.zip$/i.test(files[0]!.path)) files = await unpackZip(decodeAssetFile(files[0]!))
   files = normalizeAssetFiles(files)
-  // 仅当所有条目共享一个真实外层目录时剥离一次。
   const first = files[0]?.path.split('/')[0]
   if (first !== undefined && files.every((file) => file.path.startsWith(first + '/'))) {
     files = files.map((file) => ({ ...file, path: file.path.slice(first.length + 1) }))
@@ -130,7 +124,6 @@ export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[
     for (const file of entries) if (value.files[file.path] !== sha(decodeAssetFile(file))) throw new Error(`包文件摘要不符：${file.path}`)
     files = entries
   }
-  // 定义只认精确文件名：没有它就不是本插件认识的包，不做内容猜测，也不补 id。
   return files
 }
 
@@ -150,12 +143,6 @@ type ReadyModuleImport = {
   previewRevision: string
 }
 
-/**
- * previewRevision 的成分：源摘要 ＋ 选组 ＋ 目标身份（含目标当前版本）。
- *
- * 预览与提交共用这一个函数——提交端因此可以只重读目标事实（目录版本）就重算出同一个 revision，
- * 不必为校验凭据再跑一次全量转换；将来加一项成分也只改这里。
- */
 function revisionOf(sourceDigest: string, request: AssetImportRequest, id: string, targetVersion: string | null, root: string, builtinFiles: readonly PackageFile[]): string {
   return computePreviewRevision({
     files: [{ path: 'source', content: sourceDigest }, { path: 'choices', content: JSON.stringify([id, request.targetName ?? '', request.overwrite === true, request.sourceKind ?? null]) },
@@ -176,7 +163,6 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
     { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
-  // 改名后没有同名包内回退，把缺失的资产快照纳入安装候选。
   const installedFiles = id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided
   prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const target = assertModuleDirectory(root, id, true)
@@ -191,10 +177,8 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
   }
 }
 
-/** 同一进程的同目标安装串行；磁盘版本复检保护其他写入者。 */
 const installs = createTargetQueue()
 type ModulePackageInstallOptions = { preserveAssets?: boolean; signal?: AbortSignal; beforeCommit?: () => void; commit?: () => Promise<void> }
-/** 同一次请求已有准备结果时沿用它，提交仍在队列内核对凭据、目标与资源。 */
 export async function installModulePackage(root: string, input: AssetFile[] | ReadyModuleImport, request: AssetImportRequest, options: ModulePackageInstallOptions = {}): Promise<{ id: string; backupPath?: string }> {
   options.signal?.throwIfAborted()
   root = canonicalModulesRoot(root, true)
@@ -203,7 +187,6 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
   const chainKey = join(root, preview.summary.targetId)
   return installs.run(chainKey, async () => {
     options.signal?.throwIfAborted()
-    // 目标事实在链内重解：上一个安装可能刚创建或改动了目标（-copy 后缀与目录版本都会变）。
     const id = targetId(root, request.targetId ?? preview.prepared.spec.id, request)
     const target = assertModuleDirectory(root, id, true)
     const version = directoryVersionOf(target)
@@ -221,7 +204,6 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
       ...(options.commit ? { commit: options.commit } : {}),
       build: (candidate) => {
         if (exists) {
-          // 整树保留只发生在角色来源或显式 preserveAssets；普通包覆盖只保留 data/（与 memory.md 同规则）。
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
           for (const entry of readdirSync(target)) {
             if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isRuntimeArtifact(entry)) continue
@@ -235,7 +217,6 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           const path = join(candidate, assertSafeRelativePath(file.path))
           mkdirSync(dirname(path), { recursive: true })
           if (file.path === 'memory.md' && existsSync(path)) continue
-          // 旧 data/ 优先：包内同名文件只补缺失，不覆盖用户账本。
           if (file.path.startsWith('data/') && existsSync(path)) continue
           writeFileSync(path, decodeAssetFile(file))
         }
@@ -249,7 +230,6 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
       throw new AssetTransferError('module-recovery-required', `安装或状态提交结果无法确认，当前目录与原目录备份均已保留；请停止重试，重新打开持久状态并核对绑定身份后恢复匹配目录。原目录备份：${outcome.backupPath}`)
     }
     invalidateModuleSpec(target)
-    // 备份清理失败不会把已经成功的安装说成失败；保留路径供诊断。
     return outcome.leftoverStage === undefined ? { id } : { id, backupPath: outcome.leftoverStage }
   })
 }
@@ -287,7 +267,6 @@ function builtinAssets(id: string): PackageFile[] {
   return builtin === undefined ? [] : collectFiles(builtin, true)
 }
 
-/** 上传或用户文件优先；包内资产只补缺失，不读取真实导入目标。 */
 function withBuiltinAssets(files: readonly PackageFile[], builtin: readonly PackageFile[]): PackageFile[] {
   const entries = new Map(builtin.map(file => [file.path, file]))
   for (const file of files) entries.set(file.path, file)
@@ -300,8 +279,6 @@ function dependencyErrors(files: PackageFile[], spec: ModuleSpec): string[] {
   const paths = new Set(files.map((file) => file.path))
   const errors = new Set<string>()
   const check = (ref: string, from: string): void => {
-    // 共享引擎不再随包分发（引擎由插件提供，组合行用包名说明符）：旧模块包里的
-    // `../.engine/x.mjs` 引用不再豁免，会按越界资源在下面被拒绝。
     const rel = posix.normalize(posix.join(posix.dirname(from), ref))
     if (rel.startsWith('../') || posix.isAbsolute(rel) || ref.includes(':')) errors.add(`外部资源：${ref}`)
     else if (!paths.has(rel)) errors.add(`缺失资源：${rel}`)
@@ -356,7 +333,6 @@ function sharingSnapshot(dir: string, id: string, root: string) {
   definition.bytes = Buffer.from(doc.toString())
   const effectiveFiles = withBuiltinAssets(files, builtinFiles)
   if (identity === undefined || moduleDirectoryIdentity(dir) !== identity) stale()
-  // 已发出的预览凭据包含冲突列表和排除数。分享检查通过时两者固定为空和零。
   const revision = sha(JSON.stringify([identity, committed.revision, source, effectiveFiles.map(file => [file.path, sha(file.bytes)]), [], 0]))
   return { files, effectiveFiles, definition, spec, missing: [...missing], revision }
 }
@@ -366,7 +342,6 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
   const resolved = resolveModuleDir(request.id, root)
   const dir = assertModuleDirectory(dirname(resolved), request.id)
   if (!modulePathExists(dir)) throw new Error('模块不存在')
-  // 包只携带完整定义和用户资产，切片由安装方确定性重建。预览不修复源目录。
   const read = () => {
     try { return sharingSnapshot(dir, request.id, root) } catch (error) {
       if (request.expectedRevision !== undefined) stale()

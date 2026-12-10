@@ -153,7 +153,6 @@ test('规则工具完整往返：嵌套/else/来源参数和注释保留，开�
   assert.deepEqual(deleted.rules, [])
   assert.equal(parse(exportModuleDefinitionText(f.dir)).configOrder, undefined)
   assert.deepEqual(rebuilt, ['roundtrip', 'roundtrip', 'roundtrip', 'roundtrip'])
-  // 1.1 的 yes 是布尔字面量；局部保存必须保留字符串含义。
   const legacy = new Document({ id: 'roundtrip', modules: [], rules: [original], configOrder: { mixed: 40 } }, { version: '1.1' })
   legacy.directives.yaml.explicit = true
   const legacyDir = join(moduleRoot, 'legacy-copy')
@@ -174,7 +173,6 @@ test('规则工具主语来自参数：不声明拒绝且候选只作提示，�
   writeFileSync(otherFile, 'id: subject-other\nmodules: []\nrules: [{ id: body, then: [{ id: text, kind: inject-text, config: { text: OTHER } }] }]\n')
   materializeModuleDefinition(otherDir)
   const primaryBytes = readFileSync(f.file, 'utf8')
-  // 装配记录里有两层：候选只进拒绝文案，首项绝不作为目标。
   f.targets.ids = ['subject', 'subject-other']
 
   const missing = await f.call('module_rules_read')

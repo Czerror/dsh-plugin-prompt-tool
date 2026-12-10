@@ -1,13 +1,3 @@
-/**
- * assembly —— 改装配结果的 sections / contexts；工具说明由原步骤视图投影。
- *
- * 工具可见面（目录、SDK 正文、执行闸）已收进 `tool-visibility`：同一个意图不再分散到
- * 多个动作。`target.tools` 在这里显式拒绝，避免旧声明「编译通过但静默不生效」。
- *
- * 语义保持原样：同层 sections 的 keep 与 remove 互斥；contexts 的 clear 与 add/remove 互斥；
- * 异常一律返回未改动的装配（装配失败不得让会话失去系统段或上下文）。
- */
-
 import { NAME_LIST, requireString } from './shared.mjs'
 import { interpolateVariables } from '../interpolate.mjs'
 import { toolStepFor } from '../tool-scope.mjs'
@@ -15,7 +5,6 @@ import { addedSection, authorSectionName, bindStandaloneSections, filteredSectio
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** 仅投影说明；原registry、执行器和schema约束仍由官方集合拥有。 */
 export function applyToolDescriptions(view, plans = [], observe, target = 'toolDescriptions') {
   let result = view
   const applied = new Set()
@@ -81,7 +70,6 @@ function replaceEntries(list, entries, target, plugin, warnOnce, evidence = new 
   return result
 }
 
-/** 官方刷新仍读取原provider，只重用该步骤已接受的文本配置。 */
 export function applyAcceptedContextReplacements(assembly, step) {
   let contexts = assembly.contexts
   const evidence = new WeakMap()
@@ -235,7 +223,6 @@ export function prepareAssembly(action, plugin, _promptConfigOptions, sectionOwn
           }
           if (entry.once !== false) {
             const key = `${entry.name}\u0000${rendered}`
-            // once 覆盖同一装配内的重复动作/条目；已有贡献者追加过同一段正文时也不重复。
             if (seen.has(key) || section.text.includes(rendered)) continue
             seen.add(key)
           }

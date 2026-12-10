@@ -6,7 +6,6 @@ export interface PublicationView {
   error?: string
 }
 
-/** 已写盘、运行发布未完成的统一提示；重试只重建，不重写。 */
 export function PublicationNotice(props: {
   publication?: PublicationView
   onRetry?: () => void

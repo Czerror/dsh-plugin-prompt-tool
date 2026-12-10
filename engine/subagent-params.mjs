@@ -18,7 +18,6 @@ export function subagentParamsStatus(ctx, action, context, agent = context?.agen
   } catch { return { available: false, reason: '委派依赖读取失败' } }
 }
 
-/** 深度说明和执行共用已接受步骤；不读取另一 Agent 或后续保存值。 */
 export function applySubagentDepthContexts(assembly, context, step) {
   if (!step?.subagentParams?.length || !Array.isArray(assembly.contexts)) return assembly
   let contexts = assembly.contexts

@@ -1,8 +1,3 @@
-/**
- * fillers — 引擎内置的动态填充器(strategy=placeholder 的数据源)。
- * 按本次求值读取宿主能力；失败由填充器或调用方诊断并跳过该配置。
- */
-
 import { getService, parseToolNames } from './shared.mjs'
 import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.mjs'
 import { readSkillCatalog } from './tool-metadata.mjs'
@@ -18,13 +13,6 @@ function explicitTemplate(config) {
   return texts.length > 0 ? texts.join('\n\n') : typeof config.params?.text === 'string' ? config.params.text : ''
 }
 
-/**
- * 只读同规则工具面声明；文案、条件和投递仍归普通注入动作。
- * RESIDENT_TOOLS 只列**当前可见**的常驻工具：部署层名单可以登记替换提供方（如 dsh-ops 的
- * ops_bash），但该插件未必安装；向模型宣告一个不存在的常驻工具会把「解锁」变成错误前提。
- * 观测到工具面但一个常驻名都不在时（requireMatch 全缺/放宽场景）跳过提示；
- * 观测不到工具面（服务缺失或读取失败）才回落声明名单——「没看到」不等于「都没有」。
- */
 function visibleToolNames(ctx, agent) {
   try {
     const tools = getService(ctx, 'tools')
@@ -60,7 +48,6 @@ function createToolCatalogResolver(config) {
     const visible = final ?? visibleToolNames(ctx, agent)
     if (visible !== undefined) {
       const present = declared.filter((name) => visible.has(name))
-      // 观测到全缺时不宣告任何常驻工具：与 requireMatch 放宽同源，避免「解锁」建在错误前提上。
       if (present.length === 0) return null
       resident = present
     }
@@ -68,12 +55,6 @@ function createToolCatalogResolver(config) {
   }
 }
 
-/**
- * env-facts:机器事实动态填充器。
- * params.envKeys 逗号分隔环境变量白名单：取值归模板/预设，留空 = 不附加宿主环境
- * 变量（CWD/WORKSPACE 仍由会话事实提供）。白名单外的键在构造期拒绝，不读取任意 process.env。
- * 只提供 facts 变量；正文必须由 text/params.text 显式模板声明。
- */
 function createEnvFactsResolver(config) {
   const template = explicitTemplate(config)
   const keys = parseToolNames(typeof config.params?.envKeys === 'string' ? config.params.envKeys : '')
@@ -84,7 +65,6 @@ function createEnvFactsResolver(config) {
   if (template.trim().length === 0) return () => null
   return ({ agent }) => {
     const session = agent?.session
-    // 路径类事实取唯一来源；白名单（envKeys）与「空串不算有值」是本处的策略，不外包。
     const paths = machinePaths(session)
     const facts = {}
     for (const key of keys) {
@@ -102,12 +82,6 @@ function createEnvFactsResolver(config) {
   }
 }
 
-/**
- * skill-catalog:技能目录动态填充器。
- * 数据来自宿主 skills 服务(聚合各 provider;本插件 provider 的 list 已按
- * skillSwitches 过滤,因此目录天然只含已启用技能)。服务缺失或列表失败时
- * 跳过本配置并告警一次,绝不伤及会话。
- */
 function createSkillCatalogResolver(config) {
   const template = explicitTemplate(config)
   if (template.trim().length === 0) return () => null
@@ -120,17 +94,14 @@ function createSkillCatalogResolver(config) {
   const unnamedLabel = typeof config.params?.unnamedLabel === 'string' ? config.params.unnamedLabel : ''
   const providers = parseToolNames(config.params?.providers)
   const emptyBehavior = config.params?.emptyBehavior === 'text' ? 'text' : 'skip'
-  // 空结果提示文案归模板/预设：留空且 emptyBehavior=text 时按 skip 处理（不注入空消息）。
   const emptyText = typeof config.params?.emptyText === 'string' ? config.params.emptyText : ''
   let warned = false
-  // ctx 直到 resolve 时才可用；每个填充器实例只告警一次，不让日志失败伤及会话。
   const warnOnceLocal = (ctx, message) => {
     if (warned) return
     warned = true
     try {
       ctx?.logger?.warn(message)
     } catch {
-      // Logger unavailable — the guard exists only to avoid spamming.
     }
   }
 
@@ -202,7 +173,6 @@ function createSoulSelfResolver(config) {
   }
 }
 
-/** 动态填充器:strategy=placeholder 时按 fill 键在注入点填充内容。 */
 export const FILLERS = {
   'soul-self-changes': (config) => ({ ctx, agent, signal }) => {
     const service = getService(ctx, SOUL_SELF_SERVICE)

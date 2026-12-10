@@ -1,4 +1,3 @@
-/** 每个 Agent 聚合已声明来源，工具与来源授权一起释放。 */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -21,7 +20,6 @@ export interface RetrievalStatus {
   events?: number
 }
 
-/** 调用方已确认 tools 就绪；同步注册使初始化错误回到当前能力的挂载路径。 */
 export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
   const tools = ctx.get('tools')
   if (tools === undefined) throw new Error('检索工具注册需要 tools 服务')

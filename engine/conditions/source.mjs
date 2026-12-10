@@ -11,21 +11,11 @@ function sourceChannel(value, field) {
 }
 
 /**
- * 来源判断：`source.kind` / `source.plugin` 的比较（context-gate 的 allowKinds 一族
- * 与 executor 的双通道去重都是这套比较）。
- *
- *  - **精确**（缺省）为 `===` 语义，且**大小写敏感**——现有四处调用
- *    （context-gate / executor / anchor-turn / instruction-hint）全是精确且区分大小写，
- *    统一不得放宽；大小写不敏感必须显式 `caseSensitive: false`。
- *  - **前缀**仅在 `match: 'prefix'` 时启用。
- *  - 声明了多个通道时是**合取**（都命中才算命中）；需要析取用
- *    `composite({ any: [source({kind}), source({plugin})] })`——不隐式二选一。
- *
  * @param {object} options
  * @param {string|string[]} [options.kind]
  * @param {string|string[]} [options.plugin]
- * @param {boolean} [options.caseSensitive] 缺省 true
- * @param {'exact'|'prefix'} [options.match] 缺省 exact
+ * @param {boolean} [options.caseSensitive]
+ * @param {'exact'|'prefix'} [options.match]
  * @returns {(payload: unknown) => boolean}
  */
 export function createSourcePredicate(options = {}) {

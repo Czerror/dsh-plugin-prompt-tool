@@ -1,6 +1,5 @@
 import type { PublicationFields } from './publication.ts'
 
-/** 持久变量的两级值与模块求值开关；所有调用方共用版本域。 */
 export type ModuleVariableScope = 'global' | 'module'
 
 export interface ModuleVariableRevisions {

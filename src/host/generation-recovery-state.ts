@@ -1,4 +1,3 @@
-/** 会话恢复额度的唯一持久owner，重挂不重置，先扣额再允许唤醒。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

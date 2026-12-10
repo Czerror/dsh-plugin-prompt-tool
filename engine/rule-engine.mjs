@@ -1,4 +1,3 @@
-/** 独立装配入口只读取统一 rules 产物包；插件管理路径直接调用同一编译/装配接口。 */
 import { readFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -36,7 +35,5 @@ export async function apply(ctx, config) {
   const strategyDir = source.strategyDir === undefined ? undefined : isAbsolute(source.strategyDir) ? pathToFileURL(source.strategyDir).href : new URL(source.strategyDir, templateBaseUrl).href
   const moduleId = typeof packet.moduleId === 'string' ? packet.moduleId : basename(dirname(file))
   const rules = compileRules(packet.rules, { moduleId, variables: packet.variables, variablesEnabled: packet.variablesEnabled, configOrder: packet.configOrder, promptConfigOptions: { templateBaseUrl, templateModuleRoot, strategyDir } })
-  // 条件在挂载缝绑定（preset 需要挂载 scope 的 ctx）；官方模块导出只作可选兜底。
-  // 独立装配路径没有插件侧服务，manifest 条件在这个入口恒不可用（见 docs/engine-reuse.md）。
   return mountRuleSources(ctx, [{ moduleId, rules }], { standingMountFor: await loadStandingMountFor() })
 }

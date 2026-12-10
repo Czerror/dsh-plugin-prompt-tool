@@ -1,4 +1,3 @@
-# 模板：llm-stream 模型流包装（pass 透传 / replace 用 text 替代整个流）
 id: example-llm-stream
 layer: llm-stream
 if:
@@ -8,4 +7,4 @@ then:
   - id: output
     kind: stream-output
     mode: pass
-    text: "" # mode=replace 时替代整个模型流的文本
+    text: ""

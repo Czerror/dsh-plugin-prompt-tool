@@ -1,10 +1,3 @@
-/**
- * 旧合并 / 角色来源登记的导出安全核查（只读）。
- *
- * 合并与角色库入口已删除；这里只服务既有模块的分享前证明：
- * 含旧私有记忆标记、或无法证明来源的 `module-<id>-memory*` 规则一律拒绝导出。
- * 不提供写入、合并、迁移或新的存储位置。
- */
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { assertModuleDirectory, assertModuleId, assertNoModuleLinks as assertNoLinks, modulePathExists } from './module-install.ts'
@@ -30,7 +23,6 @@ function importPrefixes(id: string): readonly string[] {
   return [`module-${id}-`]
 }
 
-/** 历史合并登记只读解析；旧角色来源标记在这里直接拒绝。 */
 function readMergedModules(meta: unknown): Record<string, { active: boolean; capabilities: string[] }> {
   if (!isRecord(meta)) return {}
   if (meta.importedCharacters !== undefined || meta.characterModules !== undefined) throw new Error('旧角色来源登记已退役，请显式转换为原生模块')
@@ -42,7 +34,6 @@ function readMergedModules(meta: unknown): Record<string, { active: boolean; cap
   return {}
 }
 
-/** 私有记忆归独立文件；无法证明安全的旧定义必须显式转换后才能分享。 */
 export function assertShareableMemories(spec: ModuleSpec, moduleRoot: string): void {
   if (isRecord(spec.meta) && ['characterMemories', 'importedCharacters', 'characterModules'].some(key => Object.hasOwn(spec.meta!, key))) {
     throw new Error('模块含旧私有记忆或角色来源标记；请重新导入或显式转换并核对记忆归属后再导出')

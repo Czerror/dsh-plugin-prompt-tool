@@ -17,12 +17,11 @@ function isOfficialMcpCallback(fiber) {
   ]) {
     try {
       if (require(locate()).apply === fiber.runtime.callback) return true
-    } catch { /* Optional host package or an unavailable resolution origin. */ }
+    } catch {}
   }
   return false
 }
 
-/** Observe official on-demand registrations without changing their Cordis scopes. */
 export function installMcpToolOwners(ctx) {
   const verified = new WeakMap()
   return cordisRoot(ctx).on('internal/get', (caller, name, _error, next) => {

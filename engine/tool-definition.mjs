@@ -1,5 +1,3 @@
-/** 自定义工具物化定义的纯校验：host 保存/物化与运行时共用，不加载宿主服务。 */
-
 import { executableToolDefinition } from './tool-scope.mjs'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { cordisRoot } from './shared.mjs'
@@ -39,7 +37,6 @@ export function toolDependenciesReady(tools, definition, agent, toolStep, seen =
 const JSON_SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'])
 const JSON_SCHEMA_ANNOTATIONS = new Set(['description', 'title', 'default', 'examples'])
 
-/** JSON Schema 结构校验；DSL 转换与官方 registry 仍负责 enforced subset 校验。 */
 export function validateJsonSchemaNode(node, path, seen = new Set()) {
   if (node === null || typeof node !== 'object' || Array.isArray(node)) {
     throw new TypeError(`${path} must be an object`)
@@ -78,7 +75,6 @@ export function validateJsonSchemaNode(node, path, seen = new Set()) {
         validateJsonSchemaNode(branch, `${path}.oneOf[${index}]`, seen)
       }
     } else if (!Object.keys(node).every((key) => JSON_SCHEMA_ANNOTATIONS.has(key))) {
-      // 官方 DSL type: json 物化为 {} 或仅含 annotation 的节点；不能误判为未转换的 DSL。
       throw new TypeError(`${path} must declare type or oneOf (or contain annotations only)`)
     }
   } finally {
@@ -86,7 +82,6 @@ export function validateJsonSchemaNode(node, path, seen = new Set()) {
   }
 }
 
-/** 完整定义校验；保存方拒绝写盘，writer / runtime 按单条告警跳过。 */
 export function validateDefinition(def) {
   if (def === null || typeof def !== 'object' || Array.isArray(def)) throw new TypeError('tool definition must be an object')
   if (typeof def.id !== 'string' || def.id.trim().length === 0) throw new TypeError('tool definition needs a non-empty string id')
@@ -135,7 +130,6 @@ export function validateDefinition(def) {
   if (def.enabled !== undefined && typeof def.enabled !== 'boolean') {
     throw new TypeError(`tool ${def.id}: enabled must be a boolean`)
   }
-  // 与 Node 定时器的有符号 32 位上限一致，避免溢出后变成 1 ms。
   if (def.timeoutMs !== undefined && (!Number.isSafeInteger(def.timeoutMs) || def.timeoutMs <= 0 || def.timeoutMs > 2_147_483_647)) {
     throw new TypeError(`tool ${def.id}: timeoutMs must be an integer from 1 to 2147483647`)
   }
@@ -172,7 +166,6 @@ export function validateDefinition(def) {
       }
     }
   }
-  // 单条上限覆盖命令、文件内容及嵌套 body/args/schema；不丢弃模板未知字段。
   let serialized
   try { serialized = JSON.stringify(def) } catch {
     throw new TypeError(`tool ${def.id}: definition must be JSON serializable`)

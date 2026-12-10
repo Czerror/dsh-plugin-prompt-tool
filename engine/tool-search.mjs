@@ -1,23 +1,5 @@
-/**
- * 非 MCP 工具的按需发现与解锁。MCP 服务器各自提供目录与加载器。
- *
- * 两个动作合一：
- *  - `query` 搜索当前 Agent 可查询的候选名称与摘要；
- *  - `toolNames` 按**精确名**解锁。解锁名写进本次调用的持久参数（顶层 `tool/call`；
- *    PTC 嵌套为 `tool/ptc-dispatch`），发现消费方的 allowExtra 从那里读回 → 下次请求起
- *    生效，且跨压缩保留。
- *
- * 空查询时用当前 Agent 的宿主候选按名称前缀折叠摘要。
- *
- * 与原 `tool-search.mjs` 的两处修正照搬：
- *  1. 匹配是**打分**而非 AND 过滤——长自然语言查询（"file edit write replace"）在
- *     AND 口径下命中零个，等于白搜。现在精确名优先，其次按命中 token 数排序。
- *  2. 描述里显式教解锁路径（"搜索为空 ≠ 工具不存在"）——实测模型只会搜、不会传
- *     toolNames，于是收窄后永远拿不到工具。
- */
 export const name = 'tool-search'
 
-/** 工具注册表必须先于本工具存在（同 skill-search 的 inject 纪律）。 */
 export const inject = ['tools']
 
 import { toJsonSchema } from './shared.mjs'
@@ -25,32 +7,18 @@ import { renderRows, rankRows, scoreRows, queryTokens } from './discovery.mjs'
 import { toolScopeSnapshot } from './tool-scope.mjs'
 import { DISCOVERY_SERVICE } from './service-names.mjs'
 
-/** 单次搜索结果上限：再多就该让模型收窄关键词。 */
 export const MAX_RESULTS = 25
 
-/** 一行描述在结果里的截断长度。 */
 const DESC_LIMIT = 90
 
-/** 空查询摘要里最多列出的分组数，超出则并入「其他」。 */
 const MAX_GROUPS = 24
 
-/** 常驻核心集：由工具面收窄模板声明，这里只在描述里如实告知模型。 */
 const RESIDENT = ['bash', 'pwsh', 'read', 'write', 'edit', 'glob', 'grep', 'todo_write', 'skill_search', 'skill_load']
 
-/** 参数 schema 由 `shared.mjs` 的统一实现生成（与 `skill-search` 同一份）。 */
 
-/**
- * 能力索引：常驻核心集（bash / pwsh / read / write / edit / glob / grep / todo_write /
- * skill_search / skill_load）覆盖不到的能力。名字全部取自实测工具面。
- */
 
-/** 查询分词由发现引擎统一实现（与技能面同一口径）。 */
 export { queryTokens }
 
-/**
- * 一个工具名的分组键：MCP 工具折到服务级（`mcp__github__*`），其余折到首个下划线段
- * （`task_board_create` → `task_*`），无下划线的单名自成一组。
- */
 export function groupKeyOf(name) {
   if (typeof name !== 'string' || name.length === 0) return undefined
   if (name.startsWith('mcp__')) {
@@ -61,11 +29,6 @@ export function groupKeyOf(name) {
   return cut <= 0 ? name : `${name.slice(0, cut)}_*`
 }
 
-/**
- * 从**运行时目录**折叠出分组摘要——这是替代手工能力索引的唯一来源。
- * 名字、分组、数量全部来自 `ctx.tools.schemas()`，工具增删不需要改本模块的代码。
- * 超过 MAX_GROUPS 个分组时，把长尾并成一行「其他」而不是无限增长。
- */
 export function summarizeCatalog(schemas) {
   const counts = new Map()
   for (const schema of Array.isArray(schemas) ? schemas : []) {
@@ -81,11 +44,6 @@ export function summarizeCatalog(schemas) {
   return { total: [...counts.values()].reduce((sum, n) => sum + n, 0), text: parts.join(' ') }
 }
 
-/**
- * 对目录打分排序（纯函数，可单测）：
- * 精确名命中排最前，其次按命中 token 数降序，同分按名字字典序。
- * `wanted` 为空时返回空数组——调用方据此区分「没给查询」与「没搜到」。
- */
 export function scoreTools(schemas, wanted) {
   return rankRows(scoreRows(schemas, wanted, {
     nameOf: (schema) => schema?.name,
@@ -93,7 +51,6 @@ export function scoreTools(schemas, wanted) {
   })).map((row) => ({ ...row, schema: row.item }))
 }
 
-/** 解锁名单归一：只留非空字符串，去重保序。 */
 export function unlockNames(value) {
   if (!Array.isArray(value)) return []
   const seen = new Set()
@@ -105,7 +62,6 @@ export function unlockNames(value) {
   return [...seen]
 }
 
-/** 把目录搜索结果渲染成给模型的文本（带截断提示与解锁引导）。 */
 export function renderMatches(scored, query) {
   return renderRows(scored, {
     query,
@@ -117,7 +73,6 @@ export function renderMatches(scored, query) {
   })
 }
 
-/** 注册模型可见的 `tool_search`。 */
 export function createToolSearchDefinition(ctx, options = {}) {
   const resident = options.resident ?? RESIDENT
   const unlockKey = options.unlockKey ?? 'toolNames'
@@ -153,8 +108,6 @@ export function createToolSearchDefinition(ctx, options = {}) {
       const unlock = requested.filter(name => !name.startsWith('mcp__'))
       const lines = []
       if (requested.length !== unlock.length) lines.push('MCP names were ignored. Use the official server loader where configured, or use a static allow entry for eager MCP tools.')
-      // 解锁动作本身不需要任何运行时服务：引擎的 allowFrom 只读本工具的持久调用参数，
-      // 所以即便目录不可用（无 tools 服务/无 agent），解锁也必须照样回报成功。
       if (unlock.length > 0) lines.push(`Unlocked for the next request: ${unlock.join(', ')}. Confirm readiness in the updated tool declarations (tools:sdk in PTC) on the next model request; this receipt does not verify tool existence or availability.`)
       if (query.length === 0 && requested.length > 0) return { text: lines.join('\n') }
       let schemas
@@ -165,7 +118,6 @@ export function createToolSearchDefinition(ctx, options = {}) {
       } catch (error) {
         return { text: [...lines, `catalog search unavailable: ${String(error?.message ?? error)}`].join('\n') }
       }
-      // 空查询 = 要目录概览。摘要由运行时目录折叠而来，不需要维护任何索引。
       if (query.length === 0) {
         const summary = summarizeCatalog(schemas)
         lines.push(
@@ -182,17 +134,12 @@ export function createToolSearchDefinition(ctx, options = {}) {
   }
 }
 
-/** 本引擎向发现注册表提供的元数据：工具名与「解锁名单从哪个参数回收」。 */
 export const discoveryAdapter = Object.freeze({
   kind: 'tools',
   tool: 'tool_search',
   unlock: Object.freeze({ tool: 'tool_search', key: 'toolNames' }),
 })
 
-/**
- * 组合源入口：注册工具（行语义不变），并向发现注册表登记元数据。
- * 注册表由宿主 root provide；引擎单独使用时它不存在，跳过登记即可。
- */
 export function apply(ctx, _config, options = {}) {
   const registered = ctx.tools.register(createToolSearchDefinition(ctx))
   const registry = typeof ctx.get === 'function' ? ctx.get(DISCOVERY_SERVICE) : undefined

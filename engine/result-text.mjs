@@ -19,7 +19,6 @@ export function resultTextOwnerStatus(definition, region) {
   return { available, reason: available ? '' : 'verified official result registration unavailable' }
 }
 
-/** 同分支声明的结果能力决定关联装配正文资格；结果条件仍只在实际结果出口求值。 */
 export function bindResultTextDependencies(rule, moduleId, onOutcome) {
   const controls = rule.actions.filter(action => action.kind === 'tool-result' && action.action === 'edit-text').map(action => ({
     action, dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)),
@@ -47,7 +46,7 @@ export function bindResultTextDependencies(rule, moduleId, onOutcome) {
         reported.add(key)
         try { onOutcome?.({ moduleId, ruleId: rule.id, actionId: action.id, channel: 'tool:results',
           definitionRevision: rule.definitionRevision, agentId: frame.subject?.agent?.id,
-          outcome: 'unavailable', identityOutcome: 'condition-unavailable', reason }) } catch { /* 只读诊断不改变资格 */ }
+          outcome: 'unavailable', identityOutcome: 'condition-unavailable', reason }) } catch {}
       }
     }
     return ready
@@ -105,7 +104,6 @@ function resultRegion(region, exec, result, definition, original) {
   return start >= 0 && (start === 0 || original[start - 1] === '\n') ? [start, original.length] : undefined
 }
 
-/** 仅返回content投影；原值、异常、meta和下游决定均由官方结果链保留。 */
 export function editResultText(exec, result, decision, plans, originalDefinition) {
   if (decision?.kind !== 'accept' || Object.hasOwn(decision, 'value') || decision.content !== undefined
     && !isDeepStrictEqual(decision.content, result.content)) return decision
@@ -154,7 +152,7 @@ export function editResultText(exec, result, decision, plans, originalDefinition
     try {
       if (reasons.length > 0) plan.onUnavailable?.(reasons.join('; '), exec)
       else if (matched) plan.onApplied?.(exec)
-    } catch { /* 只读诊断不改变结果 */ }
+    } catch {}
   }
   if (selected.size > 0) {
     let text = original
@@ -166,7 +164,6 @@ export function editResultText(exec, result, decision, plans, originalDefinition
   return content === result.content ? decision : { ...decision, content }
 }
 
-// post策略读取原结果；条件与说明只在其结算后处理同一份未被接管的结果。
 resultTextOwners.project = (exec, result, definition) => {
   const plans = toolStepFor(exec)?.resultTextPlans
   if (plans === undefined) return undefined

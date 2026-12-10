@@ -1,4 +1,3 @@
-/** 模块 pre-step 批执行与官方指令逐文件过滤；正文发现、读取和重注入归官方所有。 */
 import { statSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -11,8 +10,6 @@ import { composePreStepSources } from '../../engine/pre-step-source.mjs'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.mjs'
 import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy, resolveInstructionPolicy } from '../host/instructions-policy.ts'
 import { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } from './official-instruction-filter.ts'
-// 引擎条件求值器是 JS 运行时公共 owner；此处只消费其稳定帧与动作判定出口。
-// @ts-expect-error engine .mjs has no declaration file
 import { ruleFrame, actionMatches } from '../../engine/conditions/evaluation.mjs'
 
 export { PRE_STEP_COORDINATOR_SERVICE }
@@ -28,16 +25,12 @@ export interface PreStepCoordinatorOptions {
 
 export interface PreStepCoordinatorService {
   readonly version: number
-  /** 唯一 promotion owner：source 生产者与批执行共用这一份。 */
   readonly promotionPool: PromotionPool
   readonly promotion: PreStepPromotion
   registerPreset(sourceId: string, source: PreStepSource): () => void
   officialOwnerOf(sessionId: string): boolean | undefined
-  /** hint 转换前也调用同一过滤器，保证监听器重挂顺序不让已关闭正文变成 hint。 */
   filterInstructions(agent: unknown, messages: unknown[], payload?: unknown): unknown[]
-  /** hint 与协调器共享本次 waterfall，最后一个调用退出后丢弃判定快照。 */
   withPreStep<T>(payload: unknown, run: () => Promise<T>): Promise<T>
-  /** 当前真实 Agent 命中的局部指令关闭贡献；只读投影，不写共享策略。 */
   instructionPolicyOf(agent: unknown, messages?: unknown[]): Record<string, string[]> | undefined
 }
 
@@ -48,7 +41,7 @@ interface SourceLayer {
 }
 
 interface InstructionPolicySnapshot {
-  frame: any
+  frame: ReturnType<typeof ruleFrame>
   policy: Record<string, string[]>
   intro?: string
 }
@@ -56,7 +49,6 @@ interface InstructionPolicySnapshot {
 const isRecord = (value: unknown): value is Record<string, any> =>
   value !== null && typeof value === 'object'
 
-/** 文件修改时重读；损坏策略不猜，报告诊断并保留官方原消息。 */
 function createPolicyReader(policyFile?: string) {
   let cached: { stamp: string; snapshot: ReturnType<typeof readInstructionPolicy> } | undefined
   return () => {
@@ -81,7 +73,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     const entries = new NamedEntries<PreStepSource>((key) => new Error(`prompt-tool: duplicate pre-step source ${key}`))
     return { entries, undoes: new Map(), isEmpty: () => entries.isEmpty() }
   }, () => {})
-  // 唯一 promotion owner：pool 自己订阅 session/event，source 生产者与批执行都复用它。
   const promotionPool = createPromotionPool(ctx)
   const promotion = {
     main: promotionPool.tracker(PROMOTE_EVENTS.either, { includeSubagents: false }),
@@ -97,9 +88,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     try { return await run() }
     finally { if (--call.refs === 0) instructionCalls.delete(payload) }
   }
-  // 负责人事实：全仓没有生产者写 `officialInstructions: true`，协调器不再把「有规则来源」
-  // 当成「官方未装配」上报（那是插件观察不到的否定事实）→ `officialOwnerOf` 恒为 undefined
-  // → bridge 的 `observed ?? null` 上报 null；管线的整体去留见 ADR-0003。
   const warnOnce = createWarnOnce(ctx, WARN_LABEL)
   const readPolicy = createPolicyReader(options.policyFile)
   let active = true
@@ -125,7 +113,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
           catch (error) {
             warnOnce(`${WARN_LABEL}: 指令策略动作 ${String(entry.id ?? '')} 判定失败，已放行：${String((error as Error)?.message ?? error)}`)
             frame.actionOutcomes.set(entry, 'error')
-            try { report?.(entry.rule, 'agent/pre-step', 'error') } catch { /* 诊断不影响注入。 */ }
+            try { report?.(entry.rule, 'agent/pre-step', 'error') } catch {}
           }
           frame.frozenActionMatches.set(entry, matched)
           if (!matched) continue
@@ -186,7 +174,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         home: options.home,
       })
       if ('problem' in identity) {
-        // 不猜新版本的身份编码：放行，但每种原因只告警一次，不再静默。
         warnOnce(`${WARN_LABEL}: 无法确认官方指令身份（${identity.problem}），已放行：${path}`, identity.problem)
         return false
       }
@@ -204,8 +191,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     confirmDelivered(memo, session, event)
   })
 
-  // 一个 prepend 监听器显式排定「过滤官方指令 → 规则批」；官方监听器在 `await next()`
-  // 之后才 append messages，所以先拿完整 decision、过滤，再交给 batch。
   ctx.on('agent/pre-step', (payload: unknown, next: () => Promise<PreStepDecision>) => withPreStep(payload, async () => {
     const agent = isRecord(payload) ? payload.agent : undefined
     const sources = sourcesOf(agent)
@@ -227,8 +212,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       : { ...decision, messages: filteredMessages as typeof decision.messages }
     if (agent === undefined || session === undefined) return filteredDecision
     try {
-      // 只按旧生成卡的 id 前缀跳过；编译后的 sourceKind 恒带 `plugin:` 前缀（见 schema.mjs），
-      // 声明 `instruction-file` 的用户配置照常注入。
       const filtered = sources.map(source => ({
         ...source,
         configs: source.configs.filter(config => !config.id.startsWith('agents-file-')),
@@ -237,7 +220,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         const filteredFrame = ruleFrame('agent/pre-step', [{ ...(isRecord(payload) ? payload : {}), agent, messages: filteredDecision.messages ?? [] }], warnOnce, ctx)
         instructionSnapshot.frame.args = filteredFrame.args
         instructionSnapshot.frame.subject = filteredFrame.subject
-        // Policy actions already consumed this frame; other rule actions must see fresh condition facts.
         instructionSnapshot.frame.decisions = new Map()
       }
       return await runPreStepBatch({

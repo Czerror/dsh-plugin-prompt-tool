@@ -1,4 +1,3 @@
-/** 执行凭据独立于规则 mount；变量真值始终归显式宿主 adapter。 */
 import { historyEvents } from './history.mjs'
 import { evaluateTemplate } from './template-evaluation.mjs'
 import { interpolateVariables, stripUnresolvedRefs } from './interpolate.mjs'
@@ -6,7 +5,6 @@ import { interpolateVariables, stripUnresolvedRefs } from './interpolate.mjs'
 const frames = new WeakMap()
 const MAX_CARDS = 4096
 
-/** 官方循环先 assemble、再 pre-step、最后打开 step/start；两出口共享已提交边界。 */
 export function templateExecutionKey(agent, signal) {
   if (agent?.status !== 'running' || !signal || signal.aborted) return undefined
   const events = historyEvents(agent.session)
@@ -22,7 +20,6 @@ function* templateExecution(config, context = {}, { variableStore = config.varia
   signal?.throwIfAborted()
   const disabledText = () => stripUnresolvedRefs(interpolateVariables(text, {}, agent?.session, undefined, config.id)).text
   if (!enabled) return disabledText()
-  // 挂载预检只在副本求值，不读取或消费真实执行的提交凭据。
   const execution = preview ? undefined : templateExecutionKey(agent, signal)
   let frame
   if (execution !== undefined) {

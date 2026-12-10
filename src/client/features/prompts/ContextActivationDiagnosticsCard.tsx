@@ -1,4 +1,3 @@
-/** 上下文诊断只呈现统一手动快照，不拥有请求或计时器。 */
 import { useMemo, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { RuleDiagnosticsSnapshot } from '../../data/rule-diagnostics-session.ts'

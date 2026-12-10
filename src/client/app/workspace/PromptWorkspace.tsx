@@ -13,7 +13,6 @@ export interface PromptWorkspaceProps {
   sessionId?: string
   view: WorkspaceViewState
   diagnostics: RuleDiagnosticsSession
-  /** 命名空间翻译函数（调用时读当前语言）。 */
   t: PromptToolTranslate
 }
 

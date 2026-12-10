@@ -1,4 +1,3 @@
-/** 显式选择的书房数据：只读预览、只补缺失、完整候选交换。 */
 import { createHash } from 'node:crypto'
 import { cpSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
@@ -15,16 +14,13 @@ import { resolveModuleReadPath } from './module-file-path.ts'
 export interface ModuleDataImportRequest {
   moduleId: string
   sourceDirectory?: string
-  /** 相对所选来源目录；每个路径都是用户明确选择的普通文件。 */
   paths?: string[]
-  /** 显式选择模块自己的装配清单，与外部来源导入互斥。 */
   initialize?: true
   expectedRevision?: string
 }
 
 interface DataImportEntry { source: string; path: string; kind: 'file' | 'dir'; state: 'create' | 'skip' | 'conflict'; bytes: number }
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
-// 源项目旧名只有这个映射；目标始终沿用现有权威账本。
 const dataPath = (path: string): string => 'data/' + (path === '02-墨.jsonl' ? '02-soul.jsonl' : path)
 
 function prepare(moduleDir: string, input: ModuleDataImportRequest) {
@@ -72,7 +68,6 @@ function prepare(moduleDir: string, input: ModuleDataImportRequest) {
     }
     total += bytes.length
     if (bytes.length > MAX_DATA_FILE_BYTES || total > MAX_ASSET_BYTES) throw new Error('来源数据超过大小上限')
-    // 下游文件读取约定 UTF-8；拒绝导入随后无法读取的数据。
     new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     const target = join(dir, targetPath)
     assertNoModuleLinks(target)

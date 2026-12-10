@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * repair-profile.mjs —— 只读诊断 profile 的包解析失败。
- *
- * 为什么需要独立工具：dsh 解析 `dsh.profile.bundles` 时按 Node 包解析从 profile 目录向上找
- * `node_modules`，解析失败只打印 `skipping profile bundle` 并**跳过整个 bundle**——插件的
- * 任何插件代码（能力诊断、预设种子补建、注册）都不会执行。这类「插件根本没加载」
- * 的零号故障因此只能由独立于插件的工具处理，本脚本即此工具。
- *
- * profile 与 node_modules 全部只读。安装、链接和装配由官方 plugin_manager 管理。
- *
- * 判据与 dsh 一致：`createRequire(<profile>/package.json).resolve.paths(name)` 中任一
- * `join(search, name)/package.json` 存在即视为可解析（见 app-boot `resolveBundleDir`）。
- * 额外报出「链接目标是否存在」——本次真实故障正是「链接在、目标不在」，只看链接本身会漏。
- *
- * 仅报告缺失、悬空与异常解析；保留 --dry-run 作为旧调用方兼容参数。用法：
- *   node scripts/repair-profile.mjs [--dsh-home <dir>] [--profile <name>] [--dry-run]
- * 退出码：0 = 全部健康；1 = 存在需通过官方管理器处理的项。
- */
 import {
   existsSync, lstatSync, readdirSync, readFileSync, readlinkSync,
 } from 'node:fs'
@@ -27,7 +9,6 @@ import { fileURLToPath } from 'node:url'
 
 const MANIFEST = 'package.json'
 
-/** 展开 `~`、`~/`、`~\` 前缀（与官方 @deepseek-ai/dsh-home-paths 的 expandHomePath 一致）。 */
 function expandHomePath(path) {
   if (path === '~') return homedir()
   if (path.startsWith('~/') || path.startsWith('~\\')) return join(homedir(), path.slice(2))
@@ -40,11 +21,9 @@ function argValue(args, flag) {
 }
 
 /**
- * 解析 dsh home：`--dsh-home` > `$DSH_HOME`（空白视为未设置）> `~/.dsh`，与官方
- * `resolveDshHome` 语义一致（Windows 用 `os.homedir()`，不读 HOME 环境变量）。
  * @param {string[]} args
  * @param {Record<string, string|undefined>} env
- * @returns {string} 绝对路径
+ * @returns {string}
  */
 export function resolveDshHomeArg(args, env = process.env) {
   const fromArgs = argValue(args, '--dsh-home')
@@ -54,10 +33,9 @@ export function resolveDshHomeArg(args, env = process.env) {
 }
 
 /**
- * 按 dsh 的口径判断一个包名能否从某锚点解析。
- * @param {string} anchorPath 锚点文件（profile 的 package.json）
- * @param {string} name 包名
- * @returns {string|undefined} 命中的包目录，未命中为 undefined
+ * @param {string} anchorPath
+ * @param {string} name
+ * @returns {string|undefined}
  */
 export function dshResolvable(anchorPath, name) {
   let searchPaths = []
@@ -74,7 +52,6 @@ export function dshResolvable(anchorPath, name) {
 }
 
 /**
- * 分类一个链接点的现状（纯函数，便于单测）。
  * @param {string} linkPath
  * @returns {{kind:'missing'|'symlink'|'file'|'dir', currentTarget?:string, resolvedTarget?:string, targetExists?:boolean, isJunction?:boolean}}
  */
@@ -87,19 +64,17 @@ export function classifyEntry(linkPath) {
   }
   if (!stats.isSymbolicLink()) return { kind: stats.isDirectory() ? 'dir' : 'file' }
   let currentTarget = null
-  try { currentTarget = readlinkSync(linkPath) } catch { /* 读不到按悬空处理 */ }
+  try { currentTarget = readlinkSync(linkPath) } catch {}
   const resolvedTarget = currentTarget === null ? undefined : resolvePath(dirname(linkPath), currentTarget)
   return {
     kind: 'symlink',
     currentTarget: currentTarget ?? undefined,
     resolvedTarget,
     targetExists: resolvedTarget !== undefined && existsSync(join(resolvedTarget, MANIFEST)),
-    // Windows 的 junction 在 lstat 下同时呈现为符号链接与目录；删除方式不同。
     isJunction: stats.isDirectory(),
   }
 }
 
-/** 从 manifest 的 dependencies 提取 `link:` 声明的期望目标（绝对路径）。 */
 export function linkTargetsOf(manifest, profileDir) {
   const targets = new Map()
   const deps = manifest?.dependencies
@@ -113,7 +88,6 @@ export function linkTargetsOf(manifest, profileDir) {
   return targets
 }
 
-/** 一个 profile 需要体检的包名集合：bundles ∪ dependencies。 */
 function trackedNames(manifest) {
   const names = new Set()
   const bundles = manifest?.dsh?.profile?.bundles
@@ -123,10 +97,7 @@ function trackedNames(manifest) {
   return [...names].sort()
 }
 
-/**
- * 体检一个 profile（只读）。
- * @returns {{name:string, dir:string, entries:Array<object>}}
- */
+/** @returns {{name:string, dir:string, entries:Array<object>}} */
 export function diagnoseProfile(dshHome, profileName) {
   const dir = join(dshHome, 'profiles', profileName)
   const anchor = join(dir, MANIFEST)
@@ -145,8 +116,6 @@ export function diagnoseProfile(dshHome, profileName) {
     const declared = targets.get(name)
     let status
     let detail
-    // 只有「声明为 link: 却被真实条目占位」才需要人工介入；普通依赖在 node_modules 下
-    // 本就是真实目录或符号链接（pnpm 布局），不算异常。
     if (declared !== undefined && (entry.kind === 'file' || entry.kind === 'dir')) {
       status = 'blocked'
       detail = `声明为 link: 却被真实${entry.kind === 'dir' ? '目录' : '文件'}占位（不删除，请人工处理）：${linkPath}`
@@ -171,7 +140,6 @@ export function diagnoseProfile(dshHome, profileName) {
   return { name: profileName, dir, entries }
 }
 
-/** 列出 `--dsh-home` 下的全部 profile 名。 */
 export function listProfiles(dshHome) {
   const dir = join(dshHome, 'profiles')
   if (!existsSync(dir)) return []
@@ -183,7 +151,6 @@ export function listProfiles(dshHome) {
 }
 
 /**
- * 只读体检指定 profile；保留函数名与 changed 字段兼容旧调用方。
  * @param {{dshHome:string, profile?:string, dryRun?:boolean, log?:(m:string)=>void}} options
  * @returns {{changed:number, failures:number, reports:Array<object>}}
  */
@@ -197,7 +164,6 @@ export function repairProfiles(options) {
     reports.push(report)
     log(`[repair-profile] profile ${name}: ${report.dir}`)
     for (const entry of report.entries) {
-      // `ok-via-ancestor` 是「私有层未命中、由上层兜住」：不是失败，也不该打 FAIL 标记。
       const mark = entry.status === 'ok' ? '  ok  ' : entry.status === 'ok-via-ancestor' ? ' note ' : ' FAIL '
       log(`[repair-profile]${mark}${entry.name}: ${entry.status} — ${entry.detail}`)
       if (entry.status !== 'ok' && entry.status !== 'ok-via-ancestor') failures++

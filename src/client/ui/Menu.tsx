@@ -8,7 +8,6 @@ import css from './Menu.module.css'
 export type MenuEntry = { id: string; label: ReactNode; disabled?: boolean; danger?: boolean }
   | { id: string; type: 'label'; text: string }
 
-/** 工作台使用的单层菜单；body portal、定位和键盘行为由插件持有。 */
 export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align = 'start', compact = false, className }: {
   open: boolean
   anchor: ReactNode
@@ -31,7 +30,6 @@ export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align
     if (!open) { focusedItem.current = null; return }
     const previous = focusedItem.current
     if (previous === null || listRef.current?.contains(previous) && !previous.disabled) return
-    // 异步刷新删掉聚焦项时接续焦点；用户主动移到外部则不抢回。
     if (document.activeElement !== document.body && document.activeElement !== previous) return
     const next = listRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)')
       ?? listRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
@@ -41,7 +39,6 @@ export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align
 
   useEffect(() => {
     if (!open) return
-    // 定位完成的可见帧再聚焦，避免浏览器拒绝隐藏 portal 的 focus。
     const frame = requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())
     const blur = (): void => { if (document.activeElement instanceof HTMLIFrameElement) onClose() }
     window.addEventListener('blur', blur)
@@ -52,7 +49,6 @@ export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align
     if (!open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.target instanceof Node && !rootRef.current?.contains(event.target) && !listRef.current?.contains(event.target)) return
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-      // 输入法候选的 Escape/导航不能冒泡成外层弹窗关闭。
       if (['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) event.stopPropagation()
       return
     }

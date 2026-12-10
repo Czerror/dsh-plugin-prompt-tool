@@ -2,7 +2,6 @@ import { Context } from '@deepseek-ai/cordis'
 import { scopeChainOf, scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { importHostCapability } from './host-package.mjs'
 
-/** 标准预设在隔离组里提供 compaction，按会话的官方作用域定位当前实例。 */
 export async function recoveryCompactionOf(agent) {
   const official = await importHostCapability('@deepseek-ai/dsh-compaction-basic').catch(() => undefined)
   const ctx = agent.ctx

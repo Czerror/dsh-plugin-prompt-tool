@@ -13,7 +13,6 @@ import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { apply } from '../../engine/tool-config-engine.mjs'
 
-/** 独立临时目录：不依赖共享状态，用例结束清理。 */
 function tempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'pt-custom-tools-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -47,7 +46,6 @@ function runTool(tool, cwd, args = {}) {
   return tool.execute(args, { agent: { session: { header: { cwd } } }, signal: new AbortController().signal })
 }
 
-/** 用当前 node 执行一段 JS：pwsh 需要 & 调用运算符，POSIX sh 不要。 */
 function nodeEval(script) {
   return process.platform === 'win32'
     ? `& "${process.execPath}" -e "${script}"`
@@ -84,7 +82,6 @@ test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 
   mkdirSync(cwd)
   mkdirSync(outside)
   writeFileSync(join(outside, 'secret.txt'), 'outside-secret')
-  // Windows junction 不要求提权；POSIX 用目录符号链接。
   symlinkSync(outside, join(cwd, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
   const runFs = async (action, path, content) => {
     const { tool } = registerTool(toolOf({
@@ -110,7 +107,6 @@ test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 
   assert.equal(readFileSync(join(outside, 'secret.txt'), 'utf8'), 'outside-secret', '外部文件未被写/删')
 })
 
-/** 真实 Context + ToolRuntime：让 createExecute 的成功返回值经过官方 snapshot/schema 管线。 */
 async function realHarness(t, approvals = false) {
   const root = new Context()
   await root.plugin(SessionProjections)
@@ -125,7 +121,6 @@ async function realHarness(t, approvals = false) {
   return { root, agent, scope }
 }
 
-/** 在 scope 的 tools 注入回调里注册，避免直接读 scope.tools 触发 cordis inject 检查。 */
 function mountTools(scope, callback) {
   return new Promise((resolve, reject) => {
     scope.ctx.inject(['tools'], ctx => {
