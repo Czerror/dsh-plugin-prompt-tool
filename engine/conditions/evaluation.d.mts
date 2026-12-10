@@ -5,7 +5,14 @@ import type { WarnOnce } from '../shared.mjs'
 type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
 type Predicate = (subject: Record<string, unknown>) => unknown
 type Rule = { id: string; enabled?: boolean; when?: Predicate }
-type Entry = { id?: string; rule?: Rule; actionWhen?: Predicate; bypassRuleWhen?: boolean }
+type Entry = {
+  id?: string
+  rule?: Rule
+  action?: object
+  ruleActionId?: string
+  actionWhen?: Predicate
+  bypassRuleWhen?: boolean
+}
 type Reminder = SoulReminderFact & { moduleId: string; predicate: Predicate }
 type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
 
@@ -18,6 +25,10 @@ export interface RuleFrame {
   actionOutcomes: Map<object, Outcome>
   reminders: Map<object, Reminder[]>
   frozenActionMatches?: Map<object, boolean>
+  ignoreDelegationLimitsDependency?: boolean
+  ignoreMessageShapeGuardsDependency?: boolean
+  ignoreReadLimitsDependency?: boolean
+  ignoreRepeatCompactionDependency?: boolean
   ignoreSubagentDependency?: boolean
   warnOnce: WarnOnce
   onOutcome?: ComposedPreStepSources['report']
