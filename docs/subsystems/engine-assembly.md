@@ -125,3 +125,7 @@ adapter 的目录、权限、原子写与版本责任归接入方。缺少 adapt
 `renderTemplateAsync` 在规则的 assembly/pre-step 出口等待异步 session 提交；同步 `renderTemplate` 保留旧域赋值并在提交前拒绝 session setter。执行凭据保存进行中的 Promise，重入/重挂不重复提交；已提交后取消只阻止正文发布。裸引用按 session→module→global，session 值为字面数据；runtime.get 只读权威值，禁止写入与回退。官方 PromptContext 仍是动态内容出口，不另造上下文管线。
 
 runtime 事实授权按真实 Agent 的有效规则来源校验；persona 动作使用同一来源身份读取，条件候选只读，正文同步出口仍拒绝 session setter。不存在独立人设来源授权旁路。
+
+## 重建与验证
+
+运行 `build` 后用 `verify:pack` 核对安装包入口和规则编译。

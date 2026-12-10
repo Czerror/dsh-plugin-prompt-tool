@@ -8,7 +8,7 @@ Issue 37 修订：人设改为普通规则动作，复用规则的编辑主语�
 
 「这次读写属于哪个模块」曾由两处**猜**回答：客户端 `src/client/data/bridge-transport.ts` 的模块级可变 `editTarget`（首帧未初始化即发请求），以及服务端 `src/host/config-store.ts` 的目标解析在请求未声明时回退**启用表首项**。两者的不同步产生两种后果——响亮的 409 `module-changed`，以及沉默的落到回退目标。根源是「当前模块」不在领域里：模块是可自由组装的多份，真正存在的只是**这次操作的主语**。本决策把主语还给操作本身：**读与写都由请求头 `x-module-id` 定位目录**，写端点另在载荷带 `expectedModuleId` 作**一致性校验**；服务端**只按声明解析**——缺声明即无目标（`required` 端点 400 `module-dir-unavailable`），不回退启用表首项，不替换成包内同名模块；**非法声明显式拒绝**而不是静默当「未声明」（三态：`ok` / `absent` / `invalid`，`absent` 只认请求头完全没有）。**实现的实际语义比设计文档的 Q14 措辞更严**：设计文档 §六 Q14 写「写以载荷主语为准」，而实现是「头定位 + 载荷只做一致性校验」（`src/runtime/settings-bridge.ts` 的 `editDir` 只读请求头，`src/runtime/module-subject-gate.ts` 的 `guardModuleIdentity` 只比对载荷）；两者对真实调用方等价（客户端都带且一致），以本节为准。
 
-各入口的校验顺序见 [Bridge 主语](../subsystems/ui-bridge.md#模块主语策略)。
+[各入口的校验顺序](../subsystems/ui-bridge.md#模块主语策略)
 
 ## 代价与边界
 

@@ -10,8 +10,6 @@
 
 - PNG 按魔数识别，读取 `ccv3`，缺失时回退 `chara`；保留原图与来源资产。
 
-导入前先[预览并确认](asset-transfer.md#预览与提交)。
-
 ## 原生转换映射
 
 一条外部条目生成一条普通规则。`rule.enabled` 是总开关，`then` 保存有稳定 id 的动作。原生 `params.source` 保存 `format: sillytavern`、来源身份和 `original`；运行时不以来源格式选另一套算法。

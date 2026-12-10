@@ -113,3 +113,7 @@ SELF 按知识库绑定状态取材。绑定后，旧资料待归类时暂停旧
 ### 恢复额度与索引
 
 `generation-recovery` 额度保存在插件存储根的 `generation-recovery/<会话ID摘要>.json`，保存已消费 turn/step 身份及累计 used；锁内去重后原子替换，重挂与重启不清零，损坏文件拒绝重置。它不进入模块导出，也不修改会话日志。索引是可重建的派生内存状态，原账本与宿主日志仍为权威来源。
+
+## 实现归属与验证
+
+[模块文件读写](../../src/host/module-files.ts) · [验证规则](../agents/verification.md)
