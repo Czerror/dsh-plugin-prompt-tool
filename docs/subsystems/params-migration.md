@@ -22,5 +22,3 @@
 初始化使用 `{"moduleId":"your_module_id","initialize":true}` 选择目标模块 `assets/manifest.yml` 的目录与模板文件，同样先预览再带 `expectedRevision` 应用，不能同时给外部来源。只补缺失，不覆盖已修改模板；不凭空创建清单 `checks` 中的文件，检查通过也不等于初始化完成。`data/AGENTS.md` 是模块私有资产，不是工作区指令文件。
 
 `host/module-data-import.ts` 统一拥有预览与应用；完整候选在现有模块目录事务中生成，锁内复核版本后交换，准备失败保留原目录。默认模块导出仍排除整个 `data/`。这条显式命令不会改变 `module_manifest` 既有的 next/check/apply 语义。check 本身保持只读且实时检查；规则条件 `manifest: { ok: boolean }` 通过 `src/host/module-manifest-check.ts` 单独缓存结果 1000ms，manifest 的 mtime/size 变化提前失效，到期后首次求值完整重检。显式 check 不刷新规则缓存，也不写变量。独立 rule-engine 入口不提供该读取器；三值与入口契约见 [引擎复用](engine-rules.md#规则条件与动作边界)。
-
-分享与整模块安装的包选择、预览和确认见[资产交换](../asset-transfer.md)。

@@ -4,15 +4,6 @@
 
 其中六层支持 `inject-text`；agent-request、llm-stream、tool-pipeline 仅作规则展示归属，分别通过 request-params、stream-output 和工具动作执行。文本条件支持可选含端点 minChars/maxChars；每轮引导由条件分支选择普通静态正文。
 
-## 配置卡的共同结构
-
-列表只显示真实 `rules` 实例，不生成空层卡。每卡在同一表面编辑「条件触发 → 执行动作」，支持条件树与多动作；正文是注入动作的字段，共享设置使用平级入口。卡头总开关旁放置上下移动和拖拽控件。
-
-- `layerFieldPolicies` 控制通用字段；`layerContracts` 控制合法策略、内容类型、局部参数类型与枚举。两者都由 `engine/schema.mjs` 下发到 `/meta` 和 `/bootstrap`，保存端调用同一校验。
-- 规则参数属于相应条件或动作；共享参数属于该模块自己的固定存储层，按该次读写的**主语模块**存储与读取（无主语即无参数），同层多卡共用一份值与草稿；展示分组不改写磁盘归属。
-- 换层只在用户操作时清除新层拒绝的通用字段，并把不适用策略改为固定文本。正文、变量、未知局部参数不因隐藏而删除。
-- UI 复用现有控件、CSS Modules 和主题 token，按 Linear 紧凑对齐：桌面控件高28px，单行输入按字符宽度收紧，紧凑下拉按最长选项限宽，数字96px；粗指针目标扩大控件本体。窄卡自动换行，正文与 JSON 保持完整编辑宽度，错误紧邻控件，键盘焦点可见。
-
 ## 官方支持与插件映射
 
 `id/name/enabled/group/exclusive` 属于规则，`if` 统一判断，`then` 持有动作。`configKind/order/dedupe/mergeMode` 属于注入动作配置，不是各官方事件的 payload；下表描述注入动作复用的层适配能力，通用判断与其他动作见 [引擎指南](subsystems/engine-rules.md#规则条件与动作边界)。组内显式启用目标卡会关闭其余卡，不按排序选择赢家。
@@ -29,25 +20,7 @@
 | 子代理启动 `subagent-start` | `subagent/start({runId,provider,id,local})` 为只读 emit；插件另调用 `agents.get(id).inject(UserMessage)` | 子代理事件信息匹配、模型过滤、注入子代理文本；卡内共享子代理路由/采样 | 事件不提供 prompt/agentOptions。共享模型参数作用于委派模块及请求层；inject 不唤醒 driver，不保证赶上已领取输入的首个请求。**判定期可用事实**：`name` = provider（`spawn`/`fork`/`acp`/`codex`/`claude-code`/`dsh-sdk`，缺 provider 时不写该键）、`model`、`session`；谓词由判定期按事件 `id` 反查 agent 补齐（取不到即 `UNAVAILABLE`，不乐观放行），因此 `scope.modelScope`、`scope.audience` 与 `names` 在本层真实生效。本层**拿不到任务文本**：载荷只有那四个字段，`text` 谓词在本层只允许 `subject: subagentInfo`（匹配 `SubagentRunInfo` 的序列化文本，可用于筛 `provider`/`local`；真机实测本地一次性子代理是 `{"runId":…,"provider":"spawn","id":…,"local":true}`）。**写别的 subject 是死条件**——例如 `subject: userMessage` 取的是 `frame.subject.userText`，而该字段在 `subagent/start`、`subagent/end` 两个通道都不存在，于是谓词恒为「缺事实」、永不命中。**动作级**分支条件这么写（或省略 subject）会在编译期被拒绝；`names` / `source` 同样按该通道白名单校验（`text` 走 `channelTextSubjects`，`names` / `source` 走 `channelFactSubjects`，两者同源于一张载荷表，见[引擎指南](subsystems/engine-rules.md#条件判定与事件载荷)）。本层 `name` 在表里标记为可用，因此 `names` 合法；provider 缺席只是**运行期** UNAVAILABLE，不是编译期拒绝。**规则级** `if` 不在拒绝之列——它在每个动作的执行点各自求值，「缺事实即不执行」是三值语义的设计意图，因此仍会合法而不命中（`test/engine/rules.test.mjs` 的缺事实用例即此语义）；但动作级嵌套分支的 `if` 即使与规则级 `if` 同名 subject，也照样按该动作的执行点校验。按任务内容筛请改用 `pre-step` 层（那里 `messages` 才是真的） |
 | 子代理结束 `subagent-end` | `subagent/end({runId,provider,id,local,stopReason,lastAssistantMessage?})` 为只读 emit | `action=observe/inject-main`；默认只记录；inject-main 显示主会话文本与局部变量；事件匹配与模型过滤 | 通过 Agent.inject 独立投递到真实血缘的根主会话，不改写子代理返回值，不唤醒空闲主会话。缺主会话或无法验证血缘时跳过；同一 runId/config 去重。`subject` 限制与 `subagent-start` 相同：只允许 `subagentInfo` |
 
-`anchor` 条件确认宿主投影后的已接纳可见历史，与各通道当次 `text` 载荷分开。`after.action` 只能引用同规则 separate 模式的 pre-step、runtime-context、turn-stop 注入动作；系统段或合并消息无法证明独立投递，不可作起点。计数、seq 边界及完整示例见 [字词句确认与动作关联](subsystems/engine-rules.md#字词句确认与动作关联)。turn-stop 的 `dedupe: session` 以相同正文来源身份去重；取消信号或 disposer 生效后停止续跑，不自动唤醒空闲会话。
-
-子代理结束行为示例：
-
-```yaml
-rules:
-  - id: subagent-completed
-    name: 子代理完成后检查结果
-    layer: subagent-end
-    then:
-      - id: notify-main
-        kind: inject-text
-        config:
-          layer: subagent-end
-          strategy: static
-          params:
-            action: inject-main
-          text: 子代理已结束。请检查其结果，完成验证后再回复用户。
-```
+[子代理结束模板](../templates/75-subagent-end.yml)
 
 ## 各层的载荷求值窗口
 
@@ -67,46 +40,13 @@ rules:
 
 ## order 的作用面与刻度来源
 
-模块配置序号与官方定位 `order` 分属不同作用面：
-
-- **模块配置次序**：`module.yml.configOrder` 以配置 ID 保存序号，装配时带上模块来源，跨模块按序号排列。文件名前缀与读回的 `sequence` 是投影，不是新的可写正文。启用表成员顺序不参与配置次序裁决。
-- **官方定位**：`system-section` 与 `runtime-context` 仍把 `order` 交给官方注册接口。默认注册名包含配置序号；装配后本插件按 `configOrder` 回填先后，因此同一官方 `order` 下不再依赖名称平局。显式 `sectionName` / `contextName` 保留其名字，官方 `order` 仍决定初始槽位。
-- **独立消费**：没有模块来源的独立引擎与触发器保留原有 `order` 行为；ST 世界书使用的候选预算／优先级语义也不因拖拽改写。配置序号不建立跨插入点的全局生命周期。
-
-模块自己的配置列表就地排序：只交换自身原槽位。跨模块排序走 `/module-config-order`，携带完整启用集合身份列表与版本，在同插入点、位置内交换当前受众可见的槽位（跨官方档位也可，先后由 `configOrder` 覆盖）——它是**参与装配的跨模块**排序，不声明单一主语。排序不会改写正文、官方定位 `order` 或世界书语义。详见 [ADR-0006](adr/0006-module-config-order.md)。
+[配置排序](subsystems/ui-workbench.md#配置排序)
 
 **刻度来源**：`/meta` 与 `/bootstrap` 运行时下发区段边界，数值取官方 `getSectionOrder(name)` / `getContextOrder(name)`。每组取可求值档位的 min/max；任一组全不可用则不下发整表。名字分组由 `src/shared/official-orders.ts` 对齐已安装的 `dsh-system-prompt` 发布类型，`verify:host` 检查集合，缺项或多项都失败。快捷入口用 `from - 1` 插在区段之前，避免同 order 时落到官方段之后；末项用 `max(to) + 1`。
 
 ## 参数所有权与存储
 
-```yaml
-layerSettings:
-  subagent-start:
-    subagentTemperature: 0.5
-  tool-pipeline:
-    customToolRequireApproval: [shell]
-rules:
-  - id: subagent-temperature
-    layer: agent-request
-    if:
-      scope: { audience: subagent }
-    then:
-      - id: temperature
-        kind: request-params
-        patch: { temperature: 0.9 }
-  - id: example-subagent-start
-    name: 子代理通用守则
-    layer: subagent-start
-    then:
-      - id: inject
-        kind: inject-text
-        config:
-          layer: subagent-start
-          strategy: static
-          text: 先核实调用链，再开始修改。
-```
-
-共享参数位置由参数目录的 `storageLayer` 固定，`card` 与编辑组 `displayLayer` 只决定 UI 展示；当前公开共享键为27个（含模型路由/采样参数）。模型键写在 `layerSettings` 的 `agent-request` / `subagent-start`，由 `modelRequestConfigs` 转成 `model-params` / `subagent-model-params` 请求规则（与规则动作 `request-params` 并存）；15个旧规则快捷键只被写入侧拒绝、加载时过滤。子模型路由作用于实际请求，不改普通官方 spawn 预检；子代理递归深度归宿主官方委派管理。persona、variables、customTools、moduleConfigs 保留独立所有者，不复制到每条规则。详情见 [共享参数与保存链路](subsystems/params-write.md#共享参数与保存链路)。
+官方 `spawn` 预检沿用原模型设置。
 
 ## 官方依据
 
@@ -117,5 +57,3 @@ rules:
 - [LLM streaming：请求冻结与流包装](https://github.com/deepseek-ai/deepseek-harness/blob/ddefc45fbc/docs/subsystems/llm-streaming.md)
 - [Tools：各工具阶段及不可修改的参数](https://github.com/deepseek-ai/deepseek-harness/blob/ddefc45fbc/docs/subsystems/tools.md)
 - [Subagent：只读生命周期与投递接口](https://github.com/deepseek-ai/deepseek-harness/blob/ddefc45fbc/docs/subsystems/subagent.md)
-
-运行时动态上下文在官方异步 waterfall 内完成填充，随后继续 `next()`，保留作用域遮蔽、顺序、上下文抑制与晋升门控。动态策略的 provider 契约见上表 `runtime-context` 行；文本槽按 Agent 分区，空值、异常、取消或卸载只让本次条目为空。

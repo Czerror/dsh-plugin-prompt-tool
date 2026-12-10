@@ -113,17 +113,3 @@ SELF 按知识库绑定状态取材。绑定后，旧资料待归类时暂停旧
 ### 恢复额度与索引
 
 `generation-recovery` 额度保存在插件存储根的 `generation-recovery/<会话ID摘要>.json`，保存已消费 turn/step 身份及累计 used；锁内去重后原子替换，重挂与重启不清零，损坏文件拒绝重置。它不进入模块导出，也不修改会话日志。索引是可重建的派生内存状态，原账本与宿主日志仍为权威来源。
-
-### 实现归属与验证
-
-| 所有者 | 文件 |
-|---|---|
-| 完整定义/切片 | host/module-slices.ts、module-rules.ts |
-| 安装事务 | host/module-install-transaction.ts |
-| 模块/全局变量与会话域 | host/module-variables.ts、shared/module-variables.ts；host/session-variables.ts、runtime/module-variable-adapter.ts |
-| 模块私有文件 | host/module-files.ts、module-file-path.ts；装配清单 host/module-manifest.ts |
-| 导入/导出 | host/import-source.ts、module-package.ts、module-install.ts |
-| 装配/人设 | engine/rule-runtime.mjs；runtime/agent-assembly.ts、persona-registration.ts 官方适配 |
-| 请求/草稿 | shared/bridge-contract.ts、client/data/、settings-bridge.ts |
-
-验证以公共接口的注入、写盘、bridge 载荷和安全拒绝行为为准；测试准入与交付检查见仓库规则。

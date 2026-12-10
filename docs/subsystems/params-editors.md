@@ -1,20 +1,6 @@
 # 人设、指令文件与自定义工具
 
-这三个编辑入口各自持有正文与版本边界。普通人设规则复用规则版本；指令正文由用户文件持有；工具模板由完整模块定义中的独立字段持有。
-
 ## 动态人设规则与继承
-
-```yaml
-rules:
-  - id: project-persona
-    if: { variable: { key: mode, value: coding } }
-    then:
-      - id: identity
-        kind: persona
-        audience: main
-        prefix: 你是项目助手。
-        complete: false
-```
 
 persona 动作复用规则 if/then/else、嵌套分支、enabled、configOrder 与稳定动作 id；可声明 audience:main/subagent，省略覆盖两类。所有启用模块按既有规则顺序和动作声明顺序参与，主子按真实 Agent 分别判定。prefix/suffix 各自拼接非空片段，以两个换行分隔；空片段不增加分隔符，但仍是显式声明。
 
@@ -38,9 +24,7 @@ customTools 独立于规则/变量。`compileCustomTool` 使用官方 DSL 转换
 
 支持 shell/http/delegate/fs/ask-user；delegate 通过官方工具调度保留批准与拒绝。customToolRequireApproval 只接受实际执行器名称。大文本、秘密与 token 不放 settings；shell 环境沿白名单处理，超时与输出上限有可诊断原因；fs 执行器按 realpath containment 限定 cwd，symlink/junction 不得越界。工具卡的参数行编辑不得丢嵌套 properties/items/oneOf/enum。
 
-已存在工具的说明不通过同名delegate或复制完整schema接管；普通规则的 `assembly.target.toolDescriptions` 只保存实际工具名、可选顶层参数名、精确匹配与替文。它沿原规则编辑、CAS、YAML Document、切片、导入导出和运行发布链保存，非法类型/空匹配在写盘前拒绝，空替文仍是有效删除意图；无独立工具说明文件或版本owner。工作台沿原装配卡编辑这些字段，工具执行与约束仍由原定义拥有。
-
-技能摘要配置同样归普通规则的 `assembly.target.skillDescriptions`，只保存技能名、精确原文与替文；不复制技能正文、不改身份或调用定义，也没有独立保存/版本owner。工作台沿原装配卡、原文和正文编辑链保存，匹配必填、替文可空，不提供工具参数字段。规则诊断只读取当前保存版本的观测，旧版本或编辑中的草稿不显示成功。
+[工具与参数说明](engine-tools.md#工具与参数说明)
 
 ## 指令文件与逐文件过滤策略
 
@@ -53,4 +37,4 @@ AGENTS.md/CLAUDE.md 及 local 变体属于用户文件。正文就地保存；�
 - 过滤只作用于可识别的未来官方消息。关闭不撤回历史，不阻止官方读取，不补预算删掉的正文；未知身份/不可分段保留并诊断。
 - instructionHint 在过滤后且有有效模板时转换；空模板保持原文。owner 只报告已观察事实，未观察不捏造“未装配”。
 
-细节与理由见 [ADR-0003](../adr/0003-instruction-files-independent.md)、[ADR-0004](../adr/0004-official-instruction-filter.md)、[引擎过滤](engine-rules.md#pre-step-协调器与官方指令过滤)。
+[逐文件过滤决策](../adr/0004-official-instruction-filter.md)

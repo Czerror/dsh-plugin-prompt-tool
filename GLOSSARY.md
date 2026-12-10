@@ -1,7 +1,5 @@
 # Prompt Tool
 
-Prompt Tool 领域将提示词注入行为组织为可选模块。本词汇表区分配置结构、运行时阶段和持久上下文。
-
 原生上下文、持久变量与动态人设规则的决策见 [ADR-0013](docs/adr/0013-native-context-module-state.md)。本词汇表描述当前源码的领域所有权，不代替发布验收记录。
 
 ## Language

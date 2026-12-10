@@ -26,4 +26,4 @@
 
 本决策取代 [ADR-0008](0008-module-slices-memory-assembly.md) 的公开旧名兼容和世界书 note 记忆入口，并替代此前文档中的会话变量及 ST local/global 所有权。继续保留该 ADR 的完整定义、切片恢复、提交后发布失败语义；[ADR-0006](0006-module-config-order.md) 的配置排序、[ADR-0007](0007-unified-condition-action-rules.md) 的规则与显式互斥、[ADR-0010](0010-two-history-views.md) 的历史视图分工均不变。
 
-字段和事务所有权见 [后端框架](../architecture-params.md#原生格式与持久状态)，外部字段映射见 [SillyTavern 导入](../SillyTavern.md#原生转换映射)，工具与执行边界见 [引擎复用](../engine-reuse.md#原生运行与工具面)。这些文档解释权威 schema 与契约，不增加第二套校验定义。
+见[原生运行与工具面](../engine-reuse.md#原生运行与工具面)。
