@@ -4,9 +4,9 @@
 
 [bridge-contract.ts](../../src/shared/bridge-contract.ts) 持有 `/api/prompt-tool/settings`、`BRIDGE_ENDPOINTS`、`BridgeRequestMap`、`BridgeValueMap` 和 `BridgeExtrasMap`。`BridgeResponse<K>` 将端点的扩展字段与 `value` 平铺。`bootstrap` 和 `describe` 扩展字段不同，`describe` 不带 `meta`、`promptConfigs` 等会话段。条件存在的扩展键标 `?` 并记录缺席条件。
 
-客户端用 `data/bridge-client.ts` 的 `bridgeCall(endpoint, body, subject?)` 和 `bridgeUpload`，按端点键声明每次调用目标。新增或改名先改共享契约，再同步服务端注册、客户端调用和 [契约测试](../../test/shared/bridge-contract.test.mjs)。
+客户端用 `data/bridge-client.ts` 的 `bridgeCall(endpoint, body, subject?)` 和 `bridgeUpload`，按端点键声明每次调用目标。变更 Bridge 路径或载荷时，先改共享契约，再同步宿主端注册、实现、客户端和契约测试。完成时逐一核对相关调用方与共享契约、实现一致。代码入口见[宿主注册](../../src/runtime/settings-bridge.ts)、[客户端](../../src/client/data/bridge-client.ts)和[契约测试](../../test/shared/bridge-contract.test.mjs)。
 
-[bridge-request-shape.ts](../../src/shared/bridge-request-shape.ts) 的 `BRIDGE_REQUEST_FIELDS` 与请求类型双向对齐，JSON 顶层未知字段统一拒绝为 400 `bridge-request-invalid`，错误点名多余字段。`body: 'none'` 对应 `undefined`，事务不读也不排空原始流，文件上传端点自行读取。领域 handler 持有类型、枚举、互斥、身份、版本、读写组合与嵌套校验。`ruleDiagnostics` 接 JSON，但拒绝任何顶层字段。Agent 工具单用自己的字段集，斜杠命令使用 TUI 语法。
+[bridge-request-shape.ts](../../src/shared/bridge-request-shape.ts) 的 `BRIDGE_REQUEST_FIELDS` 与请求类型双向对齐，JSON 顶层未知字段统一拒绝为 400 `bridge-request-invalid`，错误点名多余字段。`body: 'none'` 对应 `undefined`，事务不读也不排空原始流，文件上传端点自行读取。领域 handler 持有类型、枚举、互斥、身份、版本、读写组合与嵌套校验，写入前须核对白名单、类型、数值与大小。`ruleDiagnostics` 接 JSON，但拒绝任何顶层字段。Agent 工具单用自己的字段集，斜杠命令使用 TUI 语法。
 
 `paramOverrides` 的 `expectedModuleId` 由归属门读取。退役的 `triggers` 保留 410 路由。
 
@@ -36,5 +36,7 @@ bridge-transport.ts 只负责 HTTP/Blob 传输和结果 shape guard：
 JSON bridge 的统一上限为 32 MiB；原始文件上传独立限制为 64 MiB，避免 base64 膨胀。transport 不解析 feature 数据，也不拥有 Fields。
 
 宿主尚未就绪或路由未注册时，HTTP 层可能返回空体或非 JSON 响应；transport 统一转成 `ok: false` 的可诊断桥接错误（含 HTTP 状态码），不把原生 `response.json()` 异常透传给 UI。
+
+禁止将 secrets、token 或大文本放入 settings descriptor。
 
 写入后的磁盘和发布结果见[客户端保存保护](ui-editing.md#保存保护)。桌面转发和版本证据见[桌面插件接口契约](../desktop-plugin-contract.md)。
