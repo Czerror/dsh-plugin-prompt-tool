@@ -53,7 +53,7 @@ export interface ComposedPreStepSources {
   configs: PreStepConfigLike[]
   ruleActions: unknown[]
   promotion?: PreStepPromotion
-  report?: (rule: { id: string }, channel: string, outcome: string) => void
+  report?: (rule: { id: string } | undefined, channel: string, outcome: string) => void
 }
 
 export function createPreStepSource(options: CreatePreStepSourceOptions): PreStepSource

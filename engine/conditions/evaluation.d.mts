@@ -4,7 +4,13 @@ import type { WarnOnce } from '../shared.mjs'
 
 type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
 type Predicate = (subject: Record<string, unknown>) => unknown
-type Rule = { id: string; enabled?: boolean; when?: Predicate }
+type Rule = {
+  id: string
+  enabled?: boolean
+  when?: Predicate
+  subagentAvailable?(entry: Entry, frame: RuleFrame): boolean
+  resultTextAvailable?(entry: Entry, frame: RuleFrame): boolean
+}
 type Entry = {
   id?: string
   rule?: Rule
