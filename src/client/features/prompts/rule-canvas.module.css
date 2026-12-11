@@ -16,6 +16,7 @@
 .order { --edge-color: #9ca7b7; }
 .edges .else path { stroke-dasharray: 7 5; }
 .edges .order path { stroke-dasharray: 2 4; }
+.arrow { fill: #e7edf6; fill: context-stroke; }
 .inPort { fill: #0e1116; stroke: var(--edge-color, #72aaff); stroke-width: 2; }
 .outPort { fill: var(--edge-color, #72aaff); stroke: #0e1116; stroke-width: 1; }
 .edgeLabel rect { fill: #202c3b; stroke: #496787; }
@@ -33,6 +34,7 @@
 .node small::before { content: ""; inline-size: 8px; block-size: 8px; flex: none; border: 1.5px solid currentColor; rotate: 45deg; }
 .node[data-node-kind=group] small::before { border-radius: 50%; rotate: none; }
 .node[data-node-kind=action] small::before { border-radius: 2px; rotate: none; }
+.ruleEntry { padding-inline: 5px; border-radius: 5px; outline: 1px solid #667b99; outline-offset: -1px; color: #e7edf6; font-weight: 600; }
 .node span { color: #9ca7b7; margin-top: .25rem; overflow-wrap: anywhere; }
 .node strong { margin-block: 6px; }
 .node span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }

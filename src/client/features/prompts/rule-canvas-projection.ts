@@ -60,7 +60,8 @@ export function projectRuleCanvas(input: {
     const invalidComposite = (kind === 'not' || kind === 'all' || kind === 'any' || kind === 'notAny') && !validComposite
     const id = composite ? groupId(path) : invalidComposite ? `unknown-condition:${identity.get(path)}` : `condition:${identity.get(path)}`
     const x = 40 - depth * conditionDepthGap
-    addNode({ id, title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
+    addNode({ id, ...(path === 'if' ? { ruleEntry: true } : {}),
+      title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
       value: composite ? undefined : invalidComposite ? t('canvas.rawPreserved') : condition === undefined ? undefined : conditionSummary(t, condition), x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
     composite ? { kind: 'group', path, value: condition } : invalidComposite ? { kind: 'unknown', path, value: condition } : { kind: 'condition', path, value: condition ?? {} })
     if (parent) edges.push({ from: id, to: parent, label: t(parentKind === 'not' ? 'canvas.negate' : parentKind === 'any' ? 'canvas.any' : parentKind === 'notAny' ? 'canvas.none' : 'configs.view.all'), kind: 'condition' })

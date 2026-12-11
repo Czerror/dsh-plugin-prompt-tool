@@ -20,6 +20,7 @@ export interface RuleCanvasNode {
   width?: number
   height?: number
   kind?: 'condition' | 'group' | 'action'
+  ruleEntry?: boolean
   selected?: boolean
   dropTarget?: string
   region?: boolean
@@ -265,12 +266,12 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
   return point
 }
 
-const EdgeRoute = memo(function EdgeRoute({ geometry, emphasis, showFlow, flowKey }: {
-  geometry: EdgeGeometry; emphasis?: 'active' | 'inactive'; showFlow: boolean; flowKey?: string
+const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, emphasis, showFlow, flowKey }: {
+  geometry: EdgeGeometry; markerEnd: string; emphasis?: 'active' | 'inactive'; showFlow: boolean; flowKey?: string
 }): ReactNode {
   const { edge, key, path, x1, y1, x2, y2 } = geometry
   return <g className={edge.kind ? css[edge.kind] : undefined} data-edge-route={key} data-emphasis={emphasis}>
-    <path d={path} />
+    <path d={path} markerEnd={markerEnd} />
     {showFlow && <EdgeFlow key={flowKey} path={path} />}
     <circle className={css.outPort} cx={x1} cy={y1} r="5" /><circle className={css.inPort} cx={x2} cy={y2} r="5" />
   </g>
@@ -350,6 +351,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const [legendOpen, setLegendOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const keysId = useId(), legendId = useId()
+  const arrowId = useId()
   const keysButton = useRef<HTMLButtonElement>(null)
   const legendButton = useRef<HTMLButtonElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
@@ -503,18 +505,24 @@ export function RuleCanvas(props: RuleCanvasProps) {
       : activeRoutes.length * 2 > edgeGeometry.routes.length ? 'bright' : 'dim'
     const activeKeys = new Set(activeRoutes.map(route => route.key))
     const flowKeys = new Set(activeRoutes.slice(0, MAX_FLOW_EDGES).map(route => route.key))
+    const markerEnd = `url(#${arrowId})`
     const routes = edgeGeometry.routes.map(geometry => {
       const active = activeKeys.has(geometry.key)
       const emphasis = !hasSelection ? undefined : selectionMode === 'dim'
         ? active ? 'active' : undefined
         : active ? undefined : 'inactive'
       const showFlow = flowKeys.has(geometry.key)
-      return <EdgeRoute key={geometry.key} geometry={geometry} emphasis={emphasis} showFlow={showFlow}
+      return <EdgeRoute key={geometry.key} geometry={geometry} markerEnd={markerEnd} emphasis={emphasis} showFlow={showFlow}
         flowKey={showFlow ? selectedNodeId : undefined} />
     })
     const labels = edgeGeometry.routes.map(geometry => <EdgeLabel key={geometry.key} geometry={geometry} />)
-    return <svg className={css.edges} data-selection-mode={selectionMode} aria-hidden="true"><g>{routes}</g><g>{labels}</g></svg>
-  }, [edgeGeometry, selectedNodeId, inspectingInstruction])
+    return <svg className={css.edges} data-selection-mode={selectionMode} aria-hidden="true">
+      <defs><marker id={arrowId} orient="auto" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="10" refX="15" refY="5">
+        <polygon className={css.arrow} points="0,0 8,5 0,10" />
+      </marker></defs>
+      <g>{routes}</g><g>{labels}</g>
+    </svg>
+  }, [edgeGeometry, selectedNodeId, inspectingInstruction, arrowId])
   const begin = (event: ReactPointerEvent<HTMLElement>, node?: RuleCanvasNode) => {
     if (event.button !== 0) return
     paneClick.current = false
@@ -604,7 +612,9 @@ export function RuleCanvas(props: RuleCanvasProps) {
           const offset = offsets[event.key]
           if (offset && props.onMove) { event.preventDefault(); userAdjustedView.current = true; const point = props.view.positions[node.id] ?? node; props.onMove(node.id, point.x + offset[0], point.y + offset[1]) }
         }} onPointerDown={event => { event.stopPropagation(); begin(event, node) }}>
-          <small>{t(node.kind === 'action' ? 'canvas.action' : node.kind === 'group' ? 'canvas.group' : 'canvas.condition')}</small><strong>{node.title}</strong>{node.value && <span>{node.value}</span>}
+          <small>{t(node.kind === 'action' ? 'canvas.action' : node.kind === 'group' ? 'canvas.group' : 'canvas.condition')}
+            {node.ruleEntry && <b className={css.ruleEntry}>{t('canvas.ruleEntry')}</b>}
+          </small><strong>{node.title}</strong>{node.value && <span>{node.value}</span>}
         </button>
       })}
       {props.children}
