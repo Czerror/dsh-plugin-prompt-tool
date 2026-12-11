@@ -6,6 +6,7 @@ import { scheduleWebSurfaceRepair } from './web-surface.ts'
 import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './runtime/models.ts'
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
+import { installSessionActivities } from './runtime/session-activities.ts'
 import { registerModuleImportTools } from './runtime/module-import-tools.ts'
 import { registerModuleRuleTools } from './runtime/module-rule-tools.ts'
 import { registerModuleFileTools } from './runtime/module-file-tools.ts'
@@ -38,7 +39,7 @@ import { emptyRuleDiagnostics } from './runtime/rule-diagnostics.ts'
 import { resolveModuleToolTarget } from './host/module-tool-target.ts'
 import { createManifestCheckReader } from './host/module-manifest-check.ts'
 import type { ModuleToolHost } from './host/module-tool-target.ts'
-import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, toolServiceName } from '../engine/service-names.mjs'
+import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, SESSION_ACTIVITIES_SERVICE, toolServiceName } from '../engine/service-names.mjs'
 import { createDiscoveryRegistry } from '../engine/discovery.mjs'
 import { installOfficialToolLimitOwners } from '../engine/official-tool-limit-owners.mjs'
 
@@ -72,6 +73,9 @@ export function apply(ctx: Context, configIn: Config): void {
   const refreshModuleRuntime = async (id: string, generation?: string): Promise<void> => {
     await assembly?.refresh(id, generation)
   }
+
+  const sessionActivities = installSessionActivities(ctx)
+  ctx.provide(SESSION_ACTIVITIES_SERVICE, sessionActivities)
 
   const settingsBridge = registerSettingsBridge(ctx, {
     ns: settingsNs,

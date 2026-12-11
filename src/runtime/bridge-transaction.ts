@@ -4,13 +4,13 @@ import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
+export function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body)
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'referrer-policy': 'no-referrer' })
   res.end(payload)
 }
 
-function isLoopbackRequest(req: IncomingMessage): boolean {
+export function isLoopbackRequest(req: IncomingMessage): boolean {
   const address = req.socket.remoteAddress
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
   const host = req.headers.host

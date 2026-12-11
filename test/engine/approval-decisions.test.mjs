@@ -1,4 +1,5 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -13,6 +14,7 @@ import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 
 test('文件读取服务缺失仅暂停依赖分支并保留独立正文', async t => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(Tools)

@@ -3,6 +3,7 @@ import { activeProgramStep, associateProgramRoot, currentToolExecution, programR
 
 const installations = new WeakMap()
 const reportedUnavailable = new WeakMap()
+const wrappedRuntimes = new WeakMap()
 
 function narrowProgramRequest(request) {
   const step = activeProgramStep()
@@ -23,23 +24,71 @@ function narrowProgramRequest(request) {
   return changed ? { ...request, bindings } : request
 }
 
+function attachRuntimeResolve(runtime, state) {
+  const target = runtime?.[symbols.original] ?? runtime
+  if (!target || (typeof target !== 'object' && typeof target !== 'function')) return () => {}
+  let record = wrappedRuntimes.get(target)
+  if (record === undefined) {
+    const saved = Object.getOwnPropertyDescriptor(target, 'resolve')
+    if (saved === undefined ? !Object.isExtensible(target) : !saved.configurable) return () => {}
+    const resolve = target.resolve
+    if (typeof resolve !== 'function') return () => {}
+    record = { count: 0, saved, wrapped: null }
+    record.wrapped = function (request) {
+      return Reflect.apply(resolve, this, [record.count > 0 && state.owners > 0 ? narrowProgramRequest(request) : request])
+    }
+    Object.defineProperty(target, 'resolve', { value: record.wrapped, configurable: true })
+    wrappedRuntimes.set(target, record)
+  }
+  record.count++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    if (--record.count > 0) return
+    wrappedRuntimes.delete(target)
+    if (target.resolve !== record.wrapped) return
+    if (record.saved === undefined) delete target.resolve
+    else Object.defineProperty(target, 'resolve', record.saved)
+  }
+}
+
+function ensureInstallation(root) {
+  let state = installations.get(root)
+  if (state === undefined) {
+    state = { owners: 0, sources: new WeakMap(), runtimes: new Set() }
+    installations.set(root, state)
+  }
+  return state
+}
+
+export function observeProgramRuntimeInstance(ctx, runtime) {
+  const target = runtime?.[symbols.original] ?? runtime
+  if (!ctx || !target || (typeof target !== 'object' && typeof target !== 'function')) return () => {}
+  const state = ensureInstallation(ctx[Context.root])
+  let detach
+  const entry = {
+    attach() { detach ??= attachRuntimeResolve(target, state) },
+    detach() {
+      detach?.()
+      detach = undefined
+    },
+  }
+  state.runtimes.add(entry)
+  if (state.owners > 0) entry.attach()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    state.runtimes.delete(entry)
+    entry.detach()
+  }
+}
+
 function observeProgramRuntime(root, state) {
   return root.inject(['ptcRuntime'], ctx => {
-    const runtime = ctx.ptcRuntime[symbols.original] ?? ctx.ptcRuntime
-    const saved = Object.getOwnPropertyDescriptor(runtime, 'resolve')
-    if (saved === undefined ? !Object.isExtensible(runtime) : !saved.configurable) return
-    const resolve = runtime.resolve
-    let active = true
-    const wrapped = function (request) {
-      return Reflect.apply(resolve, this, [active && state.owners > 0 ? narrowProgramRequest(request) : request])
-    }
-    Object.defineProperty(runtime, 'resolve', { value: wrapped, configurable: true })
-    ctx.effect(() => () => {
-      active = false
-      if (runtime.resolve !== wrapped) return
-      if (saved === undefined) delete runtime.resolve
-      else Object.defineProperty(runtime, 'resolve', saved)
-    })
+    const detach = attachRuntimeResolve(ctx.ptcRuntime, state)
+    ctx.effect(() => detach)
   })
 }
 
@@ -82,14 +131,11 @@ function interceptRegistryRoots(root, state) {
 
 export function installRegistryRoots(ctx) {
   const root = ctx[Context.root]
-  let state = installations.get(root)
-  if (state === undefined) {
-    state = { owners: 0, sources: new WeakMap() }
-    installations.set(root, state)
-  }
+  const state = ensureInstallation(root)
   if (state.owners++ === 0) {
     state.runtime = observeProgramRuntime(root, state)
     state.off = interceptRegistryRoots(root, state)
+    for (const entry of state.runtimes) entry.attach()
   }
   let released = false
   return () => {
@@ -98,6 +144,7 @@ export function installRegistryRoots(ctx) {
     if (--state.owners === 0) {
       state.off()
       void state.runtime.dispose()
+      for (const entry of state.runtimes) entry.detach()
     }
   }
 }
@@ -114,7 +161,7 @@ export function programEntryFor(tools, agent) {
 
 export function mountProgramRoot(ctx, PtcToolRegistry) {
   try {
-    new PtcToolRegistry(ctx, { name: 'run_code' }).mountRoot()
+    new PtcToolRegistry(ctx, { name: 'run_code', host: 'bound' }).mountRoot()
     return true
   } catch (error) {
     if (error?.message !== 'Only one root tool registry may be installed in each scope') throw error

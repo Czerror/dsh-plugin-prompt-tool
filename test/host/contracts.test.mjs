@@ -3,7 +3,7 @@ import test from 'node:test'
 import * as contracts from '../../scripts/host-contracts-lib.mjs'
 
 const name = '@deepseek-ai/dsh-agent'
-const version = '0.2.3-alpha.4'
+const version = '0.3.0-alpha.1'
 const manifest = { devDependencies: { [name]: version } }
 const locked = { specifier: version, version }
 

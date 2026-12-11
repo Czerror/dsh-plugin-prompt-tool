@@ -287,3 +287,36 @@ test('同一部署根的双进程同版本保存最多一次成功，保留先�
   assert.equal(rejected.result.code, 'agents-file-conflict')
   assert.equal(readFileSync(target, 'utf8'), 'FIRST SAVED\n')
 })
+
+test('多主机官方指令标题后缀 on host "..." 按原路径拦截与改写导语', async () => {
+  const { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } = await import('../../src/runtime/official-instruction-filter.ts')
+  const makeMsg = (changes, blocks) => ({
+    id: 'inst-multi-host',
+    role: 'user',
+    source: { kind: 'agent-instructions', changes },
+    content: blocks.map(text => ({ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` })),
+  })
+  const baseline = makeMsg(
+    [
+      { action: 'set', scope: 'user-global', path: '~/.dsh/AGENTS.md' },
+      { action: 'set', scope: '.', path: 'AGENTS.md' },
+    ],
+    [
+      'Intro line.\n\nInstructions from: ~/.dsh/AGENTS.md on host "local"\n\nGLOBAL\n\nInstructions from: AGENTS.md on host "remote-box"\n\nPROJECT',
+    ],
+  )
+  const filtered = filterOfficialInstructionMessages([baseline], path => path === '~/.dsh/AGENTS.md')
+  assert.deepEqual(filtered.diagnostics, [])
+  assert.equal(filtered.messages.length, 1)
+  assert.equal(filtered.messages[0].source.changes.length, 1)
+  assert.equal(filtered.messages[0].source.changes[0].path, 'AGENTS.md')
+  assert.doesNotMatch(filtered.messages[0].content[0].text, /GLOBAL/)
+  assert.match(filtered.messages[0].content[0].text, /Instructions from: AGENTS\.md on host "remote-box"/)
+
+  const dropped = filterOfficialInstructionMessages([baseline], () => true)
+  assert.deepEqual(dropped.diagnostics, [])
+  assert.deepEqual(dropped.messages, [])
+
+  const adapted = adaptOfficialInstructionIntros([baseline], () => 'CUSTOM INTRO')
+  assert.match(adapted[0].content[0].text, /^<system-reminder>\nCUSTOM INTRO\n\nInstructions from: ~\/\.dsh\/AGENTS\.md on host "local"/)
+})

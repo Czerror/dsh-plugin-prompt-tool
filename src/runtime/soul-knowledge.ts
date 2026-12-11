@@ -1,23 +1,51 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { ReadonlySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { openSoulKnowledge } from '../host/soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
 import type { RetrievalEvent } from '../../engine/retrieval-reference.mjs'
 
+const MAX_KNOWLEDGE_EVENTS = 100000
+const MAX_KNOWLEDGE_BYTES = 32 * 1024 * 1024
+const KNOWLEDGE_PAGE_SIZE = 1000
+
+type OpenSessionId = Parameters<SessionDataService['open']>[0]
+type LogOffset = NonNullable<Parameters<ReadonlySessionData['readEvents']>[0]>
+
 export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal): Promise<RetrievalSession> {
   signal?.throwIfAborted()
   const live = (ctx.get('sessions') as { get(id: string): RetrievalSession | undefined } | undefined)?.get(id)
   if (live) return live
-  const persistence = ctx.get('sessionPersistence') as { open(id: string, access: 'read'): Promise<{ read(offset: number, length: number): Promise<{ events: readonly RetrievalEvent[] }>; close(): Promise<void> }> } | undefined
-  if (!persistence) throw new Error('历史会话持久服务不可用')
-  const handle = await persistence.open(id, 'read')
+  const sessionData = ctx.get('sessionData')
+  if (!sessionData) throw new Error('历史会话持久服务不可用')
+  const data = await sessionData.open(
+    id as OpenSessionId,
+    signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
+  )
   try {
-    signal?.throwIfAborted()
-    const { events } = await handle.read(0, 100001)
-    signal?.throwIfAborted()
-    if (events.length > 100000 || Buffer.byteLength(JSON.stringify(events)) > 32 * 1024 * 1024) throw new Error('授权会话超出检索预算')
+    if (data.seq > MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
+    const events: RetrievalEvent[] = []
+    let bytes = 2
+    let offset = 0
+    while (offset < data.seq) {
+      signal?.throwIfAborted()
+      const end = Math.min(offset + KNOWLEDGE_PAGE_SIZE, data.seq)
+      const page = await data.readEvents(offset as LogOffset, end as LogOffset)
+      signal?.throwIfAborted()
+      if (page.length === 0) break
+      for (const event of page) {
+        if (events.length >= MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
+        bytes += Buffer.byteLength(JSON.stringify(event)) + (events.length > 0 ? 1 : 0)
+        if (bytes > MAX_KNOWLEDGE_BYTES) throw new Error('授权会话超出检索预算')
+        events.push(event as unknown as RetrievalEvent)
+      }
+      offset += page.length
+    }
     return { id, snapshotEvents: () => events }
-  } finally { await handle.close() }
+  } finally {
+    const closable = data as ReadonlySessionData & { close?: () => Promise<void> }
+    if (typeof closable.close === 'function') await closable.close()
+  }
 }
 
 export function installSoulKnowledge(ctx: Context): () => SoulKnowledgeOwner | undefined {

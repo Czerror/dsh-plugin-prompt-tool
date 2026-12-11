@@ -1,0 +1,63 @@
+export type SessionActivityStatus =
+  | 'running'
+  | 'attention'
+  | 'waiting'
+  | 'done'
+  | 'failed'
+  | 'canceled'
+  | 'inactive'
+
+export interface SessionActivityUsage {
+  readonly tokens?: number
+  readonly durationMs?: number
+}
+
+export interface SessionActivityDetails {
+  readonly title?: string | null
+  readonly statusText?: string
+  readonly description?: readonly string[]
+  readonly usage?: SessionActivityUsage
+  readonly producerLabel?: string
+}
+
+export interface SessionActivityNavigateTarget {
+  readonly kind?: 'workbench'
+  readonly moduleId?: string
+  readonly placement?: 'sidebar' | 'main'
+}
+
+export interface SessionActivityItemSnapshot {
+  readonly id: string
+  readonly producerId: string
+  readonly producerLabel?: string
+  readonly status: SessionActivityStatus
+  readonly text: string
+  readonly time?: number | string | null
+  readonly icon?: string
+  readonly weight?: number
+  readonly stoppable?: boolean
+  readonly navigate?: SessionActivityNavigateTarget
+  readonly details?: SessionActivityDetails
+}
+
+export interface SessionActivitySnapshotEvent {
+  readonly sessionId: string
+  readonly revision: number
+  readonly updatedAt: number
+  readonly items: readonly SessionActivityItemSnapshot[]
+}
+
+export const SESSION_ACTIVITIES_STREAM_PATH = '/session-activities/stream' as const
+
+export const MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH = 256
+
+export function readSessionActivityQueryId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  if (raw.length === 0 || raw.length > MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH) return undefined
+  if (raw.trim() !== raw) return undefined
+  for (let index = 0; index < raw.length; index += 1) {
+    const code = raw.charCodeAt(index)
+    if (code <= 0x1f || code === 0x7f) return undefined
+  }
+  return raw
+}

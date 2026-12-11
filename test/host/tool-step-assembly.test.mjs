@@ -1,19 +1,24 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, symbols } from '@deepseek-ai/cordis'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Agents from '@deepseek-ai/dsh-agent'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
+import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { installRegistryRoots } from '../../engine/tool-registry-root.mjs'
+import { ptcDisableNodeApiState } from '../../engine/ptc-disable-node-api.mjs'
 import { apply as mountCustomTools } from '../../engine/tool-config-engine.mjs'
 import { executableToolDefinition } from '../../engine/tool-scope.mjs'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -31,6 +36,7 @@ const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinitio
 async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'] }] }], modules = ['rule-engine']) {
   const modulesDirectory = mkdtempSync(join(home, 'step-modules-'))
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(Tools)
@@ -140,7 +146,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   const root = new Context()
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
-  for (const plugin of [Llm, Sessions, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
+  for (const plugin of [Llm, Sessions, MemorySessionDataService, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
   const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, fixture_private: 0, replacement: 0 }
   const namespaces = []
   root.provide('ptcRuntime', {
@@ -167,8 +173,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   }
   root.effect(() => installRegistryRoots(root))
   if (!opaque) await root.plugin(ptc)
-  await root.plugin(Loop, { agents: [] })
-  await root.plugin(MemorySessionDataService)
+  await root.plugin(Loop)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
   class Model extends LlmAdapter {
@@ -296,4 +301,348 @@ test('并发装配复用同一步，失败、取消与 owner 卸载关闭旧步�
   await h.runtime.dispose()
   assert.equal((await h.execute(step, 'keep', h.rawTools)).results[0].result.isError, true)
   assert.equal(h.count(), 0)
+})
+
+async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
+  const modulesDirectory = mkdtempSync(join(home, 'real-ptc-modules-'))
+  const workspaceRoot = mkdtempSync(join(home, 'real-ptc-workspace-'))
+  const root = new Context()
+  root.provide('fs', { processPathFromHostPath: path => path })
+  await root.plugin(MemorySessionDataService)
+  await root.plugin(SessionProjections)
+  await root.plugin(SystemPrompt)
+  await root.plugin(Tools)
+  await root.plugin(LocalSubprocessRuntime)
+  await root.plugin(LocalSandboxProvider)
+  await root.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot })
+  const officialFiber = await root.plugin(NodePtcRuntime, nodeConfig)
+  const officialInstance = root.get('ptcRuntime')[symbols.original] ?? root.get('ptcRuntime')
+  installPreStepCoordinator(root)
+  root.provide('llm', {})
+  root.provide('promptToolDiscovery', createDiscoveryRegistry())
+  root.provide('workingDirectory', { get: () => workspaceRoot, ensure: async () => workspaceRoot, set: async () => workspaceRoot })
+
+  const spawnedHandles = []
+  const rawSubprocess = root.subprocess[symbols.original] ?? root.subprocess
+  const originalSpawn = rawSubprocess.spawn
+  Object.defineProperty(rawSubprocess, 'spawn', {
+    configurable: true,
+    writable: true,
+    value(spec) {
+      const handle = Reflect.apply(originalSpawn, this, [spec])
+      const entry = { handle, settled: false }
+      handle.done.then(() => { entry.settled = true }, () => { entry.settled = true })
+      spawnedHandles.push(entry)
+      return handle
+    },
+  })
+
+  const agents = []
+  root.provide('agents', { list: () => agents })
+  const enabledIds = []
+  const writeModule = (id, spec) => {
+    const dir = join(modulesDirectory, id)
+    mkdirSync(dir, { recursive: true })
+    const raw = JSON.stringify({ id, name: id, ...spec })
+    if (!enabledIds.includes(id)) {
+      writeFileSync(join(dir, 'module.yml'), raw)
+      materializeModuleDefinition(dir)
+      enabledIds.push(id)
+    } else {
+      commitModuleDefinition(loadModuleDefinition(dir), raw)
+    }
+  }
+  for (const [id, spec] of Object.entries(modules)) writeModule(id, spec)
+
+  const warnings = []
+  const runtime = createAgentAssembly(root, {
+    moduleRoot: modulesDirectory,
+    enabledModules: () => [...enabledIds],
+    warn: error => warnings.push(String(error)),
+  })
+  t.after(async () => {
+    await runtime.dispose()
+    await ptcDisableNodeApiState.settled()
+    await root.fiber.dispose()
+  })
+
+  const session = await createUnpublishedSession(root, { id: 'real-ptc-session', meta: { cwd: workspaceRoot } })
+  const agent = {
+    id: 'real-ptc-agent',
+    options: { model: 'next' },
+    model: { current: () => ({ model: 'next' }) },
+    session,
+  }
+  agent.ctx = createScope(root, agent).ctx
+  agents.push(agent)
+  let services
+  await agent.ctx.plugin({
+    inject: ['tools', 'systemPrompt'],
+    apply(ctx) {
+      services = {
+        get tools() { return ctx.tools },
+        get prompt() { return ctx.systemPrompt },
+      }
+    },
+  })
+  await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
+  await runtime.refresh()
+  await ptcDisableNodeApiState.settled()
+
+  const runCode = async (code, { signal = AbortSignal.timeout(10000), toolStep = ToolStep.capture(services.tools, agent) } = {}) => {
+    await services.prompt.assemble({ agent, scope: agent, toolStep, signal })
+    const result = await services.tools.execute({
+      agent,
+      toolStep,
+      signal,
+      calls: [{ type: 'tool-call', id: 'ptc-call', name: 'run_code', arguments: JSON.stringify({ code, description: 'Run real PTC fixture' }) }],
+    })
+    return result.results[0].result
+  }
+
+  return {
+    root,
+    officialFiber,
+    officialInstance,
+    runtime,
+    agent,
+    services,
+    warnings,
+    spawnedHandles,
+    writeModule,
+    disableModule(id) {
+      const index = enabledIds.indexOf(id)
+      if (index !== -1) enabledIds.splice(index, 1)
+    },
+    runCode,
+  }
+}
+
+test('present-as 挂载 host: bound，且取消 run_code 时向窄化后的嵌套绑定函数透传第 2 参数 AbortSignal', async t => {
+  const h = await realPtcAssemblyHarness(t, {
+    modules: {
+      'ptc-host-bound': {
+        modules: ['present-as', 'rule-engine'],
+        rules: [
+          { id: 'deny-hidden', then: [{ id: 'deny', kind: 'tool-visibility', deny: ['fixture_denied'] }] },
+        ],
+      },
+    },
+  })
+
+  const entry = h.services.tools.get('run_code', h.agent)
+  assert.equal(entry?.host, 'bound')
+  const assembled = await h.services.prompt.assemble({ agent: h.agent, scope: h.agent, signal: AbortSignal.timeout(5000) })
+  assert.deepEqual(assembled.tools.map(tool => tool.name), ['run_code'])
+
+  let capturedSecondArgSignal
+  let nestedExecSignal
+  let resolvedBindingKeys = []
+  const started = Promise.withResolvers()
+  const originalResolve = h.officialInstance.resolve
+  Object.defineProperty(h.officialInstance, 'resolve', {
+    configurable: true,
+    value(request) {
+      const bindings = request.bindings?.map(binding => {
+        if (binding.global !== 'tools') return binding
+        resolvedBindingKeys = Object.keys(binding.functions)
+        const target = binding.functions.slow_probe
+        if (typeof target !== 'function') return binding
+        return {
+          ...binding,
+          functions: Object.assign(Object.create(null), binding.functions, {
+            slow_probe: (rawArgs, signal) => {
+              capturedSecondArgSignal = signal
+              return target(rawArgs, signal)
+            },
+          }),
+        }
+      })
+      return Reflect.apply(originalResolve, this, [{ ...request, bindings }])
+    },
+  })
+
+  h.root.tools.register({
+    name: 'slow_probe',
+    description: 'Wait until aborted',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute(_args, exec) {
+      nestedExecSignal = exec.signal
+      started.resolve()
+      return new Promise((_, reject) => {
+        if (exec.signal.aborted) {
+          reject(exec.signal.reason ?? new Error('aborted'))
+          return
+        }
+        exec.signal.addEventListener('abort', () => reject(exec.signal.reason ?? new Error('aborted')), { once: true })
+      })
+    },
+  })
+  h.root.tools.register({
+    name: 'fixture_denied',
+    description: 'Denied fixture tool',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => 'denied',
+  })
+
+  const controller = new AbortController()
+  const pending = h.runCode('await tools.slow_probe({});', { signal: controller.signal })
+  await started.promise
+  assert.deepEqual(resolvedBindingKeys, ['slow_probe'])
+  assert.ok(capturedSecondArgSignal instanceof AbortSignal)
+  assert.equal(capturedSecondArgSignal.aborted, false)
+  controller.abort(new Error('cancel ptc run'))
+  const result = await pending
+  assert.equal(result.isError, true)
+  assert.equal(capturedSecondArgSignal.aborted, true)
+  assert.equal(nestedExecSignal?.aborted, true)
+})
+
+test('ptc-disable-node-api 进程级控制切换、tool-visibility 协同与释放真实子进程', async t => {
+  const h = await realPtcAssemblyHarness(t, {
+    modules: {
+      'ptc-node-ctl': {
+        modules: ['present-as', 'rule-engine'],
+        rules: [
+          { id: 'deny-tool', then: [{ id: 'deny', kind: 'tool-visibility', deny: ['fixture_denied'] }] },
+          { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] },
+        ],
+      },
+    },
+    nodeConfig: { timeoutMs: 15_000, maxTimeoutMs: 30_000 },
+  })
+
+  let deniedCalls = 0
+  h.root.tools.register({
+    name: 'fixture_allowed',
+    description: 'Allowed tool',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => 'ok',
+  })
+  h.root.tools.register({
+    name: 'fixture_denied',
+    description: 'Denied tool',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => { deniedCalls++; return 'denied' },
+  })
+
+  const activeWhenTrue = h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime')
+  assert.notEqual(activeWhenTrue, h.officialInstance)
+  assert.deepEqual(activeWhenTrue.timeout, { defaultMs: 15_000, maxMs: 30_000 })
+  assert.match(h.services.tools.get('run_code', h.agent).description, /Node APIs .* unavailable/i)
+  assert.equal(ptcDisableNodeApiState.status().available, true)
+  assert.ok(h.runtime.ruleDiagnostics().records.some(record => record.channel === 'host:ptc-disable-node-api' && record.identityOutcome === 'matched'))
+
+  const processProbe = await h.runCode('inspect(process.version);')
+  assert.equal(processProbe.isError, true)
+  assert.match(processProbe.content.map(block => block.text).join('\n'), /process is not defined/)
+
+  const allowedProbe = await h.runCode('const r = await tools.fixture_allowed({}); inspect(r);')
+  assert.equal(allowedProbe.isError, false)
+  assert.match(allowedProbe.content.map(block => block.text).join('\n'), /ok/)
+
+  const deniedProbe = await h.runCode('await tools.fixture_denied({});')
+  assert.equal(deniedProbe.isError, true)
+  assert.equal(deniedCalls, 0)
+
+  const handlesDuringTrue = [...h.spawnedHandles]
+  assert.ok(handlesDuringTrue.length >= 1)
+
+  h.writeModule('ptc-node-ctl', {
+    modules: ['present-as', 'rule-engine'],
+    rules: [
+      { id: 'deny-tool', then: [{ id: 'deny', kind: 'tool-visibility', deny: ['fixture_denied'] }] },
+      { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: false }] },
+    ],
+  })
+  await h.runtime.refresh()
+  await ptcDisableNodeApiState.settled()
+
+  const activeWhenFalse = h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime')
+  assert.equal(activeWhenFalse, h.officialInstance)
+  assert.doesNotMatch(h.services.tools.get('run_code', h.agent).description, /Node APIs .* unavailable/i)
+  for (const entry of handlesDuringTrue) assert.equal(entry.settled, true)
+
+  const restoredProbe = await h.runCode('inspect(typeof process);')
+  assert.equal(restoredProbe.isError, false)
+  assert.match(restoredProbe.content.map(block => block.text).join('\n'), /object/)
+
+  const deniedAfterRestore = await h.runCode('await tools.fixture_denied({});')
+  assert.equal(deniedAfterRestore.isError, true)
+  assert.equal(deniedCalls, 0)
+
+  h.writeModule('ptc-node-ctl', {
+    modules: ['present-as', 'rule-engine'],
+    rules: [
+      { id: 'deny-tool', then: [{ id: 'deny', kind: 'tool-visibility', deny: ['fixture_denied'] }] },
+      { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] },
+    ],
+  })
+  await h.runtime.refresh()
+  const handlesSecondTrueStart = h.spawnedHandles.length
+  const processProbeAgain = await h.runCode('inspect(process.version);')
+  assert.equal(processProbeAgain.isError, true)
+  assert.match(processProbeAgain.content.map(block => block.text).join('\n'), /process is not defined/)
+  const handlesSecondTrue = h.spawnedHandles.slice(handlesSecondTrueStart)
+  assert.ok(handlesSecondTrue.length >= 1)
+
+  h.writeModule('ptc-node-ctl', {
+    modules: ['present-as', 'rule-engine'],
+    rules: [
+      { id: 'deny-tool', then: [{ id: 'deny', kind: 'tool-visibility', deny: ['fixture_denied'] }] },
+    ],
+  })
+  await h.runtime.refresh()
+  await ptcDisableNodeApiState.settled()
+  assert.equal(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+  for (const entry of handlesSecondTrue) assert.equal(entry.settled, true)
+
+  // 多模块冲突（true 与 false 并存）报不可用并保留原 NodePtcRuntime
+  h.writeModule('ptc-node-ctl', {
+    modules: ['present-as', 'rule-engine'],
+    rules: [{ id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] }],
+  })
+  h.writeModule('ptc-node-conflict', {
+    modules: ['rule-engine'],
+    rules: [{ id: 'enable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: false }] }],
+  })
+  await h.runtime.refresh()
+  await ptcDisableNodeApiState.settled()
+  assert.equal(ptcDisableNodeApiState.status().available, false)
+  assert.match(ptcDisableNodeApiState.status().reason, /conflict/i)
+  assert.equal(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+  assert.ok(h.runtime.ruleDiagnostics().records.some(record => record.channel === 'host:ptc-disable-node-api' && record.identityOutcome === 'condition-unavailable'))
+
+  h.disableModule('ptc-node-conflict')
+  await h.runtime.refresh()
+  assert.equal(ptcDisableNodeApiState.status().available, true)
+  assert.notEqual(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+})
+
+test('executionMode: per-call 下请求 ptc-disable-node-api: true 报不可用且保留原运行态', async t => {
+  const h = await realPtcAssemblyHarness(t, {
+    modules: {
+      'ptc-per-call': {
+        modules: ['present-as', 'rule-engine'],
+        rules: [
+          { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] },
+        ],
+      },
+    },
+    nodeConfig: { executionMode: 'per-call' },
+  })
+
+  const status = ptcDisableNodeApiState.status()
+  assert.equal(status.available, false)
+  assert.match(status.reason, /per-call/)
+  assert.ok(h.runtime.ruleDiagnostics().records.some(record => record.channel === 'host:ptc-disable-node-api' && record.identityOutcome === 'condition-unavailable'))
+  assert.equal(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+
+  const result = await h.runCode('return typeof process;')
+  assert.equal(result.isError, false)
+  assert.doesNotMatch(h.services.tools.get('run_code', h.agent).description, /Node APIs .* unavailable/i)
 })

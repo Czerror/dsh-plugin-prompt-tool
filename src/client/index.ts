@@ -14,6 +14,8 @@ import { createSessionModelFace } from './data/session-model-face.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
 import { bridgeCall, subscribeConfigurationChanges } from './data/bridge-client.ts'
 import { registerWorkbenchSlots } from './app/workbench/register-workbench.tsx'
+import { registerSessionActivities } from './app/session-panel/register-session-activities.tsx'
+import { configPageBrowse } from './app/workspace/workspace-browse-state.ts'
 import { createNativeWorkspaceState } from './app/workbench/native-workspace-state.ts'
 import { NativeWorkspace, NativeWorkspaceData, type NativeWorkspaceOwner } from './app/workbench/NativeWorkspace.tsx'
 import { createWorkspaceStoreHolder } from './data/workspace-state.ts'
@@ -106,5 +108,14 @@ export function apply(ctx: ClientContext): void {
       ...props,
       owner,
     }),
+  }))
+  ctx.effect(() => registerSessionActivities(ctx, {
+    t,
+    selectModule: (moduleId) => {
+      const browse = configPageBrowse(workspaceState.view.browse, 'features')
+      workspaceState.view.browse.diagnosticReturn = undefined
+      browse.moduleNavigation = moduleId
+      browse.publish()
+    },
   }))
 }

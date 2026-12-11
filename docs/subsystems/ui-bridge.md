@@ -21,10 +21,21 @@ bridge-transport.ts 只负责 HTTP/Blob 传输和结果 shape guard：
     成功：{ ok: true, value, ...可选扩展 }
     失败：{ ok: false, code?, message?, conflicts? }
 
-全部端点经 [`bridge-transaction.ts`](../../src/runtime/bridge-transaction.ts) 注册。事务核对 loopback、Host、Origin、POST 和请求体形状。若提供 Origin，须为 HTTP 或 HTTPS 的 loopback 来源且端口与 Host 一致。事务先判 403 与 405，再校验主语头；通过后由领域 handler 执行业务判断。新增端点继承同一边界，拒绝用例覆盖全表。
+JSON 端点经 [`bridge-transaction.ts`](../../src/runtime/bridge-transaction.ts) 注册。事务核对 loopback、Host、Origin、POST 和请求体形状。若提供 Origin，须为 HTTP 或 HTTPS 的 loopback 来源且端口与 Host 一致。事务先判 403 与 405，再校验主语头；通过后由领域 handler 执行业务判断。
 
 JSON bridge 的统一上限为 32 MiB；原始文件上传独立限制为 64 MiB，避免 base64 膨胀。transport 不解析 feature 数据，也不拥有 Fields。
 
 宿主尚未就绪或路由未注册时，HTTP 层可能返回空体或非 JSON 响应；transport 统一转成 `ok: false` 的可诊断桥接错误（含 HTTP 状态码），不把原生 `response.json()` 异常透传给 UI。
 
 禁止将 secrets、token 或大文本放入 settings descriptor。
+
+## 会话活动
+
+活动路由使用前缀 `/api/prompt-tool/settings`，以真实会话 ID 定位。两条路由共用 loopback、Host 和 Origin 校验。
+
+| 请求 | 结果 |
+| --- | --- |
+| `GET /session-activities/stream?sessionId=…` | SSE 的 `snapshot` 事件首先返回当前会话的完整活动列表，随后在列表变化时发送新修订。客户端在同一连接内按修订号去重，重连后采用新连接的首个快照。每个快照最多 64 项，空闲连接以注释心跳保活。 |
+| `POST /session-activity-stop` | JSON 载荷含 `sessionId` 和快照中的完整 `itemId`。宿主核对该生产者在请求会话中仍将此项列为可停止，再调用其停止回调。在该会话中已移除或已撤回可停止标记的条目返回 `value.stopped: false`。 |
+
+生产者从 Cordis 获取 `SESSION_ACTIVITIES_SERVICE` 对应的服务，调用 `registerProducer` 注册会话查询、变更订阅及可选停止回调。注册返回的释放函数应绑定到生产者的 Cordis 作用域。最后一个订阅退出后，宿主释放该会话的快照缓存。快照可携带阶段、来源、简短说明、用量、模块导航目标和停止能力。取消逻辑保存在宿主。详见[路由实现](../../src/runtime/routes/session-activities.ts)与[活动载荷](../../src/shared/session-activities.ts)。

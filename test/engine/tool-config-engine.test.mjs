@@ -1,4 +1,5 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -109,6 +110,7 @@ test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 
 
 async function realHarness(t, approvals = false) {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
@@ -249,8 +251,8 @@ test('delegate 嵌套调用继承父执行环境，本地工具在远端环境�
   await mountTools(scope, ctx => {
     ctx.tools.register({
       name: 'bound-target', description: 'Bound target', parameters: { type: 'object', properties: {} },
-      environment: 'bound', output: { schema: { type: 'object' }, render: () => [] },
-      execute: async (_args, exec) => { boundTargets.push(exec.environment); return {} },
+      host: 'bound', output: { schema: { type: 'object' }, render: () => [] },
+      execute: async (_args, exec) => { boundTargets.push(exec.host); return {} },
     })
     ctx.tools.register({
       name: 'local-target', description: 'Local target', parameters: { type: 'object', properties: {} },
@@ -269,7 +271,7 @@ test('delegate 嵌套调用继承父执行环境，本地工具在远端环境�
     assert.ok(delegate)
     return delegate.execute({}, {
       name, callId: `${name}-call`, rootCallId: `${name}-call`, agent, signal,
-      environment: remote, token: Symbol(name), deferContext() {}, concludeTurn() {},
+      host: remote, token: Symbol(name), deferContext() {}, concludeTurn() {},
     })
   }
   const bound = await call('probe_bound')
@@ -278,7 +280,7 @@ test('delegate 嵌套调用继承父执行环境，本地工具在远端环境�
 
   const local = await call('probe_local')
   assert.equal(local.ok, false)
-  assert.match(local.error, /runs only in the local environment/)
+  assert.match(local.error, /runs only on the local host/)
   assert.deepEqual(localRuns, [])
 })
 

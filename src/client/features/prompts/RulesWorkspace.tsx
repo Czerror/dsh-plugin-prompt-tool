@@ -23,7 +23,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { ModulePickerCards } from '../modules/ModuleSwitcher.tsx'
-import type { WorkspaceSidebar } from '../../app/workspace/workspace-browse-state.ts'
+import type { ConfigPageBrowse, WorkspaceSidebar } from '../../app/workspace/workspace-browse-state.ts'
 import { IconCloseFillRegular } from '../../ui/icons.tsx'
 import { ActivityIcon, BlocksIcon, LibraryBigIcon, ListChecksIcon, PanelLeftCloseIcon } from './canvas-sidebar-icons.tsx'
 import { InstructionFileInspector } from './InstructionFileInspector.tsx'
@@ -84,7 +84,7 @@ export interface RulesWorkspaceProps {
   store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
-  browse?: { sidebar?: WorkspaceSidebar; filter: string; expanded?: string; allModules?: boolean; moduleFilter?: string; rulesScroll?: number; ruleNodes?: Map<string, string>; ruleCanvas?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>; diagnosticTarget?: RuleDiagnosticTarget; publish?: () => void }
+  browse?: Partial<ConfigPageBrowse> & Pick<ConfigPageBrowse, 'filter'>
   onRuleEdit?: () => void
   onReturnToDiagnostics?: () => void
   createdHidden?: boolean; onShowCreated?: () => void
@@ -135,6 +135,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const modules = store.meta.modules ?? []
   const requestedModule = props.browse?.publish ? props.browse.moduleFilter : localModuleFilter
   const moduleFilter = modules.find(module => module.id === requestedModule)?.id
+  const moduleNavigation = props.browse?.moduleNavigation
   const diagnosticTarget = props.browse?.diagnosticTarget
   const enabledModules = modules.filter(module => module.enabled === true)
   const enabledIds = new Set(enabledModules.map(module => module.id))
@@ -378,7 +379,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     leaveSave={saveInstruction} renderInstructionSettings={props.renderInstructionSettings} onClose={closeInstruction} />
   const selected = rows.find(row => row.key === expanded)
   useEffect(() => {
-    if (expanded === undefined && entries[0]) select(entries[0].key)
+    if (moduleNavigation === undefined && expanded === undefined && entries[0]) select(entries[0].key)
   })
   const list = useRef<HTMLUListElement>(null)
   const listScroll = useRef(props.browse?.rulesScroll ?? 0)
@@ -390,6 +391,22 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
   useLayoutEffect(() => {
+    const browse = props.browse
+    if (browse?.moduleNavigation !== undefined && store.meta.layers.length > 0) {
+      const moduleId = browse.moduleNavigation
+      browse.moduleNavigation = undefined
+      if (modules.some(module => module.id === moduleId)) {
+        browse.filter = ''
+        browse.viewFilter = 'all'
+        browse.diagnosticTarget = undefined
+        dismissDrawer.current?.()
+        focus.current = 'list'
+        lastButton.current = null
+        changeModuleScope(`module:${moduleId}`)
+        return
+      }
+      browse.publish?.()
+    }
     if (diagnosticTarget === undefined) handledDiagnostic.current = undefined
     else if (diagnosticKey !== undefined && handledDiagnostic.current !== diagnosticTarget) {
       closeRightEditor()
@@ -419,7 +436,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const nextModule = value.startsWith('module:') ? value.slice('module:'.length) : undefined
     const nextAll = value !== 'active'
     if (nextModule !== undefined) closeRightEditor()
-    const leavesRule = selected !== undefined && nextModule !== undefined && selected.moduleId !== nextModule
+    const leavesRule = expanded !== undefined && nextModule !== undefined && selectedRuleIdentity(expanded)?.[0] !== nextModule
     if (leavesRule || (ruleKey !== undefined && selected?.entry.key !== ruleKey)) saveSelected.current?.()
     if (!showList || ruleKey !== undefined) {
       focus.current = ruleKey === undefined ? 'list' : 'detail'

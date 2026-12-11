@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import { scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
@@ -63,16 +64,21 @@ export function installPersonaCapture(ctx: Context): PersonaCapture {
     return new Proxy(service, {
       get(target, property, receiver) {
         const method = Reflect.get(target, property, receiver)
-        if (property !== 'create' && property !== 'resume') return method
-        return (options: CreateAgentOptions | ResumeAgentOptions) => Reflect.apply(method, target, [{
+        if (property !== 'create' && property !== 'resume' && property !== 'createFromData') return method
+        const wrapOptions = (options?: CreateAgentOptions | ResumeAgentOptions | CreateAgentFromDataOptions) => ({
           ...options,
           setup: async (agentCtx: Context, agent: Agent) => {
             const scope = scopeOf(agentCtx)
-            if (scope === undefined) return options.setup?.(agentCtx, agent)
+            if (scope === undefined) return options?.setup?.(agentCtx, agent)
             pending.add(scope)
-            try { return await options.setup?.(agentCtx, agent) } finally { pending.delete(scope) }
+            try { return await options?.setup?.(agentCtx, agent) } finally { pending.delete(scope) }
           },
-        }])
+        })
+        if (property === 'createFromData') {
+          return (data: SessionData, options: CreateAgentFromDataOptions) =>
+            Reflect.apply(method, target, [data, wrapOptions(options)])
+        }
+        return (options: CreateAgentOptions | ResumeAgentOptions) => Reflect.apply(method, target, [wrapOptions(options)])
       },
     })
   }, { global: true })

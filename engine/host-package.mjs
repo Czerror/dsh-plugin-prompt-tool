@@ -40,6 +40,7 @@ export async function importHostPackage(id, entry, self) {
 
 export const HOST_CAPABILITY_PACKAGES = Object.freeze([
   '@deepseek-ai/dsh-compaction-basic',
+  '@deepseek-ai/dsh-ptc-runtime-node',
 ])
 
 export async function importHostCapability(id) {

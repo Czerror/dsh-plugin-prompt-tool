@@ -97,6 +97,7 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   const main = actor()
@@ -131,6 +132,7 @@ test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众
 
 test('章节按画布跨档排序，同名贡献独立投递且规则按原名匹配', async t => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())
@@ -485,4 +487,124 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
     const node = { id: 'a', kind: 'tool-gate', decision: 'deny', [key]: key === 'if' ? { scope: { audience: 'main' } } : [] }
     assert.throws(() => compileRules([{ id: 'g', then: [node] }]), /action a 写了 .*分支必须写成无 `kind` 的节点/)
   }
+})
+
+test('promptToolSections 迁至 sessionData：不进客户端投影、跨真实冷恢复正常、单键异常隔离且缺服务保守降级', async t => {
+  const previousHome = process.env.DSH_HOME
+  const home = mkdtempSync(join(tmpdir(), 'pt-section-data-'))
+  process.env.DSH_HOME = home
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    rmSync(home, { recursive: true, force: true })
+  })
+  const source = texts => [{ moduleId: 'authored', rules: compileRules([{ id: 'added', then: [
+    { kind: 'assembly', id: 'add', target: { sections: { add: texts.map(text => ({ name: 'brief', text })) } } },
+    { kind: 'assembly', id: 'append', target: { sections: { append: [{ name: 'brief', text: 'APPEND' }] } } },
+  ] }]) }]
+  const startPersisted = async () => {
+    const root = new Context()
+    await root.plugin(SessionStore)
+    await root.plugin(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
+    await root.plugin(SessionDataPersisted)
+    await root.plugin(SessionProjections)
+    await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    const rules = createRuleRuntime(root)
+    return { root, rules }
+  }
+
+  const first = await startPersisted()
+  const siblingDisposer = first.root.sessionData.register({
+    key: 'siblingCount',
+    init: () => 0,
+    apply: state => state + 1,
+  })
+  const session = await createLiveSession(first.root, { id: 'cold-session-data' })
+  session.append('turn/start', { turn: 1 })
+  session.append('step/start', { turn: 1, step: 1 })
+  first.root.systemPrompt.variable('model', () => 'FIRST')
+  first.rules.replace(source(['A {{model}}', 'B {{model}}']))
+  const admitted = await first.root.systemPrompt.assemble({ session })
+  const original = admitted.sections.find(entry => entry.text.startsWith('B ')).name
+  for (const { message, intent } of admitted.systemUpdates(false)) {
+    session.append('system/message', { turn: 1, step: 1, message }, intent)
+  }
+  assert.equal('promptToolSections' in first.root.sessionProjections.getProjections(session).values, false, '不发布到客户端投影通道')
+  const stateEntry = session.readonlyView().getState('promptToolSections')
+  assert.equal(stateEntry?.meta.error, false)
+  assert.ok(Array.isArray(stateEntry?.value) && stateEntry.value.length > 0)
+  assert.equal(session.readonlyView().getState('siblingCount')?.value, session.seq)
+  await siblingDisposer()
+  first.rules.dispose()
+  await first.root.fiber.dispose()
+
+  const second = await startPersisted()
+  t.after(async () => { second.rules.dispose(); await second.root.fiber.dispose() })
+  second.root.systemPrompt.variable('model', () => 'SECOND')
+  second.rules.replace(source(['B {{model}}']))
+  const reopened = await second.root.sessionData.open('cold-session-data', { mode: 'write' })
+  t.after(() => reopened.close())
+  const restored = Session.fromData(reopened, { mode: 'restore' })
+  const assembled = await second.root.systemPrompt.assemble({ session: restored })
+  assert.equal(assembled.sections.find(entry => entry.text.startsWith('B ')).name, original, '跨真实冷恢复保留原章节身份')
+  assert.equal('promptToolSections' in second.root.sessionProjections.getProjections(restored).values, false)
+
+  const isolated = new Context()
+  const warnings = []
+  isolated.logger = { warn: msg => warnings.push(msg), info() {}, error() {}, debug() {} }
+  await isolated.plugin(SessionStore)
+  await isolated.plugin(MemorySessionDataService)
+  await isolated.plugin(SessionProjections)
+  await isolated.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  const isolatedRules = createRuleRuntime(isolated)
+  t.after(async () => { isolatedRules.dispose(); await isolated.fiber.dispose() })
+  const { z } = await import('zod')
+  isolated.sessionData.register({
+    key: 'promptToolSections',
+    stateVersion: 3,
+    stateSchema: z.array(z.object({ name: z.string(), order: z.number(), body: z.string().optional(), messageId: z.string().optional() })),
+    init: () => [],
+    apply: (_state, event) => {
+      if (event.type === 'system/message') throw new Error('boom-section-state')
+      return []
+    },
+  })
+  isolated.sessionData.register({
+    key: 'healthySibling',
+    init: () => 0,
+    apply: state => state + 1,
+  })
+  const brokenSession = await createLiveSession(isolated, { id: 'broken-section-state' })
+  brokenSession.append('turn/start', { turn: 1 })
+  brokenSession.append('step/start', { turn: 1, step: 1 })
+  isolatedRules.replace(source(['SAFE']))
+  const firstBroken = await isolated.systemPrompt.assemble({ session: brokenSession })
+  for (const { message, intent } of firstBroken.systemUpdates(false)) {
+    brokenSession.append('system/message', { turn: 1, step: 1, message }, intent)
+  }
+  assert.equal(brokenSession.readonlyView().getState('promptToolSections')?.meta.error, true)
+  const healthyBefore = brokenSession.readonlyView().getState('healthySibling')?.value
+  const afterError = await isolated.systemPrompt.assemble({ session: brokenSession })
+  assert.ok(afterError.sections.some(entry => entry.text.includes('SAFE')), '单键异常按空 prefix 隔离后仍可正常装配')
+  assert.ok(warnings.some(msg => String(msg).includes('isolating with empty prefix')), '单键异常须记录一次告警')
+  const warnCountAfterFirst = warnings.length
+  await isolated.systemPrompt.assemble({ session: brokenSession })
+  assert.equal(warnings.length, warnCountAfterFirst, '同一会话单键异常只告警一次')
+  brokenSession.append('step/end', { turn: 1, step: 1 })
+  const healthyAfter = brokenSession.readonlyView().getState('healthySibling')
+  assert.equal(healthyAfter?.meta.error, false)
+  assert.equal(healthyAfter?.value, healthyBefore + 1, '单键异常不破坏同会话其它 sessionData 键')
+
+  const degraded = new Context()
+  const promptScope = degraded.isolate('sessionData')
+  await promptScope.plugin(MemorySessionDataService)
+  await promptScope.plugin(SessionProjections)
+  await promptScope.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  const degradedRules = createRuleRuntime(degraded)
+  t.after(async () => { degradedRules.dispose(); await degraded.fiber.dispose() })
+  degradedRules.replace(source(['DEGRADED']))
+  assert.equal(degraded.get('sessionData'), undefined)
+  const sessionWithoutRootData = await createUnpublishedSession(promptScope, { id: 'no-session-data' })
+  const fallback = await promptScope.systemPrompt.assemble({ session: sessionWithoutRootData })
+  assert.ok(fallback.sections.some(entry => entry.text.includes('DEGRADED')), '缺失 sessionData 时保守降级')
 })

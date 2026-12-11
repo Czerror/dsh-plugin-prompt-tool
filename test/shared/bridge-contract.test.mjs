@@ -348,3 +348,223 @@ test('契约：JSON 端点拒绝未知字段——400 bridge-request-invalid', a
   assert.equal(payload.code, 'bridge-request-invalid')
   assert.match(payload.message, /extra/, '错误消息点名多余字段')
 })
+
+async function startActivityWeb(t) {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const { Peer } = await import('@deepseek-ai/dsh-client-connection')
+  const { default: WebServer } = await import('@deepseek-ai/dsh-host-webserver')
+  const { SESSION_ACTIVITIES_SERVICE } = await import('../../engine/service-names.mjs')
+  const { SESSION_ACTIVITIES_STREAM_PATH } = await import('../../src/shared/session-activities.ts')
+  const { installSessionActivities, createPushSessionActivityProducer } = await import('../../src/runtime/session-activities.ts')
+
+  const host = new Context()
+  t.after(() => host.fiber.dispose())
+  await host.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  const peer = new Peer(host, { principal: { kind: 'owner' } })
+  host.on('webserver/authorize', () => ({ kind: 'allow', peer }))
+  const stream = SETTINGS_BRIDGE_PREFIX + SESSION_ACTIVITIES_STREAM_PATH
+  const stop = SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.sessionActivityStop
+  const baseUrl = 'http://127.0.0.1:' + host.webServer.port
+  const requests = { streams: 0, open: new Set() }
+  host.on('webserver/request', (req, res, dispatch) => {
+    if (req.headers.accept === 'text/event-stream' && new URL(req.url, baseUrl).pathname === stream) {
+      requests.streams++
+      requests.open.add(res)
+      res.once('close', () => requests.open.delete(res))
+    }
+    return dispatch()
+  })
+
+  let service
+  const mount = items => host.plugin({ apply(ctx) {
+    const current = installSessionActivities(ctx)
+    service = current
+    ctx.provide(SESSION_ACTIVITIES_SERVICE, current)
+    const producer = createPushSessionActivityProducer({ id: 'jobs' })
+    producer.set('session-1', items)
+    ctx.effect(() => current.registerProducer(producer.producer))
+  } })
+  const mountBridge = () => host.plugin({ apply(ctx) {
+    registerSettingsBridge(ctx, { ns: 'prompt-tool', models: () => ({ available: true, providers: [] }) })
+  } })
+  const bridge = await mountBridge()
+  return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
+}
+
+async function mountActivityClient(t, baseUrl) {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const { createRequire, registerHooks } = await import('node:module')
+  const { pathToFileURL } = await import('node:url')
+  const ts = (await import('typescript')).default
+  const resolve = createRequire(import.meta.url)
+  const { EventSource, getGlobalOrigin, setGlobalOrigin } = await import('undici')
+  const eventSource = Object.getOwnPropertyDescriptor(globalThis, 'EventSource')
+  const priorOrigin = getGlobalOrigin()
+  const client = new Context()
+  Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: EventSource })
+  setGlobalOrigin(baseUrl)
+  t.after(async () => {
+    try { await client.fiber.dispose() }
+    finally {
+      setGlobalOrigin(priorOrigin)
+      if (eventSource) Object.defineProperty(globalThis, 'EventSource', eventSource)
+      else delete globalThis.EventSource
+    }
+  })
+
+  // The published Hub source is React-free. Only the browser entry's JSX needs transforming.
+  const hubPath = resolve.resolve('@deepseek-ai/dsh-client-ui-session-panel/src/client/activities.ts')
+  const hubUrl = pathToFileURL(hubPath).href
+  const clientUrl = new URL('../../src/client/', import.meta.url).href
+  const hook = registerHooks({ load(url, context, nextLoad) {
+    if (url !== hubUrl && !(url.startsWith(clientUrl) && url.endsWith('.tsx'))) return nextLoad(url, context)
+    const source = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2024, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText
+    return { format: 'module', source, shortCircuit: true }
+  } })
+  try {
+    const { SessionPanelActivityHub } = await import(hubUrl)
+    const { registerSessionActivities } = await import('../../src/client/app/session-panel/register-session-activities.tsx')
+    const hub = new SessionPanelActivityHub()
+    await client.plugin({ apply(ctx) {
+      ctx.effect(() => registerSessionActivities(ctx, { t: key => key }))
+    } })
+    assert.equal(client.get('sessionPanelActivities'), undefined)
+    assert.equal(hub.registeredActivities.getSnapshot().length, 0)
+    client.provide('sessionPanelActivities', hub)
+    await t.waitFor(() => assert.equal(hub.registeredActivities.getSnapshot()[0]?.id, 'prompt-tool'))
+    return hub
+  } finally { hook.deregister() }
+}
+
+test('集成：官方 WebServer 校验会话活动读取与停止请求', async t => {
+  const { request } = await import('node:http')
+  const { baseUrl, stream, stop } = await startActivityWeb(t)
+  const item = { sessionId: 'session-1', itemId: 'jobs:task-1' }
+  const post = { method: 'POST', body: JSON.stringify(item) }
+  for (const [route, options, status, code] of [
+    [stream + '?sessionId=session-1', { localAddress: '127.0.0.2' }, 403, 'settings-not-exposed'],
+    [stream + '?sessionId=session-1', { headers: { host: 'invalid.example' } }, 403, 'settings-not-exposed'],
+    [stream + '?sessionId=session-1', { headers: { origin: 'http://127.0.0.1:1' } }, 403, 'settings-not-exposed'],
+    [stream + '?sessionId=session-1', { method: 'POST' }, 405, 'settings-not-exposed'],
+    [stream, {}, 400, 'bridge-request-invalid'],
+    [stream + '?sessionId=session-1&sessionId=session-2', {}, 400, 'bridge-request-invalid'],
+    [stop, {}, 405, 'settings-not-exposed'],
+    [stop, { ...post, headers: { host: 'invalid.example' } }, 403, 'settings-not-exposed'],
+    [stop, { ...post, headers: { origin: 'http://127.0.0.1:1' } }, 403, 'settings-not-exposed'],
+    [stop, { method: 'POST', body: JSON.stringify({ ...item, sessionId: ' session-1' }) }, 400, 'bridge-request-invalid'],
+    [stop, { method: 'POST', body: JSON.stringify({ ...item, itemId: 'jobs:task\u0000' }) }, 400, 'bridge-request-invalid'],
+    [stop, { method: 'POST', body: JSON.stringify({ ...item, unexpected: true }) }, 400, 'bridge-request-invalid'],
+  ]) {
+    const response = await new Promise((resolve, reject) => {
+      const headers = options.body ? { 'content-type': 'application/json', ...options.headers } : options.headers
+      request(baseUrl + route, { method: options.method, headers, localAddress: options.localAddress, signal: AbortSignal.timeout(2000) }, resolve)
+        .once('error', reject).end(options.body)
+    })
+    assert.equal(response.statusCode, status, route)
+    let body = ''
+    for await (const chunk of response.setEncoding('utf8')) body += chunk
+    assert.equal(JSON.parse(body).code, code)
+  }
+})
+
+test('集成：会话面板按需接收活动并通过官方 WebServer 停止对应会话的任务', async t => {
+  const web = await startActivityWeb(t)
+  await web.mount([
+    { id: 'task-1', status: 'done', text: 'Previously finished', time: 100 },
+    ...Array.from({ length: 64 }, (_, i) => ({ id: 'done-' + i, status: 'done', text: 'Finished ' + i, time: i })),
+  ])
+  const { createPushSessionActivityProducer } = await import('../../src/runtime/session-activities.ts')
+  let stopCalls = 0
+  const runner = createPushSessionActivityProducer({
+    id: 'live:runner',
+    stop(sessionId, itemId) {
+      stopCalls++
+      runner.set(sessionId, [{ id: itemId, status: 'canceled', text: 'Running task', time: 200 }])
+      return true
+    },
+  })
+  const running = { id: 'task-1', status: 'running', text: 'Running task', stoppable: true }
+  runner.set('session-1', [running, { id: 'task-2', status: 'waiting', text: 'Waiting task' }])
+  const owner = await web.host.plugin({ apply(ctx) {
+    ctx.effect(() => web.service().registerProducer(runner.producer))
+  } })
+  const hub = await mountActivityClient(t, web.baseUrl)
+  assert.equal(web.requests.streams, 0)
+
+  const items = sessionId => hub.items.getSnapshot().get(sessionId)?.get('prompt-tool') ?? []
+  const release1 = hub.hold('session-1')
+  const releaseAnother = hub.hold('session-1')
+  const release2 = hub.hold('session-2')
+  t.after(() => { release1(); releaseAnother(); release2(); hub.dispose() })
+  await t.waitFor(() => assert.equal(web.requests.open.size, 2))
+  await t.waitFor(() => assert.deepEqual(items('session-2'), []))
+  runner.set('session-2', [
+    { id: 'exclusive', status: 'attention', text: 'Separate task' },
+    { id: 'task-1', status: 'done', text: 'The same task ID in session 2' },
+  ])
+  await t.waitFor(() => assert.equal(items('session-2')[0]?.text, 'Separate task'))
+  await t.waitFor(() => assert.equal(items('session-1').length, 64))
+  assert.deepEqual(items('session-1').slice(0, 3).map(item => item.text), ['Running task', 'Waiting task', 'Previously finished'])
+  assert.equal(items('session-1').at(-1).text, 'Finished 3')
+  releaseAnother()
+  assert.equal(web.requests.open.size, 2)
+  assert.equal(new Set(items('session-1').map(item => item.id)).size, 64)
+
+  const runningItem = items('session-1').find(item => item.text === running.text)
+  assert.ok(runningItem?.onStop)
+  const stop = async (sessionId, itemId) => {
+    const response = await fetch(web.baseUrl + web.stop, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, itemId }), signal: AbortSignal.timeout(2000),
+    })
+    assert.equal(response.status, 200)
+    return (await response.json()).value.stopped
+  }
+  assert.equal(await stop('session-3', runningItem.id), false)
+  assert.equal(await stop('session-2', runningItem.id), false)
+  assert.equal(await stop('session-1', items('session-1').find(item => item.status === 'waiting').id), false)
+  assert.equal(stopCalls, 0)
+  assert.equal(await runningItem.onStop(), true)
+  assert.equal(stopCalls, 1)
+  await t.waitFor(() => assert.equal(items('session-1').find(item => item.id === runningItem.id)?.status, 'canceled'))
+  assert.equal(await runningItem.onStop(), false)
+  assert.equal(stopCalls, 1)
+
+  await owner.dispose()
+  await t.waitFor(() => assert.equal(items('session-1')[0]?.text, 'Previously finished'))
+  await t.waitFor(() => assert.deepEqual(items('session-2'), []))
+  release1()
+  release2()
+  await t.waitFor(() => assert.equal(web.requests.open.size, 0))
+  const visited = []
+  const releaseLookup = web.service().registerProducer({ id: 'lookup', list: sessionId => {
+    visited.push(sessionId)
+    return []
+  } })
+  assert.deepEqual(visited, [], '所有活动流释放后，注册生产者无需读取旧会话')
+  releaseLookup()
+})
+
+test('集成：会话面板重连后采用新服务的同修订号快照', async t => {
+  const web = await startActivityWeb(t)
+  const activity = { id: 'task-1', status: 'running', text: 'Before reload' }
+  const previous = await web.mount([activity])
+  const hub = await mountActivityClient(t, web.baseUrl)
+  const release = hub.hold('session-1')
+  t.after(() => { release(); hub.dispose() })
+  const current = () => hub.items.getSnapshot().get('session-1')?.get('prompt-tool')?.[0]
+  await t.waitFor(() => assert.equal(current()?.text, activity.text))
+  const revision = web.service().snapshot('session-1').revision
+
+  await web.bridge.dispose()
+  await previous.dispose()
+  await web.mount([{ ...activity, text: 'After reload' }])
+  assert.equal(web.service().snapshot('session-1').revision, revision)
+  await web.mountBridge()
+  await t.waitFor(() => assert.equal(web.requests.streams, 2), { timeout: 2500 })
+  await t.waitFor(() => assert.equal(current()?.text, 'After reload'))
+  release()
+  await t.waitFor(() => assert.equal(web.requests.open.size, 0))
+})

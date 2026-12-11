@@ -3,6 +3,7 @@ import { namedRuleFileStamp } from '../host/module-local-state.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { SoulStateObservation } from './soul-state-tools.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
@@ -28,7 +29,8 @@ import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
-import { SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import type { SessionActivitiesService } from './session-activities.ts'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
   let active = true
@@ -60,8 +62,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     if (!owner || owner.status(dir).state === 'unbound') return
-    const { origin, parentSession, cwd } = agent.session.header
-    const parentId = origin === 'side' ? undefined : parentSession
+    const { origin, parentSession, cwd, delegationDepth } = agent.session.header
+    const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
+    const parentId = isSubagent ? parentSession : undefined
     if (parentId) {
       const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
       const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
@@ -72,12 +75,42 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd)
     source(id, agent)
   }
+  const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
+  const activityKey = 'promptToolSoulActivity'
+  let readActivity: ((agent: Agent) => number | null | undefined) | undefined
+  ctx.inject(['sessionData'], scope => {
+    const sessionData = scope.sessionData
+    const registration = sessionData.register<string, number | null>({
+      key: activityKey,
+      init: () => null,
+      apply: (state, event) => (activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state),
+    })
+    let handle: SessionStateHandle<number | null> | undefined
+    const read = (agent: Agent): number | null | undefined => {
+      if (handle !== undefined) return handle.stateOf(agent.session)
+      const entry = sessionData.getState(agent.session.readonlyView(), activityKey)
+      if (!entry?.meta.registered || entry.meta.error) return undefined
+      const time = entry.value
+      if (time === null || typeof time === 'number') return time
+    }
+    readActivity = read
+    void registration.then(value => {
+      if (readActivity === read) handle = value
+    }, () => {})
+    scope.effect(() => () => {
+      if (readActivity === read) readActivity = undefined
+      return registration()
+    })
+  })
   const activityOf = (agent: Agent): string | null => {
+    try {
+      const time = readActivity?.(agent)
+      if (time !== undefined) return time === null ? null : new Date(time).toISOString()
+    } catch {}
     const events = agent.session.snapshotEvents()
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i]!
-      if (['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'].includes(event.type)
-        && Number.isFinite(event.time)) return new Date(event.time).toISOString()
+      if (activityEventTypes.has(event.type) && Number.isFinite(event.time)) return new Date(event.time).toISOString()
     }
     return null
   }
@@ -98,8 +131,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
     return value
   }
-  const retrieval = createModuleRetrievalProvider(host, id => loadKnowledgeSession(ctx, id), knowledge)
-  const maintenance = createSoulMaintenanceProvider({ refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
+  const retrieval = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge)
+  const maintenance = createSoulMaintenanceProvider(ctx, { refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
+  ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
+    const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
+    scope.effect(() => activities.registerProducer(assisted.producer))
+    scope.effect(() => activities.registerProducer(maintenance.producer))
+  })
   const legacyAllowed = (dir: string): boolean => {
     if (!knowledge) return true
     const owner = knowledge()

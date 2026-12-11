@@ -12,6 +12,8 @@ import { compileRules } from '../../engine/rule-spec.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 import { delegationLimitsStatus } from '../../engine/delegation-limits.mjs'
 import { installOfficialToolLimitOwners } from '../../engine/official-tool-limit-owners.mjs'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import { installSessionActivities } from '../../src/runtime/session-activities.ts'
 
 const require = createRequire(import.meta.url)
 const peerRequire = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
@@ -30,7 +32,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-record-'))
   const dir = join(home, 'modules', 'alice')
   mkdirSync(join(dir, 'data'), { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\nmoduleConfigs:\n  soul-maintenance:\n    assistedBacklogTurns: 1\n')
   const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
   materializeModuleDefinition(dir)
   writeFileSync(join(dir, 'data', 'SELF.src.md'), 'USER SKELETON')
@@ -46,14 +48,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
   const { registerModuleFileTools } = await import('../../src/runtime/module-file-tools.ts')
   const { readSoulLedgerProjection } = await import('../../src/host/soul-ledger.ts')
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
   await root.plugin(Commands.default)
   root.provide('settings', {})
   await root.plugin(json, { root: join(home, 'storage') })
   await root.plugin(domain, { backend: 'json' })
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin(Loop, { agents: [] })
+  await root.plugin(Loop)
   let modelCalls = 0
   const auxiliary = []
   const primaryRequests = []
@@ -70,7 +73,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       })
       yield { type: 'block-start', index: 0, blockType: 'text' }
       if (request.model === 'held') await new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }))
-      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'fixture response' } }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: request.model === 'empty-output' ? '' : 'fixture response' } }
       if (request.purpose && !omitUsage) yield { type: 'usage', usage: { inputTokens: 13, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 2, totalTokens: 23 } }
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
@@ -126,6 +129,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   t.after(async () => { await root.subagents.drainDescendants([agent]); for (const handle of handles) await handle.dispose(); await owner.dispose(); await root.fiber.dispose(); rmSync(home, { recursive: true, force: true }) })
   const host = { root: join(home, 'modules'), target: () => ({ id: 'alice', dir }) }
   const excluded = new Set()
+  const activities = installSessionActivities(root)
+  root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
   registerSoulStateTools(root, host, undefined, () => variables, () => owner)
@@ -720,6 +725,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     { id: 'retry', kind: 'request-retry', text: 'ordinary retry' },
   ] }]) }])
   const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
+  const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'soul-assisted')
+  let backlogId
+  const backlogItem = (sessionId) => assistedItems(sessionId).find(item => item.id === backlogId)
+  const assistedItem = () => assistedItems().find(item => item.id !== backlogId)
+  const assistedStates = new Set()
+  t.after(activities.subscribe(agent.session.id, event => {
+    for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
+  }))
   assert.equal((await assistTool('assist')).isError, false)
   let assisted
   for (let tries = 0; tries < 200; tries++) {
@@ -728,6 +741,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'published', JSON.stringify(assisted))
+  assert.equal(assistedItem()?.status, 'done')
+  assert.equal(assistedItem().navigate.moduleId, 'alice')
+  assert.equal(assistedItem().details.usage.tokens, 23)
+  assert.ok(assistedItem().details.usage.durationMs >= 0)
+  assert.ok(assistedStates.has('running'))
+  assert.deepEqual(activities.snapshot(commandAgent.session.id).items, [])
   assert.equal(auxiliary.length, 1)
   assert.equal(auxiliary[0].sessionId, agent.session.id)
   assert.equal(auxiliary[0].purpose, 'soul-continuity-organize')
@@ -744,16 +763,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assisted.budget.attempts[0].estimated, false)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 0)
   await assistTool('assist')
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'), { timeout: 5000 })
   assert.equal(auxiliary.length, 1, '没有新增材料不重复整理')
   assert.equal((await call('same-root-more-material')).isError, false)
   await assistTool('assist')
-  for (let tries = 0; tries < 200; tries++) {
-    assisted = (await assistTool('status')).value.assistedConsolidation
-    if (assisted.state === 'no-work') await assistTool('assist')
-    if (assisted.state === 'deferred') break
-    await new Promise(resolve => setTimeout(resolve, 5))
-  }
-  assert.equal(assisted.state, 'deferred', JSON.stringify(assisted))
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
+  assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
+  backlogId = assistedItems()[0].id
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
   const originalCancel = agent.cancel, originalCancelDescriptor = Object.getOwnPropertyDescriptor(agent, 'cancel')
   heldAuxiliary = true
@@ -761,6 +777,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await assistTool('assist')
   for (let tries = 0; tries < 200 && auxiliary.length < 2; tries++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(auxiliary.length, 2)
+  assert.equal(backlogItem(), undefined, '整理进行时不重复展示积压提醒')
   const cancelledWrapper = agent.cancel
   assert.notEqual(cancelledWrapper, originalCancel)
   assert.equal(agent.status, 'idle')
@@ -771,6 +788,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'cancelled', JSON.stringify(assisted))
+  assert.equal(assistedItem().status, 'canceled')
+  assert.equal(backlogItem()?.id, backlogId, '取消后恢复同一条仍待处理的积压提醒')
+  assert.equal(await activities.stop(agent.session.id, backlogId), false)
   assert.equal(assisted.budget.attempts.at(-1).estimated, true, '取消或缺usage保留预留')
   assert.equal(agent.cancel, originalCancel)
   assert.deepEqual(Object.getOwnPropertyDescriptor(agent, 'cancel'), originalCancelDescriptor)
@@ -794,15 +814,41 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   heldAuxiliary = false; omitUsage = true
-  await assistTool('assist')
-  for (let tries = 0; tries < 200; tries++) {
-    assisted = (await assistTool('status')).value.assistedConsolidation
-    if (assisted.state === 'published' && assisted.budget.attempts.at(-1)?.state === 'published') break
-    await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal((await call('another-pending-record')).isError, false)
+  const moduleBeforePartial = loadModuleDefinition(dir)
+  commitModuleDefinition(moduleBeforePartial, moduleBeforePartial.text + '    assistedInputTarget: 1\n')
+  try {
+    await assistTool('assist')
+    await t.waitFor(async () => {
+      assisted = (await assistTool('status')).value.assistedConsolidation
+      assert.equal(assisted.state, 'published')
+      assert.equal(assisted.budget.attempts.at(-1)?.state, 'published')
+    })
+  } finally {
+    commitModuleDefinition(loadModuleDefinition(dir), moduleBeforePartial.text)
   }
-  assert.equal(assisted.state, 'published', JSON.stringify(assisted))
+  assert.ok(assisted.omitted.length > 0)
+  assert.equal(assistedItem()?.status, 'done')
+  assert.equal(backlogItem()?.id, backlogId, '部分发布后仍提醒处理剩余材料')
   assert.equal(assisted.budget.attempts.at(-1).estimated, true)
   assert.ok(assisted.budget.attempts.at(-1).tokens >= 1024)
+  const remaining = await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id).filter(row => row.pending).map(row => row.entryId))
+  assert.deepEqual(remaining, assisted.omitted)
+  let clearedBacklog = false
+  const releaseBacklog = activities.subscribe(agent.session.id, event => {
+    if (!event.items.some(item => item.id === backlogId)) clearedBacklog = true
+  })
+  try {
+    assert.equal((await consolidate({ expectedRevision: owner.status(dir).consolidationRevision, text: 'Manually organized remaining material.', refs: remaining })).state, 'published')
+    assert.equal(clearedBacklog, true, '手工整理清零后主动推送清除提醒')
+  } finally {
+    releaseBacklog()
+  }
+  assert.equal(backlogItem(), undefined)
+  assert.equal(assistedItem()?.status, 'done')
+  await assistTool('assist')
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'))
+  assert.equal(backlogItem(), undefined, '无新增材料时保持清除')
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
   assert.equal((await assistTool('status')).value.assistedConsolidation.budget.attempts.length, 4, '恢复不重置根会话预算')
@@ -813,7 +859,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await root.systemPrompt.assemble({ ...context, toolStep })
   const spawned = (await root.tools.execute({ ...context, toolStep, calls: [{ type: 'tool-call', id: 'delegate', name: 'subagent', arguments: JSON.stringify({ name: 'worker', description: 'record fixture', prompt: 'Task experience; this is not a new human input.' }) }] })).results[0].result
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
-  const childId = root.sessionProjections.snapshot(agent.session).values.subagentCatalog.find(entry => entry.name === 'worker').id
+  const childId = root.sessionProjections.getProjections(agent.session).values.subagentCatalog.find(entry => entry.name === 'worker').id
   const child = root.agents.get(childId)
   assert.equal(root.subagents.rootOf(child), agent)
   const childResult = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-fact', name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'task experience' }) }] })).results[0].result
@@ -832,19 +878,57 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
   const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await t.waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
+  assert.equal(backlogItem(childId).id, backlogItem().id)
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   await interruptLearning(child, childResult.value.reference.entryId)
+  const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
+  handles.push(rewindHandle)
+  assert.equal(rewindHandle.agent.session.header.origin, 'rewind')
+  assert.equal(rewindHandle.agent.session.header.parentSession, agent.session.id)
+  const rewindRuntime = createRuleRuntime(rewindHandle.agent.ctx, { agent: rewindHandle.agent })
+  rewindRuntime.replace(learningRules)
+  await assert.doesNotReject(() => deliveryService.admit('alice', rewindHandle.agent), 'rewind 会话带 parentSession 不应被误判为缺少委派关系的子代理')
+  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === 'record-rewind-child')?.rootSessionId, 'record-rewind-child')
+  rewindRuntime.dispose()
   await send(createUserMessage({ content: [{ type: 'text', text: 'later private parent input' }], source: { kind: 'user' } }))
+  heldAuxiliary = true
+  const stopMaterial = await call('panel-stop')
+  assert.equal(stopMaterial.isError, false, JSON.stringify(stopMaterial))
+  const selection = agent.model.current()
+  agent.model.select({ provider: 'missing-provider', model: 'unavailable' })
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
+  agent.model.select(selection)
+  const beforePanelRequest = auxiliary.length
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(auxiliary.length, beforePanelRequest + 1))
+  const pendingItem = assistedItem()
+  assert.equal(pendingItem.stoppable, true)
+  assert.equal(await activities.stop(commandAgent.session.id, pendingItem.id), false)
+  assert.equal(auxiliary.at(-1).signal.aborted, false)
+  assert.equal(await activities.stop(agent.session.id, pendingItem.id), true)
+  assert.equal(auxiliary.at(-1).signal.aborted, true)
+  assert.equal(assistedItem().status, 'canceled')
   const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
+  heldAuxiliary = false
+  await send(createUserMessage({ content: [{ type: 'text', text: 'retry pending material' }], source: { kind: 'user' } }))
+  agent.model.select({ provider: 'fixture', model: 'empty-output' })
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(assistedItem()?.status, 'failed'))
+  assert.ok(backlogItem(), '整理失败后保留仍待处理的积压提醒')
+  assert.ok(assistedItem().details.description.length > 0)
+  agent.model.select(selection)
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '关闭不能丢失子任务范围上限')
   await manage({ action: 'enable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
   await root.subagents.drainDescendants([agent])
+  deliveryService.detached('alice', agent)
+  assert.deepEqual(assistedItems(), [])
   excluded.add(agent.id)
   const beforeRelease = owner.status(dir).binding.histories.length
   agent.send(createUserMessage({ content: [{ type: 'text', text: 'RELEASED MATERIAL' }], source: { kind: 'user' } }), 'next-turn', true)
@@ -857,6 +941,62 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: 'AFTER DISABLE' }], source: { kind: 'user' } }))
   assert.equal(owner.status(dir).binding.histories.length, count)
   assert.equal((await call()).isError, true)
+})
+
+test('会话面板停止所属会话的维护周期并在卸载后清除索引活动', { timeout: 10000 }, async t => {
+  const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-maintenance-activity-'))
+  t.after(async () => { await root.fiber.dispose(); rmSync(home, { recursive: true, force: true }) })
+  const dir = join(home, 'alice')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  writeFileSync(join(dir, 'data', 'SELF.src.md'), 'Maintenance fixture')
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
+  const host = { root: home, target: () => ({ id: 'alice', dir }) }
+  const activities = installSessionActivities(root)
+  installSoulRuntime(root, host, () => ['alice'], () => undefined)
+  root.provide(SESSION_ACTIVITIES_SERVICE, activities)
+  const first = await root.agents.create({ sessionId: 'maintenance-first' })
+  const other = await root.agents.create({ sessionId: 'maintenance-other' })
+  const agent = first.agent
+  const service = root.get(SOUL_MAINTENANCE_SERVICE)
+  const mount = { agent, sourceModuleId: 'alice', sourceModuleDir: dir }
+  const config = { enabled: true, audience: 'all', wake: false, budgetBytes: 12288, intervalMs: 60000 }
+  const resume = Promise.withResolvers()
+  const busy = agent.runMaintenance(() => resume.promise)
+  const release = service.mount(agent.ctx, config, mount)
+  const cycle = service.tick('alice')
+  const item = () => activities.snapshot(agent.session.id).items[0]
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    const waiting = item()
+    assert.equal(waiting?.status, 'waiting')
+    assert.equal(waiting.navigate.moduleId, 'alice')
+    assert.deepEqual(activities.snapshot(other.agent.session.id).items, [])
+    assert.equal(await activities.stop(other.agent.session.id, waiting.id), false)
+    assert.equal(await activities.stop(agent.session.id, waiting.id), true)
+    await cycle
+    assert.equal(item().status, 'canceled')
+  } finally { resume.resolve(); await busy }
+
+  await service.tick('alice')
+  assert.equal(item().status, 'failed')
+  const retrieval = root.get(toolServiceName('retrieval'))
+  const releaseRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, mount)
+  const stages = new Set()
+  const unsubscribe = activities.subscribe(agent.session.id, snapshot => stages.add(snapshot.items[0]?.status))
+  await service.tick('alice')
+  assert.ok(stages.has('running'))
+  assert.equal(item().status, 'done')
+  release()
+  assert.equal(item(), undefined)
+  unsubscribe()
+  releaseRetrieval()
+  await first.dispose()
+  await other.dispose()
 })
 
 test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeout: 10000 }, async t => {
@@ -879,10 +1019,11 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
       })
     }
   }
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  await root.plugin(Sessions)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
   await root.plugin(SessionDataPersisted)
-  await root.plugin(Loop, { agents: [] })
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  await root.plugin(Loop)
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   await root.plugin(Subagents)
   await root.plugin(Spawn, { providerName: 'spawn' })
@@ -919,7 +1060,7 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   const spawned = await call(await prepare(parent), 'reviewer')
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
   assert.deepEqual(spawned.value, { kind: 'activation', name: 'reviewer' })
-  const childId = root.sessionProjections.snapshot(parent.session).values.subagentCatalog.find(entry => entry.name === 'reviewer').id
+  const childId = root.sessionProjections.getProjections(parent.session).values.subagentCatalog.find(entry => entry.name === 'reviewer').id
   assert.notEqual(childId, 'reviewer')
   assert.notEqual(childId, parent.session.id)
   const child = root.agents.get(childId)
@@ -946,4 +1087,196 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   assert.equal(child.session.snapshotEvents().findLast(event => event.type === 'turn/end').data.reason.kind, 'aborted')
   await toolOwner.dispose()
   assert.equal(delegationLimitsStatus(parent, accepted, 'maxDepth').available, false)
+})
+
+test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量扫描', { timeout: 20000 }, async t => {
+  const root = new Context(), home = mkdtempSync(join(tmpdir(), 'pt-o1-activity-'))
+  const dir = join(home, 'modules', 'alice')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  materializeModuleDefinition(dir)
+  const storage = await import('@deepseek-ai/dsh-storage')
+  const json = await import('@deepseek-ai/dsh-storage-json')
+  const domain = await import('@deepseek-ai/dsh-storage-domain')
+  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
+  const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
+  const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
+  const { openSessionVariables } = await import('../../src/host/session-variables.ts')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  const { SOUL_SELF_SERVICE } = await import('../../engine/service-names.mjs')
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(storage.default)
+  root.provide('settings', {})
+  await root.plugin(json, { root: join(home, 'storage') })
+  await root.plugin(domain, { backend: 'json' })
+  root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
+  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  const variables = await openSessionVariables(root.storageDomain)
+  const handles = []
+  let assembly
+  t.after(async () => {
+    assembly?.dispose()
+    for (const handle of handles) await handle.dispose()
+    await variables.dispose()
+    await owner.dispose()
+    await root.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const host = { root: join(home, 'modules'), target: () => ({ id: 'alice', dir }) }
+  let enabled = false
+  assert.equal(root.get('sessionData'), undefined)
+  const observation = installSoulRuntime(root, host, () => (enabled ? ['alice'] : []), () => variables, () => owner)
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  class IdleModel extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id } }
+    async *stream() {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  root.llm.registerAdapter(['fixture'], new IdleModel())
+  registerSoulStateTools(root, host, observation, () => variables, () => owner)
+  await new Promise(resolve => setImmediate(resolve))
+
+  const emptyHandle = await root.agents.create({ sessionId: 'o1-empty-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
+  handles.push(emptyHandle)
+  const longHandle = await root.agents.create({ sessionId: 'o1-long-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
+  handles.push(longHandle)
+  const longSession = longHandle.agent.session
+  longSession.append('turn/start', { turn: 1 })
+  for (let step = 1; step <= 250; step++) {
+    longSession.append('step/start', { turn: 1, step })
+    longSession.append('step/end', { turn: 1, step })
+  }
+  const latestTime = Date.UTC(2026, 11, 1, 12, 30, 0)
+  longSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  assert.equal(longSession.seq, 502)
+
+  const originalEmptySnapshot = emptyHandle.agent.session.snapshotEvents.bind(emptyHandle.agent.session)
+  const originalLongSnapshot = longSession.snapshotEvents.bind(longSession)
+  let emptySnapshotCalls = 0
+  let longSnapshotCalls = 0
+  emptyHandle.agent.session.snapshotEvents = (...args) => { emptySnapshotCalls++; return originalEmptySnapshot(...args) }
+  longSession.snapshotEvents = (...args) => { longSnapshotCalls++; return originalLongSnapshot(...args) }
+
+  const attachedBoundaries = []
+  const soul = root.get(SOUL_SELF_SERVICE)
+  const originalAttached = soul.attached
+  soul.attached = async (id, agent, boundary) => {
+    attachedBoundaries.push({ sessionId: agent.session.id, boundary })
+    return originalAttached(id, agent, boundary)
+  }
+
+  enabled = true
+  const statusOf = async () => (await root.tools.execute({
+    agent: longHandle.agent,
+    signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: 'status', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
+  })).results[0].result
+  const s1 = await statusOf()
+  assert.equal(s1.isError, false, JSON.stringify(s1))
+  assert.equal(s1.value.observation.activityAt, new Date(longSession.eventAt(longSession.seq - 1).time).toISOString())
+  const s2 = await statusOf()
+  assert.equal(s2.value.observation.activityAt, s1.value.observation.activityAt)
+  assert.equal(longSnapshotCalls, 0, 'activityOf 在有 sessionData 时不得调用 snapshotEvents() 全量扫描')
+
+  const originalNow = Date.now
+  Date.now = () => latestTime
+  try {
+    longSession.append('turn/start', { turn: 2 })
+    longSession.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  } finally { Date.now = originalNow }
+  const s3 = await statusOf()
+  assert.equal(s3.value.observation.activityAt, new Date(latestTime).toISOString())
+  assert.equal(longSnapshotCalls, 0, '追加事件后 activityOf 仍为 O(1) 不触发 snapshotEvents()')
+
+  assembly = createAgentAssembly(root, { moduleRoot: join(home, 'modules'), enabledModules: () => ['alice'] })
+  await assembly.refresh()
+  const emptyRecord = attachedBoundaries.find(item => item.sessionId === 'o1-empty-session')
+  const longRecord = attachedBoundaries.find(item => item.sessionId === 'o1-long-session')
+  assert.equal(emptyRecord?.boundary, -1, '空会话 seq=0 时 boundary 必须为 -1')
+  assert.equal(longRecord?.boundary, longSession.seq - 1, '长会话 boundary 必须等于 seq - 1')
+  assert.equal(emptySnapshotCalls, 0, '空会话计算 boundary 不得调用 snapshotEvents()')
+  assert.equal(longSnapshotCalls, 0, '长会话计算 boundary 不得调用 snapshotEvents()')
+})
+
+test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'pt-offline-knowledge-'))
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+
+  const bare = new Context()
+  t.after(() => bare.fiber.dispose())
+  await assert.rejects(() => loadKnowledgeSession(bare, 'missing'), /历史会话持久服务不可用/)
+
+  const root = new Context()
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  await root.plugin(Projections)
+  t.after(() => root.fiber.dispose())
+
+  const writeOffline = async (id, buildEvents) => {
+    const data = await root.sessionData.create(id, { cwd: home })
+    data.append(buildEvents())
+    await data.flush()
+    await data.close()
+    assert.equal(root.sessions.get(id), undefined)
+  }
+
+  const now = Date.now()
+  await writeOffline('offline-paged', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 1024; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  const loaded = await loadKnowledgeSession(root, 'offline-paged')
+  const loadedEvents = loaded.snapshotEvents()
+  assert.equal(loaded.id, 'offline-paged')
+  assert.equal(loadedEvents.length, 2050)
+  assert.equal(loadedEvents[0].seq, 0)
+  assert.equal(loadedEvents.at(-1).seq, 2049)
+
+  const aborted = new AbortController()
+  aborted.abort(new Error('cancelled'))
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', aborted.signal), /cancelled/)
+
+  const { Session } = await peer('@deepseek-ai/dsh-session-store')
+  const bytesData = await root.sessionData.create('offline-over-bytes', { cwd: home })
+  const bytesSession = Session.fromData(bytesData, { mode: 'create' })
+  bytesSession.append('turn/start', { turn: 1 })
+  const chunk = 'x'.repeat(1024 * 1024)
+  for (let i = 1; i <= 34; i++) {
+    bytesSession.append('user/message', {
+      id: `u-${i}`,
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: chunk }],
+    }, { surfaceOp: 'append' })
+  }
+  bytesSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await bytesData.flush()
+  await bytesData.close()
+  assert.equal(root.sessions.get('offline-over-bytes'), undefined)
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /授权会话超出检索预算/)
+
+  await writeOffline('offline-over-count', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 50000; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-count'), /授权会话超出检索预算/)
 })
