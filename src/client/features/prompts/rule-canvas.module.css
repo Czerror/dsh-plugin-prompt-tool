@@ -5,7 +5,7 @@
 .edges { position: absolute; inset: 0; width: 1280px; height: 710px; overflow: visible; pointer-events: none; }
 .edges path { fill: none; stroke: var(--edge-color, #72aaff); stroke-width: 2; }
 .edges [data-edge-route][data-emphasis=active] > path:first-child { stroke-width: 3.5; }
-.world[data-link-focus] [data-edge-route]:not([data-emphasis]) { opacity: .56; }
+.world[data-link-focus] :is([data-edge-route], [data-edge-direction]):not([data-emphasis]) { opacity: .56; }
 .then { --edge-color: #70d5ad; }
 .condition { --edge-color: #72aaff; }
 .else { --edge-color: #efc467; }
@@ -13,6 +13,7 @@
 .edges .else path { stroke-dasharray: 7 5; }
 .edges .order path { stroke-dasharray: 2 4; }
 .arrow { fill: #e7edf6; fill: context-stroke; }
+.shortDirection { fill: #e7edf6; stroke: #0e1116; stroke-linejoin: round; }
 .inPort { fill: #0e1116; stroke: var(--edge-color, #72aaff); stroke-width: 2; }
 .outPort { fill: var(--edge-color, #72aaff); stroke: #0e1116; stroke-width: 1; }
 .edgeLabel rect { fill: #202c3b; stroke: #496787; }

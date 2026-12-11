@@ -58,6 +58,7 @@ const fileStride = FILE_HEIGHT + FILE_GAP
 const READABLE_SCALE = .75
 const CANVAS_GAP = 12
 const MAX_FLOW_EDGES = 8
+const ARROW_REACH = 15
 const OBSTACLE = '[data-canvas-obstacle], [data-instruction-inspector]'
 
 interface CanvasRect { left: number; right: number; top: number; bottom: number }
@@ -172,6 +173,7 @@ interface EdgeGeometry {
   y1: number
   x2: number
   y2: number
+  shortDirection?: RouteSegment
   labelWidth: number
   labelPoint?: RoutePoint
   labelAnchor?: RoutePoint
@@ -207,13 +209,12 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Label
   if (!preferSource) ranked.reverse()
   const halfWidth = width / 2
   const halfHeight = 10
-  // A side badge leaves the short path and its direction marks visible.
   for (const side of [0, 8, -8, 16, -16]) segment: for (const { axis, low, high, cross, forward, start, end } of ranked) {
     const alongInset = (axis === 0 ? halfWidth : halfHeight) + 1
     const acrossInset = (axis === 0 ? halfHeight : halfWidth) + 1
     const badgeCross = cross + side + Math.sign(side) * (acrossInset - 1)
     const fromInset = side ? 2 : alongInset + (start ? 6 : 0)
-    const toInset = side ? 2 : alongInset + (end ? 15 : 0)
+    const toInset = side ? 2 : alongInset + (end ? ARROW_REACH : 0)
     const first = low + (forward ? fromInset : toInset), last = high - (forward ? toInset : fromInset)
     if (last < first) continue
     const blocked: [number, number][] = []
@@ -257,12 +258,14 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Label
 const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, active, flowKey }: {
   geometry: EdgeGeometry; markerEnd: string; active: boolean; flowKey?: string
 }): ReactNode {
-  const { edge, key, path, x1, y1, x2, y2 } = geometry
+  const { edge, key, path, x1, y1, x2, y2, shortDirection } = geometry
   if (!path) return null
   return <g className={edge.kind ? css[edge.kind] : undefined} data-edge-route={key} data-emphasis={active ? 'active' : undefined}>
-    <path d={path} markerEnd={markerEnd} />
+    <path d={path} markerEnd={shortDirection ? undefined : markerEnd} />
     {flowKey !== undefined && <EdgeFlow key={flowKey} path={path} />}
-    <circle className={css.outPort} cx={x1} cy={y1} r="5" /><circle className={css.inPort} cx={x2} cy={y2} r="5" />
+    {(!shortDirection || Math.hypot(x2 - x1, y2 - y1) >= 12) && <>
+      <circle className={css.outPort} cx={x1} cy={y1} r="5" /><circle className={css.inPort} cx={x2} cy={y2} r="5" />
+    </>}
   </g>
 })
 
@@ -341,9 +344,8 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const suppressClick = useRef(false)
   const paneClick = useRef(false)
   const [dropTarget, setDropTarget] = useState<string>()
-  const [legendOpen, setLegendOpen] = useState(false)
-  const [keysOpen, setKeysOpen] = useState(false)
-  const [edgeNoticeOpen, setEdgeNoticeOpen] = useState(false)
+  const [panel, setPanel] = useState<'keys' | 'legend' | 'notices'>()
+  const keysOpen = panel === 'keys', legendOpen = panel === 'legend', edgeNoticeOpen = panel === 'notices'
   const keysId = useId(), legendId = useId(), edgeNoticeId = useId()
   const arrowId = useId()
   const keysButton = useRef<HTMLButtonElement>(null)
@@ -527,14 +529,26 @@ export function RuleCanvas(props: RuleCanvasProps) {
       if (edges) edges.push(geometry)
       else byNode.set(nodeId, [geometry])
     }
-    for (const [i, { edge }] of endpoints.entries()) {
+    for (const [i, { edge, to }] of endpoints.entries()) {
       const [source, target] = ports[i]!
       const points = findRoute(source, target)
       const [x1, y1] = points?.[0] ?? source.point, [x2, y2] = points?.at(-1) ?? target.point
       const route = points && roundedRoute(points, obstacles)
+      const tail = route?.segments.at(-1)
+      let shortDirection: RouteSegment | undefined
+      if (tail) {
+        const [ax, ay] = tail[0]
+        if (Math.abs(x2 - ax) + Math.abs(y2 - ay) < ARROW_REACH) {
+          const dx = Math.sign(x2 - ax), dy = Math.sign(y2 - ay)
+          const backX = x2 - dx * ARROW_REACH, backY = y2 - dy * ARROW_REACH
+          if (obstacles.some(box => box !== to &&
+            box.left < Math.max(x2, backX) + 5 * Math.abs(dy) && box.right > Math.min(x2, backX) - 5 * Math.abs(dy) &&
+            box.top < Math.max(y2, backY) + 5 * Math.abs(dx) && box.bottom > Math.min(y2, backY) - 5 * Math.abs(dx))) shortDirection = tail
+        }
+      }
       const labelWidth = edge.label ? [...edge.label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16) : 0
       const key = `${edge.from}-${edge.to}`
-      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth }
+      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, shortDirection, labelWidth }
       if (route) {
         if (labelWidth) labels.push({ geometry, segments: route.segments })
         for (const [[ax, ay], [bx, by]] of route.segments) occupyLabelSpace({ owner: key,
@@ -569,12 +583,24 @@ export function RuleCanvas(props: RuleCanvasProps) {
       labels.push(<EdgeLabel key={geometry.key} geometry={geometry} active={active} />)
     }
     return <svg className={css.edges} aria-hidden="true">
-      <defs><marker id={arrowId} orient="auto" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="10" refX="15" refY="5">
+      <defs><marker id={arrowId} orient="auto" markerUnits="userSpaceOnUse" markerWidth={ARROW_REACH} markerHeight="10" refX={ARROW_REACH} refY="5">
         <polygon className={css.arrow} points="0,0 8,5 0,10" />
       </marker></defs>
       <g>{routes}</g><g>{labels}</g>
     </svg>
   }, [edgeGeometry, focus, focusedNodeId, arrowId])
+  const shortDirections = useMemo(() => {
+    const hints = edgeGeometry?.routes.flatMap(geometry => {
+      if (!geometry.shortDirection) return []
+      const [[x, y], [tx, ty]] = geometry.shortDirection
+      const angle = Math.atan2(ty - y, tx - x) * 180 / Math.PI
+      return <polygon key={geometry.key} data-edge-direction={geometry.key} className={css.shortDirection}
+        data-emphasis={focus?.routes.has(geometry) ? 'active' : undefined}
+        transform={`translate(${(x + tx) / 2} ${(y + ty) / 2}) rotate(${angle}) scale(${1 / props.view.scale})`}
+        points="6,0 -1,-5 -1,-2 -6,-2 -6,2 -1,2 -1,5" />
+    })
+    return !!hints?.length && <svg className={css.edges} aria-hidden="true">{hints}</svg>
+  }, [edgeGeometry, focus, props.view.scale])
   const begin = (event: ReactPointerEvent<HTMLElement>, node?: RuleCanvasNode) => {
     if (event.button !== 0) return
     paneClick.current = false
@@ -674,15 +700,16 @@ export function RuleCanvas(props: RuleCanvasProps) {
         </button>
       })}
       {props.children}
+      {shortDirections}
     </div>
     </div>
     <div ref={dock} className={css.dock} data-canvas-obstacle="bottom" onPointerDown={event => event.stopPropagation()}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setKeysOpen(false); setLegendOpen(false); setEdgeNoticeOpen(false) } }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPanel(undefined) }}
       onKeyDown={event => {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || (!keysOpen && !legendOpen && !edgeNoticeOpen)) return
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || !panel) return
         event.stopPropagation()
         ;(keysOpen ? keysButton : legendOpen ? legendButton : edgeNoticeButton).current?.focus()
-        setKeysOpen(false); setLegendOpen(false); setEdgeNoticeOpen(false)
+        setPanel(undefined)
       }}>
       <div ref={toolbar} className={css.dockToolbar} role="toolbar" aria-label={t('canvas.controls')}
         {...{ focusgroup: 'toolbar wrap' }} onFocus={event => {
@@ -707,11 +734,11 @@ export function RuleCanvas(props: RuleCanvasProps) {
       <button type="button" aria-label={t('canvas.fit')} title={t('canvas.fit')} onClick={event => { event.stopPropagation(); fitManually() }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/></svg></button>
       </div>
       <span className={css.dockSeparator} role="separator" aria-orientation="vertical" />
-      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} title={t('canvas.keys')} aria-expanded={keysOpen} aria-controls={keysId} onClick={() => { setKeysOpen(!keysOpen); setLegendOpen(false); setEdgeNoticeOpen(false) }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
-      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => { setLegendOpen(!legendOpen); setKeysOpen(false); setEdgeNoticeOpen(false) }}>{t('canvas.legend')}</button>}
+      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} title={t('canvas.keys')} aria-expanded={keysOpen} aria-controls={keysId} onClick={() => setPanel(keysOpen ? undefined : 'keys')}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
+      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => setPanel(legendOpen ? undefined : 'legend')}>{t('canvas.legend')}</button>}
       {!!edgeGeometry?.notices.length && <button type="button" ref={edgeNoticeButton} className={css.edgeNoticeButton}
         title={t('canvas.edgeNotices', { count: edgeGeometry.notices.length })} aria-expanded={edgeNoticeOpen} aria-controls={edgeNoticeId}
-        onClick={() => { setEdgeNoticeOpen(!edgeNoticeOpen); setKeysOpen(false); setLegendOpen(false) }}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
+        onClick={() => setPanel(edgeNoticeOpen ? undefined : 'notices')}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
       </div>
       {!!edgeGeometry?.notices.length && <ul className={css.edgeNotices} id={edgeNoticeId} hidden={!edgeNoticeOpen} tabIndex={0}>
         {edgeGeometry.notices.map(geometry => {
@@ -731,7 +758,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
         <button type="button" onClick={() => {
           if (props.edges) adjustView({ scale: .8, x: 260, y: 110, positions: {} })
           else fitManually()
-          setKeysOpen(false); keysButton.current?.focus()
+          setPanel(undefined); keysButton.current?.focus()
         }}>{t('canvas.reset')}</button>
       </div>
       {props.edges && <div className={css.legend} id={legendId} data-open={legendOpen || undefined} aria-label={t('canvas.legend')}>

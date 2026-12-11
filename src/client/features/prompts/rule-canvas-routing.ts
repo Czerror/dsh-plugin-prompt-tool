@@ -6,6 +6,7 @@ type PortPair = [RoutePort, RoutePort]
 
 const CLEARANCE = 14
 const READABLE_CLEARANCE = 3
+const LANE_BAND = 4
 const AXES = [0, 1] as const
 const DIRECTIONS = [-1, 1] as const
 const length = (a: RoutePoint, b: RoutePoint) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])
@@ -78,7 +79,6 @@ function compact(points: RoutePoint[]): RoutePoint[] {
 function searchGrid(boxes: readonly RouteBox[], ports: readonly RoutePort[], gap: number, shared: (a: RoutePoint, b: RoutePoint) => number) {
   const padded = boxes.map(box => ({ left: box.left - gap, right: box.right + gap, top: box.top - gap, bottom: box.bottom + gap }))
   const stubs = ports.map(port => stub(port, gap))
-  // Other edges' ports share the index, not the search frontier.
   const gridAxis = (axis: 0 | 1) => {
     const boundaries = new Set(padded.flatMap(box => [lower(box, axis), upper(box, axis)]))
     const values = sorted([...boundaries, ...stubs.map(point => point[axis])])
@@ -179,43 +179,60 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
   const nearby = (a: RoutePoint, b: RoutePoint) => a[1] === b[1] ? onBand(1, a[1]) : onBand(0, a[0])
   const canExit = (port: RoutePort, end: RoutePoint) => !onBand(1 - port.axis, port.point[1 - port.axis]!).some(box => box !== port.box &&
     touches(port.point, end, box))
-  const clear = (points: RoutePoint[], from: RoutePort, to: RoutePort) => points.slice(1).every((point, i) => {
+  const clear = (points: RoutePoint[], from?: RoutePort, to?: RoutePort) => points.slice(1).every((point, i) => {
     const start = points[i]!
-    return !nearby(start, point).some(box => box === from.box && i === 0 || box === to.box && i === points.length - 2
+    return !nearby(start, point).some(box => box === from?.box && i === 0 || box === to?.box && i === points.length - 2
       ? crosses(start, point, box) : touches(start, point, box, 2))
   })
-  // Relane only shared straight runs; never trade away a legal route when no offset fits.
-  const lanes = AXES.map(() => new Map<number, [number, number][]>())
+  const lanes = AXES.map(() => new Map<number, Map<number, [number, number][]>>())
   const interval = (a: RoutePoint, b: RoutePoint) => {
     const axis = a[1] === b[1] ? 0 : 1
-    return { axis, cross: Math.round(a[1 - axis]! * 32), low: Math.min(a[axis], b[axis]), high: Math.max(a[axis], b[axis]) }
+    return { axis, at: a[1 - axis]!, low: Math.min(a[axis], b[axis]), high: Math.max(a[axis], b[axis]) }
   }
-  const shared = (a: RoutePoint, b: RoutePoint) => {
-    const { axis, cross, low, high } = interval(a, b)
-    return lanes[axis]!.get(cross)?.reduce((sum, [start, end]) => sum + Math.max(0, Math.min(high, end) - Math.max(low, start)), 0) ?? 0
+  const shared = (a: RoutePoint, b: RoutePoint, tolerance = 0) => {
+    const { axis, at, low, high } = interval(a, b)
+    const overlap = (spans: [number, number][]) => spans.reduce((sum, [start, end]) => sum + Math.max(0, Math.min(high, end) - Math.max(low, start)), 0)
+    const index = lanes[axis]!
+    if (!tolerance) return overlap(index.get(Math.floor(at / LANE_BAND))?.get(at) ?? [])
+    let total = 0
+    for (let band = Math.floor((at - tolerance) / LANE_BAND); band <= Math.floor((at + tolerance) / LANE_BAND); band++) {
+      const lines = index.get(band)
+      if (lines) for (const [line, spans] of lines) if (Math.abs(at - line) < tolerance) total += overlap(spans)
+    }
+    return total
   }
   const separate = (points: RoutePoint[], from: RoutePort, to: RoutePort) => {
-    for (let i = 1; i + 2 < points.length; i++) {
-      const a = points[i]!, b = points[i + 1]!, before = points[i - 1]!, after = points[i + 2]!
-      const { axis } = interval(a, b), cross = axis === 0 ? 1 : 0
-      const overlap = shared(a, b)
-      if (overlap <= 10) continue
-      // shortcut: use nearby lanes up to 104 px; search other corridors only if local separation proves insufficient.
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i]!, b = points[i + 1]!, prior = points[i - 1], next = points[i + 2]
+      const { axis, at } = interval(a, b), cross = axis === 0 ? 1 : 0
+      if (shared(a, b, READABLE_CLEARANCE) <= 10) continue
+      const direction = Math.sign(b[axis] - a[axis])
+      const start = prior ? a : withCoord(a, axis, a[axis] + direction * 12)
+      const end = next ? b : withCoord(b, axis, b[axis] - direction * 20)
+      if ((end[axis] - start[axis]) * direction <= 10 || shared(start, end, READABLE_CLEARANCE) <= 10) continue
+      const before = prior ?? start, after = next ?? end
+      const sideOverlap = shared(before, start, READABLE_CLEARANCE) + shared(end, after, READABLE_CLEARANCE)
+      // shortcut: offsets stop at 104 canvas units; search another corridor if overlaps remain.
       for (let lane = 0; lane < 52; lane++) {
-        const shift = (1 + (lane >> 1)) * (lane % 2 ? -4 : 4)
-        const start = withCoord(a, cross, a[cross] + shift), end = withCoord(b, cross, b[cross] + shift)
-        if ((start[cross] - before[cross]) * (a[cross] - before[cross]) <= 0 ||
-          (after[cross] - end[cross]) * (after[cross] - b[cross]) <= 0 || shared(start, end) >= overlap) continue
-        if (shared(before, start) + shared(end, after) > shared(before, a) + shared(b, after)) continue
-        const candidate = points.with(i, start).with(i + 1, end)
-        if (!clear(candidate, from, to)) continue
-        points = candidate
+        const step = lane >> 1
+        const shift = (step === 0 ? 8 : step === 1 ? 4 : (step + 1) * 4) * (lane % 2 ? -1 : 1)
+        const movedStart = withCoord(start, cross, at + shift), movedEnd = withCoord(end, cross, at + shift)
+        if (prior && (movedStart[cross] - prior[cross]) * (at - prior[cross]) <= 0 ||
+          next && (next[cross] - movedEnd[cross]) * (next[cross] - at) <= 0 || shared(movedStart, movedEnd, READABLE_CLEARANCE) > 10) continue
+        if (shared(before, movedStart, READABLE_CLEARANCE) + shared(movedEnd, after, READABLE_CLEARANCE) > sideOverlap + 10) continue
+        if (!clear([before, movedStart, movedEnd, after], prior === points[0] ? from : undefined,
+          next === points.at(-1) ? to : undefined)) continue
+        points.splice(i, 2, ...(prior ? [] : [a, start]), movedStart, movedEnd, ...(next ? [] : [end, b]))
+        i += (Number(!prior) + Number(!next)) * 2
         break
       }
     }
     for (const [i, a] of points.slice(0, -1).entries()) {
-      const { axis, cross, low, high } = interval(a, points[i + 1]!)
-      const spans = lanes[axis]!.get(cross)
+      const { axis, at, low, high } = interval(a, points[i + 1]!)
+      const index = lanes[axis]!, band = Math.floor(at / LANE_BAND)
+      let lines = index.get(band)
+      if (!lines) index.set(band, lines = new Map())
+      const spans = lines.get(at)
       if (spans) {
         const joined: [number, number] = [low, high]
         const remaining = spans.filter(([start, end]) => {
@@ -223,8 +240,8 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
           joined[0] = Math.min(start, joined[0]); joined[1] = Math.max(end, joined[1])
           return false
         })
-        lanes[axis]!.set(cross, [...remaining, joined])
-      } else lanes[axis]!.set(cross, [[low, high]])
+        lines.set(at, [...remaining, joined])
+      } else lines.set(at, [[low, high]])
     }
     return points
   }
@@ -291,7 +308,6 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
     }
     const visible = alternate(READABLE_CLEARANCE)
     if (visible) return visible
-    // Keep positive corridors open as a last resort, after trying readable exits.
     if (preferredOpen) {
       thin ||= smallestGap(ports)
       const squeezed = route(from, to, thin, () => tight ??= searchGrid(boxes, ports, thin, shared))
