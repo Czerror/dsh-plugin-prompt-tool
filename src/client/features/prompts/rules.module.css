@@ -77,9 +77,9 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.outlineLink::before { content: ""; inline-size: 8px; block-size: 8px; border: 1.5px solid var(--pt-else); rotate: 45deg; }
+.outlineLink::before { content: ""; inline-size: 8px; block-size: 8px; border: 1.5px solid var(--pt-warn); rotate: 45deg; }
 .outlineLink[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; border-color: var(--pt-focus); rotate: none; }
-.outlineLink[data-node-kind=action]::before { border-radius: 2px; border-color: var(--pt-then); rotate: none; }
+.outlineLink[data-node-kind=action]::before { border-radius: 2px; border-color: var(--pt-success); rotate: none; }
 .outlineLink code { max-inline-size: 14ch; }
 .ruleOutline [data-branch=then] { --branch-color: var(--pt-then); }
 .ruleOutline [data-branch=else] { --branch-color: var(--pt-else); }
@@ -224,7 +224,7 @@
 .ruleList { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; margin: 0; padding: 2px; max-block-size: 60vh; overflow: auto; list-style: none; }
 .ruleList > li { display: flex; align-items: center; min-inline-size: 0; padding-inline-end: 3px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
 .ruleList > li:hover { background: var(--pt-hover); border-color: var(--pt-border-strong); }
-.ruleList > li:has(.ruleChoice[aria-current]) { border-color: var(--pt-condition); background: var(--pt-selected); box-shadow: inset 3px 0 var(--pt-condition); }
+.ruleList > li:has(.ruleChoice[aria-current]) { border-color: var(--pt-focus); background: var(--pt-selected); box-shadow: inset 3px 0 var(--pt-focus); }
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; min-block-size: 32px; padding: 4px 10px; }
 .ruleList .ruleChoice strong { font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -325,7 +325,7 @@
 .libraryItem:hover, .libraryItem[aria-pressed=true] { background: var(--pt-selected); border-color: var(--pt-border-strong); }
 .librarySection button:focus-visible, .libraryItem:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .libraryIcon { display: grid; place-items: center; flex: none; inline-size: 30px; block-size: 30px; border-radius: var(--dsw-radius-sm, 8px); color: var(--pt-accent); background: var(--pt-selected); }
-.libraryIcon[data-library-kind=action] { background: color-mix(in srgb, var(--pt-then) 12%, var(--pt-panel)); color: var(--pt-success); }
+.libraryIcon[data-library-kind=action] { background: color-mix(in srgb, var(--pt-success) 12%, var(--pt-panel)); color: var(--pt-success); }
 .conditionMark { inline-size: 9px; block-size: 9px; border: 1px solid currentColor; rotate: 45deg; }
 .canvasLibrary .libraryItem strong { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .ruleProperties .inspectorHeading h3 { font-size: 17px; line-height: 23px; }

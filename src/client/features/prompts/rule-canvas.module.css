@@ -78,7 +78,7 @@
 .instructionCard:hover { border-color: var(--pt-accent); background: var(--pt-hover); }
 .instructionCard[aria-pressed=true] { border-color: var(--pt-accent); background: var(--pt-selected); }
 .instructionCard:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
-.fileMark { position: relative; display: grid; align-content: end; justify-items: center; flex: none; inline-size: 30px; block-size: 38px; padding-block-end: 4px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; color: var(--pt-condition); background: var(--pt-fill); clip-path: polygon(0 0, 65% 0, 100% 28%, 100% 100%, 0 100%); font: 600 10px/15px ui-monospace, monospace; }
+.fileMark { position: relative; display: grid; align-content: end; justify-items: center; flex: none; inline-size: 30px; block-size: 38px; padding-block-end: 4px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; color: var(--pt-focus); background: var(--pt-fill); clip-path: polygon(0 0, 65% 0, 100% 28%, 100% 100%, 0 100%); font: 600 10px/15px ui-monospace, monospace; }
 .fileMark::after { content: ""; position: absolute; inset: 0 0 auto auto; inline-size: 10px; block-size: 10px; border: solid var(--pt-border-strong); border-width: 0 0 1px 1px; background: var(--pt-selected); }
 .fileCopy { display: grid; gap: 3px; min-inline-size: 0; flex: 1; }
 .fileCopy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

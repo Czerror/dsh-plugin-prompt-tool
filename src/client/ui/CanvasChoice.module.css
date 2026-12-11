@@ -43,7 +43,7 @@
 .group + .group { margin-block-start: 12px; }
 .group h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .option { justify-content: flex-start; min-block-size: 36px; text-align: start; overflow-wrap: anywhere; }
-.option[aria-pressed=true] { color: var(--pt-text); background: var(--pt-selected); border: 1px solid var(--pt-condition); }
+.option[aria-pressed=true] { color: var(--pt-text); background: var(--pt-selected); border: 1px solid var(--pt-focus); }
 .option[aria-pressed=true]::after { content: '✓'; margin-inline-start: auto; }
 
 @media (pointer: coarse) {

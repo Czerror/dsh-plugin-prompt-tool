@@ -642,7 +642,7 @@
 .segmentedFilter { display: inline-flex; align-items: center; flex: none; gap: 1px; box-sizing: border-box; min-block-size: 28px; padding: 1px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
 .segmentedFilter > button { min-block-size: 24px; padding: 2px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--pt-text); font: 500 12px/18px system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
 .segmentedFilter > button:hover { background: var(--pt-hover); }
-.segmentedFilter > button[aria-pressed=true] { background: var(--pt-selected); color: var(--pt-accent); box-shadow: inset 0 0 0 1px var(--pt-condition); }
+.segmentedFilter > button[aria-pressed=true] { background: var(--pt-selected); color: var(--pt-accent); box-shadow: inset 0 0 0 1px var(--pt-focus); }
 .segmentedFilter > button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 @media (pointer: coarse) {
   .segmentedFilter > button { min-block-size: 44px; min-inline-size: 44px; }
