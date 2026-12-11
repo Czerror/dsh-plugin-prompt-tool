@@ -647,7 +647,10 @@ function renameConflictingAnchors(node: Parameters<typeof visit>[0], nextSuffix:
 }
 
 export function readModuleDefinitionExport(directory: string): {text: string; revision: string} {
-  const snapshot = loadValidatedModuleDefinition(directory)
+  return serializeModuleDefinition(loadValidatedModuleDefinition(directory))
+}
+
+export function serializeModuleDefinition(snapshot: ModuleDefinitionSnapshot): { text: string; revision: string } {
   const files = namedDocuments.get(snapshot)
   if (!files) return { text: snapshot.text, revision: snapshot.revision }
   const base = snapshot.doc

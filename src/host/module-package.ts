@@ -5,7 +5,7 @@ import { parseDocument } from 'yaml'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from '../shared/asset-path.ts'
-import { decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
+import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir, packageEngineDir } from './module-dirs.ts'
 import { invalidateModuleSpec, type ModuleSpec } from './module-spec.ts'
@@ -17,7 +17,7 @@ import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { ruleInjections } from './rule-content.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import { readModuleDefinitionExport, validateModuleDefinitionDocument, validateModuleDefinitionText } from './module-slices.ts'
+import { loadModuleDefinition, serializeModuleDefinition, validateModuleDefinitionDocument, validateModuleDefinitionText } from './module-slices.ts'
 
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
@@ -271,7 +271,7 @@ function withBuiltinAssets(files: readonly PackageFile[], builtin: readonly Pack
   const entries = new Map(builtin.map(file => [file.path, file]))
   for (const file of files) entries.set(file.path, file)
   const merged = [...entries.values()]
-  normalizeAssetFiles(merged.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' })))
+  assertAssetFiles(merged, file => file.bytes.length)
   return merged
 }
 
@@ -319,7 +319,7 @@ function dependencyErrors(files: PackageFile[], spec: ModuleSpec): string[] {
 
 function sharingSnapshot(dir: string, id: string, root: string) {
   const identity = moduleDirectoryIdentity(dir)
-  const committed = readModuleDefinitionExport(dir)
+  const committed = serializeModuleDefinition(loadModuleDefinition(dir))
   const definition = { path: MODULE_DEFINITION_FILE, bytes: Buffer.from(committed.text) }
   const builtinFiles = builtinAssets(id)
   const files = [definition, ...collectFiles(dir)]
