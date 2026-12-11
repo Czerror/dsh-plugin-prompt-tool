@@ -1,4 +1,24 @@
 .shell {
+  --pt-canvas: light-dark(#f2f4f7, #0e1116);
+  --pt-dot: light-dark(rgb(22 32 52 / 17%), rgb(226 234 248 / 13%));
+  --pt-panel: light-dark(var(--dsw-alias-bg-layer-2), color-mix(in srgb, var(--pt-canvas) 68%, var(--dsw-alias-bg-layer-2)));
+  --pt-text: var(--dsw-alias-label-primary);
+  --pt-muted: color-mix(in srgb, var(--pt-text) 70%, var(--pt-panel));
+  --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel));
+  --pt-hover: color-mix(in srgb, var(--pt-text) 10%, var(--pt-panel));
+  --pt-selected: color-mix(in srgb, var(--pt-condition) 13%, var(--pt-panel));
+  --pt-border: color-mix(in srgb, var(--pt-text) 14%, var(--pt-panel));
+  --pt-border-strong: color-mix(in srgb, var(--pt-text) 26%, var(--pt-panel));
+  --pt-shadow: color-mix(in srgb, var(--dsw-alias-bg-mask-1) 42%, transparent);
+  --pt-accent: color-mix(in srgb, var(--pt-condition) 74%, var(--pt-text));
+  --pt-focus: var(--pt-condition);
+  --pt-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary) 68%, var(--pt-text));
+  --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
+  --pt-warn: color-mix(in srgb, var(--pt-else) 76%, var(--pt-text));
+  --pt-condition: light-dark(#1f63cf, #72aaff);
+  --pt-then: light-dark(#137751, #70d5ad);
+  --pt-else: light-dark(#925809, #efc467);
+  --pt-order: light-dark(#5e6676, #9ca7b7);
   position: relative;
   container: workspace / inline-size;
   box-sizing: border-box;
@@ -8,8 +28,8 @@
   min-height: 0;
   flex-direction: column;
   overflow: clip;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
+  color: var(--pt-text);
+  background: var(--pt-canvas);
   font: 12px/18px system-ui, sans-serif;
 }
 
@@ -19,7 +39,7 @@
 .shell button,
 .shell select { touch-action: manipulation; }
 .shell :is(button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--pt-focus);
   outline-offset: 2px;
 }
 .shell button:not([role='switch']) { overflow-wrap: anywhere; }
@@ -30,12 +50,11 @@
   min-height: 0;
 }
 .canvas > div { width: 100%; padding: 14px 16px 16px; }
-.shell[data-d-surface] { background: #0e1116; color: #e7edf6; }
 .shell[data-d-surface] .canvas { overflow: clip; scrollbar-gutter: auto; }
-.shell[data-d-surface] .canvas > .surfaceContent { position: relative; height: 100%; min-height: 0; padding: 0; background: radial-gradient(#343b486b .8px, transparent .8px) 0 0 / 20px 20px #0e1116; }
+.shell[data-d-surface] .canvas > .surfaceContent { position: relative; height: 100%; min-height: 0; padding: 0; background: radial-gradient(var(--pt-dot) .8px, transparent .8px) 0 0 / 20px 20px var(--pt-canvas); }
 .surfaceContent > section { height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.surfaceNotice { position: absolute; z-index: 25; inset: auto 12px 12px auto; max-inline-size: min(30rem, 45%); padding: 6px 10px; margin: 0; border-radius: 6px; background: #181c23; color: #b5c2d4; overflow-wrap: anywhere; }
-.surfaceFeedback { position: absolute; inset: 100px auto auto 24px; padding: 16px; background: #181c23; border: 1px solid #313844; border-radius: 10px; }
+.surfaceNotice { position: absolute; z-index: 25; inset: auto 12px 12px auto; max-inline-size: min(30rem, 45%); padding: 6px 10px; margin: 0; border-radius: var(--dsw-radius-sm); background: var(--pt-panel); color: var(--pt-muted); overflow-wrap: anywhere; }
+.surfaceFeedback { position: absolute; inset: 100px auto auto 24px; padding: 16px; background: var(--pt-panel); border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-md); }
 .canvas:has([data-rule-editor]) { overflow: clip; scrollbar-gutter: auto; }
 .canvas > div:has([data-rule-editor]) { height: 100%; padding: 0; }
 .canvas > div:has([data-rule-editor]) > section { height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; }
