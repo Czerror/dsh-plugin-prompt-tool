@@ -42,7 +42,10 @@ export function projectRuleCanvas(input: {
   const descriptors = new Map<string, RuleCanvasDescriptor>()
   const targets: RuleCanvasTarget[] = []
   const groupId = (path: string) => `group:${identity.get(path)}`
-  const addNode = (node: RuleCanvasNode, descriptor: RuleCanvasDescriptor) => { nodes.push(node); descriptors.set(node.id, descriptor) }
+  const addNode = (node: RuleCanvasNode, descriptor: RuleCanvasDescriptor) => {
+    nodes.push({ ...node, noticeIdentity: descriptor.kind === 'action' ? descriptor.actionId : descriptor.path })
+    descriptors.set(node.id, descriptor)
+  }
   const executionLanes = new Map<string, number>()
   const laneX = (key: string): number => {
     let index = executionLanes.get(key)
