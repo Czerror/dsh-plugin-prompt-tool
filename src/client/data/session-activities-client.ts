@@ -46,7 +46,6 @@ interface SessionStreamEntry {
   readonly stopCallbacks: Map<string, () => Promise<boolean>>
   readonly navCallbacks: Map<string, { readonly key: string; readonly action: SessionPanelActivityItemAction }>
   items: readonly SessionPanelActivityItem[]
-  lastRevision: number
   source: SessionActivityEventSourceLike | undefined
   detachSource: (() => void) | undefined
   reconnectTimer: ReturnType<typeof setTimeout> | undefined
@@ -223,6 +222,7 @@ export function createSessionActivitiesClient(
     const source = createEventSource(streamUrl)
     if (source === undefined) return
     entry.source = source
+    let lastRevision = -1
 
     const onOpen = (): void => {
       entry.retries = 0
@@ -239,10 +239,10 @@ export function createSessionActivitiesClient(
       const payload = parsed as Partial<SessionActivitySnapshotEvent>
       if (payload.sessionId !== entry.sessionId || !Array.isArray(payload.items)) return
       entry.retries = 0
-      if (typeof payload.revision === 'number' && payload.revision === entry.lastRevision && entry.lastRevision >= 0) {
+      if (typeof payload.revision === 'number' && payload.revision === lastRevision && lastRevision >= 0) {
         return
       }
-      if (typeof payload.revision === 'number') entry.lastRevision = payload.revision
+      if (typeof payload.revision === 'number') lastRevision = payload.revision
       entry.items = mapSnapshotItems(entry, payload.items)
       notifyListeners(entry)
     }
@@ -271,7 +271,6 @@ export function createSessionActivitiesClient(
         stopCallbacks: new Map(),
         navCallbacks: new Map(),
         items: [],
-        lastRevision: -1,
         source: undefined,
         detachSource: undefined,
         reconnectTimer: undefined,
@@ -303,7 +302,6 @@ export function createSessionActivitiesClient(
           if (entry.listeners.size > 0) return
           closeConnection(entry)
           entry.items = []
-          entry.lastRevision = -1
           entry.retries = 0
           entry.stopCallbacks.clear()
           entry.navCallbacks.clear()

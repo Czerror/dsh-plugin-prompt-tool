@@ -35,7 +35,7 @@ JSON bridge 的统一上限为 32 MiB；原始文件上传独立限制为 64 MiB
 
 | 请求 | 结果 |
 | --- | --- |
-| `GET /session-activities/stream?sessionId=…` | SSE 的 `snapshot` 事件首先返回当前会话的完整活动列表，随后在列表变化时发送新修订。每个快照最多 64 项，空闲连接以注释心跳保活。 |
-| `POST /session-activity-stop` | JSON 载荷含 `sessionId` 和快照中的完整 `itemId`。宿主把请求交给对应生产者，`value.stopped` 表示是否接受停止。 |
+| `GET /session-activities/stream?sessionId=…` | SSE 的 `snapshot` 事件首先返回当前会话的完整活动列表，随后在列表变化时发送新修订。客户端在同一连接内按修订号去重，重连后采用新连接的首个快照。每个快照最多 64 项，空闲连接以注释心跳保活。 |
+| `POST /session-activity-stop` | JSON 载荷含 `sessionId` 和快照中的完整 `itemId`。宿主核对该生产者在请求会话中仍将此项列为可停止，再调用其停止回调。在该会话中已移除或已撤回可停止标记的条目返回 `value.stopped: false`。 |
 
-生产者通过 `SESSION_ACTIVITIES_SERVICE.registerProducer` 注册会话查询、变更订阅及可选停止回调。注册返回的释放函数应绑定到生产者的 Cordis 作用域。快照可携带阶段、来源、简短说明、用量、模块导航目标和停止能力。取消逻辑保存在宿主。详见[路由实现](../../src/runtime/routes/session-activities.ts)与[活动载荷](../../src/shared/session-activities.ts)。
+生产者从 Cordis 获取 `SESSION_ACTIVITIES_SERVICE` 对应的服务，调用 `registerProducer` 注册会话查询、变更订阅及可选停止回调。注册返回的释放函数应绑定到生产者的 Cordis 作用域。最后一个订阅退出后，宿主释放该会话的快照缓存。快照可携带阶段、来源、简短说明、用量、模块导航目标和停止能力。取消逻辑保存在宿主。详见[路由实现](../../src/runtime/routes/session-activities.ts)与[活动载荷](../../src/shared/session-activities.ts)。

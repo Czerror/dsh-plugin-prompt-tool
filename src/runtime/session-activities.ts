@@ -196,16 +196,14 @@ interface ProducerEntry {
   readonly unsubscribe?: () => void
 }
 
-interface SessionSnapshotState {
-  revision: number
-  signature: string
-  snapshot: SessionActivitySnapshotEvent
+interface SessionSubscription {
+  readonly listeners: Set<SessionActivityListener>
+  state?: { signature: string; snapshot: SessionActivitySnapshotEvent }
 }
 
 export function installSessionActivities(ctx: Context): SessionActivitiesService {
   const producers = new Map<string, ProducerEntry>()
-  const subscribers = new Map<string, Set<SessionActivityListener>>()
-  const sessionStates = new Map<string, SessionSnapshotState>()
+  const subscriptions = new Map<string, SessionSubscription>()
   let disposed = false
 
   const warn = (message: string): void => {
@@ -215,18 +213,20 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
     }
   }
 
+  const listItems = (producer: SessionActivityProducer, sessionId: string): readonly SessionActivityProducerItem[] => {
+    try {
+      const items = producer.list(sessionId)
+      return Array.isArray(items) ? items : []
+    } catch (error) {
+      warn(`session-activities producer "${producer.id}" list failed: ${error instanceof Error ? error.message : String(error)}`)
+      return []
+    }
+  }
+
   const collectItems = (sessionId: string): readonly SessionActivityItemSnapshot[] => {
     const items: SessionActivityItemSnapshot[] = []
     for (const { producer } of producers.values()) {
-      let listed: readonly SessionActivityProducerItem[]
-      try {
-        listed = producer.list(sessionId)
-      } catch (error) {
-        warn(`session-activities producer "${producer.id}" list failed: ${error instanceof Error ? error.message : String(error)}`)
-        continue
-      }
-      if (!Array.isArray(listed)) continue
-      for (const rawItem of listed) {
+      for (const rawItem of listItems(producer, sessionId)) {
         if (rawItem === null || typeof rawItem !== 'object' || typeof rawItem.id !== 'string' || rawItem.id.length === 0) continue
         items.push(normalizeItem(producer, rawItem))
       }
@@ -235,39 +235,31 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
     return items.length > MAX_SESSION_ACTIVITY_ITEMS ? items.slice(0, MAX_SESSION_ACTIVITY_ITEMS) : items
   }
 
-  const reconcileSession = (sessionId: string): { changed: boolean; snapshot: SessionActivitySnapshotEvent } => {
+  const reconcileSession = (sessionId: string, subscription?: SessionSubscription): SessionActivitySnapshotEvent => {
     const items = collectItems(sessionId)
-    const signature = JSON.stringify(items)
-    const previous = sessionStates.get(sessionId)
-    if (previous !== undefined && previous.signature === signature) {
-      return { changed: false, snapshot: previous.snapshot }
-    }
-    const hasSubscribers = (subscribers.get(sessionId)?.size ?? 0) > 0
-    if (previous === undefined && items.length === 0 && !hasSubscribers) {
-      return {
-        changed: false,
-        snapshot: { sessionId, revision: 0, updatedAt: Date.now(), items: [] },
-      }
-    }
-    const revision = (previous?.revision ?? 0) + 1
+    const signature = subscription === undefined ? undefined : JSON.stringify(items)
+    const previous = subscription?.state
+    if (previous !== undefined && previous.signature === signature) return previous.snapshot
+
+    const revision = previous === undefined ? Number(items.length > 0) : previous.snapshot.revision + 1
     const snapshot: SessionActivitySnapshotEvent = {
       sessionId,
       revision,
       updatedAt: Date.now(),
       items,
     }
-    sessionStates.set(sessionId, { revision, signature, snapshot })
-    return { changed: true, snapshot }
+    if (subscription !== undefined && signature !== undefined) subscription.state = { signature, snapshot }
+    return snapshot
   }
 
   const dispatchSession = (sessionId: string): void => {
     if (disposed) return
-    const listeners = subscribers.get(sessionId)
-    const hasSubscribers = (listeners?.size ?? 0) > 0
-    if (!hasSubscribers && !sessionStates.has(sessionId)) return
-    const { changed, snapshot } = reconcileSession(sessionId)
-    if (!changed || listeners === undefined || listeners.size === 0) return
-    for (const listener of Array.from(listeners)) {
+    const subscription = subscriptions.get(sessionId)
+    if (subscription === undefined) return
+    const previous = subscription.state?.snapshot
+    const snapshot = reconcileSession(sessionId, subscription)
+    if (snapshot === previous) return
+    for (const listener of Array.from(subscription.listeners)) {
       try {
         listener(snapshot)
       } catch (error) {
@@ -282,8 +274,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       dispatchSession(sessionId)
       return
     }
-    const affected = new Set<string>([...sessionStates.keys(), ...subscribers.keys()])
-    for (const id of affected) dispatchSession(id)
+    for (const id of Array.from(subscriptions.keys())) dispatchSession(id)
   }
 
   const registerProducer = (producer: SessionActivityProducer): (() => void) => {
@@ -317,26 +308,23 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
 
   const snapshot = (sessionId: string): SessionActivitySnapshotEvent => {
     if (disposed) return { sessionId, revision: 0, updatedAt: Date.now(), items: [] }
-    return reconcileSession(sessionId).snapshot
+    return reconcileSession(sessionId, subscriptions.get(sessionId))
   }
 
   const subscribe = (sessionId: string, listener: SessionActivityListener): (() => void) => {
     if (disposed) return () => {}
-    let listeners = subscribers.get(sessionId)
-    if (listeners === undefined) {
-      listeners = new Set()
-      subscribers.set(sessionId, listeners)
+    let subscription = subscriptions.get(sessionId)
+    if (subscription === undefined) {
+      subscription = { listeners: new Set() }
+      subscriptions.set(sessionId, subscription)
     }
-    listeners.add(listener)
-    reconcileSession(sessionId)
-    let released = false
+    const notify: SessionActivityListener = (event) => listener(event)
+    subscription.listeners.add(notify)
+    if (subscription.state === undefined) reconcileSession(sessionId, subscription)
     return () => {
-      if (released) return
-      released = true
-      const current = subscribers.get(sessionId)
-      if (current === undefined) return
-      current.delete(listener)
-      if (current.size === 0) subscribers.delete(sessionId)
+      const current = subscriptions.get(sessionId)
+      if (current !== subscription || !current.listeners.delete(notify)) return
+      if (current.listeners.size === 0) subscriptions.delete(sessionId)
     }
   }
 
@@ -346,6 +334,8 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
     if (decoded === undefined) return false
     const entry = producers.get(decoded.producerId)
     if (entry === undefined || typeof entry.producer.stop !== 'function') return false
+    const stoppable = listItems(entry.producer, sessionId).some(item => item?.id === decoded.localId && item.stoppable === true)
+    if (!stoppable || producers.get(decoded.producerId) !== entry) return false
     const stopped = Boolean(await entry.producer.stop(sessionId, decoded.localId))
     notifySession(sessionId)
     return stopped
@@ -359,12 +349,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
         : typeof agent?.id === 'string'
           ? agent.id
           : undefined
-      if (sessionId === undefined || sessionId.length === 0) return
-      if ((subscribers.get(sessionId)?.size ?? 0) > 0) {
-        dispatchSession(sessionId)
-        return
-      }
-      sessionStates.delete(sessionId)
+      if (sessionId !== undefined) dispatchSession(sessionId)
     },
   )
 
@@ -382,8 +367,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       }
     }
     producers.clear()
-    subscribers.clear()
-    sessionStates.clear()
+    subscriptions.clear()
   }
 
   if (typeof (ctx as { effect?: unknown }).effect === 'function') {
