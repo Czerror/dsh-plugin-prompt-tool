@@ -186,7 +186,7 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
   })
   const lanes = AXES.map(() => new Map<number, Map<number, [number, number][]>>())
   const interval = (a: RoutePoint, b: RoutePoint) => {
-    const axis = a[1] === b[1] ? 0 : 1
+    const axis: 0 | 1 = a[1] === b[1] ? 0 : 1
     return { axis, at: a[1 - axis]!, low: Math.min(a[axis], b[axis]), high: Math.max(a[axis], b[axis]) }
   }
   const shared = (a: RoutePoint, b: RoutePoint, tolerance = 0) => {
