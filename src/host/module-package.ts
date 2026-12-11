@@ -7,7 +7,7 @@ import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-ar
 import { assertSafeRelativePath } from '../shared/asset-path.ts'
 import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
-import { findModuleDir, isEditableModuleDir, packageModulesDir, packageEngineDir } from './module-dirs.ts'
+import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
 import { withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { invalidateModuleSpec, type ModuleSpec } from './module-spec.ts'
@@ -296,7 +296,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
   const mode = request.mode ?? 'definition'
   if (request.writeBack !== undefined) {
     if (request.writeBack !== 'export' && !(request.writeBack === 'only' && mode === 'definition')) throw new Error('回写操作无效')
-    if (!isEditableModuleDir(dir) || request.preview || !request.expectedRevision) throw new Error('请先预览可写的用户模块')
+    if (dirname(dir) !== canonicalModulesRoot(userModulesDir()) || request.preview || !request.expectedRevision) throw new Error('请先预览可写的用户模块')
   }
   const read = () => {
     try { return sharingSnapshot(dir, request.id, root, mode) } catch (error) {
