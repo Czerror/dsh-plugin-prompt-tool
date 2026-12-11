@@ -3,6 +3,7 @@ import { namedRuleFileStamp } from '../host/module-local-state.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { SoulStateObservation } from './soul-state-tools.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
@@ -84,13 +85,18 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       init: () => null,
       apply: (state, event) => (activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state),
     })
+    let handle: SessionStateHandle<number | null> | undefined
     const read = (agent: Agent): number | null | undefined => {
+      if (handle !== undefined) return handle.stateOf(agent.session)
       const entry = sessionData.getState(agent.session.readonlyView(), activityKey)
       if (!entry?.meta.registered || entry.meta.error) return undefined
       const time = entry.value
       if (time === null || typeof time === 'number') return time
     }
     readActivity = read
+    void registration.then(value => {
+      if (readActivity === read) handle = value
+    }, () => {})
     scope.effect(() => () => {
       if (readActivity === read) readActivity = undefined
       return registration()
