@@ -16,6 +16,8 @@
 
 `command-confine-passthrough` 使用独立进程控制契约。规则 `executionScope` 缺省为 `agent`。进程贡献只接受支持的无条件动作，每模块贡献一次，即使没有活动 Agent 也初始化、观察保存并撤回。
 
+`ptc-disable-node-api` 同样使用进程控制契约（通道 `host:ptc-disable-node-api`、`executionScope: 'process'`、`value: boolean`），按需通过 `importHostCapability('@deepseek-ai/dsh-ptc-runtime-node')` 观察并核验宿主存活的官方 `NodePtcRuntime` fiber，完整保留其 `executionMode`、`replScoped`、`scriptPersistence`、超时/输出/内存/消息/并发/优雅关闭与 `launch` 配置。多个模块声明一致布尔值时协同生效；同时出现 `true` 与 `false` 冲突、`executionMode: 'per-call'` 下请求 `true`、或官方运行时缺失/不可核验时，记录不可用并保留原运行态。目标值与宿主基线不同且兼容时，在 `officialFiber.ctx.isolate('ptcRuntime')` 隔离作用域实例化受管 `NodePtcRuntime` 并拦截返回，同时保留 `tool-visibility` 工具可见面窄化；目标恢复一致、撤回、冲突或卸载时立即切回原实例并安全 `dispose()` 释放旧受管实例与子进程资源。
+
 沙箱和审批默认、权限预设、文件写入范围及审批决定由宿主管理。宿主按部署配置确定新会话默认权限，用户的显式选择与既有会话记录保留。
 
 ### 委派深度与等待上限

@@ -6,6 +6,7 @@ const capabilities = new Map<string, { initialValue: () => unknown; channel?: st
   ['file-read-limits', { initialValue: readLimits }],
   ['delegation-limits', { initialValue: () => ({ maxDepth: 10, askTimeout: 300 }) }],
   ['command-confine-passthrough', { initialValue: () => true, channel: 'host:command-confine' }],
+  ['ptc-disable-node-api', { initialValue: () => true }],
   ['repeat-tool-reminder', { initialValue: () => true, coerceChannel: true }],
   ['compaction-tool-result-pruner', { initialValue: () => true, coerceChannel: true }],
   ['message-shape-guards', { initialValue: () => true }],

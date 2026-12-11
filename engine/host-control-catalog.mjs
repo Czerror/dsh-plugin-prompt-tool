@@ -1,16 +1,19 @@
 import { validateReadLimits, bindReadLimitsDependencies, prepareReadLimits } from './read-limits.mjs'
 import { validateDelegationLimits, bindDelegationLimitsDependencies, prepareDelegationLimits } from './delegation-limits.mjs'
 import { validateCommandConfine, commandConfineState, installCommandConfine } from './command-confine.mjs'
+import { validatePtcDisableNodeApi, ptcDisableNodeApiState, installPtcDisableNodeApi } from './ptc-disable-node-api.mjs'
 import { validateRepeatCompactionAction, bindRepeatCompactionDependencies, registerRepeatCompaction } from './repeat-compaction-policy.mjs'
 import { validateMessageShapeGuardsAction, bindMessageShapeGuardsDependencies, registerMessageShapeGuards, prepareMessageShapeGuards } from './message-shape-guards.mjs'
 
 const command = { key: 'command', state: commandConfineState, install: installCommandConfine, channel: 'host:command-confine' }
+const ptcDisableNodeApi = { key: 'ptcDisableNodeApi', state: ptcDisableNodeApiState, install: installPtcDisableNodeApi, channel: 'host:ptc-disable-node-api' }
 const repeatCompaction = { key: 'repeatCompaction', prepareOrder: 3, sharedFrame: true, contextOwner: true, needsAssembly: true,
   create: registerRepeatCompaction, dependencyOrder: 9,
   bind: (rule, moduleId, _entries, onOutcome, owner) => bindRepeatCompactionDependencies(rule, moduleId, (action, agent) => owner.status(action, agent), onOutcome),
   prepare: (entries, frame, _preview, owner, context) => { owner.prepare(entries, frame, context) } }
 const catalog = new Map([
   ['command-confine-passthrough', { scope: 'process', validate: validateCommandConfine, process: command }],
+  ['ptc-disable-node-api', { scope: 'process', validate: validatePtcDisableNodeApi, process: ptcDisableNodeApi }],
   ['file-read-limits', { scope: 'agent', validate: validateReadLimits,
     agent: { key: 'readLimits', prepareOrder: 7, needsAssembly: true, preflight: 'before', bind: bindReadLimitsDependencies, prepare: prepareReadLimits, dependencyOrder: 8 } }],
   ['delegation-limits', { scope: 'agent', validate: validateDelegationLimits,
