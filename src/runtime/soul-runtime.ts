@@ -3,7 +3,6 @@ import { namedRuleFileStamp } from '../host/module-local-state.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { SoulStateObservation } from './soul-state-tools.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
@@ -76,38 +75,32 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     source(id, agent)
   }
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
-  const sessionData = ctx.get('sessionData')
-  let activityHandle: SessionStateHandle<number | null> | undefined
-  const activityRegistration = typeof sessionData?.register === 'function'
-    ? sessionData.register<string, number | null>({
-      key: 'promptToolSoulActivity',
+  const activityKey = 'promptToolSoulActivity'
+  let readActivity: ((agent: Agent) => number | null | undefined) | undefined
+  ctx.inject(['sessionData'], scope => {
+    const sessionData = scope.sessionData
+    const registration = sessionData.register<string, number | null>({
+      key: activityKey,
       init: () => null,
       apply: (state, event) => (activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state),
     })
-    : undefined
-  if (activityRegistration) {
-    void Promise.resolve(activityRegistration).then(handle => {
-      if (active) activityHandle = handle
-    }).catch(() => {})
-    ctx.effect(() => () => {
-      activityHandle = undefined
-      if (typeof activityRegistration === 'function') void Promise.resolve(activityRegistration()).catch(() => {})
-    })
-  }
-  const activityOf = (agent: Agent): string | null => {
-    if (typeof agent.session?.readonlyView === 'function') {
-      try {
-        if (activityHandle !== undefined) {
-          const time = activityHandle.stateOf(agent.session)
-          return time === null ? null : new Date(time).toISOString()
-        }
-        const entry = sessionData?.getState(agent.session.readonlyView(), 'promptToolSoulActivity')
-        if (entry !== undefined && !entry.meta.error) {
-          const time = entry.value as number | null
-          return time === null ? null : new Date(time).toISOString()
-        }
-      } catch {}
+    const read = (agent: Agent): number | null | undefined => {
+      const entry = sessionData.getState(agent.session.readonlyView(), activityKey)
+      if (!entry?.meta.registered || entry.meta.error) return undefined
+      const time = entry.value
+      if (time === null || typeof time === 'number') return time
     }
+    readActivity = read
+    scope.effect(() => () => {
+      if (readActivity === read) readActivity = undefined
+      return registration()
+    })
+  })
+  const activityOf = (agent: Agent): string | null => {
+    try {
+      const time = readActivity?.(agent)
+      if (time !== undefined) return time === null ? null : new Date(time).toISOString()
+    } catch {}
     const events = agent.session.snapshotEvents()
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i]!

@@ -163,8 +163,8 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
     return projection
   }
   return {
-    search: (input: RetrievalQuery, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project).search(input), signal),
-    open: (reference: RetrievalReference, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project).open(reference), signal),
+    search: (input: RetrievalQuery, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).search(input), signal),
+    open: (reference: RetrievalReference, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).open(reference), signal),
     refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal),
   }
 }

@@ -1081,21 +1081,10 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   const { SOUL_SELF_SERVICE } = await import('../../engine/service-names.mjs')
   await root.plugin(Sessions)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
+  await root.plugin(storage.default)
   root.provide('settings', {})
   await root.plugin(json, { root: join(home, 'storage') })
   await root.plugin(domain, { backend: 'json' })
-  await root.plugin(Loop)
-  class IdleModel extends LlmAdapter {
-    async resolveModel(provider, id) { return { provider, id, name: id } }
-    async *stream() {
-      yield { type: 'block-start', index: 0, blockType: 'text' }
-      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
-      yield { type: 'finish', reason: { kind: 'stop' } }
-    }
-  }
-  root.llm.registerAdapter(['fixture'], new IdleModel())
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
   const variables = await openSessionVariables(root.storageDomain)
@@ -1111,7 +1100,19 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   })
   const host = { root: join(home, 'modules'), target: () => ({ id: 'alice', dir }) }
   let enabled = false
+  assert.equal(root.get('sessionData'), undefined)
   const observation = installSoulRuntime(root, host, () => (enabled ? ['alice'] : []), () => variables, () => owner)
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  class IdleModel extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id } }
+    async *stream() {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  root.llm.registerAdapter(['fixture'], new IdleModel())
   registerSoulStateTools(root, host, observation, () => variables, () => owner)
   await new Promise(resolve => setImmediate(resolve))
 
