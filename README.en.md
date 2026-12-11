@@ -59,7 +59,7 @@ For another CLI profile, replace `web` in both commands with its name. Restart t
 
 ## Data and upgrades
 
-Module definitions live in `$DSH_HOME/.prompt-tool/modules/<id>/module.yml`. Disabling a module removes its runtime contributions and preserves its definition and data. Exports exclude private `memory.md`, `data/`, and global variables.
+The workbench edits the named files in `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Refresh after external edits. The module menu can write the current definition to `module.yml`. Confirming an export also updates that file and downloads the same YAML or a ZIP with existing shareable files. Export skips dependency checks and rule compilation. Import and activation still validate the module. If the entire `rules/` directory is missing, the plugin restores it from `module.yml`. Disabling a module preserves its files. Exports exclude private `memory.md`, `data/`, and global variables.
 
 After upgrading the plugin, restart the corresponding DSH application or service to load the new code. Upgrades preserve existing module definitions and private data. Update user copies explicitly to adopt newer built-in module settings. Old content modules remain installed, so review your enabled modules after upgrading.
 
