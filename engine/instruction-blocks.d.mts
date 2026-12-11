@@ -1,6 +1,7 @@
 export interface InstructionBlock {
   action: 'set' | 'replace' | 'remove'
   path: string
+  host?: string
   index: number
 }
 

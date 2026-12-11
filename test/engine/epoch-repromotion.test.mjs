@@ -140,12 +140,13 @@ async function world(t) {
     }
   }
   const root = new Context()
-  for (const plugin of [Llm, SessionStore, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
-  await root.plugin(TokenMeterModule.default)
-  await root.isolate('compaction').plugin(BasicCompactionEngine, { auto: false })
+  await root.plugin(SessionStore)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
   await root.plugin(SessionDataPersisted)
-  await root.plugin(Loop, { agents: [] })
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  await root.plugin(TokenMeterModule.default)
+  await root.isolate('compaction').plugin(BasicCompactionEngine, { auto: false })
+  await root.plugin(Loop)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   root.llm.registerAdapter(['local'], new Scripted())
   const runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => ['unrestricted'] })

@@ -471,3 +471,78 @@ function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerS
     ...(version === undefined ? {} : { version }),
   }, files)
 }
+
+test('部署人设 Volatile 热更新立即反映在继承人设的装配结果，createFromData 同层官方人设被捕获与恢复', async (t) => {
+  const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
+  const { PERSONA_PREFIX_SECTION } = await import('@deepseek-ai/dsh-system-prompt')
+  const root = new Context()
+  await root.plugin(MemorySessionDataService)
+  await root.plugin(SessionProjections)
+  const promptFiber = await root.plugin(SystemPrompt, { personaPrefix: 'ROOT-INITIAL', includeHarnessIdentity: false })
+  await root.plugin(ToolRuntime)
+  await root.plugin(nativeRegistry)
+  root.provide('llm', {})
+  const agents = []
+  const capturedBase = {
+    create: () => { throw new Error('unexpected create') },
+    resume: () => { throw new Error('unexpected resume') },
+    createFromData: async (data, options) => {
+      const agent = { id: data.id, options: {}, session: data.session }
+      agent.ctx = createScope(root, agent).ctx
+      agents.push(agent)
+      await options.setup(agent.ctx, agent)
+      await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
+      return { agent, dispose: async () => { await agent.ctx.fiber?.dispose?.() } }
+    },
+    list: () => agents,
+  }
+  root.provide('agents', capturedBase)
+  installPreStepCoordinator(root)
+  const personaCapture = installPersonaCapture(root)
+  const modDir = installFixture('persona-compat', {
+    id: 'persona-compat',
+    modules: ['rule-engine'],
+    rules: [{ id: 'inherit-complete', then: [{ id: 'p', kind: 'persona', complete: true }] }],
+  })
+  let enabled = true
+  const runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => enabled ? ['persona-compat'] : [], personaCapture })
+  t.after(async () => { await runtime.dispose(); personaCapture.dispose(); await root.fiber.dispose() })
+
+  const volatileSession = await createUnpublishedSession(root, { id: 'volatile-session' })
+  const volatileAgent = { id: 'volatile-agent', options: {}, session: volatileSession }
+  volatileAgent.ctx = createScope(root, volatileAgent).ctx
+  agents.push(volatileAgent)
+  await root.serial(scopeTarget(volatileAgent, volatileAgent), 'agent/created', { agent: volatileAgent, source: 'startup' })
+  await runtime.settled()
+
+  const firstAssemble = await root.systemPrompt.assemble({ agent: volatileAgent, scope: volatileAgent })
+  assert.equal(firstAssemble.sections.find(s => s.name === PERSONA_PREFIX_SECTION)?.text, 'ROOT-INITIAL')
+  await promptFiber.update({ personaPrefix: 'ROOT-HOT-UPDATED', includeHarnessIdentity: false })
+  const secondAssemble = await root.systemPrompt.assemble({ agent: volatileAgent, scope: volatileAgent })
+  assert.equal(secondAssemble.sections.find(s => s.name === PERSONA_PREFIX_SECTION)?.text, 'ROOT-HOT-UPDATED')
+
+  commitModuleDefinition(loadModuleDefinition(modDir), JSON.stringify({
+    id: 'persona-compat',
+    modules: ['rule-engine'],
+    rules: [{ id: 'override', then: [{ id: 'p', kind: 'persona', prefix: 'MODULE-OVERRIDE' }] }],
+  }))
+  await runtime.refresh('persona-compat')
+  const fromDataSession = await createUnpublishedSession(root, { id: 'from-data-session' })
+  const handle = await root.agents.createFromData({ id: 'from-data-agent', session: fromDataSession }, {
+    mode: 'restore',
+    setup: async agentCtx => {
+      await agentCtx.plugin({ inject: ['systemPrompt'], apply(sctx) {
+        sctx.systemPrompt.section({ name: PERSONA_PREFIX_SECTION, order: 0, text: 'OFFICIAL-SAME-SCOPE' })
+      } })
+    },
+  })
+  t.after(() => handle.dispose())
+  await runtime.settled()
+  const overridden = await root.systemPrompt.assemble({ agent: handle.agent, scope: handle.agent })
+  assert.deepEqual(overridden.sections.filter(s => s.name === PERSONA_PREFIX_SECTION).map(s => s.text), ['MODULE-OVERRIDE'])
+
+  enabled = false
+  await runtime.refresh()
+  const restored = await root.systemPrompt.assemble({ agent: handle.agent, scope: handle.agent })
+  assert.deepEqual(restored.sections.filter(s => s.name === PERSONA_PREFIX_SECTION).map(s => s.text), ['OFFICIAL-SAME-SCOPE'])
+})

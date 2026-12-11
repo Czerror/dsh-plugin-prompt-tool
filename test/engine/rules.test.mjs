@@ -97,6 +97,7 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   const main = actor()
@@ -131,6 +132,7 @@ test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众
 
 test('章节按画布跨档排序，同名贡献独立投递且规则按原名匹配', async t => {
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())

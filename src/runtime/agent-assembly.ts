@@ -345,12 +345,20 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     if (fibers.length > 1) throw new Error('同作用域存在多个官方人设实例，拒绝猜测所有者')
     return fibers[0]
   }
+  const volatileText = (fiber: Fiber, field: string): string => {
+    const effective = (fiber as { effectiveConfig?: Record<string, unknown> }).effectiveConfig
+    const value = effective?.[field] ?? (fiber.config as Record<string, unknown> | undefined)?.[field]
+    if (value !== null && typeof value === 'object' && 'get' in value && typeof (value as { get?: unknown }).get === 'function') {
+      return String((value as { get(): unknown }).get() ?? '')
+    }
+    return String(value ?? '')
+  }
   const sectionFromConfig = (fiber: Fiber, name: string, root = false): PromptSection => {
     const prefix = name === PERSONA_PREFIX_SECTION
     const field = root ? prefix ? 'personaPrefix' : 'personaSuffix' : prefix ? 'prefix' : 'suffix'
     const prompt = fiber.ctx.get('systemPrompt')
     if (prompt === undefined) throw new Error('官方人设需要 systemPrompt 服务')
-    return { name, text: String(fiber.config?.[field] ?? ''), order: prompt.getSectionOrder(prefix ? 'DEPLOYMENT_PERSONA_PREFIX' : 'DEPLOYMENT_PERSONA_SUFFIX'),
+    return { name, text: root ? () => volatileText(fiber, field) : String(fiber.config?.[field] ?? ''), order: prompt.getSectionOrder(prefix ? 'DEPLOYMENT_PERSONA_PREFIX' : 'DEPLOYMENT_PERSONA_SUFFIX'),
       ...(!root && prefix && fiber.config?.complete === true ? { complete: true } : {}) }
   }
   const inheritedSection = (scope: ScopeKey, name: string): PromptSection | undefined => {

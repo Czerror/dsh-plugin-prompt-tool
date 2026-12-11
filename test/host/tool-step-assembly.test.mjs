@@ -31,6 +31,7 @@ const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinitio
 async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'] }] }], modules = ['rule-engine']) {
   const modulesDirectory = mkdtempSync(join(home, 'step-modules-'))
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(Tools)
@@ -140,7 +141,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   const root = new Context()
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
-  for (const plugin of [Llm, Sessions, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
+  for (const plugin of [Llm, Sessions, MemorySessionDataService, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
   const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, fixture_private: 0, replacement: 0 }
   const namespaces = []
   root.provide('ptcRuntime', {
@@ -167,8 +168,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   }
   root.effect(() => installRegistryRoots(root))
   if (!opaque) await root.plugin(ptc)
-  await root.plugin(Loop, { agents: [] })
-  await root.plugin(MemorySessionDataService)
+  await root.plugin(Loop)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
   class Model extends LlmAdapter {

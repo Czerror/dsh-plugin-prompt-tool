@@ -46,14 +46,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
   const { registerModuleFileTools } = await import('../../src/runtime/module-file-tools.ts')
   const { readSoulLedgerProjection } = await import('../../src/host/soul-ledger.ts')
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
   await root.plugin(Commands.default)
   root.provide('settings', {})
   await root.plugin(json, { root: join(home, 'storage') })
   await root.plugin(domain, { backend: 'json' })
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin(Loop, { agents: [] })
+  await root.plugin(Loop)
   let modelCalls = 0
   const auxiliary = []
   const primaryRequests = []
@@ -813,7 +814,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await root.systemPrompt.assemble({ ...context, toolStep })
   const spawned = (await root.tools.execute({ ...context, toolStep, calls: [{ type: 'tool-call', id: 'delegate', name: 'subagent', arguments: JSON.stringify({ name: 'worker', description: 'record fixture', prompt: 'Task experience; this is not a new human input.' }) }] })).results[0].result
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
-  const childId = root.sessionProjections.snapshot(agent.session).values.subagentCatalog.find(entry => entry.name === 'worker').id
+  const childId = root.sessionProjections.getProjections(agent.session).values.subagentCatalog.find(entry => entry.name === 'worker').id
   const child = root.agents.get(childId)
   assert.equal(root.subagents.rootOf(child), agent)
   const childResult = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-fact', name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'task experience' }) }] })).results[0].result
@@ -836,6 +837,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   await interruptLearning(child, childResult.value.reference.entryId)
+  const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
+  handles.push(rewindHandle)
+  assert.equal(rewindHandle.agent.session.header.origin, 'rewind')
+  assert.equal(rewindHandle.agent.session.header.parentSession, agent.session.id)
+  const rewindRuntime = createRuleRuntime(rewindHandle.agent.ctx, { agent: rewindHandle.agent })
+  rewindRuntime.replace(learningRules)
+  await assert.doesNotReject(() => deliveryService.admit('alice', rewindHandle.agent), 'rewind 会话带 parentSession 不应被误判为缺少委派关系的子代理')
+  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === 'record-rewind-child')?.rootSessionId, 'record-rewind-child')
+  rewindRuntime.dispose()
   await send(createUserMessage({ content: [{ type: 'text', text: 'later private parent input' }], source: { kind: 'user' } }))
   const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
@@ -879,10 +889,11 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
       })
     }
   }
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  await root.plugin(Sessions)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
   await root.plugin(SessionDataPersisted)
-  await root.plugin(Loop, { agents: [] })
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
+  await root.plugin(Loop)
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   await root.plugin(Subagents)
   await root.plugin(Spawn, { providerName: 'spawn' })
@@ -919,7 +930,7 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   const spawned = await call(await prepare(parent), 'reviewer')
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
   assert.deepEqual(spawned.value, { kind: 'activation', name: 'reviewer' })
-  const childId = root.sessionProjections.snapshot(parent.session).values.subagentCatalog.find(entry => entry.name === 'reviewer').id
+  const childId = root.sessionProjections.getProjections(parent.session).values.subagentCatalog.find(entry => entry.name === 'reviewer').id
   assert.notEqual(childId, 'reviewer')
   assert.notEqual(childId, parent.session.id)
   const child = root.agents.get(childId)

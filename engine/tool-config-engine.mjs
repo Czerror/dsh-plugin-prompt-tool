@@ -240,7 +240,7 @@ function createExecute(ctx, def, requireApproval) {
         rootCallId: run.rootCallId,
         name: exec.tool,
         agent: run.agent,
-        parent: { token: run.token, environment: run.environment },
+        parent: { token: run.token, host: run.host },
         arguments: delegatedArgs,
         signal: run.signal,
         toolStep: run.toolStep,

@@ -60,8 +60,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     if (!owner || owner.status(dir).state === 'unbound') return
-    const { origin, parentSession, cwd } = agent.session.header
-    const parentId = origin === 'side' ? undefined : parentSession
+    const { origin, parentSession, cwd, delegationDepth } = agent.session.header
+    const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
+    const parentId = isSubagent ? parentSession : undefined
     if (parentId) {
       const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
       const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined

@@ -1,4 +1,5 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
@@ -39,6 +40,7 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   const { registerModuleRuleTools } = await import('../../src/runtime/module-rule-tools.ts')
   const shell = await import('../../engine/module-rule-tools.mjs')
   const root = new Context()
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolRuntime)
