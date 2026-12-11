@@ -714,12 +714,17 @@ export function RuleCanvas(props: RuleCanvasProps) {
         onClick={() => { setEdgeNoticeOpen(!edgeNoticeOpen); setKeysOpen(false); setLegendOpen(false) }}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
       </div>
       {!!edgeGeometry?.notices.length && <ul className={css.edgeNotices} id={edgeNoticeId} hidden={!edgeNoticeOpen} tabIndex={0}>
-        {edgeGeometry.notices.map(({ edge, key, path }) => <li key={key}>
-          {t('canvas.edgeNotice', { from: noticeTitles.get(edge.from) ?? edge.from, to: noticeTitles.get(edge.to) ?? edge.to })}
-          {' · '}{edge.kind === 'then' ? t('canvas.thenBranch') : edge.kind === 'else' ? t('canvas.elseBranch')
-            : t(edge.kind === 'order' ? 'canvas.order' : 'canvas.condition')}
-          {edge.label && ` · ${edge.label}`}{' · '}{t(path ? 'canvas.edgeLabelUnavailable' : 'canvas.edgeBlocked')}
-        </li>)}
+        {edgeGeometry.notices.map(geometry => {
+          const { edge, key, path } = geometry
+          const active = edgeNoticeOpen && focus?.routes.has(geometry)
+          return <li key={key} data-emphasis={active ? 'active' : undefined}>
+            {t('canvas.edgeNotice', { from: noticeTitles.get(edge.from) ?? edge.from, to: noticeTitles.get(edge.to) ?? edge.to })}
+            {' · '}{edge.kind === 'then' ? t('canvas.thenBranch') : edge.kind === 'else' ? t('canvas.elseBranch')
+              : t(edge.kind === 'order' ? 'canvas.order' : 'canvas.condition')}
+            {edge.label && ` · ${edge.label}`}{' · '}{t(path ? 'canvas.edgeLabelUnavailable' : 'canvas.edgeBlocked')}
+            {active && ` · ${t('canvas.edgeNoticeFocused')}`}
+          </li>
+        })}
       </ul>}
       <div className={css.keysPanel} id={keysId} hidden={!keysOpen}>
         <p><kbd>↑ ↓ ← →</kbd> {t('canvas.pan')}</p><p><kbd>Shift</kbd> {t('canvas.panFast')}</p>
