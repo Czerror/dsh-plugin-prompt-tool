@@ -124,7 +124,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   const [confirmingDelete, setConfirmingDelete] = useState<ModuleSummary>()
   const [pickerOpen, setPickerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [exportTarget, setExportTarget] = useState<{ id: string; name: string }>()
+  const [exportTarget, setExportTarget] = useState<{ id: string; name: string; writeBack: 'only' | 'export' }>()
   const [nameTarget, setNameTarget] = useState<ModuleSummary | undefined>()
   const [status, setStatus] = useState('all')
   const [expandedModule, setExpandedModule] = useState<string>()
@@ -300,7 +300,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           flow.cancel()
           setImportOpen(false)
         }} />}
-      {exportTarget && <ModuleExportDialog t={t} module={exportTarget} onClose={() => setExportTarget(undefined)} />}
+      {exportTarget && <ModuleExportDialog t={t} module={exportTarget} writeBack={exportTarget.writeBack} onClose={() => setExportTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('moduleSwitcher.delete.cancel')}
@@ -369,10 +369,12 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           <div className={css.toolbar}>
           <Button variant="outline" shape="pill" size="sm" disabled={blocked || module.user !== true || module.facts?.editable !== true}
             onClick={() => setNameTarget(module)}>{t('moduleSwitcher.name.edit')}</Button>
+          <Button variant="outline" shape="pill" size="sm"
+            onClick={() => setExportTarget({ id: module.id, name, writeBack: 'only' })}>{t('assetExport.writeBackOnly')}</Button>
           <HintTooltip label={t('moduleSwitcher.export')}>
             <button type="button" className={styles.moduleIconButton}
               aria-label={t('moduleSwitcher.export.aria', { name })}
-              onClick={() => setExportTarget({ id: module.id, name })}>
+              onClick={() => setExportTarget({ id: module.id, name, writeBack: 'export' })}>
               <IconDownloadOutlineRegular />
             </button>
           </HintTooltip>
