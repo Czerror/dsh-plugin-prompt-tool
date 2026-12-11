@@ -270,28 +270,34 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
     return points && compact([from.point, ...points, to.point])
   }
   return (from: RoutePort, to: RoutePort): RoutePoint[] | undefined => {
-    if (canExit(from, from.point) && canExit(to, to.point)) {
+    const preferredOpen = canExit(from, from.point) && canExit(to, to.point)
+    if (preferredOpen) {
       const direct = simple(from, to) ?? route(from, to, CLEARANCE, () => comfortable ??= searchGrid(boxes, ports, CLEARANCE, shared))
         ?? route(from, to, READABLE_CLEARANCE, () => readable ??= searchGrid(boxes, ports, READABLE_CLEARANCE, shared))
       if (direct) return separate(direct, from, to)
-      // Keep every positive corridor open on the second pass, even if narrower than the preferred clearance.
-      thin ||= smallestGap(ports)
-      const squeezed = route(from, to, thin, () => tight ??= searchGrid(boxes, ports, thin, shared))
-      if (squeezed) return separate(squeezed, from, to)
     }
     const starts = [from, ...openPorts(from.box)].filter(port => canExit(port, port.point))
     const ends = [to, ...openPorts(to.box)].filter(port => canExit(port, port.point))
     if (!starts.length || !ends.length) return
-    const candidates = [...starts, ...ends], gap = smallestGap(candidates)
+    const candidates = [...starts, ...ends]
     const pairs = starts.flatMap(start => ends.map(end => ({ start, end, distance: length(start.point, end.point) })))
     pairs.sort((a, b) => a.distance - b.distance)
-    for (const clearance of [READABLE_CLEARANCE, gap]) {
+    const alternate = (clearance: number) => {
       let search: ReturnType<typeof searchGrid> | undefined
       for (const { start, end } of pairs) {
         const path = simple(start, end) ?? route(start, end, clearance, () => search ??= searchGrid(boxes, candidates, clearance, shared))
         if (path) return separate(path, start, end)
       }
     }
+    const visible = alternate(READABLE_CLEARANCE)
+    if (visible) return visible
+    // Keep positive corridors open as a last resort, after trying readable exits.
+    if (preferredOpen) {
+      thin ||= smallestGap(ports)
+      const squeezed = route(from, to, thin, () => tight ??= searchGrid(boxes, ports, thin, shared))
+      if (squeezed) return separate(squeezed, from, to)
+    }
+    return alternate(smallestGap(candidates))
   }
 }
 
