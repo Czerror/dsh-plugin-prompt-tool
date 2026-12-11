@@ -49,9 +49,11 @@ async function liveAssembly(t, enabledModules) {
     await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
     return agent
   }
-  const inject = (agent, wait = async () => {}) => root.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, signal: new AbortController().signal }, async () => (await wait(), {
-    kind: 'continue', messages: [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'USER' }] }],
-  }))
+  const inject = (agent, wait = async () => {}, messages = [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'USER' }] }]) =>
+    root.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, signal: new AbortController().signal, messages }, async () => {
+      await wait()
+      return { kind: 'enter', messages, startsRequestSeries: true }
+    })
   const assemble = async agent => {
     const request = agent.ctx.plugin({ inject: ['systemPrompt'], async apply(ctx) { await ctx.systemPrompt.assemble({ agent, scope: agent }) } })
     try { await request } finally { await request.dispose() }
@@ -147,11 +149,12 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   installFixture('managed-chain', { id: 'managed-chain', modules: ['rule-engine'], configOrder: { chain: 1000 }, rules: [{
     id: 'chain', layer: 'pre-step', if: { all: [{ scope: { audience: 'main' } }, { phase: { promoted: true } }] },
     then: [
+      { id: 'template', kind: 'inject-text', config: { templateFile: './template.json', position: 'before-all' } },
       { id: 'a', kind: 'inject-text', config: { id: 'chain-a', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-A', position: 'after-user' } },
       { id: 'filter', kind: 'pre-step-filter', blockPlugins: ['chain-a'] },
-      { id: 'b', kind: 'inject-text', config: { id: 'chain-b', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-B', position: 'after-user' } },
+      { id: 'b', kind: 'inject-text', config: { id: 'chain-b', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-B', position: 'after-user', dedupe: 'session' } },
     ],
-  }] })
+  }] }, { 'template.json': JSON.stringify({ text: 'TEMPLATE', source: { kind: 'user' } }) })
   fs.rmSync(join(chainDir, 'rules'), { recursive: true })
   const checks = { main: 0, child: 0 }
   const releases = []
@@ -161,14 +164,24 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
     const evaluate = prepared.rules[0].when
     prepared.rules[0].when = Object.assign(subject => { checks[key]++; return evaluate(subject) }, evaluate)
   }
-  assert.deepEqual(texts(await h.inject(main)), ['NEXT REQUEST', 'USER', 'PROMOTED', 'CHAIN-B'], '受管批次逐动作执行 A→过滤A→B')
+  const withUser = ['NEXT REQUEST', 'TEMPLATE', 'USER', 'PROMOTED', 'CHAIN-B']
+  assert.deepEqual(texts(await h.inject(main)), withUser, '受管批次逐动作执行 A→过滤A→B，后置注入跟随用户消息')
   assert.deepEqual(texts(await h.inject(child)), ['USER', 'CHILD'])
   assert.deepEqual(checks, { main: 1, child: 1 }, '同一执行帧每规则只判断一次')
   record('compaction/end')
   assert.deepEqual(texts(await h.inject(main)), ['NEXT REQUEST', 'USER'])
   record('assistant/message')
-  assert.deepEqual(texts(await h.inject(main)), ['NEXT REQUEST', 'USER', 'PROMOTED', 'CHAIN-B'])
+  assert.deepEqual(texts(await h.inject(main)), withUser)
   assert.equal(checks.main, 3, '压缩后同一规则重判、重晋升，仍每批一次')
+  const skipped = await h.inject(main, undefined, [])
+  assert.deepEqual(texts(skipped), ['NEXT REQUEST', 'TEMPLATE'], '缺少用户消息时跳过后置注入')
+  for (const message of skipped.messages) {
+    const event = main.session.append('user/message', message, { surfaceOp: 'append' })
+    h.root.emit(scopeTarget(main.session, main), 'session/event', main.session, event)
+  }
+  const resumed = await h.inject(main)
+  assert.deepEqual(texts(resumed), withUser, '下一次有用户消息时仍可投递并保留原有顺序')
+  assert.equal(resumed.startsRequestSeries, true)
   for (const release of releases) release()
   assert.deepEqual(h.warnings, [])
   await h.runtime.dispose()

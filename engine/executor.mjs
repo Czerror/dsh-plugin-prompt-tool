@@ -94,6 +94,15 @@ function alreadyDelivered(config, session, memo) {
 
 const PRE_STEP_ROLE = 'user'
 
+function userAnchorIndex(messages) {
+  for (let index = 0, length = messages.length; index < length; index++) {
+    const message = messages[index]
+    const source = message?.source
+    if (source?.kind === 'user' && source.plugin === undefined && typeof message === 'object') return index
+  }
+  return -1
+}
+
 function downgradeRole(config, requested, warnOnce) {
   if (typeof requested !== 'string' || requested === PRE_STEP_ROLE) return undefined
   warnOnce(`${name}: config ${String(config?.id ?? '<unknown>')} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
@@ -208,7 +217,7 @@ async function runPromptConfigBatch(options) {
     for (const config of configs) {
       try {
         if (!scope.qualified.has(config)) continue
-        if (config.position === 'after-user' && !messages.some(message => message?.source?.kind === 'user')) {
+        if (config.position === 'after-user' && userAnchorIndex(messages) < 0) {
           warnOnce(`${name}: after-user config(s) ${config.id} skipped this batch — no user message anchor`)
           continue
         }
@@ -317,7 +326,7 @@ async function runPromptConfigBatch(options) {
       for (const item of beforeAll) markGroup(item.group)
       changed = true
     }
-    const userIndex = messages.findIndex((item) => item?.source?.kind === 'user')
+    const userIndex = userAnchorIndex(messages)
     if (afterUser.length > 0 && userIndex < 0) {
       warnOnce(`${name}: after-user config(s) ${afterUser.map((item) => item.group[0].config.id).join(', ')} skipped this batch — no user message anchor`)
     }
@@ -392,7 +401,6 @@ export function applyPromptConfigSources(sources, options = {}) {
     }
     confirmDelivered(injectedMemo, session, event)
   })
-  // shortcut: 独立挂载只从配置取得 prepend；增加独立过滤动作时应把顺序归入动作契约。
   const prepend = options.prepend === true || prepared.some(source => source.configs.some(config => config.prepend === true))
   const registrations = new Map()
   let active = true
