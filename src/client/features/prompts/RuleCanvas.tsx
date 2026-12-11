@@ -178,6 +178,8 @@ interface EdgeGeometry {
 }
 
 const LABEL_CELL = 64
+type LabelBox = CanvasRect & { owner?: string }
+type LabelSpace = Map<string, LabelBox[]>
 
 function labelCells(box: CanvasRect): string[] {
   const cells: string[] = []
@@ -187,7 +189,7 @@ function labelCells(box: CanvasRect): string[] {
   return cells
 }
 
-function occupyLabelSpace(box: CanvasRect, occupied: Map<string, CanvasRect[]>) {
+function occupyLabelSpace(box: LabelBox, occupied: LabelSpace) {
   for (const cell of labelCells(box)) {
     const entries = occupied.get(cell)
     if (entries) entries.push(box)
@@ -195,7 +197,7 @@ function occupyLabelSpace(box: CanvasRect, occupied: Map<string, CanvasRect[]>) 
   }
 }
 
-function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<string, CanvasRect[]>, preferSource: boolean) {
+function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: LabelSpace, key: string, preferSource: boolean) {
   const ranked = segments.map(([from, to], index) => {
     const axis = from[1] === to[1] ? 0 : 1
     const low = Math.min(from[axis], to[axis]), high = Math.max(from[axis], to[axis])
@@ -206,32 +208,42 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
   const halfWidth = width / 2
   const halfHeight = 10
   // A side badge leaves the short path and its direction marks visible.
-  for (const side of [0, 1, -1]) for (const { axis, low, high, cross, forward, start, end } of ranked) {
+  for (const side of [0, 8, -8, 16, -16]) segment: for (const { axis, low, high, cross, forward, start, end } of ranked) {
     const alongInset = (axis === 0 ? halfWidth : halfHeight) + 1
     const acrossInset = (axis === 0 ? halfHeight : halfWidth) + 1
-    const badgeCross = cross + side * (acrossInset + 7)
+    const badgeCross = cross + side + Math.sign(side) * (acrossInset - 1)
     const fromInset = side ? 2 : alongInset + (start ? 6 : 0)
     const toInset = side ? 2 : alongInset + (end ? 15 : 0)
     const first = low + (forward ? fromInset : toInset), last = high - (forward ? toInset : fromInset)
     if (last < first) continue
-    let space = [{ low: first, high: last }]
-    const bounds = axis === 0 ? { left: first - alongInset, right: last + alongInset, top: badgeCross - acrossInset, bottom: badgeCross + acrossInset }
-      : { left: badgeCross - acrossInset, right: badgeCross + acrossInset, top: first - alongInset, bottom: last + alongInset }
+    const blocked: [number, number][] = []
+    const acrossMin = Math.min(cross, badgeCross - acrossInset), acrossMax = Math.max(cross, badgeCross + acrossInset)
+    const bounds = axis === 0 ? { left: first - alongInset, right: last + alongInset, top: acrossMin, bottom: acrossMax }
+      : { left: acrossMin, right: acrossMax, top: first - alongInset, bottom: last + alongInset }
     const nearby = new Set(labelCells(bounds).flatMap(cell => occupied.get(cell) ?? []))
     for (const box of nearby) {
+      if (box.owner === key) continue
       const crossLow = axis === 0 ? box.top : box.left, crossHigh = axis === 0 ? box.bottom : box.right
-      if (badgeCross + acrossInset <= crossLow || badgeCross - acrossInset >= crossHigh) continue
-      const blockLow = (axis === 0 ? box.left : box.top) - alongInset
-      const blockHigh = (axis === 0 ? box.right : box.bottom) + alongInset
-      space = space.flatMap(span => blockHigh <= span.low || blockLow >= span.high ? [span] : [
-        { low: span.low, high: Math.min(span.high, blockLow) },
-        { low: Math.max(span.low, blockHigh), high: span.high },
-      ].filter(part => part.low <= part.high))
+      if (acrossMax <= crossLow || acrossMin >= crossHigh) continue
+      const inset = badgeCross + acrossInset <= crossLow || badgeCross - acrossInset >= crossHigh ? 1 : alongInset
+      const blockLow = (axis === 0 ? box.left : box.top) - inset
+      const blockHigh = (axis === 0 ? box.right : box.bottom) + inset
+      if (blockLow < first && blockHigh > last) continue segment
+      if (blockLow < last && blockHigh > first) blocked.push([blockLow, blockHigh])
     }
     const center = !side && preferSource ? (forward ? first : last) : (low + high) / 2
-    const offsets = space.map(span => clamp(center, span.low, span.high))
-    const along = offsets.reduce<number | undefined>((best, offset) =>
-      best === undefined || Math.abs(center - offset) < Math.abs(center - best) ? offset : best, undefined)
+    let along: number | undefined, firstFree = first
+    const consider = (end: number) => {
+      if (end < firstFree) return
+      const offset = clamp(center, firstFree, end)
+      if (along === undefined || Math.abs(center - offset) < Math.abs(center - along)) along = offset
+    }
+    blocked.sort(([a], [b]) => a - b)
+    for (const [start, end] of blocked) {
+      consider(start)
+      firstFree = Math.max(firstFree, end)
+    }
+    consider(last)
     if (along !== undefined) {
       const point: RoutePoint = axis === 0 ? [along, badgeCross] : [badgeCross, along]
       const anchor: RoutePoint | undefined = side ? axis === 0 ? [along, cross] : [cross, along] : undefined
@@ -490,7 +502,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const focusedNodeId = props.activeInstructionId === undefined ? selectedNodeId : undefined
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null
-    const occupiedLabels = new Map<string, CanvasRect[]>()
+    const occupiedLabels: LabelSpace = new Map()
     const boxes = new Map<string, CanvasRect>()
     for (const node of [...byId.values(), ...fileNodes]) {
       const bounds = measured.get(node.id)
@@ -508,6 +520,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const ports = layoutRoutePorts(endpoints.map(({ from, to }) => [from, to]))
     const findRoute = createRouteFinder(obstacles, ports.flat())
     const routes: EdgeGeometry[] = []
+    const labels: { geometry: EdgeGeometry; segments: RouteSegment[] }[] = []
     const byNode = new Map<string, EdgeGeometry[]>()
     const addEdge = (nodeId: string, geometry: EdgeGeometry): void => {
       const edges = byNode.get(nodeId)
@@ -520,13 +533,22 @@ export function RuleCanvas(props: RuleCanvasProps) {
       const [x1, y1] = points?.[0] ?? source.point, [x2, y2] = points?.at(-1) ?? target.point
       const route = points && roundedRoute(points, obstacles)
       const labelWidth = edge.label ? [...edge.label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16) : 0
-      const label = route && labelWidth ? placeEdgeLabel(route.segments, labelWidth, occupiedLabels, edge.kind === 'condition') : undefined
       const key = `${edge.from}-${edge.to}`
-      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth,
-        labelPoint: label?.point, labelAnchor: label?.anchor }
+      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth }
+      if (route) {
+        if (labelWidth) labels.push({ geometry, segments: route.segments })
+        for (const [[ax, ay], [bx, by]] of route.segments) occupyLabelSpace({ owner: key,
+          left: Math.min(ax, bx) - 1, right: Math.max(ax, bx) + 1, top: Math.min(ay, by) - 1, bottom: Math.max(ay, by) + 1 }, occupiedLabels)
+      }
       routes.push(geometry)
       addEdge(edge.from, geometry)
       if (edge.to !== edge.from) addEdge(edge.to, geometry)
+    }
+    for (const { geometry, segments } of labels) {
+      const { key, edge, labelWidth } = geometry
+      const label = placeEdgeLabel(segments, labelWidth, occupiedLabels, key, edge.kind === 'condition')
+      geometry.labelPoint = label?.point
+      geometry.labelAnchor = label?.anchor
     }
     return { routes, byNode, notices: routes.filter(route => !route.path || route.edge.label && !route.labelPoint) }
   }, [props.edges, byId, fileNodes, measured, regions])
