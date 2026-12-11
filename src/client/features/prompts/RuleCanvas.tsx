@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { EdgeFlow } from './EdgeFlow.tsx'
-import { createRouteFinder, roundedRoute, type RoutePoint, type RoutePort, type RouteSegment } from './rule-canvas-routing.ts'
+import { createRouteFinder, layoutRoutePorts, roundedRoute, type RoutePoint, type RouteSegment } from './rule-canvas-routing.ts'
 import css from './rule-canvas.module.css'
 
 export interface CanvasInstructionFile {
@@ -174,6 +174,7 @@ interface EdgeGeometry {
   y2: number
   labelWidth: number
   labelPoint?: RoutePoint
+  labelAnchor?: RoutePoint
 }
 
 const LABEL_CELL = 64
@@ -194,26 +195,32 @@ function occupyLabelSpace(box: CanvasRect, occupied: Map<string, CanvasRect[]>) 
   }
 }
 
-function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<string, CanvasRect[]>, preferSource: boolean): RoutePoint | undefined {
-  const ranked = (preferSource ? segments : segments.slice().reverse()).map(([from, to]) => {
+function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<string, CanvasRect[]>, preferSource: boolean) {
+  const ranked = segments.map(([from, to], index) => {
     const axis = from[1] === to[1] ? 0 : 1
     const low = Math.min(from[axis], to[axis]), high = Math.max(from[axis], to[axis])
-    return { axis, low, high, cross: from[1 - axis]!, length: high - low }
+    return { axis, low, high, cross: from[1 - axis]!, forward: from[axis] < to[axis],
+      start: index === 0, end: index === segments.length - 1 }
   })
+  if (!preferSource) ranked.reverse()
   const halfWidth = width / 2
   const halfHeight = 10
-  let point: RoutePoint | undefined
-  for (const { axis, low, high, cross, length } of ranked) {
-    const alongInset = (axis === 0 ? halfWidth : halfHeight) + 3
-    const acrossInset = (axis === 0 ? halfHeight : halfWidth) + 3
-    if (length < alongInset * 2) continue
-    let space = [{ low: low + alongInset, high: high - alongInset }]
-    const bounds = axis === 0 ? { left: low, right: high, top: cross - acrossInset, bottom: cross + acrossInset }
-      : { left: cross - acrossInset, right: cross + acrossInset, top: low, bottom: high }
+  // A side badge leaves the short path and its direction marks visible.
+  for (const side of [0, 1, -1]) for (const { axis, low, high, cross, forward, start, end } of ranked) {
+    const alongInset = (axis === 0 ? halfWidth : halfHeight) + 1
+    const acrossInset = (axis === 0 ? halfHeight : halfWidth) + 1
+    const badgeCross = cross + side * (acrossInset + 7)
+    const fromInset = side ? 2 : alongInset + (start ? 6 : 0)
+    const toInset = side ? 2 : alongInset + (end ? 15 : 0)
+    const first = low + (forward ? fromInset : toInset), last = high - (forward ? toInset : fromInset)
+    if (last < first) continue
+    let space = [{ low: first, high: last }]
+    const bounds = axis === 0 ? { left: first - alongInset, right: last + alongInset, top: badgeCross - acrossInset, bottom: badgeCross + acrossInset }
+      : { left: badgeCross - acrossInset, right: badgeCross + acrossInset, top: first - alongInset, bottom: last + alongInset }
     const nearby = new Set(labelCells(bounds).flatMap(cell => occupied.get(cell) ?? []))
     for (const box of nearby) {
       const crossLow = axis === 0 ? box.top : box.left, crossHigh = axis === 0 ? box.bottom : box.right
-      if (cross + acrossInset <= crossLow || cross - acrossInset >= crossHigh) continue
+      if (badgeCross + acrossInset <= crossLow || badgeCross - acrossInset >= crossHigh) continue
       const blockLow = (axis === 0 ? box.left : box.top) - alongInset
       const blockHigh = (axis === 0 ? box.right : box.bottom) + alongInset
       space = space.flatMap(span => blockHigh <= span.low || blockLow >= span.high ? [span] : [
@@ -221,19 +228,18 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
         { low: Math.max(span.low, blockHigh), high: span.high },
       ].filter(part => part.low <= part.high))
     }
-    const center = preferSource && axis === 0 ? low + alongInset : (low + high) / 2
+    const center = !side && preferSource ? (forward ? first : last) : (low + high) / 2
     const offsets = space.map(span => clamp(center, span.low, span.high))
     const along = offsets.reduce<number | undefined>((best, offset) =>
       best === undefined || Math.abs(center - offset) < Math.abs(center - best) ? offset : best, undefined)
     if (along !== undefined) {
-      point = axis === 0 ? [along, cross] : [cross, along]
-      break
+      const point: RoutePoint = axis === 0 ? [along, badgeCross] : [badgeCross, along]
+      const anchor: RoutePoint | undefined = side ? axis === 0 ? [along, cross] : [cross, along] : undefined
+      const [x, y] = point
+      occupyLabelSpace({ left: x - halfWidth, right: x + halfWidth, top: y - halfHeight, bottom: y + halfHeight }, occupied)
+      return { point, anchor }
     }
   }
-  if (point === undefined) return
-  const [x, y] = point
-  occupyLabelSpace({ left: x - halfWidth, right: x + halfWidth, top: y - halfHeight, bottom: y + halfHeight }, occupied)
-  return point
 }
 
 const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, active, flowKey }: {
@@ -251,7 +257,10 @@ const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, active, flowKey
 const EdgeLabel = memo(function EdgeLabel({ geometry, active }: { geometry: EdgeGeometry; active: boolean }): ReactNode {
   if (!geometry.labelPoint) return null
   const [x, y] = geometry.labelPoint
-  return <g className={css.edgeLabel} data-edge-label={geometry.key} data-emphasis={active ? 'active' : undefined}>
+  const { labelAnchor, edge } = geometry
+  return <g className={edge.kind ? `${css.edgeLabel} ${css[edge.kind]}` : css.edgeLabel} data-edge-label={geometry.key} data-emphasis={active ? 'active' : undefined}>
+    {labelAnchor && <line x1={labelAnchor[0]} y1={labelAnchor[1]} x2={x - Math.sign(x - labelAnchor[0]) * geometry.labelWidth / 2}
+      y2={y - Math.sign(y - labelAnchor[1]) * 10} stroke="var(--edge-color, #72aaff)" />}
     <rect x={x - geometry.labelWidth / 2} y={y - 10} width={geometry.labelWidth} height="20" rx="10" />
     <text x={x} y={y}>{geometry.edge.label}</text>
   </g>
@@ -491,14 +500,13 @@ export function RuleCanvas(props: RuleCanvasProps) {
       boxes.set(node.id, box)
       occupyLabelSpace(box, occupiedLabels)
     }
-    const port = (box: CanvasRect, direction: 1 | -1): RoutePort => ({ box, direction,
-      point: [direction === 1 ? box.right : box.left, box.top + Math.min(50, (box.bottom - box.top) / 2)] })
     const endpoints = props.edges.flatMap(edge => {
       const from = boxes.get(edge.from), to = boxes.get(edge.to)
-      return from && to ? [{ edge, source: port(from, 1), target: port(to, -1) }] : []
+      return from && to ? [{ edge, from, to }] : []
     })
     const obstacles = [...boxes.values()]
-    const findRoute = createRouteFinder(obstacles, endpoints.flatMap(({ source, target }) => [source, target]))
+    const ports = layoutRoutePorts(endpoints.map(({ from, to }) => [from, to]))
+    const findRoute = createRouteFinder(obstacles, ports.flat())
     const routes: EdgeGeometry[] = []
     const byNode = new Map<string, EdgeGeometry[]>()
     const addEdge = (nodeId: string, geometry: EdgeGeometry): void => {
@@ -506,14 +514,16 @@ export function RuleCanvas(props: RuleCanvasProps) {
       if (edges) edges.push(geometry)
       else byNode.set(nodeId, [geometry])
     }
-    for (const { edge, source, target } of endpoints) {
-      const [x1, y1] = source.point, [x2, y2] = target.point
+    for (const [i, { edge }] of endpoints.entries()) {
+      const [source, target] = ports[i]!
       const points = findRoute(source, target)
+      const [x1, y1] = points?.[0] ?? source.point, [x2, y2] = points?.at(-1) ?? target.point
       const route = points && roundedRoute(points, obstacles)
       const labelWidth = edge.label ? [...edge.label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16) : 0
-      const labelPoint = route && labelWidth ? placeEdgeLabel(route.segments, labelWidth, occupiedLabels, edge.kind === 'condition') : undefined
+      const label = route && labelWidth ? placeEdgeLabel(route.segments, labelWidth, occupiedLabels, edge.kind === 'condition') : undefined
       const key = `${edge.from}-${edge.to}`
-      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth, labelPoint }
+      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth,
+        labelPoint: label?.point, labelAnchor: label?.anchor }
       routes.push(geometry)
       addEdge(edge.from, geometry)
       if (edge.to !== edge.from) addEdge(edge.to, geometry)
