@@ -342,6 +342,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const enabled = module.enabled === true
     const current = props.scope === `module:${module.id}`
     const blocked = module.renderable === false || module.broken !== undefined
+    const renameDisabled = blocked || module.user !== true || module.facts?.editable !== true
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
         <div className={css.row}>
@@ -367,10 +368,24 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
             <li key={entry.key}><button type="button" disabled={blocked} title={entry.value.name || entry.value.id}
               onClick={() => props.onBrowse(module.id, entry.key)}>{entry.value.name || entry.value.id}</button></li>)}</ul>}
           <div className={css.toolbar}>
-          <Button variant="outline" shape="pill" size="sm" disabled={blocked || module.user !== true || module.facts?.editable !== true}
-            onClick={() => setNameTarget(module)}>{t('moduleSwitcher.name.edit')}</Button>
-          <Button variant="outline" shape="pill" size="sm"
-            onClick={() => setExportTarget({ id: module.id, name, writeBack: 'only' })}>{t('assetExport.writeBackOnly')}</Button>
+          <HintTooltip label={t('moduleSwitcher.name.edit')}>
+            <button type="button" className={styles.moduleIconButton}
+              aria-label={t('moduleSwitcher.name.edit')} disabled={renameDisabled}
+              style={renameDisabled ? { cursor: 'default', opacity: 0.4 } : undefined}
+              onClick={() => setNameTarget(module)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m2 14 .75-3.25L11 2.5a1.77 1.77 0 0 1 2.5 2.5l-8.25 8.25L2 14Zm7.75-10.25 2.5 2.5" stroke="currentColor" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </HintTooltip>
+          <HintTooltip label={t('assetExport.writeBackOnly')}>
+            <button type="button" className={styles.moduleIconButton} aria-label={t('assetExport.writeBackOnly')}
+              onClick={() => setExportTarget({ id: module.id, name, writeBack: 'only' })}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M5 13.5H3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h6l3 3v1M9 1.5v3h3M4.5 7H8M6.75 14l.5-2.25 5.25-5.25a1.06 1.06 0 0 1 1.5 1.5l-5.25 5.25L6.75 14Zm4.75-6.5 1.5 1.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </HintTooltip>
           <HintTooltip label={t('moduleSwitcher.export')}>
             <button type="button" className={styles.moduleIconButton}
               aria-label={t('moduleSwitcher.export.aria', { name })}
