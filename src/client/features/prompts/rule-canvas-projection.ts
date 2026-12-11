@@ -42,7 +42,10 @@ export function projectRuleCanvas(input: {
   const descriptors = new Map<string, RuleCanvasDescriptor>()
   const targets: RuleCanvasTarget[] = []
   const groupId = (path: string) => `group:${identity.get(path)}`
-  const addNode = (node: RuleCanvasNode, descriptor: RuleCanvasDescriptor) => { nodes.push(node); descriptors.set(node.id, descriptor) }
+  const addNode = (node: RuleCanvasNode, descriptor: RuleCanvasDescriptor) => {
+    nodes.push({ ...node, noticeIdentity: descriptor.kind === 'action' ? descriptor.actionId : descriptor.path })
+    descriptors.set(node.id, descriptor)
+  }
   const executionLanes = new Map<string, number>()
   const laneX = (key: string): number => {
     let index = executionLanes.get(key)
@@ -60,7 +63,8 @@ export function projectRuleCanvas(input: {
     const invalidComposite = (kind === 'not' || kind === 'all' || kind === 'any' || kind === 'notAny') && !validComposite
     const id = composite ? groupId(path) : invalidComposite ? `unknown-condition:${identity.get(path)}` : `condition:${identity.get(path)}`
     const x = 40 - depth * conditionDepthGap
-    addNode({ id, title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
+    addNode({ id, ...(path === 'if' ? { ruleEntry: true } : {}),
+      title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
       value: composite ? undefined : invalidComposite ? t('canvas.rawPreserved') : condition === undefined ? undefined : conditionSummary(t, condition), x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
     composite ? { kind: 'group', path, value: condition } : invalidComposite ? { kind: 'unknown', path, value: condition } : { kind: 'condition', path, value: condition ?? {} })
     if (parent) edges.push({ from: id, to: parent, label: t(parentKind === 'not' ? 'canvas.negate' : parentKind === 'any' ? 'canvas.any' : parentKind === 'notAny' ? 'canvas.none' : 'configs.view.all'), kind: 'condition' })
