@@ -1,28 +1,121 @@
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { waitForAgentIdle } from './agent-idle.ts'
 import { pluginMessage } from '../../engine/layers.mjs'
 import { readSoulSelfSnapshot, refreshSoulSelf } from '../host/soul-self.ts'
 import type { SoulIndexStatus } from '../host/soul-self.ts'
+import { createPushSessionActivityProducer } from './session-activities.ts'
+import type { SessionActivityProducerItem } from './session-activities.ts'
 
 export interface SoulMaintenanceConfig { enabled: boolean; intervalMs: number; wake: boolean; audience: 'all' | 'main' | 'subagent'; budgetBytes: number; pressureThresholds?: readonly number[] }
 interface Mount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
 type Member = Mount & { config: SoulMaintenanceConfig }
-interface State { members: Set<Member>; state: string; error?: string; timer?: ReturnType<typeof setTimeout>; running?: Promise<void>; controller?: AbortController; owner?: Member }
-
-async function waitForIdle(agent: Agent, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted()
-  let aborted!: () => void
-  try {
-    await Promise.race([agent.whenIdle(), new Promise<never>((_resolve, reject) => {
-      aborted = () => reject(signal.reason)
-      signal.addEventListener('abort', aborted, { once: true })
-      if (signal.aborted) aborted()
-    })])
-  } finally { signal.removeEventListener('abort', aborted) }
+type MaintenanceState = 'idle' | 'waiting' | 'running' | 'ready' | 'cancelled' | 'failed'
+interface Cycle {
+  readonly id: string
+  readonly owner: Member
+  readonly startedAt: number
+  readonly startedMs: number
+  readonly controller: AbortController
+  readonly work: Promise<void>
+  signal: AbortSignal
+}
+interface State {
+  members: Set<Member>
+  state: MaintenanceState
+  error?: string
+  timer?: ReturnType<typeof setTimeout>
+  cycle?: Cycle
 }
 
-export function createSoulMaintenanceProvider(options: { refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<SoulIndexStatus>; withEvidence: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T> }) {
+const FAILURE_REASONS = {
+  idle: '等待会话空闲失败',
+  evidence: '维护所需的来源授权不可用',
+  snapshot: '读取 SELF 快照失败',
+  index: '检索索引刷新失败',
+  self: 'SELF 快照刷新失败',
+  wake: '发送维护提醒失败',
+}
+
+function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): string {
+  if (stage === 'index' && message === '检索模块未授权') return '检索索引刷新失败：检索模块未授权'
+  if (stage === 'self') {
+    if (message.startsWith('SELF 骨架缺失：') || message === 'SELF 骨架缺失') return 'SELF 骨架缺失'
+    if (message === 'SELF 超预算，需精简骨架；旧快照保留') return 'SELF 超出预算，已保留原快照'
+    if (message === 'SELF 快照版本冲突' || message === 'SELF 来源版本冲突') return 'SELF 版本冲突，已保留原快照'
+  }
+  return FAILURE_REASONS[stage]
+}
+
+export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<SoulIndexStatus>; withEvidence: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T> }) {
   const states = new Map<string, State>()
+  let disposed = false
+  const title = 'Soul 维护与索引刷新'
+  const activities = createPushSessionActivityProducer({
+    id: 'soul-maintenance',
+    label: title,
+    stop(sessionId, itemId) {
+      const item = activities.producer.list(sessionId).find(item => item.id === itemId)
+      const id = item?.navigate?.moduleId
+      if (id === undefined || !item?.stoppable) return false
+      const state = states.get(id)
+      const cycle = state?.cycle
+      if (!state || cycle?.id !== itemId || cycle.owner.agent.session.id !== sessionId || cycle.signal.aborted
+        || state.state !== 'waiting' && state.state !== 'running') return false
+      cycle.controller.abort()
+      return true
+    },
+  })
+
+  const publish = (
+    id: string, state: State, cycle: Cycle, status: SessionActivityProducerItem['status'],
+    statusText: string, reason?: string,
+  ): void => {
+    if (states.get(id) !== state || state.cycle !== cycle || !state.members.has(cycle.owner)) return
+    const sessionId = cycle.owner.agent.session.id
+    const items = activities.producer.list(sessionId).filter(item => item.navigate?.moduleId !== id)
+    const stoppable = status === 'waiting' || status === 'running'
+    items.push({
+      id: cycle.id,
+      status,
+      text: `${title} · ${id}`,
+      time: cycle.startedAt,
+      ...(stoppable ? { stoppable: true } : {}),
+      navigate: { kind: 'workbench', moduleId: id },
+      details: {
+        statusText,
+        ...(reason ? { description: [reason] } : {}),
+        ...(stoppable ? {} : { usage: { durationMs: Math.round(performance.now() - cycle.startedMs) } }),
+      },
+    })
+    activities.set(sessionId, items)
+  }
+
+  const remove = (id: string, state: State, member: Member): void => {
+    if (!state.members.delete(member)) return
+    const ownsCycle = state.cycle?.owner === member
+    if (ownsCycle) state.cycle?.controller.abort()
+    if (!state.members.size && states.get(id) === state) {
+      if (state.timer) clearTimeout(state.timer)
+      states.delete(id)
+    }
+    const sessionId = member.agent.session.id
+    if (!ownsCycle && [...state.members].some(current => current.agent.session.id === sessionId)) return
+    const previous = activities.producer.list(sessionId)
+    const next = previous.filter(item => item.navigate?.moduleId !== id)
+    if (next.length === 0) activities.clear(sessionId)
+    else if (next.length !== previous.length) activities.set(sessionId, next)
+  }
+
+  const offAgentDisposed = ctx.on('agent/disposed', ({ agent }) => {
+    for (const [id, state] of states) {
+      for (const member of state.members) {
+        if (member.agent === agent) remove(id, state, member)
+      }
+    }
+  }, { global: true })
+
   const status = (id: string): { state: string; error?: string } => {
     const state = states.get(id)
     return state ? { state: state.state, ...(state.error ? { error: state.error } : {}) } : { state: 'disabled' }
@@ -30,45 +123,68 @@ export function createSoulMaintenanceProvider(options: { refreshRetrieval: (agen
   const tick = (id: string): Promise<void> => {
     const state = states.get(id)
     if (!state || !state.members.size) return Promise.resolve()
-    if (state.running) return state.running
+    if (state.cycle) return state.cycle.work
     if (state.timer) clearTimeout(state.timer)
+    state.timer = undefined
     const owner = [...state.members].at(-1)!
     const controller = new AbortController()
-    let signal = controller.signal
-    state.controller = controller; state.owner = owner; state.state = 'running'; delete state.error
-    const valid = (): boolean => !signal.aborted && states.get(id) === state && state.members.has(owner)
-    state.running = Promise.resolve().then(async () => {
+    const ownsCycle = (): boolean => states.get(id) === state && state.members.has(owner)
+    const valid = (): boolean => !cycle.signal.aborted && ownsCycle()
+    const work = Promise.resolve().then(async () => {
+      let stage: keyof typeof FAILURE_REASONS = 'idle'
       try {
+        await waitForAgentIdle(owner.agent, cycle.signal)
         if (!valid()) return
-        state.state = 'waiting'
-        await waitForIdle(owner.agent, signal)
-        if (!valid()) return
-        let entered = false
-        try { await options.withEvidence(id, owner.agent, signal, () => owner.agent.runMaintenance(async activitySignal => {
-          entered = true
-          state.state = 'running'
-          signal = AbortSignal.any([controller.signal, activitySignal])
-          signal.throwIfAborted()
-          const revision = readSoulSelfSnapshot(owner.sourceModuleDir).revision
-          const index = await options.refreshRetrieval(owner.agent, id, signal)
-          if (!valid()) return
-          refreshSoulSelf(owner.sourceModuleDir, index, { expectedRevision: revision, signal, budgetBytes: owner.config.budgetBytes })
-        })) } catch (error) {
-          if (!entered && valid()) { state.state = 'waiting'; return }
-          throw error
+        stage = 'evidence'
+        await options.withEvidence(id, owner.agent, cycle.signal, () => {
+          if (!valid()) return Promise.resolve()
+          try {
+            return owner.agent.runMaintenance(async activitySignal => {
+              state.state = 'running'
+              cycle.signal = AbortSignal.any([controller.signal, activitySignal])
+              stage = 'snapshot'
+              const revision = readSoulSelfSnapshot(owner.sourceModuleDir).revision
+              stage = 'index'
+              publish(id, state, cycle, 'running', '正在刷新检索索引')
+              if (!valid()) return
+              const index = await options.refreshRetrieval(owner.agent, id, cycle.signal)
+              if (!valid()) return
+              stage = 'self'
+              publish(id, state, cycle, 'running', '正在刷新 SELF')
+              if (!valid()) return
+              refreshSoulSelf(owner.sourceModuleDir, index, { expectedRevision: revision, signal: cycle.signal, budgetBytes: owner.config.budgetBytes })
+              state.state = 'ready'
+            })
+          } catch (error) {
+            // DSH 在获取授权期间有新工作进入 Agent 时同步拒绝维护。
+            if (!(error instanceof Error) || error.message !== 'agent "' + owner.agent.id + '" already has active work') throw error
+            return Promise.resolve()
+          }
+        })
+        if (!ownsCycle()) return
+        if (state.state === 'waiting' && valid()) {
+          publish(id, state, cycle, 'inactive', '会话有新工作，等待下次维护周期')
+          return
         }
-        if (!valid()) return
-        state.state = 'ready'
-        if (owner.config.wake) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
+        if (state.state !== 'ready') return
+        stage = 'wake'
+        if (owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
+        publish(id, state, cycle, 'done', '维护完成')
       } catch (error) {
-        if (valid()) { state.state = 'failed'; state.error = error instanceof Error ? error.message : String(error) }
+        if (valid()) {
+          state.state = 'failed'
+          state.error = error instanceof Error ? error.message : String(error)
+          publish(id, state, cycle, 'failed', '维护失败', failureReason(stage, state.error))
+        }
       } finally {
-        state.running = undefined
-        state.owner = undefined
-        if (state.state === 'running') state.state = signal.aborted ? 'cancelled' : 'idle'
+        if (cycle.signal.aborted && state.state !== 'ready') {
+          state.state = 'cancelled'
+          publish(id, state, cycle, 'canceled', '维护已取消')
+        }
+        state.cycle = undefined
         if (states.get(id) === state && state.members.size) {
           const current = [...state.members].at(-1)!
-          if (current !== owner && controller.signal.aborted) void tick(id)
+          if (current !== owner && !state.members.has(owner)) void tick(id)
           else {
             state.timer = setTimeout(() => { void tick(id) }, current.config.intervalMs)
             state.timer.unref()
@@ -76,11 +192,16 @@ export function createSoulMaintenanceProvider(options: { refreshRetrieval: (agen
         }
       }
     })
-    return state.running
+    const cycle: Cycle = { id: randomUUID(), owner, startedAt: Date.now(), startedMs: performance.now(), controller, signal: controller.signal, work }
+    state.cycle = cycle
+    state.state = 'waiting'
+    delete state.error
+    publish(id, state, cycle, 'waiting', '等待会话空闲')
+    return work
   }
   const mount = (_ctx: Context, config: SoulMaintenanceConfig, source: Mount): (() => void) => {
     const audience = (source.agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
-    if (!config.enabled || config.audience !== 'all' && config.audience !== audience) return () => {}
+    if (disposed || !config.enabled || config.audience !== 'all' && config.audience !== audience) return () => {}
     if (!Number.isSafeInteger(config.intervalMs) || config.intervalMs < 1000 || config.intervalMs > 2147483647) throw new Error('心跳间隔必须为 1000–2147483647ms')
     const id = source.sourceModuleId
     let state = states.get(id)
@@ -88,18 +209,22 @@ export function createSoulMaintenanceProvider(options: { refreshRetrieval: (agen
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
     const member = { ...source, config }
     state.members.add(member)
-    if (!state.running && !state.timer) void tick(id)
-    return () => {
-      state.members.delete(member)
-      if (state.owner === member) state.controller?.abort()
-      if (state.members.size) return
-      state.controller?.abort()
-      if (state.timer) clearTimeout(state.timer)
-      if (states.get(id) === state) states.delete(id)
-    }
+    if (!state.cycle && !state.timer) void tick(id)
+    return () => remove(id, state, member)
   }
-  return { mount, tick, status, dispose: (): void => {
-    for (const state of states.values()) { state.controller?.abort(); if (state.timer) clearTimeout(state.timer); state.members.clear() }
+  return { mount, tick, status, producer: activities.producer, dispose: (): void => {
+    if (disposed) return
+    disposed = true
+    offAgentDisposed()
+    const sessions = new Set<string>()
+    for (const state of states.values()) {
+      state.cycle?.controller.abort()
+      if (state.timer) clearTimeout(state.timer)
+      for (const member of state.members) sessions.add(member.agent.session.id)
+      state.members.clear()
+    }
     states.clear()
+    for (const sessionId of sessions) activities.clear(sessionId)
+    activities.dispose()
   } }
 }

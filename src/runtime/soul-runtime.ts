@@ -29,7 +29,8 @@ import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
-import { SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import type { SessionActivitiesService } from './session-activities.ts'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
   let active = true
@@ -131,8 +132,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
     return value
   }
-  const retrieval = createModuleRetrievalProvider(host, id => loadKnowledgeSession(ctx, id), knowledge)
-  const maintenance = createSoulMaintenanceProvider({ refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
+  const retrieval = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge)
+  const maintenance = createSoulMaintenanceProvider(ctx, { refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
+  ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
+    const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
+    scope.effect(() => activities.registerProducer(assisted.producer))
+    scope.effect(() => activities.registerProducer(maintenance.producer))
+  })
   const legacyAllowed = (dir: string): boolean => {
     if (!knowledge) return true
     const owner = knowledge()

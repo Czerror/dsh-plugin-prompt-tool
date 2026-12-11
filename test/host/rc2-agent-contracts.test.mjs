@@ -12,6 +12,8 @@ import { compileRules } from '../../engine/rule-spec.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 import { delegationLimitsStatus } from '../../engine/delegation-limits.mjs'
 import { installOfficialToolLimitOwners } from '../../engine/official-tool-limit-owners.mjs'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import { installSessionActivities } from '../../src/runtime/session-activities.ts'
 
 const require = createRequire(import.meta.url)
 const peerRequire = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
@@ -30,7 +32,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-record-'))
   const dir = join(home, 'modules', 'alice')
   mkdirSync(join(dir, 'data'), { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\nmoduleConfigs:\n  soul-maintenance:\n    assistedBacklogTurns: 1\n')
   const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
   materializeModuleDefinition(dir)
   writeFileSync(join(dir, 'data', 'SELF.src.md'), 'USER SKELETON')
@@ -71,7 +73,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       })
       yield { type: 'block-start', index: 0, blockType: 'text' }
       if (request.model === 'held') await new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }))
-      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'fixture response' } }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: request.model === 'empty-output' ? '' : 'fixture response' } }
       if (request.purpose && !omitUsage) yield { type: 'usage', usage: { inputTokens: 13, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 2, totalTokens: 23 } }
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
@@ -127,6 +129,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   t.after(async () => { await root.subagents.drainDescendants([agent]); for (const handle of handles) await handle.dispose(); await owner.dispose(); await root.fiber.dispose(); rmSync(home, { recursive: true, force: true }) })
   const host = { root: join(home, 'modules'), target: () => ({ id: 'alice', dir }) }
   const excluded = new Set()
+  const activities = installSessionActivities(root)
+  root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
   registerSoulStateTools(root, host, undefined, () => variables, () => owner)
@@ -721,6 +725,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     { id: 'retry', kind: 'request-retry', text: 'ordinary retry' },
   ] }]) }])
   const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
+  const assistedItem = () => activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-assisted')
+  const assistedStates = new Set()
+  t.after(activities.subscribe(agent.session.id, event => {
+    for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
+  }))
   assert.equal((await assistTool('assist')).isError, false)
   let assisted
   for (let tries = 0; tries < 200; tries++) {
@@ -729,6 +738,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'published', JSON.stringify(assisted))
+  assert.equal(assistedItem()?.status, 'done')
+  assert.equal(assistedItem().navigate.moduleId, 'alice')
+  assert.equal(assistedItem().details.usage.tokens, 23)
+  assert.ok(assistedItem().details.usage.durationMs >= 0)
+  assert.ok(assistedStates.has('running'))
+  assert.deepEqual(activities.snapshot(commandAgent.session.id).items, [])
   assert.equal(auxiliary.length, 1)
   assert.equal(auxiliary[0].sessionId, agent.session.id)
   assert.equal(auxiliary[0].purpose, 'soul-continuity-organize')
@@ -755,6 +770,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'deferred', JSON.stringify(assisted))
+  assert.equal(assistedItem()?.status, 'attention')
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
   const originalCancel = agent.cancel, originalCancelDescriptor = Object.getOwnPropertyDescriptor(agent, 'cancel')
   heldAuxiliary = true
@@ -772,6 +788,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'cancelled', JSON.stringify(assisted))
+  assert.equal(assistedItem().status, 'canceled')
   assert.equal(assisted.budget.attempts.at(-1).estimated, true, '取消或缺usage保留预留')
   assert.equal(agent.cancel, originalCancel)
   assert.deepEqual(Object.getOwnPropertyDescriptor(agent, 'cancel'), originalCancelDescriptor)
@@ -835,6 +852,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childAssist.results[0].result.isError, false)
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
+  const childItem = activities.snapshot(childId).items.find(item => item.producerId === 'soul-assisted')
+  assert.equal(childItem?.status, 'attention')
+  assert.equal(childItem.id, assistedItem().id)
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   await interruptLearning(child, childResult.value.reference.entryId)
   const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
@@ -847,14 +867,41 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === 'record-rewind-child')?.rootSessionId, 'record-rewind-child')
   rewindRuntime.dispose()
   await send(createUserMessage({ content: [{ type: 'text', text: 'later private parent input' }], source: { kind: 'user' } }))
+  heldAuxiliary = true
+  const stopMaterial = await call('panel-stop')
+  assert.equal(stopMaterial.isError, false, JSON.stringify(stopMaterial))
+  const selection = agent.model.current()
+  agent.model.select({ provider: 'missing-provider', model: 'unavailable' })
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
+  agent.model.select(selection)
+  const beforePanelRequest = auxiliary.length
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(auxiliary.length, beforePanelRequest + 1))
+  const pendingItem = assistedItem()
+  assert.equal(pendingItem.stoppable, true)
+  assert.equal(await activities.stop(commandAgent.session.id, pendingItem.id), false)
+  assert.equal(auxiliary.at(-1).signal.aborted, false)
+  assert.equal(await activities.stop(agent.session.id, pendingItem.id), true)
+  assert.equal(auxiliary.at(-1).signal.aborted, true)
+  assert.equal(assistedItem().status, 'canceled')
   const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
+  heldAuxiliary = false
+  await send(createUserMessage({ content: [{ type: 'text', text: 'retry pending material' }], source: { kind: 'user' } }))
+  agent.model.select({ provider: 'fixture', model: 'empty-output' })
+  await assistTool('assist')
+  await t.waitFor(() => assert.equal(assistedItem()?.status, 'failed'))
+  assert.ok(assistedItem().details.description.length > 0)
+  agent.model.select(selection)
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '关闭不能丢失子任务范围上限')
   await manage({ action: 'enable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
   await root.subagents.drainDescendants([agent])
+  deliveryService.detached('alice', agent)
+  assert.equal(assistedItem(), undefined)
   excluded.add(agent.id)
   const beforeRelease = owner.status(dir).binding.histories.length
   agent.send(createUserMessage({ content: [{ type: 'text', text: 'RELEASED MATERIAL' }], source: { kind: 'user' } }), 'next-turn', true)
@@ -867,6 +914,62 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: 'AFTER DISABLE' }], source: { kind: 'user' } }))
   assert.equal(owner.status(dir).binding.histories.length, count)
   assert.equal((await call()).isError, true)
+})
+
+test('会话面板停止所属会话的维护周期并在卸载后清除索引活动', { timeout: 10000 }, async t => {
+  const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-maintenance-activity-'))
+  t.after(async () => { await root.fiber.dispose(); rmSync(home, { recursive: true, force: true }) })
+  const dir = join(home, 'alice')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  writeFileSync(join(dir, 'data', 'SELF.src.md'), 'Maintenance fixture')
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
+  const host = { root: home, target: () => ({ id: 'alice', dir }) }
+  const activities = installSessionActivities(root)
+  installSoulRuntime(root, host, () => ['alice'], () => undefined)
+  root.provide(SESSION_ACTIVITIES_SERVICE, activities)
+  const first = await root.agents.create({ sessionId: 'maintenance-first' })
+  const other = await root.agents.create({ sessionId: 'maintenance-other' })
+  const agent = first.agent
+  const service = root.get(SOUL_MAINTENANCE_SERVICE)
+  const mount = { agent, sourceModuleId: 'alice', sourceModuleDir: dir }
+  const config = { enabled: true, audience: 'all', wake: false, budgetBytes: 12288, intervalMs: 60000 }
+  const resume = Promise.withResolvers()
+  const busy = agent.runMaintenance(() => resume.promise)
+  const release = service.mount(agent.ctx, config, mount)
+  const cycle = service.tick('alice')
+  const item = () => activities.snapshot(agent.session.id).items[0]
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    const waiting = item()
+    assert.equal(waiting?.status, 'waiting')
+    assert.equal(waiting.navigate.moduleId, 'alice')
+    assert.deepEqual(activities.snapshot(other.agent.session.id).items, [])
+    assert.equal(await activities.stop(other.agent.session.id, waiting.id), false)
+    assert.equal(await activities.stop(agent.session.id, waiting.id), true)
+    await cycle
+    assert.equal(item().status, 'canceled')
+  } finally { resume.resolve(); await busy }
+
+  await service.tick('alice')
+  assert.equal(item().status, 'failed')
+  const retrieval = root.get(toolServiceName('retrieval'))
+  const releaseRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, mount)
+  const stages = new Set()
+  const unsubscribe = activities.subscribe(agent.session.id, snapshot => stages.add(snapshot.items[0]?.status))
+  await service.tick('alice')
+  assert.ok(stages.has('running'))
+  assert.equal(item().status, 'done')
+  release()
+  assert.equal(item(), undefined)
+  unsubscribe()
+  releaseRetrieval()
+  await first.dispose()
+  await other.dispose()
 })
 
 test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeout: 10000 }, async t => {

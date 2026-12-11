@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- 最低支持 DSH `0.3.0-alpha.1`。适配多执行主机、部署人设热更新，以及从回退或派生会话装配人设与记忆的行为。
+- 会话面板和标题栏会话岛可显示 Soul 辅助整理与维护进度。在面板中可查看用量、耗时或失败详情，定位来源模块，并停止当前任务。[会话面板](docs/ui-architecture.md#会话面板与会话岛)
+- 会话事件序号和活跃时间使用宿主会话状态，离线历史按页读取。工作台支持进程级 `ptc-disable-node-api` 规则，PTC 工具使用绑定主机并传递取消信号。[宿主控制](docs/subsystems/engine-host-controls.md#进程控制与宿主权限)
+
 ## [6.4.0] - 2026-12-11
 
 - **宿主兼容**：最低支持 DSH `0.2.3-alpha.4`。继续使用 DSH `0.2.2-rc.2` 时请保留插件 `6.3.1`。CLI 需要 Node.js `^24.22.3 || >=26.13.1`。自行维护预设或 overlay 的部署需迁移旧工具注册表引用，见[安装说明](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/v6.4.0/README.md#安装)。

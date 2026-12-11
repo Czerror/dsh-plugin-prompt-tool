@@ -165,11 +165,11 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
   return {
     search: (input: RetrievalQuery, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project).search(input), signal),
     open: (reference: RetrievalReference, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project).open(reference), signal),
-    refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project).refresh(), signal),
+    refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal),
   }
 }
 function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: LoadRetrievalSession | undefined, verifyEvidence: (() => Promise<void>) | undefined,
-  project: (id: string, events: readonly RetrievalEvent[]) => ReturnType<ReturnType<typeof createRetrievalEventProjection>>) {
+  project: (id: string, events: readonly RetrievalEvent[]) => ReturnType<ReturnType<typeof createRetrievalEventProjection>>, signal?: AbortSignal) {
   const indexes = new Map<string, { events: readonly RetrievalEvent[]; rows: { seq: number; content: string }[]; projection: ReturnType<ReturnType<typeof createRetrievalEventProjection>> }>()
   const referenceOf = (scope: RetrievalScope, id: string, event: RetrievalEvent, content: string, start: number, end: number): SessionReference => ({
     kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [event.seq], start, end,
@@ -180,11 +180,16 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir || (current.session?.id !== id && !current.sessions?.includes(id))) throw new Error('检索会话未授权')
   }
   async function authorizedSession(scope: RetrievalScope, id: string): Promise<RetrievalSession> {
+    signal?.throwIfAborted()
     assertSessionAuthorized(scope, id)
     if (scope.session?.id === id) return scope.session
     if (!scope.sessions?.includes(id)) throw new Error('检索会话未授权')
     let session: RetrievalSession | undefined
-    try { session = await loadSession?.(id) } catch { throw new Error('授权会话不可读取') }
+    try { session = await loadSession?.(id, signal) } catch {
+      signal?.throwIfAborted()
+      throw new Error('授权会话不可读取')
+    }
+    signal?.throwIfAborted()
     assertSessionAuthorized(scope, id)
     if (!session || session.id !== id) throw new Error('授权会话不可读取')
     return session
@@ -415,12 +420,14 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       return { reference, content: content.slice(reference.start, reference.end) }
     },
     async refresh() {
+      signal?.throwIfAborted()
       const scope = scopeOf(), files = filePaths(scope)
       for (const path of files) fileContent(scope, path)
       let events = 0
       const ids = sessionIds(scope)
       for (const id of ids) events += (await indexSession(scope, id)).rows.length
       await verifyEvidence?.()
+      signal?.throwIfAborted()
       for (const id of indexes.keys()) if (!ids.has(id)) indexes.delete(id)
       return { state: 'ready' as const, files: files.length, sessions: ids.size, events }
     },

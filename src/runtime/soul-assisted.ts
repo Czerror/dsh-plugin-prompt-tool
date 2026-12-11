@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -9,6 +10,10 @@ import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readSoulLedgerProjection } from '../host/soul-ledger.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
+import type { SessionActivityStatus } from '../shared/session-activities.ts'
+import { waitForAgentIdle } from './agent-idle.ts'
+import { createPushSessionActivityProducer } from './session-activities.ts'
+import type { SessionActivityProducerItem } from './session-activities.ts'
 
 declare module '@deepseek-ai/dsh-llm' { interface LlmRequestPurposeMap { 'soul-continuity-organize': true } }
 export const ASSISTED_PURPOSE = 'soul-continuity-organize'
@@ -30,11 +35,97 @@ const usageTokens = (usage: TokenUsage | undefined): number | undefined => {
   return Math.max(values.reduce((sum, value) => sum + value, 0), usage.totalTokens ?? 0)
 }
 
+interface AssistedJob {
+  readonly id: string
+  readonly key: string
+  readonly moduleId: string
+  readonly rootSessionId: string
+  readonly sessionIds: ReadonlySet<string>
+  readonly controller: AbortController
+  readonly time: number
+  readonly observation: Record<string, unknown>
+  description?: string
+  backlog?: boolean
+  tokens?: number
+  durationMs?: number
+  estimated?: boolean
+}
+
+const activityLabel = 'Soul 辅助整理'
+const backlogNotice = '待整理材料已积压，请查看整理状态。原始记录已保留。'
+const activityPhases: ReadonlyMap<unknown, readonly [SessionActivityStatus, string]> = new Map([
+  ['preparing', ['running', '准备材料']],
+  ['generating', ['running', '生成整理正文']],
+  ['candidate', ['running', '提交整理候选']],
+  ['published', ['done', '已发布']],
+  ['cancelled', ['canceled', '已取消']],
+  ['failed', ['failed', '整理失败']],
+  ['unavailable', ['attention', '模型路由不可用']],
+])
+
+function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined {
+  const { state, error } = job.observation
+  const phase = state === 'candidate' && error !== undefined
+    ? activityPhases.get('failed')
+    : activityPhases.get(state) ?? (state === 'deferred' && job.backlog ? ['attention', '材料待整理'] as const : undefined)
+  if (!phase) return undefined
+  const [status, statusText] = phase
+  return {
+    id: job.id,
+    time: job.time,
+    text: `${activityLabel} · ${job.moduleId}`,
+    status,
+    stoppable: status === 'running' && !job.controller.signal.aborted,
+    navigate: { kind: 'workbench', moduleId: job.moduleId },
+    details: {
+      title: activityLabel,
+      statusText,
+      description: [...(job.description ? [job.description] : []), ...(job.estimated ? ['用量为预估值。'] : [])],
+      usage: { tokens: job.tokens, durationMs: job.durationMs },
+    },
+  }
+}
+
 export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeOwner | undefined, source: (id: string, agent: Agent) => string, admit: (id: string, agent: Agent) => Promise<void>) {
-  const running = new Map<string, { controller: AbortController; root: string; agent: Agent; moduleId: string; work: Promise<void> }>()
-  const observations = new Map<string, Record<string, unknown>>()
+  const running = new Map<string, AssistedJob>()
+  const observations = new Map<string, AssistedJob>()
+  const bySession = new Map<string, Set<AssistedJob>>()
   const cancelHooks = new Map<Agent, { aborts: Set<() => void>; release: () => void }>()
   let active = true
+  const activities = createPushSessionActivityProducer({
+    id: 'soul-assisted',
+    label: activityLabel,
+    stop(sessionId, id) {
+      const job = [...(bySession.get(sessionId) ?? [])].find(job => job.id === id)
+      if (!job || running.get(job.key) !== job || !activityItem(job)?.stoppable) return false
+      job.controller.abort(new Error('用户从会话面板停止'))
+      return true
+    },
+  })
+  const producer = {
+    ...activities.producer,
+    list(sessionId: string) {
+      const items: SessionActivityProducerItem[] = []
+      for (const job of bySession.get(sessionId) ?? []) {
+        const item = activityItem(job)
+        if (item) items.push(item)
+      }
+      return items
+    },
+  }
+  const publish = (job: AssistedJob, previous?: AssistedJob) => {
+    if (!active || observations.get(job.key) !== job) return
+    const sessionIds = previous ? new Set([...job.sessionIds, ...previous.sessionIds]) : job.sessionIds
+    for (const sessionId of sessionIds) activities.notify(sessionId)
+  }
+  const remove = (job: AssistedJob) => {
+    observations.delete(job.key)
+    for (const sessionId of job.sessionIds) {
+      const jobs = bySession.get(sessionId)
+      jobs?.delete(job)
+      if (jobs?.size === 0) bySession.delete(sessionId)
+    }
+  }
   const attachCancel = (target: Agent, abort: () => void) => {
     let hook = cancelHooks.get(target)
     if (!hook) {
@@ -63,7 +154,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   const status = (id: string, agent: Agent): Record<string, unknown> => {
     try {
       const { owner, key, directory } = identity(id, agent)
-      const view: Record<string, unknown> = { state: 'idle', ...observations.get(key), budget: owner.assisted.read(key) }
+      const view: Record<string, unknown> = { state: 'idle', ...observations.get(key)?.observation, budget: owner.assisted.read(key) }
       try { if (!owner.recording(directory, agent.session.id).pending) delete view.notice }
       catch {}
       return view
@@ -77,16 +168,50 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
     if (running.has(key)) return status(id, agent)
     const controller = new AbortController(), signal = controller.signal
     const observation: Record<string, unknown> = { state: 'preparing', estimated: true }
-    observations.set(key, observation)
+    const job: AssistedJob = {
+      id: randomUUID(), key, moduleId: id, rootSessionId: participant.rootSessionId,
+      sessionIds: new Set([agent.session.id, participant.rootSessionId]),
+      controller, time: Date.now(), observation,
+    }
+    const previous = observations.get(key), activityStarted = performance.now()
+    const releases: Array<() => void> = []
+    let limits: AssistedLimits | undefined
+    let reservation: string | undefined, started: number | undefined, elapsedMs: number | undefined, usage: TokenUsage | undefined, committing = false, overrun = false, streamed = false
+    let failure = '整理材料准备失败。'
+    const abort = (reason: string) => controller.abort(new Error(reason))
+    const releaseResources = () => { for (const release of releases.splice(0).reverse()) release() }
+    const measureActivity = () => {
+      job.durationMs = Math.ceil(performance.now() - activityStarted)
+      const actual = streamed || overrun ? usageTokens(usage) : undefined
+      if (actual !== undefined) {
+        job.tokens = actual
+        job.estimated = false
+      }
+    }
+    const cancelled = () => {
+      if (observation.state === 'published') return
+      observation.state = 'cancelled'
+      observation.reason = String(signal.reason)
+      job.description = signal.reason instanceof Error ? signal.reason.message : '整理已取消。'
+      measureActivity()
+      releaseResources()
+      publish(job)
+    }
+    const setState = (state: string) => {
+      observation.state = state
+      publish(job)
+    }
+    signal.addEventListener('abort', cancelled, { once: true })
+    if (previous) remove(previous)
+    observations.set(key, job)
+    running.set(key, job)
+    for (const sessionId of job.sessionIds) {
+      let jobs = bySession.get(sessionId)
+      if (!jobs) bySession.set(sessionId, jobs = new Set())
+      jobs.add(job)
+    }
     const work = Promise.resolve().then(async () => {
-      const releases: Array<() => void> = []
-      let reservation: string | undefined, started: number | undefined, elapsedMs: number | undefined, usage: TokenUsage | undefined, committing = false, overrun = false, streamed = false
       let rootSession: RetrievalSession | undefined
-      const limits = limitsOf(directory)
-      const abort = (reason: string) => controller.abort(new Error(reason))
-      const releaseResources = () => { for (const release of releases.splice(0).reverse()) release() }
-      const cancelled = () => { observation.state = 'cancelled'; observation.reason = String(signal.reason); releaseResources() }
-      signal.addEventListener('abort', cancelled, { once: true })
       const valid = () => {
         signal.throwIfAborted()
         if (!active || knowledge() !== owner || source(id, agent) !== directory) throw new Error('辅助整理所属模块已变化')
@@ -95,10 +220,24 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         if (rootSession && latestHuman?.data?.id !== participant.rootMessageId) throw new Error('子任务所属根用户回合已失效')
       }
       try {
+        valid()
+        const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
+        for (const target of new Set([agent, agents?.get(participant.rootSessionId)].filter((value): value is Agent => !!value))) {
+          releases.push(attachCancel(target, () => abort('用户取消')))
+        }
+        const jobLimits = limitsOf(directory)
+        limits = jobLimits
         const records = await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => owner.records(directory, agent.session.id).filter(row => row.pending))
         valid()
-        if (!records.length) { observation.state = 'no-work'; await owner.assisted.backlog(key, participant.rootMessageId!, false, limits); return }
-        if (await owner.assisted.backlog(key, participant.rootMessageId!, true, limits)) observation.notice = '持续三个新用户回合仍有待整理材料，请查看整理状态；正常记录已保留。'
+        if (!records.length) {
+          await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
+          valid()
+          setState('no-work')
+          return
+        }
+        const backlogReached = await owner.assisted.backlog(key, participant.rootMessageId!, true, jobLimits)
+        valid()
+        if (backlogReached) observation.notice = backlogNotice
         const selected: Array<{ ref: string; source: string; record: unknown; material: unknown }> = [], omitted: string[] = []
         const entries = readSoulLedgerProjection(directory).entries
         await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, async () => {
@@ -111,35 +250,60 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
             const entry = entries.find(entry => entry.id === row.entryId)
             if (!entry || (entry.origin as { operation?: string } | undefined)?.operation !== row.operation) throw new Error('待整理账本条目已变化')
             const fragment = { ref: row.entryId, source: row.sourceId, record: entry, material: event }
-            if (selected.length && estimate(rules + JSON.stringify([...selected, fragment])) > limits.inputTarget) omitted.push(row.entryId)
+            if (selected.length && estimate(rules + JSON.stringify([...selected, fragment])) > jobLimits.inputTarget) omitted.push(row.entryId)
             else selected.push(fragment)
           }
         })
         valid()
         const text = JSON.stringify({ materials: selected, omitted }), inputTokens = estimate(rules + text)
         observation.inputTokens = inputTokens; observation.omitted = omitted
+        job.tokens = inputTokens + jobLimits.outputTokens
+        job.estimated = true
         const selection = agent.model.current(), llm = ctx.get('llm') as Llm | undefined
-        if (!selection || !llm) { observation.state = 'unavailable'; observation.reason = '当前会话合法模型路由不可用'; observation.notice = observation.reason; return }
-        const call = await llm.prepareCall({ ...selection, maxTokens: limits.outputTokens }, signal)
-        if (call.config.maxTokens !== limits.outputTokens) { observation.state = 'unavailable'; observation.reason = '当前路由不能约束辅助输出上限'; observation.notice = observation.reason; return }
+        const routeUnavailable = (reason: string) => {
+          job.description = reason
+          observation.reason = reason
+          observation.notice = reason
+          measureActivity()
+          setState('unavailable')
+        }
+        if (!selection || !llm) { routeUnavailable('当前会话合法模型路由不可用'); return }
+        let call: Awaited<ReturnType<Llm['prepareCall']>>
+        try {
+          call = await llm.prepareCall({ ...selection, maxTokens: jobLimits.outputTokens }, signal)
+        } catch {
+          valid()
+          routeUnavailable('无法准备当前会话的辅助模型调用。')
+          return
+        }
         valid()
-        const reserved = await owner.assisted.reserve(key, participant.rootMessageId!, inputTokens, limits)
-        if (reserved.state !== 'reserved') { observation.state = reserved.state; observation.reason = reserved.reason; return }
+        if (call.config.maxTokens !== jobLimits.outputTokens) { routeUnavailable('当前路由不能约束辅助输出上限'); return }
+        failure = '无法预留辅助整理预算。'
+        const reserved = await owner.assisted.reserve(key, participant.rootMessageId!, inputTokens, jobLimits)
+        if (reserved.state !== 'reserved') {
+          valid()
+          observation.reason = reserved.reason
+          job.backlog = backlogReached || owner.assisted.read(key).notified
+          if (job.backlog) job.description = backlogNotice
+          measureActivity()
+          setState(reserved.state)
+          return
+        }
         reservation = reserved.id
         valid()
+        failure = '无法监视整理材料及其授权。'
         releases.push(owner.onChange(() => { if (!committing) try { valid() } catch { abort('来源或授权变化') } }))
         const watcher = watch(initial.access.binding!.root, { recursive: true }, () => {
           if (!committing) void owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => { owner.sources(directory, agent.session.id); valid() }).catch(() => abort('知识来源被替换'))
         })
         watcher.on('error', () => abort('知识来源监视不可用'))
         releases.push(() => watcher.close())
-        const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
-        for (const target of new Set([agent, agents?.get(participant.rootSessionId)].filter((value): value is Agent => !!value))) {
-          releases.push(attachCancel(target, () => abort('用户取消')))
-        }
-        const timer = setTimeout(() => abort('辅助整理达到单次时限'), limits.timeoutMs)
+        const timer = setTimeout(() => abort('辅助整理达到单次时限'), jobLimits.timeoutMs)
         timer.unref(); releases.push(() => clearTimeout(timer))
-        observation.state = 'generating'; started = performance.now()
+        failure = '辅助模型调用失败。'
+        started = performance.now()
+        setState('generating')
+        valid()
         let candidate = '', finished = false
         for await (const chunk of call.stream({ ...call.config, sessionId: agent.session.id, purpose: ASSISTED_PURPOSE, system: rules, messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], signal })) {
           if (chunk.type === 'usage') usage = chunk.usage
@@ -151,47 +315,100 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         clearTimeout(timer)
         streamed = true
         valid()
-        if (!finished || !candidate.trim()) throw new Error('辅助模型未返回完整正文')
-        if (usage && usage.outputTokens > limits.outputTokens) { overrun = true; throw new Error('模型实际输出超过请求上限，候选拒绝') }
-        observation.state = 'candidate'
-        await agent.whenIdle(); valid()
+        if (!finished || !candidate.trim()) {
+          failure = '辅助模型未返回完整正文。'
+          throw new Error(failure)
+        }
+        if (usage && usage.outputTokens > jobLimits.outputTokens) {
+          overrun = true
+          failure = '模型实际输出超过请求上限，候选已拒绝。'
+          throw new Error(failure)
+        }
+        measureActivity()
+        failure = '整理候选提交失败。'
+        setState('candidate')
+        valid()
+        await waitForAgentIdle(agent, signal)
+        valid()
         await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => agent.runMaintenance(async activitySignal => {
           valid()
           committing = true
           const result = await owner.consolidate(directory, agent.session.id, { text: candidate, refs: selected.map(row => row.ref), expectedRevision: initial.access.consolidationRevision! }, AbortSignal.any([signal, activitySignal]), valid)
+          if (result.state !== 'published') signal.throwIfAborted()
           Object.assign(observation, result)
+          if (result.state === 'candidate' && result.error !== undefined) job.description = '整理候选已保存，提交失败。'
+          if (result.state === 'published') delete job.description
+          measureActivity()
+          publish(job)
         }))
-        if (observation.state === 'published' && !await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => owner.recording(directory, agent.session.id).pending)) await owner.assisted.backlog(key, participant.rootMessageId!, false, limits)
+        if (observation.state === 'published' && !await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => owner.recording(directory, agent.session.id).pending)) await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
       } catch (error) {
-        observation.state = signal.aborted ? 'cancelled' : 'failed'
-        observation.reason = String(error)
-        observation.notice = '辅助整理受阻：' + String(error) + '；原始记录保留，请查看整理状态。'
+        if (observation.state !== 'published') {
+          observation.reason = String(error)
+          observation.notice = '辅助整理受阻：' + String(error) + '；原始记录保留，请查看整理状态。'
+          if (!signal.aborted) {
+            job.description = failure
+            measureActivity()
+            setState('failed')
+          }
+        }
       } finally {
         signal.removeEventListener('abort', cancelled)
         releaseResources()
-        if (reservation) {
+        measureActivity()
+        publish(job)
+        if (reservation && limits) {
           try { await owner.assisted.settle(key, reservation, String(observation.state), elapsedMs ?? (started === undefined ? 0 : performance.now() - started), streamed || overrun ? usageTokens(usage) : undefined, limits, typeof observation.reason === 'string' ? observation.reason : undefined, overrun) }
           catch (error) { observation.settlementError = String(error) }
         }
         running.delete(key)
       }
     })
-    running.set(key, { controller, root: participant.rootSessionId, agent, moduleId: id, work })
-    void work.catch(error => { observation.state = 'failed'; observation.reason = String(error); running.delete(key) })
+    void work.catch(error => {
+      running.delete(key)
+      observation.reason = String(error)
+      job.description = failure
+      setState('failed')
+    })
+    publish(job, previous)
     return status(id, agent)
   }
   const offInbox = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
     if (message.source.kind !== 'user') return
-    for (const job of running.values()) if (job.root === agent.session.id) job.controller.abort(new Error('新用户输入'))
-  })
+    for (const job of running.values()) if (job.rootSessionId === agent.session.id) job.controller.abort(new Error('新用户输入'))
+  }, { global: true })
   const offInput = ctx.on('session/event', (session, event) => {
     if (event.type !== 'user/message' || (event.data as { source?: { kind?: string } }).source?.kind !== 'user') return
-    for (const job of running.values()) if (job.root === session.id) job.controller.abort(new Error('新用户输入'))
-  })
-  const offDisposed = ctx.on('agent/disposed', ({ agent }) => {
-    for (const job of running.values()) if (job.agent === agent || job.root === agent.session.id) job.controller.abort(new Error('会话已释放'))
-  })
-  return { request, status,
-    detached(id: string, agent: Agent) { for (const job of running.values()) if (job.moduleId === id && (job.agent === agent || job.root === agent.session.id)) job.controller.abort(new Error('来源模块已释放')) },
-    dispose() { active = false; offInbox(); offInput(); offDisposed(); for (const job of running.values()) job.controller.abort(new Error('模块已释放')); for (const hook of cancelHooks.values()) hook.release() } }
+    for (const job of running.values()) if (job.rootSessionId === session.id) job.controller.abort(new Error('新用户输入'))
+  }, { global: true })
+  const releaseSession = (sessionId: string, reason: string, moduleId?: string) => {
+    for (const job of bySession.get(sessionId) ?? []) {
+      if (moduleId !== undefined && job.moduleId !== moduleId) continue
+      remove(job)
+      job.controller.abort(new Error(reason))
+      for (const id of job.sessionIds) activities.notify(id)
+    }
+  }
+  const offDisposed = ctx.on('agent/disposed', ({ agent }) => releaseSession(agent.session.id, '会话已释放'), { global: true })
+  return {
+    request,
+    status,
+    producer,
+    detached(id: string, agent: Agent) {
+      releaseSession(agent.session.id, '来源模块已释放', id)
+    },
+    dispose() {
+      active = false
+      offInbox()
+      offInput()
+      offDisposed()
+      const sessionIds = [...bySession.keys()]
+      observations.clear()
+      bySession.clear()
+      for (const sessionId of sessionIds) activities.notify(sessionId)
+      activities.dispose()
+      for (const job of running.values()) job.controller.abort(new Error('模块已释放'))
+      for (const hook of cancelHooks.values()) hook.release()
+    },
+  }
 }
