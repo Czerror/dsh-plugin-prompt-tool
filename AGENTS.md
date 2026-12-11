@@ -9,7 +9,7 @@
 | 当前问题 | 查阅入口 |
 | --- | --- |
 | 客户端分层、画布、状态、Bridge、控件或 UI 验收 | [UI 架构与专题](docs/ui-architecture.md) |
-| module.yml、预设存储、writePreset 或迁移 | [参数架构与专题](docs/architecture-params.md) |
+| 模块定义、具名规则文件或迁移 | [参数架构与专题](docs/architecture-params.md) |
 | 变量空值、作用域、模板求值或赋值 | [变量与模板事务](docs/subsystems/variables.md) |
 | 引擎、晋升、PTC、插入点、组合来源或重建契约 | [引擎复用](docs/engine-reuse.md)；编辑组合声明时查 [dsh-module](skills/dsh-module/SKILL.md) 的对应规则 |
 | SillyTavern、角色卡或世界书转换契约 | 在 `F:\ai\other\SillyTavern` 定位相关 API/实现，结合 [转换约定](docs/SillyTavern.md) 的对应部分 |
@@ -55,7 +55,7 @@
 
 ### 配置、写盘与安全
 
-- `module.yml` 是具体预设行为的单一来源；settings 只承载部署轴，复杂数据和大文本走文件或 loopback bridge。
+- 已安装模块按 [ADR-0017](docs/adr/0017-named-rule-files.md) 读写 `rules/`。仅整个目录缺失时从根 `module.yml` 恢复。settings 只承载部署配置，复杂数据和大文本走文件或 loopback bridge。
 - YAML 用 Document API 保留注释与未知字段；写盘先完整生成临时目录再原子 rename，system 目录只读。
 - 默认只写 `DSH_HOME` 下本插件拥有的状态、生成目录和指令策略文件，不清理其他用户或官方文件。共享引擎由插件包提供，不物化 `.engine/`，不写引擎指纹。
 - 预设行为、指令正文、指令策略分别拥有。AGENTS.md、CLAUDE.md 及 `.local` 变体是用户文件；仅用户授权、当前会话上下文白名单命中且版本校验通过时，替换目标文件本身。保留未知改动，官方/只读目录不写；正文不复制进 module.yml、settings、生成目录或策略文件。

@@ -15,7 +15,6 @@ export function atomicWriteTextFile(file: string, content: string, options: {
   const namedTemporary = `.${basename(file)}.tmp-${uuid}`
   const temporary = join(dirname(file), Buffer.byteLength(namedTemporary) <= 255 ? namedTemporary : `.tmp-${uuid}`)
   try {
-    // 暂存先限属主访问，设置目标权限后再替换。
     writeFileSync(temporary, content, mode === undefined
       ? { encoding: 'utf8', flag: 'wx', mode: DEFAULT_MODE }
       : { encoding: 'utf8', flag: 'wx', mode: 0o600 })
