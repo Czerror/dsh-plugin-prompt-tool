@@ -20,29 +20,12 @@ export interface RetrievalStatus {
   events?: number
 }
 
-const LAST_USER_KEY = 'promptToolRetrievalLastUser'
-
-function latestUserSeq(agent: Agent): number {
-  const state = agent.ctx.get('sessionData')?.getState(agent.session.readonlyView(), LAST_USER_KEY)
-  if (state?.meta.registered && !state.meta.error && typeof state.value === 'number') return state.value
-  return agent.session.snapshotEvents().findLast(isRetrievalUserEvent)?.seq ?? -1
-}
-
 export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
   const tools = ctx.get('tools')
   if (tools === undefined) throw new Error('检索工具注册需要 tools 服务')
   const disposers: Array<() => void> = []
   const dispose = (): void => { for (const off of disposers.splice(0).reverse()) off() }
   try {
-    const state = ctx.inject(['sessionData'], scope => {
-      const registration = scope.sessionData.register<string, number>({
-        key: LAST_USER_KEY,
-        init: () => -1,
-        apply: (seq, event) => isRetrievalUserEvent(event) ? event.seq : seq,
-      })
-      scope.effect(() => () => registration())
-    })
-    disposers.push(() => { void state.dispose() })
     disposers.push(tools.register(defineTool({
         name: MODULE_TOOL_NAMES.search,
         description: '搜索 moduleId 声明模块已授权的文件、账本或历史会话。结果中的 reference 可交 module_open 回取相同原文。',
@@ -75,7 +58,10 @@ export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: T
   return dispose
 }
 
-export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target'>, loadSession?: LoadRetrievalSession, knowledge?: () => SoulKnowledgeOwner | undefined) {
+export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target'>, loadSession?: LoadRetrievalSession,
+  knowledge?: () => SoulKnowledgeOwner | undefined, readLatestUserSeq?: (agent: Agent) => number | undefined) {
+  const latestUserSeq = (agent: Agent) => readLatestUserSeq?.(agent)
+    ?? agent.session.snapshotEvents().findLast(isRetrievalUserEvent)?.seq ?? -1
   type Declaration = { config: RetrievalConfig; dir: string }
   type State = { modules: Map<string, Map<symbol, Declaration>>; indexes: Map<string, ReturnType<typeof createModuleRetrieval>>; observations: Map<string, RetrievalStatus>; dispose: () => void }
   const agents = new WeakMap<Agent, State>()

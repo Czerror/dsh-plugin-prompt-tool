@@ -17,6 +17,7 @@ import { readSoulDiagnostics } from '../host/soul-diagnostics.ts'
 import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
+import { isRetrievalUserEvent } from '../host/module-retrieval.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { evaluateTemplate } from '../../engine/template-evaluation.mjs'
 import { interpolateVariables, stripUnresolvedRefs } from '../../engine/interpolate.mjs'
@@ -76,22 +77,26 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     source(id, agent)
   }
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
-  const activityKey = 'promptToolSoulActivity'
-  let readActivity: ((agent: Agent) => number | null | undefined) | undefined
+  type SessionActivity = { time: number | null; latestUserSeq: number }
+  const activityKey = 'promptToolSoulSessionActivity'
+  let readActivity: ((agent: Agent) => SessionActivity | undefined) | undefined
   ctx.inject(['sessionData'], scope => {
     const sessionData = scope.sessionData
-    const registration = sessionData.register<string, number | null>({
+    const registration = sessionData.register<string, SessionActivity>({
       key: activityKey,
-      init: () => null,
-      apply: (state, event) => (activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state),
+      init: () => ({ time: null, latestUserSeq: -1 }),
+      apply: (state, event) => {
+        if (!activityEventTypes.has(event.type)) return state
+        const time = Number.isFinite(event.time) ? event.time : state.time
+        const latestUserSeq = isRetrievalUserEvent(event) ? event.seq : state.latestUserSeq
+        return time === state.time && latestUserSeq === state.latestUserSeq ? state : { time, latestUserSeq }
+      },
     })
-    let handle: SessionStateHandle<number | null> | undefined
-    const read = (agent: Agent): number | null | undefined => {
+    let handle: SessionStateHandle<SessionActivity> | undefined
+    const read = (agent: Agent): SessionActivity | undefined => {
       if (handle !== undefined) return handle.stateOf(agent.session)
       const entry = sessionData.getState(agent.session.readonlyView(), activityKey)
-      if (!entry?.meta.registered || entry.meta.error) return undefined
-      const time = entry.value
-      if (time === null || typeof time === 'number') return time
+      if (entry?.meta.registered && !entry.meta.error) return entry.value as SessionActivity
     }
     readActivity = read
     void registration.then(value => {
@@ -102,11 +107,12 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       return registration()
     })
   })
+  const sessionActivityOf = (agent: Agent): SessionActivity | undefined => {
+    try { return readActivity?.(agent) } catch { return undefined }
+  }
   const activityOf = (agent: Agent): string | null => {
-    try {
-      const time = readActivity?.(agent)
-      if (time !== undefined) return time === null ? null : new Date(time).toISOString()
-    } catch {}
+    const time = sessionActivityOf(agent)?.time
+    if (time !== undefined) return time === null ? null : new Date(time).toISOString()
     const events = agent.session.snapshotEvents()
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i]!
@@ -131,7 +137,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
     return value
   }
-  const retrieval = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge)
+  const retrieval = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
+    agent => sessionActivityOf(agent)?.latestUserSeq)
   const maintenance = createSoulMaintenanceProvider(ctx, { refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
   ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
     const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
