@@ -39,6 +39,7 @@ export const BRIDGE_REQUEST_FIELDS = {
   moduleCapability: { fields: ['action', 'capabilityId', 'recipeId', 'expectedModuleId', 'refreshOnly'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },
   ruleDiagnostics: { fields: [] },
+  sessionActivityStop: { fields: ['sessionId', 'itemId'] },
 } as const satisfies Record<BridgeEndpointKey, RequestFieldRule>
 
 type FieldRuleOf<K extends BridgeEndpointKey> = (typeof BRIDGE_REQUEST_FIELDS)[K]

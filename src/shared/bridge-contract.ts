@@ -48,6 +48,7 @@ export const BRIDGE_ENDPOINTS = {
   moduleCapability: '/module-capability',
   contextActivationDiagnostics: '/context-activation-diagnostics',
   ruleDiagnostics: '/rule-diagnostics',
+  sessionActivityStop: '/session-activity-stop',
 } as const
 
 export type BridgeEndpoint = (typeof BRIDGE_ENDPOINTS)[keyof typeof BRIDGE_ENDPOINTS]
@@ -90,6 +91,7 @@ export const BRIDGE_SUBJECT_POLICY = {
   moduleCapability: 'required',
   contextActivationDiagnostics: 'none',
   ruleDiagnostics: 'none',
+  sessionActivityStop: 'none',
 } satisfies Record<BridgeEndpointKey, BridgeSubjectPolicy>
 
 export const MODULE_SUBJECT_CONFLICT = 'module-subject-conflict'
@@ -163,6 +165,7 @@ export interface BridgeRequestMap {
   ) & { expectedModuleId?: string; refreshOnly?: boolean }
   contextActivationDiagnostics: { sessionId?: string } | undefined
   ruleDiagnostics: undefined
+  sessionActivityStop: { sessionId: string; itemId: string }
 }
 
 export interface BridgeSettingsView {
@@ -361,6 +364,7 @@ export interface BridgeValueMap {
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[] } & PublicationFields
   contextActivationDiagnostics: { records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
+  sessionActivityStop: { stopped: boolean }
 }
 type AssertCoverage<K extends string, M extends object> =
   Exclude<K, keyof M> extends never
