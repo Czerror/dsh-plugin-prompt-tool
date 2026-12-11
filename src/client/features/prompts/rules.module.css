@@ -40,23 +40,24 @@
   overflow: hidden;
   gap: 8px;
   padding: 12px;
-  border: 1px solid #39495d;
-  border-radius: 10px;
-  background: #181f2a;
-  color: #e7edf6;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 8px 24px var(--dsw-alias-bg-mask-1);
 }
 .overviewBody { overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 2px 4px; }
-.overviewIdentity { display: grid; gap: 3px; color: #b5c2d4; }
-.overviewIdentity strong { font: 600 16px/22px system-ui, sans-serif; color: #f0f5fc; }
-.overviewBody code { font: 12px/17px ui-monospace, monospace; color: #a6c7f6; }
-.identityDetails { display: grid; grid-template-columns: fit-content(37%) minmax(0, 1fr); gap: 6px 14px; margin: 12px 0; padding-block: 12px; border-block: 1px solid #344151; }
-.identityDetails dt { color: #afbdcf; }
+.overviewIdentity { display: grid; gap: 3px; }
+.overviewIdentity strong { font: 600 16px/22px system-ui, sans-serif; }
+.overviewBody code { font: 12px/17px ui-monospace, monospace; color: var(--dsw-alias-label-secondary); }
+.identityDetails { display: grid; grid-template-columns: fit-content(37%) minmax(0, 1fr); gap: 6px 14px; margin: 12px 0; padding-block: 12px; border-block: 0.5px solid var(--dsw-alias-border-l2); }
+.identityDetails dt { color: var(--dsw-alias-label-secondary); }
 .identityDetails dd { margin: 0; }
-.identityDetails .pausedState { display: inline-block; margin-inline-start: 6px; }
-.overviewError { color: #ffb5b5; }
+.identityDetails .pausedState { display: inline-block; margin-inline-start: 6px; color: inherit; border: 0.5px solid var(--dsw-alias-border-l4); }
+.overviewError { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 78%, var(--dsw-alias-label-primary)); }
 .ruleOutline h4 { margin: 0 0 6px; font-size: 13px; }
 .ruleOutline ol { list-style: none; margin: 0; padding: 0; }
-.ruleOutline ol ol { margin-inline-start: 11px; padding-inline-start: 6px; border-inline-start: 1px solid #40516a; }
+.ruleOutline ol ol { margin-inline-start: 11px; padding-inline-start: 6px; border-inline-start: 0.5px solid var(--dsw-alias-border-l4); }
 .ruleOutline ol ol ol ol ol { margin-inline-start: 3px; padding-inline-start: 3px; }
 .outlineLink {
   display: grid;
@@ -67,7 +68,7 @@
   inline-size: 100%;
   min-block-size: 32px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: inherit;
   font: 500 13px/19px system-ui, sans-serif;
@@ -78,12 +79,18 @@
 .outlineLink::before { content: ""; inline-size: 8px; block-size: 8px; border: 1.5px solid #e9c777; rotate: 45deg; }
 .outlineLink[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; border-color: #a6c7f6; rotate: none; }
 .outlineLink[data-node-kind=action]::before { border-radius: 2px; border-color: #79d7ae; rotate: none; }
-.outlineLink code { max-inline-size: 14ch; color: #b5c2d4; }
-.ruleOutline [data-branch] > button { margin-block: 4px; color: #70d5ad; background: #1b302e; font-weight: 600; }
-.ruleOutline [data-branch=else] > button { color: #efc467; background: #332d22; }
-.ruleOutline [data-branch] > button::before { border-color: currentColor; }
-.ruleOutline .outlineLink:is(:hover, [aria-current]) { background: #293e5c; color: #f0f5fc; }
-.outlineLink:focus-visible { outline: 2px solid #a6c7f6; outline-offset: -2px; }
+.outlineLink code { max-inline-size: 14ch; }
+.ruleOutline [data-branch=then] { --branch-color: #70d5ad; }
+.ruleOutline [data-branch=else] { --branch-color: #efc467; }
+.ruleOutline [data-branch] > button {
+  margin-block: 4px;
+  color: color-mix(in srgb, var(--branch-color) 45%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--branch-color) 14%, var(--dsw-alias-bg-layer-2));
+  font-weight: 600;
+}
+.ruleOutline [data-branch] > button::before { border-color: var(--branch-color); }
+.ruleOutline .outlineLink:is(:hover, [aria-current]) { background: var(--dsw-alias-interactive-bg-hover-solid); color: var(--dsw-alias-label-primary); }
+.outlineLink:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 @media (pointer: coarse) { .outlineLink { min-block-size: 44px; } }
 .canvasStates { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; color: #b5c2d4; overflow-wrap: anywhere; }
 .canvasStates small { font-size: 11px; }
@@ -124,7 +131,7 @@
   .canvasSurface .definitionDrawer { inset-inline: 40px 8px; inline-size: auto; }
   .canvasSurface .ruleProperties, .canvasSurface .definitionDrawer[data-rule-drawer=identity] { inset-inline: auto 8px; }
   .ruleCanvas[data-node-open] {
-    --node-room: clamp(100px, 100% - var(--pt-canvas-top, 110px) - 400px, 136px);
+    --node-room: clamp(0px, 100% - var(--pt-canvas-top, 110px) - 400px, 136px);
     --library-top: calc((100% + var(--pt-canvas-top, 110px) + var(--node-room) - 64px) / 2);
   }
   .canvasSurface .ruleCanvas[data-node-open]:has([data-library-open]) .ruleProperties {
@@ -132,7 +139,7 @@
     inline-size: auto;
     overflow: auto;
   }
-  .ruleCanvas:has([data-library-open]) .inspectorBody, .ruleCanvas[data-node-open] .libraryBody { min-block-size: 64px; }
+  .canvasSurface .ruleCanvas[data-node-open]:has([data-library-open]) :is(.inspectorBody, .libraryBody) { min-block-size: 64px; }
   .canvasSurface .ruleCanvas[data-node-open] .canvasLibrary:not([hidden]),
   .ruleDetail:has(> :global([data-instruction-inspector])) .canvasLibrary:not([hidden]) {
     inset: var(--library-top, calc((100% + var(--pt-canvas-top, 110px)) / 2)) 8px 64px;

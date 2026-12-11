@@ -370,9 +370,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           <div className={css.toolbar}>
           <HintTooltip label={t('moduleSwitcher.name.edit')}>
             <button type="button" className={styles.moduleIconButton}
-              aria-label={t('moduleSwitcher.name.edit')} disabled={renameDisabled}
+              aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled}
               style={renameDisabled ? { cursor: 'default', opacity: 0.4 } : undefined}
-              onClick={() => setNameTarget(module)}>
+              onClick={renameDisabled ? undefined : () => setNameTarget(module)}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="m2 14 .75-3.25L11 2.5a1.77 1.77 0 0 1 2.5 2.5l-8.25 8.25L2 14Zm7.75-10.25 2.5 2.5" stroke="currentColor" strokeLinejoin="round" />
               </svg>
