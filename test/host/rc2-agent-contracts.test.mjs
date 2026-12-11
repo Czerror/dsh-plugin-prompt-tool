@@ -763,16 +763,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assisted.budget.attempts[0].estimated, false)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 0)
   await assistTool('assist')
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'), { timeout: 5000 })
   assert.equal(auxiliary.length, 1, '没有新增材料不重复整理')
   assert.equal((await call('same-root-more-material')).isError, false)
   await assistTool('assist')
-  for (let tries = 0; tries < 200; tries++) {
-    assisted = (await assistTool('status')).value.assistedConsolidation
-    if (assisted.state === 'no-work') await assistTool('assist')
-    if (assisted.state === 'deferred') break
-    await new Promise(resolve => setTimeout(resolve, 5))
-  }
-  assert.equal(assisted.state, 'deferred', JSON.stringify(assisted))
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
   assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
   backlogId = assistedItems()[0].id
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
@@ -883,11 +878,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
   const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await t.waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
-  const childItem = backlogItem(childId)
-  assert.equal(childItem?.status, 'attention')
-  assert.equal(childItem.id, backlogItem().id)
+  assert.equal(backlogItem(childId).id, backlogItem().id)
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   await interruptLearning(child, childResult.value.reference.entryId)
   const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
