@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session-data'
 import SystemPrompt, { PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
@@ -517,7 +518,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       record.stamp = stamp; record.content = content; record.committed = true
       const soul = ctx.get(SOUL_SELF_SERVICE) as { attached?: (id: string, agent: Agent, boundary: number) => Promise<void>; detached?: (id: string, agent: Agent) => void } | undefined
       for (const id of previousModuleIds) if (!record.moduleIds.includes(id)) soul?.detached?.(id, agent)
-      const boundary = agent.session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
+      const boundary = typeof agent.session.readonlyView === 'function' ? agent.session.readonlyView().seq - 1 : agent.session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
       for (const id of record.moduleIds) if (!previousModuleIds.includes(id)) {
         void soul?.attached?.(id, agent, boundary).catch(error => warnOnce(`Soul参与界线登记失败：${String(error)}`))
       }

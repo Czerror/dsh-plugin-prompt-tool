@@ -958,3 +958,194 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   await toolOwner.dispose()
   assert.equal(delegationLimitsStatus(parent, accepted, 'maxDepth').available, false)
 })
+
+test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量扫描', { timeout: 20000 }, async t => {
+  const root = new Context(), home = mkdtempSync(join(tmpdir(), 'pt-o1-activity-'))
+  const dir = join(home, 'modules', 'alice')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  materializeModuleDefinition(dir)
+  const storage = await import('@deepseek-ai/dsh-storage')
+  const json = await import('@deepseek-ai/dsh-storage-json')
+  const domain = await import('@deepseek-ai/dsh-storage-domain')
+  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
+  const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
+  const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
+  const { openSessionVariables } = await import('../../src/host/session-variables.ts')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  const { SOUL_SELF_SERVICE } = await import('../../engine/service-names.mjs')
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
+  root.provide('settings', {})
+  await root.plugin(json, { root: join(home, 'storage') })
+  await root.plugin(domain, { backend: 'json' })
+  await root.plugin(Loop)
+  class IdleModel extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id } }
+    async *stream() {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  root.llm.registerAdapter(['fixture'], new IdleModel())
+  root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
+  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  const variables = await openSessionVariables(root.storageDomain)
+  const handles = []
+  let assembly
+  t.after(async () => {
+    assembly?.dispose()
+    for (const handle of handles) await handle.dispose()
+    await variables.dispose()
+    await owner.dispose()
+    await root.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const host = { root: join(home, 'modules'), target: () => ({ id: 'alice', dir }) }
+  let enabled = false
+  const observation = installSoulRuntime(root, host, () => (enabled ? ['alice'] : []), () => variables, () => owner)
+  registerSoulStateTools(root, host, observation, () => variables, () => owner)
+  await new Promise(resolve => setImmediate(resolve))
+
+  const emptyHandle = await root.agents.create({ sessionId: 'o1-empty-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
+  handles.push(emptyHandle)
+  const longHandle = await root.agents.create({ sessionId: 'o1-long-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
+  handles.push(longHandle)
+  const longSession = longHandle.agent.session
+  longSession.append('turn/start', { turn: 1 })
+  for (let step = 1; step <= 250; step++) {
+    longSession.append('step/start', { turn: 1, step })
+    longSession.append('step/end', { turn: 1, step })
+  }
+  const latestTime = Date.UTC(2026, 11, 1, 12, 30, 0)
+  longSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  assert.equal(longSession.seq, 502)
+
+  const originalEmptySnapshot = emptyHandle.agent.session.snapshotEvents.bind(emptyHandle.agent.session)
+  const originalLongSnapshot = longSession.snapshotEvents.bind(longSession)
+  let emptySnapshotCalls = 0
+  let longSnapshotCalls = 0
+  emptyHandle.agent.session.snapshotEvents = (...args) => { emptySnapshotCalls++; return originalEmptySnapshot(...args) }
+  longSession.snapshotEvents = (...args) => { longSnapshotCalls++; return originalLongSnapshot(...args) }
+
+  const attachedBoundaries = []
+  const soul = root.get(SOUL_SELF_SERVICE)
+  const originalAttached = soul.attached
+  soul.attached = async (id, agent, boundary) => {
+    attachedBoundaries.push({ sessionId: agent.session.id, boundary })
+    return originalAttached(id, agent, boundary)
+  }
+
+  enabled = true
+  const statusOf = async () => (await root.tools.execute({
+    agent: longHandle.agent,
+    signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: 'status', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
+  })).results[0].result
+  const s1 = await statusOf()
+  assert.equal(s1.isError, false, JSON.stringify(s1))
+  assert.equal(s1.value.observation.activityAt, new Date(longSession.eventAt(longSession.seq - 1).time).toISOString())
+  const s2 = await statusOf()
+  assert.equal(s2.value.observation.activityAt, s1.value.observation.activityAt)
+  assert.equal(longSnapshotCalls, 0, 'activityOf 在有 sessionData 时不得调用 snapshotEvents() 全量扫描')
+
+  const originalNow = Date.now
+  Date.now = () => latestTime
+  try {
+    longSession.append('turn/start', { turn: 2 })
+    longSession.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  } finally { Date.now = originalNow }
+  const s3 = await statusOf()
+  assert.equal(s3.value.observation.activityAt, new Date(latestTime).toISOString())
+  assert.equal(longSnapshotCalls, 0, '追加事件后 activityOf 仍为 O(1) 不触发 snapshotEvents()')
+
+  assembly = createAgentAssembly(root, { moduleRoot: join(home, 'modules'), enabledModules: () => ['alice'] })
+  await assembly.refresh()
+  const emptyRecord = attachedBoundaries.find(item => item.sessionId === 'o1-empty-session')
+  const longRecord = attachedBoundaries.find(item => item.sessionId === 'o1-long-session')
+  assert.equal(emptyRecord?.boundary, -1, '空会话 seq=0 时 boundary 必须为 -1')
+  assert.equal(longRecord?.boundary, longSession.seq - 1, '长会话 boundary 必须等于 seq - 1')
+  assert.equal(emptySnapshotCalls, 0, '空会话计算 boundary 不得调用 snapshotEvents()')
+  assert.equal(longSnapshotCalls, 0, '长会话计算 boundary 不得调用 snapshotEvents()')
+})
+
+test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'pt-offline-knowledge-'))
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+
+  const bare = new Context()
+  t.after(() => bare.fiber.dispose())
+  await assert.rejects(() => loadKnowledgeSession(bare, 'missing'), /历史会话持久服务不可用/)
+
+  const root = new Context()
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  await root.plugin(Projections)
+  t.after(() => root.fiber.dispose())
+
+  const writeOffline = async (id, buildEvents) => {
+    const data = await root.sessionData.create(id, { cwd: home })
+    data.append(buildEvents())
+    await data.flush()
+    await data.close()
+    assert.equal(root.sessions.get(id), undefined)
+  }
+
+  const now = Date.now()
+  await writeOffline('offline-paged', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 1024; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  const loaded = await loadKnowledgeSession(root, 'offline-paged')
+  const loadedEvents = loaded.snapshotEvents()
+  assert.equal(loaded.id, 'offline-paged')
+  assert.equal(loadedEvents.length, 2050)
+  assert.equal(loadedEvents[0].seq, 0)
+  assert.equal(loadedEvents.at(-1).seq, 2049)
+
+  const aborted = new AbortController()
+  aborted.abort(new Error('cancelled'))
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', aborted.signal), /cancelled/)
+
+  const { Session } = await peer('@deepseek-ai/dsh-session-store')
+  const bytesData = await root.sessionData.create('offline-over-bytes', { cwd: home })
+  const bytesSession = Session.fromData(bytesData, { mode: 'create' })
+  bytesSession.append('turn/start', { turn: 1 })
+  const chunk = 'x'.repeat(1024 * 1024)
+  for (let i = 1; i <= 34; i++) {
+    bytesSession.append('user/message', {
+      id: `u-${i}`,
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: chunk }],
+    }, { surfaceOp: 'append' })
+  }
+  bytesSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await bytesData.flush()
+  await bytesData.close()
+  assert.equal(root.sessions.get('offline-over-bytes'), undefined)
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /授权会话超出检索预算/)
+
+  await writeOffline('offline-over-count', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 50000; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-count'), /授权会话超出检索预算/)
+})

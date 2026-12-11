@@ -140,7 +140,7 @@ export function addedSection(entry, owner) {
   }
 }
 
-const projection = {
+const sectionState = {
   key: 'promptToolSections',
   stateVersion: 3,
   stateSchema: z.array(z.object({ name: z.string(), order: z.number(), body: z.string().optional(), messageId: z.string().optional() })),
@@ -311,13 +311,34 @@ function finalizeSections(assembly, names, previous, authored = new Map(), withd
 function createRootSectionPresentation(ctx) {
   const owners = new Set()
   const warnOnce = createWarnOnce(ctx, 'prompt-tool sections')
-  let projectionHandle
+  let stateRegistration
+  let stateHandlePromise
   const authors = new WeakMap()
   let authoredWithoutSession = new Map()
   const coldRecords = new WeakMap()
   let off
   let active = true
   let durable = false
+  const readCommitted = (session, handle) => {
+    if (session === undefined || handle === undefined) return undefined
+    const sessionData = getService(ctx, 'sessionData')
+    const view = typeof session.readonlyView === 'function' ? session.readonlyView() : undefined
+    const entry = view !== undefined && typeof view.getState === 'function'
+      ? view.getState(sectionState.key)
+      : view !== undefined && typeof sessionData?.getState === 'function'
+        ? sessionData.getState(view, sectionState.key)
+        : undefined
+    if (entry?.meta?.error === true) {
+      warnOnce(`prompt-tool: session "${session.id}" section state failed (seq ${String(entry.meta.seq)}); isolating with empty prefix`, `section-state-error:${session.id}`)
+      return []
+    }
+    try {
+      return handle.stateOf(session)
+    } catch (error) {
+      warnOnce(`prompt-tool: session "${session.id}" section state unavailable (${String(error?.message ?? error)}); isolating with empty prefix`, `section-state-error:${session.id}`)
+      return []
+    }
+  }
   const bind = () => {
     bindAdmissionTracking(ctx)
     off?.()
@@ -325,13 +346,24 @@ function createRootSectionPresentation(ctx) {
       const result = await next()
       if (!active) return result
       const session = context?.session
-      if (session !== undefined && projectionHandle === undefined) {
-        const registry = getService(ctx, 'sessionProjections')
-        if (registry !== undefined) projectionHandle = Promise.resolve(registry.register(projection))
+      if (session !== undefined && stateHandlePromise === undefined) {
+        const sessionData = getService(ctx, 'sessionData')
+        if (sessionData !== undefined && typeof sessionData.register === 'function') {
+          try {
+            stateRegistration = sessionData.register(sectionState)
+            stateHandlePromise = Promise.resolve(stateRegistration).catch(error => {
+              warnOnce(`prompt-tool: sessionData section state registration failed (${String(error?.message ?? error)}); isolating with empty prefix`, 'section-state-register-error')
+              return undefined
+            })
+          } catch (error) {
+            warnOnce(`prompt-tool: sessionData section state registration failed (${String(error?.message ?? error)}); isolating with empty prefix`, 'section-state-register-error')
+            stateHandlePromise = Promise.resolve(undefined)
+          }
+        }
       }
-      const handle = session === undefined ? undefined : await projectionHandle
+      const handle = session === undefined ? undefined : await stateHandlePromise
       if (!active) return result
-      const committed = handle?.stateOf(session)
+      const committed = readCommitted(session, handle)
       if (committed?.length) durable = true
       const chain = context?.scope === undefined ? [] : scopeChainOf(context.scope)
       const ordered = [...new Set([...owners].filter(owner => owner.scope === undefined || chain.includes(owner.scope))
@@ -360,7 +392,15 @@ function createRootSectionPresentation(ctx) {
       owners.delete(owner)
       if (owners.size === 0 && !durable) { off?.(); off = undefined }
     },
-    dispose() { active = false; off?.(); void projectionHandle?.then(handle => handle.dispose()).catch(() => {}) },
+    dispose() {
+      active = false
+      off?.()
+      if (typeof stateRegistration === 'function') {
+        try { void Promise.resolve(stateRegistration()).catch(() => {}) } catch {}
+      } else {
+        void stateHandlePromise?.then(handle => handle?.dispose?.()).catch(() => {})
+      }
+    },
   }
 }
 
