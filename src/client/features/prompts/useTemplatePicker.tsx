@@ -7,6 +7,7 @@ import { readPublication } from '../../../shared/publication.ts'
 import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
 import { BLANK_MODULE_TEMPLATE } from '../../data/module-subject.ts'
+import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import type { ModuleCreateItem } from '../modules/EngineModuleList.tsx'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -26,17 +27,7 @@ export function createConfigFromTemplate(
   entry: PromptConfigTemplateEntry,
   configs: readonly RuleDefinition[],
 ): RuleDefinition {
-  const clone = structuredClone(entry.spec)
-  let suffix = 2
-  while (configs.some((config) => config.id === clone.id)) clone.id = `${entry.spec.id}-${suffix++}`
-  clone.enabled = false
-  clone.then = clone.then.map(action => {
-    if (action.kind !== 'inject-text') return action
-    const config = action.config !== null && typeof action.config === 'object' && !Array.isArray(action.config) ? action.config as Record<string, unknown> : {}
-    const { id: _sourceId, ...content } = config
-    return { ...action, config: content }
-  })
-  return clone
+  return copyDisabledRule(entry.spec, availableRuleId(entry.spec.id, configs.map(config => config.id)))
 }
 
 export function useTemplatePicker(

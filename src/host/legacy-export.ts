@@ -1,7 +1,6 @@
 import { join } from 'node:path'
-import { parse as parseYaml } from 'yaml'
 import { assertModuleDirectory, assertModuleId, assertNoModuleLinks as assertNoLinks, modulePathExists } from './module-install.ts'
-import { assertCanonicalRuleSource, exportModuleDefinitionText } from './module-slices.ts'
+import { loadModuleDefinition } from './module-slices.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -13,10 +12,7 @@ function loadModuleSource(root: string, id: string): ModuleSpec | undefined {
   const dir = join(root, id)
   assertNoLinks(dir)
   if (!modulePathExists(dir)) return undefined
-  const parsed = parseYaml(exportModuleDefinitionText(assertModuleDirectory(root, id)), { logLevel: 'silent' })
-  if (!isRecord(parsed)) throw new Error(`模块定义不是对象：${dir}`)
-  assertCanonicalRuleSource(parsed)
-  return parsed as unknown as ModuleSpec
+  return loadModuleDefinition(assertModuleDirectory(root, id)).source as unknown as ModuleSpec
 }
 
 function importPrefixes(id: string): readonly string[] {

@@ -23,6 +23,7 @@ const digest = (value: string): string => createHash('sha256').update(value).dig
 const MAX_CHUNK = MAX_REFERENCE_CHARS
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
 const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent & { data?: EventData }).data ?? {}
+export const isRetrievalUserEvent = (event: RetrievalEvent): boolean => event.type === 'user/message' && eventData(event).source?.kind === 'user'
 const eventRevisions = new WeakMap<RetrievalEvent, string>()
 const MAX_RETRIEVAL_PROJECTION_CACHE_BYTES = 24 * 1024 * 1024
 export function retrievalEventRevision(event: RetrievalEvent): string {
@@ -31,12 +32,12 @@ export function retrievalEventRevision(event: RetrievalEvent): string {
   return revision
 }
 export function createRetrievalEventProjection(legacyUserText = false) {
-  let previous: readonly RetrievalEvent[] = [], latestUser = -1, contentBytes = 0
+  let previous: readonly RetrievalEvent[] = [], contentBytes = 0
   let bySeq = new Map<number, RetrievalEvent>(), contents = new Map<number, string>(), calls = new Map<string, { name: string; derived: boolean }>()
   return (events: readonly RetrievalEvent[]) => {
     if (events !== previous) {
       const append = events.length >= previous.length && previous.every((event, index) => events[index] === event)
-      if (!append) { bySeq = new Map(); contents = new Map(); calls = new Map(); latestUser = -1; contentBytes = 0 }
+      if (!append) { bySeq = new Map(); contents = new Map(); calls = new Map(); contentBytes = 0 }
       for (let i = append ? previous.length : 0; i < events.length; i++) {
         const event = events[i]!, data = eventData(event), message = event.type === 'user/message' ? data : data.message
         bySeq.set(event.seq, event)
@@ -44,7 +45,6 @@ export function createRetrievalEventProjection(legacyUserText = false) {
           const derived = Object.values(MODULE_TOOL_NAMES).some(name => name === data.name)
           calls.set(data.callId, { name: data.name, derived })
         }
-        if (event.type === 'user/message' && message?.source?.kind === 'user') latestUser = event.seq
         if (!['user/message', 'assistant/message', 'tool/result'].includes(event.type) || !message || ['runtime-context', 'system-prompt', 'plugin'].includes(message.source?.kind ?? '')) continue
         if (event.type === 'user/message' && !['user', 'agent-message'].includes(message.source?.kind ?? '') && !(legacyUserText && !message.source && typeof message.text === 'string')) continue
         if (event.type === 'assistant/message' && message.source?.kind !== 'model') continue
@@ -59,7 +59,7 @@ export function createRetrievalEventProjection(legacyUserText = false) {
       }
       previous = events
     }
-    return { bySeq, contents, latestUser, contentBytes }
+    return { bySeq, contents, contentBytes }
   }
 }
 function knowledgeContent(scope: RetrievalScope, reference: KnowledgeReference): string {

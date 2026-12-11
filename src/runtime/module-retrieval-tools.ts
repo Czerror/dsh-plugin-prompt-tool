@@ -4,7 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
-import { createModuleRetrieval, createRetrievalEventProjection, retrievalEventRevision } from '../host/module-retrieval.ts'
+import { createModuleRetrieval, isRetrievalUserEvent, retrievalEventRevision } from '../host/module-retrieval.ts'
 import type { LoadRetrievalSession, RetrievalReference } from '../host/module-retrieval.ts'
 import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
@@ -58,7 +58,10 @@ export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: T
   return dispose
 }
 
-export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target'>, loadSession?: LoadRetrievalSession, knowledge?: () => SoulKnowledgeOwner | undefined) {
+export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target'>, loadSession?: LoadRetrievalSession,
+  knowledge?: () => SoulKnowledgeOwner | undefined, readLatestUserSeq?: (agent: Agent) => number | undefined) {
+  const latestUserSeq = (agent: Agent) => readLatestUserSeq?.(agent)
+    ?? agent.session.snapshotEvents().findLast(isRetrievalUserEvent)?.seq ?? -1
   type Declaration = { config: RetrievalConfig; dir: string }
   type State = { modules: Map<string, Map<symbol, Declaration>>; indexes: Map<string, ReturnType<typeof createModuleRetrieval>>; observations: Map<string, RetrievalStatus>; dispose: () => void }
   const agents = new WeakMap<Agent, State>()
@@ -77,7 +80,8 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
         if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
         const owner = knowledge?.(), bound = owner?.status(current.dir).state !== 'unbound' && owner !== undefined
         const projection = bound ? owner.sources(current.dir, agent.session.id) : undefined
-        const currentTurn = createRetrievalEventProjection()(agent.session.snapshotEvents()).latestUser
+        const currentTurn = projection?.histories.some(item => item.automatic && item.sessionId === agent.session.id)
+          ? latestUserSeq(agent) : -1
         const allowedEvents = new Map<string, Map<number, { versions: Set<string>; automatic: boolean }>>()
         for (const item of projection?.histories ?? []) {
           let selected = allowedEvents.get(item.sessionId)

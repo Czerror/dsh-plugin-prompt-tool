@@ -36,27 +36,29 @@ export function decodeAssetFile(file: AssetFile): Buffer {
   return bytes
 }
 
-export function normalizeAssetFiles(files: AssetFile[]): AssetFile[] {
+export function assertAssetFiles<T extends { path: string }>(files: T[], byteLength: (file: T) => number): void {
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_ASSET_FILES) throw new Error('导入文件数量为空或超限')
   const seen = new Set<string>()
   let total = 0
-  const normalized = files.map(file => {
+  for (const file of files) {
     if (!isRecord(file) || typeof file.path !== 'string') throw new Error('文件路径必须是字符串')
     const path = file.path
     assertSafeRelativePath(path)
     const key = path.normalize('NFC').toLowerCase()
     if (seen.has(key)) throw new Error(`文件路径重复或大小写冲突：${file.path}`)
     seen.add(key)
-    const bytes = decodeAssetFile(file as unknown as AssetFile)
-    total += bytes.length
+    total += byteLength(file)
     if (total > MAX_ASSET_TOTAL_BYTES) throw new Error('导入总大小超限')
-    return { path, content: file.content as string, ...(file.encoding === undefined ? {} : { encoding: file.encoding as AssetFile['encoding'] }) }
-  })
+  }
   for (const path of seen) {
     const segments = path.split('/')
     while (segments.length > 1) { segments.pop(); if (seen.has(segments.join('/'))) throw new Error(`文件与目录路径冲突：${path}`) }
   }
-  return normalized
+}
+
+export function normalizeAssetFiles(files: AssetFile[]): AssetFile[] {
+  assertAssetFiles(files, file => decodeAssetFile(file).length)
+  return files.map(({ path, content, encoding }) => ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
 }
 
 export function assetSourceDigest(files: AssetFile[]): string {

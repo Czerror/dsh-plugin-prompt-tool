@@ -11,6 +11,7 @@ import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
 import { canSubmitRules, hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
+import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import { instructionFileIdOf } from '../../data/prompt-config-content.ts'
 import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
 import { isModuleSettingsCard, moduleSettingsLayers, toolSettingsDeclared, type LayerCardView } from '../../data/layer-cards.ts'
@@ -29,7 +30,6 @@ import { ActivityIcon, BlocksIcon, LibraryBigIcon, ListChecksIcon, PanelLeftClos
 import { InstructionFileInspector } from './InstructionFileInspector.tsx'
 import { InstructionCanvas, type CanvasInstructionFile } from './RuleCanvas.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
-import { asTriggerRecord } from './RuleJsonField.tsx'
 import { RuleCard } from './RuleCard.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import { useTemplateCreate } from './useTemplatePicker.tsx'
@@ -219,10 +219,20 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     identity: configIdentityKey({ moduleId: owner.moduleId, configId: entry.previousId ?? entry.value.id }),
     facts: factsFor(entry.value),
   }))).filter(({ entry }) => !entry.deleted)
+  const layerMatches = new Map<string, boolean>()
+  const matchesLayer = (moduleId: string, layer: InjectionPoint): boolean => {
+    const key = `${moduleId}:${layer}`
+    let result = layerMatches.get(key)
+    if (result === undefined) {
+      result = props.layerCards?.(layer, moduleId)?.some(card => card.searchText.includes(query)) ?? false
+      layerMatches.set(key, result)
+    }
+    return result
+  }
   const visibleRows = rows.filter(({ entry, moduleId: id, facts }) =>
     (moduleFilter !== undefined || allModules || enabledIds.has(id))
     && (view === 'all' || view === 'context-activation' && facts.contextActivation || entry.value.layer === view)
-    && (!query || id.toLowerCase().includes(query) || searchableRule(entry.value).includes(query) || entry.value.layer !== undefined && props.layerCards?.(entry.value.layer, id)?.some((card) => card.searchText.includes(query))))
+    && (!query || id.toLowerCase().includes(query) || searchableRule(entry.value).includes(query) || entry.value.layer !== undefined && matchesLayer(id, entry.value.layer)))
   const entries = [...visibleRows]
   const diagnosticRow = rows.find(row => row.key === diagnosticKey)
   if (diagnosticRow && !entries.includes(diagnosticRow)) entries.push(diagnosticRow)
@@ -318,11 +328,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     })
   }
   const duplicate = ({ moduleId, draft, editor }: ModuleRuleEditor, rule: RuleDefinition): void => {
-    let id = rule.id + '-copy', suffix = 2
-    while (draft.entries.some(entry => !entry.deleted && entry.value.id === id)) id = rule.id + '-copy-' + suffix++
-    const clone = structuredClone(rule)
-    clone.then = clone.then.map(action => { if (action.kind !== 'inject-text') return action; const { id: _sourceId, ...config } = asTriggerRecord(action.config); return { ...action, config } })
-    select(configIdentityKey({ moduleId, configId: editor.add({ ...clone, id, enabled: false }) }))
+    const id = availableRuleId(rule.id + '-copy', draft.entries.filter(entry => !entry.deleted).map(entry => entry.value.id))
+    select(configIdentityKey({ moduleId, configId: editor.add(copyDisabledRule(rule, id)) }))
   }
   const create = useTemplateCreate({
     store,

@@ -5,19 +5,20 @@ import { parseDocument } from 'yaml'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from '../shared/asset-path.ts'
-import { decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
+import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
-import { findModuleDir, packageModulesDir, resolveModuleDir, packageEngineDir } from './module-dirs.ts'
+import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
+import { withModuleLock } from './module-write.ts'
+import { atomicWriteTextFile } from './text-file.ts'
 import { invalidateModuleSpec, type ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
 import { LEGACY_ARTIFACTS, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
-import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
-import { ruleInjections } from './rule-content.ts'
+import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity } from './module-install.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import { readModuleDefinitionExport, validateModuleDefinitionDocument, validateModuleDefinitionText } from './module-slices.ts'
+import { loadModuleDefinition, serializeModuleDefinition, validateModuleDefinitionDocument } from './module-slices.ts'
 
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
@@ -30,7 +31,7 @@ export class AssetTransferError extends Error {
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
-function stale(): never { throw new AssetTransferError('module-preview-stale', '预览已过期，请重新预览后再导入') }
+function stale(): never { throw new AssetTransferError('module-preview-stale', '预览已过期，请重新预览') }
 
 export function assertTransferId(id: string): void {
   assertModuleId(id)
@@ -55,7 +56,7 @@ function isRuntimeArtifact(path: string): boolean {
 }
 
 type PackageFile = { path: string; bytes: Buffer }
-function packageTemplate(files: readonly PackageFile[], missing?: Set<string>): (file: unknown) => unknown {
+function packageTemplate(files: readonly PackageFile[]): (file: unknown) => unknown {
   const entries = new Map(files.map(file => [file.path, file.bytes]))
   return (file: unknown): unknown => {
     if (file === undefined || file === '') return undefined
@@ -65,10 +66,7 @@ function packageTemplate(files: readonly PackageFile[], missing?: Set<string>): 
       || path === 'rules' || path.startsWith('rules/')) throw new Error('非法或外部模板资源：' + file)
     assertSafeRelativePath(path)
     const bytes = entries.get(path)
-    if (bytes === undefined) {
-      if (missing) { missing.add('缺失资源：' + path); return undefined }
-      throw new Error('缺失模板资源：' + path)
-    }
+    if (bytes === undefined) throw new Error('缺失模板资源：' + path)
     const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     if (/\.json$/i.test(path)) { const value: unknown = JSON.parse(raw); return typeof value === 'string' ? { text: value } : value }
     if (/\.ya?ml$/i.test(path)) {
@@ -79,12 +77,6 @@ function packageTemplate(files: readonly PackageFile[], missing?: Set<string>): 
     }
     return { text: raw }
   }
-}
-
-function validatePackageDefinition(directory: string, text: string, files: readonly PackageFile[], missing?: Set<string>) {
-  const snapshot = validateModuleDefinitionText(directory, text, { loadTemplate: packageTemplate(files, missing) })
-  validatePackageSpec(snapshot.source as unknown as ModuleSpec)
-  return snapshot
 }
 
 function validatePackageSpec(spec: ModuleSpec): void {
@@ -271,109 +263,76 @@ function withBuiltinAssets(files: readonly PackageFile[], builtin: readonly Pack
   const entries = new Map(builtin.map(file => [file.path, file]))
   for (const file of files) entries.set(file.path, file)
   const merged = [...entries.values()]
-  normalizeAssetFiles(merged.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' })))
+  assertAssetFiles(merged, file => file.bytes.length)
   return merged
 }
 
-function dependencyErrors(files: PackageFile[], spec: ModuleSpec): string[] {
-  const paths = new Set(files.map((file) => file.path))
-  const errors = new Set<string>()
-  const check = (ref: string, from: string): void => {
-    const rel = posix.normalize(posix.join(posix.dirname(from), ref))
-    if (rel.startsWith('../') || posix.isAbsolute(rel) || ref.includes(':')) errors.add(`外部资源：${ref}`)
-    else if (!paths.has(rel)) errors.add(`缺失资源：${rel}`)
-  }
-  for (const { config } of ruleInjections(spec.rules)) {
-    if (typeof config.templateFile === 'string') {
-      check(config.templateFile, MODULE_DEFINITION_FILE)
-    }
-  }
-  if (!Array.isArray(spec.modules) && typeof spec.composition === 'string') {
-    let raw = spec.composition
-    if (raw.startsWith('./')) {
-      check(raw, MODULE_DEFINITION_FILE)
-      raw = files.find(file => file.path === posix.normalize(raw))?.bytes.toString('utf8') ?? ''
-    }
-    if (raw.includes('\n')) {
-      const doc = parseDocument(raw, { logLevel: 'silent' })
-      if (doc.errors.length > 0) errors.add('模块组合 YAML 无效')
-      else {
-        const visit = (value: unknown): void => {
-          if (Array.isArray(value)) { value.forEach(visit); return }
-          if (!isRecord(value)) return
-          if (typeof value.name === 'string' && value.name.startsWith('.')) check(value.name, MODULE_DEFINITION_FILE)
-          Object.values(value).forEach(child => { if (typeof child === 'object') visit(child) })
-        }
-        visit(doc.toJS())
-      }
-    }
-  }
-  for (const file of files) {
-    if (/\.[cm]?js$/i.test(file.path)) {
-      const code = file.bytes.toString('utf8')
-      for (const match of code.matchAll(/(?:from\s*|import\s*\(|require\s*\()\s*['"](\.[^'"]+)['"]/g)) check(match[1]!, file.path)
-    }
-  }
-  return [...errors]
-}
-
-function sharingSnapshot(dir: string, id: string, root: string) {
+function sharingSnapshot(dir: string, id: string, root: string, mode: 'definition' | 'zip') {
   const identity = moduleDirectoryIdentity(dir)
-  const committed = readModuleDefinitionExport(dir)
-  const definition = { path: MODULE_DEFINITION_FILE, bytes: Buffer.from(committed.text) }
-  const builtinFiles = builtinAssets(id)
-  const files = [definition, ...collectFiles(dir)]
-  const missing = new Set<string>()
-  const snapshot = validatePackageDefinition(dir, committed.text, withBuiltinAssets(files, builtinFiles), missing)
+  const file = join(dir, MODULE_DEFINITION_FILE)
+  const info = lstatSync(file, { throwIfNoEntry: false })
+  if (info && !info.isFile()) throw new Error('module.yml 必须是普通文件')
+  const rootDigest = info ? sha(readFileSync(file)) : null
+  const snapshot = loadModuleDefinition(dir)
   const spec = snapshot.source as unknown as ModuleSpec
   assertShareableMemories(spec, root)
-  const doc = snapshot.doc
-  if (doc.get('id') === undefined) doc.set('id', id)
-  const source = files.map(file => [file.path, sha(file.bytes)])
-  definition.bytes = Buffer.from(doc.toString())
-  const effectiveFiles = withBuiltinAssets(files, builtinFiles)
+  let { text } = serializeModuleDefinition(snapshot)
+  if (spec.id === undefined) {
+    const doc = parseDocument(text)
+    doc.set('id', id)
+    text = doc.toString()
+  }
+  const definition = { path: MODULE_DEFINITION_FILE, bytes: Buffer.from(text) }
+  const files = mode === 'zip' ? [definition, ...collectFiles(dir)] : [definition]
+  const digests = Object.fromEntries(files.map(file => [file.path, sha(file.bytes)]))
   if (identity === undefined || moduleDirectoryIdentity(dir) !== identity) stale()
-  const revision = sha(JSON.stringify([identity, committed.revision, source, effectiveFiles.map(file => [file.path, sha(file.bytes)]), [], 0]))
-  return { files, effectiveFiles, definition, spec, missing: [...missing], revision }
+  const revision = sha(JSON.stringify([identity, snapshot.revision, rootDigest, digests]))
+  return { files, digests, text, spec, revision, rootDigest }
 }
 
 export async function exportModulePackage(root: string, request: ModuleExportRequest): Promise<ModuleExportResult> {
   assertTransferId(request.id)
-  const resolved = resolveModuleDir(request.id, root)
-  const dir = assertModuleDirectory(dirname(resolved), request.id)
-  if (!modulePathExists(dir)) throw new Error('模块不存在')
+  const dir = assertModuleDirectory(root, request.id)
+  const mode = request.mode ?? 'definition'
+  if (request.writeBack !== undefined) {
+    if (request.writeBack !== 'export' && !(request.writeBack === 'only' && mode === 'definition')) throw new Error('回写操作无效')
+    if (dirname(dir) !== canonicalModulesRoot(userModulesDir()) || request.preview || !request.expectedRevision) throw new Error('请先预览可写的用户模块')
+  }
   const read = () => {
-    try { return sharingSnapshot(dir, request.id, root) } catch (error) {
+    try { return sharingSnapshot(dir, request.id, root, mode) } catch (error) {
       if (request.expectedRevision !== undefined) stale()
       throw error
     }
   }
-  const { files, effectiveFiles, definition, spec, missing, revision: before } = read()
-  const blockers = [...new Set([...missing, ...dependencyErrors(effectiveFiles, spec)])]
-  const mode = request.mode ?? 'definition'
+  const { files, digests, text, spec, rootDigest, revision: before } = read()
   const revision = sha(JSON.stringify([before, mode, request.memoryChoices ?? {}]))
   const result: ModuleExportResult = {
     id: request.id, name: spec.name || request.id, content: '', revision,
     filename: `${request.id}.${mode === 'zip' ? 'zip' : MODULE_DEFINITION_FILE}`,
     files: files.map((file) => ({ path: file.path, bytes: file.bytes.length })),
     warnings: ['不包含工作区指令、角色记忆文件、技能库；需要兼容的 Prompt Tool 与宿主。'],
-    blockers: mode === 'zip' ? blockers : [],
+    blockers: [],
     memoryConflicts: [], excludedMemoryCount: 0,
   }
-  if (mode === 'definition') result.warnings!.push(...blockers)
-  if (mode === 'definition' && files.length > 1) result.warnings!.push(`仅导出定义，不包含 ${files.length - 1} 个附属文件。`)
-  const verify = (): void => { if (read().revision !== before) stale() }
-  verify()
   if (request.preview) return result
   if (request.expectedRevision !== undefined && request.expectedRevision !== revision) stale()
-  if (result.blockers!.length) throw new Error(result.blockers!.join('\n'))
-  if (mode === 'definition') return { ...result, encoding: 'utf8', content: definition.bytes.toString('utf8') }
+  const verify = (): void => { if (read().revision !== before) stale() }
+  const finish = (): void => {
+    if (!request.writeBack || rootDigest === digests[MODULE_DEFINITION_FILE]) return verify()
+    withModuleLock(root, request.id, () => {
+      atomicWriteTextFile(join(dir, MODULE_DEFINITION_FILE), text, { beforeReplace: verify })
+    })
+  }
+  if (mode === 'definition') {
+    finish()
+    return request.writeBack === 'only' ? result : { ...result, encoding: 'utf8', content: text }
+  }
   const plugin = JSON.parse(readFileSync(join(dirname(packageEngineDir()), 'package.json'), 'utf8')) as { version: string }
-  const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: Object.fromEntries(files.map((file) => [file.path, sha(file.bytes)])) }, null, 2))
+  const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: digests }, null, 2))
   if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
   if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')
   const archive = await packZip([...files, { path: MANIFEST, bytes: manifest }].map((file) => ({ ...file, path: `${request.id}/${file.path}` })))
   if (archive.length > MAX_ASSET_BYTES) throw new Error('ZIP 超过 64 MiB，无法通过导入上限')
-  verify()
+  finish()
   return { ...result, encoding: 'base64', content: Buffer.from(archive).toString('base64') }
 }

@@ -58,6 +58,7 @@ export interface ModuleExportRequest {
   id: string
   mode?: 'definition' | 'zip'
   preview?: boolean
+  writeBack?: 'only' | 'export'
   expectedRevision?: string
   memoryChoices?: Record<string, 'include' | 'exclude'>
 }

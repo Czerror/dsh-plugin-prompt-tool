@@ -94,7 +94,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     ...rule('hello', 'TOP'), if: { scope: { audience: 'main' } },
     then: [...rule('hello', 'TOP').then, { id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }],
     else: [{ if: { scope: { audience: 'subagent' } }, then: [{ id: 'nested', kind: 'inject-text', config: { templateFile: './assets/notice.txt' } }],
-      else: [{ id: 'fallback', kind: 'inject-text', config: { templateFile: './assets/notice.txt' } }] }],
+      else: [{ id: 'fallback', kind: 'request-retry', templateFile: './assets/notice.txt' }] }],
   }] })
   writeFileSync(join(dir, 'module.yml'), '# owner comment\n' + JSON.stringify(spec))
   materializeModuleDefinition(dir)
@@ -129,15 +129,29 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
   assert.match(copiedDefinition.content, /EXTERNAL/)
   assert.equal(readFileSync(join(moduleRoot, copy.id, 'memory.md'), 'utf8'), 'PRIVATE MEMORY')
+  unlinkSync(join(dir, 'assets', 'notice.txt'))
+  const backup = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
+  assert.deepEqual(parse(backup.content).rules[0].else, spec.rules[0].else)
+  assert.deepEqual(backup.files.map(file => file.path), ['module.yml'])
+  const partialZip = await exportModulePackage(moduleRoot, { id, mode: 'zip' })
+  const partialFiles = await expandModuleSource([{ path: 'module.zip', content: partialZip.content, encoding: 'base64' }])
+  assert.deepEqual(partialFiles.map(file => file.path), ['module.yml'])
+  assert.equal(decodeAssetFile(partialFiles[0]).toString('utf8'), backup.content)
+  assert.throws(() => moduleImportPreview(moduleRoot, partialFiles, { targetId: 'incomplete' }), /缺失模板资源/)
+  assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), rootDefinition)
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'NEW TEMPLATE')
+  const written = await exportModulePackage(moduleRoot, { id, mode: 'definition', expectedRevision: backup.revision, writeBack: 'only' })
+  assert.equal(written.content, '')
+  assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), backup.content)
   await assert.rejects(exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision }), { code: 'module-preview-stale' })
   preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })
   const definition = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
   assert.match(definition.content, /owner comment/)
   assert.match(definition.content, /EXTERNAL/)
   assert.doesNotMatch(definition.content, /FORGED SLICE/)
-  const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision })
+  const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision, writeBack: 'export' })
   const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
+  assert.equal(decodeAssetFile(files.find(file => file.path === 'module.yml')).toString('utf8'), readFileSync(join(dir, 'module.yml'), 'utf8'))
   assert.deepEqual(files.map(file => file.path).sort(), ['assets/notice.txt', 'module.yml'])
   const plain = await install(files, 'plain-copy')
   const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }]
