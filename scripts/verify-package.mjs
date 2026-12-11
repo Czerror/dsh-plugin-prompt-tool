@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 
@@ -95,8 +95,7 @@ try {
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'verify-pack', private: true, type: 'module', packageManager }))
   const workspace = parse(readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8'))
   const overrides = { ...workspace.overrides, ...Object.fromEntries(Object.entries(devDependencies).filter(([name]) => name.startsWith('@deepseek-ai/'))) }
-  const patchedDependencies = Object.fromEntries(Object.entries(workspace.patchedDependencies ?? {}).map(([name, path]) => [name, resolve(root, path).replaceAll('\\', '/')]))
-  writeFileSync(join(project, 'pnpm-workspace.yaml'), JSON.stringify({ overrides, patchedDependencies, allowUnusedPatches: true }))
+  writeFileSync(join(project, 'pnpm-workspace.yaml'), JSON.stringify({ overrides }))
   if (!process.env.npm_execpath) throw new Error('请通过 pnpm run verify:pack 使用仓库固定的 pnpm 版本')
   const pnpm = process.env.npm_execpath
   const native = /\.exe$/i.test(pnpm) || isNativeBinary(pnpm)
