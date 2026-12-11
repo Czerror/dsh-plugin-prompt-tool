@@ -725,7 +725,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     { id: 'retry', kind: 'request-retry', text: 'ordinary retry' },
   ] }]) }])
   const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
-  const assistedItem = () => activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-assisted')
+  const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'soul-assisted')
+  let backlogId
+  const backlogItem = (sessionId) => assistedItems(sessionId).find(item => item.id === backlogId)
+  const assistedItem = () => assistedItems().find(item => item.id !== backlogId)
   const assistedStates = new Set()
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
@@ -770,7 +773,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'deferred', JSON.stringify(assisted))
-  assert.equal(assistedItem()?.status, 'attention')
+  assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
+  backlogId = assistedItems()[0].id
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
   const originalCancel = agent.cancel, originalCancelDescriptor = Object.getOwnPropertyDescriptor(agent, 'cancel')
   heldAuxiliary = true
@@ -778,6 +782,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await assistTool('assist')
   for (let tries = 0; tries < 200 && auxiliary.length < 2; tries++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(auxiliary.length, 2)
+  assert.equal(backlogItem(), undefined, '整理进行时不重复展示积压提醒')
   const cancelledWrapper = agent.cancel
   assert.notEqual(cancelledWrapper, originalCancel)
   assert.equal(agent.status, 'idle')
@@ -789,6 +794,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.equal(assisted.state, 'cancelled', JSON.stringify(assisted))
   assert.equal(assistedItem().status, 'canceled')
+  assert.equal(backlogItem()?.id, backlogId, '取消后恢复同一条仍待处理的积压提醒')
+  assert.equal(await activities.stop(agent.session.id, backlogId), false)
   assert.equal(assisted.budget.attempts.at(-1).estimated, true, '取消或缺usage保留预留')
   assert.equal(agent.cancel, originalCancel)
   assert.deepEqual(Object.getOwnPropertyDescriptor(agent, 'cancel'), originalCancelDescriptor)
@@ -812,15 +819,41 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   heldAuxiliary = false; omitUsage = true
-  await assistTool('assist')
-  for (let tries = 0; tries < 200; tries++) {
-    assisted = (await assistTool('status')).value.assistedConsolidation
-    if (assisted.state === 'published' && assisted.budget.attempts.at(-1)?.state === 'published') break
-    await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal((await call('another-pending-record')).isError, false)
+  const moduleBeforePartial = loadModuleDefinition(dir)
+  commitModuleDefinition(moduleBeforePartial, moduleBeforePartial.text + '    assistedInputTarget: 1\n')
+  try {
+    await assistTool('assist')
+    await t.waitFor(async () => {
+      assisted = (await assistTool('status')).value.assistedConsolidation
+      assert.equal(assisted.state, 'published')
+      assert.equal(assisted.budget.attempts.at(-1)?.state, 'published')
+    })
+  } finally {
+    commitModuleDefinition(loadModuleDefinition(dir), moduleBeforePartial.text)
   }
-  assert.equal(assisted.state, 'published', JSON.stringify(assisted))
+  assert.ok(assisted.omitted.length > 0)
+  assert.equal(assistedItem()?.status, 'done')
+  assert.equal(backlogItem()?.id, backlogId, '部分发布后仍提醒处理剩余材料')
   assert.equal(assisted.budget.attempts.at(-1).estimated, true)
   assert.ok(assisted.budget.attempts.at(-1).tokens >= 1024)
+  const remaining = await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id).filter(row => row.pending).map(row => row.entryId))
+  assert.deepEqual(remaining, assisted.omitted)
+  let clearedBacklog = false
+  const releaseBacklog = activities.subscribe(agent.session.id, event => {
+    if (!event.items.some(item => item.id === backlogId)) clearedBacklog = true
+  })
+  try {
+    assert.equal((await consolidate({ expectedRevision: owner.status(dir).consolidationRevision, text: 'Manually organized remaining material.', refs: remaining })).state, 'published')
+    assert.equal(clearedBacklog, true, '手工整理清零后主动推送清除提醒')
+  } finally {
+    releaseBacklog()
+  }
+  assert.equal(backlogItem(), undefined)
+  assert.equal(assistedItem()?.status, 'done')
+  await assistTool('assist')
+  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'))
+  assert.equal(backlogItem(), undefined, '无新增材料时保持清除')
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
   assert.equal((await assistTool('status')).value.assistedConsolidation.budget.attempts.length, 4, '恢复不重置根会话预算')
@@ -852,9 +885,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childAssist.results[0].result.isError, false)
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
-  const childItem = activities.snapshot(childId).items.find(item => item.producerId === 'soul-assisted')
+  const childItem = backlogItem(childId)
   assert.equal(childItem?.status, 'attention')
-  assert.equal(childItem.id, assistedItem().id)
+  assert.equal(childItem.id, backlogItem().id)
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   await interruptLearning(child, childResult.value.reference.entryId)
   const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
@@ -892,6 +925,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   agent.model.select({ provider: 'fixture', model: 'empty-output' })
   await assistTool('assist')
   await t.waitFor(() => assert.equal(assistedItem()?.status, 'failed'))
+  assert.ok(backlogItem(), '整理失败后保留仍待处理的积压提醒')
   assert.ok(assistedItem().details.description.length > 0)
   agent.model.select(selection)
   await manage({ action: 'disable' })
@@ -901,7 +935,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
-  assert.equal(assistedItem(), undefined)
+  assert.deepEqual(assistedItems(), [])
   excluded.add(agent.id)
   const beforeRelease = owner.status(dir).binding.histories.length
   agent.send(createUserMessage({ content: [{ type: 'text', text: 'RELEASED MATERIAL' }], source: { kind: 'user' } }), 'next-turn', true)

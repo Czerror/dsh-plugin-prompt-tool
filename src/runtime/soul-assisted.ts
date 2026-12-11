@@ -44,8 +44,8 @@ interface AssistedJob {
   readonly controller: AbortController
   readonly time: number
   readonly observation: Record<string, unknown>
+  readonly backlog: ReturnType<SoulKnowledgeOwner['assisted']['observeBacklog']>
   description?: string
-  backlog?: boolean
   tokens?: number
   durationMs?: number
   estimated?: boolean
@@ -67,7 +67,7 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
   const { state, error } = job.observation
   const phase = state === 'candidate' && error !== undefined
     ? activityPhases.get('failed')
-    : activityPhases.get(state) ?? (state === 'deferred' && job.backlog ? ['attention', '材料待整理'] as const : undefined)
+    : activityPhases.get(state)
   if (!phase) return undefined
   const [status, statusText] = phase
   return {
@@ -109,6 +109,16 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       for (const job of bySession.get(sessionId) ?? []) {
         const item = activityItem(job)
         if (item) items.push(item)
+        if (item?.status !== 'running' && job.backlog.current()) {
+          items.push({
+            id: `backlog-${revisionOf(job.key)}`,
+            status: 'attention',
+            text: `${activityLabel} · ${job.moduleId}`,
+            time: job.time,
+            navigate: { kind: 'workbench', moduleId: job.moduleId },
+            details: { title: activityLabel, statusText: '材料待整理', description: [backlogNotice] },
+          })
+        }
       }
       return items
     },
@@ -120,6 +130,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   }
   const remove = (job: AssistedJob) => {
     observations.delete(job.key)
+    job.backlog.release()
     for (const sessionId of job.sessionIds) {
       const jobs = bySession.get(sessionId)
       jobs?.delete(job)
@@ -172,6 +183,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       id: randomUUID(), key, moduleId: id, rootSessionId: participant.rootSessionId,
       sessionIds: new Set([agent.session.id, participant.rootSessionId]),
       controller, time: Date.now(), observation,
+      backlog: owner.assisted.observeBacklog(key, () => publish(job)),
     }
     const previous = observations.get(key), activityStarted = performance.now()
     const releases: Array<() => void> = []
@@ -283,9 +295,6 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         if (reserved.state !== 'reserved') {
           valid()
           observation.reason = reserved.reason
-          job.backlog = backlogReached || owner.assisted.read(key).notified
-          if (job.backlog) job.description = backlogNotice
-          measureActivity()
           setState(reserved.state)
           return
         }
@@ -403,8 +412,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       offInput()
       offDisposed()
       const sessionIds = [...bySession.keys()]
-      observations.clear()
-      bySession.clear()
+      for (const job of observations.values()) remove(job)
       for (const sessionId of sessionIds) activities.notify(sessionId)
       activities.dispose()
       for (const job of running.values()) job.controller.abort(new Error('模块已释放'))

@@ -16,12 +16,20 @@ export async function openAssistedBudget(facility: DomainFacility) {
   const empty = (): AssistedBudget => ({ attempts: [], backlog: [], notified: false, stopped: false })
   let active = true
   const pending = new Set<Promise<unknown>>()
+  const backlogListeners = new Map<string, Set<() => void>>()
   const read = (key: string): AssistedBudget => structuredClone(table.get(revisionOf(key)) ?? empty())
+  const notifyBacklog = (listeners: Set<() => void> | undefined) => {
+    for (const listener of listeners ?? []) {
+      try { listener() } catch {}
+    }
+  }
   const mutate = <T>(key: string, update: (value: AssistedBudget) => T): Promise<T> => {
     const work = queue.run(key, async () => {
       if (!active) throw new Error('辅助预算已释放')
-      const value = read(key), result = update(value)
-      await table.put(revisionOf(key), value)
+      const value = read(key), notified = value.notified, result = update(value)
+      const id = revisionOf(key)
+      await table.put(id, value)
+      if (value.notified !== notified) notifyBacklog(backlogListeners.get(id))
       return result
     })
     pending.add(work)
@@ -30,6 +38,19 @@ export async function openAssistedBudget(facility: DomainFacility) {
   }
   return {
     read,
+    observeBacklog(key: string, listener: () => void) {
+      const id = revisionOf(key)
+      let listeners = backlogListeners.get(id)
+      if (!listeners) backlogListeners.set(id, listeners = new Set())
+      listeners.add(listener)
+      return {
+        current: () => active && table.get(id)?.notified === true,
+        release: () => {
+          listeners.delete(listener)
+          if (!listeners.size && backlogListeners.get(id) === listeners) backlogListeners.delete(id)
+        },
+      }
+    },
     clearBacklog: (key: string) => mutate(key, value => { value.backlog = []; value.notified = false }),
     reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits) => mutate(key, value => {
       if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少真实回合或合法估算')
@@ -58,6 +79,12 @@ export async function openAssistedBudget(facility: DomainFacility) {
       value.notified = true
       return true
     }),
-    async dispose() { active = false; await Promise.allSettled(pending); await domain.close() },
+    async dispose() {
+      active = false
+      for (const listeners of backlogListeners.values()) notifyBacklog(listeners)
+      backlogListeners.clear()
+      await Promise.allSettled(pending)
+      await domain.close()
+    },
   }
 }
