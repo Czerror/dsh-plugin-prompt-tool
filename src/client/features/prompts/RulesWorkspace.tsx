@@ -110,8 +110,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const settingsHeading = useRef<HTMLHeadingElement>(null)
   const settingsTrigger = useRef<HTMLButtonElement>(undefined)
   const [localExpanded, setExpanded] = useState<string | undefined>(props.browse?.expanded)
-  const [localSidebar, setLocalSidebar] = useState<WorkspaceSidebar>('library')
-  const sidebar = props.browse?.publish ? props.browse.sidebar ?? 'library' : localSidebar
+  const [localSidebar, setLocalSidebar] = useState<WorkspaceSidebar>('rules')
+  const sidebar = props.browse?.publish ? props.browse.sidebar ?? 'rules' : localSidebar
   const showList = sidebar === 'rules'
   const libraryOpen = sidebar === 'library'
   const panelOpen = showList || sidebar === 'modules' || sidebar === 'diagnostics'

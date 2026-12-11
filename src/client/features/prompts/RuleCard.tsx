@@ -158,6 +158,42 @@ export function RuleCard(props: {
     : hasRuleFields(draft, entry.key) ? t('rules.fieldsPending') : undefined)
   const saveText = saveStatus ?? (dirty ? t('rules.dirty') : feedback.publication ? undefined : t('rules.clean'))
   const drawerLabel = t(drawer === 'identity' ? 'rules.identityDetails' : drawer === 'properties' ? 'rules.ruleSettings' : 'rules.definition')
+  const renderDrawer = (content: ReactNode): ReactNode =>
+    <aside data-rule-drawer={drawer} data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        event.stopPropagation()
+        event.preventDefault()
+        closeDrawer(true)
+      }}>
+      <div className={css.drawerHeading}>
+        <h3>{drawerLabel}</h3>
+        <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
+      </div>
+      {content}
+    </aside>
+  const renderOverview = drawer === 'identity' ? (outline: ReactNode) => renderDrawer(
+    <div className={css.overviewBody}>
+      <div className={css.overviewIdentity}>
+        <strong>{ruleName}</strong>
+        {moduleName !== props.moduleId && <span>{moduleName}</span>}
+        <code>{props.moduleId} / {rule.id}</code>
+      </div>
+      <dl className={css.identityDetails}>
+        <dt>{t('rules.moduleParticipation')}</dt>
+        <dd>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}
+          {!modulesEnabled && <span className={css.pausedState}>{t('rules.modulePaused')}</span>}</dd>
+        <dt>{t('rules.ruleState')}</dt><dd>{t(rule.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')}</dd>
+        <dt>{t('rules.saveStateLabel')}</dt><dd>{saveText ?? t('rules.clean')}
+          {draft.retry === 'read' && draft.error && !draft.remote && draft.error !== publicationError && <div>{draft.error}</div>}
+        </dd>
+        <dt>{t('rules.publicationState')}</dt><dd>{feedback.publication ?? t(draft.activationPending ? 'rules.pendingWinner' : 'rules.noPendingPublication')}
+          {publicationError && <div className={css.overviewError}>{publicationError}</div>}
+        </dd>
+      </dl>
+      {outline}
+    </div>
+  ) : undefined
   return <AutoSaveSelection.Provider value={save}><section ref={surface} id={panelId} className={css.canvasSurface} aria-label={ruleName}
     data-rule-id={rule.id} data-rule-key={entry.key}
     onFocus={autosave.onFocus} onBlur={autosave.onBlur}
@@ -215,28 +251,8 @@ export function RuleCard(props: {
     </header>
     <div className={css.body} data-rule-editor>
       {targets.size > 0 && (reason ? <HintTooltip label={reason}><p role="status" className={css.status} tabIndex={0} aria-label={status + ' · ' + reason}>{status}</p></HintTooltip> : <p role="status" className={css.status}>{status}</p>)}
-      {drawer !== undefined && <aside data-rule-drawer data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
-        onKeyDown={event => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
-          event.stopPropagation()
-          event.preventDefault()
-          closeDrawer(true)
-        }}>
-      <div className={css.drawerHeading}>
-        <h3>{drawerLabel}</h3>
-        <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
-      </div>
-      {drawer === 'identity' && <dl className={css.identityDetails}>
-        <dt>{t('rules.module')}</dt><dd>{moduleName}</dd>
-        <dt>{t('rules.name')}</dt><dd>{ruleName}</dd>
-        {(saveStatus || feedback.publication) && <><dt>{t('rules.saveStateLabel')}</dt><dd>
-          {saveText && <div>{saveText}</div>}
-          {draft.retry === 'read' && draft.error && !draft.remote && draft.error !== publicationError && <div>{draft.error}</div>}
-          {feedback.publication && <div>{feedback.publication}</div>}
-          {publicationError && <div>{publicationError}</div>}
-        </dd></>}
-      </dl>}
-      {drawer === 'properties' && <><div className={css.headerFields}>
+      {!draft.meta && renderOverview?.(null)}
+      {drawer === 'properties' && renderDrawer(<><div className={css.headerFields}>
         <FormField label={t('rules.rename')}><TextInput value={rule.id} spellCheck={false} readOnly={disabled} onChange={event => patch({ id: event.target.value })} /></FormField>
         <FormField label={t('rules.name')}><TextInput value={rule.name ?? ''} readOnly={disabled} onChange={event => patch({ name: event.target.value || undefined })} /></FormField>
         <FormField label={t('rules.executionScope')}><MenuSelect compact ariaLabel={t('rules.executionScope')} value={rule.executionScope ?? 'agent'} disabled={disabled}
@@ -257,8 +273,8 @@ export function RuleCard(props: {
           disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}>{t('rules.duplicateButton')}</Button>
         <Button variant="outline" shape="pill" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
           disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}>{t('rules.deleteButton')}</Button>
-      </div></>}
-      {drawer === 'definition' && <TriggerJsonField {...fieldContext} fieldKey={entry.key + ':full'} label={t('triggers.advanced')} shape="object" value={rule} onChange={value => {
+      </div></>)}
+      {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={entry.key + ':full'} label={t('triggers.advanced')} shape="object" value={rule} onChange={value => {
         const candidate = asTriggerRecord(value)
         if (typeof candidate.id !== 'string' || !Array.isArray(candidate.then) || !candidate.then.every(isValidNode)
           || (candidate.else !== undefined && !nodeList(candidate.else).every(isValidNode))) {
@@ -267,14 +283,13 @@ export function RuleCard(props: {
         for (const key of draft.fields.keys()) if (key.startsWith(entry.key + ':') && key !== entry.key + ':full') draft.fields.delete(key)
         editor.patch(entry.key, candidate as unknown as RuleDefinition)
         props.onRuleEdit?.()
-      }} />}
-      </aside>}
+      }} />)}
       {unsupported && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
         <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
           t={t} rule={rule} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
-          onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
+          renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
           prefix={props.source ?? rule.id} fieldKey={entry.key} browseKey={JSON.stringify([props.moduleId, entry.key])} nodeBrowse={props.nodeBrowse} canvasBrowse={props.canvasBrowse} onBrowseChange={props.onBrowseChange}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
           onChange={next => patch(next)} onMove={(path, index, offset) => autosave.commit(() => {

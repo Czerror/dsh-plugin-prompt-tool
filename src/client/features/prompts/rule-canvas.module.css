@@ -14,32 +14,65 @@
 .edges .order path { stroke-dasharray: 2 4; }
 .arrow { fill: #e7edf6; fill: context-stroke; }
 .shortDirection { fill: #e7edf6; stroke: #0e1116; stroke-linejoin: round; }
-.inPort { fill: #0e1116; stroke: var(--edge-color, #72aaff); stroke-width: 2; }
-.outPort { fill: var(--edge-color, #72aaff); stroke: #0e1116; stroke-width: 1; }
-.edgeLabel rect { fill: #202c3b; stroke: #496787; }
-.edgeLabel[data-emphasis=active] rect { fill: #293953; stroke: #a6c7f6; stroke-width: 2; }
-.world[data-link-focus] .edgeLabel:not([data-emphasis]) rect { fill: #192230; stroke: #40516a; }
+.inPort { fill: #0e1116; stroke: var(--edge-color, #72aaff); stroke-width: 2.5; }
+.outPort { fill: var(--edge-color, #72aaff); stroke: #0e1116; stroke-width: 1.5; }
+.edgeLabel rect { fill: #181f2a; stroke: color-mix(in srgb, var(--edge-color, #72aaff) 50%, #181f2a); }
+.edgeLabel[data-emphasis=active] rect { fill: #202c3b; stroke: var(--edge-color, #72aaff); stroke-width: 2; }
+.edgeLabel[data-emphasis=active] text { fill: #fff; }
+.world[data-link-focus] .edgeLabel:not([data-emphasis]) rect { stroke: #40516a; }
+.world[data-link-focus] .edgeLabel:not([data-emphasis]) text { fill: #aebbcf; }
 .edgeLabel text { fill: #e7edf6; text-anchor: middle; dominant-baseline: central; font: 11px system-ui, sans-serif; }
-.node { --node-accent: #e9c777; position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 7rem; padding: .7rem .8rem; border: 1px solid #40516a; border-radius: 10px; background: #192230; color: inherit; text-align: start; cursor: grab; box-shadow: 0 6px 16px #0003; -webkit-user-select: none; user-select: none; }
+.node {
+  --node-accent: #e9c777;
+  box-sizing: border-box;
+  position: absolute;
+  display: grid;
+  grid-template:
+    "mark title" 25px
+    "summary summary" minmax(0, 1fr)
+    "kind kind" 16px
+    / 25px minmax(0, 1fr);
+  gap: 4px 8px;
+  block-size: 112px;
+  padding: 11px 12px;
+  border: 1px solid #40516a;
+  border-radius: 10px;
+  background: #192230;
+  color: #e7edf6;
+  text-align: start;
+  cursor: grab;
+  box-shadow: 0 6px 16px #0003;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .node[data-node-kind=group] { --node-accent: #a6c7f6; }
 .node[data-node-kind=action] { --node-accent: #79d7ae; }
 .node:active { cursor: grabbing; }
 .region { position: absolute; padding: 12px 16px; text-align: start; display: flex; align-items: flex-start; border: 1px solid #3b4859; border-radius: 12px; background: #17202c66; color: #b5c2d4; }
 .region[data-drop-ready], .region[data-emphasis=selected] { outline: 2px solid #70d5ad; }
 .node[data-drop-ready] { outline: 3px solid #70d5ad; outline-offset: 3px; }
-.node[data-emphasis=related] { border-color: #a6c7f6; box-shadow: inset 0 0 0 1px #a6c7f6, 0 6px 16px #0003; }
-.node[data-emphasis=selected] { border-color: #72aaff; box-shadow: inset 0 0 0 1px #72aaff, 0 0 0 4px #72aaff44; }
-.world[data-link-focus] .node:not([data-emphasis], [data-drop-ready], :focus-visible) { border-color: #37465a; background: #151d29; }
+.node[data-emphasis=related] { border-color: #6d89ac; background: #1d2939; }
+.node[data-emphasis=selected] { border-color: #72aaff; background: #202d40; box-shadow: inset 0 0 0 1px #72aaff, 0 0 0 4px #72aaff44; }
+.world[data-link-focus] .node:not([data-emphasis], [data-drop-ready], :focus-visible) { border-color: #37465a; background: #151d29; color: #c7d1de; }
 .node:focus-visible, .region:focus-visible { outline: 2px solid #a6c7f6; outline-offset: 3px; }
-.node small, .node strong, .node span { display: block; }
-.node small { display: flex; align-items: center; gap: 8px; color: var(--node-accent); font: 11px ui-monospace, monospace; }
-.node small::before { content: ""; inline-size: 8px; block-size: 8px; flex: none; border: 1.5px solid currentColor; rotate: 45deg; }
-.node[data-node-kind=group] small::before { border-radius: 50%; rotate: none; }
-.node[data-node-kind=action] small::before { border-radius: 2px; rotate: none; }
+.node::before {
+  content: "";
+  grid-area: mark;
+  place-self: center;
+  box-sizing: border-box;
+  inline-size: 11px;
+  block-size: 11px;
+  border: 2px solid var(--node-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--node-accent) 15%, transparent);
+  rotate: 45deg;
+  pointer-events: none;
+}
+.node[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; rotate: none; }
+.node[data-node-kind=action]::before { border-radius: 2px; rotate: none; }
+.node strong { grid-area: title; align-self: center; font: 650 17px/24px system-ui, sans-serif; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.node span { grid-area: summary; align-self: start; color: #b5c2d4; font: 14px/19px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.node small { grid-area: kind; display: flex; align-items: center; gap: 6px; color: var(--node-accent); font: 11px/16px ui-monospace, monospace; }
 .ruleEntry { padding-inline: 5px; border-radius: 5px; outline: 1px solid #667b99; outline-offset: -1px; color: #e7edf6; font-weight: 600; }
-.node span { color: #9ca7b7; margin-top: .25rem; overflow-wrap: anywhere; }
-.node strong { margin-block: 6px; }
-.node span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .instructionsOnly { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
 .instructionCard { box-sizing: border-box; position: absolute; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid #46536b; border-radius: 9px; background: #1a2230; color: #e7edf6; text-align: start; cursor: pointer; box-shadow: 0 5px 14px #0003; }
 .instructionCard[data-enabled=false] { border-style: dashed; }
@@ -82,10 +115,11 @@
 .keysPanel kbd { font-family: ui-monospace, monospace; color: #d6e1f5; }
 .keysPanel button { margin-top: 6px; font-size: 13px; }
 .dock button[aria-expanded=true] { background: #2a3443; color: #fff; }
-@media (hover: hover) { .dock button:not([aria-disabled=true]):hover { background: #2a3443; color: #fff; } }
+@media (hover: hover) {
+  .node:not([data-emphasis=selected]):hover { border-color: #809dbc; }
+  .dock button:not([aria-disabled=true]):hover { background: #2a3443; color: #fff; }
+}
 @media (forced-colors: active) { .dock button:focus-visible { outline-color: Highlight; } .dockSeparator { border-color: ButtonText; } }
-.node strong { font-size: 17px; line-height: 1.25; }
-.node span { font-size: 14px; line-height: 1.4; }
 @container viewport (width < 46rem) {
   .dock { inset-inline-start: 8px; inset-block-end: 8px; }
   .dockToolbar:has(.edgeNoticeButton) { flex-wrap: wrap; }

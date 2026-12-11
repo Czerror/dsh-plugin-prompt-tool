@@ -230,6 +230,7 @@ export function RuleStepsPanel(props: {
   libraryId: string
   onCloseLibrary: () => void
   onBrowseChange?: () => void
+  renderOverview?: (outline: ReactNode) => ReactNode
   onCanvasInteract: () => void
   instructionFiles: readonly CanvasInstructionFile[]
   activeInstructionId?: string
@@ -551,6 +552,38 @@ export function RuleStepsPanel(props: {
   const libraryPayload = libraryDetail && payload(libraryDetail.kind, libraryDetail.name)
   const libraryTargets = libraryPayload ? graph.targets.filter(target => canAdd(target.id, libraryPayload)) : []
   const inspectorTitle = libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
+  const selectCanvasNode = (id: string): void => {
+    closeLibraryDetail(false)
+    props.onCanvasInteract()
+    context.select(id)
+  }
+  const outlineItem = (path: string): ReactNode => {
+    const id = idByPath.get(path)
+    if (!id) return null
+    const node = nodeById.get(id)!
+    const descriptor = graph.descriptors.get(id)!
+    const scope = path.split(':').at(-1)
+    const branch = scope === 'then' || scope === 'else' ? scope : undefined
+    let children: string[] = []
+    if (branch) {
+      children = nodeList(valueAt(rule, path)).map((_, index) => `${path}:${index}`)
+    } else if (descriptor.kind === 'branch') {
+      children = [`${path}:if`, `${path}:then`, `${path}:else`]
+    } else if (descriptor.kind === 'group' && descriptor.value) {
+      const [operator, operands] = Object.entries(descriptor.value)[0]!
+      children = (operator === 'not' ? [operands] : nodeList(operands)).map((_, index) => `${path}:${operator}:${index}`)
+    }
+    const label = descriptor.kind === 'branch' ? t('canvas.conditionalBranch')
+      : descriptor.kind === 'condition' ? node.value ?? node.title : node.title
+    return <li key={id} data-branch={branch}>
+      <button type="button" className={css.outlineLink} data-node-kind={node.kind}
+        aria-current={id === selectedNode || undefined} onClick={() => selectCanvasNode(id)}>
+        <span>{label}</span>
+        {descriptor.kind === 'action' && <code>{descriptor.actionId}</code>}
+      </button>
+      {children.length > 0 && <ol>{children.map(outlineItem)}</ol>}
+    </li>
+  }
   return <div className={css.ruleCanvas} data-node-open={shownNode !== undefined || libraryDetail !== undefined || undefined}
     data-rule-steps onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
@@ -563,6 +596,10 @@ export function RuleStepsPanel(props: {
     focusPane.current = 'structure'
     select(undefined)
   }}>
+    {props.renderOverview?.(<div className={css.ruleOutline}>
+      <h4>{structureLabel}</h4>
+      <ol>{['if', 'then', 'else'].map(outlineItem)}</ol>
+    </div>)}
     <div className={css.steps} ref={structureRef}>
     <h3 ref={structureHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{structureLabel}</h3>
     {props.diagnosticActionId !== undefined && diagnosticNode === undefined && <p role="status">{t('diagnostics.targetUnavailable')}</p>}
@@ -570,9 +607,9 @@ export function RuleStepsPanel(props: {
     <RuleLibrary t={t} meta={meta} libraryOpen={libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
       selected={libraryDetail} onSelect={openLibraryDetail} disabled={disabled} payload={payload} setDragPayload={setDragPayload} />
     <RuleCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} view={view}
-      activeInstructionId={props.activeInstructionId} selectedNodeId={selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
+      activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
       onSelectInstruction={id => { closeLibraryDetail(false); props.onSelectInstruction(id) }}
-      onViewChange={changeView} onSelect={id => { closeLibraryDetail(false); props.onCanvasInteract(); context.select(id) }}
+      onViewChange={changeView} onSelect={selectCanvasNode}
       onPaneClick={() => {
         closeLibraryDetail(false)
         props.onCanvasInteract()
