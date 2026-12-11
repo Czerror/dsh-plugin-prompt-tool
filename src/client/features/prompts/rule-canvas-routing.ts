@@ -5,16 +5,16 @@ interface RoutePort { point: RoutePoint; box: RouteBox; axis: 0 | 1; direction: 
 type PortPair = [RoutePort, RoutePort]
 
 const CLEARANCE = 14
-const LANE = CLEARANCE
+const READABLE_CLEARANCE = 3
 const AXES = [0, 1] as const
 const DIRECTIONS = [-1, 1] as const
 const length = (a: RoutePoint, b: RoutePoint) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])
 const crosses = (a: RoutePoint, b: RoutePoint, box: RouteBox) =>
   Math.min(a[0], b[0]) < box.right && Math.max(a[0], b[0]) > box.left &&
   Math.min(a[1], b[1]) < box.bottom && Math.max(a[1], b[1]) > box.top
-const touches = (a: RoutePoint, b: RoutePoint, box: RouteBox) =>
-  Math.min(a[0], b[0]) <= box.right && Math.max(a[0], b[0]) >= box.left &&
-  Math.min(a[1], b[1]) <= box.bottom && Math.max(a[1], b[1]) >= box.top
+const touches = (a: RoutePoint, b: RoutePoint, box: RouteBox, pad = 0) =>
+  Math.min(a[0], b[0]) <= box.right + pad && Math.max(a[0], b[0]) >= box.left - pad &&
+  Math.min(a[1], b[1]) <= box.bottom + pad && Math.max(a[1], b[1]) >= box.top - pad
 const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 const withCoord = (point: RoutePoint, axis: 0 | 1, value: number): RoutePoint => axis === 0 ? [value, point[1]] : [point[0], value]
 const stub = (port: RoutePort, gap: number): RoutePoint => withCoord(port.point, port.axis, port.point[port.axis] + port.direction * gap)
@@ -30,7 +30,8 @@ export function layoutRoutePorts(pairs: readonly [RouteBox, RouteBox][]): PortPa
   const sides = new Map<RouteBox, { port: RoutePort; order: number }[][]>()
   const ports = pairs.map(([source, target]): PortPair => {
     const gap = (axis: number) => Math.max(lower(target, axis) - upper(source, axis), lower(source, axis) - upper(target, axis))
-    const axis = gap(1) > gap(0) ? 1 : 0
+    const horizontalGap = gap(0)
+    const axis = horizontalGap <= 0 && gap(1) > horizontalGap ? 1 : 0
     const cross = axis === 0 ? 1 : 0
     const sign = center(source, axis) <= center(target, axis) ? 1 : -1
     const lo = Math.max(lower(source, cross), lower(target, cross)), hi = Math.min(upper(source, cross), upper(target, cross))
@@ -48,7 +49,7 @@ export function layoutRoutePorts(pairs: readonly [RouteBox, RouteBox][]): PortPa
     const cross = group[0]!.port.axis === 0 ? 1 : 0
     const margin = Math.min(12, (upper(box, cross) - lower(box, cross)) / 4)
     const low = lower(box, cross) + margin, high = upper(box, cross) - margin
-    const step = Math.min(LANE, (high - low) / Math.max(1, group.length - 1))
+    const step = Math.min(CLEARANCE, (high - low) / Math.max(1, group.length - 1))
     group.sort((a, b) => a.port.point[cross] - b.port.point[cross] || a.order - b.order)
     let next = low
     for (const [i, { port }] of group.entries()) {
@@ -74,17 +75,37 @@ function compact(points: RoutePoint[]): RoutePoint[] {
   return result
 }
 
-function searchGrid(boxes: readonly RouteBox[], ports: readonly RoutePort[], gap: number) {
+function searchGrid(boxes: readonly RouteBox[], ports: readonly RoutePort[], gap: number, shared: (a: RoutePoint, b: RoutePoint) => number) {
   const padded = boxes.map(box => ({ left: box.left - gap, right: box.right + gap, top: box.top - gap, bottom: box.bottom + gap }))
-  const xs = sorted([...padded.flatMap(box => [box.left, box.right]), ...ports.map(port => stub(port, gap)[0])])
-  const ys = sorted([...padded.flatMap(box => [box.top, box.bottom]), ...ports.map(port => stub(port, gap)[1])])
+  const stubs = ports.map(port => stub(port, gap))
+  // Other edges' ports share the index, not the search frontier.
+  const gridAxis = (axis: 0 | 1) => {
+    const boundaries = new Set(padded.flatMap(box => [lower(box, axis), upper(box, axis)]))
+    const values = sorted([...boundaries, ...stubs.map(point => point[axis])])
+    const before: number[] = [], after: number[] = []
+    let prior = -1, next = values.length
+    for (let i = 0; i < values.length; i++) {
+      before[i] = prior
+      if (boundaries.has(values[i]!)) prior = i
+      const j = values.length - 1 - i
+      after[j] = next
+      if (boundaries.has(values[j]!)) next = j
+    }
+    const nearest = (index: number, start: number, end: number) => [
+      Math.max(before[index]!, start < index ? start : -1, end < index ? end : -1),
+      Math.min(after[index]!, start > index ? start : values.length, end > index ? end : values.length),
+    ] as const
+    return { values, nearest }
+  }
+  const columnsAxis = gridAxis(0), rowsAxis = gridAxis(1)
+  const xs = columnsAxis.values, ys = rowsAxis.values
   const rows: RouteBox[][] = [], columns: RouteBox[][] = []
   const width = xs.length
   const point = (i: number): RoutePoint => [xs[i % width]!, ys[Math.floor(i / width)]!]
 
   return (start: RoutePoint, end: RoutePoint): RoutePoint[] | undefined => {
-    const first = ys.indexOf(start[1]) * width + xs.indexOf(start[0])
-    const last = ys.indexOf(end[1]) * width + xs.indexOf(end[0])
+    const sx = xs.indexOf(start[0]), ex = xs.indexOf(end[0]), sy = ys.indexOf(start[1]), ey = ys.indexOf(end[1])
+    const first = sy * width + sx, last = ey * width + ex
     const visited = new Map([[first, { cost: 0, parent: -1 }]])
     const heap: { id: number; cost: number; score: number }[] = []
     const push = (id: number, cost: number, h: number) => {
@@ -128,15 +149,16 @@ function searchGrid(boxes: readonly RouteBox[], ports: readonly RoutePort[], gap
       const column = columns[x] ??= padded.filter(box => box.left < a[0] && a[0] < box.right)
       const advance = (next: number, obstacles: readonly RouteBox[]) => {
         const b = point(next)
-        const distance = cost + length(a, b)
+        const distance = cost + length(a, b) + shared(a, b)
         if ((visited.get(next)?.cost ?? Infinity) <= distance || obstacles.some(box => crosses(a, b, box))) return
         visited.set(next, { cost: distance, parent: id })
         push(next, distance, length(b, end))
       }
-      if (x > 0) advance(id - 1, row)
-      if (x + 1 < width) advance(id + 1, row)
-      if (y > 0) advance(id - width, column)
-      if (y + 1 < ys.length) advance(id + width, column)
+      const [left, right] = columnsAxis.nearest(x, sx, ex), [top, bottom] = rowsAxis.nearest(y, sy, ey)
+      if (left >= 0) advance(y * width + left, row)
+      if (right < width) advance(y * width + right, row)
+      if (top >= 0) advance(top * width + x, column)
+      if (bottom < ys.length) advance(bottom * width + x, column)
     }
   }
 }
@@ -145,7 +167,7 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
   const bands = AXES.map(axis => {
     const byBand = new Map<number, RouteBox[]>()
     for (const box of boxes) {
-      for (let band = Math.floor(lower(box, axis) / 128); band <= Math.floor(upper(box, axis) / 128); band++) {
+      for (let band = Math.floor((lower(box, axis) - 2) / 128); band <= Math.floor((upper(box, axis) + 2) / 128); band++) {
         const entries = byBand.get(band)
         if (entries) entries.push(box)
         else byBand.set(band, [box])
@@ -159,11 +181,11 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
     touches(port.point, end, box))
   const clear = (points: RoutePoint[], from: RoutePort, to: RoutePort) => points.slice(1).every((point, i) => {
     const start = points[i]!
-    return !nearby(start, point).some(box =>
-      (box === from.box && i === 0 || box === to.box && i === points.length - 2 ? crosses : touches)(start, point, box))
+    return !nearby(start, point).some(box => box === from.box && i === 0 || box === to.box && i === points.length - 2
+      ? crosses(start, point, box) : touches(start, point, box, 2))
   })
   // Relane only shared straight runs; never trade away a legal route when no offset fits.
-  const lanes = AXES.map(() => new Map<number, [number, number][]>() )
+  const lanes = AXES.map(() => new Map<number, [number, number][]>())
   const interval = (a: RoutePoint, b: RoutePoint) => {
     const axis = a[1] === b[1] ? 0 : 1
     return { axis, cross: Math.round(a[1 - axis]! * 32), low: Math.min(a[axis], b[axis]), high: Math.max(a[axis], b[axis]) }
@@ -178,7 +200,9 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
       const { axis } = interval(a, b), cross = axis === 0 ? 1 : 0
       const overlap = shared(a, b)
       if (overlap <= 10) continue
-      for (const shift of [LANE, -LANE, 2 * LANE, -2 * LANE]) {
+      // shortcut: use nearby lanes up to 104 px; search other corridors only if local separation proves insufficient.
+      for (let lane = 0; lane < 52; lane++) {
+        const shift = (1 + (lane >> 1)) * (lane % 2 ? -4 : 4)
         const start = withCoord(a, cross, a[cross] + shift), end = withCoord(b, cross, b[cross] + shift)
         if ((start[cross] - before[cross]) * (a[cross] - before[cross]) <= 0 ||
           (after[cross] - end[cross]) * (after[cross] - b[cross]) <= 0 || shared(start, end) >= overlap) continue
@@ -224,6 +248,7 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
     return result
   }
   let comfortable: ReturnType<typeof searchGrid> | undefined
+  let readable: ReturnType<typeof searchGrid> | undefined
   let tight: ReturnType<typeof searchGrid> | undefined
   let thin = 0
   const smallestGap = (candidates: readonly RoutePort[]) => Math.min(...AXES.map(axis => {
@@ -246,23 +271,26 @@ export function createRouteFinder(boxes: readonly RouteBox[], ports: readonly Ro
   }
   return (from: RoutePort, to: RoutePort): RoutePoint[] | undefined => {
     if (canExit(from, from.point) && canExit(to, to.point)) {
-      const direct = simple(from, to) ?? route(from, to, CLEARANCE, () => comfortable ??= searchGrid(boxes, ports, CLEARANCE))
+      const direct = simple(from, to) ?? route(from, to, CLEARANCE, () => comfortable ??= searchGrid(boxes, ports, CLEARANCE, shared))
+        ?? route(from, to, READABLE_CLEARANCE, () => readable ??= searchGrid(boxes, ports, READABLE_CLEARANCE, shared))
       if (direct) return separate(direct, from, to)
       // Keep every positive corridor open on the second pass, even if narrower than the preferred clearance.
       thin ||= smallestGap(ports)
-      const squeezed = route(from, to, thin, () => tight ??= searchGrid(boxes, ports, thin))
+      const squeezed = route(from, to, thin, () => tight ??= searchGrid(boxes, ports, thin, shared))
       if (squeezed) return separate(squeezed, from, to)
     }
     const starts = [from, ...openPorts(from.box)].filter(port => canExit(port, port.point))
     const ends = [to, ...openPorts(to.box)].filter(port => canExit(port, port.point))
     if (!starts.length || !ends.length) return
     const candidates = [...starts, ...ends], gap = smallestGap(candidates)
-    let search: ReturnType<typeof searchGrid> | undefined
     const pairs = starts.flatMap(start => ends.map(end => ({ start, end, distance: length(start.point, end.point) })))
     pairs.sort((a, b) => a.distance - b.distance)
-    for (const { start, end } of pairs) {
-      const path = simple(start, end) ?? route(start, end, gap, () => search ??= searchGrid(boxes, candidates, gap))
-      if (path) return separate(path, start, end)
+    for (const clearance of [READABLE_CLEARANCE, gap]) {
+      let search: ReturnType<typeof searchGrid> | undefined
+      for (const { start, end } of pairs) {
+        const path = simple(start, end) ?? route(start, end, clearance, () => search ??= searchGrid(boxes, candidates, clearance, shared))
+        if (path) return separate(path, start, end)
+      }
     }
   }
 }
@@ -277,7 +305,7 @@ export function roundedRoute(points: RoutePoint[], boxes: readonly RouteBox[]) {
     const radius = Math.min(12, incoming / 2, outgoing / 2)
     const before: RoutePoint = [b[0] - (b[0] - a[0]) * radius / incoming, b[1] - (b[1] - a[1]) * radius / incoming]
     const after: RoutePoint = [b[0] + (c[0] - b[0]) * radius / outgoing, b[1] + (c[1] - b[1]) * radius / outgoing]
-    if (boxes.some(box => touches(before, after, box))) {
+    if (boxes.some(box => touches(before, after, box, 2))) {
       segments.push([start, b])
       start = b
       path += ` L ${b[0]} ${b[1]}`
