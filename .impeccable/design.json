@@ -79,23 +79,23 @@
       },
       "node-kind": {
         "displayName": "节点种类",
-        "purpose": "节点首行与种类图形并排的短标签。"
+        "purpose": "在标题和可选摘要下方标注节点种类。"
       }
     },
     "shadows": [
       {
         "name": "node",
-        "value": "0 6px 16px #0003",
+        "value": "0 2px 4px #0003, 0 8px 18px #0002",
         "purpose": "画布中未选中节点的短投影。"
       },
       {
         "name": "panel",
-        "value": "0 8px 24px #0005",
+        "value": "0 2px 5px #0002, 0 8px 24px #0003",
         "purpose": "列表和属性栏覆盖画布时的投影。"
       },
       {
         "name": "dock",
-        "value": "0 3px 12px #0003",
+        "value": "0 2px 5px #0002, 0 8px 24px #0003",
         "purpose": "缩放和图例工具条贴近画布。"
       }
     ],
@@ -107,8 +107,18 @@
       },
       {
         "name": "edge-flow",
-        "value": "travel 1.8s linear 140ms 2",
-        "purpose": "选中节点时在支持运动路径的环境中，沿直接相连的边短暂指示方向。"
+        "value": "travel 1.2s linear 100ms",
+        "purpose": "选中节点时沿直接相连的边指示一次方向，减少动态效果时保留静态高亮。"
+      },
+      {
+        "name": "node-selection",
+        "value": "selectMark 280ms ease-out",
+        "purpose": "突出所选节点的类型标记，节点和端口保持原位。"
+      },
+      {
+        "name": "panel",
+        "value": "panelAppear 140ms ease-out",
+        "purpose": "打开列表或属性栏时淡入，减少动态效果时直接显示。"
       }
     ],
     "breakpoints": [
@@ -184,8 +194,8 @@
       "kind": "card",
       "refersTo": "action-node",
       "description": "绿色方形标记区分动作，蓝色边框表示当前选中的节点。",
-      "html": "<div class=\"ds-action-stage\"><button class=\"ds-action-node\" type=\"button\" aria-pressed=\"true\"><small>动作</small><strong>请求参数</strong><span>温度 0.7</span></button></div>",
-      "css": ".ds-action-stage { display: inline-flex; max-inline-size: 100%; box-sizing: border-box; padding: 12px; background: radial-gradient(#343b486b .8px, transparent .8px) 0 0 / 20px 20px #0e1116; color: #e7edf6; }\n.ds-action-node { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 216px; max-width: 100%; min-height: 7rem; padding: .7rem .8rem; border: 1px solid #40516a; border-radius: 10px; background: #192230; color: inherit; text-align: start; cursor: grab; box-shadow: 0 6px 16px #0003; user-select: none; }\n.ds-action-node[aria-pressed=true] { border: 2px solid #72aaff; box-shadow: 0 0 0 5px #72aaff18; }\n.ds-action-node:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #7aaaff); outline-offset: 2px; }\n.ds-action-node:active { cursor: grabbing; }\n.ds-action-node small { display: flex; align-items: center; gap: 8px; color: #79d7ae; font: 11px ui-monospace, monospace; }\n.ds-action-node small::before { content: \"\"; inline-size: 8px; block-size: 8px; flex: none; border: 1.5px solid currentColor; border-radius: 2px; }\n.ds-action-node strong { margin-block: 6px; font: 700 17px/1.25 system-ui, sans-serif; }\n.ds-action-node span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .25rem; color: #9ca7b7; font: 14px/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }"
+      "html": "<div class=\"ds-action-stage\"><button class=\"ds-action-node\" type=\"button\" aria-pressed=\"true\"><strong>请求参数</strong><span>温度 0.7</span><small>动作</small></button></div>",
+      "css": ".ds-action-stage { display: inline-flex; max-inline-size: 100%; box-sizing: border-box; padding: 12px; background: radial-gradient(#343b486b .8px, transparent .8px) 0 0 / 20px 20px #0e1116; color: #e7edf6; }\n.ds-action-node { box-sizing: border-box; display: grid; grid-template-rows: 26px 1fr 18px; gap: 5px; width: 216px; max-width: 100%; height: 112px; padding: 9px 12px; border: 1px solid #40516a; border-radius: 12px; background: linear-gradient(115deg, #70d5ad17, transparent 65%) #192230; color: inherit; text-align: start; cursor: grab; box-shadow: 0 2px 4px #0003, 0 8px 18px #0002; user-select: none; }\n.ds-action-node[aria-pressed=true] { border-color: #72aaff; background-color: #222c3c; box-shadow: inset 0 0 0 1px #72aaff, 0 0 0 4px #72aaff2e, 0 6px 22px #72aaff38; }\n.ds-action-node:focus-visible { outline: 2px solid #a6c7f6; outline-offset: 3px; }\n.ds-action-node:active { cursor: grabbing; }\n.ds-action-node strong { display: flex; align-items: center; gap: 14px; padding-inline-start: 5px; font: 650 17px/24px system-ui, sans-serif; }\n.ds-action-node strong::before { content: \"\"; inline-size: 13px; block-size: 13px; border-radius: 2px; background: #79d7ae; box-shadow: 0 0 0 4px #79d7ae24; }\n.ds-action-node span { color: #b3bac7; font: 14px/19px system-ui, sans-serif; overflow-wrap: anywhere; }\n.ds-action-node small { color: #90dfbb; font: 600 12px/18px system-ui, sans-serif; }"
     },
     {
       "name": "规则列表项",

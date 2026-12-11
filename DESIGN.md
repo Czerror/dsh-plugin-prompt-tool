@@ -30,8 +30,10 @@ typography:
     fontSize: "17px"
     lineHeight: 1.25
   node-kind:
-    fontFamily: "ui-monospace, monospace"
-    fontSize: "11px"
+    fontFamily: "system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 600
+    lineHeight: "18px"
 rounded:
   badge: "5px"
   row: "6px"
@@ -79,8 +81,8 @@ components:
   action-node:
     backgroundColor: "{colors.node}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.panel}"
-    padding: "0.7rem 0.8rem"
+    rounded: "{rounded.md}"
+    padding: "9px 12px"
   rule-row:
     backgroundColor: "{colors.list-row}"
     rounded: "{rounded.row}"
@@ -140,7 +142,11 @@ components:
 
 ## Elevation & Depth
 
-浮层底色挡住后方连线，焦点和选中态各有描边。
+浮动面板用微蓝的实底遮住后方连线。执行点分组的背景位于连线下方，组内次序和端口仍清晰可见。选中节点带蓝色描边和柔光，直接相连的节点突出各自类型的颜色。键盘焦点另有外圈描边。
+
+## Motion
+
+选中节点时，类型标记短暂放大再恢复，光点沿直接相连的路径移动一次。切换节点时立即更新高亮。面板和工具栏用短过渡反馈操作，节点位置与画布缩放直接跟随输入。启用减少动态效果时只显示最终状态。
 
 ## Shapes
 

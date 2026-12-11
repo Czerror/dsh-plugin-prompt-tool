@@ -9,7 +9,7 @@
       offset-anchor: 0 0;
       transform-box: view-box;
       opacity: 0;
-      animation: travel 1.8s linear 140ms 2;
+      animation: travel 1.2s linear 100ms;
     }
     .streak circle:last-child { fill: light-dark(var(--pt-panel), var(--pt-text)); }
   }
