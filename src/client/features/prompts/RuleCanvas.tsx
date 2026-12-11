@@ -266,21 +266,21 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
   return point
 }
 
-const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, emphasis, showFlow, flowKey }: {
-  geometry: EdgeGeometry; markerEnd: string; emphasis?: 'active' | 'inactive'; showFlow: boolean; flowKey?: string
+const EdgeRoute = memo(function EdgeRoute({ geometry, markerEnd, active, flowKey }: {
+  geometry: EdgeGeometry; markerEnd: string; active: boolean; flowKey?: string
 }): ReactNode {
   const { edge, key, path, x1, y1, x2, y2 } = geometry
-  return <g className={edge.kind ? css[edge.kind] : undefined} data-edge-route={key} data-emphasis={emphasis}>
+  return <g className={edge.kind ? css[edge.kind] : undefined} data-edge-route={key} data-emphasis={active ? 'active' : undefined}>
     <path d={path} markerEnd={markerEnd} />
-    {showFlow && <EdgeFlow key={flowKey} path={path} />}
+    {flowKey !== undefined && <EdgeFlow key={flowKey} path={path} />}
     <circle className={css.outPort} cx={x1} cy={y1} r="5" /><circle className={css.inPort} cx={x2} cy={y2} r="5" />
   </g>
 })
 
-const EdgeLabel = memo(function EdgeLabel({ geometry }: { geometry: EdgeGeometry }): ReactNode {
+const EdgeLabel = memo(function EdgeLabel({ geometry, active }: { geometry: EdgeGeometry; active: boolean }): ReactNode {
   if (!geometry.labelPoint) return null
   const [x, y] = geometry.labelPoint
-  return <g className={css.edgeLabel} data-edge-label={geometry.key}>
+  return <g className={css.edgeLabel} data-edge-label={geometry.key} data-emphasis={active ? 'active' : undefined}>
     <rect x={x - geometry.labelWidth / 2} y={y - 10} width={geometry.labelWidth} height="20" rx="10" />
     <text x={x} y={y}>{geometry.edge.label}</text>
   </g>
@@ -467,7 +467,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const next = revealCanvasNode(node, props.view, area.spaces)
     if (next !== props.view) props.onViewChange(next)
   })
-  const inspectingInstruction = props.activeInstructionId !== undefined
+  const focusedNodeId = props.activeInstructionId === undefined ? selectedNodeId : undefined
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null
     const occupiedLabels = new Map<string, CanvasRect[]>()
@@ -497,32 +497,29 @@ export function RuleCanvas(props: RuleCanvasProps) {
     }
     return { routes, byNode }
   }, [props.edges, byId])
+  const focus = useMemo(() => {
+    const incident = focusedNodeId === undefined ? undefined : edgeGeometry?.byNode.get(focusedNodeId)
+    if (!incident?.length) return
+    const neighbors = new Set(incident.map(({ fromId, toId }) => fromId === focusedNodeId ? toId : fromId))
+    return { neighbors, routes: new Set(incident), flows: new Set(incident.slice(0, MAX_FLOW_EDGES)) }
+  }, [edgeGeometry, focusedNodeId])
   const edges = useMemo(() => {
     if (!edgeGeometry) return null
-    const hasSelection = !inspectingInstruction && selectedNodeId !== undefined
-    const activeRoutes = hasSelection ? edgeGeometry.byNode.get(selectedNodeId!) ?? [] : []
-    const selectionMode = !hasSelection ? undefined
-      : activeRoutes.length * 2 > edgeGeometry.routes.length ? 'bright' : 'dim'
-    const activeKeys = new Set(activeRoutes.map(route => route.key))
-    const flowKeys = new Set(activeRoutes.slice(0, MAX_FLOW_EDGES).map(route => route.key))
     const markerEnd = `url(#${arrowId})`
-    const routes = edgeGeometry.routes.map(geometry => {
-      const active = activeKeys.has(geometry.key)
-      const emphasis = !hasSelection ? undefined : selectionMode === 'dim'
-        ? active ? 'active' : undefined
-        : active ? undefined : 'inactive'
-      const showFlow = flowKeys.has(geometry.key)
-      return <EdgeRoute key={geometry.key} geometry={geometry} markerEnd={markerEnd} emphasis={emphasis} showFlow={showFlow}
-        flowKey={showFlow ? selectedNodeId : undefined} />
-    })
-    const labels = edgeGeometry.routes.map(geometry => <EdgeLabel key={geometry.key} geometry={geometry} />)
-    return <svg className={css.edges} data-selection-mode={selectionMode} aria-hidden="true">
+    const routes: ReactNode[] = [], labels: ReactNode[] = []
+    for (const geometry of edgeGeometry.routes) {
+      const active = focus?.routes.has(geometry) ?? false
+      routes.push(<EdgeRoute key={geometry.key} geometry={geometry} markerEnd={markerEnd} active={active}
+        flowKey={focus?.flows.has(geometry) ? focusedNodeId : undefined} />)
+      labels.push(<EdgeLabel key={geometry.key} geometry={geometry} active={active} />)
+    }
+    return <svg className={css.edges} aria-hidden="true">
       <defs><marker id={arrowId} orient="auto" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="10" refX="15" refY="5">
         <polygon className={css.arrow} points="0,0 8,5 0,10" />
       </marker></defs>
       <g>{routes}</g><g>{labels}</g>
     </svg>
-  }, [edgeGeometry, selectedNodeId, inspectingInstruction, arrowId])
+  }, [edgeGeometry, focus, focusedNodeId, arrowId])
   const begin = (event: ReactPointerEvent<HTMLElement>, node?: RuleCanvasNode) => {
     if (event.button !== 0) return
     paneClick.current = false
@@ -586,7 +583,8 @@ export function RuleCanvas(props: RuleCanvasProps) {
       event.preventDefault()
       adjustView({ ...props.view, x: props.view.x + offset[0], y: props.view.y + offset[1] })
     }}>
-    <div className={css.world} style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
+    <div className={css.world} data-link-focus={focus !== undefined || undefined}
+      style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
       {edges}
       {fileNodes.map(node => {
           const file = node.instruction
@@ -602,10 +600,13 @@ export function RuleCanvas(props: RuleCanvasProps) {
       })}
       {props.nodes.map(node => {
         const position = byId.get(node.id) ?? node
+        const emphasis = node.id === focusedNodeId ? 'selected' : focus?.neighbors.has(node.id) ? 'related' : undefined
         if (node.region) return <button key={node.id} type="button" className={css.region} data-rule-node={node.id} data-canvas-target={node.dropTarget}
-          data-drop-ready={node.dropTarget === dropTarget || undefined} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
+          data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
+          data-emphasis={emphasis} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
           onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong>{node.title}</strong></button>
-        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')} style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
+        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
+          data-emphasis={emphasis} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')} style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           const delta = event.shiftKey ? 40 : 16
           const offsets: Record<string, [number, number]> = { ArrowLeft: [-delta, 0], ArrowRight: [delta, 0], ArrowUp: [0, -delta], ArrowDown: [0, delta] }
