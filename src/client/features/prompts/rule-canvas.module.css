@@ -71,6 +71,9 @@
 .keysPanel, .legend[data-open] { color: #c6cdd8; }
 .keysPanel { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: 100%; padding: 10px 12px; border: 1px solid #38404c; border-radius: 9px; background: #1a2029; box-shadow: 0 4px 12px #0003; }
 .keysPanel p { margin: 3px 0; }
+.dock .edgeNoticeButton { color: #efc467; font-size: 13px; white-space: nowrap; }
+.edgeNotices { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: min(28rem, 100%); max-block-size: min(14rem, 40vh); margin: 0; overflow: auto; padding: 8px 12px 8px 28px; border: 1px solid #38404c; border-radius: 9px; background: #1a2029; overflow-wrap: anywhere; }
+.edgeNotices:focus-visible { outline: 2px solid #a6c7f6; }
 .keysPanel kbd { font-family: ui-monospace, monospace; color: #d6e1f5; }
 .keysPanel button { margin-top: 6px; font-size: 13px; }
 .dock button[aria-expanded=true] { background: #2a3443; color: #fff; }
@@ -80,6 +83,7 @@
 .node span { font-size: 14px; line-height: 1.4; }
 @container viewport (width < 46rem) {
   .dock { inset-inline-start: 8px; inset-block-end: 8px; }
+  .dockToolbar:has(.edgeNoticeButton) { flex-wrap: wrap; }
   .dock .legendToggle { display: inline-flex; font-size: 13px; }
   .legend { display: none; }
   .legend[data-open] { position: absolute; inset: auto 0 calc(100% + 6px); display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 12px; border: 1px solid #38404c; border-radius: 9px; background: #1a2029; }

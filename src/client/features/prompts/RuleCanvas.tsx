@@ -1,6 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { EdgeFlow } from './EdgeFlow.tsx'
+import { createRouteFinder, roundedRoute, type RoutePoint, type RoutePort, type RouteSegment } from './rule-canvas-routing.ts'
 import css from './rule-canvas.module.css'
 
 export interface CanvasInstructionFile {
@@ -159,40 +160,18 @@ export function InstructionCanvas({ t, files, activeId, onSelect, onPaneClick }:
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const EMPTY_NODES: readonly RuleCanvasNode[] = []
-type RoutePoint = [number, number]
-type RouteSegment = [RoutePoint, RoutePoint]
 interface EdgeGeometry {
   edge: RuleCanvasEdge
   key: string
   fromId: string
   toId: string
-  path: string
+  path?: string
   x1: number
   y1: number
   x2: number
   y2: number
   labelWidth: number
   labelPoint?: RoutePoint
-}
-
-const roundedRoute = (points: RoutePoint[]) => {
-  const segments: RouteSegment[] = []
-  let start = points[0]!
-  let path = `M ${start[0]} ${start[1]}`
-  for (let i = 1; i < points.length - 1; i++) {
-    const a = points[i - 1]!, b = points[i]!, c = points[i + 1]!
-    const incoming = Math.hypot(b[0] - a[0], b[1] - a[1]), outgoing = Math.hypot(c[0] - b[0], c[1] - b[1])
-    if (!incoming || !outgoing) continue
-    const radius = Math.min(12, incoming / 2, outgoing / 2)
-    const before: RoutePoint = [b[0] - (b[0] - a[0]) * radius / incoming, b[1] - (b[1] - a[1]) * radius / incoming]
-    const after: RoutePoint = [b[0] + (c[0] - b[0]) * radius / outgoing, b[1] + (c[1] - b[1]) * radius / outgoing]
-    segments.push([start, before])
-    start = after
-    path += ` L ${before[0]} ${before[1]} Q ${b[0]} ${b[1]} ${after[0]} ${after[1]}`
-  }
-  const last = points.at(-1)!
-  segments.push([start, last])
-  return { path: path + ` L ${last[0]} ${last[1]}`, segments }
 }
 
 const LABEL_CELL = 64
@@ -205,17 +184,16 @@ function labelCells(box: CanvasRect): string[] {
   return cells
 }
 
-function placeSourceEdgeLabel(source: RuleCanvasNode, segment: RouteSegment, width: number): RoutePoint | undefined {
-  const [start, end] = segment
-  if (start[1] !== end[1]) return undefined
-  const halfWidth = width / 2
-  const x = source.x + (source.width ?? 216) + halfWidth + 4
-  if (x + halfWidth > Math.max(start[0], end[0])) return undefined
-  return [x, source.y + 50]
+function occupyLabelSpace(box: CanvasRect, occupied: Map<string, CanvasRect[]>) {
+  for (const cell of labelCells(box)) {
+    const entries = occupied.get(cell)
+    if (entries) entries.push(box)
+    else occupied.set(cell, [box])
+  }
 }
 
-function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<string, CanvasRect[]>): RoutePoint {
-  const ranked = segments.slice().reverse().map(([from, to]) => {
+function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<string, CanvasRect[]>, preferSource: boolean): RoutePoint | undefined {
+  const ranked = (preferSource ? segments : segments.slice().reverse()).map(([from, to]) => {
     const axis = from[1] === to[1] ? 0 : 1
     const low = Math.min(from[axis], to[axis]), high = Math.max(from[axis], to[axis])
     return { axis, low, high, cross: from[1 - axis]!, length: high - low }
@@ -241,7 +219,7 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
         { low: Math.max(span.low, blockHigh), high: span.high },
       ].filter(part => part.low <= part.high))
     }
-    const center = (low + high) / 2
+    const center = preferSource && axis === 0 ? low + alongInset : (low + high) / 2
     const offsets = space.map(span => clamp(center, span.low, span.high))
     const along = offsets.reduce<number | undefined>((best, offset) =>
       best === undefined || Math.abs(center - offset) < Math.abs(center - best) ? offset : best, undefined)
@@ -250,18 +228,9 @@ function placeEdgeLabel(segments: RouteSegment[], width: number, occupied: Map<s
       break
     }
   }
-  if (point === undefined) {
-    const { axis, low, high, cross } = ranked.reduce((best, segment) => segment.length > best.length ? segment : best, ranked[0]!)
-    const middle = (low + high) / 2
-    point = axis === 0 ? [middle, cross] : [cross, middle]
-  }
+  if (point === undefined) return
   const [x, y] = point
-  const box = { left: x - halfWidth, right: x + halfWidth, top: y - halfHeight, bottom: y + halfHeight }
-  for (const cell of labelCells(box)) {
-    const entries = occupied.get(cell)
-    if (entries) entries.push(box)
-    else occupied.set(cell, [box])
-  }
+  occupyLabelSpace({ left: x - halfWidth, right: x + halfWidth, top: y - halfHeight, bottom: y + halfHeight }, occupied)
   return point
 }
 
@@ -269,6 +238,7 @@ const EdgeRoute = memo(function EdgeRoute({ geometry, emphasis, showFlow, flowKe
   geometry: EdgeGeometry; emphasis?: 'active' | 'inactive'; showFlow: boolean; flowKey?: string
 }): ReactNode {
   const { edge, key, path, x1, y1, x2, y2 } = geometry
+  if (!path) return null
   return <g className={edge.kind ? css[edge.kind] : undefined} data-edge-route={key} data-emphasis={emphasis}>
     <path d={path} />
     {showFlow && <EdgeFlow key={flowKey} path={path} />}
@@ -287,6 +257,7 @@ const EdgeLabel = memo(function EdgeLabel({ geometry }: { geometry: EdgeGeometry
 
 export function RuleCanvas(props: RuleCanvasProps) {
   const stage = useRef<HTMLDivElement>(null)
+  const world = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState<CanvasArea>()
   const measureArea = useRef<() => CanvasArea | undefined>(undefined)
@@ -349,9 +320,11 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const [dropTarget, setDropTarget] = useState<string>()
   const [legendOpen, setLegendOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
-  const keysId = useId(), legendId = useId()
+  const [edgeNoticeOpen, setEdgeNoticeOpen] = useState(false)
+  const keysId = useId(), legendId = useId(), edgeNoticeId = useId()
   const keysButton = useRef<HTMLButtonElement>(null)
   const legendButton = useRef<HTMLButtonElement>(null)
+  const edgeNoticeButton = useRef<HTMLButtonElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const activeControl = useRef<HTMLButtonElement>(undefined)
   const nativeFocusGroup = typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype
@@ -413,6 +386,34 @@ export function RuleCanvas(props: RuleCanvasProps) {
       height: Math.max(...members.map(item => item.y + (item.height ?? 112))) - top + 72,
     }]] as const
   })), [props.nodes, byId])
+  const [measured, setMeasured] = useState<ReadonlyMap<string, CanvasRect>>(() => new Map())
+  const hasEdges = !!props.edges?.length
+  useLayoutEffect(() => {
+    const element = world.current
+    if (!element || !hasEdges) return
+    const cards = [...element.querySelectorAll<HTMLElement>('[data-rule-node]')].map(card =>
+      ({ card, title: card.querySelector<HTMLElement>('[data-route-title]') }))
+    const measure = () => {
+      const scale = element.getBoundingClientRect().width / element.offsetWidth
+      if (!(scale > 0)) return
+      const local = (value: number) => Math.round(value / scale * 64) / 64
+      const next = new Map<string, CanvasRect>()
+      for (const { card, title } of cards) {
+        const origin = card.getBoundingClientRect(), rect = title?.getBoundingClientRect() ?? origin
+        if (!rect.width || !rect.height) continue
+        next.set(card.dataset.ruleNode!, { left: local(rect.left - origin.left), right: local(rect.right - origin.left),
+          top: local(rect.top - origin.top), bottom: local(rect.bottom - origin.top) })
+      }
+      setMeasured(current => current.size === next.size && [...next].every(([id, rect]) => {
+        const prior = current.get(id)
+        return prior && sameRect(prior, rect)
+      }) ? current : next)
+    }
+    const resize = new ResizeObserver(measure)
+    for (const { card, title } of cards) resize.observe(title ?? card, { box: 'border-box' })
+    measure()
+    return () => resize.disconnect()
+  }, [hasEdges, props.nodes, fileNodes])
   const fit = (area: CanvasArea, automatic: boolean) => {
     const { visible, base, stageWidth } = area
     const nodes = props.nodes.map(node => {
@@ -469,6 +470,23 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null
     const occupiedLabels = new Map<string, CanvasRect[]>()
+    const boxes = new Map<string, CanvasRect>()
+    for (const node of [...byId.values(), ...fileNodes]) {
+      const bounds = measured.get(node.id)
+      if (!bounds) continue
+      const region = regions.get(node.id), x = region?.left ?? node.x, y = region?.top ?? node.y
+      const box = { left: x + bounds.left, top: y + bounds.top, right: x + bounds.right, bottom: y + bounds.bottom }
+      boxes.set(node.id, box)
+      occupyLabelSpace(box, occupiedLabels)
+    }
+    const port = (box: CanvasRect, direction: 1 | -1): RoutePort => ({ box, direction,
+      point: [direction === 1 ? box.right : box.left, box.top + Math.min(50, (box.bottom - box.top) / 2)] })
+    const endpoints = props.edges.flatMap(edge => {
+      const from = boxes.get(edge.from), to = boxes.get(edge.to)
+      return from && to ? [{ edge, source: port(from, 1), target: port(to, -1) }] : []
+    })
+    const obstacles = [...boxes.values()]
+    const findRoute = createRouteFinder(obstacles, endpoints.flatMap(({ source, target }) => [source, target]))
     const routes: EdgeGeometry[] = []
     const byNode = new Map<string, EdgeGeometry[]>()
     const addEdge = (nodeId: string, geometry: EdgeGeometry): void => {
@@ -476,25 +494,20 @@ export function RuleCanvas(props: RuleCanvasProps) {
       if (edges) edges.push(geometry)
       else byNode.set(nodeId, [geometry])
     }
-    for (const edge of props.edges) {
-      const from = byId.get(edge.from), to = byId.get(edge.to)
-      if (!from || !to) continue
-      const x1 = from.x + 216, y1 = from.y + 50, x2 = to.x, y2 = to.y + 50
-      const { path, segments } = x2 > x1 ? roundedRoute([[x1, y1], [(x1 + x2) / 2, y1], [(x1 + x2) / 2, y2], [x2, y2]])
-        : roundedRoute([[x1, y1], [x1 + 24, y1], [x1 + 24, Math.min(y1, y2) - 24], [x2 - 24, Math.min(y1, y2) - 24], [x2 - 24, y2], [x2, y2]])
+    for (const { edge, source, target } of endpoints) {
+      const [x1, y1] = source.point, [x2, y2] = target.point
+      const points = findRoute(source, target)
+      const route = points && roundedRoute(points, obstacles)
       const labelWidth = edge.label ? [...edge.label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16) : 0
-      let labelPoint: RoutePoint | undefined
-      if (edge.label) labelPoint = edge.kind === 'condition'
-        ? placeSourceEdgeLabel(from, segments[0]!, labelWidth) ?? placeEdgeLabel(segments, labelWidth, occupiedLabels)
-        : placeEdgeLabel(segments, labelWidth, occupiedLabels)
+      const labelPoint = route && labelWidth ? placeEdgeLabel(route.segments, labelWidth, occupiedLabels, edge.kind === 'condition') : undefined
       const key = `${edge.from}-${edge.to}`
-      const geometry = { edge, key, fromId: from.id, toId: to.id, path, x1, y1, x2, y2, labelWidth, labelPoint }
+      const geometry = { edge, key, fromId: edge.from, toId: edge.to, path: route?.path, x1, y1, x2, y2, labelWidth, labelPoint }
       routes.push(geometry)
-      addEdge(from.id, geometry)
-      if (to.id !== from.id) addEdge(to.id, geometry)
+      addEdge(edge.from, geometry)
+      if (edge.to !== edge.from) addEdge(edge.to, geometry)
     }
-    return { routes, byNode }
-  }, [props.edges, byId])
+    return { routes, byNode, notices: routes.filter(route => !route.path || route.edge.label && !route.labelPoint) }
+  }, [props.edges, byId, fileNodes, measured, regions])
   const edges = useMemo(() => {
     if (!edgeGeometry) return null
     const hasSelection = !inspectingInstruction && selectedNodeId !== undefined
@@ -502,7 +515,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const selectionMode = !hasSelection ? undefined
       : activeRoutes.length * 2 > edgeGeometry.routes.length ? 'bright' : 'dim'
     const activeKeys = new Set(activeRoutes.map(route => route.key))
-    const flowKeys = new Set(activeRoutes.slice(0, MAX_FLOW_EDGES).map(route => route.key))
+    const flowKeys = new Set(activeRoutes.filter(route => route.path).slice(0, MAX_FLOW_EDGES).map(route => route.key))
     const routes = edgeGeometry.routes.map(geometry => {
       const active = activeKeys.has(geometry.key)
       const emphasis = !hasSelection ? undefined : selectionMode === 'dim'
@@ -578,7 +591,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       event.preventDefault()
       adjustView({ ...props.view, x: props.view.x + offset[0], y: props.view.y + offset[1] })
     }}>
-    <div className={css.world} style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
+    <div ref={world} className={css.world} style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
       {edges}
       {fileNodes.map(node => {
           const file = node.instruction
@@ -596,7 +609,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
         const position = byId.get(node.id) ?? node
         if (node.region) return <button key={node.id} type="button" className={css.region} data-rule-node={node.id} data-canvas-target={node.dropTarget}
           data-drop-ready={node.dropTarget === dropTarget || undefined} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
-          onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong>{node.title}</strong></button>
+           onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong data-route-title>{node.title}</strong></button>
         return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')} style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           const delta = event.shiftKey ? 40 : 16
@@ -611,12 +624,12 @@ export function RuleCanvas(props: RuleCanvasProps) {
     </div>
     </div>
     <div ref={dock} className={css.dock} data-canvas-obstacle="bottom" onPointerDown={event => event.stopPropagation()}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setKeysOpen(false); setLegendOpen(false) } }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setKeysOpen(false); setLegendOpen(false); setEdgeNoticeOpen(false) } }}
       onKeyDown={event => {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || (!keysOpen && !legendOpen)) return
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || (!keysOpen && !legendOpen && !edgeNoticeOpen)) return
         event.stopPropagation()
-        ;(keysOpen ? keysButton : legendButton).current?.focus()
-        setKeysOpen(false); setLegendOpen(false)
+        ;(keysOpen ? keysButton : legendOpen ? legendButton : edgeNoticeButton).current?.focus()
+        setKeysOpen(false); setLegendOpen(false); setEdgeNoticeOpen(false)
       }}>
       <div ref={toolbar} className={css.dockToolbar} role="toolbar" aria-label={t('canvas.controls')}
         {...{ focusgroup: 'toolbar wrap' }} onFocus={event => {
@@ -641,9 +654,20 @@ export function RuleCanvas(props: RuleCanvasProps) {
       <button type="button" aria-label={t('canvas.fit')} title={t('canvas.fit')} onClick={event => { event.stopPropagation(); fitManually() }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/></svg></button>
       </div>
       <span className={css.dockSeparator} role="separator" aria-orientation="vertical" />
-      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} title={t('canvas.keys')} aria-expanded={keysOpen} aria-controls={keysId} onClick={() => { setKeysOpen(!keysOpen); setLegendOpen(false) }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
-      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => { setLegendOpen(!legendOpen); setKeysOpen(false) }}>{t('canvas.legend')}</button>}
+      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} title={t('canvas.keys')} aria-expanded={keysOpen} aria-controls={keysId} onClick={() => { setKeysOpen(!keysOpen); setLegendOpen(false); setEdgeNoticeOpen(false) }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
+      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => { setLegendOpen(!legendOpen); setKeysOpen(false); setEdgeNoticeOpen(false) }}>{t('canvas.legend')}</button>}
+      {!!edgeGeometry?.notices.length && <button type="button" ref={edgeNoticeButton} className={css.edgeNoticeButton}
+        title={t('canvas.edgeNotices', { count: edgeGeometry.notices.length })} aria-expanded={edgeNoticeOpen} aria-controls={edgeNoticeId}
+        onClick={() => { setEdgeNoticeOpen(!edgeNoticeOpen); setKeysOpen(false); setLegendOpen(false) }}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
       </div>
+      {!!edgeGeometry?.notices.length && <ul className={css.edgeNotices} id={edgeNoticeId} hidden={!edgeNoticeOpen} tabIndex={0}>
+        {edgeGeometry.notices.map(({ edge, key, path }) => <li key={key}>
+          {t('canvas.edgeNotice', { from: byId.get(edge.from)?.title ?? edge.from, to: byId.get(edge.to)?.title ?? edge.to })}
+          {' · '}{edge.kind === 'then' ? t('canvas.thenBranch') : edge.kind === 'else' ? t('canvas.elseBranch')
+            : t(edge.kind === 'order' ? 'canvas.order' : 'canvas.condition')}
+          {edge.label && ` · ${edge.label}`}{' · '}{t(path ? 'canvas.edgeLabelUnavailable' : 'canvas.edgeBlocked')}
+        </li>)}
+      </ul>}
       <div className={css.keysPanel} id={keysId} hidden={!keysOpen}>
         <p><kbd>↑ ↓ ← →</kbd> {t('canvas.pan')}</p><p><kbd>Shift</kbd> {t('canvas.panFast')}</p>
         <button type="button" onClick={() => {
