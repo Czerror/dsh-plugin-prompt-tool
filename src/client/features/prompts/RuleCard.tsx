@@ -202,12 +202,14 @@ export function RuleCard(props: {
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top">
       <div className={css.contextCluster}>
-        <button type="button" className={css.canvasIdentity} title={`${props.moduleId} / ${rule.id} · ${summary}`}
-          aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
-          <strong>{ruleName}</strong>
-          <span>{moduleName}</span>
-          <IconChevronDownOutlineRegular />
-        </button>
+        <HintTooltip label={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}>
+          <button type="button" className={css.canvasIdentity}
+            aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
+            <strong>{ruleName}</strong>
+            <span>{moduleName}</span>
+            <IconChevronDownOutlineRegular />
+          </button>
+        </HintTooltip>
         <div className={css.canvasStates}>
           <small className={css.moduleState} data-enabled={moduleEnabled}>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</small>
           {!modulesEnabled && <small className={css.pausedState}>{t('rules.modulePaused')}</small>}

@@ -4,13 +4,14 @@
   @supports (offset-path: path("M 0 0 L 10 0")) {
     .streak {
       display: inline;
-      fill: var(--edge-color, #72aaff);
+      fill: var(--edge-color);
       pointer-events: none;
       offset-anchor: 0 0;
       transform-box: view-box;
       opacity: 0;
       animation: travel 1.8s linear 140ms 2;
     }
+    .streak circle:last-child { fill: light-dark(var(--pt-panel), var(--pt-text)); }
   }
 }
 
