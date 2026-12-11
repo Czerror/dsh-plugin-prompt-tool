@@ -8,6 +8,7 @@ export interface ConfigPageBrowse {
   expanded?: string
   allModules?: boolean
   moduleFilter?: string
+  moduleNavigation?: string
   rulesScroll?: number
   ruleNodes?: Map<string, string>
   ruleCanvas?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>

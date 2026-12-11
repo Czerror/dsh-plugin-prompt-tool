@@ -47,7 +47,14 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const readLimitField = props.readLimits === true && ['maxLineLength', 'maxBytes', 'limit'].includes(key)
     const delegationLimitField = props.delegationLimits === true && ['maxDepth', 'askTimeout'].includes(key)
     const value = readLimitField || delegationLimitField ? props.value[key] : mergedValue
-    const fieldKey = props.fieldKey + ':' + key, label = props.injectionConfig && key === 'text' ? t('form.text.label') : readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit') : props.value.kind === 'host-control' && key === 'value' ? t('triggers.label.readLimitsValue') : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool') : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider') : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction') : FIELD_LABELS[key] === undefined ? triggerLabel(t, key) : t(FIELD_LABELS[key])
+    const fieldKey = props.fieldKey + ':' + key
+    const label = props.injectionConfig && key === 'text' ? t('form.text.label')
+      : readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit')
+      : props.value.kind === 'host-control' && key === 'value' ? t(props.value.capability === 'ptc-disable-node-api' ? 'triggers.option.ptc-disable-node-api' : 'triggers.label.readLimitsValue')
+      : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
+      : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
+      : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction')
+      : FIELD_LABELS[key] === undefined ? triggerLabel(t, key) : t(FIELD_LABELS[key])
     const patch = (next: unknown): void => {
       if (key === 'capability' && props.value.kind === 'host-control') {
         props.onChange(changeHostCapability(props.value, next, props))

@@ -113,7 +113,8 @@ export function apply(ctx: ClientContext): void {
     t,
     selectModule: (moduleId) => {
       const browse = configPageBrowse(workspaceState.view.browse, 'features')
-      browse.moduleFilter = moduleId
+      workspaceState.view.browse.diagnosticReturn = undefined
+      browse.moduleNavigation = moduleId
       browse.publish()
     },
   }))
