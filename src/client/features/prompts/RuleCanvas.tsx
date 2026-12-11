@@ -15,6 +15,7 @@ export interface CanvasInstructionFile {
 export interface RuleCanvasNode {
   id: string
   title: string
+  noticeIdentity?: string
   value?: string
   x: number
   y: number
@@ -376,6 +377,15 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const position = props.view.positions[node.id]
     return [node.id, position ? { ...node, ...position } : node]
   })), [props.nodes, props.view.positions])
+  const noticeTitles = useMemo(() => {
+    const seen = new Set<string>(), repeated = new Set<string>()
+    for (const { title } of props.nodes) {
+      if (seen.has(title)) repeated.add(title)
+      else seen.add(title)
+    }
+    return new Map(props.nodes.map(({ id, title, noticeIdentity }) =>
+      [id, repeated.has(title) ? `${title} (${noticeIdentity ?? id})` : title]))
+  }, [props.nodes])
   const regions = useMemo(() => new Map(props.nodes.flatMap(node => {
     if (!node.region) return []
     const position = byId.get(node.id) ?? node
@@ -673,7 +683,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       </div>
       {!!edgeGeometry?.notices.length && <ul className={css.edgeNotices} id={edgeNoticeId} hidden={!edgeNoticeOpen} tabIndex={0}>
         {edgeGeometry.notices.map(({ edge, key, path }) => <li key={key}>
-          {t('canvas.edgeNotice', { from: byId.get(edge.from)?.title ?? edge.from, to: byId.get(edge.to)?.title ?? edge.to })}
+          {t('canvas.edgeNotice', { from: noticeTitles.get(edge.from) ?? edge.from, to: noticeTitles.get(edge.to) ?? edge.to })}
           {' · '}{edge.kind === 'then' ? t('canvas.thenBranch') : edge.kind === 'else' ? t('canvas.elseBranch')
             : t(edge.kind === 'order' ? 'canvas.order' : 'canvas.condition')}
           {edge.label && ` · ${edge.label}`}{' · '}{t(path ? 'canvas.edgeLabelUnavailable' : 'canvas.edgeBlocked')}
