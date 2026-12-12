@@ -12,7 +12,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
-import { IconChevronDownOutlineRegular, IconCloseFillRegular } from '../../ui/icons.tsx'
+import { IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
@@ -63,13 +63,13 @@ export function RuleCard(props: {
   const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [drawer, setDrawer] = useState<'properties' | 'definition' | 'identity' | undefined>()
-  const [definitionExpanded, setDefinitionExpanded] = useState(false)
+  const [drawerExpanded, setDrawerExpanded] = useState(false)
   const surface = useRef<HTMLElement>(null)
   const drawerTrigger = useRef<HTMLElement>(undefined)
   const openDrawer = (next: NonNullable<typeof drawer>, trigger: HTMLButtonElement): void => {
     props.onCloseInstruction()
     drawerTrigger.current = trigger
-    setDefinitionExpanded(false)
+    setDrawerExpanded(false)
     setDrawer(drawer === next ? undefined : next)
   }
   const closeDrawer = (restoreFocus: boolean): void => {
@@ -167,12 +167,14 @@ export function RuleCard(props: {
   const saveLabel = saveStatus ?? t(dirty ? 'rules.dirtyShort' : 'rules.syncedShort')
   const drawerLabel = t(drawer === 'identity' ? 'rules.identityDetails' : drawer === 'properties' ? 'rules.ruleSettings' : 'rules.definition')
   const definitionKey = entry.key + ':full'
-  const definitionTitle = t('rules.definitionTitle', { name: ruleName })
-  const resizeLabel = t(definitionExpanded ? 'rules.restoreDefinition' : 'rules.expandDefinition')
-  const definitionStatus = draft.fields.get(definitionKey)?.error ? t('rules.dirtyShort')
+  const drawerTitle = t(drawer === 'properties' ? 'rules.settingsTitle' : 'rules.definitionTitle', { name: ruleName })
+  const resizeLabel = drawer === 'properties'
+    ? t(drawerExpanded ? 'rules.restoreSettings' : 'rules.expandSettings')
+    : t(drawerExpanded ? 'rules.restoreDefinition' : 'rules.expandDefinition')
+  const drawerStatus = draft.fields.get(definitionKey)?.error ? t('rules.dirtyShort')
     : !saveText && feedback.publication ? feedback.publication : saveLabel
   const renderDrawer = (content: ReactNode): ReactNode =>
-    <aside data-rule-drawer={drawer} data-expanded={drawer === 'definition' && definitionExpanded || undefined}
+    <aside data-rule-drawer={drawer} data-expanded={drawerExpanded || undefined}
       data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
       onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
@@ -181,20 +183,20 @@ export function RuleCard(props: {
         closeDrawer(true)
       }}>
       <div className={css.drawerHeading}>
-        {drawer === 'definition' ? <>
-          <HintTooltip label={definitionTitle}><h3 tabIndex={0}>{definitionTitle}</h3></HintTooltip>
-          <Button icon title={resizeLabel} aria-label={resizeLabel} aria-expanded={definitionExpanded} onClick={() => setDefinitionExpanded(!definitionExpanded)}>
+        {drawer !== 'identity' ? <>
+          <HintTooltip label={drawerTitle}><h3 tabIndex={0}>{drawerTitle}</h3></HintTooltip>
+          <Button icon title={resizeLabel} aria-label={resizeLabel} aria-expanded={drawerExpanded} onClick={() => setDrawerExpanded(!drawerExpanded)}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={definitionExpanded ? 'M14 2 9.5 6.5m0-4v4h4M2 14l4.5-4.5m-4 0h4v4' : 'M9.5 6.5 14 2m-4 0h4v4M6.5 9.5 2 14m0-4v4h4'} />
+              <path d={drawerExpanded ? 'M14 2 9.5 6.5m0-4v4h4M2 14l4.5-4.5m-4 0h4v4' : 'M9.5 6.5 14 2m-4 0h4v4M6.5 9.5 2 14m0-4v4h4'} />
             </svg>
           </Button>
         </> : <h3>{drawerLabel}</h3>}
         <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
       </div>
-      {drawer === 'definition' && <div className={css.definitionMeta}>
-        <span>JSON</span>
+      {drawer !== 'identity' && <div className={css.drawerMeta}>
+        <span>{drawer === 'definition' ? 'JSON' : t(rule.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}</span>
         <HintTooltip label={moduleName}><span tabIndex={0}>{moduleName}</span></HintTooltip>
-        <HintTooltip label={definitionStatus}><span tabIndex={0}>{definitionStatus}</span></HintTooltip>
+        <HintTooltip label={drawerStatus}><span tabIndex={0}>{drawerStatus}</span></HintTooltip>
       </div>}
       {content}
     </aside>
@@ -279,28 +281,39 @@ export function RuleCard(props: {
     <div className={css.body} data-rule-editor>
       {targets.size > 0 && (reason ? <HintTooltip label={reason}><p role="status" className={css.status} tabIndex={0} aria-label={status + ' · ' + reason}>{status}</p></HintTooltip> : <p role="status" className={css.status}>{status}</p>)}
       {!draft.meta && renderOverview?.(null)}
-      {drawer === 'properties' && renderDrawer(<><div className={css.headerFields}>
-        <FormField label={t('rules.rename')}><TextInput value={rule.id} spellCheck={false} readOnly={disabled} onChange={event => patch({ id: event.target.value })} /></FormField>
-        <FormField label={t('rules.name')}><TextInput value={rule.name ?? ''} readOnly={disabled} onChange={event => patch({ name: event.target.value || undefined })} /></FormField>
-        <FormField label={t('rules.executionScope')} hint={conditional || scope === 'process' ? t('rules.processUnconditional') : undefined}><MenuSelect compact ariaLabel={t('rules.executionScope')} value={scope} disabled={disabled}
-          options={[{ value: 'agent', label: t('rules.agentScope') }, { value: 'process', label: t('rules.processScope'), disabled: conditional }]}
-          onChange={executionScope => patch({ executionScope: executionScope as RuleDefinition['executionScope'] })} /></FormField>
-        <FormField label={t('rules.layer')}><MenuSelect compact className={css.control} ariaLabel={t('rules.layer')} value={rule.layer ?? ''} disabled={disabled}
-          options={[{ value: '', label: t('rules.module') }, ...props.meta.layers.map(layer => ({ value: layer, label: translateLabel(t, LAYER_LABEL_KEYS, layer) }))]}
-          onChange={layer => patch({ layer: layer === '' ? undefined : layer as RuleDefinition['layer'] })} /></FormField>
-        <FormField label={t('rules.group')} hint={t('rules.scopeHint')} hintMode="tooltip"><TextInput readOnly={disabled} value={rule.group ?? ''} onChange={event => patch({ group: event.target.value || undefined })} /></FormField>
-        <FormField label={t('form.groupScope.label')}><MenuSelect compact ariaLabel={t('form.groupScope.label')} value={rule.groupScope ?? 'module'} disabled={disabled}
-          options={[{ value: 'module', label: t('form.groupScope.module') }, { value: 'cross-module', label: t('form.groupScope.crossModule') }]}
-          onChange={groupScope => patch({ groupScope: groupScope as RuleDefinition['groupScope'] })} /></FormField>
-        <div className={css.toggle}><span>{t('rules.exclusive')}</span><span className={css.switchLine}><Switch label={t('rules.exclusive')} checked={rule.exclusive === true} disabled={disabled} onChange={exclusive => { patch({ exclusive }); save() }} /></span></div>
-      </div>
-      {props.renderSettings?.(rule, props.moduleId)}
-      <div className={css.row}>
-        <Button variant="outline" shape="pill" aria-label={t('rules.duplicate')} title={t('rules.duplicate')}
-          disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}>{t('rules.duplicateButton')}</Button>
-        <Button variant="outline" shape="pill" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
-          disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}>{t('rules.deleteButton')}</Button>
-      </div></>)}
+      {drawer === 'properties' && renderDrawer(<>
+        <div className={css.settingsBody}>
+          <div className={css.headerFields}>
+            <FormField label={t('rules.rename')}><TextInput value={rule.id} spellCheck={false} readOnly={disabled} onChange={event => patch({ id: event.target.value })} /></FormField>
+            <FormField label={t('rules.name')}><TextInput value={rule.name ?? ''} readOnly={disabled} onChange={event => patch({ name: event.target.value || undefined })} /></FormField>
+          </div>
+          <div className={css.headerFields}>
+            <FormField label={t('rules.executionScope')} hint={conditional || scope === 'process' ? t('rules.processUnconditional') : undefined}><MenuSelect compact ariaLabel={t('rules.executionScope')} value={scope} disabled={disabled}
+              options={[{ value: 'agent', label: t('rules.agentScope') }, { value: 'process', label: t('rules.processScope'), disabled: conditional }]}
+              onChange={executionScope => patch({ executionScope: executionScope as RuleDefinition['executionScope'] })} /></FormField>
+            <FormField label={t('rules.layer')}><MenuSelect compact className={css.control} ariaLabel={t('rules.layer')} value={rule.layer ?? ''} disabled={disabled}
+              options={[{ value: '', label: t('rules.module') }, ...props.meta.layers.map(layer => ({ value: layer, label: translateLabel(t, LAYER_LABEL_KEYS, layer) }))]}
+              onChange={layer => patch({ layer: layer === '' ? undefined : layer as RuleDefinition['layer'] })} /></FormField>
+          </div>
+          <div className={css.headerFields}>
+            <div className={css.exclusiveRow}>
+              <span>{t('rules.exclusive')}</span>
+              <Switch label={t('rules.exclusive')} checked={rule.exclusive === true} disabled={disabled} onChange={exclusive => { patch({ exclusive }); save() }} />
+            </div>
+            <FormField label={t('rules.group')} hint={t('rules.scopeHint')} hintMode="tooltip"><TextInput readOnly={disabled} value={rule.group ?? ''} onChange={event => patch({ group: event.target.value || undefined })} /></FormField>
+            <FormField label={t('form.groupScope.label')}><MenuSelect compact ariaLabel={t('form.groupScope.label')} value={rule.groupScope ?? 'module'} disabled={disabled}
+              options={[{ value: 'module', label: t('form.groupScope.module') }, { value: 'cross-module', label: t('form.groupScope.crossModule') }]}
+              onChange={groupScope => patch({ groupScope: groupScope as RuleDefinition['groupScope'] })} /></FormField>
+          </div>
+          {props.renderSettings?.(rule, props.moduleId)}
+        </div>
+        <div className={css.settingsActions}>
+          <Button variant="outline" shape="pill" aria-label={t('rules.duplicate')} title={t('rules.duplicate')}
+            disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}><IconCopyOutlineRegular />{t('rules.duplicate')}</Button>
+          <Button variant="outline" shape="pill" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
+            disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}><IconTrashOutlineRegular />{t('rules.delete')}</Button>
+        </div>
+      </>)}
       {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={definitionKey} label={t('triggers.advanced')}
         invalidMessage={t('rules.definitionJson')} shape="object" value={rule} onChange={value => {
         const candidate = asTriggerRecord(value)
