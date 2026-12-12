@@ -67,17 +67,18 @@
         ],
         "note": "保存前核对会话上下文、允许编辑的文件和版本。指令正文写回原文件，启停和显示名单独写入 instructions.yml。"
       }
-    ]
+    ],
+    "feedback_links": false
   },
   "layout": {
     "mode": "grid",
     "origin": [
       36,
-      34
+      22
     ],
     "cols": 4,
-    "gapX": 112,
-    "gapY": 106,
+    "gapX": 166,
+    "gapY": 58,
     "cellW": 210,
     "cellH": 84
   },
@@ -205,7 +206,7 @@
       "id": "instruction-files",
       "type": "database",
       "label": "指令正文与策略",
-      "sublabel": "用户原文件 · instructions.yml",
+      "sublabel": "原文件 · instructions.yml",
       "row": 1,
       "col": 0,
       "size": [
@@ -289,7 +290,7 @@
       "id": "root-definition",
       "type": "database",
       "label": "模块完整定义",
-      "sublabel": "module.yml · 支持显式回写",
+      "sublabel": "module.yml · 安装时保留",
       "row": 1,
       "col": 3,
       "size": [
@@ -457,26 +458,26 @@
       "label": "写入变更",
       "variant": "emphasis",
       "labelAt": [
-        785,
-        172
+        893,
+        134
       ]
     },
     {
       "id": "read-for-assembly",
       "from": "rule-files",
       "to": "publication",
-      "label": "读取规则",
+      "label": "提供规则定义",
       "variant": "emphasis",
       "labelAt": [
-        785,
-        362
+        893,
+        276
       ]
     },
     {
       "id": "replace-rules",
       "from": "publication",
       "to": "agent-runtime",
-      "label": "替换规则",
+      "label": "按 Agent 替换规则",
       "variant": "emphasis"
     },
     {
@@ -496,17 +497,17 @@
       "id": "save-instructions",
       "from": "settings-api",
       "to": "instruction-files",
-      "label": "分开保存",
+      "label": "正文核对会话与版本",
       "variant": "security"
     },
     {
       "id": "confirm-import",
       "from": "settings-api",
       "to": "package-import",
-      "label": "预览确认",
+      "label": "预览后确认",
       "labelAt": [
-        463,
-        172
+        517,
+        134
       ]
     },
     {
@@ -519,14 +520,14 @@
       "id": "recover-directory",
       "from": "root-definition",
       "to": "rule-files",
-      "label": "整目录恢复",
+      "label": "仅在 rules/ 缺失时恢复",
       "variant": "dashed"
     },
     {
       "id": "select-modules",
       "from": "enabled-set",
       "to": "publication",
-      "label": "筛选模块"
+      "label": "总开关开启时筛选"
     }
   ],
   "cards": [
@@ -534,24 +535,21 @@
       "dot": "cyan",
       "title": "规则保存",
       "items": [
-        "工作台按 x-module-id 定位模块，核对身份和版本。",
-        "规则正文按 ID 保存。共享设置和变量分别存入 _settings.yml 和 variables.yml。"
+        "按 x-module-id 定位模块，再核对模块身份和文件版本。"
       ]
     },
     {
       "dot": "violet",
       "title": "完整定义与恢复",
       "items": [
-        "安装时保留 module.yml，日常编辑只写 rules/。作者可将修改显式回写到完整定义。",
-        "仅在整个 rules/ 缺失时恢复。单个文件损坏时保留原件。"
+        "日常编辑只写 rules/。作者可显式回写 module.yml。"
       ]
     },
     {
       "dot": "emerald",
       "title": "发布与生效",
       "items": [
-        "工作台普通保存先确认写盘。新版本发布后，在途步骤仍使用原快照。",
-        "各 Agent 在独立的插入点执行规则。进程级控制由根作用域单独发布。"
+        "写盘后另行发布，在途步骤仍用原快照。进程规则独立发布。"
       ]
     }
   ]
