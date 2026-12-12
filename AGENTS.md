@@ -55,7 +55,7 @@
 ### 分支、审查与合入
 
 - **分支与工作树**　主目录固定 `dev`。fetch 后从 `origin/dev` 建 `feat/`、`fix/`、`refactor/` 或 `chore/` 分支，默认使用 `D:\AI\workspase\_temp\<任务唯一名>\worktree`。只暂存本次文件，按逻辑单元创建中文 Conventional Commit。
-- **双轴审查**　提交后 fetch，固定与最新 `origin/dev` 的 merge-base 为 `$Base`。对同一完整差异执行 `git -C "$Repo" diff --check "$Base" HEAD` 和 `code-review` 双轴审查。结合调用方、防护与测试报告位置、触发条件、影响、基线归属和阻塞依据。结构建议给维护影响与最小调整。**复验复审至差异检查通过、两轴无阻塞**，分别报告结论及未采纳理由。
+- **双轴审查**　提交后确认任务工作树干净。fetch 后固定与最新 `origin/dev` 的 merge-base 为 `$Base`。对同一完整差异执行 `git -C "$Repo" diff --check "$Base" HEAD` 和 `code-review` 双轴审查。结合调用方、防护与测试报告位置、触发条件、影响、基线归属和阻塞依据。结构建议给维护影响与最小调整。**复验复审至差异检查通过、两轴无阻塞**，分别报告结论及未采纳理由。
 - **PR 与同步**　推送任务分支，经目标为 `dev` 的 PR 交付（可先开草稿）；验证与审查通过后以 Merge Commit 合并，回读 PR 和远端包含关系。共享分支用 `merge origin/dev` 同步，**不改写历史或直接推 `dev`**。同步、解冲突及复审后改动须重新验证和复审。
 - **合入后收尾**　确认提交已合入且远端任务分支无新增提交后保存资料，保留长期与备份分支。回主目录 fetch 并 `git -C "$Repo" merge --ff-only --no-overwrite-ignore origin/dev`。按全局护栏移除干净的任务 worktree，再删远端及本地任务分支。核对并报告验证、分支、SHA、PR、保留项及重启、重新链接或重建要求；**失败保留未完成现场**。
 
