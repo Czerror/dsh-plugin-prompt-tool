@@ -227,10 +227,6 @@ function snapshotFromDocument(dir: string, raw: string | undefined, getDocument:
   return snapshot
 }
 
-export function validateModuleDefinitionText(directory: string, text: string, options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
-  return snapshotFromText(directory, text, options)
-}
-
 export function validateModuleDefinitionDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], text = doc.toString(), options: ModuleDefinitionValidationOptions = {}): ModuleDefinitionSnapshot {
   return snapshotFromDocument(directory, text, () => doc, doc.toJS(), options)
 }

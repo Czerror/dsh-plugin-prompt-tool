@@ -113,10 +113,6 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
   return { spec, idMap }
 }
 
-export function mergeStModules(specs: ModuleSpec[]): ModuleSpec {
-  return mergeStModulesWithReport(specs).spec
-}
-
 export interface StConversionOptions {
   characterId?: string
 }
@@ -174,10 +170,6 @@ export function stOrderSelectionState(card: unknown, options: StConversionOption
   if (resolved.error !== undefined) return { needsSelection: false, error: resolved.error }
   if (resolved.needsSelection !== undefined) return { needsSelection: true, candidates: resolved.needsSelection }
   return { needsSelection: false }
-}
-
-export function convertStToModule(card: unknown, baseName: string, options: StConversionOptions = {}): ModuleSpec {
-  return convertStToModuleWithReport(card, baseName, options).spec
 }
 
 export function convertStToModuleWithReport(
@@ -720,7 +712,7 @@ export function convertStToModuleWithReport(
       ...(droppedMarkers.length > 0 ? { stDroppedMarkers: droppedMarkers } : {}),
     },
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
-    modules: [...new Set(modules.map(name => name === 'prompt-config-engine' || name === 'declared-triggers' ? 'rule-engine' : name))],
+    modules,
     moduleConfigs,
     configOrder,
     rules,

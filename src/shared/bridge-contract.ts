@@ -16,7 +16,6 @@ import type {
 export const SETTINGS_BRIDGE_PREFIX = '/api/prompt-tool/settings'
 
 export const MAX_BRIDGE_BODY_BYTES = 32 * 1024 * 1024
-export const MAX_CHARACTER_CARD_STREAM_BYTES = 64 * 1024 * 1024
 
 export const BRIDGE_ENDPOINTS = {
   meta: '/meta',

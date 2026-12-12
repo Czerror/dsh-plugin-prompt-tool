@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { parseDocument } from 'yaml'
@@ -71,13 +71,6 @@ export function canonicalDirectory(directory: string): string {
   assertPlain(dirname(absolute), true)
   assertPlain(absolute, true)
   return realpathSync(absolute)
-}
-export function moduleLocation(directory: string): string {
-  const absolute = resolve(directory)
-  if (existsSync(absolute)) return canonicalDirectory(absolute)
-  const id = process.platform === 'win32' ? basename(absolute).toLowerCase() : basename(absolute)
-  assertModuleId(id)
-  return join(canonicalModulesRoot(dirname(absolute)), id)
 }
 
 export const directoryKey = (directory: string): string => process.platform === 'win32' ? directory.toLowerCase() : directory
