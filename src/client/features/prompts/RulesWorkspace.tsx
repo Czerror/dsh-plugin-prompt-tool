@@ -314,7 +314,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       const target = index === undefined ? undefined : peers?.[index + delta]
       const label = t(delta < 0 ? 'rules.moveUp' : 'rules.moveDown', { id })
       const unavailable = sortDisabled || entry === undefined || target === undefined || readOnly(entry.moduleId) || readOnly(target.moduleId)
-      return <button key={delta} type="button" className={css.ruleMove} data-direction={delta < 0 ? 'up' : 'down'} aria-label={label} title={label}
+      return <button key={delta} type="button" className={css.ruleMove} data-direction={delta < 0 ? 'up' : 'down'} aria-label={label}
+        data-action-hint={`${t(delta < 0 ? 'card.moveUp' : 'card.moveDown')}\n${id}`}
         aria-disabled={unavailable} tabIndex={unavailable ? -1 : undefined}
         onClick={event => {
           event.stopPropagation()
@@ -504,7 +505,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {enableRefreshFailed && <p role="alert" className={css.error}>{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
       <Button variant="outline" shape="pill" size="sm" disabled={modulePending || order.busy}
-        aria-label={t('rules.refreshModules')} title={t('rules.refreshModules')} onClick={() => { void withEnableFocus(retryEnable) }}>{t('canvas.refresh')}</Button>}
+        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(retryEnable) }}>{t('canvas.refresh')}</Button>}
     <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} retryButtonLabel={t('publication.retryButton')}
       disabled={modulePending || order.busy}
       onRetry={() => { void withEnableFocus(retryEnable) }} />
@@ -536,7 +537,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   return <CanvasChoiceContext.Provider value={t}><section className={css.workspaceContainer} aria-label={t('rules.list')}>
     {diagnosticTarget && diagnosticKey === undefined && (diagnosticOwner === undefined || diagnosticOwner.draft.loaded || diagnosticOwner.draft.error) &&
       <p role="status">{t('diagnostics.targetUnavailable')}</p>}
-    <HintTooltip overflow><div ref={workspace} className={css.ruleWorkspace} data-rule-open={selected !== undefined || files.length > 0 || undefined} data-list-open={panelOpen || undefined} data-canvas-workspace
+    <HintTooltip delegated><div ref={workspace} className={css.ruleWorkspace} data-rule-open={selected !== undefined || files.length > 0 || undefined} data-list-open={panelOpen || undefined} data-canvas-workspace
       onClick={event => {
         if ((!dismissDrawer.current && !activeSettings) || event.defaultPrevented || !(event.target instanceof Element)) return
         const target = event.target
@@ -561,7 +562,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       </HintTooltip>
       <HintTooltip label={libraryLabel}>
         <button type="button" ref={libraryToggle} disabled={!selected?.draft.meta} aria-pressed={libraryOpen && Boolean(selected?.draft.meta)}
-          aria-label={libraryLabel} title={!selected?.draft.meta ? t('rules.nodeLibrary') : undefined}
+          aria-label={libraryLabel}
           aria-controls={selected?.draft.meta ? libraryId : undefined} onClick={() => setSidebar(libraryOpen ? 'hidden' : 'library')}><LibraryBigIcon /></button>
       </HintTooltip>
       <HintTooltip label={t('rules.sidebarHide')}>
@@ -612,7 +613,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <IconChevronDownOutlineRegular />
       </div>
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
-        <button type="button" title={t('rules.participatingModules')} aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
+        <button type="button" data-action-hint={t('rules.participatingModules')} aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
         <button type="button" aria-label={t('rules.allModules')} aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
@@ -633,7 +634,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {feedback.retrySavedVersion && <Button variant="outline" shape="pill" disabled={draft.busy !== undefined}
             onClick={() => { void editor.retryPublication() }}>{t('publication.retry')}</Button>}
           {(rulesDirty(draft) || draft.remote) && <Button variant="outline" shape="pill" disabled={draft.busy !== undefined}
-            aria-label={t('triggers.discard')} title={t('triggers.discard')} onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
+            aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
         </div>}
         {invalid && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
       </div>
@@ -682,7 +683,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             {showList && selectableWinner && <button type="button" className={css.ruleWinner}
               disabled={winnerDisabled}
               aria-label={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
-              title={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
+              data-action-hint=""
               onClick={event => {
                 event.stopPropagation()
                 const module = store.meta.modules?.find(item => item.id === id)

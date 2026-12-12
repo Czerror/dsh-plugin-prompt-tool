@@ -172,7 +172,7 @@ export function useTemplateCreate(props: {
   }, [picker, store, t])
   const toolbar = items.length > 0 && <Button shape="pill" variant="outline" aria-haspopup="dialog"
     aria-expanded={!picker.toolsOnly && (picker.open || picker.targetOpen)}
-    aria-label={t('modules.addTemplates')} title={t('modules.addTemplates')}
+    aria-label={t('modules.addTemplates')} data-action-hint=""
     onClick={event => picker.openPicker(event.currentTarget)}>{t('modules.addTemplatesButton')}</Button>
   const dialogs = <>
     {picker.open && <TemplatePicker t={t} templates={picker.toolsOnly ? [] : picker.templates.filter(template =>

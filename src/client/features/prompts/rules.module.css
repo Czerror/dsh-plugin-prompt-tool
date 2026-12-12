@@ -254,7 +254,14 @@
 .ruleListHeader > button[aria-haspopup=dialog]:hover:not(:disabled) { background: var(--pt-hover); }
 .ruleListPane:has(> .ruleList) { gap: 7px; }
 .ruleListPane :is(button, input), .canvasLibrary input { font-family: inherit; }
-.ruleListPane button[aria-pressed=true] { font-weight: 400; }
+.ruleListPane [role=group]:has(> button[aria-pressed]) { background: transparent; }
+.ruleListPane [role=group] > button[aria-pressed=false]:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ruleListPane [role=group] > button[aria-pressed=true] {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--pt-text);
+  box-shadow: none;
+  font-weight: 400;
+}
 .ruleSearchBar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .ruleFilters { display: flex; align-items: center; gap: 6px; }
 .ruleLayerFilter { position: relative; flex: 1; min-inline-size: 0; }
@@ -303,8 +310,8 @@
 .ruleList .groupHeading { margin: 0 -4px 4px; }
 .ruleRow { display: flex; align-items: center; border-radius: 5px; }
 .ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
-.ruleRow:hover { background: var(--pt-hover); }
-.ruleRow:has(> .ruleChoice[aria-current]) { background: var(--pt-selected); box-shadow: inset 3px 0 var(--pt-focus); }
+.ruleRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ruleRow:has(> .ruleChoice[aria-current]) { background: var(--dsw-alias-button-ghost-active-fill); box-shadow: inset 3px 0 var(--pt-focus); }
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; gap: 2px; padding: 5px 8px; border: 0; }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
@@ -318,7 +325,10 @@
 .ruleMove, .ruleWinner { display: grid; place-items: center; flex: none; inline-size: 27px; block-size: 28px; padding: 0; border: 0; border-radius: 4px; color: var(--pt-muted); background: transparent; font: inherit; cursor: pointer; }
 .ruleMove svg { stroke-width: 1.5; }
 .ruleMove[data-direction=up] svg { rotate: 180deg; }
-:is(.ruleMove, .ruleWinner):hover:not(:disabled, [aria-disabled=true]) { background: var(--pt-panel); color: var(--pt-accent); }
+:is(.ruleMove, .ruleWinner):is(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--pt-text);
+}
 .ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
 @media (pointer: coarse) {

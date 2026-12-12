@@ -20,12 +20,15 @@ interface HintAnchorProps {
 }
 
 type HintProps = { children: ReactElement<HintAnchorProps> } & (
-  | { label: string; overflow?: false }
-  | { overflow: true; label?: never }
+  | { label: string; delegated?: false }
+  | { delegated: true; label?: never }
 )
 
-function overflowLabel(anchor: HTMLElement): string | undefined {
+const HINT_SELECTOR = '[data-overflow-hint], [data-action-hint]'
+
+function delegatedLabel(anchor: HTMLElement): string | undefined {
   if (!anchor.getClientRects().length) return
+  if (anchor.dataset.actionHint !== undefined) return anchor.dataset.actionHint || anchor.ariaLabel || undefined
   const fields = anchor.querySelectorAll<HTMLElement>('[data-hint-text]')
   for (const field of fields) {
     if (field.scrollWidth > field.clientWidth || !field.getClientRects().length) {
@@ -49,10 +52,10 @@ export function HintTooltip(props: HintProps): ReactNode {
   const childRef = source.props.ref
   const focusTarget = useRef<HTMLElement | null>(null)
   const hoverTarget = useRef<HTMLElement | null>(null)
-  const overflow = props.overflow
+  const delegated = props.delegated
   const [item, setItem] = useState<{ target: HTMLElement; label: string }>()
   const label = props.label ?? item?.label
-  const overflowTarget = position ? item?.target : undefined
+  const delegatedTarget = position ? item?.target : undefined
   const mergedRef = useCallback((element: HTMLElement | null) => {
     anchor.current = element
     if (typeof childRef === 'function') {
@@ -77,41 +80,41 @@ export function HintTooltip(props: HintProps): ReactNode {
   const dismiss = useCallback(() => {
     cancelShow()
     cancelHide()
-    if (overflow) {
+    if (delegated) {
       triggers.current.focus = false
       setItem(undefined)
     }
     setPosition(null)
-  }, [cancelShow, cancelHide, overflow])
+  }, [cancelShow, cancelHide, delegated])
   const hide = useCallback(() => {
     cancelHide()
     hideTimer.current = setTimeout(() => { if (!triggers.current.focus) dismiss() }, 160)
   }, [cancelHide, dismiss])
   const showAtFocus = useCallback(() => {
-    const target = overflow ? focusTarget.current : anchor.current
-    if (overflow && target) {
-      const text = overflowLabel(target)
+    const target = delegated ? focusTarget.current : anchor.current
+    if (delegated && target) {
+      const text = delegatedLabel(target)
       if (!text) return dismiss()
       setItem({ target, label: text })
     }
     const rect = target?.getBoundingClientRect()
     if (rect === undefined) return
     setPosition({ kind: 'focus', left: rect.left, right: rect.right, centerY: rect.top + rect.height / 2 })
-  }, [overflow, dismiss])
+  }, [delegated, dismiss])
   const scheduleHover = useCallback(() => {
     cancelShow()
     showTimer.current = setTimeout(() => {
       showTimer.current = null
-      if (overflow) {
+      if (delegated) {
         const target = hoverTarget.current
         if (!target) return
-        const text = overflowLabel(target)
+        const text = delegatedLabel(target)
         if (!text) return
         setItem({ target, label: text })
       }
       setPosition({ kind: 'pointer', ...pointer.current })
     }, HOVER_DELAY_MS)
-  }, [cancelShow, overflow])
+  }, [cancelShow, delegated])
 
   useEffect(() => () => { cancelShow(); cancelHide() }, [cancelShow, cancelHide])
   useEffect(() => {
@@ -142,20 +145,20 @@ export function HintTooltip(props: HintProps): ReactNode {
         else target.removeAttribute('aria-describedby')
       }
     }
-  }, [position?.kind, showAtFocus, overflowTarget])
+  }, [position?.kind, showAtFocus, delegatedTarget])
 
   useEffect(() => {
-    if (!overflowTarget) return
+    if (!delegatedTarget) return
     const check = () => {
-      if (overflowLabel(overflowTarget) === label) return
+      if (delegatedLabel(delegatedTarget) === label) return
       dismiss()
     }
     const resize = new ResizeObserver(check)
     const text = new MutationObserver(check)
-    resize.observe(overflowTarget)
-    text.observe(overflowTarget, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-overflow-hint'] })
+    resize.observe(delegatedTarget)
+    text.observe(delegatedTarget, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-overflow-hint', 'data-action-hint', 'aria-label'] })
     return () => { resize.disconnect(); text.disconnect() }
-  }, [overflowTarget, label, dismiss])
+  }, [delegatedTarget, label, dismiss])
 
   useLayoutEffect(() => {
     if (position === null || bubble.current === null) return
@@ -167,8 +170,8 @@ export function HintTooltip(props: HintProps): ReactNode {
   }, [position, label])
 
   const enter: MouseEventHandler = event => {
-    if (overflow) {
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-overflow-hint]') : null
+    if (delegated) {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(HINT_SELECTOR) : null
       if (!target || !event.currentTarget.contains(target) || event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return
       hoverTarget.current = target
       if (!triggers.current.focus) dismiss()
@@ -186,40 +189,40 @@ export function HintTooltip(props: HintProps): ReactNode {
   }
   const child = cloneElement(source, {
     ref: mergedRef,
-    'aria-describedby': position === null || overflow
+    'aria-describedby': position === null || delegated
       ? source.props['aria-describedby']
       : [source.props['aria-describedby'], id].filter(Boolean).join(' '),
     onMouseEnter: (event) => {
       source.props.onMouseEnter?.(event)
-      if (!overflow) enter(event)
+      if (!delegated) enter(event)
     },
     onMouseOver: (event) => {
       source.props.onMouseOver?.(event)
-      if (overflow) enter(event)
+      if (delegated) enter(event)
     },
     onMouseOut: (event) => {
       source.props.onMouseOut?.(event)
-      if (!overflow || !hoverTarget.current || event.relatedTarget instanceof Node && hoverTarget.current.contains(event.relatedTarget)) return
+      if (!delegated || !hoverTarget.current || event.relatedTarget instanceof Node && hoverTarget.current.contains(event.relatedTarget)) return
       leave()
     },
     onMouseMove: (event) => {
       source.props.onMouseMove?.(event)
-      if (overflow && !hoverTarget.current) return
+      if (delegated && !hoverTarget.current) return
       pointer.current = { x: event.clientX, y: event.clientY }
       if (position?.kind === 'pointer') setPosition({ kind: 'pointer', ...pointer.current })
     },
     onMouseLeave: (event) => {
       source.props.onMouseLeave?.(event)
-      if (!overflow) leave()
+      if (!delegated) leave()
     },
     onPointerDown: (event) => {
       source.props.onPointerDown?.(event)
-      if (!overflow) pointerDownAt.current = Date.now()
+      if (!delegated) pointerDownAt.current = Date.now()
       dismiss()
     },
     onFocus: (event) => {
       source.props.onFocus?.(event)
-      if (overflow && !event.target.hasAttribute('data-overflow-hint')) return
+      if (delegated && !event.target.matches(HINT_SELECTOR)) return
       if (event.target instanceof Node && !event.currentTarget.contains(event.target)) {
         triggers.current.focus = false
         cancelShow()
@@ -236,13 +239,19 @@ export function HintTooltip(props: HintProps): ReactNode {
       source.props.onBlur?.(event)
       focusTarget.current = null
       triggers.current.focus = false
-      if (overflow || !triggers.current.hover) dismiss()
+      if (delegated || !triggers.current.hover) dismiss()
       if (triggers.current.hover) scheduleHover()
     },
   })
+  const [heading, ...lines] = delegated && label ? label.split('\n') : []
   const tooltip = position !== null && label && typeof document !== 'undefined' && document.body !== null
     ? createPortal(<span ref={bubble} id={id} className={css.bubble} role="tooltip"
-      onMouseEnter={cancelHide} onMouseLeave={hide}>{label}</span>, document.body)
+      onMouseEnter={cancelHide} onMouseLeave={hide}>
+      {lines.length ? <>
+        <span className={css.heading}>{heading}</span>
+        <span className={css.detail}>{lines.join('\n')}</span>
+      </> : label}
+    </span>, document.body)
     : null
   return <>{child}{tooltip}</>
 }
