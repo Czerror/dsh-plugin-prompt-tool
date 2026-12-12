@@ -102,12 +102,12 @@ export function RuleCard(props: {
   const summary = totals.branches === 0
     ? t('rules.summary', { conditions: countConditions(rule.if), actions: totals.actions })
     : t('rules.summary.branches', { conditions: countConditions(rule.if), actions: totals.actions, branches: totals.branches })
-  const patch = (next: Partial<RuleDefinition>): void => {
-    if (!disabled) {
-      editor.patch(entry.key, { ...entry.value, ...next })
-      props.onRuleEdit?.()
-    }
+  const replaceRule = (next: RuleDefinition): void => {
+    if (disabled) return
+    editor.patch(entry.key, next)
+    props.onRuleEdit?.()
   }
+  const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
     if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
   }, props.deferSave)
@@ -283,8 +283,7 @@ export function RuleCard(props: {
           const raw = draft.fields.get(entry.key + ':full'); if (raw) raw.error = t('triggers.invalidJson'); return
         }
         for (const key of draft.fields.keys()) if (key.startsWith(entry.key + ':') && key !== entry.key + ':full') draft.fields.delete(key)
-        editor.patch(entry.key, candidate as unknown as RuleDefinition)
-        props.onRuleEdit?.()
+        replaceRule(candidate as unknown as RuleDefinition)
       }} />)}
       {unsupported && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
         <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
@@ -294,7 +293,7 @@ export function RuleCard(props: {
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
           prefix={props.source ?? rule.id} fieldKey={entry.key} browseKey={JSON.stringify([props.moduleId, entry.key])} nodeBrowse={props.nodeBrowse} canvasBrowse={props.canvasBrowse} onBrowseChange={props.onBrowseChange}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
-          onChange={next => patch(next)} onMove={(path, index, offset) => autosave.commit(() => {
+          onChange={replaceRule} onMove={(path, index, offset) => autosave.commit(() => {
             if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset)
           })} />}</section>
     </div>

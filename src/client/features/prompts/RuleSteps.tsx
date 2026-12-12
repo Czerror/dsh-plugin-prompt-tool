@@ -448,23 +448,25 @@ export function RuleStepsPanel(props: {
     removeConditionDraft(props.fields, prefix, index)
     removeConditionDraft(props.expanded, `${props.prefix}:${prefix}`, index)
   }
-  const removeCondition = (path: string): void => {
+  const conditionRemoval = (path: string): { path: string; list?: { path: string; index: number } } | undefined => {
     const child = /^(.*):(all|any|notAny|not):(\d+)$/.exec(path)
-    if (child) {
-      const [, parent, kind, index] = child
-      const listPath = `${parent}:${kind}`
-      if (kind === 'not' || nodeList(valueAt(rule, listPath)).length <= 1) {
-        removeCondition(parent!)
-        return
-      }
-      removeNodeDrafts(listPath, Number(index))
-      changeAt(path, undefined)
-      return
+    if (!child) return path === 'if' && rule.else !== undefined ? undefined : { path }
+    const [, parent, kind, index] = child
+    const listPath = `${parent}:${kind}`
+    if (kind === 'not' || nodeList(valueAt(rule, listPath)).length <= 1) return conditionRemoval(parent!)
+    return { path, list: { path: listPath, index: Number(index) } }
+  }
+  const removeCondition = (path: string): void => {
+    const target = conditionRemoval(path)
+    if (!target) return
+    if (target.list) {
+      removeNodeDrafts(target.list.path, target.list.index)
+    } else {
+      const key = `${props.fieldKey}:${target.path}`
+      cleared(props.fields, key)
+      cleared(props.expanded, `${props.prefix}:${key}`)
     }
-    const key = `${props.fieldKey}:${path}`
-    cleared(props.fields, key)
-    cleared(props.expanded, `${props.prefix}:${key}`)
-    changeAt(path, undefined)
+    changeAt(target.path, undefined)
   }
 
   const nodeLink = (id: string | undefined, actions?: ReactNode): ReactNode => {
@@ -552,13 +554,15 @@ export function RuleStepsPanel(props: {
     const kind = Object.keys(value ?? {})[0] ?? ''
     const listPath = `${path}:${kind}`
     const children = kind === 'not' ? [0] : meta.composites.includes(kind) ? nodeList(valueAt(rule, listPath)).map((_, index) => index) : []
+    const required = !conditionRemoval(path)
     return <RuleConditionFields key={path} {...context} value={value} fieldKey={`${props.fieldKey}:${path}`} meta={meta}
+      required={required}
       nested={/:(?:all|any|notAny|not):\d+$/.test(path)}
       childrenLinks={children.map(index => {
         const child = `${listPath}:${index}`
-        return nodeLink(idByPath.get(child), <CloseButton label={t('rules.removeCondition')} disabled={disabled} onClick={() => {
+        return nodeLink(idByPath.get(child), <CloseButton label={t('rules.removeCondition')} disabled={disabled || (required && children.length === 1)} onClick={() => {
           removeCondition(child)
-          if (kind === 'not' || children.length <= 1) {
+          if (children.length === 1) {
             focusPane.current = 'structure'
             select(undefined)
           } else propertyHeading.current?.focus()
@@ -684,7 +688,7 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
         || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
       <footer className={css.propertyFooter}>
-        <Button shape="pill" variant="outline" data-danger disabled={disabled}
+        <Button shape="pill" variant="outline" data-danger disabled={disabled || conditionSelection && !conditionRemoval(selectedDescriptor.path)}
           aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
             : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
           onClick={() => {
