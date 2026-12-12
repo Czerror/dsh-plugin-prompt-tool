@@ -4,7 +4,7 @@ import { RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.mjs'
 import { createAgentCapability } from '../agent-capability.mjs'
 import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.mjs'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.mjs'
-import { deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.mjs'
+import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.mjs'
 import { DISCOVERY_SERVICE } from '../service-names.mjs'
 import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.mjs'
 import { mcpToolOwner } from '../mcp-tool-owners.mjs'
@@ -76,6 +76,16 @@ function officialMcpServer(definition) {
   return server && definition.name === `mcp__${server}__load_tools` ? server : undefined
 }
 
+function isPrivateProgramBinding(step, exec) {
+  if (!exec?.parent || !exec.definition || exec.schema?.name !== exec.name) return false
+  if (step.candidates.has(exec.name) || exec.name.startsWith('mcp__')) return false
+  const parent = currentToolExecution()
+  if (!parent || parent.name === RUN_CODE || parent.token !== exec.parent.token) return false
+  if (parent.agent !== exec.agent || parent.toolStep !== exec.toolStep || parent.rootCallId !== exec.rootCallId) return false
+  return step.projected.has(parent.name)
+    && (step.candidates.get(parent.name) === parent.definition || step.projected.get(parent.name) === parent.definition)
+}
+
 export function prepareToolVisibility(action, plugin) {
   const label = labelOf(action)
   const discovery = parseDiscovery(action, label, plugin)
@@ -106,7 +116,7 @@ export function prepareToolVisibility(action, plugin) {
             const step = toolStepFor(exec)
             if (hasToolStep(exec?.toolStep ?? exec?.toolSet)) {
               if (step?.status !== 'sealed') return `${label}: tool step is pending or closed`
-              return toolName !== RUN_CODE && step.blocksTool?.(toolName) ? `${label}: tool is outside the sealed step` : undefined
+              return toolName !== RUN_CODE && step.blocksTool?.(toolName, exec) ? `${label}: tool is outside the sealed step` : undefined
             }
             if (toolName === RUN_CODE || typeof toolName !== 'string' || toolName.length === 0) return undefined
             if (deny?.has(toolName)) return `${label}: tool ${JSON.stringify(toolName)} is denied by tool-visibility`
@@ -218,7 +228,11 @@ export function prepareToolVisibility(action, plugin) {
         || (!plan.failOpen && mask.blocks(name, unlocked) && !loaders.has(name) && !admittedMcp.has(name))
       if (step !== undefined) {
         const previous = step.blocksTool
-        step.blocksTool = name => previous?.(name) || blocks(name)
+        step.blocksTool = (name, exec) => {
+          if (previous?.(name, exec)) return true
+          if (!blocks(name)) return false
+          return mask.deny?.has(name) || !isPrivateProgramBinding(step, exec)
+        }
         step.allowed = new Set([...(step.allowed ?? available)].filter(name => !blocks(name)))
       }
       const state = updateGuard ? capability.get(agent.session) : undefined

@@ -418,6 +418,50 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
   }
 }
 
+test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显式拒绝仍优先', async t => {
+  const { root, agent, services } = await realPtcAssemblyHarness(t, {
+    modules: {
+      'private-program': {
+        modules: ['rule-engine'],
+        rules: [{ id: 'surface', then: [
+          { id: 'allow', kind: 'tool-visibility', allow: ['cua_run_code'] },
+          { id: 'deny', kind: 'tool-visibility', deny: ['blocked'] },
+        ] }],
+      },
+    },
+    nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
+  })
+  await root.plugin(native)
+  const calls = []
+  await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
+    const registry = new ptc.PtcToolRegistry(ctx, { name: 'cua_run_code', runtime: ctx.ptcRuntime })
+    for (const name of ['cua', 'blocked', 'shared']) {
+      const tool = {
+        name, description: name, parameters: { type: 'object', properties: {} },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute() { calls.push(name); return name },
+      }
+      registry.register(tool)
+      if (name === 'shared') ctx.tools.register(tool)
+    }
+    ctx.tools.include(registry)
+  } })
+  const signal = AbortSignal.timeout(5000)
+  const toolStep = ToolStep.capture(services.tools, agent)
+  const assembly = await services.prompt.assemble({ agent, scope: agent, toolStep, signal })
+  assert.deepEqual(assembly.tools.map(tool => tool.name), ['cua_run_code'])
+  const execute = async (name, code) => (await services.tools.execute({
+    agent, toolStep, signal,
+    calls: [{ type: 'tool-call', id: name, name, arguments: JSON.stringify({ code, description: 'Check private bindings' }) }],
+  })).results[0].result
+  assert.equal((await execute('cua')).isError, true)
+  const result = await execute('cua_run_code', 'inspect(await tools.cua({}))')
+  assert.equal(result.isError, false, result.error?.message)
+  assert.match((await execute('cua_run_code', 'await tools.blocked({})')).error.message, /outside the sealed step/)
+  assert.match((await execute('cua_run_code', 'await tools.shared({})')).error.message, /outside the sealed step/)
+  assert.deepEqual(calls, ['cua'])
+})
+
 test('present-as 挂载 host: bound，且取消 run_code 时向窄化后的嵌套绑定函数透传第 2 参数 AbortSignal', async t => {
   const h = await realPtcAssemblyHarness(t, {
     modules: {

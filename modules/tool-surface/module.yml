@@ -28,6 +28,13 @@ rules:
           - glob
           - grep
           - todo_write
+          - ask_user_question
+          - list_subagent_models
+          - subagent
+          - subagent_fork
+          - list_agents
+          - send_message
+          - wait_agent
           - skill_search
           - skill_load
           - tool_search
