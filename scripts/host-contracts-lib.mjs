@@ -7,7 +7,7 @@ const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.
 
 export const OFFICIAL_SCOPE = '@deepseek-ai/'
 
-export const DSH_BASELINE = '0.3.0-alpha.1'
+export const DSH_BASELINE = '0.3.0-rc.1'
 
 export function officialOrderContractProblems(officialSource, pluginSource) {
   const parse = (source, filename) => {

@@ -1,8 +1,8 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createSessionActivitiesClient } from '../../data/session-activities-client.ts'
 import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
@@ -35,34 +35,24 @@ export interface RegisterSessionActivitiesOptions {
   readonly selectModule?: (moduleId: string) => void
 }
 
-function navigateToWorkbench(
-  ctx: ClientContext,
-  target: SessionActivityNavigateTarget,
-  selectModule?: (moduleId: string) => void,
-): void {
-  if (typeof target.moduleId === 'string' && target.moduleId.length > 0) {
-    try {
-      selectModule?.(target.moduleId)
-    } catch {
-    }
-  }
-  const getService = (ctx as { get?: (name: string) => unknown }).get?.bind(ctx)
-  if (target.placement !== 'main') {
-    const sidebarRight = getService?.('sidebarRight') as { openTab?: (id: string) => unknown } | undefined
-    if (typeof sidebarRight?.openTab === 'function') {
+function openWorkbench(ctx: ClientContext, placement: SessionActivityNavigateTarget['placement']): boolean {
+  if (placement !== 'main') {
+    const sidebarRight = ctx.get('sidebarRight')
+    if (sidebarRight) {
       try {
         sidebarRight.openTab(WORKBENCH_ENTRY_ID)
-        return
+        return true
       } catch {
       }
     }
   }
-  const layout = getService?.('layout') as { selectPanel?: (id: unknown) => unknown } | undefined
-  if (typeof layout?.selectPanel === 'function') {
-    try {
-      layout.selectPanel(WORKBENCH_ENTRY_ID)
-    } catch {
-    }
+  const layout = ctx.get('layout')
+  if (!layout) return false
+  try {
+    layout.selectPanel(WORKBENCH_ENTRY_ID as MainPanelId)
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -75,7 +65,10 @@ export function registerSessionActivities(
   const fiber = ctx.inject(['sessionPanelActivities'], (scope: ClientContext) => {
     const client = createSessionActivitiesClient({
       formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
-      onNavigate: (target) => navigateToWorkbench(ctx, target, options.selectModule),
+      onNavigate: ({ moduleId, placement }) => {
+        if (!openWorkbench(ctx, placement)) return
+        if (typeof moduleId === 'string' && moduleId.length > 0) options.selectModule?.(moduleId)
+      },
     })
 
     const disposers: Array<() => void> = [() => client.dispose()]
@@ -94,11 +87,39 @@ export function registerSessionActivities(
       }))
     }
 
-    const slots = (scope as { slots?: { inject?: (name: string, factory: () => unknown) => unknown; register?: (meta: unknown, comp: unknown) => unknown } }).slots
-    if (typeof slots?.inject === 'function' && typeof slots?.register === 'function') {
-      own(slots.inject('conversation.session.panel.activity.icon', () => slots.register!(
+    const slots = scope.get('slots')
+    if (slots) {
+      own(slots.inject('conversation.session.panel.activity.icon', () => slots.register(
         { name: 'conversation.session.panel.activity.icon', key: PROMPT_TOOL_NS, locale: PROMPT_TOOL_NS },
         SessionPanelActivityIcon,
+      )))
+    }
+
+    const selectModule = options.selectModule
+    if (selectModule) {
+      const name = 'conversation.session.panel.activity.item.actions'
+      scope.inject(['slots', 'layout'], (active) => active.slots.inject(name, () => active.slots.register(
+        { name, key: PROMPT_TOOL_NS, locale: PROMPT_TOOL_NS },
+        ({ sessionId, itemId, dismissOverlay }: PropsRuntime<typeof name>) => {
+          const target = client.navigationTarget(sessionId, itemId)
+          if (!target || target.placement === 'main') return null
+          const { moduleId } = target
+          if (typeof moduleId !== 'string' || moduleId.length === 0) return null
+          const label = options.t('sessionPanel.openMain', { moduleId })
+          const openMain = () => {
+            if (client.navigationTarget(sessionId, itemId) !== target || !openWorkbench(active, 'main')) return
+            selectModule(moduleId)
+            dismissOverlay()
+          }
+          return (
+            <button type="button" title={label} aria-label={label} onClick={openMain} data-dsh-part="activity-open-main">
+              <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+                <path d="M11 3v10M8.5 8h-5M6 5.5 3.5 8 6 10.5" />
+              </svg>
+            </button>
+          )
+        },
       )))
     }
 
