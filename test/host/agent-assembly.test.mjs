@@ -151,7 +151,7 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
     then: [
       { id: 'template', kind: 'inject-text', config: { templateFile: './template.json', position: 'before-all' } },
       { id: 'a', kind: 'inject-text', config: { id: 'chain-a', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-A', position: 'after-user' } },
-      { id: 'filter', kind: 'pre-step-filter', blockPlugins: ['chain-a'] },
+      { id: 'filter', kind: 'pre-step-filter', blockKinds: ['skill-catalog'], blockPlugins: ['chain-a'] },
       { id: 'b', kind: 'inject-text', config: { id: 'chain-b', layer: 'pre-step', sourceKind: 'plugin', text: 'CHAIN-B', position: 'after-user', dedupe: 'session' } },
     ],
   }] }, { 'template.json': JSON.stringify({ text: 'TEMPLATE', source: { kind: 'user' } }) })
@@ -182,6 +182,10 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   const resumed = await h.inject(main)
   assert.deepEqual(texts(resumed), withUser, '下一次有用户消息时仍可投递并保留原有顺序')
   assert.equal(resumed.startsRequestSeries, true)
+  const batch = ['user', 'skill-catalog', 'skill-invocation', 'host-added', 'plugin'].map(kind => ({
+    role: 'user', source: kind === 'plugin' ? { kind, plugin: 'other' } : { kind }, content: [{ type: 'text', text: kind }],
+  }))
+  assert.deepEqual(texts(await h.inject(main, undefined, batch)), ['NEXT REQUEST', 'TEMPLATE', 'user', 'PROMOTED', 'CHAIN-B', 'skill-invocation', 'host-added', 'plugin'])
   for (const release of releases) release()
   assert.deepEqual(h.warnings, [])
   await h.runtime.dispose()

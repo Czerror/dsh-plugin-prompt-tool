@@ -9,6 +9,7 @@ import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { compileRules, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
+import { compileWhen } from '../../engine/conditions/index.mjs'
 import { registerAction } from '../../engine/actions/index.mjs'
 import { createRuleRuntime, mountRuleSources } from '../../engine/rule-runtime.mjs'
 import { ruleFrame, ruleMatches } from '../../engine/conditions/evaluation.mjs'
@@ -92,7 +93,11 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
   const example = meta.actions.find(action => action.kind === 'inject-text').example
   const derived = compileRules([{ id: 'two-texts', then: [{ ...example, id: 'first' }, { ...example, id: 'second' }] }])[0]
   assert.deepEqual(derived.actions.map(action => action.compiledConfig.id), ['rule:two-texts:first', 'rule:two-texts:second'])
-  for (const action of meta.actions) assert.doesNotThrow(() => compileRules([{ id: action.kind, then: [{ ...action.example, id: 'action' }] }]))
+  for (const { example } of meta.predicates) assert.doesNotThrow(() => compileWhen(example))
+  for (const { kind, example, channel, phase, lifecycle } of meta.actions) {
+    const [rule] = compileRules([{ id: kind, then: [{ ...example, id: 'action' }] }])
+    assert.deepEqual(rule.actions[0].execution, { channel, phase, lifecycle })
+  }
 })
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {

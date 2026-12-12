@@ -426,12 +426,11 @@ export function getRuleEditorMeta() {
     const child = { phase: { promoted: false } }
     predicates.push({ kind, example: { [kind]: kind === 'not' ? child : [child] } })
   }
-  for (const { example } of predicates) compileWhen(example)
   const actions = Object.keys(ACTION_KINDS).map(kind => {
     const example = { kind, ...structuredClone(ACTION_EXAMPLES[kind]) }
     if (kind === 'inject-text') delete example.config.id
-    const action = compileRules([{ id: kind, then: [{ ...example, id: 'example' }] }])[0].actions[0]
-    return { kind, example, channel: action.execution.channel, phase: action.execution.phase, lifecycle: action.execution.lifecycle, supportsWhen: action.execution.lifecycle === 'event' }
+    const execution = ruleActionExecution(example)
+    return { kind, example, ...execution, supportsWhen: execution.lifecycle === 'event' }
   })
   return { predicates, actions, injectionPoints: structuredClone(INJECTION_CHANNELS), composites: [...COMPOSITE_OPERATORS], waterfallPositions: [...WATERFALL_POSITIONS] }
 }

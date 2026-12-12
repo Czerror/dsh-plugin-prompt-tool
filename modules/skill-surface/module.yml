@@ -17,22 +17,7 @@ rules:
     then:
       - id: drop-skill-catalog
         kind: pre-step-filter
-        sources:
-          - user
-          - tool-jobs
-          - agent-instructions
-          - runtime-context
-          - skill-invocation
-          - agent-message
-          - subagent-settled
-          - 'plugin:prompt-config-engine'
-          - 'plugin:ponytail-subagent-readonly'
-          - 'plugin:ponytail-subagent-rules'
-          - dsh-mnemon
-          - dsh-ops:step-tail
-          - dsh-ops:batching-guidance
-          - compact-checkpoint
-          - goal
+        blockKinds: [skill-catalog]
       - id: skill-discovery-notice
         kind: inject-text
         config:
