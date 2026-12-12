@@ -154,9 +154,11 @@ export function RuleCard(props: {
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const dirty = rulesDirty(draft, entry.key)
   const enableRuleLabel = t('rules.enableRuleLabel')
+  const fieldsPending = hasRuleFields(draft, entry.key)
   const saveStatus = feedback.issue ?? (draft.busy === 'save' && !feedback.publication ? t('rules.saving')
-    : hasRuleFields(draft, entry.key) ? t('rules.fieldsPending') : undefined)
+    : fieldsPending ? t('rules.fieldsPending') : undefined)
   const saveText = saveStatus ?? (dirty ? t('rules.dirty') : feedback.publication ? undefined : t('rules.clean'))
+  const saveLabel = saveStatus ?? t(dirty ? 'rules.dirtyShort' : 'rules.syncedShort')
   const drawerLabel = t(drawer === 'identity' ? 'rules.identityDetails' : drawer === 'properties' ? 'rules.ruleSettings' : 'rules.definition')
   const renderDrawer = (content: ReactNode): ReactNode =>
     <aside data-rule-drawer={drawer} data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
@@ -201,21 +203,20 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top">
-      <div className={css.contextCluster}>
-        <HintTooltip label={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}>
-          <button type="button" className={css.canvasIdentity}
-            aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
-            <strong>{ruleName}</strong>
-            <span>{moduleName}</span>
-            <IconChevronDownOutlineRegular />
-          </button>
-        </HintTooltip>
+      <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !feedback.action && !feedback.publication || undefined}>
+        <button type="button" className={css.canvasIdentity}
+          data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
+          aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
+          <strong data-hint-text>{ruleName}</strong>
+          <span data-hint-text>{moduleName}</span>
+          <IconChevronDownOutlineRegular />
+        </button>
         <div className={css.canvasStates}>
           <small className={css.moduleState} data-enabled={moduleEnabled}>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</small>
           {!modulesEnabled && <small className={css.pausedState}>{t('rules.modulePaused')}</small>}
           <div className={css.canvasFeedback}>
             <div className={css.canvasFeedbackText} role="status" aria-atomic="true">
-              {saveText && <small className={css.canvasSaveState} data-clean={!saveStatus && !dirty || undefined}>{saveText}</small>}
+              {saveText && <small className={css.canvasSaveState} data-clean={!saveStatus && !dirty || undefined}>{saveLabel}</small>}
               {feedback.publication && <small className={`${css.canvasSaveState} ${css.canvasPublicationState}`}>{feedback.publication}</small>}
               {publicationError && <small className={css.canvasPublicationError} title={publicationError}>{publicationError}</small>}
             </div>
@@ -231,7 +232,7 @@ export function RuleCard(props: {
       <div className={css.commandCluster}>
         <span className={css.headerActions} data-rule-header-actions>
           <label className={css.ruleEnable}>
-            <AutoSaveSelection.Provider value={undefined}><Switch label={enableRuleLabel} checked={rule.enabled !== false} disabled={disabled || hasRuleFields(draft, entry.key)} onChange={enabled => {
+            <AutoSaveSelection.Provider value={undefined}><Switch label={enableRuleLabel} checked={rule.enabled !== false} disabled={disabled || fieldsPending} onChange={enabled => {
               patch({ enabled }); void editor.submitRule(entry.key, enabled ? { activateRuleId: rule.id } : {}).then(() => { if (enabled) props.onActivate?.() })
             }} /></AutoSaveSelection.Provider>
             <span>{enableRuleLabel}</span>

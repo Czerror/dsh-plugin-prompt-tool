@@ -29,7 +29,7 @@
 .edgeLabel[data-emphasis=active] rect { fill: color-mix(in srgb, var(--edge-color) 16%, var(--pt-panel)); stroke: var(--edge-color); stroke-width: 2; }
 .world[data-link-focus] .edgeLabel:not([data-emphasis]) rect { stroke: var(--pt-border-strong); }
 .world[data-link-focus] .edgeLabel:not([data-emphasis]) text { fill: var(--pt-muted); }
-.edgeLabel text { fill: color-mix(in srgb, var(--edge-color) 60%, var(--pt-text)); text-anchor: middle; dominant-baseline: central; font: 600 12px system-ui, sans-serif; }
+.edgeLabel text { fill: color-mix(in srgb, var(--edge-color) 60%, var(--pt-text)); text-anchor: middle; dominant-baseline: central; font: 500 12px var(--dsw-font-family, system-ui, sans-serif); }
 .node {
   --node-accent: var(--pt-warn);
   box-sizing: border-box;
@@ -71,7 +71,7 @@
   background: color-mix(in srgb, var(--pt-border) 42%, transparent);
   pointer-events: none;
 }
-.region strong { font: 500 13px/17px system-ui, sans-serif; overflow-wrap: anywhere; }
+.region strong { font: 500 13px/17px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .region[data-emphasis=selected]::before { border-style: solid; border-color: var(--pt-condition); box-shadow: inset 0 0 0 1px var(--pt-condition); }
 .node[data-drop-ready], .region[data-drop-ready] { outline: 3px solid var(--pt-success); outline-offset: 3px; }
 .node[data-emphasis=related] {
@@ -112,22 +112,22 @@
 .node[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; rotate: none; }
 .node[data-node-kind=action]::before { border-radius: 2px; rotate: none; }
 .node[data-emphasis=selected]::before { background: var(--node-accent); }
-.node strong { grid-area: title; align-self: center; font: 600 15px/20px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.node span { grid-area: summary; min-block-size: 0; align-self: start; max-block-size: 100%; color: var(--pt-muted); font: 13px/18px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.node small { grid-area: kind; display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--node-accent) 72%, var(--pt-text)); font: 600 12px/18px system-ui, sans-serif; }
-.ruleEntry { margin-inline-start: auto; padding-inline: 6px; border-radius: var(--dsw-radius-xs, 4px); white-space: nowrap; color: var(--pt-accent); background: var(--pt-selected); font-weight: 600; }
+.node strong { grid-area: title; align-self: center; font: 500 15px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.node span { grid-area: summary; min-block-size: 0; align-self: start; max-block-size: 100%; color: var(--pt-muted); font: 13px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.node small { grid-area: kind; display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--node-accent) 72%, var(--pt-text)); font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
+.ruleEntry { margin-inline-start: auto; padding-inline: 6px; border-radius: var(--dsw-radius-xs, 4px); white-space: nowrap; color: var(--pt-accent); background: var(--pt-selected); font-weight: 500; }
 .instructionsOnly { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
 .instructionCard { box-sizing: border-box; position: absolute; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); color: var(--pt-text); text-align: start; cursor: pointer; box-shadow: 0 5px 14px var(--pt-shadow); }
 .instructionCard[data-enabled=false] { border-style: dashed; }
 .instructionCard:not([aria-pressed=true]):hover { border-color: var(--pt-accent); background: var(--pt-hover); }
 .instructionCard:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
-.fileMark { position: relative; display: grid; align-content: end; justify-items: center; flex: none; inline-size: 30px; block-size: 38px; padding-block-end: 4px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; color: var(--pt-focus); background: var(--pt-fill); clip-path: polygon(0 0, 65% 0, 100% 28%, 100% 100%, 0 100%); font: 600 10px/15px ui-monospace, monospace; }
+.fileMark { position: relative; display: grid; align-content: end; justify-items: center; flex: none; inline-size: 30px; block-size: 38px; padding-block-end: 4px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; color: var(--pt-focus); background: var(--pt-fill); clip-path: polygon(0 0, 65% 0, 100% 28%, 100% 100%, 0 100%); font: 500 10px/15px ui-monospace, monospace; }
 .fileMark::after { content: ""; position: absolute; inset: 0 0 auto auto; inline-size: 10px; block-size: 10px; border: solid var(--pt-border-strong); border-width: 0 0 1px 1px; background: var(--pt-selected); }
 .fileCopy { display: grid; gap: 3px; min-inline-size: 0; flex: 1; }
 .fileCopy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fileCopy strong { font: 650 15px/20px system-ui, sans-serif; }
+.fileCopy strong { font: 500 15px/20px var(--dsw-font-family, system-ui, sans-serif); }
 .fileCopy small { color: var(--pt-muted); font: 11px/16px ui-monospace, monospace; }
-.fileCopy span { color: var(--pt-muted); font: 12px/17px system-ui, sans-serif; }
+.fileCopy span { color: var(--pt-muted); font: 12px/17px var(--dsw-font-family, system-ui, sans-serif); }
 .dock { position: absolute; inset: auto auto 12px 12px; z-index: 5; max-inline-size: calc(100% - 24px); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--dsw-radius-sm, 8px); color: var(--pt-text); }
 .dock, .keysPanel, .edgeNotices {
   border: 0.5px solid var(--pt-floating-border);
@@ -158,7 +158,7 @@
 .dock .edgeNoticeButton { color: var(--pt-warn); white-space: nowrap; }
 .edgeNotices { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: min(28rem, 100%); max-block-size: min(14rem, 40vh); margin: 0; overflow: auto; padding: 8px 12px 8px 28px; border-radius: var(--dsw-radius-sm, 8px); overflow-wrap: anywhere; }
 .edgeNotices:focus-visible { outline: 2px solid var(--pt-focus); }
-.edgeNotices [data-emphasis=active] { font-weight: 600; }
+.edgeNotices [data-emphasis=active] { font-weight: 500; }
 .keysPanel kbd { padding: 2px 6px; border: 0.5px solid var(--pt-border); border-radius: 5px; background: var(--pt-fill); font: 12px/16px ui-monospace, monospace; white-space: nowrap; }
 .keysPanel button { margin-top: 6px; inline-size: 100%; background: var(--pt-fill); }
 .dock button[aria-expanded=true], .dock button:not([aria-disabled=true]):active { background: var(--pt-selected); color: var(--pt-accent); }
