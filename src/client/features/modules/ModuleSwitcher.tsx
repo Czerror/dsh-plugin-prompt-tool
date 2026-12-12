@@ -105,6 +105,17 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
   </DialogSurface>
 }
 
+function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
+  store: DraftsPort; t: PromptToolTranslate; moduleId: string; id: string; overridden: boolean
+}): ReactNode {
+  const conflict = () => {
+    const draft = store.editorDrafts.rules.get(moduleId)
+    return draft?.loaded && draft.revisions ? Object.hasOwn(draft.revisions.rules, id) : overridden
+  }
+  const visible = useSyncExternalStore(store.subscribeDrafts, conflict, conflict)
+  return visible ? <p role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p> : null
+}
+
 export const ModulePickerCards = memo(function ModulePickerCards(props: {
   store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort
   t: PromptToolTranslate
@@ -362,8 +373,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
-        {modulesEnabled && enabled && module.modelRuleConflicts?.map(id =>
-          <p key={id} role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p>)}
+        {modulesEnabled && enabled && module.modelRuleOverrides && Object.entries(module.modelRuleOverrides).map(([id, overridden]) =>
+          <ModelRuleWarning key={id} store={store} t={t} moduleId={module.id} id={id} overridden={overridden} />)}
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}

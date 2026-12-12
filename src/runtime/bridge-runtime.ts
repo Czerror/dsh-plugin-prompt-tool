@@ -487,9 +487,10 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
         const declares = new Set(declaredKeys)
         const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
         if (paramsDeclared) moduleParams = {}
-        const facts = resolveModuleFacts(spec, activeDir, isEditableModuleDir(activeDir))
+        const params = resolveModuleParams(spec, {})
+        const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
-          moduleParams = resolveModuleParams(spec, {})
+          moduleParams = params
           mergeModuleConfigFallbacks(moduleParams, facts)
         }
         moduleFacts = moduleFactsView(facts)
@@ -525,8 +526,8 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
     const spec = loadModuleMetadataSpec(dir)
-    const facts = resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
     const params = resolveModuleParams(spec, {})
+    const facts = resolveModuleFacts(spec, params, dir, isEditableModuleDir(dir))
     mergeModuleConfigFallbacks(params, facts)
     return Object.fromEntries(Object.entries(params).filter(([key]) => PARAM_KEYS.has(key)))
   }

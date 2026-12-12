@@ -49,7 +49,7 @@ export function assertSafeConfigId(id: string): void {
   if (id.startsWith('_')) throw new Error('规则 id 不得以下划线开头（保留命名空间）')
 }
 
-export const MODEL_RULE_IDS = { main: 'param-model-params', subagent: 'param-subagent-model-params' } as const
+const MODEL_RULE_IDS = { main: 'param-model-params', subagent: 'param-subagent-model-params' } as const
 
 export function modelRequestRules(params: Record<string, unknown>): RuleDefinition[] {
   const patchOf = (prefix: 'model' | 'subagent'): Record<string, unknown> => {

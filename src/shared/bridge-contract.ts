@@ -122,7 +122,7 @@ export interface ModuleSummary {
   enabled?: boolean
   facts?: ModuleFacts
   declares?: string[]
-  modelRuleConflicts?: string[]
+  modelRuleOverrides?: Record<string, boolean>
 }
 
 export interface BridgeRequestMap {

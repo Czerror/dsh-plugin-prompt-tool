@@ -55,6 +55,7 @@ export function rowDisabled(value: unknown): boolean {
 
 export function resolveModuleFacts(
   spec: ModuleSpec,
+  params: Record<string, unknown>,
   templateDir?: string,
   editable = false,
   readComposition?: Parameters<typeof loadCompositionText>[3],
@@ -74,13 +75,11 @@ export function resolveModuleFacts(
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode, editable: false }
   }
 
-  let params: Record<string, unknown>
   let raw: string
   try {
     const factsSpec = sourceMode === 'explicit' && declaredModules !== null
       ? { ...spec, modules: declaredModules }
       : spec
-    params = resolveModuleParams(factsSpec, {})
     raw = loadCompositionText(factsSpec, params, templateDir, readComposition)
   } catch {
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
@@ -157,7 +156,7 @@ export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
 export function readModuleFacts(target: string, moduleRoot?: string): ModuleFacts {
   const dir = isAbsolute(target) ? target : resolveModuleDir(target, moduleRoot)
   const spec = loadModuleMetadataSpec(dir)
-  return resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
+  return resolveModuleFacts(spec, resolveModuleParams(spec, {}), dir, isEditableModuleDir(dir))
 }
 
 export function renderComposition(spec: ModuleSpec, runtime: Record<string, unknown>, templateDir?: string,

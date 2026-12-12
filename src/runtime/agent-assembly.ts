@@ -116,7 +116,8 @@ async function prepareDefinition(
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
-  const facts = resolveModuleFacts(spec, moduleDir, false, file => {
+  const params = resolveModuleParams(spec, {})
+  const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
     dependOn?.(file)
     return readFileSync(file, 'utf8')
   })
@@ -125,7 +126,7 @@ async function prepareDefinition(
   const ruleConfig = absolutizeManagedFields(configsByModule['rule-engine'] ?? {}, moduleDir)
   const declaredRules = spec.rules ?? []
   const warnings: string[] = []
-  const syntheticRules = modelRequestRules(resolveModuleParams(spec, {})).filter(rule => {
+  const syntheticRules = modelRequestRules(params).filter(rule => {
     const override = declaredRules.find(declared => declared.id === rule.id)
     if (!override) return true
     const state = override.enabled === false ? '已停用' : '已启用'

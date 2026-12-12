@@ -10,7 +10,7 @@ import { assertUnownedUnchanged, withModuleLock } from './module-write.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
-import { renderComposition, resolveModuleFacts } from './module-params.ts'
+import { renderComposition, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
 export function appendModuleCapabilities(
@@ -103,7 +103,7 @@ export function createModuleCapability(
   if (capabilityIds.length === 0 || capabilityIds.some((id) => moduleCapability(id) === undefined)) {
     throw new Error(`未知引擎能力或 recipe：${request.action === 'create' ? request.capabilityId : request.recipeId}`)
   }
-  const currentFacts = resolveModuleFacts(source, moduleDir, true)
+  const currentFacts = resolveModuleFacts(source, resolveModuleParams(source, {}), moduleDir, true)
   const additions = capabilityIds
     .filter((id) => !isModuleCapabilityDeclared(id, currentFacts))
     .flatMap((id) => moduleCapability(id)?.moduleKeys.slice(0, 1) ?? [])

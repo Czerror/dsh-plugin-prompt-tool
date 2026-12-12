@@ -11,7 +11,7 @@ import { findModuleDir, isEditableModuleDir, packageModulesDir, userModulesDir }
 import { readModuleMetadata } from './module-spec.ts'
 import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
-import { MODEL_RULE_IDS, modelRequestRules } from './prompt-configs.ts'
+import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { loadModuleDefinition, readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
 import { withModuleLock } from './module-write.ts'
@@ -53,11 +53,10 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
       try {
         const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
         if (typeof spec.id !== 'string' || spec.id.length === 0) return []
-        const modelRuleConflicts = Object.values(MODEL_RULE_IDS).some(hasRule)
-          ? modelRequestRules(resolveModuleParams(spec, {})).map(rule => rule.id).filter(hasRule)
-          : []
+        const params = resolveModuleParams(spec, {})
+        const modelRules = modelRequestRules(params)
         let facts: ModuleSummary['facts']
-        try { facts = moduleFactsView(resolveModuleFacts(spec, directory, isEditableModuleDir(directory))) } catch {}
+        try { facts = moduleFactsView(resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))) } catch {}
         return [{
           id,
           name: spec.name,
@@ -67,7 +66,7 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
           ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
           enabled: active,
           ...(facts === undefined ? {} : { facts }),
-          ...(modelRuleConflicts.length === 0 ? {} : { modelRuleConflicts }),
+          ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
           declares: declaredKeys,
         }]
       } catch (error) {
