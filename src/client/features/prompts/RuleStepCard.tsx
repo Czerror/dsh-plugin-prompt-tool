@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import clsx from 'clsx'
+import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { IconChevronDownOutlineRegular, IconCloseFillRegular } from '../../ui/icons.tsx'
@@ -11,11 +12,13 @@ export interface StepCreation { active: string; select: (path: string) => void }
 export function StepAdd(props: { creation: StepCreation; path: string; label: string; disabled?: boolean; children: ReactNode }): ReactNode {
   const panelId = useId(), open = props.creation.active === props.path
   return <div className={css.stepAdd}>
-    <Button shape="pill" variant="outline" disabled={props.disabled} aria-expanded={open} aria-controls={panelId}
+    <Button className={css.stepAddToggle} disabled={props.disabled} aria-expanded={open} aria-controls={panelId}
       onClick={() => props.creation.select(open ? '' : props.path)}>
-      <IconChevronDownOutlineRegular className={clsx(ui.chevron, open && ui.chevronOpen)} />{props.label}
+      <span>{props.label}</span><IconChevronDownOutlineRegular className={clsx(ui.chevron, open && ui.chevronOpen)} />
     </Button>
-    <div id={panelId} hidden={!open}>{open && <div className={css.stepAdd} data-step-add>{props.children}</div>}</div>
+    <div id={panelId} className={css.stepAddBody} hidden={!open} data-step-add={open || undefined}>
+      {open && <AutoSaveSelection.Provider value={undefined}>{props.children}</AutoSaveSelection.Provider>}
+    </div>
   </div>
 }
 

@@ -298,7 +298,47 @@
 .steps { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .stepClose { color: var(--dsw-alias-label-tertiary); }
 .stepClose:disabled { cursor: default; opacity: .4; }
-.stepAdd { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stepAdd {
+  min-inline-size: 0;
+  border-block-start: 0.5px solid var(--pt-border);
+  padding-block-start: 6px;
+}
+.stepAdd > .stepAddToggle {
+  justify-content: space-between;
+  inline-size: 100%;
+  min-block-size: 36px;
+  block-size: auto;
+  padding: 6px 4px;
+  font: 600 14px/20px system-ui, sans-serif;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.stepAddToggle svg { flex: none; }
+.stepAddBody:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-block-start: 6px;
+}
+.stepAddBody .stepAddModes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: stretch; }
+.stepAddBody .stepAddModes > button { min-block-size: 32px; white-space: normal; overflow-wrap: anywhere; }
+.stepAddModes > button:disabled { opacity: .45; cursor: default; }
+.stepAddSubmit {
+  inline-size: 100%;
+  gap: 6px;
+  min-block-size: 36px;
+  block-size: auto;
+  max-inline-size: 100%;
+  padding: 6px 12px;
+  font: 600 13px/19px system-ui, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.stepAddBody > .stepAddSubmit { border-radius: var(--dsw-radius-sm, 8px); }
+.elseHint { margin: 0; color: var(--pt-muted); font: 13px/19px system-ui, sans-serif; }
+@media (prefers-reduced-motion: reduce) {
+  .stepAddToggle svg { transition: none; }
+}
 
 .workspace [data-dragging] { opacity: .4; }
 .workspace [data-drop-before] { box-shadow: 0 -2px 0 0 var(--dsw-alias-state-business-primary); }
@@ -353,7 +393,7 @@
 .inspectorGroup { min-inline-size: 0; margin: 0; border: 0; padding: 0; }
 .inspectorGroup + .inspectorGroup { margin-block-start: 4px; }
 .inspectorGroup legend { padding: 0; margin-block-end: 8px; color: var(--pt-text); font-size: 13px; font-weight: 650; }
-.inspectorBody :is(button[aria-haspopup=dialog], input[aria-labelledby]:not([type=checkbox], [type=radio]), textarea) {
+.inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio]), textarea) {
   inline-size: 100%;
   max-inline-size: 100%;
   border: 0.5px solid var(--pt-border-strong);
@@ -362,9 +402,9 @@
   color: var(--pt-text);
   scroll-margin-block: 6px;
 }
-.inspectorBody :is(button[aria-haspopup=dialog], input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 36px; }
-.inspectorBody button[aria-haspopup=dialog] { justify-content: space-between; gap: 8px; padding-inline: 10px; font: 13px/19px system-ui, sans-serif; }
-.inspectorBody button[aria-haspopup=dialog]:hover:not(:disabled) { background: var(--pt-hover); }
+.inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 36px; }
+.inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]) { justify-content: space-between; gap: 8px; padding-inline: 10px; font: 13px/19px system-ui, sans-serif; }
+.inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]):hover:not(:disabled) { background: var(--pt-hover); }
 .inspectorBody .fields textarea { min-block-size: 5rem; }
 .inspectorBody textarea.inspectorPrompt { min-block-size: 6.5rem; font: 13px/20px system-ui, sans-serif; }
 .inspectorHeading h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 0 3px; overflow-wrap: anywhere; }
@@ -389,8 +429,9 @@
   from { opacity: .85; }
 }
 @media (pointer: coarse) {
+  .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit { min-block-size: 44px; }
   .inspectorNodeRow .inspectorNodeLink { min-block-size: 44px; }
   .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button { min-block-size: 44px; }
-  .inspectorBody :is(button[aria-haspopup=dialog], input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 44px; }
+  .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 44px; }
 }
