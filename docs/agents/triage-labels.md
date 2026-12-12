@@ -10,6 +10,6 @@
 | `ready-for-human` | `ready-for-human`   | 需要人工实现             |
 | `wontfix`         | `wontfix`           | 不会处理                 |
 
-前两个是 category 角色，后五个是 state 角色：每个 triage 过的 issue 带恰好一个 category 和一个 state，冲突时先问维护者，不自行择一。
+前两个标签表示 category，后五个表示 state。每个已分诊的 Issue 各保留一个。标签冲突时，代理依据问题性质和最新进展确定分类与状态。
 
 技能提及某个 triage 角色时，使用表中对应的本仓库标签。
