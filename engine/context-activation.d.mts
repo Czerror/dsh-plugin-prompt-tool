@@ -1,4 +1,18 @@
+export const DIAGNOSTIC_LIMIT: number
+export function clearContextActivationDiagnostics(session: unknown): void
+export interface PreStepDiagnostics {
+  turn?: number
+  step?: number
+  records: Array<{
+    moduleId: string
+    ruleId: string
+    actionId: string
+    result: 'included' | 'removed' | 'rejected' | 'no-user' | 'session-duplicate' | 'batch-duplicate' | 'empty' | 'skipped' | 'error'
+  }>
+  truncated: boolean
+}
 export interface ContextActivationDiagnosticsSnapshot {
+  preStep?: PreStepDiagnostics
   records: Array<{ id: string; stage: string; reason: string; [key: string]: unknown }>
   truncated: boolean
   step: number
