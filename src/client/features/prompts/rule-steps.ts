@@ -41,7 +41,7 @@ function clipped(t: PromptToolTranslate, items: readonly string[], separator: st
   return t('rules.steps.more', { head: items.slice(0, SUMMARY_LIMIT).join(separator), count: items.length })
 }
 
-function valueText(t: PromptToolTranslate, key: string, value: unknown): string {
+export function valueText(t: PromptToolTranslate, key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? t('rules.steps.yes') : t('rules.steps.no')
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
@@ -81,9 +81,9 @@ function textLead(text: string): string {
   return ''
 }
 
-export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
-  const config = asRecord(action.config)
-  const parts = [triggerLabel(t, String(action.kind))]
+export function actionDetail(t: PromptToolTranslate, configuration: unknown): string {
+  const config = asRecord(configuration)
+  const parts: string[] = []
   if (typeof config.layer === 'string' && config.layer.length > 0) parts.push(translateLabel(t, LAYER_LABEL_KEYS as Record<string, PromptToolLocaleKey>, config.layer))
   if (typeof config.strategy === 'string' && config.strategy.length > 0) parts.push(translateLabel(t, STRATEGY_LABEL_KEYS, config.strategy))
   const lead = typeof config.text === 'string' ? textLead(config.text) : ''

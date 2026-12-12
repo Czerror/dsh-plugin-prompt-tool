@@ -486,23 +486,23 @@
 .connections {
   flex: none;
   max-block-size: min(35%, 17rem);
-  min-block-size: 72px;
+  min-block-size: 60px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-block-end: 8px;
+  padding-block-end: 6px;
   border-block-end: 0.5px solid var(--pt-border);
 }
 .connections section { --direction: light-dark(#007b9a, #56cff2); }
 .connections [data-direction=incoming] { --direction: light-dark(#7342c4, #bd9eff); }
-.connections section + section { margin-block-start: 6px; }
-.connections h4 { margin: 0 8px 3px; color: var(--pt-muted); font-size: 12px; font-weight: 500; }
+.connections section + section { margin-block-start: 4px; }
+.connections h4 { margin: 0 8px 2px; color: var(--pt-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
 .connections button {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  column-gap: 7px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
   align-items: center;
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: 32px;
   padding: 4px 8px;
   border: 0;
   border-radius: var(--dsw-radius-sm, 8px);
@@ -512,9 +512,11 @@
   text-align: start;
   cursor: pointer;
 }
-.connections button > span { grid-row: span 2; color: var(--direction); font: 600 16px/1 system-ui, sans-serif; }
-.connections strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
-.connections small { color: var(--pt-muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.connections svg { color: var(--direction); }
+.connections [data-direction=incoming] svg { rotate: 180deg; }
+.connections button > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow-wrap: anywhere; }
+.connections strong { font-size: 13px; line-height: 19px; font-weight: 500; }
+.connections small { color: var(--pt-muted); font-size: 12px; line-height: 17px; }
 .connections button[data-preview] {
   background: color-mix(in srgb, var(--direction) 9%, var(--pt-floating-panel));
   box-shadow: inset 3px 0 var(--direction);
@@ -578,7 +580,7 @@
 }
 @media (pointer: coarse) {
   .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit, .propertySummary summary, .compactCommand button { min-block-size: 44px; }
-  .inspectorNodeRow .inspectorNodeLink { min-block-size: 44px; }
+  .inspectorNodeRow .inspectorNodeLink, .connections button { min-block-size: 44px; }
   .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button, .libraryItem, .moduleSettingsList .ruleChoice { min-block-size: 44px; }
   .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 44px; }

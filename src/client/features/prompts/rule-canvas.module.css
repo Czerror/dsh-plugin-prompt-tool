@@ -129,6 +129,12 @@
 }
 .node strong { font: 600 16px/20px var(--dsw-font-family, system-ui, sans-serif); }
 .node span { color: var(--pt-muted); font: 13px/17px var(--dsw-font-family, system-ui, sans-serif); }
+.world[data-depth] .node small { font-size: 15px; line-height: 20px; }
+.world[data-depth] .node small::before { inline-size: 14px; block-size: 14px; border-width: 2px; }
+.world[data-depth=compact] .node strong { font-size: 20px; line-height: 25px; }
+.world[data-depth=compact] .node span { font-size: 16px; line-height: 20px; -webkit-line-clamp: 1; line-clamp: 1; }
+.world[data-depth=overview] .node strong { font-size: 26px; line-height: 32px; }
+.world[data-depth=overview] .node span { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); }
 .ruleEntry { margin-inline-start: auto; white-space: nowrap; color: var(--pt-condition); font-weight: 500; }
 .instructionsOnly { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
 .instructionCard { --node-accent: light-dark(#8855d5, #b598ff); display: flex; align-items: flex-start; gap: 10px; padding: 12px; text-align: start; cursor: pointer; }

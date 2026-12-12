@@ -1,6 +1,6 @@
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { actionSummary, conditionSummary, isActionNode, isBranchNode, nodeList, type RuleNode } from './rule-steps.ts'
+import { actionDetail, conditionSummary, isActionNode, isBranchNode, nodeList, valueText, type RuleNode } from './rule-steps.ts'
 import type { RuleCanvasEdge, RuleCanvasNode } from './RuleCanvas.tsx'
 import { triggerLabel } from './rule-labels.ts'
 
@@ -65,7 +65,9 @@ export function projectRuleCanvas(input: {
     const x = 40 - depth * conditionDepthGap
     addNode({ id, ...(path === 'if' ? { ruleEntry: true } : {}),
       title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
-      value: composite ? undefined : invalidComposite ? t('canvas.rawPreserved') : condition === undefined ? undefined : conditionSummary(t, condition), x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
+      value: composite || condition === undefined ? undefined : invalidComposite ? t('canvas.rawPreserved')
+        : kind ? valueText(t, kind, value) : conditionSummary(t, condition),
+      x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
     composite ? { kind: 'group', path, value: condition } : invalidComposite ? { kind: 'unknown', path, value: condition } : { kind: 'condition', path, value: condition ?? {} })
     if (parent) edges.push({ from: id, to: parent, label: t(parentKind === 'not' ? 'canvas.negate' : parentKind === 'any' ? 'canvas.any' : parentKind === 'notAny' ? 'canvas.none' : 'configs.view.all'), kind: 'condition' })
     if (!invalidComposite) targets.push({ id: `${id}:target`, label: t(composite ? 'canvas.conditionGroup' : 'canvas.condition'), kind: 'condition', path })
@@ -114,7 +116,7 @@ export function projectRuleCanvas(input: {
         const item = items[entry.index] as RuleAction
         const nodePath = `${path}:${entry.index}`
         const id = entry.id
-        addNode({ id, title: triggerLabel(t, String(item.kind)), value: actionSummary(t, item),
+        addNode({ id, title: triggerLabel(t, String(item.kind)), value: actionDetail(t, item.config),
           x, y: startY + 56 + order * 136, width: 216, height: 112, kind: 'action' },
         { kind: 'action', path: nodePath, actionId: item.id, value: item })
         edges.push({ from: order === 0 ? branchId : sequence[order - 1]!.id, to: id, label: order === 0 ? branchKind.toUpperCase() : t('canvas.order'), kind: order === 0 ? branchKind : 'order' })

@@ -651,6 +651,8 @@ export function RuleCanvas(props: RuleCanvasProps) {
     else props.onViewChange({ ...props.view, x: current.baseX, y: current.baseY })
     drag.current = undefined
   }
+  const zoomPercent = Math.round(props.view.scale * 100)
+  const depth = zoomPercent < 50 ? 'overview' : zoomPercent < READABLE_SCALE * 100 ? 'compact' : undefined
   return <div className={css.canvas} data-rule-canvas onKeyDown={event => {
     if (event.nativeEvent.isComposing || event.key !== 'Escape' || !drag.current) return
     event.preventDefault()
@@ -658,7 +660,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     if (current.id) props.onMove?.(current.id, current.baseX, current.baseY)
     else props.onViewChange({ ...props.view, x: current.baseX, y: current.baseY })
     drag.current = undefined
-  }} onPointerDown={event => begin(event)} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}
+  }} onPointerDown={event => { if (!drag.current) begin(event) }} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}
     onClick={event => {
       if (!paneClick.current) return
       paneClick.current = false
@@ -679,7 +681,8 @@ export function RuleCanvas(props: RuleCanvasProps) {
       event.preventDefault()
       adjustView({ ...props.view, x: props.view.x + offset[0], y: props.view.y + offset[1] })
     }}>
-    <div ref={world} className={css.world} data-link-focus={focus ? focus.previewNode ? 'preview' : 'active' : undefined}
+    <div ref={world} className={css.world} data-depth={depth}
+      data-link-focus={focus ? focus.previewNode ? 'preview' : 'active' : undefined}
       style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
       {edges}
       {fileNodes.map(node => {
@@ -697,18 +700,21 @@ export function RuleCanvas(props: RuleCanvasProps) {
       {props.nodes.map(node => {
         const position = byId.get(node.id) ?? node
         const emphasis = node.id === focusedNodeId ? 'selected' : node.id === focus?.previewNode ? 'preview' : focus?.neighbors.has(node.id) ? 'related' : undefined
+        const hint = depth && node.id !== focusedNodeId
+          ? [node.kind === 'action' ? noticeTitles.get(node.id) : node.title, node.value].filter(Boolean).join('\n') : undefined
         if (node.region) return <button key={node.id} type="button" className={css.region} data-rule-node={node.id} data-canvas-target={node.dropTarget}
           data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
-          data-emphasis={emphasis} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
+          data-emphasis={emphasis} data-action-hint={hint} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
           onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong data-route-title>{node.title}</strong></button>
         return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
-          data-emphasis={emphasis} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')} style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
+          data-emphasis={emphasis} data-action-hint={hint} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')}
+          style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           const delta = event.shiftKey ? 40 : 16
           const offsets: Record<string, [number, number]> = { ArrowLeft: [-delta, 0], ArrowRight: [delta, 0], ArrowUp: [0, -delta], ArrowDown: [0, delta] }
           const offset = offsets[event.key]
           if (offset && props.onMove) { event.preventDefault(); userAdjustedView.current = true; const point = props.view.positions[node.id] ?? node; props.onMove(node.id, point.x + offset[0], point.y + offset[1]) }
-        }} onPointerDown={event => { event.stopPropagation(); begin(event, node) }}>
+        }} onPointerDown={event => begin(event, node)}>
           <small>{t(node.kind === 'action' ? 'canvas.action' : node.kind === 'group' ? 'canvas.group' : 'canvas.condition')}
             {node.ruleEntry && <b className={css.ruleEntry}>{t('canvas.ruleEntry')}</b>}
           </small><strong>{node.title}</strong>{node.value && <span>{node.value}</span>}
@@ -746,7 +752,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       <button type="button" aria-label={t('canvas.zoomOut')} data-action-hint="" aria-disabled={props.view.scale <= .35} onClick={() => { if (props.view.scale > .35) zoom(-.1) }}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
       </button>
-      <span className={css.percent}>{props.view.scale < .01 ? '<1' : Math.round(props.view.scale * 100)}%</span>
+      <span className={css.percent}>{props.view.scale < .01 ? '<1' : zoomPercent}%</span>
       <button type="button" aria-label={t('canvas.zoomIn')} data-action-hint="" aria-disabled={props.view.scale >= 2.5} onClick={() => { if (props.view.scale < 2.5) zoom(.1) }}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
       </button>
