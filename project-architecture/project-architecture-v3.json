@@ -8,428 +8,548 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/Czerror/dsh-plugin-prompt-tool.git",
-      "revision": "54e2066ee04216ee02b1708a9ce8eec11b903b3d"
+      "revision": "8fcfc48d39740182777c48f33ca84b63869c28c7"
+    },
+    "legend": {
+      "entries": {
+        "database": {
+          "label": "本地文件"
+        },
+        "external": {
+          "label": "DSH 宿主"
+        }
+      }
     },
     "views": [
       {
-        "id": "edit-save",
-        "label": "编辑与保存",
+        "id": "save-rules",
+        "label": "规则保存",
         "focus": [
-          "operator",
-          "workbench",
-          "instruction-editor",
-          "bridge",
-          "runtime",
-          "store",
-          "compiler"
+          "workspace",
+          "settings-api",
+          "rule-edits",
+          "command-tools",
+          "rule-files"
         ],
-        "note": "四页工作台经 typed bridge 提交完整模块定义，配置根与 module.yml 在此落盘。"
+        "note": "工作台用 x-module-id 指定目录，写入时核对 expectedModuleId 和文件版本。TUI 与模型工具复用规则事务。"
       },
       {
-        "id": "assembly-injection",
-        "label": "装配与注入",
+        "id": "install-restore",
+        "label": "导入与恢复",
         "focus": [
-          "runtime",
-          "store",
-          "compiler",
-          "engine",
-          "host"
+          "workspace",
+          "settings-api",
+          "package-import",
+          "rule-files",
+          "root-definition"
         ],
-        "note": "按 config.yml 启用表读取模块，编译为规则并挂到每个 Agent 的九个官方插入点。"
+        "note": "导入预览经确认后安装模块。完整定义和具名文件一同创建。恢复只在整个 rules/ 缺失时执行。"
       },
       {
-        "id": "module-transfer",
-        "label": "模块导入",
+        "id": "publish-rules",
+        "label": "装配与执行",
         "focus": [
-          "workbench",
-          "bridge",
-          "runtime",
-          "skills",
-          "store"
+          "rule-files",
+          "enabled-set",
+          "publication",
+          "agent-runtime",
+          "hook-points"
         ],
-        "note": "ST、角色卡与世界书先预览确认，再成为普通模块；导入共用原子安装事务。"
+        "note": "装配读取启用模块并编译规则。各 Agent 独立绑定条件，进程级控制由根作用域单独发布。"
       },
       {
-        "id": "authorization",
-        "label": "授权与工具面",
+        "id": "edit-instructions",
+        "label": "指令文件",
         "focus": [
-          "bridge",
-          "runtime",
-          "store",
-          "host"
+          "workspace",
+          "settings-api",
+          "instruction-files"
         ],
-        "note": "loopback 事务、x-module-id 主语和工具显式 moduleId 共同限定可写范围。"
+        "note": "保存前核对会话上下文、允许编辑的文件和版本。指令正文写回原文件，启停和显示名单独写入 instructions.yml。"
       }
-    ]
+    ],
+    "feedback_links": false
+  },
+  "layout": {
+    "mode": "grid",
+    "origin": [
+      36,
+      22
+    ],
+    "cols": 4,
+    "gapX": 166,
+    "gapY": 58,
+    "cellW": 210,
+    "cellH": 84
   },
   "components": [
     {
-      "id": "operator",
-      "type": "external",
-      "label": "使用者",
-      "sublabel": "编辑 · 导入 · 启停",
-      "pos": [
-        40,
-        92
-      ],
-      "size": [
-        160,
-        70
-      ],
-      "tag": "local"
-    },
-    {
-      "id": "workbench",
+      "id": "workspace",
       "type": "frontend",
-      "label": "Web 工作台",
-      "sublabel": "主会话 · 子代理 · 工具预览 · 模块",
-      "pos": [
-        250,
+      "label": "提示词工作台",
+      "sublabel": "主视图 · 会话页 · 右侧栏",
+      "row": 0,
+      "col": 0,
+      "size": [
+        210,
         84
       ],
-      "size": [
-        220,
-        86
-      ],
-      "tag": "shell.overlay 悬浮入口",
       "sources": [
-        {
-          "path": "src/client/app/workspace/PromptWorkspace.tsx",
-          "label": "四页壳与组合"
-        },
         {
           "path": "src/client/app/workbench/register-workbench.tsx",
-          "label": "壳层 slot 注册"
+          "label": "宿主槽位与工作台入口",
+          "line": 17,
+          "end_line": 46
         },
         {
-          "path": "src/client/data/use-prompt-tool-store.ts",
-          "label": "工作台 facade"
-        }
-      ]
-    },
-    {
-      "id": "instruction-editor",
-      "type": "frontend",
-      "label": "指令文件编辑 owner",
-      "sublabel": "草稿池 · 策略 · 卡片投影",
-      "pos": [
-        250,
-        240
-      ],
-      "size": [
-        220,
-        86
-      ],
-      "tag": "保存文件 · 保存策略 · 重新读取",
-      "sources": [
+          "path": "src/client/app/workspace/PromptWorkspace.tsx",
+          "label": "工作台视图"
+        },
         {
-          "path": "src/client/data/instruction-editor.ts",
-          "label": "状态与三条写路径"
+          "path": "src/client/data/use-rule-editor.ts",
+          "label": "规则草稿与保存队列",
+          "line": 23,
+          "end_line": 32
         }
       ]
     },
     {
-      "id": "bridge",
+      "id": "settings-api",
       "type": "security",
-      "label": "Loopback Bridge",
-      "sublabel": "/api/prompt-tool/settings",
-      "pos": [
-        530,
+      "label": "Settings Bridge",
+      "sublabel": "本机请求 · 模块身份校验",
+      "row": 0,
+      "col": 1,
+      "size": [
+        210,
         84
       ],
-      "size": [
-        220,
-        86
-      ],
-      "tag": "30 端点 · 仅 127.0.0.1",
       "sources": [
         {
-          "path": "src/shared/bridge-contract.ts",
-          "label": "端点与载荷单源"
-        },
-        {
           "path": "src/runtime/bridge-transaction.ts",
-          "label": "事务与请求边界"
+          "label": "请求边界",
+          "line": 114
         },
         {
           "path": "src/runtime/bridge-runtime.ts",
-          "label": "主语与路由注册"
+          "label": "路由与模块目标"
+        },
+        {
+          "path": "src/shared/bridge-contract.ts",
+          "label": "端点及模块声明策略"
         }
       ]
     },
     {
-      "id": "runtime",
+      "id": "rule-edits",
       "type": "backend",
-      "label": "Plugin Runtime",
-      "sublabel": "配装 · 模块工具 · 技能发现",
-      "pos": [
-        810,
+      "label": "规则事务",
+      "sublabel": "版本比对 · 候选校验",
+      "row": 0,
+      "col": 2,
+      "size": [
+        210,
         84
       ],
-      "size": [
-        240,
-        86
-      ],
-      "tag": "Cordis apply",
       "sources": [
+        {
+          "path": "src/runtime/routes/instructions.ts",
+          "label": "正文编辑与发布调度",
+          "line": 199,
+          "end_line": 241
+        },
+        {
+          "path": "src/host/module-rules.ts",
+          "label": "规则版本与写入",
+          "line": 107,
+          "end_line": 258
+        },
+        {
+          "path": "src/host/module-rule-content.ts",
+          "label": "单条正文编辑"
+        }
+      ]
+    },
+    {
+      "id": "command-tools",
+      "type": "backend",
+      "label": "TUI 与模块工具",
+      "sublabel": "命令选定模块 · 工具传 moduleId",
+      "row": 0,
+      "col": 3,
+      "size": [
+        210,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/runtime/tui.ts",
+          "label": "命令行启停规则",
+          "line": 243,
+          "end_line": 271
+        },
+        {
+          "path": "src/runtime/module-rule-tools.ts",
+          "label": "工具提交与重建",
+          "line": 54,
+          "end_line": 78
+        },
         {
           "path": "src/index.ts",
-          "label": "插件入口与宿主接线"
-        },
-        {
-          "path": "src/runtime/agent-assembly.ts",
-          "label": "按 Agent 装配"
-        },
-        {
-          "path": "src/shared/engine-capabilities.ts",
-          "label": "工具能力目录"
+          "label": "模块工具与装配衔接",
+          "line": 142,
+          "end_line": 159
         }
       ]
     },
     {
-      "id": "skills",
-      "type": "backend",
-      "label": "资产导入",
-      "sublabel": "ST / 角色卡 / 世界书",
-      "pos": [
-        1090,
+      "id": "instruction-files",
+      "type": "database",
+      "label": "指令正文与策略",
+      "sublabel": "原文件 · instructions.yml",
+      "row": 1,
+      "col": 0,
+      "size": [
+        210,
         84
       ],
-      "size": [
-        240,
-        86
-      ],
-      "tag": "预览 → 确认 → 原子安装",
       "sources": [
         {
-          "path": "src/host/sillytavern.ts",
-          "label": "ST 转换"
+          "path": "src/runtime/routes/instructions.ts",
+          "label": "会话范围、文件与版本检查",
+          "line": 72,
+          "end_line": 131
+        },
+        {
+          "path": "src/host/instructions-policy.ts",
+          "label": "独立策略文件"
+        },
+        {
+          "path": "src/runtime/official-instruction-filter.ts",
+          "label": "官方指令过滤"
+        }
+      ]
+    },
+    {
+      "id": "package-import",
+      "type": "backend",
+      "label": "模块导入",
+      "sublabel": "模块包 · 角色卡 · 世界书",
+      "row": 1,
+      "col": 1,
+      "size": [
+        210,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/runtime/routes/transfer.ts",
+          "label": "预览与确认",
+          "line": 67,
+          "end_line": 86
         },
         {
           "path": "src/host/module-package.ts",
-          "label": "包导入与安装"
+          "label": "模块包处理"
         },
         {
-          "path": "src/host/skill-seed.ts",
-          "label": "内置技能种子"
+          "path": "src/host/module-install-transaction.ts",
+          "label": "安装事务"
         }
       ]
     },
     {
-      "id": "store",
+      "id": "rule-files",
       "type": "database",
-      "label": "模块存储",
-      "sublabel": "$DSH_HOME/.prompt-tool",
-      "pos": [
-        40,
-        360
-      ],
+      "label": "具名规则文件",
+      "sublabel": "rules/<id>.yml · 设置与变量",
+      "row": 1,
+      "col": 2,
       "size": [
-        230,
-        88
+        210,
+        84
       ],
-      "tag": "module.yml · rules/ · memory.md",
       "sources": [
-        {
-          "path": "src/host/paths.ts",
-          "label": "存储根"
-        },
-        {
-          "path": "src/host/module-dirs.ts",
-          "label": "模块目录"
-        },
-        {
-          "path": "src/host/config-store.ts",
-          "label": "启用表 / 全局层"
-        }
-      ]
-    },
-    {
-      "id": "compiler",
-      "type": "backend",
-      "label": "定义校验与投影",
-      "sublabel": "module.yml → rules/ 切片",
-      "pos": [
-        330,
-        360
-      ],
-      "size": [
-        250,
-        88
-      ],
-      "tag": "YAML Document · 原子写",
-      "sources": [
-        {
-          "path": "src/host/module-spec.ts",
-          "label": "完整定义读取"
-        },
         {
           "path": "src/host/module-slices.ts",
-          "label": "切片投影与恢复"
+          "label": "读取设置、规则和变量",
+          "line": 478,
+          "end_line": 590
         },
         {
-          "path": "src/host/write-module.ts",
-          "label": "候选与重建"
+          "path": "src/host/module-local-state.ts",
+          "label": "具名文件读写"
+        },
+        {
+          "path": "docs/adr/0017-named-rule-files.md",
+          "label": "文件归属与恢复条件"
         }
       ]
     },
     {
-      "id": "engine",
-      "type": "backend",
-      "label": "统一规则引擎",
-      "sublabel": "compileRules · mountRuleSources",
-      "pos": [
-        640,
-        360
-      ],
+      "id": "root-definition",
+      "type": "database",
+      "label": "模块完整定义",
+      "sublabel": "module.yml · 安装时保留",
+      "row": 1,
+      "col": 3,
       "size": [
-        240,
-        88
+        210,
+        84
       ],
-      "tag": "九层 · 六层可注入文本",
       "sources": [
         {
-          "path": "engine/rule-spec.mjs",
-          "label": "规则编译与校验"
+          "path": "src/host/module-slices.ts",
+          "label": "整目录缺失时恢复",
+          "line": 364,
+          "end_line": 386
+        },
+        {
+          "path": "src/host/module-package.ts",
+          "label": "回写和导出",
+          "line": 297,
+          "end_line": 328
+        },
+        {
+          "path": "test/host/module-package-roundtrip.test.mjs",
+          "label": "编辑与回写验证",
+          "line": 99,
+          "end_line": 154
+        }
+      ]
+    },
+    {
+      "id": "hook-points",
+      "type": "external",
+      "label": "DSH 官方插入点",
+      "sublabel": "提示词 · 请求参数 · 工具调用",
+      "row": 2,
+      "col": 0,
+      "size": [
+        210,
+        84
+      ],
+      "sources": [
+        {
+          "path": "docs/injection-point-contracts.md",
+          "label": "九层与宿主扩展点的对应关系"
+        },
+        {
+          "path": "engine/layers.mjs",
+          "label": "文本注入层"
+        },
+        {
+          "path": "src/runtime/pre-step-coordinator.ts",
+          "label": "前置步骤协调"
+        }
+      ]
+    },
+    {
+      "id": "agent-runtime",
+      "type": "backend",
+      "label": "Agent 规则引擎",
+      "sublabel": "独立绑定条件 · 执行动作",
+      "row": 2,
+      "col": 1,
+      "size": [
+        210,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/runtime/agent-assembly.ts",
+          "label": "按 Agent 创建与替换规则",
+          "line": 425,
+          "end_line": 512
         },
         {
           "path": "engine/rule-runtime.mjs",
-          "label": "资格 · 挂载 · 释放"
+          "label": "绑定条件与注册来源",
+          "line": 91
         },
         {
-          "path": "engine/executor.mjs",
-          "label": "pre-step 执行器"
+          "path": "test/host/agent-assembly.test.mjs",
+          "label": "主会话、子代理与在途步骤",
+          "line": 85,
+          "end_line": 118
         }
       ]
     },
     {
-      "id": "host",
-      "type": "cloud",
-      "label": "DSH Host",
-      "sublabel": "Cordis · agents · tools · llm",
-      "pos": [
-        1030,
-        360
-      ],
+      "id": "publication",
+      "type": "backend",
+      "label": "模块装配与发布",
+      "sublabel": "编译规则 · 区分作用域",
+      "row": 2,
+      "col": 2,
       "size": [
-        290,
-        88
+        210,
+        84
       ],
-      "tag": "官方服务与插入点",
       "sources": [
         {
-          "path": "package.json",
-          "label": "peer 契约"
+          "path": "src/index.ts",
+          "label": "Cordis 入口与发布调度",
+          "line": 55,
+          "end_line": 99
         },
         {
-          "path": "cordis.patch.yml",
-          "label": "bundle patch"
+          "path": "src/runtime/agent-assembly.ts",
+          "label": "按作用域装配规则",
+          "line": 678,
+          "end_line": 833
+        },
+        {
+          "path": "docs/subsystems/engine-assembly.md",
+          "label": "编译、发布与失败恢复"
+        }
+      ]
+    },
+    {
+      "id": "enabled-set",
+      "type": "database",
+      "label": "模块启用表",
+      "sublabel": "config.yml · enabled",
+      "row": 2,
+      "col": 3,
+      "size": [
+        210,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/host/config-store.ts",
+          "label": "启用模块列表",
+          "line": 76,
+          "end_line": 87
+        },
+        {
+          "path": "src/index.ts",
+          "label": "部署总开关与启用集合",
+          "line": 190,
+          "end_line": 202
+        },
+        {
+          "path": "src/config.ts",
+          "label": "modulesEnabled 声明"
         }
       ]
     }
   ],
   "connections": [
     {
-      "id": "operator-workbench",
-      "from": "operator",
-      "to": "workbench",
-      "label": "编辑 / 导入",
-      "variant": "emphasis",
-      "labelDy": 64
-    },
-    {
-      "id": "workbench-bridge",
-      "from": "workbench",
-      "to": "bridge",
-      "label": "bridgeCall",
-      "labelDy": 64
-    },
-    {
-      "id": "workbench-instruction-editor",
-      "from": "workbench",
-      "to": "instruction-editor",
-      "label": "委托编辑 · 注入依赖",
-      "labelDy": 24
-    },
-    {
-      "id": "instruction-editor-bridge",
-      "from": "instruction-editor",
-      "to": "bridge",
-      "label": "注入的 request",
-      "fromSide": "right",
-      "toSide": "bottom"
-    },
-    {
-      "id": "bridge-runtime",
-      "from": "bridge",
-      "to": "runtime",
-      "label": "loopback API",
-      "variant": "security",
-      "labelDy": 64
-    },
-    {
-      "id": "runtime-skills",
-      "from": "runtime",
-      "to": "skills",
-      "label": "内置技能种子",
-      "labelDy": 64
-    },
-    {
-      "id": "runtime-compiler",
-      "from": "runtime",
-      "to": "compiler",
-      "label": "启用表 · 装配",
-      "variant": "emphasis",
-      "fromSide": "bottom",
-      "toSide": "top"
-    },
-    {
-      "id": "store-compiler",
-      "from": "store",
-      "to": "compiler",
-      "label": "module.yml"
-    },
-    {
-      "id": "compiler-engine",
-      "from": "compiler",
-      "to": "engine",
-      "label": "compileRules",
-      "labelDy": -44
-    },
-    {
-      "id": "engine-host",
-      "from": "engine",
-      "to": "host",
-      "label": "九层插入点",
+      "id": "submit-edit",
+      "from": "workspace",
+      "to": "settings-api",
+      "label": "HTTP POST",
       "variant": "emphasis"
+    },
+    {
+      "id": "route-rule",
+      "from": "settings-api",
+      "to": "rule-edits",
+      "label": "/rules",
+      "variant": "emphasis"
+    },
+    {
+      "id": "commit-edit",
+      "from": "rule-edits",
+      "to": "rule-files",
+      "label": "写入变更",
+      "variant": "emphasis",
+      "labelAt": [
+        893,
+        134
+      ]
+    },
+    {
+      "id": "read-for-assembly",
+      "from": "rule-files",
+      "to": "publication",
+      "label": "提供规则定义",
+      "variant": "emphasis",
+      "labelAt": [
+        893,
+        276
+      ]
+    },
+    {
+      "id": "replace-rules",
+      "from": "publication",
+      "to": "agent-runtime",
+      "label": "按 Agent 替换规则",
+      "variant": "emphasis"
+    },
+    {
+      "id": "register-actions",
+      "from": "agent-runtime",
+      "to": "hook-points",
+      "label": "注册动作",
+      "variant": "emphasis"
+    },
+    {
+      "id": "edit-by-id",
+      "from": "command-tools",
+      "to": "rule-edits",
+      "label": "指定模块"
+    },
+    {
+      "id": "save-instructions",
+      "from": "settings-api",
+      "to": "instruction-files",
+      "label": "正文核对会话与版本",
+      "variant": "security"
+    },
+    {
+      "id": "confirm-import",
+      "from": "settings-api",
+      "to": "package-import",
+      "label": "预览后确认",
+      "labelAt": [
+        517,
+        134
+      ]
+    },
+    {
+      "id": "initialize-files",
+      "from": "package-import",
+      "to": "rule-files",
+      "label": "安装模块"
+    },
+    {
+      "id": "recover-directory",
+      "from": "root-definition",
+      "to": "rule-files",
+      "label": "仅在 rules/ 缺失时恢复",
+      "variant": "dashed"
+    },
+    {
+      "id": "select-modules",
+      "from": "enabled-set",
+      "to": "publication",
+      "label": "总开关开启时筛选"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "主链路",
+      "title": "规则保存",
       "items": [
-        "Cordis apply() 启动 Plugin Runtime；工作台由 shell.overlay 悬浮入口打开五页。",
-        "编辑经 typed bridge 到宿主端点，完整定义提交后由模块保存队列写盘并刷新装配。",
-        "ST、角色卡与世界书导入共用预览、确认和原子候选安装。"
+        "按 x-module-id 定位模块，再核对模块身份和文件版本。"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "完整定义与恢复",
+      "items": [
+        "日常编辑只写 rules/。作者可显式回写 module.yml。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "定义与持久",
+      "title": "发布与生效",
       "items": [
-        "module.yml 是唯一完整定义；rules/ 是单向物化投影，无效定义拒绝加载。",
-        "共享参数在 layerSettings；启用表、全局层与人设来源在 config.yml，变量与记忆各归模块。",
-        "模块工具用本次调用的 moduleId 定主语，缺声明直接拒绝；x-module-id 只定位读写目录。"
-      ]
-    },
-    {
-      "dot": "rose",
-      "title": "引擎与边界",
-      "items": [
-        "engine/ 的 compileRules → mountRuleSources 对接九个独立官方插入点，不建立跨层全局顺序。",
-        "bridge 事务统一 loopback 校验、仅 POST 与 32 MiB 上限；角色卡流独立限额。",
-        "内置技能只补缺失、不覆盖用户副本；技能发现与调用策略由官方技能根与宿主服务负责。"
+        "写盘后另行发布，在途步骤仍用原快照。进程规则独立发布。"
       ]
     }
   ]
