@@ -20,7 +20,7 @@
 .row > button[aria-expanded=false] svg, .rules svg { rotate: -90deg; }
 .name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 4px 6px 4px 2px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 400; text-align: start; cursor: pointer; }
 .name span, .rules span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.name:disabled { cursor: default; color: var(--pt-muted); }
+.name[aria-disabled=true] { cursor: default; color: var(--pt-muted); }
 .switchLabel { flex: none; display: flex; align-items: center; }
 .details { border-block-start: 0.5px solid var(--pt-border); overflow-wrap: anywhere; }
 .description, .count { margin: 0; color: var(--pt-muted); }
@@ -34,8 +34,8 @@
 .rules button { display: flex; align-items: center; justify-content: space-between; gap: 6px; inline-size: 100%; min-block-size: 30px; padding: 5px 6px; text-align: start; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); color: inherit; font: inherit; cursor: pointer; }
 .rules svg { flex: none; color: var(--pt-muted); }
 .rules li:nth-child(even) button { background: color-mix(in srgb, var(--pt-fill) 55%, transparent); }
-.rules button:hover:not(:disabled), .rules button:focus-visible { background: var(--pt-hover); }
-.rules button:disabled { opacity: .5; cursor: default; }
+.rules button:hover:not([aria-disabled=true]), .rules button:focus-visible { background: var(--pt-hover); }
+.rules button[aria-disabled=true] { color: var(--pt-muted); cursor: default; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px; border-block-start: 0.5px solid var(--pt-border); }
 .toolbar button { justify-content: center; }
 @media (pointer: coarse) {

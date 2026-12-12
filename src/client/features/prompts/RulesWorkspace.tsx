@@ -75,7 +75,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
           const results = event.currentTarget.closest('aside')?.querySelectorAll<HTMLButtonElement>('[data-module-browse]')
           const exact = Array.from(results ?? []).find(button => button.dataset.moduleBrowse?.toLowerCase() === query.trim().toLowerCase())
           const target = exact ?? (results?.length === 1 ? results[0] : undefined)
-          if (target && !target.disabled) { event.preventDefault(); target.click() }
+          if (target && target.getAttribute('aria-disabled') !== 'true') { event.preventDefault(); target.click() }
         }} />
     </div>} />
 }

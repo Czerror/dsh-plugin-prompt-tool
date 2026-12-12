@@ -74,25 +74,30 @@ export function HintTooltip(props: HintProps): ReactNode {
     if (hideTimer.current !== null) clearTimeout(hideTimer.current)
     hideTimer.current = null
   }, [])
+  const dismiss = useCallback(() => {
+    cancelShow()
+    cancelHide()
+    if (overflow) {
+      triggers.current.focus = false
+      setItem(undefined)
+    }
+    setPosition(null)
+  }, [cancelShow, cancelHide, overflow])
   const hide = useCallback(() => {
     cancelHide()
-    hideTimer.current = setTimeout(() => { if (!triggers.current.focus) setPosition(null) }, 160)
-  }, [cancelHide])
+    hideTimer.current = setTimeout(() => { if (!triggers.current.focus) dismiss() }, 160)
+  }, [cancelHide, dismiss])
   const showAtFocus = useCallback(() => {
     const target = overflow ? focusTarget.current : anchor.current
     if (overflow && target) {
       const text = overflowLabel(target)
-      if (!text) {
-        triggers.current.focus = false
-        setPosition(null)
-        return
-      }
+      if (!text) return dismiss()
       setItem({ target, label: text })
     }
     const rect = target?.getBoundingClientRect()
     if (rect === undefined) return
     setPosition({ kind: 'focus', left: rect.left, right: rect.right, centerY: rect.top + rect.height / 2 })
-  }, [overflow])
+  }, [overflow, dismiss])
   const scheduleHover = useCallback(() => {
     cancelShow()
     showTimer.current = setTimeout(() => {
@@ -111,17 +116,15 @@ export function HintTooltip(props: HintProps): ReactNode {
   useEffect(() => () => { cancelShow(); cancelHide() }, [cancelShow, cancelHide])
   useEffect(() => {
     if (position === null) return
-    const dismiss = (event: KeyboardEvent): void => {
+    const onEscape = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopImmediatePropagation()
-      cancelShow()
-      cancelHide()
-      setPosition(null)
+      dismiss()
     }
-    document.addEventListener('keydown', dismiss, true)
-    return () => document.removeEventListener('keydown', dismiss, true)
-  }, [position !== null, cancelShow, cancelHide])
+    document.addEventListener('keydown', onEscape, true)
+    return () => document.removeEventListener('keydown', onEscape, true)
+  }, [position !== null, dismiss])
   useEffect(() => {
     if (position?.kind !== 'focus') return
     const target = focusTarget.current
@@ -145,15 +148,14 @@ export function HintTooltip(props: HintProps): ReactNode {
     if (!overflowTarget) return
     const check = () => {
       if (overflowLabel(overflowTarget) === label) return
-      triggers.current.focus = false
-      setPosition(null)
+      dismiss()
     }
     const resize = new ResizeObserver(check)
     const text = new MutationObserver(check)
     resize.observe(overflowTarget)
     text.observe(overflowTarget, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-overflow-hint'] })
     return () => { resize.disconnect(); text.disconnect() }
-  }, [overflowTarget, label])
+  }, [overflowTarget, label, dismiss])
 
   useLayoutEffect(() => {
     if (position === null || bubble.current === null) return
@@ -169,7 +171,7 @@ export function HintTooltip(props: HintProps): ReactNode {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-overflow-hint]') : null
       if (!target || !event.currentTarget.contains(target) || event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return
       hoverTarget.current = target
-      if (!triggers.current.focus) setPosition(null)
+      if (!triggers.current.focus) dismiss()
     }
     triggers.current.hover = true
     cancelHide()
@@ -213,9 +215,7 @@ export function HintTooltip(props: HintProps): ReactNode {
     onPointerDown: (event) => {
       source.props.onPointerDown?.(event)
       if (!overflow) pointerDownAt.current = Date.now()
-      cancelShow()
-      cancelHide()
-      setPosition(null)
+      dismiss()
     },
     onFocus: (event) => {
       source.props.onFocus?.(event)
@@ -236,8 +236,7 @@ export function HintTooltip(props: HintProps): ReactNode {
       source.props.onBlur?.(event)
       focusTarget.current = null
       triggers.current.focus = false
-      cancelShow()
-      if (overflow || !triggers.current.hover) setPosition(null)
+      if (overflow || !triggers.current.hover) dismiss()
       if (triggers.current.hover) scheduleHover()
     },
   })
