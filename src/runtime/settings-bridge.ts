@@ -20,8 +20,7 @@ export function registerSettingsBridge(
   ctx: Context,
   deps: BridgeDeps,
 ): { invalidateDescriptor: () => void } {
-  const { ns } = deps
-  const runtime = createBridgeRuntime({ ctx, deps, ns })
+  const runtime = createBridgeRuntime(deps)
 
   ctx.inject(['settings', 'webServer'], (sctx: Context) => {
     sctx.effect(() => {
