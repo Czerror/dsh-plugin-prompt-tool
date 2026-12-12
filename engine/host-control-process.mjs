@@ -1,31 +1,50 @@
-import { hostControlDescriptor, processHostControls } from './host-control-catalog.mjs'
+import { hostControlDescriptor } from './host-control-catalog.mjs'
 
 export function createProcessHostControls(ctx, record) {
   const sources = new Map()
-  const installations = new Map()
   const disposers = new Map()
+  const releaseSource = id => {
+    const source = sources.get(id)
+    if (!source) return
+    for (const release of source.releases.values()) release()
+    sources.delete(id)
+  }
+  const withdraw = () => {
+    for (const id of sources.keys()) releaseSource(id)
+  }
+  const releaseUnused = () => {
+    if (!disposers.size) return
+    const unused = new Set(disposers.keys())
+    for (const source of sources.values()) for (const owner of source.releases.keys()) unused.delete(owner)
+    if (!unused.size) return
+    return Promise.all(Array.from(unused, async owner => {
+      const dispose = disposers.get(owner)
+      disposers.delete(owner)
+      await dispose()
+    }))
+  }
   return {
     async publish(id, item, isActive) {
       const rules = item?.rules.filter(rule => rule.executionScope === 'process' && rule.enabled !== false) ?? []
-      const actions = rules.flatMap(rule => rule.actions)
-      for (const owner of processHostControls()) {
-        if (!owner.install || !actions.some(action => hostControlDescriptor(action)?.process === owner)) continue
-        if (!installations.has(owner)) {
-          installations.set(owner, (async () => {
-            try { disposers.set(owner, await owner.install(ctx)) }
-            catch { installations.delete(owner) }
-          })())
-        }
-        await installations.get(owner)
+      const groups = new Map()
+      for (const rule of rules) for (const action of rule.actions) {
+        const owner = hostControlDescriptor(action).process
+        if (!groups.has(owner)) groups.set(owner, [])
+        groups.get(owner).push({ capability: action.capability, value: action.value })
       }
-      if (!isActive()) return
-      const old = sources.get(id)
-      if (old?.item !== item) {
-        const releases = item === null ? [] : processHostControls().map(owner => owner.state.replace(id,
-          actions.filter(action => hostControlDescriptor(action)?.process === owner).map(({ capability, value }) => ({ capability, value }))))
-        old?.release()
-        if (item === null) sources.delete(id)
-        else sources.set(id, { item, release: () => { for (const release of releases) release() } })
+      for (const owner of groups.keys()) {
+        if (!owner.install || disposers.has(owner)) continue
+        try { disposers.set(owner, await owner.install(ctx)) } catch {}
+      }
+      if (!isActive()) {
+        await releaseUnused()
+        return
+      }
+      if (sources.get(id)?.item !== item) {
+        const releases = new Map()
+        for (const [owner, actions] of groups) releases.set(owner, owner.state.replace(id, actions))
+        releaseSource(id)
+        if (releases.size) sources.set(id, { item, releases })
       }
       for (const rule of rules) for (const action of rule.actions) {
         const owner = hostControlDescriptor(action).process
@@ -36,12 +55,14 @@ export function createProcessHostControls(ctx, record) {
       }
     },
     retain(ids) {
-      for (const [id, source] of sources) if (!ids.includes(id)) { source.release(); sources.delete(id) }
+      const retained = new Set(ids)
+      for (const id of sources.keys()) if (!retained.has(id)) releaseSource(id)
+      return releaseUnused()
     },
-    withdraw() {
-      for (const source of sources.values()) source.release()
-      sources.clear()
+    withdraw,
+    async dispose() {
+      withdraw()
+      await releaseUnused()
     },
-    async dispose() { for (const dispose of disposers.values()) await dispose() },
   }
 }

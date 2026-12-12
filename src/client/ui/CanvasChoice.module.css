@@ -29,7 +29,7 @@
   .radio input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
 }
 .radio:hover:has(input:enabled:not(:checked)) { background: var(--dsw-alias-interactive-bg-hover); color: var(--pt-text); }
-.radio:has(input:checked) { background: var(--pt-panel); color: var(--pt-accent); box-shadow: 0 1px 3px var(--pt-shadow); font-weight: 600; }
+.radio:has(input:checked) { background: var(--pt-segment); color: var(--pt-text); box-shadow: var(--pt-segment-shadow); font-weight: 600; }
 .radio:has(input:disabled) { color: var(--dsw-alias-label-tertiary); cursor: default; }
 .radio:has(input:focus-visible) { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .unknown { flex-basis: 100%; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
@@ -92,7 +92,7 @@
 .optionGroup + .optionGroup { margin-block-start: 6px; border-block-start: 0.5px solid var(--pt-border); }
 .optionGroup h3 { margin: 6px 10px 2px; color: var(--pt-muted); font: 600 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 .dropdown .option { justify-content: space-between; block-size: auto; min-block-size: 32px; padding: 6px 10px; text-align: start; font: 13px/19px system-ui, sans-serif; overflow-wrap: anywhere; }
-.dropdown .option[aria-selected=true] { color: var(--pt-accent); background: var(--pt-selected); font-weight: 600; }
+.dropdown .option[aria-selected=true] { color: var(--pt-text); background: var(--pt-selected); font-weight: 600; }
 .dropdown .option:focus-visible { outline-offset: -2px; }
 .option svg { flex: none; }
 

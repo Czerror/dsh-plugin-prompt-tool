@@ -10,7 +10,7 @@ import { canEditModule, canEditSubject, moduleDeclares, writableModuleTargets } 
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
-import { canSubmitRules, hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
+import { canSubmitRules, hasRuleFields, invalidateRules, rulesDirty } from '../../data/rule-drafts.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import { instructionFileIdOf } from '../../data/prompt-config-content.ts'
 import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
@@ -146,7 +146,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const activeIds = new Set(ownersRef.current.map(owner => owner.moduleId))
     for (const [id, draft] of store.editorDrafts.rules) {
       if (enabledIds.has(id) && !activeIds.has(id) && draft.loaded) {
-        draft.loaded = false
+        invalidateRules(draft, 'settings')
         store.publishDrafts(id)
       }
     }
@@ -250,10 +250,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (activeSettings) settingsHeading.current?.focus({ preventScroll: true })
   }, [activeSettings])
   const batchKeys = new Map<string, Set<string>>()
+  let enabledCount = 0
   if (showList) for (const { moduleId, entry } of visibleRows) {
     let keys = batchKeys.get(moduleId)
     if (keys === undefined) batchKeys.set(moduleId, keys = new Set())
     keys.add(entry.key)
+    if (entry.value.enabled !== false) enabledCount++
   }
   const canBatch = ({ moduleId: id, draft }: ModuleRuleEditor, writable: boolean): boolean =>
     batchKeys.has(id) && writable && canSubmitRules(draft)
@@ -269,6 +271,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (showList) return saveDeferred
   }, [showList])
   const batchSetEnabled = (enabled: boolean): void => {
+    if (batchDisabled) return
     const { modulesEnabled } = store.getFields()
     const factsById = new Map(store.meta.modules?.map(module => [module.id, module.facts]))
     const targets = owners.filter(owner => canBatch(owner, canEditSubject({ modulesEnabled, moduleFacts: factsById.get(owner.moduleId) })))
@@ -278,7 +281,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       if (deferredSave.current?.moduleId === moduleId) deferredSave.current = undefined
     }
     props.onRuleEdit?.()
-    for (const { editor } of targets) void editor.submit()
+    for (const { moduleId, editor } of targets) void editor.submit({ target: batchKeys.get(moduleId)! })
   }
   const winnerBlocks = new Map<string, boolean>()
   const winnerBlocked = (draft: ModuleRuleEditor['draft']): boolean => !canSubmitRules(draft) || rulesDirty(draft)
@@ -487,7 +490,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       const editor = active.get(peerId)
       if (editor) void editor.load(true)
       else {
-        draft.loaded = false
+        invalidateRules(draft, 'settings')
         store.publishDrafts(peerId)
       }
     }
@@ -561,17 +564,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
-    <div className={css.ruleSearchBar}>
-      <SearchInput inline aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter} onChange={event => changeFilter(event.target.value)} />
-      <div ref={batchControls} className={css.ruleBatchActions} role="group" aria-label={t('rules.batchActions')}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveDeferred() }}>
-        <button type="button" data-batch="enable" disabled={batchDisabled}
-          onClick={() => batchSetEnabled(true)}>{t('rules.enableVisible')}</button>
-        <button type="button" data-batch="disable" disabled={batchDisabled}
-          onClick={() => batchSetEnabled(false)}>{t('rules.disableVisible')}</button>
-      </div>
-    </div>
     <div className={css.ruleFilters}>
+      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter} onChange={event => changeFilter(event.target.value)} />
+      <div ref={batchControls} className={ui.segmentedFilter} role="group" aria-label={t('rules.batchActions')}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveDeferred() }}>
+        <button type="button" data-batch="enable" aria-disabled={batchDisabled}
+          aria-label={t('rules.enableVisible')} data-action-hint="" aria-pressed={enabledCount > 0 && enabledCount === visibleRows.length}
+          onClick={() => batchSetEnabled(true)}>{t('configs.batch.enableVisible')}</button>
+        <button type="button" data-batch="disable" aria-disabled={batchDisabled}
+          aria-label={t('rules.disableVisible')} data-action-hint="" aria-pressed={visibleRows.length > 0 && enabledCount === 0}
+          onClick={() => batchSetEnabled(false)}>{t('configs.batch.disableVisible')}</button>
+      </div>
       <div className={css.ruleLayerFilter}>
         <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
           <option value="all">{t('rules.all')}</option>
@@ -581,8 +584,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <IconChevronDownOutlineRegular />
       </div>
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
-        <button type="button" data-action-hint={t('rules.participatingModules')} aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
-        <button type="button" aria-label={t('rules.allModules')} aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
+        <button type="button" aria-label={t('rules.participatingModules')} data-action-hint="" aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
+        <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
     {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
@@ -645,7 +648,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
                 select(key)
               }}>
               <strong data-hint-text>{name}</strong>
-              <small data-enabled={entry.value.enabled !== false}>{state}</small>
+              <small data-enabled={entry.value.enabled !== false}>{t(entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}</small>
             </button>
             {showList && selectableWinner && <button type="button" className={css.ruleWinner}
               disabled={winnerDisabled}

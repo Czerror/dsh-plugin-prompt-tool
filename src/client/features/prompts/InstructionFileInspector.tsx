@@ -22,10 +22,9 @@ export function InstructionFileInspector({ store, t, config, renderInstructionSe
   const heading = useRef<HTMLHeadingElement>(null)
   const reloadButton = useRef<HTMLButtonElement>(null)
   const headingId = useId()
-  const textId = useId()
   const [confirmReload, setConfirmReload] = useState(false)
   const fileId = instructionFileIdOf(config)
-  const path = String(config.params?.displayPath ?? config.params?.file ?? '')
+  const path = String(config.params?.file ?? config.params?.displayPath ?? '')
   const name = (fileId && store.instructionPolicy.policy.files?.[fileId]?.name) || path.split(/[\\/]/).pop() || config.name || config.id
   const isReadOnly = config.contentStatus !== 'ready' || config.contentConflict === true
   const controlled = config.agentControl?.enabled === false
@@ -42,10 +41,11 @@ export function InstructionFileInspector({ store, t, config, renderInstructionSe
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [fileId])
   if (!fileId) return null
 
+  const text = config.text ?? ''
   const status = config.contentConflict ? t('card.chip.fileConflict')
     : config.contentStatus === 'missing' ? t('card.fileMissing') : config.contentStatus === 'too-large' ? t('card.fileTooLarge')
       : isReadOnly ? t('card.chip.fileUnavailable') : config.contentSaving ? t('card.chip.fileSaving')
-        : config.contentDirty ? t('card.chip.fileDirty') : ''
+        : config.contentDirty ? t('card.chip.fileDirty') : config.contentMessage ? '' : t('card.instructionSaved')
   return <aside className={css.inspector} aria-labelledby={headingId} data-instruction-inspector
     onFocus={autosave.onFocus} onBlur={autosave.onBlur}
     onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}
@@ -58,33 +58,30 @@ export function InstructionFileInspector({ store, t, config, renderInstructionSe
     }}>
     <header className={css.header}>
       <span className={css.mark} aria-hidden="true">MD</span>
-      <div className={css.identity}>
-        <h3 id={headingId} ref={heading} tabIndex={-1}>{name}</h3>
-        <small title={path}>{path}</small>
-      </div>
+      <h3 id={headingId} ref={heading} tabIndex={-1}>{name}</h3>
+      {config.contentStatus === 'ready' && <span className={css.count}>{t('card.instructionLength', { count: text.length })}</span>}
       <Button icon aria-label={t('rules.closePanel', { name })} onClick={() => onClose(true)}><IconCloseFillRegular /></Button>
+      <div className={css.path}>{path}</div>
     </header>
-    <div className={css.body}>
+    <div className={css.controls}>
       <label className={css.policy}><span>{t('rules.enableInstruction')}</span>
         <Switch checked={config.enabled !== false && !controlled} label={t('card.enableAria', { name })}
           disabled={controlled || config.contentSaving || store.instructionPolicy.error !== undefined}
           onChange={enabled => { void store.updateInstructionPolicy(fileId, { enabled }) }} />
       </label>
-      {controlled && <p>{t('card.agentControl', { rules: config.agentControl?.controlRules.length ? ' · ' + config.agentControl.controlRules.join(', ') : '' })}</p>}
-      <label className={css.textLabel} htmlFor={textId}>{t('rules.instructionBody')}</label>
-      <textarea id={textId} className={css.text} value={config.text ?? ''} spellCheck={false} readOnly={isReadOnly}
-        onChange={event => store.patchInstructionText(fileId, event.currentTarget.value)} />
-      <div className={css.fileActions}>
-        {renderInstructionSettings?.(config)}
-        {isReadOnly && <Button ref={reloadButton} variant="outline" disabled={config.contentSaving}
-          onClick={() => { if (config.contentDirty) setConfirmReload(true); else void store.reloadInstructionFile(fileId) }}>{t('card.reloadFile')}</Button>}
-        {!isReadOnly && config.contentDirty && config.contentMessage && <Button variant="outline" disabled={config.contentSaving}
-          onClick={autosave.flush}>{t('workspace.retry')}</Button>}
-        <span className={css.fileStatus} role="status" aria-atomic="true">{status}</span>
-      </div>
-      {config.contentMessage && <p role="alert">{config.contentMessage}</p>}
-      {config.contentConflict && <p>{t('card.fileConflictDetail')}</p>}
+      {renderInstructionSettings?.(config)}
+      <span className={css.fileStatus} role="status" aria-atomic="true">{status}</span>
+      {isReadOnly && <Button ref={reloadButton} variant="outline" disabled={config.contentSaving}
+        onClick={() => { if (config.contentDirty) setConfirmReload(true); else void store.reloadInstructionFile(fileId) }}>{t('card.reloadFile')}</Button>}
+      {!isReadOnly && config.contentDirty && config.contentMessage && <Button variant="outline" disabled={config.contentSaving}
+        onClick={autosave.flush}>{t('workspace.retry')}</Button>}
     </div>
+    {controlled && <p>{t('card.agentControl', { rules: config.agentControl?.controlRules.length ? ' · ' + config.agentControl.controlRules.join(', ') : '' })}</p>}
+    {config.contentMessage && <p role="alert">{config.contentMessage}</p>}
+    {config.contentConflict && <p>{t('card.fileConflictDetail')}</p>}
+    <textarea className={css.text} aria-label={t('rules.instructionBody')} value={text} rows={text.length >= 8192 ? 100 : undefined}
+      spellCheck={false} readOnly={isReadOnly}
+      onChange={event => store.patchInstructionText(fileId, event.currentTarget.value)} />
     {confirmReload && <ConfirmDialog title={t('card.reloadTitle', { name })} description={t('card.reloadDescription')}
       confirmLabel={t('card.reloadFile')} cancelLabel={t('card.cancel')} failureMessage={t('card.operationFailed')}
       returnFocusRef={reloadButton} onCancel={() => setConfirmReload(false)} onConfirm={() => store.reloadInstructionFile(fileId)} />}

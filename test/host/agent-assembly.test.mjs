@@ -11,6 +11,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
+import { lastContextActivationDiagnostics } from '../../engine/context-activation.mjs'
+import { createPreStepSource } from '../../engine/pre-step-source.mjs'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -37,7 +39,7 @@ async function liveAssembly(t, enabledModules) {
   root.provide('llm', {})
   const agents = []
   root.provide('agents', { list: () => agents })
-  installPreStepCoordinator(root)
+  const coordinator = installPreStepCoordinator(root)
   const warnings = []
   const runtime = createAgentAssembly(root, { moduleRoot, enabledModules, warn: (message) => warnings.push(message) })
   t.after(async () => { await runtime.dispose(); await root.fiber.dispose() })
@@ -58,7 +60,7 @@ async function liveAssembly(t, enabledModules) {
     const request = agent.ctx.plugin({ inject: ['systemPrompt'], async apply(ctx) { await ctx.systemPrompt.assemble({ agent, scope: agent }) } })
     try { await request } finally { await request.dispose() }
   }
-  return { root, runtime, makeAgent, inject, assemble, warnings }
+  return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
 test('真实注入：启用配置进入主/子会话正确位置，关闭项不注入，释放后不再贡献', async (t) => {
@@ -166,7 +168,11 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   }
   const withUser = ['NEXT REQUEST', 'TEMPLATE', 'USER', 'PROMOTED', 'CHAIN-B']
   assert.deepEqual(texts(await h.inject(main)), withUser, '受管批次逐动作执行 A→过滤A→B，后置注入跟随用户消息')
+  const outcomes = actor => lastContextActivationDiagnostics(actor.session).preStep?.records
+    .filter(entry => entry.moduleId === 'managed-chain').map(({ actionId, result }) => [actionId, result])
+  assert.deepEqual(outcomes(main), [['template', 'included'], ['a', 'removed'], ['b', 'included']])
   assert.deepEqual(texts(await h.inject(child)), ['USER', 'CHILD'])
+  assert.deepEqual(outcomes(child), [])
   assert.deepEqual(checks, { main: 1, child: 1 }, '同一执行帧每规则只判断一次')
   record('compaction/end')
   assert.deepEqual(texts(await h.inject(main)), ['NEXT REQUEST', 'USER'])
@@ -175,6 +181,7 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   assert.equal(checks.main, 3, '压缩后同一规则重判、重晋升，仍每批一次')
   const skipped = await h.inject(main, undefined, [])
   assert.deepEqual(texts(skipped), ['NEXT REQUEST', 'TEMPLATE'], '缺少用户消息时跳过后置注入')
+  assert.deepEqual(outcomes(main), [['template', 'included'], ['a', 'no-user'], ['b', 'no-user']])
   for (const message of skipped.messages) {
     const event = main.session.append('user/message', message, { surfaceOp: 'append' })
     h.root.emit(scopeTarget(main.session, main), 'session/event', main.session, event)
@@ -186,6 +193,13 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
     role: 'user', source: kind === 'plugin' ? { kind, plugin: 'other' } : { kind }, content: [{ type: 'text', text: kind }],
   }))
   assert.deepEqual(texts(await h.inject(main, undefined, batch)), ['NEXT REQUEST', 'TEMPLATE', 'user', 'PROMOTED', 'CHAIN-B', 'skill-invocation', 'host-added', 'plugin'])
+  const reject = h.coordinator.registerPreset('reject', createPreStepSource({
+    sourceId: 'reject', ctx: main.ctx, configs: [],
+    ruleActions: [{ id: 'reject', sequence: Number.MAX_SAFE_INTEGER, handler: async () => ({ kind: 'reject' }) }],
+  }))
+  assert.deepEqual(await h.inject(main), { kind: 'reject' })
+  assert.ok(outcomes(main).some(([, result]) => result === 'rejected'))
+  reject()
   for (const release of releases) release()
   assert.deepEqual(h.warnings, [])
   await h.runtime.dispose()

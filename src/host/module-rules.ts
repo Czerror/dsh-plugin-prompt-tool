@@ -64,8 +64,7 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
     || !record(request.rule) || (request.expectedRulesAbsent !== undefined && request.expectedRulesAbsent !== true)) {
     throw new ModuleWriteError('规则创建载荷不合法')
   }
-  if (typeof request.rule.id !== 'string') throw new ModuleWriteError('规则创建载荷不合法')
-  try { assertRuleFileId(request.rule.id) } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
+  assertRuleFileId(request.rule.id)
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = loadModuleDefinition(directory)
     if (request.expectedRulesAbsent === true && Object.hasOwn(current.source, 'rules')) {

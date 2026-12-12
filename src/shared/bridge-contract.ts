@@ -1,3 +1,4 @@
+import type { PreStepDiagnostics } from '../../engine/context-activation.mjs'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
 import type { CompactRulesSnapshot, RulesRequest, RulesSnapshot } from './rules.ts'
 import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-config-order.ts'
@@ -362,7 +363,7 @@ export interface BridgeValueMap {
   moduleEnable: { enabled: string[] } & PublicationFields
   moduleConfigOrder: ModuleConfigOrderSnapshot & PublicationFields
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[] } & PublicationFields
-  contextActivationDiagnostics: { records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
+  contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
   sessionActivityStop: { stopped: boolean }
 }

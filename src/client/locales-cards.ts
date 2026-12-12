@@ -1,4 +1,6 @@
 export const CARDS_ZH = {
+  'card.instructionLength': '{count} 字符',
+  'card.instructionSaved': '已保存',
   'modelRoute.idle.main': '未设置：选择模型（留空 = 继承当前会话）',
   'modelRoute.idle.subagent': '未设置：选择模型（留空 = 继承子代理当前请求）',
   'modelRoute.idle.host': '未设置：选择模型（当前继承宿主默认 {model}）',
@@ -172,6 +174,8 @@ export const CARDS_ZH = {
 }
 
 export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
+  'card.instructionLength': '{count} chars',
+  'card.instructionSaved': 'Saved',
   'modelRoute.idle.main': 'Not set: choose a model (blank inherits the current session)',
   'modelRoute.idle.subagent': 'Not set: choose a model (blank inherits the current subagent request)',
   'modelRoute.idle.host': 'Not set: choose a model (currently inheriting host default {model})',

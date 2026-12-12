@@ -31,7 +31,11 @@ const matchers = new WeakMap()
 const lastRuns = new WeakMap()
 const count = (value, fallback = 0) => Number.isSafeInteger(value) && value >= 0 ? Math.min(value, 1000) : fallback
 
-const DIAGNOSTIC_LIMIT = 200
+export const DIAGNOSTIC_LIMIT = 200
+
+export function clearContextActivationDiagnostics(session) {
+  lastRuns.delete(session)
+}
 
 export function lastContextActivationDiagnostics(session) {
   return lastRuns.get(session) ?? { records: [], truncated: false, step: 0, evaluated: false }

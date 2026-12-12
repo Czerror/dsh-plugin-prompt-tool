@@ -1,39 +1,81 @@
 .inspector {
+  --file-accent: light-dark(#7342b8, #c5abff);
+  --file-top: var(--pt-canvas-top, 68px);
+  --file-bottom: 16px;
   position: absolute;
   z-index: 8;
-  inset: var(--pt-canvas-top, 68px) 12px 16px auto;
-  box-sizing: border-box;
-  inline-size: min(26rem, calc(100% - 52px));
-  min-block-size: 0;
+  inset: var(--file-top) 12px var(--file-bottom) auto;
+  inline-size: min(44rem, calc(100% - 24px));
+  block-size: fit-content;
+  max-block-size: calc(100% - var(--file-top) - var(--file-bottom));
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   color: var(--pt-text);
   background: var(--pt-panel);
-  border: 0.5px solid var(--pt-border);
-  border-radius: var(--dsw-radius-md, 12px);
+  border: 0.5px solid var(--pt-border-strong);
+  border-radius: var(--dsw-radius-sm, 8px);
   box-shadow: 0 8px 24px var(--pt-shadow);
 }
-.header { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border-block-end: 0.5px solid var(--pt-border); }
-.header button, .fileActions > button { color: var(--pt-text); }
-.header button:hover:not(:disabled), .fileActions > button:hover:not(:disabled) { background: var(--pt-hover); }
-.header button:focus-visible, .fileActions button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
-.mark { padding: 3px 5px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; color: var(--pt-accent); font-size: 11px; font-weight: 600; }
-.identity { flex: 1; min-inline-size: 0; }
-.identity h3 { margin: 0; font-size: 17px; line-height: 23px; overflow-wrap: anywhere; }
-.identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pt-muted); }
-.body { display: flex; flex: 1; flex-direction: column; gap: 12px; min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
-.body p { margin: 0; overflow-wrap: anywhere; }
-.policy { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
-.textLabel { margin-block-end: -6px; font-weight: 600; }
-.text { box-sizing: border-box; inline-size: 100%; min-block-size: 4lh; flex: 1 0 auto; resize: vertical; overflow: auto; padding: 10px 12px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); color: var(--pt-text); font: 13px/1.55 ui-monospace, monospace; }
-.text:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
-.fileActions { display: grid; grid-template-columns: minmax(0, auto) minmax(44px, 1fr) auto; align-items: center; gap: 6px 8px; color: var(--pt-muted); font-size: 12px; }
-.fileActions > [data-param-key="instructionHint"] { display: contents; }
-.fileActions > [data-param-key="instructionHint"] > span { grid-area: 1 / 1; overflow-wrap: anywhere; }
-.fileActions > [data-param-key="instructionHint"] > [role="switch"] { grid-area: 1 / 2; justify-self: start; }
-.fileActions > button { grid-area: 1 / 3; border-color: var(--pt-border-strong); white-space: nowrap; }
-.fileActions > [data-param-key="instructionHint"] > [role="alert"], .fileStatus { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.fileStatus { order: -1; }
-.fileStatus:empty { position: absolute; }
-@media (pointer: coarse) { .policy, .header button, .fileActions button { min-block-size: 44px; } }
+.header, .controls {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 6px 10px;
+  gap: 2px 8px;
+  border-block-end: 0.5px solid var(--pt-border);
+}
+.header { background: color-mix(in srgb, var(--file-accent) 7%, var(--pt-panel)); }
+.header h3 { flex: 1; margin: 0; min-inline-size: 5ch; font: 600 14px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
+.mark { background: color-mix(in srgb, var(--file-accent) 13%, transparent); color: var(--file-accent); padding: 1px 5px; border-radius: 5px; font: 600 11px/17px system-ui, sans-serif; }
+.count { color: var(--pt-muted); font-variant-numeric: tabular-nums; }
+.path { flex-basis: 100%; overflow-wrap: anywhere; user-select: text; color: var(--pt-muted); font: 12px/17px ui-monospace, monospace; }
+.header button, .controls > button { color: var(--pt-text); }
+.header button:hover:not(:disabled), .controls > button:hover:not(:disabled) { background: var(--pt-hover); }
+.controls { gap: 4px 12px; }
+.policy, .controls > [data-param-key="instructionHint"] {
+  display: flex;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.policy { cursor: pointer; }
+.controls > [data-param-key="instructionHint"] { flex-flow: row wrap; }
+.controls > [data-param-key="instructionHint"] > [role="alert"] { flex-basis: 100%; }
+.fileStatus { margin-inline-start: auto; min-inline-size: 4.5em; text-align: end; color: var(--pt-muted); overflow-wrap: anywhere; }
+.inspector > p { flex: none; margin: 6px 10px; overflow-wrap: anywhere; }
+.inspector > [role="alert"] { color: var(--pt-danger); }
+.text {
+  inline-size: 100%;
+  min-block-size: 6lh;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--pt-panel);
+  color: var(--pt-text);
+  font: 13px/20px ui-monospace, monospace;
+  overflow: auto;
+  overscroll-behavior: contain;
+  resize: vertical;
+}
+.text:not([rows]) { field-sizing: content; }
+.inspector .text:focus { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
+@media (pointer: coarse) { .policy, .header button, .controls button { min-block-size: 44px; } }
+@container (width < 72rem) {
+  .inspector { --file-bottom: 64px; }
+}
+@container (width < 56rem) {
+  :global([data-canvas-workspace]):has(:global([data-library-open])) .inspector { --file-bottom: calc(8px + (100% - var(--file-top)) / 2); }
+}
+@container (width < 30rem) {
+  .controls { column-gap: 6px; }
+  :global([data-canvas-workspace]) .inspector[data-instruction-inspector] {
+    inset-block: var(--file-top) var(--file-bottom);
+    inset-inline: 8px;
+    inline-size: auto;
+  }
+}

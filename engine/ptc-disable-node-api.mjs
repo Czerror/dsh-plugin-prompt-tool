@@ -101,7 +101,6 @@ export function createPtcDisableNodeApi() {
         throw new TypeError('ptc-disable-node-api install requires a Context and NodePtcRuntime class')
       }
       const root = ctx[Context.root]
-      const targetIsolate = ctx[Context.isolate].ptcRuntime
       const managedFibers = new WeakSet()
       const retiring = new Set()
       let current
@@ -118,6 +117,7 @@ export function createPtcDisableNodeApi() {
       }
 
       const findOfficialRuntime = () => {
+        const targetIsolate = ctx[Context.isolate].ptcRuntime
         const matches = []
         for (const runtime of ctx.registry.values()) {
           for (const fiber of runtime.fibers) {
@@ -141,6 +141,7 @@ export function createPtcDisableNodeApi() {
         return {
           fiber,
           instance,
+          targetIsolate,
           baseConfig,
           executionMode: baseConfig.executionMode ?? 'persistent-in-memory',
           baselineDisableNodeApi: Boolean(baseConfig.disableNodeApi),
@@ -211,6 +212,7 @@ export function createPtcDisableNodeApi() {
               instance,
               officialFiber: official.fiber,
               officialInstance: official.instance,
+              targetIsolate: official.targetIsolate,
               isolatedKey,
               releaseObserve,
             }
@@ -234,7 +236,7 @@ export function createPtcDisableNodeApi() {
       const selectRuntime = (caller, service) => {
         if (disposed || constructing || current === undefined || current.scope.uid === null) return service
         const callerIsolate = caller?.[Context.isolate]?.ptcRuntime
-        if (callerIsolate !== targetIsolate || callerIsolate === current.isolatedKey || managedFibers.has(caller?.fiber)) {
+        if (callerIsolate !== current.targetIsolate || callerIsolate === current.isolatedKey || managedFibers.has(caller?.fiber)) {
           return service
         }
         if (unwrap(service) !== current.officialInstance) return service

@@ -4,7 +4,6 @@ import type { RuleDefinition } from '../../../shared/rules.ts'
 import type { RuleDiagnosticRecord } from '../../../shared/bridge-contract.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
-import { hostCapabilityChannel } from '../../data/host-control-policy.ts'
 import { useAutosave } from '../../data/use-autosave.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -96,9 +95,9 @@ export function RuleCard(props: {
   }, [drawer, props.dismissDrawer])
   const disabled = props.disabled === true
   const nodes = [...nodeList(rule.then), ...nodeList(rule.else)]
-  const unsupported = conditionalActions(nodes, rule.if !== undefined)
-    .some(action => draft.meta?.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
   const totals = countNodes(nodes)
+  const conditional = rule.if !== undefined || totals.branches > 0 || rule.else !== undefined
+  const { executionScope: scope = 'agent' } = rule
   const summary = totals.branches === 0
     ? t('rules.summary', { conditions: countConditions(rule.if), actions: totals.actions })
     : t('rules.summary.branches', { conditions: countConditions(rule.if), actions: totals.actions, branches: totals.branches })
@@ -121,14 +120,16 @@ export function RuleCard(props: {
   const onDraft = (): void => { editor.changed(); if (hasRuleFields(draft, entry.key)) props.onRuleEdit?.() }
   const fieldContext = { t, fields: draft.fields, disabled, engineMeta: props.meta, onDraft }
   const targets = new Set<string>()
+  let scopeMismatch = scope === 'process' && conditional
   const collectTargets = (values: readonly unknown[]): void => { for (const value of values) {
     if (value === null || typeof value !== 'object') continue
     const node = value as Record<string, unknown>
     if (node.kind === 'subagent-params') targets.add('subagent:params')
     if (node.kind === 'host-control') {
-      const channel = hostCapabilityChannel(node.capability)
-      if (channel) targets.add(channel)
-    }
+      const control = draft.meta?.hostControls?.find(item => item.capability === node.capability)
+      if (control?.scope !== scope) scopeMismatch = true
+      else targets.add(control.channel)
+    } else if (scope === 'process') scopeMismatch = true
     if (node.kind === 'assembly') {
       const target = asTriggerRecord(node.target)
       if (Array.isArray(target.toolDescriptions) && target.toolDescriptions.length > 0) targets.add('tool:descriptions')
@@ -139,6 +140,8 @@ export function RuleCard(props: {
     collectTargets(nodeList(node.then)); collectTargets(nodeList(node.else))
   } }
   collectTargets(nodes)
+  const unsupported = scopeMismatch || conditionalActions(nodes, rule.if !== undefined)
+    .some(action => draft.meta?.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
   const saved = draft.saved.find(value => value.id === entry.previousId)
   const contentRevision = deepEqual(saved, rule) ? draft.revisions?.rules[rule.id] : undefined
   const revision = contentRevision === undefined ? undefined : `${contentRevision}:${draft.revisions?.settings}`
@@ -155,7 +158,8 @@ export function RuleCard(props: {
   const dirty = rulesDirty(draft, entry.key)
   const enableRuleLabel = t('rules.enableRuleLabel')
   const fieldsPending = hasRuleFields(draft, entry.key)
-  const saveStatus = feedback.issue ?? (draft.busy === 'save' && !feedback.publication ? t('rules.saving')
+  const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
+    : draft.busy === 'save' && !feedback.publication ? t('rules.saving')
     : fieldsPending ? t('rules.fieldsPending') : undefined)
   const saveText = saveStatus ?? (dirty ? t('rules.dirty') : feedback.publication ? undefined : t('rules.clean'))
   const saveLabel = saveStatus ?? t(dirty ? 'rules.dirtyShort' : 'rules.syncedShort')
@@ -203,7 +207,7 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top">
-      <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !feedback.action && !feedback.publication || undefined}>
+      <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
         <button type="button" className={css.canvasIdentity}
           data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
           aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
@@ -235,7 +239,7 @@ export function RuleCard(props: {
             <AutoSaveSelection.Provider value={undefined}><Switch label={enableRuleLabel} checked={rule.enabled !== false} disabled={disabled || fieldsPending} onChange={enabled => {
               patch({ enabled }); void editor.submitRule(entry.key, enabled ? { activateRuleId: rule.id } : {}).then(() => { if (enabled) props.onActivate?.() })
             }} /></AutoSaveSelection.Provider>
-            <span>{enableRuleLabel}</span>
+            <span>{t('configs.batch.enableVisible')}</span>
           </label>
         </span>
         <HintTooltip label={t('rules.ruleSettings')}><span className={css.compactCommand}>
@@ -258,8 +262,8 @@ export function RuleCard(props: {
       {drawer === 'properties' && renderDrawer(<><div className={css.headerFields}>
         <FormField label={t('rules.rename')}><TextInput value={rule.id} spellCheck={false} readOnly={disabled} onChange={event => patch({ id: event.target.value })} /></FormField>
         <FormField label={t('rules.name')}><TextInput value={rule.name ?? ''} readOnly={disabled} onChange={event => patch({ name: event.target.value || undefined })} /></FormField>
-        <FormField label={t('rules.executionScope')}><MenuSelect compact ariaLabel={t('rules.executionScope')} value={rule.executionScope ?? 'agent'} disabled={disabled}
-          options={[{ value: 'agent', label: t('rules.agentScope') }, { value: 'process', label: t('rules.processScope') }]}
+        <FormField label={t('rules.executionScope')} hint={conditional || scope === 'process' ? t('rules.processUnconditional') : undefined}><MenuSelect compact ariaLabel={t('rules.executionScope')} value={scope} disabled={disabled}
+          options={[{ value: 'agent', label: t('rules.agentScope') }, { value: 'process', label: t('rules.processScope'), disabled: conditional }]}
           onChange={executionScope => patch({ executionScope: executionScope as RuleDefinition['executionScope'] })} /></FormField>
         <FormField label={t('rules.layer')}><MenuSelect compact className={css.control} ariaLabel={t('rules.layer')} value={rule.layer ?? ''} disabled={disabled}
           options={[{ value: '', label: t('rules.module') }, ...props.meta.layers.map(layer => ({ value: layer, label: translateLabel(t, LAYER_LABEL_KEYS, layer) }))]}
@@ -286,7 +290,7 @@ export function RuleCard(props: {
         for (const key of draft.fields.keys()) if (key.startsWith(entry.key + ':') && key !== entry.key + ':full') draft.fields.delete(key)
         replaceRule(candidate as unknown as RuleDefinition)
       }} />)}
-      {unsupported && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
+      {unsupported && !scopeMismatch && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
         <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
           t={t} rule={rule} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}

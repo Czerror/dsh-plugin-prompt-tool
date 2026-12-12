@@ -296,7 +296,7 @@ export interface BridgeRuntime {
   registerAgentRoute(endpoint: string, spec: BridgeRouteSpec): () => void
   gate(tx: BridgeTransaction, key: BridgeEndpointKey): GateHandle
   readonly descriptor: {
-    find(): SettingsDescriptor | undefined
+    read(): { descriptor: SettingsDescriptor | undefined; entries?: SettingsDescriptor[] }
     forTarget(descriptor: SettingsDescriptor, dir: string): SettingsDescriptor
     invalidate(): void
   }
@@ -309,7 +309,7 @@ export interface BridgeRuntime {
   schedulePublication(moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields>
   writeModuleOrderError(write: BridgeWrite, error: unknown): void
   loadEngineMeta(deployment?: ModuleDeployment): Promise<Record<string, unknown> & EngineMetaLayerContract>
-  collectDescribeExtras(activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
+  collectDescribeExtras(activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
   readParamOverrides(dir: string): Record<string, unknown>
   readParamEffective(dir: string): Record<string, unknown>
   variableView(dir: string): ModuleVariablesSnapshot
@@ -405,13 +405,13 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   const registerAgentRoute = (endpoint: string, spec: BridgeRouteSpec): (() => void) =>
     agentContext().webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
 
-  const findDescriptor = (): SettingsDescriptor | undefined => {
+  const readDescriptor = (): ReturnType<BridgeRuntime['descriptor']['read']> => {
     const now = Date.now()
-    if (cachedDescriptor !== undefined && now - cachedAt < DESCRIPTOR_TTL_MS) return cachedDescriptor
-    cachedDescriptor = settingsContext().settings.describe({ redactSecrets: true })
-      .find((entry) => String(entry.ns) === String(ns))
+    if (cachedDescriptor !== undefined && now - cachedAt < DESCRIPTOR_TTL_MS) return { descriptor: cachedDescriptor }
+    const entries = settingsContext().settings.describe({ redactSecrets: true })
+    cachedDescriptor = entries.find((entry) => String(entry.ns) === String(ns))
     cachedAt = now
-    return cachedDescriptor
+    return { descriptor: cachedDescriptor, entries }
   }
   const descriptorForTarget = (descriptor: SettingsDescriptor, dir: string): SettingsDescriptor => {
     const value = { ...asRecord(descriptor.value) }
@@ -458,11 +458,11 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     return meta
   }
 
-  const collectDescribeExtras = async (activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
+  const collectDescribeExtras = async (activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
     const detection = deps.models()
     let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
     try {
-      const selection = settingsContext().settings.describe().find((entry) => String(entry.ns) === 'agent-default-model')?.value as
+      const selection = (entries ?? settingsContext().settings.describe()).find((entry) => String(entry.ns) === 'agent-default-model')?.value as
         { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | undefined
       if (selection !== null && typeof selection === 'object') {
         const record = selection as Record<string, unknown>
@@ -574,7 +574,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     register,
     registerAgentRoute,
     gate: gateFor,
-    descriptor: { find: findDescriptor, forTarget: descriptorForTarget, invalidate: invalidateDescriptor },
+    descriptor: { read: readDescriptor, forTarget: descriptorForTarget, invalidate: invalidateDescriptor },
     get assetSources() { return attached(uploads, 'settings') },
     capabilityQueue: createSerialQueue(),
     moduleOrderQueue: createSerialQueue(),

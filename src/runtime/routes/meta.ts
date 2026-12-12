@@ -21,7 +21,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
     runtime.register(BRIDGE_ENDPOINTS.bootstrap, { handle: async (tx) => {
       const dir = runtime.gate(tx, 'bootstrap').inspect()
       if (dir === undefined) return
-      const descriptor = runtime.descriptor.find()
+      const { descriptor, entries } = runtime.descriptor.read()
       if (descriptor === undefined) {
         tx.write(404, { ok: false, code: 'settings-not-exposed', message: 'prompt-tool settings namespace is not registered' })
         return
@@ -34,7 +34,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
       try {
         const deployment = readGlobalLayerSettingsSafe(userModulesDir())
         const meta = await runtime.loadEngineMeta(deployment)
-        const extras = await runtime.collectDescribeExtras(dir, deployment)
+        const extras = await runtime.collectDescribeExtras(dir, entries, deployment)
         const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
         const variables = dir.length > 0 && declaresAny(declarationsOf(dir), ['variables', 'variablesEnabled'])
           ? runtime.variableView(dir)
@@ -67,13 +67,13 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
     runtime.register(BRIDGE_ENDPOINTS.describe, { body: 'none', handle: async (tx) => {
       const dir = runtime.gate(tx, 'describe').inspect()
       if (dir === undefined) return
-      const descriptor = runtime.descriptor.find()
+      const { descriptor, entries } = runtime.descriptor.read()
       if (descriptor === undefined) {
         tx.write(404, { ok: false, code: 'settings-not-exposed', message: 'prompt-tool settings namespace is not registered' })
         return
       }
       try {
-        tx.write(200, { ok: true, value: runtime.descriptor.forTarget(descriptor, dir), ...await runtime.collectDescribeExtras(dir) } satisfies { ok: true; value: unknown } & BridgeSessionExtras)
+        tx.write(200, { ok: true, value: runtime.descriptor.forTarget(descriptor, dir), ...await runtime.collectDescribeExtras(dir, entries) } satisfies { ok: true; value: unknown } & BridgeSessionExtras)
       } catch (error) {
         if (!writeLayerSettingsError(tx.write, error)) throw error
       }

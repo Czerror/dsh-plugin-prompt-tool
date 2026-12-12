@@ -13,7 +13,7 @@ import { interpolateVariables } from './interpolate.mjs'
 import { createEpochPromotion } from './compaction-epoch.mjs'
 import { wireLayers } from './layers.mjs'
 import { renderTemplateAsync } from './template-frame.mjs'
-import { selectContextActivation } from './context-activation.mjs'
+import { clearContextActivationDiagnostics, DIAGNOSTIC_LIMIT, selectContextActivation } from './context-activation.mjs'
 import { compareConfigSequence } from './order.mjs'
 import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.mjs'
 import { modelOf } from './conditions/subject.mjs'
@@ -154,6 +154,11 @@ function batchScope(options, frame) {
     && actionMatches(config, frame))
   return {
     qualified: new Set(qualified),
+    preStep: {
+      records: [], truncated: false,
+      turn: Number.isSafeInteger(options.payload?.turn) ? options.payload.turn : undefined,
+      step: Number.isSafeInteger(options.payload?.step) ? options.payload.step : undefined,
+    },
     contextActivation: selectContextActivation(qualified, session, messages, warnOnce, config => config[SESSION_VARIABLES_DISABLED] === true
       ? { module: {}, global: {} } : (() => {
         const context = { agent, signal: options.payload?.signal }
@@ -169,7 +174,10 @@ export async function runPreStepBatch(options) {
   }
   const sources = options.sources
   const composed = composePreStepSources(sources)
-  if (composed.configs.length === 0 && composed.ruleActions.length === 0) return options.decision
+  if (composed.configs.length === 0 && composed.ruleActions.length === 0) {
+    clearContextActivationDiagnostics(options.agent?.session)
+    return options.decision
+  }
   const ctx = options.ctx ?? sources[0]?.ctx
   const initialFrame = options.ruleFrame ?? ruleFrame('agent/pre-step', [{ ...options.payload, agent: options.agent, messages: options.decision?.messages ?? [] }], options.warnOnce, ctx, composed.report)
   const batchOptions = { ...options, ...composed, ctx }
@@ -181,13 +189,15 @@ export async function runPreStepBatch(options) {
   }
   const orderedConfigs = [...composed.configs].sort(compareConfigSequence)
   if (composed.ruleActions.length === 0) {
-    return runPromptConfigBatch({ ...batchOptions, configs: orderedConfigs, ruleFrame: initialFrame, scope })
+    const decision = await runPromptConfigBatch({ ...batchOptions, configs: orderedConfigs, ruleFrame: initialFrame, scope })
+    if (scope) scope.contextActivation.diagnostics.preStep = scope.preStep
+    return decision
   }
   const entries = [...orderedConfigs.map(config => ({ ...config, config })), ...composed.ruleActions].sort(compareConfigSequence)
   let decision = options.decision
   if (decision?.kind === 'reject') return decision
   let pending = []
-  const placement = { beforeAll: new Set(), afterUser: new Set() }
+  const placement = { beforeAll: new Set(), afterUser: new Set(), inserted: new Map() }
   const flush = async () => {
     if (pending.length) decision = await runPromptConfigBatch({ ...batchOptions, decision, configs: pending, ruleFrame: initialFrame, placement, scope })
     pending = []
@@ -198,7 +208,28 @@ export async function runPreStepBatch(options) {
     if (actionMatches(entry, initialFrame)) decision = await entry.handler(options.payload ?? initialFrame.args[0], () => decision, initialFrame)
   }
   await flush()
+  if (placement.inserted.size) {
+    const rejected = decision.kind === 'reject'
+    if (!rejected) {
+      for (const message of decision.messages) placement.inserted.delete(message)
+    }
+    for (const group of placement.inserted.values()) {
+      for (const entry of group) if (entry.record) entry.record.result = rejected ? 'rejected' : 'removed'
+    }
+  }
+  if (scope) scope.contextActivation.diagnostics.preStep = scope.preStep
   return decision
+}
+
+function observeText(preStep, { sourceModuleId: moduleId, ruleId, ruleActionId: actionId }) {
+  if (![moduleId, ruleId, actionId].every(id => typeof id === 'string' && id.length > 0)) return
+  if (preStep.records.length >= DIAGNOSTIC_LIMIT) {
+    preStep.truncated = true
+    return
+  }
+  const record = { moduleId, ruleId, actionId, result: 'skipped' }
+  preStep.records.push(record)
+  return record
 }
 
 async function runPromptConfigBatch(options) {
@@ -215,16 +246,21 @@ async function runPromptConfigBatch(options) {
 
     const due = []
     for (const config of configs) {
+      if (!scope.qualified.has(config)) continue
+      const record = observeText(scope.preStep, config)
       try {
-        if (!scope.qualified.has(config)) continue
         if (config.position === 'after-user' && userAnchorIndex(messages) < 0) {
+          if (record) record.result = 'no-user'
           warnOnce(`${name}: after-user config(s) ${config.id} skipped this batch — no user message anchor`)
           continue
         }
 
-        if (config.dedupe === 'session') {
-          if (alreadyDelivered(config, session, memo)) continue
-        } else if (config.dedupe === 'batch' && hasInBatch(config, messages)) {
+        if (config.dedupe === 'session' && alreadyDelivered(config, session, memo)) {
+          if (record) record.result = 'session-duplicate'
+          continue
+        }
+        if (config.dedupe === 'batch' && hasInBatch(config, messages)) {
+          if (record) record.result = 'batch-duplicate'
           continue
         }
 
@@ -233,7 +269,10 @@ async function runPromptConfigBatch(options) {
         if (signal?.aborted) continue
         const resolved = await config.resolve({ ...toolStepContext(options.payload), ctx, agent, session, signal, decision, messages, contextActivationSelected: scope.contextActivation.has(config) })
         if (signal?.aborted) continue
-        if (resolved === null || resolved === undefined) continue
+        if (resolved === null || resolved === undefined) {
+          if (record) record.result = 'empty'
+          continue
+        }
         if (!recheckSoulReminder(config, options.ruleFrame, reminder)) continue
         const patched = { ...resolved }
         if (reminder !== undefined) patched.source = { ...patched.source, soulReminder: { pendingVersion: reminder.pendingVersion, epoch: reminder.epoch } }
@@ -263,9 +302,13 @@ async function runPromptConfigBatch(options) {
         }
         const hasText = typeof patched.text === 'string' && patched.text.length > 0
         const hasContent = Array.isArray(patched.content) && patched.content.length > 0
-        if (!hasText && !hasContent) continue
-        due.push({ config, resolved: patched })
+        if (!hasText && !hasContent) {
+          if (record) record.result = 'empty'
+          continue
+        }
+        due.push({ config, resolved: patched, record })
       } catch (error) {
+        if (record) record.result = 'error'
         warnOnce(`${name}: config ${String(config?.id ?? '<unknown>')} failed, skipping: ${String((error && error.message) || error)}`)
       }
     }
@@ -313,8 +356,14 @@ async function runPromptConfigBatch(options) {
       planned.push({ position: base.config.position, message, group })
     }
 
-    const markGroup = (group) => {
-      for (const entry of group) scope.contextActivation.commit?.(entry.config)
+    const markGroup = ({ group, message }) => {
+      for (const entry of group) {
+        scope.contextActivation.commit?.(entry.config)
+        if (entry.record) {
+          entry.record.result = 'included'
+          options.placement?.inserted.set(message, group)
+        }
+      }
     }
     const beforeAll = planned.filter((item) => item.position === 'before-all')
     const afterUser = planned.filter((item) => item.position !== 'before-all' && item.position !== 'after-all')
@@ -323,7 +372,7 @@ async function runPromptConfigBatch(options) {
       const index = options.placement === undefined ? 0 : messages.findLastIndex(message => options.placement.beforeAll.has(message)) + 1
       messages.splice(index, 0, ...beforeAll.map((item) => item.message))
       for (const item of beforeAll) options.placement?.beforeAll.add(item.message)
-      for (const item of beforeAll) markGroup(item.group)
+      for (const item of beforeAll) markGroup(item)
       changed = true
     }
     const userIndex = userAnchorIndex(messages)
@@ -334,12 +383,12 @@ async function runPromptConfigBatch(options) {
       const last = options.placement === undefined ? -1 : messages.findLastIndex(message => options.placement.afterUser.has(message))
       messages.splice(Math.max(userIndex, last) + 1, 0, ...afterUser.map((item) => item.message))
       for (const item of afterUser) options.placement?.afterUser.add(item.message)
-      for (const item of afterUser) markGroup(item.group)
+      for (const item of afterUser) markGroup(item)
       changed = true
     }
     if (afterAll.length > 0) {
       messages.push(...afterAll.map((item) => item.message))
-      for (const item of afterAll) markGroup(item.group)
+      for (const item of afterAll) markGroup(item)
       changed = true
     }
 

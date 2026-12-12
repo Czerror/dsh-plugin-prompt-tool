@@ -52,6 +52,7 @@ export interface RulesRequest {
 }
 
 export interface RuleEditorMeta {
+  hostControls?: import('../../engine/rule-spec.mjs').RuleEditorMeta['hostControls']
   injectionPoints?: Record<string, { channel: string; phase: string }>
   predicates: Array<{ kind: string; example: Record<string, unknown> }>
   composites: string[]

@@ -1,8 +1,16 @@
-import type { RuleDiagnosticRecord, ContextActivationDiagnosticRecord } from '../../shared/bridge-contract.ts'
+import type { RuleDiagnosticRecord, ContextActivationDiagnosticRecord, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall } from './bridge-client.ts'
 import { countEnabledConfigs } from '../../shared/module-config-order.ts'
 
-export interface RuleDiagnosticTarget { moduleId: string; ruleId: string; channel: string; actionId?: string; agentId?: string }
+export type PreStepView = 'all' | 'included' | 'excluded'
+export interface RuleDiagnosticTarget {
+  moduleId: string
+  ruleId: string
+  channel: string
+  actionId?: string
+  agentId?: string
+  preStep?: { sessionId: string; query: string; view: PreStepView }
+}
 
 export interface RuleDiagnosticsSnapshot {
   busy: boolean
@@ -13,7 +21,7 @@ export interface RuleDiagnosticsSnapshot {
   records: RuleDiagnosticRecord[]
   diagnosedAt?: number
   error?: string
-  context?: { sessionId: string; records: ContextActivationDiagnosticRecord[]; truncated: boolean; diagnosedAt?: number; error?: string }
+  context?: { sessionId: string; preStep?: BridgeValueMap['contextActivationDiagnostics']['preStep']; records: ContextActivationDiagnosticRecord[]; truncated: boolean; diagnosedAt?: number; error?: string }
 }
 
 export interface RuleDiagnosticsSession {
@@ -50,8 +58,8 @@ export function createRuleDiagnosticsSession(): RuleDiagnosticsSession {
       if (sessionId !== undefined && contextResult !== undefined) {
         const previous = snapshot.context?.sessionId === sessionId ? snapshot.context : undefined
         publish({ ...snapshot, context: contextResult.ok
-          ? { sessionId, records: Array.isArray(contextResult.value.records) ? contextResult.value.records : [], truncated: contextResult.value.truncated === true, diagnosedAt: Date.now() }
-          : { sessionId, records: previous?.records ?? [], truncated: previous?.truncated ?? false, diagnosedAt: previous?.diagnosedAt, error: contextResult.message ?? '诊断失败' } })
+          ? { sessionId, preStep: contextResult.value.preStep, records: Array.isArray(contextResult.value.records) ? contextResult.value.records : [], truncated: contextResult.value.truncated === true, diagnosedAt: Date.now() }
+          : { sessionId, preStep: previous?.preStep, records: previous?.records ?? [], truncated: previous?.truncated ?? false, diagnosedAt: previous?.diagnosedAt, error: contextResult.message ?? '诊断失败' } })
       }
       if (!result.ok) {
         publish({ ...snapshot, status: 'error', error: result.message ?? '诊断失败' })

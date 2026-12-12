@@ -317,6 +317,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
   await root.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot })
   const officialFiber = await root.plugin(NodePtcRuntime, nodeConfig)
   const officialInstance = root.get('ptcRuntime')[symbols.original] ?? root.get('ptcRuntime')
+  const originalGet = root.reflect.get
   installPreStepCoordinator(root)
   root.provide('llm', {})
   root.provide('promptToolDiscovery', createDiscoveryRegistry())
@@ -404,6 +405,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     root,
     officialFiber,
     officialInstance,
+    originalGet,
     runtime,
     agent,
     services,
@@ -687,6 +689,7 @@ test('ptc-disable-node-api 进程级控制切换、tool-visibility 协同与释�
   await ptcDisableNodeApiState.settled()
   assert.equal(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
   for (const entry of handlesSecondTrue) assert.equal(entry.settled, true)
+  assert.equal(h.root.reflect.get, h.originalGet)
 
   // 多模块冲突（true 与 false 并存）报不可用并保留原 NodePtcRuntime
   h.writeModule('ptc-node-ctl', {

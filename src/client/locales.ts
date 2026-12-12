@@ -90,7 +90,7 @@ const ZH_CORE = {
   'moduleSwitcher.card.blocked.hint': '模块缺少可用的本地清单或组合定义。请查看模块诊断，或重新导入完整定义。',
   'moduleSwitcher.card.enable.hint': '启用 {name}：参与运行时装配',
   'moduleSwitcher.card.disable.hint': '停用 {name}：退出运行时装配',
-  'moduleSwitcher.enabled': '已启用',
+  'moduleSwitcher.enabled': '启用',
   'moduleSwitcher.blocked': '不可用',
   'moduleSwitcher.duplicate.label': '复制模块',
   'moduleSwitcher.duplicate.aria': '复制模块：{name}',

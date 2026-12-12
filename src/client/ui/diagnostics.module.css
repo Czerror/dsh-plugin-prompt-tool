@@ -17,3 +17,51 @@
 .facts { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .locate { justify-self: start; min-block-size: 26px; padding: 2px 8px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; background: var(--pt-selected); color: inherit; font: 12px/18px system-ui, sans-serif; cursor: pointer; }
 @media (pointer: coarse) { .summary, .locate { min-block-size: 44px; } }
+
+.batch {
+  --sheet: color-mix(in srgb, var(--pt-accent) 7%, var(--pt-panel));
+  --line: color-mix(in srgb, var(--pt-accent) 20%, var(--pt-border));
+  min-inline-size: 0;
+}
+.batch > .fold { background: var(--sheet); border-color: var(--line); }
+.batch > .fold > .summary { min-block-size: 34px; background: color-mix(in srgb, var(--pt-accent) 14%, var(--sheet)); }
+.batch > .fold > .summary .label::before {
+  content: ""; display: inline-block; margin-inline-end: 6px; inline-size: 8px; block-size: 8px;
+  border-radius: 2px; background: var(--pt-accent); vertical-align: 1px;
+}
+.batch > .fold > .summary .meta { display: flex; gap: 7px; align-items: center; }
+.batch .meta > strong { font-variant-numeric: tabular-nums; color: var(--pt-text); }
+.batch > .fold > .summary .meta > span { border-inline-start: 1px solid var(--pt-border-strong); padding-inline-start: 7px; overflow: hidden; text-overflow: ellipsis; }
+.batch > .fold > .content { padding: 6px; gap: 3px; }
+.filters { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; margin-block-end: 2px; }
+.filters > :first-child { grid-column: 1 / -1; }
+.filters input[type=search] { border-radius: var(--dsw-radius-sm, 8px); min-block-size: 30px; height: 30px; border-color: var(--line); background: var(--pt-panel); }
+.filters > [role=group] { justify-self: start; max-inline-size: 100%; flex-wrap: wrap; background: var(--pt-fill); }
+.matches { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--pt-muted); white-space: nowrap; }
+.batch .fold[data-level=record] { border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
+.batch .fold[data-level=record]:nth-child(odd) { background: transparent; }
+.batch .fold[data-level=record]:has(> .summary[aria-expanded=true]) { background: color-mix(in srgb, var(--pt-accent) 12%, var(--sheet)); }
+.batch .summary:hover, .batch .summary[aria-expanded=true]:hover { background: var(--pt-hover); }
+.batch .fold[data-level=record] > .summary { padding-block: 4px; }
+.batch .fold[data-level=record] > .summary[aria-expanded=true] { background: color-mix(in srgb, var(--pt-text) 9%, transparent); }
+.batch .fold[data-level=record] > .content { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px 6px 7px; }
+.caption { display: block; font: 12px/16px var(--dsw-font-family, system-ui, sans-serif); color: var(--pt-muted); text-overflow: ellipsis; overflow: hidden; }
+.outcome { --state: var(--pt-muted); display: inline-flex; align-items: center; gap: 5px; color: var(--state); font-size: 12px; font-weight: 500; }
+.outcome::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+.outcome[data-result=included] { --state: var(--pt-success); }
+.outcome:is([data-result=removed], [data-result=no-user]) { --state: var(--pt-warn); }
+.outcome:is([data-result=error], [data-result=rejected]) { --state: var(--pt-danger); }
+.details { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); min-inline-size: 0; margin: 0; border: 0.5px solid var(--line); border-radius: 5px; overflow: hidden; background: var(--sheet); }
+.details dt, .details dd { margin: 0; padding: 4px 8px; font-size: 12px; line-height: 18px; }
+.details dt { color: var(--pt-muted); font-weight: 500; }
+.details dd { font-family: ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
+.details :nth-child(n+3) { border-block-start: 0.5px solid var(--pt-border); }
+.explanation { margin: 0; padding-inline: 3px; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.batch .jump { justify-self: end; color: var(--pt-text); border-color: var(--pt-border-strong); }
+@media (pointer: coarse) {
+  .batch .fold > .summary, .filters input[type=search], .batch .jump { min-block-size: 44px; }
+}
+@media (forced-colors: active) {
+  .batch .summary[aria-expanded=true] { outline: 1px solid Highlight; outline-offset: -1px; }
+  .outcome { color: CanvasText; }
+}
