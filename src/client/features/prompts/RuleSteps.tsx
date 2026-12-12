@@ -448,7 +448,9 @@ export function RuleStepsPanel(props: {
     removeConditionDraft(props.fields, prefix, index)
     removeConditionDraft(props.expanded, `${props.prefix}:${prefix}`, index)
   }
+  const requiresRootCondition = (path: string): boolean => path === 'if' && rule.else !== undefined
   const removeCondition = (path: string): void => {
+    if (requiresRootCondition(path)) return
     const child = /^(.*):(all|any|notAny|not):(\d+)$/.exec(path)
     if (child) {
       const [, parent, kind, index] = child
@@ -553,6 +555,7 @@ export function RuleStepsPanel(props: {
     const listPath = `${path}:${kind}`
     const children = kind === 'not' ? [0] : meta.composites.includes(kind) ? nodeList(valueAt(rule, listPath)).map((_, index) => index) : []
     return <RuleConditionFields key={path} {...context} value={value} fieldKey={`${props.fieldKey}:${path}`} meta={meta}
+      required={requiresRootCondition(path)}
       nested={/:(?:all|any|notAny|not):\d+$/.test(path)}
       childrenLinks={children.map(index => {
         const child = `${listPath}:${index}`
@@ -684,7 +687,7 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
         || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
       <footer className={css.propertyFooter}>
-        <Button shape="pill" variant="outline" data-danger disabled={disabled}
+        <Button shape="pill" variant="outline" data-danger disabled={disabled || requiresRootCondition(selectedDescriptor.path)}
           aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
             : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
           onClick={() => {

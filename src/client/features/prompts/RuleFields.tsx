@@ -128,7 +128,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     {placement.length > 0 && <fieldset className={css.inspectorGroup}><legend>{t('rules.injectionPlacement')}</legend><div className={css.fields}>{placement.map(renderField)}</div></fieldset>}
   </>
 }
-export function RuleConditionFields(props: FieldContext & { expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
+export function RuleConditionFields(props: FieldContext & { expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
   const { t, value, meta } = props
   const [addKind, setAddKind] = useState('')
   const viewKey = (path: string): string => `${props.prefix}:${path}`
@@ -188,7 +188,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
   }
   return <div className={css.condition} data-rule-condition={props.fieldKey}>
     <FormField label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
-      options={[{ value: '', label: t('triggers.unconditional') }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
+      options={[{ value: '', label: t('triggers.unconditional'), disabled: props.required }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
       onChange={selectKind} /></FormField>
     {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div> : entry && <div className={css.fields}>
       {(kind === 'anchor' ? ['after', 'fallbackAfter'] : kind === 'text' ? ['minChars', 'maxChars'] : []).map(key => {
