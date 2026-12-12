@@ -462,6 +462,49 @@ test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显
   assert.deepEqual(calls, ['cua'])
 })
 
+test('Ultra 在请求和执行检查中识别同一步的 PTC 子代理，保持模型直调限制', async t => {
+  const h = await realPtcAssemblyHarness(t, {
+    modules: { delegation: {
+      modules: ['present-as', 'rule-engine'],
+      rules: [{ id: 'surface', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['subagent'] }] }],
+    } },
+  })
+  const { root, agent, services } = h
+  const definition = {
+    name: 'subagent', host: 'independent', description: 'Return a delegation label',
+    guidance: { section: 'tool:subagent', order: 'TOOL_SUBAGENT', text: 'Delegate' },
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => 'delegated',
+  }
+  const withdraw = root.tools.register(definition)
+  const signal = AbortSignal.timeout(5000)
+  const target = scopeTarget(agent, agent)
+  const modelSelection = { provider: 'openai-codex', model: 'fixture', reasoningEffort: 'ultra' }
+  const toolStep = ToolStep.capture(services.tools, agent)
+  const payload = { agent, turn: 1, step: 1, signal }
+  const assembly = await services.prompt.assemble({ agent, scope: agent, modelSelection, toolStep, signal })
+  assert.deepEqual(assembly.tools.map(tool => tool.name), ['run_code'])
+  await root.waterfall(target, 'agent/pre-step', { ...payload, modelSelection, messages: [] }, async () => ({ kind: 'enter', messages: [] }))
+  const requestLookup = input => root.waterfall(target, 'agent/request', input, async () => agent.ctx.get('tools').get('subagent', agent))
+  assert.equal(await requestLookup({ ...payload, step: 2 }), undefined)
+  assert.equal(await requestLookup(payload), definition)
+  const tools = agent.ctx.get('tools')
+  assert.equal(tools.get('subagent', agent), undefined)
+  assert.equal((await tools.execute({ agent, toolStep, signal,
+    calls: [{ type: 'tool-call', id: 'direct', name: 'subagent', arguments: '{}' }],
+  })).results[0].result.isError, true)
+  tools.guard(exec => {
+    if (exec.name === 'subagent' && tools.get(exec.name, agent) !== definition) return 'delegation definition changed'
+  })
+  const result = await h.runCode('inspect(await tools.subagent({}))', { toolStep, signal })
+  assert.equal(result.isError, false, result.error?.message)
+  assert.match(JSON.stringify(result.value), /delegated/)
+  withdraw()
+  root.tools.register({ ...definition })
+  assert.equal(await requestLookup(payload), undefined)
+})
+
 test('present-as 挂载 host: bound，且取消 run_code 时向窄化后的嵌套绑定函数透传第 2 参数 AbortSignal', async t => {
   const h = await realPtcAssemblyHarness(t, {
     modules: {

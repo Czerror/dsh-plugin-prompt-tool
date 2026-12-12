@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 修复启用「PTC 呈现」后，Codex Ultra 误报当前预设缺少独立子代理的问题。已有「工具面收窄」模块若未放行 `subagent`，请在工作台将它加入常驻工具。
 - 修复工具面收窄后，已解锁的 `cua_run_code` 调用 `cua.getCapabilities()` 等桌面操作被误拦截的问题。专用 PTC 入口可调用私有绑定，显式拒绝仍生效。
 - 新安装的「工具面收窄」模块默认放行 `ask_user_question`、`list_subagent_models`、`subagent`、`subagent_fork`、`list_agents`、`send_message` 和 `wait_agent`。已有模块保留原名单，可在工作台将这些名称加入常驻工具。
 - 最低宿主版本升至 DSH `0.3.0-rc.1`，配套使用 Cordis `4.2.0`。仍在使用 DSH `0.3.0-alpha.1` 时请保留插件 `6.5.0`。

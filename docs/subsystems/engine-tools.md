@@ -62,6 +62,8 @@ tool-catalog 使用普通只读变量插值；`templateEvaluation: true` 在编�
 
 补挂 PTC 根需要 `tools`、`systemPrompt` 与 `ptcRuntime`。运行时晚到时，Agent 在等待期间沿用已有的祖先根；运行时就绪后再检查是否需要补挂。Native 仅依赖 `tools`。
 
+显式选择 `openai-codex` 的 `ultra` 时，订阅插件在准备请求和执行委派时都要按名称核对子代理定义。对于能验证绑定来源的 PTC 根，当前 Agent 在这两个阶段可以查到本步已准入的独立 `subagent`。模型仍只通过 `run_code` 调用。预设缺少该绑定、规则未放行或原定义已撤回时，插件不补充查询结果。
+
 插件卸载只释放自己挂载的根。宿主保留已卸载根的 Agent 槽位并返回 `TOOL_REGISTRY_UNAVAILABLE`，显式重挂后恢复。直接沿用预设根的 Agent 在模块卸载后继续使用原入口。
 
 `mode` 是必填默认值。`mainMode` 和 `subagentMode` 可分别覆盖主会话与子代理，省略时继承 `mode`。配装通过 `apply(ctx, config, { agent })` 传入真实 Agent，由 `capabilityAudience` 判定受众。官方 PTC 根提供调用指引和 SDK 段。

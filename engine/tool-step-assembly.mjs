@@ -1,4 +1,5 @@
-import { associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, currentToolExecution, settleToolCatalog, settleToolWire, toolAssemblyContext, programRootFor, withProgramStep, hasToolStep, toolStepOf } from './tool-scope.mjs'
+import { activeProgramStep, associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, currentToolExecution, settleToolCatalog, settleToolWire, toolAssemblyContext, programRootFor, withProgramStep, hasToolStep, toolStepFor, toolStepOf } from './tool-scope.mjs'
+import { symbols } from '@deepseek-ai/cordis'
 import { installRegistryRoots } from './tool-registry-root.mjs'
 import { delegateNamesFor, toolDependenciesReady } from './tool-definition.mjs'
 import { SDK_SECTION_NAME, stripSdkDeclarations } from './sdk-strip.mjs'
@@ -41,7 +42,61 @@ export function installToolStepAssembly(ctx, options) {
   }
 }
 
+function installUltraDelegation(ctx) {
+  const prepared = new WeakMap()
+  const requests = new AsyncLocalStorage()
+  const offStep = ctx.on('agent/pre-step', (payload, next) => {
+    const { agent, turn, step, signal, modelSelection } = payload
+    prepared.delete(agent)
+    if (modelSelection?.provider !== 'openai-codex' || modelSelection.reasoningEffort !== 'ultra') return next()
+    const surface = toolStepFor(payload)
+    const binding = surface?.projected?.get('subagent')
+    if (surface?.status === 'sealed' && binding?.host === 'independent' && binding.guidance?.section === 'tool:subagent') {
+      prepared.set(agent, { surface, turn, step, signal })
+    }
+    return next()
+  }, { global: true, prepend: true })
+  const offRequest = ctx.on('agent/request', ({ agent, turn, step, signal }, next) => {
+    const frame = prepared.get(agent)
+    if (!frame || frame.turn !== turn || frame.step !== step || frame.signal !== signal) return next()
+    const request = { surface: frame.surface }
+    return requests.run(request, async () => {
+      try { return await next() }
+      finally { request.surface = undefined }
+    })
+  }, { global: true, prepend: true })
+  const offStatus = ctx.on('agent/status', ({ agent, status }) => {
+    if (status === 'idle') prepared.delete(agent)
+  }, { global: true })
+  const hook = ctx.inject(['tools'], child => {
+    const tools = child.tools[symbols.original]
+    const saved = Object.getOwnPropertyDescriptor(tools, 'get')
+    if (saved ? !saved.configurable : !Object.isExtensible(tools)) return
+    const original = tools.get
+    const lookup = function (name, agent) {
+      const entry = original.call(this, name, agent)
+      if (entry !== undefined || name !== 'subagent' || !agent || this[symbols.caller] !== agent.ctx) return entry
+      const frame = prepared.get(agent)
+      if (!frame || frame.signal.aborted || frame.surface.status !== 'sealed') return undefined
+      const executing = currentToolExecution()?.name === 'run_code' && activeProgramStep() === frame.surface
+      if (!executing && requests.getStore()?.surface !== frame.surface) return undefined
+      const program = programRootFor(this, agent)
+      const { toolStep, candidates, projected } = frame.surface
+      if (!program?.registry.declaredBy(toolStep) || program.source.get(name, agent) !== candidates.get(name)) return undefined
+      return projected.get(name)
+    }
+    Object.defineProperty(tools, 'get', { configurable: true, writable: true, value: lookup })
+    child.effect(() => () => {
+      if (tools.get !== lookup) return
+      if (saved) Object.defineProperty(tools, 'get', saved)
+      else delete tools.get
+    })
+  })
+  return () => { offStep(); offRequest(); offStatus(); requests.disable(); void hook.dispose() }
+}
+
 function createInstallation(ctx) {
+  const releaseUltra = installUltraDelegation(ctx)
   const releaseRegistryRoots = installRegistryRoots(ctx)
   const releaseSkillDescriptions = installSkillDescriptionProjection(ctx)
   const owners = new Set()
@@ -220,5 +275,5 @@ function createInstallation(ctx) {
       }
     } })
   }, { global: true })
-  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); releaseSkillDescriptions(); releaseRegistryRoots() } }
+  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); releaseUltra(); releaseSkillDescriptions(); releaseRegistryRoots() } }
 }
