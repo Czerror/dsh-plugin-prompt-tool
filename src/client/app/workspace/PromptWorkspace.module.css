@@ -45,9 +45,17 @@
 .shell button:not([role='switch']) { overflow-wrap: anywhere; }
 
 .canvas { min-width: 0; min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding-block-start: calc(var(--pt-sticky-height, 0px) + 8px); }
-:global([data-conversation-scroll] > [data-slot='conversation.session'] > div:has([data-slot='conversation.view'] [data-workspace-canvas])) {
-  flex: 1 1 0;
-  min-height: 0;
+:global([data-conversation-content]):has(:global([data-slot='conversation.view']) .shell) {
+  & :global([data-conversation-scroll]) { scrollbar-gutter: auto; }
+  & :global([data-slot='conversation.session']) > div:has(.shell) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  /* DSH 在常驻输入区上内联 display，审批和提问由同级组件接管。 */
+  & :global([data-chain-overlay-fallback='conversation.composer']) {
+    display: none !important;
+  }
+  & :global([data-width-handle]) { display: none; }
 }
 .canvas > div { width: 100%; padding: 14px 16px 16px; }
 .shell[data-d-surface] .canvas { overflow: clip; scrollbar-gutter: auto; }
