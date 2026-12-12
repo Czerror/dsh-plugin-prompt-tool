@@ -424,12 +424,12 @@
   background: var(--pt-fill);
   color: var(--pt-text);
   scroll-margin-block: 6px;
+  &[aria-invalid=true] { border-color: var(--pt-danger); }
 }
 .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 36px; }
 .inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]) { justify-content: space-between; gap: 8px; padding-inline: 10px; font: 13px/19px system-ui, sans-serif; }
 .inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]):hover:not(:disabled) { background: var(--pt-hover); }
 .inspectorBody :is(input, textarea, button[aria-haspopup]):focus-visible { outline-offset: 0; }
-.inspectorBody :is(input, textarea, button)[aria-invalid=true] { border-color: var(--pt-danger); }
 .inspectorBody .fields textarea { min-block-size: 5rem; }
 .inspectorBody textarea.inspectorPrompt { min-block-size: 6.5rem; font: 13px/20px system-ui, sans-serif; }
 .inspectorHeading h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 0 3px; overflow-wrap: anywhere; }
