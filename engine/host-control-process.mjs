@@ -9,6 +9,9 @@ export function createProcessHostControls(ctx, record) {
     for (const release of source.releases.values()) release()
     sources.delete(id)
   }
+  const withdraw = () => {
+    for (const id of sources.keys()) releaseSource(id)
+  }
   const releaseUnused = () => {
     if (!disposers.size) return
     const unused = new Set(disposers.keys())
@@ -56,11 +59,9 @@ export function createProcessHostControls(ctx, record) {
       for (const id of sources.keys()) if (!retained.has(id)) releaseSource(id)
       return releaseUnused()
     },
-    withdraw() {
-      for (const id of sources.keys()) releaseSource(id)
-    },
+    withdraw,
     async dispose() {
-      for (const id of sources.keys()) releaseSource(id)
+      withdraw()
       await releaseUnused()
     },
   }
