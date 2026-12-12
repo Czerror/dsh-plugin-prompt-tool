@@ -23,10 +23,10 @@ const doc = new Document({
 doc.commentBefore = ` dsh-plugin-prompt-tool — 全参数 module.yml 模板（自动生成）
  生成来源：scripts/rebuild-module-template.mjs + ENGINE_PARAM_DEFINITIONS + engine/schema.mjs + templates/
  重建：pnpm --dir $Repo rebuild:module-template；检查：pnpm --dir $Repo rebuild:module-template -- --check
- 复制到 DSH_HOME/.prompt-tool/modules/<id>/module.yml，id 与目录名保持一致。
- rules 是唯一行为定义：if 判断树 → then 动作数组（另有 else）；提示词正文属于 inject-text 动作。
+ 在工作台导入完整定义。已安装模块编辑 rules/，需要更新根定义时显式回写。
+ rules 用 if 选择 then 或 else 分支，提示词正文属于 inject-text 动作。
  能力参数先按 modules 声明派生：有同层规则则内嵌，缺少承载规则则补能力卡；不生成提示词规则。
- 九层是独立官方扩展点，没有插件定义的跨层执行顺序。详见 docs/injection-point-contracts.md。
+ 插入点的执行时机由宿主决定，动作及示例见 engine/actions/。
  默认不启用锚定或模型增强；下方参考参数全部为注释，按需启用。
  指令文件正文和指令策略不放在本文件；不得将用户 AGENTS.md/CLAUDE.md 正文复制进来。`
 doc.get('modules', true).commentBefore = ` 仅启用规则引擎。其他能力保持 opt-in；写入其已登记参数后会自动补齐装配。

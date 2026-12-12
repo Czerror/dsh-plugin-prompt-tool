@@ -164,7 +164,7 @@ rules:
             marker is authoritative for this run.
   # 上游 SubagentStart hook 的 DSH 落点：给子代理注入规则副本。
   # **必须落在 pre-step 层**：判别「只读 / 写」要看任务文本，而 subagent-start 层的载荷
-  # 只有 runId/provider/id/local，拿不到任务文本（详见 docs/injection-point-contracts.md）。
+  # 只有 runId/provider/id/local，拿不到任务文本。
   # **一张卡承载两档**：外层判「是子代理且是首轮」，动作级 `if/then/else` 再分档——只读
   # 信号命中走 then（只读档），否则走 else（写档，也是默认档）。`else` 结构上保证必有一档
   # 注入。此前是两张卡各写一份关键词表（写档用 `notAny`、只读档用 `text`），而引擎不提供
