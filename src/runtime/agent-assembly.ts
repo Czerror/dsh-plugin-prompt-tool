@@ -53,7 +53,7 @@ const PRIVATE_SERVICES: Record<string, string> = Object.fromEntries(Object.value
 
 export interface AgentAssemblyRuntime {
   settled(): Promise<void>
-  hasMounted(sessionId: string): boolean
+  moduleWarnings(): string[]
   moduleIds(sessionId: string): readonly string[]
   ruleDiagnostics(): RuleDiagnosticsSnapshot
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
@@ -98,7 +98,7 @@ export interface PreparedAssembly {
   services: Set<string>
   moduleId: string
   variablesEnabled?: boolean
-  skippedOfficialRows: string[]
+  warnings: string[]
 }
 
 export async function prepareAssembly(
@@ -125,8 +125,14 @@ async function prepareDefinition(
   const configsByModule = facts.effectiveConfigs ?? {}
   const ruleConfig = absolutizeManagedFields(configsByModule['rule-engine'] ?? {}, moduleDir)
   const declaredRules = spec.rules ?? []
-  const syntheticRules = modelRequestRules(resolveModuleParams(spec, {}))
-    .filter(rule => !declaredRules.some(declared => declared.id === rule.id))
+  const warnings: string[] = []
+  const syntheticRules = modelRequestRules(resolveModuleParams(spec, {})).filter(rule => {
+    const override = declaredRules.find(declared => declared.id === rule.id)
+    if (!override) return true
+    const state = override.enabled === false ? '已停用' : '已启用'
+    warnings.push(`模块 ${moduleId} 的规则 ${rule.id}（${state}）与${rule.name}同名，该组参数未生成请求规则。请重命名显式规则以使用参数。`)
+    return false
+  })
   const promptConfigOptions = rulePromptConfigOptions(moduleDir, ruleConfig.strategyDir, dependOn)
   const runtimePromptConfigOptions = dependOn === undefined ? promptConfigOptions : rulePromptConfigOptions(moduleDir, ruleConfig.strategyDir)
   const rules = compileRules([...declaredRules, ...syntheticRules], {
@@ -142,9 +148,11 @@ async function prepareDefinition(
   const engineDir = packageEngineDir()
   const services = new Set<string>()
   const modules: PreparedAssembly['modules'] = []
-  const skippedOfficialRows: string[] = []
+  const warnOfficial = (id: string): void => {
+    if (OFFICIAL_RECIPE_ROWS.includes(id)) warnings.push(`模块 ${moduleId} 声明官方 recipe 行 ${id}；该行只能由会话原有预设提供，本插件不挂载官方包`)
+  }
   const disabledRows = new Set(facts.disabledRows ?? [])
-  for (const id of disabledRows) if (OFFICIAL_RECIPE_ROWS.includes(id)) skippedOfficialRows.push(id)
+  for (const id of disabledRows) warnOfficial(id)
   for (const id of enabledRowIds(facts)) {
     if (id === 'rule-engine') continue
     if (id === 'prompt-config-engine' || id === 'declared-triggers') continue
@@ -155,7 +163,7 @@ async function prepareDefinition(
     }
     const file = engineModuleFile(engineDir, id)
     if (file === undefined) {
-      if (OFFICIAL_RECIPE_ROWS.includes(id)) skippedOfficialRows.push(id)
+      warnOfficial(id)
       continue
     }
     const module = await import(pathToFileURL(file).href) as {
@@ -180,7 +188,7 @@ async function prepareDefinition(
     services.add('llm')
   }
   if (hasService !== undefined) requireServices(services, hasService)
-  return { rules, modules, services, moduleId, variablesEnabled: spec.variablesEnabled, skippedOfficialRows }
+  return { rules, modules, services, moduleId, variablesEnabled: spec.variablesEnabled, warnings }
 }
 
 function requireServices(services: Set<string>, hasService: (name: string) => boolean): void {
@@ -749,9 +757,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
     if (!batchCurrent()) return retryChanged()
     for (const item of candidates.flatMap(candidate => candidate.prepared)) {
-      for (const id of item.skippedOfficialRows) {
-        warnOnce(`模块 ${item.moduleId} 声明官方 recipe 行 ${id}；该行只能由会话原有预设提供，本插件不挂载官方包`)
-      }
+      for (const message of item.warnings) warnOnce(message)
     }
     if (!active) return false
     await readPersonaKnowledge()
@@ -990,7 +996,14 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         await previous
       } while (previous !== pending)
     },
-    hasMounted: (sessionId) => mounts.get(sessionId)?.committed === true,
+    moduleWarnings: () => {
+      const warnings = new Set<string>()
+      for (const mount of mounts.values()) {
+        if (!mount.committed) continue
+        for (const item of mount.prepared) for (const message of item.warnings) warnings.add(message)
+      }
+      return [...warnings]
+    },
     moduleIds: (sessionId) => mounts.get(sessionId)?.moduleIds ?? [],
     ruleDiagnostics: () => active ? ruleDiagnostics.snapshot() : emptyRuleDiagnostics(),
     schedule: moduleId => {

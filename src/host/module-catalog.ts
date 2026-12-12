@@ -7,9 +7,12 @@ import { isModuleId } from '../shared/module-ids.ts'
 import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
-import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
-import { loadModuleMetadataSpec, loadModuleSpec } from './module-spec.ts'
-import { readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
+import { findModuleDir, isEditableModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
+import { readModuleMetadata } from './module-spec.ts'
+import { enabledModuleIds } from './config-store.ts'
+import type { ModuleDeployment } from './config-store.ts'
+import { moduleFactsView, resolveModuleFacts } from './module-params.ts'
+import { loadModuleDefinition, readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
 import { withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
@@ -38,26 +41,32 @@ function blankModuleDefinition(targetId: string): Document<YAMLMap> {
   return doc
 }
 
-export function listModules(moduleRoot = userModulesDir()): Array<ModuleSummary & { directory?: string }> {
+export function listModules(moduleRoot: string, deployment: ModuleDeployment): ModuleSummary[] {
+  const enabled = new Set(enabledModuleIds(moduleRoot, deployment.source))
   try {
-    return listModuleDirectoryPaths(moduleRoot).flatMap((entry): Array<ModuleSummary & { directory?: string }> => {
+    return listModuleDirectoryPaths(moduleRoot).flatMap((entry): ModuleSummary[] => {
       const { id } = entry
-      if ('broken' in entry) return [{ id, name: id, user: true, renderable: false, broken: entry.broken }]
+      const active = enabled.has(id)
+      if ('broken' in entry) return [{ id, name: id, user: true, renderable: false, broken: entry.broken, enabled: active }]
       const directory = entry.dir
       try {
-        const spec = loadModuleMetadataSpec(directory)
+        const { spec, declaredKeys } = readModuleMetadata(directory, deployment)
         if (typeof spec.id !== 'string' || spec.id.length === 0) return []
+        let facts: ModuleSummary['facts']
+        try { facts = moduleFactsView(resolveModuleFacts(spec, directory, isEditableModuleDir(directory))) } catch {}
         return [{
           id,
-          directory,
           name: spec.name,
           user: true,
           renderable: Array.isArray(spec.modules) || (typeof spec.composition === 'string' && spec.composition.length > 0),
           ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
           ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
+          enabled: active,
+          ...(facts === undefined ? {} : { facts }),
+          declares: declaredKeys,
         }]
       } catch (error) {
-        return [{ id, directory, name: id, user: true, renderable: false, broken: String((error as Error).message ?? error) }]
+        return [{ id, name: id, user: true, renderable: false, broken: String((error as Error).message ?? error), enabled: active }]
       }
     }).sort((a, b) => a.id.localeCompare(b.id))
   } catch {
@@ -72,8 +81,8 @@ export function listBuiltinTemplates(): Array<{ id: string; name: string }> {
       .flatMap((entry) => {
         const dir = join(packageModulesDir(), entry.name)
         try {
-          const spec = loadModuleSpec(dir)
-          return [{ id: entry.name, name: spec.name }]
+          const { source } = loadModuleDefinition(dir)
+          return [{ id: entry.name, name: source.name as string }]
         } catch {
           return []
         }

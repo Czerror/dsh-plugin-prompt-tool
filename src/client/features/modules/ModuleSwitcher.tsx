@@ -7,6 +7,7 @@ import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
+import { OFFICIAL_RECIPE_ROWS } from '../../../shared/engine-capabilities.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
@@ -335,6 +336,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
 
   function renderCard(module: ModuleSummary): ReactNode {
     const expanded = expandedModule === module.id
+    const capabilities = expanded && module.facts?.effectiveModules?.filter(id => id !== 'rule-engine' && !OFFICIAL_RECIPE_ROWS.includes(id))
     const draft = expanded ? store.editorDrafts.rules.get(module.id) : undefined
     const rules = draft?.loaded ? draft.entries.filter(entry => !entry.deleted) : undefined
     const name = module.name || module.id
@@ -362,6 +364,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
+          {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""

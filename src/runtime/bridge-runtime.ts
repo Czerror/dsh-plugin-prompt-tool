@@ -6,19 +6,20 @@ import { pathToFileURL } from 'node:url'
 import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
 import { PARAM_KEYS, readModulesEnabled } from '../config.ts'
 import { peekModelCatalog, type ModelDetection } from './models.ts'
-import { enabledModuleIds, readGlobalLayerSettingsSafe } from '../host/config-store.ts'
+import type { ModuleDeployment } from '../host/config-store.ts'
+import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
 import { readOfficialOrderSegments, type OfficialOrderLookup } from '../shared/official-orders.ts'
-import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
+import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { moduleDeclarations } from '../host/module-declarations.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
-import { loadModuleMetadataSpec, loadModuleSpec } from '../host/module-spec.ts'
-import { readModuleFacts, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
+import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
+import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
-import { loadModuleDefinition } from '../host/module-slices.ts'
+import { loadModuleDefinition, readNamedModuleMeta } from '../host/module-slices.ts'
 import { createAssetSources } from '../host/asset-sources.ts'
 import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
@@ -66,6 +67,7 @@ export interface BridgeDeps {
   capabilityChanged?: (moduleId?: string) => void | Promise<void>
   moduleListChanged?: () => void | Promise<void>
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
+  moduleWarnings?: () => string[]
   publicationFailures?: () => readonly PublicationFailure[]
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
   warn?: (message: string) => void
@@ -263,22 +265,6 @@ export function declarationsOf(dir: string): Set<string> | undefined {
 export const declaresAny = (declares: Set<string> | undefined, sections: readonly string[]): boolean =>
   declares === undefined || sections.some((section) => declares.has(section))
 
-const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
-  declaredModules: facts.declaredModules,
-  effectiveModules: facts.effectiveModules,
-  rowIds: facts.rowIds,
-  sourceMode: facts.sourceMode,
-  editable: facts.editable,
-})
-
-function moduleFactsOf(dir: string): ModuleFacts | undefined {
-  try {
-    return moduleFactsView(readModuleFacts(dir))
-  } catch {
-    return undefined
-  }
-}
-
 function mergeModuleConfigFallbacks(params: Record<string, unknown>, facts: ModuleFacts): void {
   for (const [key, value] of Object.entries(moduleParamFallbacks(facts.effectiveConfigs ?? {}))) {
     if (!Object.hasOwn(params, key)) params[key] = value
@@ -323,8 +309,8 @@ export interface BridgeRuntime {
   refreshModuleList(): Promise<PublicationState>
   schedulePublication(moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields>
   writeModuleOrderError(write: BridgeWrite, error: unknown): void
-  loadEngineMeta(): Promise<Record<string, unknown> & EngineMetaLayerContract>
-  collectDescribeExtras(activeDir: string): Promise<BridgeSessionExtras>
+  loadEngineMeta(deployment?: ModuleDeployment): Promise<Record<string, unknown> & EngineMetaLayerContract>
+  collectDescribeExtras(activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
   readParamOverrides(dir: string): Record<string, unknown>
   readParamEffective(dir: string): Record<string, unknown>
   variableView(dir: string): ModuleVariablesSnapshot
@@ -438,26 +424,16 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     cachedDescriptor = undefined
   }
 
-  const loadEngineMeta = async (): Promise<Record<string, unknown> & EngineMetaLayerContract> => {
+  const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<Record<string, unknown> & EngineMetaLayerContract> => {
     const engineMetaUrl = pathToFileURL(join(packageEngineDir(), 'schema.mjs'))
     const { getEngineMeta } = await import(engineMetaUrl.href) as {
       getEngineMeta: () => Record<string, unknown> & EngineMetaLayerContract
     }
     const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
-    const enabledSet = new Set(enabledModuleIds(userModulesDir()))
-    meta.modules = listModules().map(({ directory, ...preset }) => {
-      const facts = directory === undefined ? undefined : moduleFactsOf(directory)
-      const declares = directory === undefined ? undefined : declarationsOf(directory)
-      return {
-        ...preset,
-        enabled: enabledSet.has(preset.id),
-        ...(facts === undefined ? {} : { facts }),
-        ...(declares === undefined ? {} : { declares: [...declares] }),
-      }
-    })
+    meta.modules = listModules(userModulesDir(), deployment)
     meta.builtinTemplates = listBuiltinTemplates()
-    const warnings: string[] = []
-    const globalLayerError = readGlobalLayerSettingsSafe(userModulesDir()).error
+    const warnings = deps.moduleWarnings?.() ?? []
+    const globalLayerError = deployment.error
     if (globalLayerError !== undefined) {
       warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令卡的全局开关暂不可用）：${globalLayerError}`)
     }
@@ -483,8 +459,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     return meta
   }
 
-  const collectDescribeExtras = async (activeDir: string): Promise<BridgeSessionExtras> => {
-    const declares = activeDir.length > 0 ? declarationsOf(activeDir) : undefined
+  const collectDescribeExtras = async (activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
     const detection = deps.models()
     let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
     try {
@@ -508,10 +483,11 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     let moduleFacts: ModuleFacts | undefined
     let templatePreStepCount = 0
     if (activeDir.length > 0) {
-      const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
-      if (paramsDeclared) moduleParams = {}
       try {
-        const spec = loadModuleMetadataSpec(activeDir)
+        const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
+        const declares = new Set(declaredKeys)
+        const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
+        if (paramsDeclared) moduleParams = {}
         const facts = resolveModuleFacts(spec, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
           moduleParams = resolveModuleParams(spec, {})
@@ -519,7 +495,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
         }
         moduleFacts = moduleFactsView(facts)
         if (declaresAny(declares, ['rules'])) {
-          try { templatePreStepCount = (loadModuleSpec(activeDir).rules ?? []).filter(rule => rule.layer === 'pre-step').length }
+          try { templatePreStepCount = loadModuleDefinition(activeDir).rules.filter(rule => rule.layer === 'pre-step').length }
           catch {}
         }
       } catch (error) {
@@ -541,15 +517,8 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
 
   const readParamOverrides = (dir: string): Record<string, unknown> => {
     try {
-      const spec = loadModuleMetadataSpec(dir)
-      const params: Record<string, unknown> = {}
-      for (const key of PARAM_KEYS) {
-        if (key === 'promptConfigs') continue
-        if (spec.params !== null && typeof spec.params === 'object' && key in spec.params) {
-          params[key] = spec.params[key]
-        }
-      }
-      return params
+      const params = readModuleLayerSettings(readNamedModuleMeta(dir).source)
+      return structuredClone(Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key))))
     } catch (error) {
       if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
       return {}

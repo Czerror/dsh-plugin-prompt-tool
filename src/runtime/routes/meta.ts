@@ -32,8 +32,9 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         return
       }
       try {
-        const meta = await runtime.loadEngineMeta()
-        const extras = await runtime.collectDescribeExtras(dir)
+        const deployment = readGlobalLayerSettingsSafe(userModulesDir())
+        const meta = await runtime.loadEngineMeta(deployment)
+        const extras = await runtime.collectDescribeExtras(dir, deployment)
         const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
         const variables = dir.length > 0 && declaresAny(declarationsOf(dir), ['variables', 'variablesEnabled'])
           ? runtime.variableView(dir)
@@ -43,7 +44,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
           value: runtime.descriptor.forTarget(descriptor, dir),
           meta: { meta },
           overrides: { overrides: dir.length > 0 ? runtime.readParamOverrides(dir) : {} },
-          globalParams: readGlobalLayerSettingsSafe(userModulesDir()).params,
+          globalParams: deployment.params,
           ...(variables === undefined ? {} : { variables }),
           promptConfigs: { promptConfigs: mergeInstructionCards(scope.files) },
           instructions: { context: scope.context, files: scope.files, owner: instructionOwner() },

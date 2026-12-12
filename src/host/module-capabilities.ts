@@ -11,7 +11,6 @@ import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { renderComposition, resolveModuleFacts } from './module-params.ts'
-import { invalidateModuleSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
 export function appendModuleCapabilities(
@@ -56,7 +55,6 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
         throw error
       }
       backupPath = trash
-      invalidateModuleSpec(target)
     }))
   } catch (error) {
     if (stage !== undefined && backupPath !== undefined) return discardDeletedStage(stage, backupPath)
@@ -162,7 +160,6 @@ export function createModuleCapability(
   }
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', ...sectionKeysOf(capabilityIds)], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
-  invalidateModuleSpec(moduleDir)
   return { changed: true, addedModules, capabilityIds }
 }
 
@@ -197,6 +194,5 @@ export function removeModuleCapability(
   assertCompositionArray(renderComposition(candidate, {}, moduleDir), candidate)
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', 'moduleConfigs', ...(section === undefined ? [] : [section.key])], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
-  invalidateModuleSpec(moduleDir)
   return { changed: true, removedModules, capabilityIds: [capabilityId] }
 }

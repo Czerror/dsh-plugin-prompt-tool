@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
-import { invalidateModuleSpec } from './module-spec.ts'
 import { commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError } from './module-write.ts'
@@ -92,7 +91,6 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
     for (const change of changes) {
       const committed = commitModuleDefinition(change.snapshot, change.next)
       written.push({ change, revision: committed.revision })
-      invalidateModuleSpec(change.dir)
     }
   } catch (error) {
     const failures: unknown[] = []
@@ -101,7 +99,6 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
         const current = loadModuleDefinition(change.dir)
         if (current.revision !== revision) throw new Error('排序恢复时模块再次变化')
         commitModuleDefinition(current, change.raw)
-        invalidateModuleSpec(change.dir)
       } catch (restoreError) { failures.push(restoreError) }
     }
     if (failures.length > 0) throw new AggregateError([error, ...failures], '排序失败，部分模块无法安全恢复；未覆盖外部修改', { cause: error })

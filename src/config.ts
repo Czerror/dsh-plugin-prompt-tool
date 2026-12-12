@@ -16,10 +16,3 @@ export const Config = z.object({
 })
 
 export { readModulesEnabled } from './shared/module-settings.ts'
-
-export interface PromptSettings {
-  modelsAvailable: boolean
-  modulesEnabled: boolean
-}
-
-export type RuntimeOptions = Omit<PromptSettings, 'modelsAvailable'>

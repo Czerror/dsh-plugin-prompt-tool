@@ -27,7 +27,6 @@ import {
   Config,
   readModulesEnabled,
 } from './config.ts'
-import type { PromptSettings, RuntimeOptions } from './config.ts'
 import { modulesDir } from './host/paths.ts'
 import { enabledModuleIds, resolveRequestedModuleDir } from './host/config-store.ts'
 import { ensureSkillSeed } from './host/skill-seed.ts'
@@ -60,17 +59,11 @@ export function apply(ctx: Context, configIn: Config): void {
   const settingsNs = settingsNamespace(ctx)
   ensureModuleSeed(modulesDir(), message => warn(ctx, message))
   ensureSkillSeed()
-  const readConfig = () => ({
-    modulesEnabled: readModulesEnabled({ modulesEnabled: configIn.modulesEnabled?.get() }),
-  })
-  const config = readConfig()
+  const modulesEnabled = () => readModulesEnabled({ modulesEnabled: configIn.modulesEnabled?.get() })
+  let enabled = modulesEnabled()
   let assembly: AgentAssemblyRuntime | undefined
-  const modelsState = (): ModelDetection => detectModels(ctx)
-  const getModelsState = (): ModelDetection => modelsState()
-  const runtime: RuntimeOptions = {
-    ...config,
-  }
-  const refreshModuleRuntime = async (id: string, generation?: string): Promise<void> => {
+  const getModelsState = (): ModelDetection => detectModels(ctx)
+  const refreshModuleRuntime = async (id?: string, generation?: string): Promise<void> => {
     await assembly?.refresh(id, generation)
   }
 
@@ -81,18 +74,17 @@ export function apply(ctx: Context, configIn: Config): void {
     ns: settingsNs,
     models: getModelsState,
     moduleDirectory: (subject) => resolveRequestedModuleDir(modulesDir(), subject),
-    overridesChanged: (id) => id === undefined ? assembly?.refresh() : refreshModuleRuntime(id),
-    rulesChanged: (id, generation) => refreshModuleRuntime(id, generation),
+    overridesChanged: refreshModuleRuntime,
+    rulesChanged: refreshModuleRuntime,
     scheduleRuleAdoption: (id, generation) => assembly?.adoptAtNextRequest(id, generation) ?? false,
     moduleGenerations: id => assembly?.moduleGenerations(id) ?? [],
-    moduleInstalled: async (id) => {
-      await assembly?.refresh(id)
-    },
-    capabilityChanged: (id) => id === undefined ? assembly?.refresh() : refreshModuleRuntime(id),
-    moduleListChanged: () => assembly?.refresh(),
+    moduleInstalled: refreshModuleRuntime,
+    capabilityChanged: refreshModuleRuntime,
+    moduleListChanged: refreshModuleRuntime,
     schedulePublication: (id, reason) => {
       assembly?.schedule(reason === 'list' ? undefined : id)
     },
+    moduleWarnings: () => assembly?.moduleWarnings() ?? [],
     publicationFailures: () => assembly?.publicationFailures() ?? [],
     ruleDiagnostics: () => assembly?.ruleDiagnostics() ?? emptyRuleDiagnostics(),
     warn: message => warn(ctx, message),
@@ -102,52 +94,44 @@ export function apply(ctx: Context, configIn: Config): void {
 
   ctx.effect(() => ctx.on('llm/adapters-updated', () => invalidateModelCatalog(ctx)))
 
-  const currentSource = (): PromptSettings => ({
-    ...readConfig(),
-    modelsAvailable: getModelsState().available,
-  })
-
   registerTuiSettingsSection(ctx, settingsNs)
-
   const soulKnowledge = installSoulKnowledge(ctx)
-registerTuiCommand(
-  ctx,
-  settingsNs,
-  () => ({ ...currentSource(), enabledModules: enabledModuleIds(modulesDir()).filter((id) => moduleDirExists(modulesDir(), id)) }),
-  getModelsState,
-  () => listAdvertisedModels(ctx),
-  (moduleId) => resolveRequestedModuleDir(modulesDir(), moduleId),
-  async (moduleId, key, value) => {
-    saveModuleParams(modulesDir(), moduleId, { [key]: value }, undefined)
-    await refreshModuleRuntime(moduleId)
-  },
-  (id) => refreshModuleRuntime(id),
-  soulKnowledge,
-)
+  registerTuiCommand(
+    ctx,
+    settingsNs,
+    () => ({
+      modulesEnabled: modulesEnabled(),
+      enabledModules: enabledModuleIds(modulesDir()).filter(id => moduleDirExists(modulesDir(), id)),
+    }),
+    getModelsState,
+    () => listAdvertisedModels(ctx),
+    moduleId => resolveRequestedModuleDir(modulesDir(), moduleId),
+    async (moduleId, key, value) => {
+      saveModuleParams(modulesDir(), moduleId, { [key]: value }, undefined)
+      await refreshModuleRuntime(moduleId)
+    },
+    refreshModuleRuntime,
+    soulKnowledge,
+  )
 
   let needsInitialApply = true
   const applyState = async (): Promise<void> => {
-    const next = currentSource()
-    const nextRuntime: RuntimeOptions = {
-      modulesEnabled: next.modulesEnabled,
-    }
-    const modulesEnabledChanged = runtime.modulesEnabled !== nextRuntime.modulesEnabled
-    if (!needsInitialApply && !modulesEnabledChanged) return
+    const next = modulesEnabled()
+    if (!needsInitialApply && enabled === next) return
     needsInitialApply = false
-
-    Object.assign(runtime, nextRuntime)
+    enabled = next
     await assembly?.refresh()
   }
 
   const moduleToolHost: ModuleToolHost = {
     root: modulesDir(),
     target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
-    rebuild: (id) => refreshModuleRuntime(id),
+    rebuild: refreshModuleRuntime,
   }
   const sessionVariables = installSessionVariables(ctx)
   const soulRuntime = installSoulRuntime(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [], sessionVariables, soulKnowledge)
   ctx.provide(toolServiceName('module-import-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleImportTools(scopeCtx, { ...moduleToolHost, rebuild: async id => { await assembly?.refresh(id) } }),
+    mount: (scopeCtx: Context): (() => void) => registerModuleImportTools(scopeCtx, moduleToolHost),
   })
   ctx.provide(toolServiceName('module-rule-tools'), {
     mount: (scopeCtx: Context): (() => void) => registerModuleRuleTools(scopeCtx, moduleToolHost),
@@ -194,7 +178,7 @@ registerTuiCommand(
       const mounted = createAgentAssembly(actx, {
         moduleRoot: modulesDir(),
         sessionVariables,
-        enabledModules: source => runtime.modulesEnabled
+        enabledModules: source => enabled
           ? enabledModuleIds(modulesDir(), source)
           : [],
         personaCapture,

@@ -1,12 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import type { ModelDetection } from './models.ts'
-import type { PromptSettings } from '../config.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { readModuleRules, editModuleRules } from '../host/module-rules.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { resolveModuleParams } from '../host/module-params.ts'
-import { loadModuleSpec } from '../host/module-spec.ts'
+import { loadModuleMetadataSpec } from '../host/module-spec.ts'
 import { ENGINE_PARAM_DEFINITIONS, type EngineParamKey } from '../shared/engine-params.ts'
 import { modulesEnabledOps } from '../shared/module-settings.ts'
 import { previewModuleDataImport, applyModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
@@ -17,40 +16,33 @@ import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { moduleImportPreview } from '../host/module-package.ts'
 import { userModulesDir } from '../host/module-dirs.ts'
 
-const TUI_GLOBAL_SWITCHES: ReadonlyArray<readonly [key: string, label: string]> = [
-  ['modulesEnabled', '模块运行总开关'],
-]
-
 const TUI_PARAM_SWITCHES = Object.entries(ENGINE_PARAM_DEFINITIONS)
-  .filter(([, definition]) => definition.kind === 'boolean').map(([key]) => [key, key] as const)
+  .filter(([, definition]) => definition.kind === 'boolean').map(([key]) => key)
 
 function readModuleParams(moduleDir: string | undefined): Record<string, unknown> {
   if (moduleDir === undefined || moduleDir.length === 0) return {}
   try {
-    const spec = loadModuleSpec(moduleDir)
+    const spec = loadModuleMetadataSpec(moduleDir)
     return resolveModuleParams(spec, {})
   } catch {
     return {}
   }
 }
 
-type TuiSource = PromptSettings & { enabledModules?: readonly string[] }
+type TuiSource = { modulesEnabled: boolean; enabledModules?: readonly string[] }
 
-function renderTuiStatus(source: TuiSource, params: Record<string, unknown>, rules: RuleDefinition[], moduleId: string | undefined): string {
+function renderTuiStatus(source: TuiSource, modelsAvailable: boolean, params: Record<string, unknown>, rules: RuleDefinition[], moduleId: string | undefined): string {
   const onOff = (value: boolean): string => value ? '开' : '关'
   const paramBoolean = (key: string): boolean => (params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue) === true
   const lines = [
     '提示词工具开关',
     `module                  ${moduleId ?? '（未声明模块目标：用 module <模块id> 声明）'}`,
     `enabledModules          ${source.enabledModules?.length ? source.enabledModules.join('、') : '（无）'}`,
-    ...TUI_GLOBAL_SWITCHES.map(([key, label]) => {
-      const value = source[key as keyof PromptSettings]
-      return `${key.padEnd(22)}${onOff(typeof value === 'boolean' ? value : false)}  ${label}`
+    `${'modulesEnabled'.padEnd(22)}${onOff(source.modulesEnabled)}  模块运行总开关`,
+    ...TUI_PARAM_SWITCHES.map(key => {
+      return `${key.padEnd(22)}${onOff(paramBoolean(key))}  ${key}（模块）`
     }),
-    ...TUI_PARAM_SWITCHES.map(([key, label]) => {
-      return `${key.padEnd(22)}${onOff(paramBoolean(key))}  ${label}（模块）`
-    }),
-    `  modelsAvailable         ${source.modelsAvailable ? '是' : '否（未检测到模型服务商）'}`,
+    `  modelsAvailable         ${modelsAvailable ? '是' : '否（未检测到模型服务商）'}`,
     '行为规则（条件 → 动作）:',
   ]
   for (const rule of rules) {
@@ -176,7 +168,7 @@ export function registerTuiCommand(
         const usage = (): CommandResult => ({
           kind: 'error',
           text: '用法：/prompt-tool status\n' +
-            `      /prompt-tool on|off|toggle <${[...TUI_GLOBAL_SWITCHES, ...TUI_PARAM_SWITCHES].map(([key]) => key).join('|')}>\n` +
+            `      /prompt-tool on|off|toggle <${['modulesEnabled', ...TUI_PARAM_SWITCHES].join('|')}>\n` +
             '      /prompt-tool module <模块id>（声明本次会话主语，随后命令都作用在它上面）\n' +
             '      /prompt-tool module（显示当前声明）\n' +
             '      /prompt-tool knowledge <JSON>（显式moduleId；action=preview|confirm|status；确认须带预览expectedRevision）\n' +
@@ -202,7 +194,7 @@ export function registerTuiCommand(
         const moduleDir = declared === undefined ? '' : (getModuleDirectory?.(declared) ?? '')
         const noTarget = (): CommandResult => ({ kind: 'error', text: declared === undefined
           ? '没有声明模块目标：用 /prompt-tool module <模块id> 声明本次会话主语，或写成 /prompt-tool module <模块id> …'
-          : `未找到模块 ${declared}：模块存储根下没有 ${declared}/module.yml` })
+          : `未找到模块 ${declared}：模块目录不存在或不可用` })
         if (declares && (declared === undefined || moduleDir.length === 0)) return noTarget()
         const commitSubject = (): void => { if (declares && declared !== undefined) sessionSubjects.set(sessionKey, declared) }
         const persistModuleParam = async (key: string, value: unknown): Promise<CommandResult | undefined> => {
@@ -217,8 +209,6 @@ export function registerTuiCommand(
             return { kind: 'error', text: `保存 ${key} 失败：${error instanceof Error ? error.message : String(error)}` }
           }
         }
-        const source = getSource()
-        const params = readModuleParams(moduleDir)
         let snapshot: ReturnType<typeof readModuleRules> | undefined
         try {
           if (moduleDir) snapshot = readModuleRules(moduleDir)
@@ -228,6 +218,8 @@ export function registerTuiCommand(
         const rules = snapshot?.rules ?? []
         if (tokens.length === 0 || tokens[0] === 'status') {
           commitSubject()
+          const source = getSource()
+          const params = readModuleParams(moduleDir)
           const detection = getModelsState()
           const catalog = await getModelCatalog()
           const providersLine = detection.available
@@ -238,7 +230,7 @@ export function registerTuiCommand(
             ? `检测到的模型名: ${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('；')}`
             : '未检测到模型名（adapter 未公布或查询失败）'
           const knowledgeStatus = moduleDir ? knowledge?.()?.status(moduleDir) : undefined
-          return { kind: 'success', text: renderTuiStatus(source, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库：' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON：moduleId、action=preview|confirm|status>' }) }
+          return { kind: 'success', text: renderTuiStatus(source, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库：' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON：moduleId、action=preview|confirm|status>' }) }
         }
         if (tokens[0] === 'config') {
           const { id, action } = parseIdentifierAndAction(
@@ -273,15 +265,11 @@ export function registerTuiCommand(
         const action = tokens[0]
         const key = tokens[1]
         if (action !== 'on' && action !== 'off' && action !== 'toggle') return usage()
-        if (key === undefined
-          || (!TUI_GLOBAL_SWITCHES.some(([candidate]) => candidate === key)
-            && !TUI_PARAM_SWITCHES.some(([candidate]) => candidate === key))) {
-          return usage()
-        }
-        const globalSwitch = TUI_GLOBAL_SWITCHES.some(([candidate]) => candidate === key)
+        const globalSwitch = key === 'modulesEnabled'
+        if (key === undefined || (!globalSwitch && !TUI_PARAM_SWITCHES.includes(key))) return usage()
         if (!globalSwitch && (declared === undefined || moduleDir.length === 0)) return noTarget()
         commitSubject()
-        const currentValue = globalSwitch ? source[key as keyof PromptSettings] : params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
+        const currentValue = globalSwitch ? getSource().modulesEnabled : readModuleParams(moduleDir)[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
         if (typeof currentValue !== 'boolean') {
           return { kind: 'error', text: `${key} 不是布尔开关，不能这样切换` }
         }
@@ -295,7 +283,7 @@ export function registerTuiCommand(
         }
         return { kind: 'success', text: `已把 ${key} 设为 ${next ? '开' : '关'}
 
-${renderTuiStatus(getSource(), readModuleParams(moduleDir), moduleDir ? readModuleRules(moduleDir).rules : [], declared)}` }
+${renderTuiStatus(getSource(), getModelsState().available, readModuleParams(moduleDir), moduleDir ? readModuleRules(moduleDir).rules : [], declared)}` }
       },
     })
   })

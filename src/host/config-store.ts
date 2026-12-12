@@ -132,15 +132,19 @@ export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolea
   })
 }
 
-export function readGlobalLayerSettings(moduleRoot: string): Record<string, unknown> {
-  return readLayerSettings(readStorageConfig(moduleRoot).source.layerSettings)
+export interface ModuleDeployment {
+  source: StorageConfigSnapshot['source']
+  params: Record<string, unknown>
+  error?: string
 }
 
-export function readGlobalLayerSettingsSafe(moduleRoot: string): { params: Record<string, unknown>; error?: string } {
+export function readGlobalLayerSettingsSafe(moduleRoot: string): ModuleDeployment {
+  let source: ModuleDeployment['source'] = {}
   try {
-    return { params: readGlobalLayerSettings(moduleRoot) }
+    source = readStorageConfig(moduleRoot).source
+    return { source, params: readLayerSettings(source.layerSettings) }
   } catch (error) {
-    return { params: {}, error: error instanceof Error ? error.message : String(error) }
+    return { source, params: {}, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
