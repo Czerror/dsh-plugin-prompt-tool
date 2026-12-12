@@ -153,8 +153,8 @@ const canvasIdentities = new WeakMap<Map<string, RuleCanvasView>, Map<string, Ca
 function NodeActions(props: { t: PromptToolTranslate; id: string; index: number; total: number; disabled?: boolean; onMove: (offset: -1 | 1) => void; onRemove: () => void }): ReactNode {
   const { t } = props
   return <>
-    <HintTooltip label={t('rules.moveUp', { id: props.id })}><Button shape="pill" variant="outline" icon aria-label={t('rules.moveUp', { id: props.id })} disabled={props.disabled || props.index === 0} onClick={() => props.onMove(-1)}>↑</Button></HintTooltip>
-    <HintTooltip label={t('rules.moveDown', { id: props.id })}><Button shape="pill" variant="outline" icon aria-label={t('rules.moveDown', { id: props.id })} disabled={props.disabled || props.index === props.total - 1} onClick={() => props.onMove(1)}>↓</Button></HintTooltip>
+    <HintTooltip label={t('rules.moveUp', { id: props.id })}><Button className={css.ruleMove} data-direction="up" icon aria-label={t('rules.moveUp', { id: props.id })} disabled={props.disabled || props.index === 0} onClick={() => props.onMove(-1)}><IconChevronDownOutlineRegular /></Button></HintTooltip>
+    <HintTooltip label={t('rules.moveDown', { id: props.id })}><Button className={css.ruleMove} data-direction="down" icon aria-label={t('rules.moveDown', { id: props.id })} disabled={props.disabled || props.index === props.total - 1} onClick={() => props.onMove(1)}><IconChevronDownOutlineRegular /></Button></HintTooltip>
     <CloseButton label={t('rules.steps.remove', { id: props.id })} disabled={props.disabled} onClick={props.onRemove} />
   </>
 }
@@ -473,7 +473,7 @@ export function RuleStepsPanel(props: {
     const node = id === undefined ? undefined : nodeById.get(id)
     if (!node) return null
     return <div key={node.id} className={css.inspectorNodeRow}>
-      <Button className={css.inspectorNodeLink} onClick={() => context.select(node.id)}>{node.title}</Button>
+      <Button className={css.inspectorNodeLink} onClick={() => context.select(node.id)}><IconChevronDownOutlineRegular />{node.title}</Button>
       {actions}
     </div>
   }
@@ -683,7 +683,11 @@ export function RuleStepsPanel(props: {
       </div>}
       {selectedDescriptor?.kind === 'unknown' && <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} value={selectedDescriptor.value} shape="object"
         fieldKey={`${props.fieldKey}:${selectedDescriptor.path}`} label={t(conditionSelection ? 'triggers.conditionJson' : 'rules.rawAction')} onChange={value => changeAt(selectedDescriptor.path, value)} /></>}
-      {!libraryDetail && <details className={css.propertySummary}><summary>{t('rules.ruleOverview')}</summary><p>{rule.name || rule.id}</p><p>{conditionSummary(t, rule.if)}</p></details>}
+      {!libraryDetail && <details className={css.propertySummary}>
+        <summary>{t('rules.ruleOverview')}<IconChevronDownOutlineRegular className={ui.chevron} /></summary>
+        <p>{rule.name || rule.id}</p>
+        <p>{conditionSummary(t, rule.if)}</p>
+      </details>}
       </div>
       {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
         || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&

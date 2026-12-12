@@ -6,10 +6,10 @@ colors:
   then: "#70d5ad"
   else: "#efc467"
   order: "#9ca7b7"
-  stage: "#0e1116"
-  panel: "#181c23"
-  inspector: "#181f2a"
-  node: "#192230"
+  stage: "#151517"
+  panel: "#232324"
+  inspector: "#232324"
+  node: "#232324"
   list-row: "#1c283a"
   ink: "#e7edf6"
   focus: "#a6c7f6"
@@ -23,12 +23,13 @@ typography:
     fontSize: "13px"
     lineHeight: "20px"
   rule-title:
-    fontSize: "14px"
+    fontSize: "13px"
+    fontWeight: 600
+    lineHeight: "19px"
+  node-title:
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: "20px"
-  node-title:
-    fontSize: "17px"
-    lineHeight: 1.25
   node-kind:
     fontFamily: "system-ui, sans-serif"
     fontSize: "12px"
@@ -36,9 +37,9 @@ typography:
     lineHeight: "18px"
 rounded:
   badge: "5px"
-  row: "6px"
+  row: "8px"
   sm: "8px"
-  panel: "10px"
+  panel: "8px"
   md: "12px"
   pill: "999px"
 spacing:
@@ -71,7 +72,7 @@ components:
     height: "36px"
     padding: "0 34px 0 36px"
   canvas-nav:
-    backgroundColor: "#171c24"
+    backgroundColor: "#232324"
     rounded: "{rounded.panel}"
     padding: "{spacing.xs}"
   module-state:
@@ -81,10 +82,10 @@ components:
   action-node:
     backgroundColor: "{colors.node}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "9px 12px"
+    rounded: "{rounded.sm}"
+    padding: "8px 12px"
   rule-row:
-    backgroundColor: "{colors.list-row}"
+    backgroundColor: "transparent"
     rounded: "{rounded.row}"
     typography: "{typography.rule-title}"
   switch:
@@ -99,17 +100,17 @@ components:
 
 规则工作台围绕点阵画布展开。浅色外观使用冷灰底与白色面板，深色外观使用深灰底与稍亮的面板。顶栏横向排列规则名、所属模块、模块状态和保存反馈。宽度不足时状态换行，失败原因和重试操作另占一行。点击规则名可查看完整身份和规则概览，沿条件和分支定位动作。
 
-左侧列表负责查找和切换，右侧属性栏负责检查和编辑。控件排列紧凑，细边框和阴影交代每一层的位置。名称、开关和状态文字各自回答一个问题。
+左侧列表负责查找和切换，右侧属性栏负责检查和编辑。边框和阴影区分浮动面板与画布。模块和规则的普通行使用透明底色，悬停时显示中性背景，当前行使用强调底色和左侧短竖线。规则状态以实心点和空心点区分启停，同时保留文字。
 
 ## Colors
 
 工作台继承宿主的 `color-scheme`。宿主指定浅色或深色时，界面采用指定外观。宿主选择跟随系统时，工作台随系统切换。切换外观保留编辑状态和画布视角。
 
-顶栏、列表、属性和弹窗共用[工作台颜色变量](src/client/app/workspace/PromptWorkspace.module.css)。正文和控件使用宿主主题色。画布按亮度调整点阵和连线，颜色类别、线型与标签保持一致。页首色值为深色画布的设计参考。
+工作台在[规则工作区](src/client/features/prompts/rules.module.css)内使用宿主的深色底和面板色。顶栏、列表、属性和弹窗共用[工作台颜色变量](src/client/app/workspace/PromptWorkspace.module.css)。正文和控件使用宿主主题色。画布按亮度调整点阵和连线，颜色类别、线型与标签保持一致。页首色值为深色画布的设计参考，`list-row` 对应选中行。
 
 | 对象 | 浅色 | 深色 |
 | --- | --- | --- |
-| 画布 | `#f2f4f7` | `#0e1116` |
+| 画布 | `#f2f4f7` | `#151517` |
 | 条件连线 | `#1f63cf` | `#72aaff` |
 | 成立 | `#137751` | `#70d5ad` |
 | 否则 | `#925809` | `#efc467` |
@@ -126,7 +127,9 @@ components:
 
 ## Typography
 
-名称缺失时显示 ID。列表和顶栏可省略长名称。悬停或用键盘聚焦顶栏的规则名时，提示显示完整规则名、模块名、对应 ID 和规则摘要。属性正文按词折行。
+名称缺失时显示 ID。模块、规则列表及顶栏按可用宽度折行。顶栏与属性栏的超长名称可在原处滚动，给编辑控件留出空间。悬停或用键盘聚焦顶栏的规则名时，提示显示完整规则名、模块名、对应 ID 和规则摘要。属性正文按词折行。
+
+节点首行显示类型图标和名称，根条件右侧标出「规则入口」。标题可折为两行，摘要最多预览两行。选中节点后在属性栏查看完整字段。执行点分组用虚线圈出，选中后显示实线。属性栏的「新建」和「规则概要」都用右侧箭头表示展开状态。
 
 ## Layout
 
@@ -138,12 +141,13 @@ components:
 | 规则工作区 | < 56rem | 动作条件库与节点属性或指令编辑器同时打开时上下排列。 |
 | 规则工作区 | < 768px 且 < 43rem | 规则身份与命令分两行排列。 |
 | 规则工作区 | < 768px 且 < 30rem | 规则列表贴近左右边缘，顶栏紧凑命令以图标显示。 |
+| 规则工作区 | ≥ 64rem | 设置、定义同时显示图标与文字。 |
 
 窄容器初次打开画布时保留可读的局部尺度，作者可以用底栏适配全图。320px 宽属性面板在可用高度足够时让分支和动作留在画布区域；短容器中仍以内部滚动保证属性控件和操作可达。工作台嵌入主区、会话或侧栏时都按各自的容器宽度判断。[面板断点](src/client/features/prompts/rules.module.css) · [图例断点](src/client/features/prompts/rule-canvas.module.css)
 
 ## Elevation & Depth
 
-浮动面板用微蓝的实底遮住后方连线。执行点分组的背景位于连线下方，组内次序和端口仍清晰可见。选中节点带蓝色描边和柔光，直接相连的节点突出各自类型的颜色。键盘焦点另有外圈描边。
+浮动面板用宿主的中性背景遮住后方连线。执行点分组的背景位于连线下方，组内次序和端口仍清晰可见。选中节点带蓝色描边和柔光，直接相连的节点突出各自类型的颜色。键盘焦点另有外圈描边。
 
 ## Motion
 

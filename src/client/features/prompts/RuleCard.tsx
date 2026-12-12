@@ -238,13 +238,13 @@ export function RuleCard(props: {
           </label>
         </span>
         <HintTooltip label={t('rules.ruleSettings')}><span className={css.compactCommand}>
-          <Button variant="outline" shape="pill" aria-label={t('rules.ruleSettings')} aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>
+          <Button aria-label={t('rules.ruleSettings')} aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7M5 2.5v3M9 6.5v3M4 10.5v3" /></svg>
             <span>{t('rules.ruleSettingsButton')}</span>
           </Button>
         </span></HintTooltip>
         <HintTooltip label={t('rules.definition')}><span className={css.compactCommand}>
-          <Button variant="outline" shape="pill" aria-label={t('rules.definition')} aria-expanded={drawer === 'definition'} data-rule-drawer-trigger onClick={event => openDrawer('definition', event.currentTarget)}>
+          <Button aria-label={t('rules.definition')} aria-expanded={drawer === 'definition'} data-rule-drawer-trigger onClick={event => openDrawer('definition', event.currentTarget)}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5.5 4.5-3.5 3.5 3.5 3.5m5-7 3.5 3.5-3.5 3.5m-1-8-3 9" /></svg>
             <span>{t('rules.definition')}</span>
           </Button>

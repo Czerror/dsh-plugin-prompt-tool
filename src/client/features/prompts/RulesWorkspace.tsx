@@ -25,7 +25,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { ModulePickerCards } from '../modules/ModuleSwitcher.tsx'
 import type { ConfigPageBrowse, WorkspaceSidebar } from '../../app/workspace/workspace-browse-state.ts'
-import { IconCloseFillRegular } from '../../ui/icons.tsx'
+import { IconChevronDownOutlineRegular, IconCloseFillRegular } from '../../ui/icons.tsx'
 import { ActivityIcon, BlocksIcon, LibraryBigIcon, ListChecksIcon, PanelLeftCloseIcon } from './canvas-sidebar-icons.tsx'
 import { InstructionFileInspector } from './InstructionFileInspector.tsx'
 import { InstructionCanvas, type CanvasInstructionFile } from './RuleCanvas.tsx'
@@ -313,7 +313,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       const target = index === undefined ? undefined : peers?.[index + delta]
       const label = t(delta < 0 ? 'rules.moveUp' : 'rules.moveDown', { id })
       const unavailable = sortDisabled || entry === undefined || target === undefined || readOnly(entry.moduleId) || readOnly(target.moduleId)
-      return <button key={delta} type="button" className={css.ruleMove} aria-label={label} title={label}
+      return <button key={delta} type="button" className={css.ruleMove} data-direction={delta < 0 ? 'up' : 'down'} aria-label={label} title={label}
         aria-disabled={unavailable} tabIndex={unavailable ? -1 : undefined}
         onClick={event => {
           event.stopPropagation()
@@ -324,7 +324,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             if (saved) setOrderFeedback(t('rules.orderSaved', { id }))
             requestAnimationFrame(() => { if (document.activeElement === document.body) trigger.focus({ preventScroll: true }) })
           })
-        }}>{delta < 0 ? '↑' : '↓'}</button>
+        }}><IconChevronDownOutlineRegular /></button>
     })
   }
   const duplicate = ({ moduleId, draft, editor }: ModuleRuleEditor, rule: RuleDefinition): void => {
@@ -602,12 +602,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       </div>
     </div>
     <div className={css.ruleFilters}>
-      <select className={css.ruleLayerFilter} aria-label={t('rules.layerFilter')} value={view}
-        onChange={event => props.onViewFilterChange?.(event.currentTarget.value)}>
-        <option value="all">{t('rules.all')}</option>
-        <option value="context-activation">{t('rules.worldBook')}</option>
-        {store.meta.layers.map(layer => <option key={layer} value={layer}>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</option>)}
-      </select>
+      <div className={css.ruleLayerFilter}>
+        <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange?.(event.currentTarget.value)}>
+          <option value="all">{t('rules.all')}</option>
+          <option value="context-activation">{t('rules.worldBook')}</option>
+          {store.meta.layers.map(layer => <option key={layer} value={layer}>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</option>)}
+        </select>
+        <IconChevronDownOutlineRegular />
+      </div>
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
         <button type="button" title={t('rules.participatingModules')} aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
         <button type="button" aria-label={t('rules.allModules')} aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
@@ -670,7 +672,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
               select(key)
             }}>
             <strong>{name}</strong>
-            <small>{state}</small>
+            <small data-enabled={entry.value.enabled !== false}>{state}</small>
           </button>
           {showList && selectableWinner && <button type="button" className={css.ruleWinner}
             disabled={winnerDisabled}
