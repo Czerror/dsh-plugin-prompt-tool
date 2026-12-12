@@ -29,6 +29,10 @@ JSON bridge 的统一上限为 32 MiB；原始文件上传独立限制为 64 MiB
 
 禁止将 secrets、token 或大文本放入 settings descriptor。
 
+创建或修改规则时，非法文件标识返回 400 `rules-invalid`。版本冲突仍返回 409。读取设置描述符时，冷请求复用本次脱敏结果里的默认模型。描述符缓存命中时仍读取当前模型。
+
+`/context-activation-diagnostics` 的可选 `preStep` 只来自请求会话的内存快照。动作记录只含模块、规则、动作 ID 和结果；批次可附真实轮次与步骤。无存活会话或没有结果时不返回该字段。诊断不包含文本正文、工具参数、变量值或异常原文。
+
 ## 会话活动
 
 活动路由使用前缀 `/api/prompt-tool/settings`，以真实会话 ID 定位。两条路由共用 loopback、Host 和 Origin 校验。

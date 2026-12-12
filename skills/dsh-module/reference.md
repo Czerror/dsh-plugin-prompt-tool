@@ -61,7 +61,7 @@
 | `tool-gate` | tools/pre-execute 的 allow/deny/ask；reason 属于此动作；工具名用 names 条件 |
 | `tool-result` | tools/post-execute 的 accept/replace/block；另有 edits，具体结构读实现 |
 | `append-context` | 工具结果后追加上下文；续跑用 turn-stop 注入 |
-| `request-params` | agent/request 下游改 patch/unset/replace；unset 需期望值，replace:true 需 provider/model；专用 maxTokens 有 early 依赖 |
+| `request-params` | agent/request 下游改 patch/unset/replace；unset 需期望值，replace:true 需 provider/model，输出上限通过 `patch.maxTokens` 声明 |
 | `request-retry` | llm/stream 检测拒绝前缀后最多重放一次，text/templateFile 给第二次尾部 user 正文；不是网络重试或备用模型切换 |
 | `stream-output` | llm/stream 的 pass/replace，替代 text 不改请求 |
 | `inbox-prepend` | 收件箱前置消息，target 为 next-turn/next-step |
@@ -96,7 +96,7 @@ then:
 
 审批自动决定、文件写入、升级、沙箱软默认等会改变权限边界；按用户授权选择具体 value，不由名称猜开关含义。依赖验证失败或能力不可用时查看诊断与受影响分支，不能通过写 YAML 绕过真实 owner。
 
-`persona.instructionsMaxBytes`、`request-params.maxTokens` 及部分 host-control 依赖官方入口前的 `dsh-plugin-prompt-tool/early` 与发行指纹。具体依赖看能力实现及运行诊断；编译通过不证明 early 已生效。缺接缝时受影响声明暂停，不自行改宿主或重启。
+从 `getRuleEditorMeta().hostControls` 查可用能力、作用范围与编辑初值。不要写入已退役的 `persona.instructionsMaxBytes` 或顶层 `request-params.maxTokens`。
 
 ## 注入层
 
@@ -161,9 +161,9 @@ manifest 的 dirs、files.to、checks.path 限 data/，files.from 限已有 asse
 
 ## 人设与变量
 
-persona 支持 prefix/suffix、complete/includeRuntimeContext、audience、stripDefaultIdentity、instructionsMaxBytes。命中正文按规则和动作顺序分别拼接；字段全省略才继承，显式空串阻止该字段继承，不清其它片段。布尔显式值或指令预算冲突拒绝整组并保旧；全失配/事实不可用回官方，配置/求值/注册错误保最后有效组。includeRuntimeContext:true 只撤本插件抑制。
+persona 支持 prefix/suffix、complete/includeRuntimeContext、audience、stripDefaultIdentity。命中正文按规则和动作顺序分别拼接；字段全省略才继承，显式空串阻止该字段继承，不清其它片段。显式布尔值冲突拒绝整组并保旧；全失配/事实不可用回官方，配置/求值/注册错误保最后有效组。includeRuntimeContext:true 只撤本插件抑制。
 
-stripDefaultIdentity 为 preset/harness，只针对已识别的对应身份正文。instructionsMaxBytes 是正安全整数，依赖见宿主控制。正文与选项归普通规则，不保存顶层 persona 或 personaSources。
+stripDefaultIdentity 为 preset/harness，只针对已识别的对应身份正文。正文与选项归普通规则，不保存顶层 persona 或 personaSources。
 
 裸变量依次取 session→module→global。普通规则手动建立变量；ST 导入才自动登记缺失裸引用为空占位。工作台只编辑 module/global；session 由官方 storageDomain 按来源模块＋真实会话隔离持久化，不随 fork 复制。
 
