@@ -843,7 +843,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       else processSources.set(id, item)
       if (!batchCurrent()) return retryChanged()
     }
-    processControls.retain(ids)
+    const retiring = processControls.retain(ids)
+    if (retiring) {
+      await retiring
+      if (!active) return false
+      if (!batchCurrent()) return retryChanged()
+    }
     for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
     processStamp = stamp
     readSources.clear()
@@ -961,7 +966,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         void serial(() => release(agent.id, agent)).catch(warn)
       }),
     ]
-  ctx.effect(() => () => {
+  const dispose = ctx.effect(() => async () => {
     active = false
     for (const remove of listeners) remove()
     for (const [file, listener] of watched) unwatchFile(file, listener)
@@ -972,10 +977,10 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     processControls.withdraw()
     processSources.clear()
     publicationDependencies = new Map()
-    return publication.dispose().then(() => pending).then(async () => {
-      await processControls.dispose()
-      for (const id of mounts.keys()) await release(id)
-    })
+    await publication.dispose()
+    await pending
+    await processControls.dispose()
+    for (const id of mounts.keys()) await release(id)
   }, 'prompt-tool assembly runtime')
   let existing: readonly Agent[] = []
   try { existing = ctx.get('agents')?.list() ?? [] } catch (error) { warn(error) }
@@ -1028,21 +1033,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         throw new AggregateError([error], `运行时配装更新失败：${failureReason(error)}`)
       }
     },
-    dispose: async () => {
-      active = false
-      for (const remove of listeners) remove()
-      for (const [file, listener] of watched) unwatchFile(file, listener)
-      watched.clear()
-      readSources.clear()
-      deferredRules.clear()
-      knownAgents.clear()
-      processControls.withdraw()
-      processSources.clear()
-      publicationDependencies = new Map()
-      await publication.dispose()
-      await pending
-      await processControls.dispose()
-      for (const id of mounts.keys()) await release(id)
-    },
+    dispose,
   }
 }

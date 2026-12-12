@@ -20,7 +20,7 @@ export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => vo
         return Array.isArray(path) && path.length > 0 && typeof path[0] === 'string' && PARAM_KEYS.has(path[0])
       })
       if (paramOp !== undefined) {
-        tx.write(400, { ok: false, code: 'settings-rejected', message: '引擎参数不进 settings：模块自己的写 module.yml、指令卡的全局层写 config.yml，请用设置页保存（/param-overrides）' })
+        tx.write(400, { ok: false, code: 'settings-rejected', message: '请通过设置页保存引擎参数（/param-overrides）。模块参数写入 rules/_settings.yml，全局参数写入 config.yml。' })
         return
       }
       const expectedRevision = typeof record.expectedRevision === 'number' ? record.expectedRevision : undefined
@@ -36,7 +36,7 @@ export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => vo
         return
       }
       runtime.descriptor.invalidate()
-      const descriptor = runtime.descriptor.find()
+      const { descriptor } = runtime.descriptor.read()
       if (descriptor === undefined) {
         tx.write(500, { ok: false, code: 'settings-rejected', message: 'prompt-tool settings namespace was disposed after mutate' })
         return
