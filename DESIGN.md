@@ -6,10 +6,10 @@ colors:
   then: "#70d5ad"
   else: "#efc467"
   order: "#9ca7b7"
-  stage: "#0e1116"
-  panel: "#181c23"
-  inspector: "#181f2a"
-  node: "#192230"
+  stage: "#151517"
+  panel: "#232324"
+  inspector: "#232324"
+  node: "#232324"
   list-row: "#1c283a"
   ink: "#e7edf6"
   focus: "#a6c7f6"
@@ -27,9 +27,9 @@ typography:
     fontWeight: 600
     lineHeight: "19px"
   node-title:
-    fontSize: "16px"
+    fontSize: "15px"
     fontWeight: 600
-    lineHeight: "22px"
+    lineHeight: "20px"
   node-kind:
     fontFamily: "system-ui, sans-serif"
     fontSize: "12px"
@@ -39,7 +39,7 @@ rounded:
   badge: "5px"
   row: "8px"
   sm: "8px"
-  panel: "10px"
+  panel: "8px"
   md: "12px"
   pill: "999px"
 spacing:
@@ -72,7 +72,7 @@ components:
     height: "36px"
     padding: "0 34px 0 36px"
   canvas-nav:
-    backgroundColor: "#171c24"
+    backgroundColor: "#232324"
     rounded: "{rounded.panel}"
     padding: "{spacing.xs}"
   module-state:
@@ -82,8 +82,8 @@ components:
   action-node:
     backgroundColor: "{colors.node}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "9px 12px"
+    rounded: "{rounded.sm}"
+    padding: "8px 12px"
   rule-row:
     backgroundColor: "transparent"
     rounded: "{rounded.row}"
@@ -106,11 +106,11 @@ components:
 
 工作台继承宿主的 `color-scheme`。宿主指定浅色或深色时，界面采用指定外观。宿主选择跟随系统时，工作台随系统切换。切换外观保留编辑状态和画布视角。
 
-顶栏、列表、属性和弹窗共用[工作台颜色变量](src/client/app/workspace/PromptWorkspace.module.css)。正文和控件使用宿主主题色。画布按亮度调整点阵和连线，颜色类别、线型与标签保持一致。页首色值为深色画布的设计参考，`list-row` 对应选中行。
+工作台在[规则工作区](src/client/features/prompts/rules.module.css)内使用宿主的深色底和面板色。顶栏、列表、属性和弹窗共用[工作台颜色变量](src/client/app/workspace/PromptWorkspace.module.css)。正文和控件使用宿主主题色。画布按亮度调整点阵和连线，颜色类别、线型与标签保持一致。页首色值为深色画布的设计参考，`list-row` 对应选中行。
 
 | 对象 | 浅色 | 深色 |
 | --- | --- | --- |
-| 画布 | `#f2f4f7` | `#0e1116` |
+| 画布 | `#f2f4f7` | `#151517` |
 | 条件连线 | `#1f63cf` | `#72aaff` |
 | 成立 | `#137751` | `#70d5ad` |
 | 否则 | `#925809` | `#efc467` |
@@ -127,9 +127,9 @@ components:
 
 ## Typography
 
-名称缺失时显示 ID。列表和顶栏可省略长名称。悬停或用键盘聚焦顶栏的规则名时，提示显示完整规则名、模块名、对应 ID 和规则摘要。属性正文按词折行。
+名称缺失时显示 ID。模块、规则列表及顶栏按可用宽度折行。顶栏与属性栏的超长名称可在原处滚动，给编辑控件留出空间。悬停或用键盘聚焦顶栏的规则名时，提示显示完整规则名、模块名、对应 ID 和规则摘要。属性正文按词折行。
 
-节点首行显示类型图标和名称，根条件右侧标出「规则入口」。标题独占下一行，摘要最多显示两行。执行点分组用虚线圈出，选中后显示实线。属性栏的「新建」和「规则概要」都用右侧箭头表示展开状态。
+节点首行显示类型图标和名称，根条件右侧标出「规则入口」。标题可折为两行，摘要最多预览两行。选中节点后在属性栏查看完整字段。执行点分组用虚线圈出，选中后显示实线。属性栏的「新建」和「规则概要」都用右侧箭头表示展开状态。
 
 ## Layout
 
@@ -147,7 +147,7 @@ components:
 
 ## Elevation & Depth
 
-浮动面板用微蓝的实底遮住后方连线。执行点分组的背景位于连线下方，组内次序和端口仍清晰可见。选中节点带蓝色描边和柔光，直接相连的节点突出各自类型的颜色。键盘焦点另有外圈描边。
+浮动面板用宿主的中性背景遮住后方连线。执行点分组的背景位于连线下方，组内次序和端口仍清晰可见。选中节点带蓝色描边和柔光，直接相连的节点突出各自类型的颜色。键盘焦点另有外圈描边。
 
 ## Motion
 

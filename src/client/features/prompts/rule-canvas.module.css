@@ -6,9 +6,7 @@
   overflow: clip;
   touch-action: none;
   cursor: grab;
-  background:
-    radial-gradient(var(--pt-dot) .65px, transparent .95px) 0 0 / 20px 20px,
-    radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--pt-condition) 3%, transparent), transparent 74%) var(--pt-canvas);
+  background: radial-gradient(var(--pt-dot) .7px, transparent 1px) 0 0 / 20px 20px var(--pt-stage);
 }
 .stage:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .stage:active { cursor: grabbing; }
@@ -24,9 +22,9 @@
 .edges .else path { stroke-dasharray: 7 5; }
 .edges .order path { stroke-dasharray: 2 4; }
 .arrow { fill: var(--pt-text); fill: context-stroke; }
-.shortDirection { fill: var(--pt-text); stroke: var(--pt-canvas); stroke-linejoin: round; }
-.inPort { fill: var(--pt-canvas); stroke: var(--edge-color); stroke-width: 2.5; }
-.outPort { fill: var(--edge-color); stroke: var(--pt-canvas); stroke-width: 1.5; }
+.shortDirection { fill: var(--pt-text); stroke: var(--pt-stage); stroke-linejoin: round; }
+.inPort { fill: var(--pt-stage); stroke: var(--edge-color); stroke-width: 2.5; }
+.outPort { fill: var(--edge-color); stroke: var(--pt-stage); stroke-width: 1.5; }
 .edgeLabel rect { fill: color-mix(in srgb, var(--edge-color) 6%, var(--pt-panel)); stroke: color-mix(in srgb, var(--edge-color) 55%, var(--pt-panel)); }
 .edgeLabel[data-emphasis=active] rect { fill: color-mix(in srgb, var(--edge-color) 16%, var(--pt-panel)); stroke: var(--edge-color); stroke-width: 2; }
 .world[data-link-focus] .edgeLabel:not([data-emphasis]) rect { stroke: var(--pt-border-strong); }
@@ -39,15 +37,15 @@
   display: grid;
   grid-template:
     "mark kind" 22px
-    "title title" 22px
+    "title title" auto
     "summary summary" minmax(0, 1fr)
     / 22px minmax(0, 1fr);
-  gap: 5px 7px;
+  gap: 4px 7px;
   block-size: 112px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border: 0.5px solid color-mix(in srgb, var(--node-accent) 18%, var(--pt-border));
-  border-radius: var(--dsw-radius-md, 12px);
-  background: var(--pt-panel);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--pt-floating-panel);
   color: var(--pt-text);
   text-align: start;
   cursor: grab;
@@ -62,7 +60,7 @@
   align-content: center;
 }
 .node:active { cursor: grabbing; }
-.region { position: absolute; padding: 12px 16px; text-align: start; display: flex; align-items: flex-start; border: 0.5px solid transparent; border-radius: var(--dsw-radius-md, 12px); background: transparent; color: var(--pt-muted); }
+.region { position: absolute; padding: 12px 16px; text-align: start; display: flex; align-items: flex-start; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); }
 .region::before {
   content: "";
   position: absolute;
@@ -88,7 +86,7 @@
 }
 .world[data-link-focus] .node:where(:not([data-emphasis], [data-drop-ready], :focus-visible)) {
   border-color: var(--pt-border);
-  background: color-mix(in srgb, var(--pt-panel) 65%, var(--pt-canvas));
+  background: color-mix(in srgb, var(--pt-panel) 65%, var(--pt-stage));
   color: var(--pt-muted);
   box-shadow: none;
 }
@@ -114,12 +112,12 @@
 .node[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; rotate: none; }
 .node[data-node-kind=action]::before { border-radius: 2px; rotate: none; }
 .node[data-emphasis=selected]::before { background: var(--node-accent); }
-.node strong { grid-area: title; align-self: center; font: 600 16px/22px system-ui, sans-serif; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.node span { grid-area: summary; align-self: start; color: var(--pt-muted); font: 13px/18px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.node strong { grid-area: title; align-self: center; font: 600 15px/20px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.node span { grid-area: summary; min-block-size: 0; align-self: start; max-block-size: 100%; color: var(--pt-muted); font: 13px/18px system-ui, sans-serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .node small { grid-area: kind; display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--node-accent) 72%, var(--pt-text)); font: 600 12px/18px system-ui, sans-serif; }
-.ruleEntry { margin-inline-start: auto; padding-inline: 6px; border-radius: var(--dsw-radius-xs, 4px); color: var(--pt-accent); background: var(--pt-selected); font-weight: 600; }
+.ruleEntry { margin-inline-start: auto; padding-inline: 6px; border-radius: var(--dsw-radius-xs, 4px); white-space: nowrap; color: var(--pt-accent); background: var(--pt-selected); font-weight: 600; }
 .instructionsOnly { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
-.instructionCard { box-sizing: border-box; position: absolute; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 0.5px solid var(--pt-border-strong); border-radius: 9px; background: var(--pt-panel); color: var(--pt-text); text-align: start; cursor: pointer; box-shadow: 0 5px 14px var(--pt-shadow); }
+.instructionCard { box-sizing: border-box; position: absolute; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); color: var(--pt-text); text-align: start; cursor: pointer; box-shadow: 0 5px 14px var(--pt-shadow); }
 .instructionCard[data-enabled=false] { border-style: dashed; }
 .instructionCard:not([aria-pressed=true]):hover { border-color: var(--pt-accent); background: var(--pt-hover); }
 .instructionCard:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
@@ -130,7 +128,7 @@
 .fileCopy strong { font: 650 15px/20px system-ui, sans-serif; }
 .fileCopy small { color: var(--pt-muted); font: 11px/16px ui-monospace, monospace; }
 .fileCopy span { color: var(--pt-muted); font: 12px/17px system-ui, sans-serif; }
-.dock { position: absolute; inset: auto auto 12px 12px; z-index: 5; max-inline-size: calc(100% - 24px); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--dsw-radius-md, 12px); color: var(--pt-text); }
+.dock { position: absolute; inset: auto auto 12px 12px; z-index: 5; max-inline-size: calc(100% - 24px); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--dsw-radius-sm, 8px); color: var(--pt-text); }
 .dock, .keysPanel, .edgeNotices {
   border: 0.5px solid var(--pt-floating-border);
   background: var(--pt-floating-panel);
@@ -155,10 +153,10 @@
 .inKey::before, .outKey::before { content: ""; inline-size: 9px; block-size: 9px; border-radius: 50%; corner-shape: round; border: 2px solid currentColor; }
 .outKey::before { background: currentColor; }
 .dock .legendToggle { display: none; }
-.keysPanel { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: 100%; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); }
+.keysPanel { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: 100%; padding: 10px 12px; border-radius: var(--dsw-radius-sm, 8px); }
 .keysPanel p { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
 .dock .edgeNoticeButton { color: var(--pt-warn); white-space: nowrap; }
-.edgeNotices { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: min(28rem, 100%); max-block-size: min(14rem, 40vh); margin: 0; overflow: auto; padding: 8px 12px 8px 28px; border-radius: var(--dsw-radius-md, 12px); overflow-wrap: anywhere; }
+.edgeNotices { position: absolute; inset: auto auto calc(100% + 6px) 0; inline-size: max-content; max-inline-size: min(28rem, 100%); max-block-size: min(14rem, 40vh); margin: 0; overflow: auto; padding: 8px 12px 8px 28px; border-radius: var(--dsw-radius-sm, 8px); overflow-wrap: anywhere; }
 .edgeNotices:focus-visible { outline: 2px solid var(--pt-focus); }
 .edgeNotices [data-emphasis=active] { font-weight: 600; }
 .keysPanel kbd { padding: 2px 6px; border: 0.5px solid var(--pt-border); border-radius: 5px; background: var(--pt-fill); font: 12px/16px ui-monospace, monospace; white-space: nowrap; }
@@ -187,7 +185,7 @@
     margin: 0;
     padding: 12px;
     border: 0.5px solid var(--pt-floating-border);
-    border-radius: var(--dsw-radius-md, 12px);
+    border-radius: var(--dsw-radius-sm, 8px);
     background: var(--pt-floating-panel);
     box-shadow: var(--pt-floating-shadow);
   }

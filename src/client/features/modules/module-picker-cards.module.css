@@ -9,8 +9,8 @@
 .row:hover { background: var(--pt-hover); }
 .card[data-active] .row { background: var(--pt-selected); }
 .card[data-active] .row::before { content: ''; position: absolute; inset-inline-start: 2px; inset-block: 25%; border-inline-start: 3px solid var(--pt-focus); border-radius: 2px; }
-.name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; overflow: hidden; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 3px 4px; background: transparent; color: inherit; font: 13px/18px system-ui, sans-serif; text-align: start; cursor: pointer; }
-.name strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 3px 4px; background: transparent; color: inherit; font: 13px/18px system-ui, sans-serif; text-align: start; cursor: pointer; }
+.name strong { min-inline-size: 0; overflow-wrap: anywhere; font-weight: 600; }
 .name:disabled { cursor: default; color: var(--pt-muted); }
 .name:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .switchLabel { flex: none; display: flex; align-items: center; color: var(--pt-muted); cursor: pointer; }
@@ -22,7 +22,7 @@
 .card > .warning { padding: 4px 4px 4px 12px; }
 .rules { display: grid; gap: 2px; min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
 .rules li { min-inline-size: 0; }
-.rules button { display: block; width: 100%; min-block-size: 30px; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.rules button { display: block; width: 100%; min-block-size: 30px; padding: 4px 8px; overflow-wrap: anywhere; text-align: start; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .rules button:hover:not(:disabled), .rules button:focus-visible { background: var(--pt-hover); }
 .rules button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .rules button:disabled { opacity: .5; cursor: default; }

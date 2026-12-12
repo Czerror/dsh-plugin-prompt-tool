@@ -324,7 +324,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             if (saved) setOrderFeedback(t('rules.orderSaved', { id }))
             requestAnimationFrame(() => { if (document.activeElement === document.body) trigger.focus({ preventScroll: true }) })
           })
-        }} />
+        }}><IconChevronDownOutlineRegular /></button>
     })
   }
   const duplicate = ({ moduleId, draft, editor }: ModuleRuleEditor, rule: RuleDefinition): void => {
