@@ -19,6 +19,8 @@
 .unknown { flex-basis: 100%; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .trigger { display: flex; justify-content: space-between; gap: 8px; max-inline-size: 100%; min-inline-size: 0; text-align: start; }
 .trigger span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trigger.legacyValue { block-size: auto; padding-block: 6px; }
+.trigger.legacyValue span { white-space: normal; overflow-wrap: anywhere; }
 .trigger svg { flex: none; color: var(--pt-muted); }
 .trigger[aria-expanded=true] { anchor-name: --canvas-choice; outline: 1px solid var(--pt-accent); outline-offset: -1px; }
 .trigger[aria-expanded=true] svg { color: var(--pt-accent); rotate: 180deg; }

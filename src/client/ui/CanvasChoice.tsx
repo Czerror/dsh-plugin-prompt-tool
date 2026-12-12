@@ -141,6 +141,8 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
   const commit = useContext(AutoSaveSelection)
   const selected = props.options.find(option => option.value === props.value)
   const display = selected?.label ?? (props.value || props.placeholder || t('choice.empty'))
+  const showRadios = !open && !props.onOpen && props.options.length > 0 && props.options.length <= 4 && !props.options.some(option => option.group)
+  const unknownId = !selected && (showRadios || props.value) ? `${id}-unknown` : undefined
   const choose = (value: string): void => {
     if (props.disabled || trigger.current?.matches(':disabled')) return
     if (open) {
@@ -154,13 +156,12 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
   const attrs = {
     id: props.id, 'aria-label': props.ariaLabel,
     'aria-labelledby': props['aria-labelledby'], 'aria-invalid': props['aria-invalid'],
-    'aria-describedby': props['aria-describedby'],
+    'aria-describedby': [props['aria-describedby'], unknownId].filter(Boolean).join(' ') || undefined,
   }
 
-  if (!open && !props.onOpen && props.options.length > 0 && props.options.length <= 4 && !props.options.some(option => option.group)) {
-    return <div {...attrs} role="radiogroup" aria-disabled={props.disabled} className={clsx(css.radios, props.className)}
-      aria-describedby={selected ? attrs['aria-describedby'] : [attrs['aria-describedby'], `${id}-unknown`].filter(Boolean).join(' ')}>
-      {!selected && <span id={`${id}-unknown`} className={css.unknown}>{display}</span>}
+  if (showRadios) {
+    return <div {...attrs} role="radiogroup" aria-disabled={props.disabled} className={clsx(css.radios, props.className)}>
+      {!selected && <span id={unknownId} className={css.unknown}>{display}</span>}
       {props.options.map(option => <label key={option.value} className={css.radio}>
         <input type="radio" name={id} value={option.value} checked={props.value === option.value}
           disabled={props.disabled || option.disabled} onChange={() => choose(option.value)} />
@@ -193,7 +194,7 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
     else (items[at - 1] ?? items.at(-1))?.focus()
   }
   return <>
-    <Button {...attrs} ref={trigger} variant="outline" size={props.compact ? 'sm' : 'md'} className={clsx(css.trigger, props.className)}
+    <Button {...attrs} ref={trigger} variant="outline" size={props.compact ? 'sm' : 'md'} className={clsx(css.trigger, unknownId && css.legacyValue, props.className)}
       disabled={props.disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
       popoverTarget={`${id}-panel`} onKeyDown={event => {
         if (event.nativeEvent.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
@@ -201,7 +202,7 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
         event.stopPropagation()
         if (!open) event.currentTarget.click()
       }}>
-      <span>{display}</span><IconChevronDownOutlineRegular />
+      <span id={unknownId}>{display}</span><IconChevronDownOutlineRegular />
     </Button>
     <div ref={panel} id={`${id}-panel`} popover="auto" className={css.dropdown} style={position ?? { visibility: 'hidden' }}
       onToggle={event => {
