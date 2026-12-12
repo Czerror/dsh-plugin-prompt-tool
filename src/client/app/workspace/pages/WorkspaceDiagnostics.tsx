@@ -29,7 +29,7 @@ export function WorkspaceDiagnostics(props: {
   return <section className={css.card} aria-label={t('diagnostics.title')}>
       <header className={css.header}>
         <h2>{t('rules.sidebarDiagnostics')}</h2>
-        <span className={css.stamp} role="status" aria-atomic="true" title={lastRun}>
+        <span className={css.stamp} role="status" aria-atomic="true" data-action-hint={lastRun}>
           <StatusDot tone={message ? 'warning' : time && !snapshot.busy ? 'success' : 'neutral'} />
           {time ? <time aria-label={lastRun} dateTime={time.toISOString()}>{time.toLocaleTimeString(undefined, { hourCycle: 'h23' })}</time>
             : snapshot.busy ? t('diagnostics.running') : t('diagnostics.never')}

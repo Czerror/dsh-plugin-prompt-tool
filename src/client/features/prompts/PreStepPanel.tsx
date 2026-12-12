@@ -37,11 +37,12 @@ export function PreStepPanel(props: {
     return () => cancelAnimationFrame(frame)
   }, [returnTarget, onReturnFocus])
   const count = batch.records.length
-  const step = batch.turn !== undefined && batch.step !== undefined &&
-    <span title={t('diagnostics.batchStep', { turn: batch.turn, step: batch.step })}>T{batch.turn} S{batch.step}</span>
+  const step = batch.turn !== undefined && batch.step !== undefined
+    ? t('diagnostics.batchStep', { turn: batch.turn, step: batch.step }) : undefined
   return <div className={css.batch}>
     <DiagnosticGroup label={t('diagnostics.batch')} open={open} onToggle={() => setOpen(!open)} triggerRef={section}
-      meta={<><strong>{t('diagnostics.actionCount', { count: batch.truncated ? `${count}+` : count })}</strong>{step}</>}>
+      hint={step} meta={<><strong>{t('diagnostics.actionCount', { count: batch.truncated ? `${count}+` : count })}</strong>
+        {step && <span>T{batch.turn} S{batch.step}</span>}</>}>
       {() => {
         if (!count) return <p className={css.notice}>{t('diagnostics.batchEmpty')}</p>
         const needle = query.trim().toLowerCase()
