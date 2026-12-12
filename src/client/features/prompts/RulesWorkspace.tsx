@@ -667,36 +667,38 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         return <li key={key} data-module-id={id}
           data-group-start={startsGroup || undefined} data-group-end={entries[index + 1]?.moduleId !== id || undefined}>
           {startsGroup && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
-          <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
-            onClick={event => {
-              closeRightEditor()
-              if (key !== expanded) saveSelected.current?.()
-              lastButton.current = event.currentTarget
-              focus.current = 'detail'
-              select(key)
-            }}>
-            <strong data-hint-text>{name}</strong>
-            <small data-enabled={entry.value.enabled !== false}>{state}</small>
-          </button>
-          {showList && selectableWinner && <button type="button" className={css.ruleWinner}
-            disabled={winnerDisabled}
-            aria-label={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
-            title={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
-            onClick={event => {
-              event.stopPropagation()
-              const module = store.meta.modules?.find(item => item.id === id)
-              if (module?.enabled !== true || !canEditSubject({ modulesEnabled: store.getFields().modulesEnabled, moduleFacts: module.facts })
-                || getEnableState().busy || order.busy) return
-              if (pendingWinner) {
-                if (draft.busy === undefined && draft.activationPending === entry.value.id
-                  && ruleFeedback(draft, editor, t).activationTarget === entry.value.id) retryRules({ moduleId: id, draft, editor }, entry.value.id)
-              } else if (!winnerBlocked(draft)) {
-                const rule = entry.value
-                if (rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
-                retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
-              }
-            }}>{pendingWinner ? '↻' : '✓'}</button>}
-          {showList && moveButtons(row.identity, orderEntry, `${id} / ${name}`)}
+          <div className={css.ruleRow}>
+            <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
+              onClick={event => {
+                closeRightEditor()
+                if (key !== expanded) saveSelected.current?.()
+                lastButton.current = event.currentTarget
+                focus.current = 'detail'
+                select(key)
+              }}>
+              <strong data-hint-text>{name}</strong>
+              <small data-enabled={entry.value.enabled !== false}>{state}</small>
+            </button>
+            {showList && selectableWinner && <button type="button" className={css.ruleWinner}
+              disabled={winnerDisabled}
+              aria-label={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
+              title={t(pendingWinner ? 'rules.resumeWinner' : 'rules.selectWinner', { id: entry.value.id })}
+              onClick={event => {
+                event.stopPropagation()
+                const module = store.meta.modules?.find(item => item.id === id)
+                if (module?.enabled !== true || !canEditSubject({ modulesEnabled: store.getFields().modulesEnabled, moduleFacts: module.facts })
+                  || getEnableState().busy || order.busy) return
+                if (pendingWinner) {
+                  if (draft.busy === undefined && draft.activationPending === entry.value.id
+                    && ruleFeedback(draft, editor, t).activationTarget === entry.value.id) retryRules({ moduleId: id, draft, editor }, entry.value.id)
+                } else if (!winnerBlocked(draft)) {
+                  const rule = entry.value
+                  if (rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
+                  retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
+                }
+              }}>{pendingWinner ? '↻' : '✓'}</button>}
+            {showList && moveButtons(row.identity, orderEntry, `${id} / ${name}`)}
+          </div>
         </li>
       })}
     </ul>}
