@@ -36,7 +36,7 @@
 
 ## 安装
 
-插件 `6.5.0` 最低支持 DSH `0.3.0-alpha.1`。使用 DSH `0.2.3-alpha.4` 的部署可保留插件 `6.4.0`，使用 `0.2.2-rc.2` 的部署请保留插件 `6.3.1`。CLI 需要 Node.js `^24.22.3 || >=26.13.1` 和 PATH 中可用的 pnpm。自行维护预设或 overlay 的部署，请将 `tool-executor-native`、`tool-executor-ptc` 行及其 `@deepseek-ai/dsh-*` 包名分别改为 `tool-registry-native`、`tool-registry-ptc`。插件自带的装配随包更新。[完整要求](package.json) · [升级说明](CHANGELOG.md)
+当前源码最低支持 DSH `0.3.0-rc.1`。使用 DSH `0.3.0-alpha.1` 的部署可保留插件 `6.5.0`。使用 DSH `0.2.3-alpha.4` 的部署可保留插件 `6.4.0`，使用 `0.2.2-rc.2` 的部署请保留插件 `6.3.1`。CLI 需要 Node.js `^24.22.3 || >=26.13.1` 和 PATH 中可用的 pnpm。自行维护预设或 overlay 的部署，请将 `tool-executor-native`、`tool-executor-ptc` 行及其 `@deepseek-ai/dsh-*` 包名分别改为 `tool-registry-native`、`tool-registry-ptc`。插件自带的装配随包更新。[完整要求](package.json) · [升级说明](CHANGELOG.md)
 
 从启用早期入口的部署升级时，请先从启动器的预加载参数中移除 `dsh-plugin-prompt-tool/early`，再按正常流程启动 DSH。插件管理器继续装配普通入口。被退役字段会在保存校验或规则诊断中指出规则与字段，按[宿主控制动作](docs/subsystems/engine-host-controls.md)核对适用行为。
 
