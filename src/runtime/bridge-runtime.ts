@@ -10,7 +10,6 @@ import type { ModuleDeployment } from '../host/config-store.ts'
 import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
-import { readOfficialOrderSegments, type OfficialOrderLookup } from '../shared/official-orders.ts'
 import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { moduleDeclarations } from '../host/module-declarations.ts'
@@ -270,12 +269,6 @@ function mergeModuleConfigFallbacks(params: Record<string, unknown>, facts: Modu
   }
 }
 
-export interface BridgeRuntimeOptions {
-  ctx: Context
-  deps: BridgeDeps
-  ns: string
-}
-
 export interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
 }
@@ -317,8 +310,8 @@ export interface BridgeRuntime {
   refreshVariables(dir: string): Promise<ModuleVariablesResult>
 }
 
-export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntime {
-  const { ctx, deps, ns } = options
+export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
+  const { ns } = deps
 
   let scopeRef: Context | undefined
   let agentScopeRef: Context | undefined
@@ -326,7 +319,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
   let cachedDescriptor: SettingsDescriptor | undefined
   let cachedAt = 0
   const DESCRIPTOR_TTL_MS = 30_000
-  let warnedOfficialOrders = false
   const pendingVariableSettings = new Map<string, string>()
 
   const attached = <T>(value: T | undefined, label: string): T => {
@@ -445,16 +437,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
       ...(relatedLayers === undefined ? {} : { relatedLayers }),
       hook,
     }))
-    const systemPrompt = settingsContext().get?.('systemPrompt') as OfficialOrderLookup | undefined
-    const officialOrders = systemPrompt === undefined ? undefined : readOfficialOrderSegments(systemPrompt)
-    if (officialOrders === undefined) {
-      if (!warnedOfficialOrders) {
-        warnedOfficialOrders = true
-        ctx.logger?.warn('prompt-tool: 无法读取官方装配档位（systemPrompt 服务缺失或档位名不匹配），本次不下发 order 刻度')
-      }
-    } else {
-      meta.officialOrders = officialOrders
-    }
     return meta
   }
 
@@ -480,7 +462,6 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     const modelCatalog = peekModelCatalog(settingsContext())
     let moduleParams: Record<string, unknown> | undefined
     let moduleFacts: ModuleFacts | undefined
-    let templatePreStepCount = 0
     if (activeDir.length > 0) {
       try {
         const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
@@ -494,20 +475,14 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
           mergeModuleConfigFallbacks(moduleParams, facts)
         }
         moduleFacts = moduleFactsView(facts)
-        if (declaresAny(declares, ['rules'])) {
-          try { templatePreStepCount = loadModuleDefinition(activeDir).rules.filter(rule => rule.layer === 'pre-step').length }
-          catch {}
-        }
       } catch (error) {
         if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
-        templatePreStepCount = 0
       }
     }
     return {
       moduleParams,
       moduleFacts,
       hostDefaultModel,
-      templatePreStepCount,
       modelsAvailable: detection.available,
       providers: detection.providers,
       modelCatalog,

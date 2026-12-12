@@ -1,6 +1,5 @@
 import type { EngineMetaLayerContract, ModuleSummary, PromptConfigSourceView, StConversionReport, StOrderGroupCandidate } from '../shared/bridge-contract.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
-import type { OfficialOrdersView } from '../shared/official-orders.ts'
 import type { AssetImportRequest, AssetSummary } from '../shared/asset-transfer.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 
@@ -73,7 +72,6 @@ export type LayerFieldPolicyKey = (typeof LAYER_FIELD_POLICY_KEYS)[number]
 export type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
 
 export interface EngineMeta extends EngineMetaLayerContract {
-  officialOrders?: OfficialOrdersView
   modules?: ModuleSummary[]
   moduleWarnings?: string[]
   publicationFailures?: readonly PublicationFailure[]

@@ -12,7 +12,6 @@ import {
   isRepoLocalResolution,
   moduleImportEdges,
   importContractProblems,
-  officialOrderContractProblems,
 } from './host-contracts-lib.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -130,23 +129,6 @@ for (const [name] of Object.entries(manifest.devDependencies ?? {})) {
 }
 for (const problem of enginesDshProblems(manifest.engines?.dsh, dshVersions)) {
   failures.push(`engines.dsh: ${problem}`)
-}
-
-const promptPackage = installedPackage('@deepseek-ai/dsh-system-prompt')
-if (promptPackage !== undefined) {
-  try {
-    const promptManifest = JSON.parse(readFileSync(join(promptPackage.dir, 'package.json'), 'utf8'))
-    const typesFile = promptManifest.types
-    if (typeof typesFile !== 'string') throw new Error('发布包缺少 types 入口')
-    const officialSource = readFileSync(join(promptPackage.dir, typesFile), 'utf8')
-    const pluginSource = readFileSync(join(root, 'src/shared/official-orders.ts'), 'utf8')
-    for (const problem of officialOrderContractProblems(officialSource, pluginSource)) {
-      failures.push(`official-orders: ${problem}`)
-    }
-    console.log(`官方档位来源：@deepseek-ai/dsh-system-prompt@${promptPackage.version} ${shortTarget(realpathSync(join(promptPackage.dir, typesFile)))}`)
-  } catch (error) {
-    failures.push(`official-orders: 无法验证发布类型（${String(error?.message ?? error)}）`)
-  }
 }
 
 const width = (values) => values.reduce((max, value) => Math.max(max, value.length), 0)

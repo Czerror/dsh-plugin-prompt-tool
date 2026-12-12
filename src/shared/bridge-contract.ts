@@ -5,7 +5,6 @@ import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-c
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
 import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './engine-capabilities.ts'
-import type { OfficialOrdersView } from './official-orders.ts'
 import { isModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,
@@ -290,14 +289,13 @@ export interface PromptConfigSourceView {
 }
 
 export interface BridgeMetaSection {
-  meta: Record<string, unknown> & EngineMetaLayerContract & { officialOrders?: OfficialOrdersView; publicationFailures?: readonly PublicationFailure[] }
+  meta: Record<string, unknown> & EngineMetaLayerContract & { publicationFailures?: readonly PublicationFailure[] }
 }
 
 export interface BridgeSessionExtras {
   moduleParams?: Record<string, unknown>
   moduleFacts?: ModuleFacts
   hostDefaultModel?: { provider?: string; model?: string; reasoningEffort?: string }
-  templatePreStepCount: number
   modelsAvailable: boolean
   providers: string[]
   modelCatalog: Record<string, string[]>
