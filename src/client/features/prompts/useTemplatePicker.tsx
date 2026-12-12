@@ -8,7 +8,7 @@ import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from 
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
 import { BLANK_MODULE_TEMPLATE } from '../../data/module-subject.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
-import type { ModuleCreateItem } from '../modules/EngineModuleList.tsx'
+import { INJECTION_POINT_ORDER } from '../../../shared/engine-capabilities.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from '../../ui/TemplatePicker.tsx'
@@ -110,7 +110,6 @@ export function useTemplatePicker(
 export function useTemplateCreate(props: {
   store: RuleEditingPort & NoticePort & DraftsPort & ModuleActionsPort
   t: PromptToolTranslate
-  items: readonly ModuleCreateItem[]
   targets: readonly TemplateTargetListEntry[]
   existingIds: readonly string[]
   onCreated: (moduleId: string, configKey: string) => void
@@ -119,7 +118,7 @@ export function useTemplateCreate(props: {
   dialogs: ReactNode
   openToolsForModule: (moduleId: string, anchor: HTMLButtonElement) => void
 } {
-  const { store, t, items, targets, existingIds, onCreated } = props
+  const { store, t, targets, existingIds, onCreated } = props
   const toolModule = useRef<string>(undefined)
   const writeGeneration = useRef(0)
   useEffect(() => () => { writeGeneration.current++ }, [])
@@ -170,13 +169,13 @@ export function useTemplateCreate(props: {
       else store.showNotice('ok', t('customTools.templateInserted', { id: String(spec.id ?? '') }))
     })
   }, [picker, store, t])
-  const toolbar = items.length > 0 && <Button shape="pill" variant="outline" aria-haspopup="dialog"
+  const toolbar = <Button shape="pill" variant="outline" aria-haspopup="dialog"
     aria-expanded={!picker.toolsOnly && (picker.open || picker.targetOpen)}
     aria-label={t('modules.addTemplates')} data-action-hint=""
     onClick={event => picker.openPicker(event.currentTarget)}>{t('modules.addTemplatesButton')}</Button>
   const dialogs = <>
     {picker.open && <TemplatePicker t={t} templates={picker.toolsOnly ? [] : picker.templates.filter(template =>
-      items.some(item => item.id === `tpl:${template.spec.layer ?? 'pre-step'}`))}
+      INJECTION_POINT_ORDER.includes(template.spec.layer ?? 'pre-step'))}
       toolTemplates={picker.toolsOnly ? picker.toolTemplates : undefined}
       onPick={picker.pickTemplate} onPickTool={pickToolTemplate} onClose={picker.closePicker} />}
     {picker.targetOpen && <TemplateTargetPicker t={t} modules={targets}

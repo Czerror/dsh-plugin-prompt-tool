@@ -10,7 +10,6 @@ export interface ScopeBindingLike {
 export interface SessionIdAdapterLike {
   readonly current: {
     getSnapshot(): ScopeBindingLike
-    subscribe(listener: () => void): () => void
   }
 }
 
@@ -23,18 +22,4 @@ export function readCurrentSessionId(adapter: SessionIdAdapterLike, sessions: Se
   }
   const key = binding.key
   return key === undefined || key.length === 0 ? undefined : key
-}
-
-export function subscribeSessionIdChange(
-  adapter: SessionIdAdapterLike,
-  sessions: SessionIdSessionsLike,
-  onChange: () => void,
-): () => void {
-  let last = readCurrentSessionId(adapter, sessions)
-  return adapter.current.subscribe(() => {
-    const next = readCurrentSessionId(adapter, sessions)
-    if (next === last) return
-    last = next
-    onChange()
-  })
 }

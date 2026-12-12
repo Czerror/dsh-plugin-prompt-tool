@@ -136,14 +136,19 @@ export function AssemblyFields(props: SurfaceProps): ReactNode {
 
 export function MessageFilterFields(props: SurfaceProps): ReactNode {
   const { t, value } = props
-  const mode = value.sources !== undefined ? 'sources' : value.keepKinds !== undefined ? 'keepKinds' : ''
+  const mode = ['sources', 'keepKinds', 'blockKinds'].find(key => value[key] !== undefined) ?? ''
   return <div className={css.surfaceFields}>
-    <Mode {...props} label={t('rules.surface.sourceMode')} value={mode} options={[[ '', 'rules.surface.unrestricted' ], [ 'sources', 'rules.surface.strictSources' ], [ 'keepKinds', 'rules.surface.incrementalSources' ]]}
-      onChange={next => { cleared(props.fields, `${props.fieldKey}:sources`); cleared(props.fields, `${props.fieldKey}:keepKinds`);
-        props.onChange(patched(value, { sources: undefined, keepKinds: undefined, ...(next === '' ? {} : { [next]: value[mode] ?? [] }) })) }} />
-    {mode !== '' && <NameList {...props} fieldKey={`${props.fieldKey}:${mode}`} label={t('rules.surface.keptSources')} value={value[mode]} onChange={next => props.onChange({ ...value, [mode]: next })} />}
+    <Mode {...props} label={t('rules.surface.sourceMode')} value={mode} options={[[ '', 'rules.surface.unrestricted' ], [ 'sources', 'rules.surface.strictSources' ], [ 'keepKinds', 'rules.surface.incrementalSources' ], [ 'blockKinds', 'rules.surface.excludeSources' ]]}
+      onChange={next => {
+        if (next === mode) return
+        if (mode) cleared(props.fields, `${props.fieldKey}:${mode}`)
+        const updated = patched(value, { sources: undefined, keepKinds: undefined, blockKinds: undefined })
+        if (next) updated[next] = mode === 'blockKinds' || next === 'blockKinds' ? [] : value[mode] ?? []
+        props.onChange(updated)
+      }} />
+    {mode !== '' && <NameList {...props} key={mode} fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'blockKinds' ? 'rules.surface.excludedSources' : 'rules.surface.keptSources')} value={value[mode]} onChange={next => props.onChange({ ...value, [mode]: next })} />}
     <NameList {...props} fieldKey={`${props.fieldKey}:blockPlugins`} label={t('rules.surface.blockPlugins')} value={value.blockPlugins}
       onChange={next => props.onChange({ ...value, blockPlugins: next })} />
-    <RuleParameterFields {...props} omit={['id', 'kind', 'sources', 'keepKinds', 'blockPlugins']} />
+    <RuleParameterFields {...props} omit={['id', 'kind', 'sources', 'keepKinds', 'blockKinds', 'blockPlugins']} />
   </div>
 }

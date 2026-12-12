@@ -13,9 +13,10 @@ export function channelBinder(ctx, kind, plugin, prepend) {
   }
 }
 
-const ON_REGISTERED_KINDS = new Set(['assembly', 'tool-gate', 'tool-result', 'append-context', 'request-params', 'stream-output', 'request-retry', 'inbox-prepend', 'pre-step-filter', 'instruction-policy', 'tool-visibility'])
-
-export const actionSupportsWhen = (kind) => ON_REGISTERED_KINDS.has(kind)
+export function actionSupportsWhen(kind) {
+  const phase = ACTION_KINDS[kind]?.phase
+  return phase === 'before-next' || phase === 'after-next'
+}
 
 export const NEXT_FREE_CHANNELS = new Set([
   'session/event',
@@ -24,12 +25,6 @@ export const NEXT_FREE_CHANNELS = new Set([
 ])
 
 export function actionExecutionPoint(action) {
-  if (action.kind === 'persona' || action.kind === 'subagent-params' || action.kind === 'host-control') return { channel: 'system-prompt/assemble', phase: 'before-assemble' }
-  if (action.kind === 'tool-gate') return { channel: 'tools/pre-execute', phase: 'before-next' }
-  if (action.kind === 'tool-result') return { channel: 'tools/post-execute', phase: 'before-next' }
-  if (action.kind === 'append-context') return { channel: 'tools/post-execute', phase: 'after-next' }
-  if (action.kind === 'stream-output') return { channel: 'llm/stream', phase: 'before-next' }
-  if (action.kind === 'request-retry') return { channel: 'llm/stream', phase: 'before-next' }
   if (action.kind === 'inject-text') {
     const layer = action.config?.layer
     const point = INJECTION_CHANNELS[layer]
@@ -38,9 +33,8 @@ export function actionExecutionPoint(action) {
     }
     return point
   }
-  if (action.kind === 'instruction-policy') return { channel: 'agent/pre-step', phase: 'after-next' }
-  const channel = ACTION_KINDS[action.kind].events[0]
-  return { channel, phase: NEXT_FREE_CHANNELS.has(channel) ? 'before-next' : 'after-next' }
+  const { events, phase } = ACTION_KINDS[action.kind]
+  return { channel: events[0], phase }
 }
 
 /** @returns {{take: (subject: unknown) => boolean, observe: Function}|undefined} */

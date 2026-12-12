@@ -76,7 +76,6 @@ export interface ModuleActionsPort {
   createModuleCapability: (moduleId: string, action: 'create' | 'create-recipe', id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   retryModuleCapability: (moduleId: string) => Promise<ModuleCapabilityResult>
-  persistSwitches: (onSaved?: () => void) => Promise<boolean>
   dirtySwitches: boolean
 }
 
@@ -85,7 +84,6 @@ export interface NoticePort {
   noticeKind: 'ok' | 'error'
   showNotice: (kind: 'ok' | 'error', message: string) => void
   load: (options?: { silent?: boolean }) => Promise<Fields>
-  patch: (partial: Partial<Omit<Fields, 'instructionCards'>>) => void
   loading: boolean
 }
 

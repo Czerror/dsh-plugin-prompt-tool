@@ -9,6 +9,7 @@ export function preparePreStepFilter(action, plugin) {
   }
   const sources = NAME_LIST.parse(action.sources, plugin, `${label}.sources`)
   const keepKinds = NAME_LIST.parse(action.keepKinds, plugin, `${label}.keepKinds`)
+  const blockKinds = NAME_LIST.parse(action.blockKinds, plugin, `${label}.blockKinds`)
   const parsedBlockPlugins = NAME_LIST.parse(action.blockPlugins, plugin, `${label}.blockPlugins`)
   const blockPlugins = parsedBlockPlugins === undefined || parsedBlockPlugins.size === 0
     ? undefined
@@ -16,7 +17,11 @@ export function preparePreStepFilter(action, plugin) {
   if (sources !== undefined && keepKinds !== undefined) {
     throw new TypeError(`${plugin}: ${label} cannot combine sources with keepKinds — 两种过滤语义的保留集定义不同`)
   }
-  if (sources === undefined && keepKinds === undefined && blockPlugins === undefined && action.instructionHint === undefined) return
+  if (blockKinds !== undefined && (sources !== undefined || keepKinds !== undefined)) {
+    throw new TypeError(`${plugin}: ${label} cannot combine blockKinds with sources or keepKinds`)
+  }
+  const excludeKinds = blockKinds !== undefined && blockKinds.size > 0
+  if (sources === undefined && keepKinds === undefined && !excludeKinds && blockPlugins === undefined && action.instructionHint === undefined) return
   return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
     const decision = await next()
     try {
@@ -35,11 +40,11 @@ export function preparePreStepFilter(action, plugin) {
           || (message?.id !== undefined && message?.id !== null && baselineIds.has(message.id))
           || keepKinds.has(message?.source?.kind))
       }
-      if (blockPlugins !== undefined) {
+      if (excludeKinds || blockPlugins !== undefined) {
         messages = messages.filter((message) => {
           const source = message?.source
-          const isPlugin = isPluginKind(source?.kind)
-          if (!isPlugin) return true
+          if (blockKinds?.has(source?.kind)) return false
+          if (!blockPlugins || !isPluginKind(source?.kind)) return true
           const name = source?.plugin
           return typeof name !== 'string' || !blockPlugins.has(name.toLowerCase())
         })

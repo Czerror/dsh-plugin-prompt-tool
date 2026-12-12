@@ -1,10 +1,8 @@
-import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { assertCanonicalRuleSource, commitModuleDefinition, loadModuleDefinition, withModuleDefinition as commitDefinitionEdit } from './module-slices.ts'
 import { deleteYamlPath } from './module-write.ts'
 import { assertModuleDirectory } from './module-install.ts'
-import { invalidateModuleSpec } from './module-spec.ts'
 
 export function saveModuleParams(
   moduleRoot: string,
@@ -27,7 +25,6 @@ export function saveModuleParams(
     }
   }
   commitModuleDefinition(snapshot, doc)
-  invalidateModuleSpec(join(moduleRoot, templateName))
 }
 
 export function withModuleDefinition(
@@ -35,11 +32,9 @@ export function withModuleDefinition(
   mutate: (doc: ReturnType<typeof parseDocument>, source: Record<string, unknown>) => void,
   options: { owns: readonly string[] },
 ): ReturnType<typeof commitDefinitionEdit> {
-  const committed = commitDefinitionEdit(moduleDir, (doc, source) => {
+  return commitDefinitionEdit(moduleDir, (doc, source) => {
     readModuleLayerSettings(doc.toJS())
     mutate(doc, source)
     readModuleLayerSettings(doc.toJS())
   }, options)
-  invalidateModuleSpec(moduleDir)
-  return committed
 }

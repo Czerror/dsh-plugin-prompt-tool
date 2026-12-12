@@ -2,7 +2,7 @@
   "name": "dsh-plugin-prompt-tool",
   "version": "6.5.0",
   "packageManager": "pnpm@11.28.5",
-  "description": "DSH 插件：提示词工具，规范模型的思维链与回答内容，提供 Web UI 编辑 module.yml 与 AGENTS.md，并随包分发内置技能。",
+  "description": "通过 DSH 的公开接口增强提示词、工具和会话行为，用规则与模块管理条件、执行时机和作用范围。",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-Manage prompts and rules in [DeepSeek Harness (DSH)](https://deepseek-harness.github.io/deepseek-harness/). Use modules to choose what to inject, when to trigger it, and whether it applies to main sessions or subagents. Keep using your existing official session preset.
+Use the public hooks in [DeepSeek Harness (DSH)](https://deepseek-harness.github.io/deepseek-harness/) to change prompts, tools, and session behavior. Rules define conditions, timing, and actions for the main session or subagents. Modules group rules and capabilities while keeping the existing official session preset.
 
 ![Module rules inject content into main sessions or subagents when conditions match](readme/assets/hero.svg)
 
@@ -34,9 +34,11 @@ On narrow screens, the canvas starts zoomed in for readability. Use the bottom t
 
 All three workspace entry points share browsing position and rule drafts in one layout. Template insertion preserves its declared audience; existing separate rules are never merged automatically. Wait for save confirmation before refreshing. In the terminal interface, use `/prompt-tool` to manage modules. The **Prompt Tool** section in `/settings` has the module runtime switch.
 
+Expand a module card to see its capabilities. Turning off a rule leaves independent capabilities such as retrieval and generation recovery available. Disable the module to turn them off together.
+
 ## Install the plugin
 
-Requires DSH `0.2.3-alpha.3` or later. The CLI requires Node.js `^24.22.3 || >=26.13.1` and pnpm on your PATH. Keep plugin `6.3.1` on DSH `0.2.2-rc.2`. In a hand-maintained preset or overlay, rename `tool-executor-native` and `tool-executor-ptc` to `tool-registry-native` and `tool-registry-ptc`, including their `@deepseek-ai/dsh-*` package names. [Requirements](package.json) · [Upgrade notes](CHANGELOG.md)
+Requires DSH `0.3.0-rc.1` or later. On DSH `0.3.0-alpha.1`, keep plugin `6.5.0`. The CLI requires Node.js `^24.22.3 || >=26.13.1` and pnpm on your PATH. Keep plugin `6.3.1` on DSH `0.2.2-rc.2`. In a hand-maintained preset or overlay, rename `tool-executor-native` and `tool-executor-ptc` to `tool-registry-native` and `tool-registry-ptc`, including their `@deepseek-ai/dsh-*` package names. [Requirements](package.json) · [Upgrade notes](CHANGELOG.md)
 
 ### Desktop or Web
 
@@ -83,7 +85,7 @@ Enable, disable, or replace these modules as needed:
 - **Ponytail**: Injects concise, pragmatic engineering rules with lite/full/ultra levels; sourced from [ponytail](https://github.com/DietrichGebert/ponytail).
 - **Caveman**: Keeps technical facts while shortening replies, with caveman/ultracave/megacave levels; adapted from [caveman](https://github.com/JuliusBrussee/caveman).
 - **PTC mode** reuses the preset’s existing `run_code` entry, including a third-party provider’s SDK. When the entry is missing, the plugin can mount the official PTC root for that Agent.
-- **Skill surface**: Hides the full skill catalog and uses `skill_search`/`skill_load` to find and load skills on demand.
+- **Skill surface**: Uses `skill_search` and `skill_load` to discover and load skills on demand. New installations exclude only `skill-catalog` messages. To update an existing module, note your current list, choose **Exclude only** in **Filter injected messages**, add `skill-catalog`, and save.
 - **Soul**: Provides criteria, structured ledgers, authorized retrieval, and a dynamic SELF for persistent identity; adapted from [dsh-agent-soul](https://github.com/cyanwell/dsh-agent-soul).
 - **Tool surface**: Keeps core tools visible and unlocks others on demand through `tool_search`.
 

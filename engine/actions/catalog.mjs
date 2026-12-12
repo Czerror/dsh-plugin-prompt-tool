@@ -9,7 +9,7 @@ export const ACTION_KINDS = Object.freeze({
   'host-control': {
     title: '宿主能力控制',
     fields: ['capability', 'value'],
-    events: ['system-prompt/assemble'],
+    events: ['system-prompt/assemble'], phase: 'before-assemble',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: '按实际 Agent 的工具步骤结算能力；进程级命令策略只作用于后续调用。',
@@ -18,7 +18,7 @@ export const ACTION_KINDS = Object.freeze({
   'subagent-params': {
     title: '委派参数',
     fields: ['provider', 'tool', 'maxDepth'],
-    events: ['system-prompt/assemble'],
+    events: ['system-prompt/assemble'], phase: 'before-assemble',
     services: ['subagents.startActivation'],
     degrade: ACTION_DEGRADE.keep,
     timing: '装配时接受当前 Agent 的委派参数，工具调用只读取该步骤快照。',
@@ -27,7 +27,7 @@ export const ACTION_KINDS = Object.freeze({
   persona: {
     title: '人设',
     fields: ['audience', 'prefix', 'suffix', 'complete', 'includeRuntimeContext', 'stripDefaultIdentity'],
-    events: ['system-prompt/assemble'],
+    events: ['system-prompt/assemble'], phase: 'before-assemble',
     services: ['systemPrompt.section', 'systemPrompt.suppressRuntimeContext'],
     degrade: ACTION_DEGRADE.keep,
     timing: '原官方 assemble 之前按普通规则条件聚合，同一受众按配置序号拼接。',
@@ -45,7 +45,7 @@ export const ACTION_KINDS = Object.freeze({
   assembly: {
     title: '改装配',
     fields: ['target', 'match'],
-    events: ['system-prompt/assemble'],
+    events: ['system-prompt/assemble'], phase: 'after-next',
     services: [],
     degrade: ACTION_DEGRADE.exposeAll,
     timing: 'system-prompt/assemble 的下游结算之后（`await next()` 之后改，装配事实已就绪）。',
@@ -54,7 +54,7 @@ export const ACTION_KINDS = Object.freeze({
   'tool-gate': {
     title: '工具裁决',
     fields: ['decision', 'reason'],
-    events: ['tools/pre-execute'],
+    events: ['tools/pre-execute'], phase: 'before-next',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: 'pre 相在工具执行之前返回 allow|deny|ask。',
@@ -63,7 +63,7 @@ export const ACTION_KINDS = Object.freeze({
   'tool-result': {
     title: '工具结果处理',
     fields: ['action', 'text', 'edits'],
-    events: ['tools/post-execute'],
+    events: ['tools/post-execute'], phase: 'before-next',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: 'post 相在结果结算之后返回 accept|replace|block。',
@@ -72,7 +72,7 @@ export const ACTION_KINDS = Object.freeze({
   'append-context': {
     title: '追加上下文',
     fields: ['text', 'match'],
-    events: ['tools/post-execute'],
+    events: ['tools/post-execute'], phase: 'after-next',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: '在 post-execute 追加 durable user 通知。',
@@ -82,7 +82,7 @@ export const ACTION_KINDS = Object.freeze({
   'tool-visibility': {
     title: '工具可见面',
     fields: ['allow', 'deny', 'requireMatch', 'discovery'],
-    events: ['system-prompt/assemble'],
+    events: ['system-prompt/assemble'], phase: 'after-next',
     services: ['tools.getAll', 'tools.guard'],
     degrade: ACTION_DEGRADE.keep,
     timing: '在宿主生成工具表和 SDK 前结算步骤名单，执行时用同一步骤校验。',
@@ -92,7 +92,7 @@ export const ACTION_KINDS = Object.freeze({
   'request-params': {
     title: '改模型请求参数',
     fields: ['patch', 'unset', 'replace'],
-    events: ['agent/request'],
+    events: ['agent/request'], phase: 'after-next',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: 'agent/request 的下游结算之后（`await next()` 拿到已冻结的 LlmCallConfig 再改写）。',
@@ -101,7 +101,7 @@ export const ACTION_KINDS = Object.freeze({
   'stream-output': {
     title: '控制模型输出流',
     fields: ['mode', 'text'],
-    events: ['llm/stream'],
+    events: ['llm/stream'], phase: 'before-next',
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: 'llm/stream 下游调用前决定透传或替换。',
@@ -110,7 +110,7 @@ export const ACTION_KINDS = Object.freeze({
   'request-retry': {
     title: '有界拒绝重试',
     fields: ['text', 'templateFile'],
-    events: ['llm/stream'],
+    events: ['llm/stream'], phase: 'before-next',
     services: ['llm.stream'],
     degrade: ACTION_DEGRADE.keep,
     timing: 'llm/stream 下游调用前缓冲开头有限前缀判定；命中后结束首尝试并按配置正文发起一次真实重放。',
@@ -122,7 +122,7 @@ export const ACTION_KINDS = Object.freeze({
   'inbox-prepend': {
     title: '前置收件箱消息',
     fields: ['target', 'text', 'match'],
-    events: ['agent/inbox/inserted'],
+    events: ['agent/inbox/inserted'], phase: 'before-next',
     services: ['agent.inbox.prepend'],
     degrade: ACTION_DEGRADE.silent,
     timing: 'emit 通道（**无 next**）：命中即前置一条消息，不命中什么都不做。',
@@ -131,23 +131,22 @@ export const ACTION_KINDS = Object.freeze({
   },
   'pre-step-filter': {
     title: '过滤 pre-step 注入消息',
-    fields: ['sources', 'keepKinds', 'blockPlugins', 'instructionHint'],
-    events: ['agent/pre-step'],
+    fields: ['sources', 'keepKinds', 'blockKinds', 'blockPlugins', 'instructionHint'],
+    events: ['agent/pre-step'], phase: 'after-next',
     services: [],
     degrade: ACTION_DEGRADE.exposeAll,
     timing: 'agent/pre-step 的下游结算之后（`await next()` 拿到 decision 再过滤 messages）。',
-    note: '两种白名单模式**互斥**：`sources` = 严格白名单（只放行这些 `source.kind`，含 claimed 批）；'
-      + '`keepKinds` = 保留 claimed 基线（按对象身份或 id）+ 这些 kind。未声明任一 = 不过滤（零开销）。'
-      + '`blockPlugins` 是与二者**正交**的另一维度、可共存：仅当来源 kind 为 plugin 时按 `source.plugin` '
-      + '做大小写不敏感的**精确等值**匹配并剔除命中项，不做子串/正则/glob；空名单 = 关闭'
-      + '（与白名单「空 = 全拦」不同），未声明 = 不过滤。'
+    note: '来源过滤模式互斥。`sources` 只保留指定的 `source.kind`，包括已领取消息在内。'
+      + '`keepKinds` 保留已领取消息（按对象身份或 id）及指定来源。'
+      + '`blockKinds` 仅剔除 `source.kind` 精确匹配的消息，区分大小写，空列表不剔除。'
+      + '`blockPlugins` 可与任一模式共用，按 `source.plugin` 忽略大小写精确屏蔽插件消息，空列表不屏蔽。'
       + 'instructionHint为显式文件提示模板，仅转换可靠识别的官方指令消息；原始正文与其它来源不扫描猜依赖。'
       + '**永不吞上下文**：异常一律返回未过滤的 decision（`expose-all`）。',
   },
   'instruction-policy': {
     title: '当前 Agent 指令卡控制',
     fields: ['fileIds', 'intro'],
-    events: ['agent/pre-step'],
+    events: ['agent/pre-step'], phase: 'after-next',
     services: [],
     degrade: ACTION_DEGRADE.exposeAll,
     timing: '仅在当前真实 Agent 的官方指令消息中关闭声明的既有 fileId；持久策略与原文件不变。',

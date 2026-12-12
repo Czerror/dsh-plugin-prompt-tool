@@ -218,7 +218,6 @@ export interface InjectionPointSlots {
 export interface InjectionPointSlotsInput {
   store: PanelStore
   t: PromptToolTranslate
-  viewFilter: string
   keyword?: string
   audience?: 'main' | 'subagent'
   focusCapability?: { id: string; token: number; layer?: string }

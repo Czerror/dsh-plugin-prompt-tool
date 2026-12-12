@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- 修复连续切换模块运行总开关时，较早的读取结果可能把界面恢复到旧状态的问题。
+- 新安装的技能面收窄模块只排除 `skill-catalog`，避免遗漏其他插件和宿主的消息。已有模块保留原设置。可在“过滤注入消息”选择“仅排除”并填写来源，切换排除模式会清空原名单。
+- 展开模块卡可查看模块能力。显式规则 ID 与模型参数派生规则冲突时，工作台和宿主日志提示冲突，原有优先级不变。
+- 工作台和终端复用模块元数据与部署配置，隔离不同读取结果的嵌套值。编辑动作目录直接使用引擎执行点，减少反复编译示例。保留安装结构和规则文件格式。
+- 重建[架构决策](docs/engine-reuse.md)，明确规则、模块和可撤回宿主增强的职责。
 - 修复启用「PTC 呈现」后，Codex Ultra 误报当前预设缺少独立子代理的问题。已有「工具面收窄」模块若未放行 `subagent`，请在工作台将它加入常驻工具。
 - 修复工具面收窄后，已解锁的 `cua_run_code` 调用 `cua.getCapabilities()` 等桌面操作被误拦截的问题。专用 PTC 入口可调用私有绑定，显式拒绝仍生效。
 - 新安装的「工具面收窄」模块默认放行 `ask_user_question`、`list_subagent_models`、`subagent`、`subagent_fork`、`list_agents`、`send_message` 和 `wait_agent`。已有模块保留原名单，可在工作台将这些名称加入常驻工具。
@@ -186,7 +191,7 @@
 - **保留**：包内 `skills/` 的启动补建移入 `src/host/skill-seed.ts`（仍只补缺失、不覆盖用户副本）；`engine/skill-search.mjs` 的 `skill_search`/`skill_load` 与 `skill-surface` 模块不变，按需发现能力不受影响。
 - **升级后果**：既有 `$DSH_HOME/skills/.system/prompt-tool/skills.yml` 与回收站不再被读写，可自行删除；界面与 `/prompt-tool skill` 入口消失，用户改用技能文件本身与官方发现。
 - **指令文件编辑收成 owner**：池、策略、卡片壳与三条写路径（保存文件、保存策略、重新读取）从 923 行 store facade 移入 `src/client/data/instruction-editor.ts`，注入桥请求与会话身份；会话切换仍在 bootstrap 请求之前，`ingestSnapshot` 只回填。facade 从 923 行降到 763 行（净减 160），`InstructionFilesPort` 成员转发 owner、端口形状不变。新增 `test/client/instruction-editor.test.mjs` 三条 seam 回归（逐文件结果与冲突码、在途会话变化、策略 revision 乐观并发），test 901 passed。
-- **评审修正**：清掉 11 处残留测试替身（`skills:` 假依赖、`ctx.provide('skills')`、fixture `skillsRoot`）与 3 处文档例证；新增 [工作台页面表断言](test/client/workspace-pages.test.mjs)，页数变化不再能被静默改回。
+- **评审修正**：清掉 11 处残留测试替身（`skills:` 假依赖、`ctx.provide('skills')`、fixture `skillsRoot`）与 3 处文档例证；新增 [工作台页面表断言](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/3f227fd6fd74d454e0a487c04538d64b49d67ffb/test/client/workspace-pages.test.mjs)，页数变化不再能被静默改回。
 - **验证**：typecheck、lint、test 901 passed、build、`git diff --check` 全绿。
 
 ## [4.0.0] - 2026-11-05
@@ -1227,7 +1232,7 @@ typecheck、lint（0 warning）、test **924 passed**（0 失败 0 跳过）、b
 - **模型路由/采样参数恢复为可写的公共参数，并在装配期真正生效**（2026-10-10 用户拍板「模型相关参数应该还支持」）。`main-model` / `subagent-model` 卡重新出现在引擎参数编辑区：`SHARED_PARAM_KEYS` 不再排除这 10 个键，参数桥的读写/发送/脏检查都按普通参数处理；`/param-overrides` 的 `410 rules-route-retired` 守卫与 `assertCanonicalRuleSource` 的「旧模型键 = 旧规则来源」拒绝一并撤销（`RULE_OWNED_MODEL_PARAMS` 常量随之删除），含模型参数的 `layerSettings` 现在能正常加载、离线迁移也不再删除它们。**关键修复**：此前 `modelRequestConfigs` 只在离线迁移器里被调用，写进 `layerSettings` 的模型参数在运行时无人消费；现在装配期（`prepareAssembly`）把参数转成 `param-model-params` / `param-subagent-model-params` 两条合成 `request-params` 规则，与模块规则一起过 `compileRules`，按受众分别改写主会话与子代理的实际请求，且不写入 `module.yml` / `rules` 切片。未配置模型参数时不产生任何合成规则。
 - **移除旧物化目录（`configs/`）的加载器：一切只认 `module.yml` + `rules/`**（2026-10-10 用户拍板「以后一切开发围绕新的模块模式」）。删除 `engine/schema.mjs` 的 `loadPromptConfigFiles` / `promptConfigFileNames` 与它们独占的 `engine/order.mjs#FILE_SEQUENCE`；离线迁移 `prompt-tool-migrate-rules` 不再读取旧物化目录——不再做「定义与旧实际物化内容不一致」的一致性校验，也不再从物化文件名前缀恢复 `configOrder`，迁移一律以 `module.yml` 为准。旧目录仍由 writer 在保存/迁移时清理，本插件不主动删除。
 - **修复根 `module.yml` 的生成物漂移**：`pnpm rebuild:module-template` 重新生成——一是模块清单注释的字母序（`tool-search` 归位），二是删掉 `tool-surface-resident` 规则上残留的 `if` 相位门控（组合源已在「打开即收窄」一轮删除该 `if`，根模板漏同步）。此前 `--check` 必然失败，与功能回归无关。
-- **新增 `tool-narrow` 动作：规则可直接声明官方 `ctx.tools.restrict()` 收窄工具面**。声明 `{ kind: tool-narrow, allow: [...] }` 即在 agent scope 挂一条实时过滤器，被裁掉的全局工具在模型目录**与执行层**同时消失（`get(name, scope)` 读作不存在），不必再另配 `guard` 守执行面。`allow` 是 fail-closed 白名单（空名单与保留名 `run_code` 在挂载期拒绝），名字按注册那一刻的全局目录过滤、未知名字丢弃并告警。收窄是**静态**的（注册期动作不支持条件，见 `engine/rule-spec.mjs`）；**当前没有内置模块声明它**——`tool-surface` 保持只保留无条件收窄，把它接到按需解锁上的完整方案（`deny`、动态撤销、收窄前目录副本）见 [ADR-0012](docs/adr/0012-progressive-disclosure-restrict.md)。注意它只作用于继承的全局工具，本插件注册在 agent scope 的工具裁不掉。
+- **新增 `tool-narrow` 动作：规则可直接声明官方 `ctx.tools.restrict()` 收窄工具面**。声明 `{ kind: tool-narrow, allow: [...] }` 即在 agent scope 挂一条实时过滤器，被裁掉的全局工具在模型目录**与执行层**同时消失（`get(name, scope)` 读作不存在），不必再另配 `guard` 守执行面。`allow` 是 fail-closed 白名单（空名单与保留名 `run_code` 在挂载期拒绝），名字按注册那一刻的全局目录过滤、未知名字丢弃并告警。收窄是**静态**的（注册期动作不支持条件，见 `engine/rule-spec.mjs`）；**当前没有内置模块声明它**——`tool-surface` 保持只保留无条件收窄，把它接到按需解锁上的完整方案（`deny`、动态撤销、收窄前目录副本）见 [ADR-0012](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/355ec2f543caee8af69f46a64c6b24e78198fcbb/docs/adr/0012-progressive-disclosure-restrict.md)。注意它只作用于继承的全局工具，本插件注册在 agent scope 的工具裁不掉。
 - **发现工具改名 `dev_tool_search` → `tool_search`**（2026-10-10 用户拍板）：去掉 `dev_` 前缀，与既有的 `skill_search` / `skill_load` 命名对齐。查证结论：官方运行时**没有**同名工具（源码零命中，`tool_search` 只作为 `llm-pi-ai` 测试里的协议类型 `tool_search_call` 出现），`py-types` 的 `RESERVED` 只是 Python 关键字表，唯一硬保留名是 `run_code`；`tool_search` 同时满足 PTC 的裸标识符要求。代价是失去「本插件贡献」的命名空间标记——全局工具名是共享命名空间，近层同名会遮蔽，将来若官方引入同名工具需要重新让位。
 - **`tool_search` 现在会主动招呼模型来解锁**：工具描述新增一条 IMPORTANT——任务需要常驻集以外的能力（web 搜索、子代理、任务板、MCP 等）时先来这里搜索并解锁，**不要用现有工具硬凑**；同时内置 `tool-surface` 模块新增 `tool-surface-notice` 规则，在会话最早阶段（`count{user-message,max:1}` + `dedupe: session`）注入一条约 500 字符的「工具面已收窄」提示。此前模型只看到被裁后的目录，没有任何线索提示它还有 154 个工具可解锁。
 - **内置 `tool-surface` 模块改为「打开即收窄」**：规则省略 `if`（= 无条件生效），不再等 `promoted` 才收窄——此前首轮（未晋升且未压缩）刻意放行完整目录，收窄要到模型第一次 `tool/call` 或 `assistant/message` 之后才生效，那几轮多付一次完整工具面（实测 46894 字符），且收窄生效的当轮会以「工具已更新 · 移除 N 个」出现在会话流里。代价是模型第一轮就以核心集开局，需要先调一次 `dev_tool_search` 才能解锁目标工具（解锁在**下一步模型请求**即可见，不必等一整轮）。需要旧的渐进语义时给规则加回 `if: { any: [phase{promoted: true}, phase{compacted: true, promoted: false}] }`；`templates/80-tool-surface.yml` 与 `docs/engine-reuse.md` 同步。
@@ -1245,7 +1250,7 @@ typecheck、lint（0 warning）、test **924 passed**（0 失败 0 跳过）、b
 - **guard 的子代理侧注册随父 mount 释放一并撤销**：切预设或保存模块后不再按旧 mask 多拦一层。
 - **运行时配装切换失败时保留两个原因**：新装配失败与恢复失败同时出现在错误里，「运行时配装更新失败」的报错文本带上具体原因（装配层只说装配这件事，「已保存」由写盘层各自声明）。
 - **规则动作卡的参数改为全字段可编辑**：`decision`（工具链裁决）的 `phase` / `decision` / `action` / `reason` / `text` / `toolNames` 由引擎的「动作种子」下发给客户端，规则卡据此逐个渲染出可编辑控件——此前只有 `phase` 与 `decision` 两项，其余只能写 JSON。`match` 刻意不进种子：它只接受函数，而种子要过 `compileRules` 与 `structuredClone`，放进去会让整块规则面板读不出、存不了（该排除由断言锁死）。
-- **`officialInstructions` 三态收敛为「观察到才出现」**：当前没有 `true` 生产者，读取口已删除（恒为 `null`，不再捏造 `false`）；bridge 载荷字段本轮保留，删除条件见 `docs/adr/0009-instruction-owner-observed-only.md`。
+- **`officialInstructions` 三态收敛为「观察到才出现」**：当前没有 `true` 生产者，读取口已删除（恒为 `null`，不再捏造 `false`）；bridge 载荷字段本轮保留，删除条件见 [ADR-0009](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/355ec2f543caee8af69f46a64c6b24e78198fcbb/docs/adr/0009-instruction-owner-observed-only.md)。
 - **判据与缓存的四处修复**（同一根因：压缩后可见历史变了，而缓存或增量路径还按旧视图算）：`count` 的重建按 `seq` 去重（位置替换后计数不再虚高）、`session` 谓词对非消息类型恢复可用（此前恒真或恒假）、世界书扫描按 `seq` 去重（没有 `id` 的消息不再被重复计数）、锚定确认的缓存随成功压缩失效。
 - **`{{pick}}` 的调用点补上稳定来源**：世界书主/副键与 instruction-hint 的三个模板此前省略来源标识，seed 恒为 `sha256([会话, '', 0])`、序号与文本无关；现在同一引用在正文长度变化后取值不变，不同位置各自取值。
 
@@ -1946,7 +1951,7 @@ typecheck、lint（0 warning，257 文件）、test **441 passed**（基线 436 
 
 ### 技能管理改为「注册层屏蔽」（2026-09-17）
 
-技能管理**整体替换**上一节的受管实体库模型（契约见 [docs/skills-management.md](docs/skills-management.md)）：
+技能管理**整体替换**上一节的受管实体库模型（契约见 [docs/skills-management.md](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/8c43aaf99a353a48603afa904eba533c6aa44c03/docs/skills-management.md)）：
 
 - **实体留在原地**：技能继续放在官方各自的技能根里（项目 `.dsh/skills`、项目 `.agents/skills`、
   已添加的技能文件夹、`$DSH_HOME/skills`、`~/.agents/skills`、官方内置），插件不搬迁、不建链接、不建实体库，
@@ -1973,7 +1978,7 @@ typecheck、lint（0 warning，257 文件）、test **441 passed**（基线 436 
 
 ### 技能实体库与链接管理（已被上一节取代）（2026-09-17）
 
-技能管理改为**单一受管实体库**（契约与迁移步骤见 [docs/skills-management.md](docs/skills-management.md)）：
+技能管理改为**单一受管实体库**（契约与迁移步骤见 [docs/skills-management.md](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/8c43aaf99a353a48603afa904eba533c6aa44c03/docs/skills-management.md)）：
 
 - **实体集中在 `$DSH_HOME/skills/.system/`**，启用项通过该根下的目录链接（Windows junction）暴露；
   `skills.yml` 成为启停、顺序、rank 基数与调用权限的唯一管理来源（`version: 2`）。

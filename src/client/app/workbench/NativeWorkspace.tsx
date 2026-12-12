@@ -70,7 +70,7 @@ function VisibleWorkspace({ owner, global, sessionId }: { owner: NativeWorkspace
     instructionPolicy: editor.getPolicy(), updateInstructionPolicy: editor.updatePolicy,
   }
   return <PromptWorkspace
-    store={store} sessionId={sessionId} view={owner.state.view}
+    store={store} sessionId={sessionId} browse={owner.state.browse}
     diagnostics={owner.diagnostics} t={owner.t}
   />
 }

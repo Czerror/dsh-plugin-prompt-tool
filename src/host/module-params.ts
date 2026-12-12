@@ -55,6 +55,7 @@ export function rowDisabled(value: unknown): boolean {
 
 export function resolveModuleFacts(
   spec: ModuleSpec,
+  params: Record<string, unknown>,
   templateDir?: string,
   editable = false,
   readComposition?: Parameters<typeof loadCompositionText>[3],
@@ -79,7 +80,7 @@ export function resolveModuleFacts(
     const factsSpec = sourceMode === 'explicit' && declaredModules !== null
       ? { ...spec, modules: declaredModules }
       : spec
-    raw = loadCompositionText(factsSpec, resolveModuleParams(factsSpec, {}), templateDir, readComposition)
+    raw = loadCompositionText(factsSpec, params, templateDir, readComposition)
   } catch {
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
   }
@@ -118,7 +119,7 @@ export function resolveModuleFacts(
   }
   visit(parsed)
   if (effectiveModules !== null) {
-    for (const module of impliedModulesForParams(resolveModuleParams(spec, {}), spec.moduleConfigs)) {
+    for (const module of impliedModulesForParams(params, spec.moduleConfigs)) {
       if (!effectiveModules.includes(module)) effectiveModules.push(module)
     }
     if (rowIds.includes('rule-engine') && !effectiveModules.includes('rule-engine')) {
@@ -137,17 +138,25 @@ export function resolveModuleFacts(
   for (const [id, config] of Object.entries(spec.moduleConfigs ?? {})) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
-  const generated = buildModuleConfigsFromParams(resolveModuleParams(spec, {}))
+  const generated = buildModuleConfigsFromParams(params)
   for (const [id, config] of Object.entries(generated)) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
   return { declaredModules, effectiveModules, rowIds, disabledRows, sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs }
 }
 
+export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
+  declaredModules: facts.declaredModules,
+  effectiveModules: facts.effectiveModules,
+  rowIds: facts.rowIds,
+  sourceMode: facts.sourceMode,
+  editable: facts.editable,
+})
+
 export function readModuleFacts(target: string, moduleRoot?: string): ModuleFacts {
   const dir = isAbsolute(target) ? target : resolveModuleDir(target, moduleRoot)
   const spec = loadModuleMetadataSpec(dir)
-  return resolveModuleFacts(spec, dir, isEditableModuleDir(dir))
+  return resolveModuleFacts(spec, resolveModuleParams(spec, {}), dir, isEditableModuleDir(dir))
 }
 
 export function renderComposition(spec: ModuleSpec, runtime: Record<string, unknown>, templateDir?: string,

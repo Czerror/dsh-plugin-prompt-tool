@@ -10,7 +10,7 @@ import { directoryVersionOf, computePreviewRevision } from './preview-revision.t
 import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
 import { withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
-import { invalidateModuleSpec, type ModuleSpec } from './module-spec.ts'
+import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
@@ -221,7 +221,6 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
     if (outcome.state === 'recovery-required') {
       throw new AssetTransferError('module-recovery-required', `安装或状态提交结果无法确认，当前目录与原目录备份均已保留；请停止重试，重新打开持久状态并核对绑定身份后恢复匹配目录。原目录备份：${outcome.backupPath}`)
     }
-    invalidateModuleSpec(target)
     return outcome.leftoverStage === undefined ? { id } : { id, backupPath: outcome.leftoverStage }
   })
 }

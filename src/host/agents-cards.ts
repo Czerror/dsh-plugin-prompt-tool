@@ -3,7 +3,6 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { dshHome, storageRoot } from './paths.ts'
 import { ModuleWriteError, withModuleLock } from './module-write.ts'
-import { atomicWriteTextFile } from './text-file.ts'
 import { replaceVersionedText } from './versioned-text.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
@@ -184,11 +183,6 @@ class AgentsFileRecheckError extends Error {
   constructor(code: string, message: string) {
     super(message); this.name = 'AgentsFileRecheckError'; this.code = code
   }
-}
-
-/** 调用方必须先用 detectAgentsFiles() 校验路径白名单。 */
-export function writeAgentsFile(path: string, content: string, beforeReplace?: () => void): void {
-  atomicWriteTextFile(resolve(path), content, { mkdir: true, ...(beforeReplace === undefined ? {} : { beforeReplace }) })
 }
 
 export async function writeAgentsFileChecked(options: {

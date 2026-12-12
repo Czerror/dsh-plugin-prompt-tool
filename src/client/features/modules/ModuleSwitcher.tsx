@@ -7,6 +7,7 @@ import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
+import { OFFICIAL_RECIPE_ROWS } from '../../../shared/engine-capabilities.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
@@ -102,6 +103,17 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
     </span>
     </div>
   </DialogSurface>
+}
+
+function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
+  store: DraftsPort; t: PromptToolTranslate; moduleId: string; id: string; overridden: boolean
+}): ReactNode {
+  const conflict = () => {
+    const draft = store.editorDrafts.rules.get(moduleId)
+    return draft?.loaded && draft.revisions ? Object.hasOwn(draft.revisions.rules, id) : overridden
+  }
+  const visible = useSyncExternalStore(store.subscribeDrafts, conflict, conflict)
+  return visible ? <p role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p> : null
 }
 
 export const ModulePickerCards = memo(function ModulePickerCards(props: {
@@ -335,6 +347,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
 
   function renderCard(module: ModuleSummary): ReactNode {
     const expanded = expandedModule === module.id
+    const capabilities = expanded && module.facts?.effectiveModules?.filter(id => id !== 'rule-engine' && !OFFICIAL_RECIPE_ROWS.includes(id))
     const draft = expanded ? store.editorDrafts.rules.get(module.id) : undefined
     const rules = draft?.loaded ? draft.entries.filter(entry => !entry.deleted) : undefined
     const name = module.name || module.id
@@ -360,8 +373,11 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
+        {modulesEnabled && enabled && module.modelRuleOverrides && Object.entries(module.modelRuleOverrides).map(([id, overridden]) =>
+          <ModelRuleWarning key={id} store={store} t={t} moduleId={module.id} id={id} overridden={overridden} />)}
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
+          {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""

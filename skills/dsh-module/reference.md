@@ -65,7 +65,7 @@
 | `request-retry` | llm/stream 检测拒绝前缀后最多重放一次，text/templateFile 给第二次尾部 user 正文；不是网络重试或备用模型切换 |
 | `stream-output` | llm/stream 的 pass/replace，替代 text 不改请求 |
 | `inbox-prepend` | 收件箱前置消息，target 为 next-turn/next-step |
-| `pre-step-filter` | sources 或 keepKinds 互斥；blockPlugins 正交；instructionHint 只处理可靠识别的官方指令 |
+| `pre-step-filter` | `sources` 仅保留指定来源，`keepKinds` 另保留原始批次，`blockKinds` 只排除精确匹配的来源（如 `[skill-catalog]`）。三者互斥。`blockPlugins` 可独立屏蔽插件，`instructionHint` 只处理可靠识别的官方指令 |
 | `instruction-policy` | 当前 Agent 的 fileIds 关闭贡献与 intro；不改持久策略或原指令文件，不提供强制开启 |
 | `host-control` | capability/value 选择宿主额度、审批、文件、请求投影等控制；先查作用域与依赖 |
 | `subagent-params` | provider: spawn、明确 tool 与 maxDepth；仅约束所选委派入口 |

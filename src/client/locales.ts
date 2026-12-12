@@ -34,7 +34,6 @@ const ZH_CORE = {
   'page.modules.label': '模块',
 
   'main.aria': '主会话与全局',
-  'main.addTemplate': '添加模板 · {layer}',
   'main.addToolTemplate': '添加工具模板…',
   'main.newBlankTool': '新建空白工具',
   'main.addToolTemplateButton': '模板',
@@ -73,6 +72,8 @@ const ZH_CORE = {
   'moduleSwitcher.custom.title': '新建空白模块',
   'moduleSwitcher.custom.detail': '默认模块 · 创建后保持关闭',
   'moduleSwitcher.name.title': '编辑模块名称',
+  'moduleSwitcher.modelRuleConflict': '规则 {id} 占用了模型参数的规则 ID。即使停用该规则，对应的模型参数也不会生效。请修改规则 ID。',
+  'moduleSwitcher.capabilities': '模块能力包括 {ids}。停用模块可一并关闭。',
   'moduleSwitcher.moreAria': '{name} 的更多操作',
   'moduleSwitcher.name.edit': '改名',
   'moduleSwitcher.name.saved': '模块名称已保存',
@@ -153,7 +154,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'page.modules.label': 'Modules',
 
   'main.aria': 'Main session and global',
-  'main.addTemplate': 'Add template · {layer}',
   'main.addToolTemplate': 'Add tool template…',
   'main.newBlankTool': 'New blank tool',
   'main.addToolTemplateButton': 'Template',
@@ -192,6 +192,8 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'moduleSwitcher.custom.title': 'New blank module',
   'moduleSwitcher.custom.detail': 'Default module · stays disabled after creation',
   'moduleSwitcher.name.title': 'Edit module name',
+  'moduleSwitcher.modelRuleConflict': 'Rule {id} overrides the corresponding model settings even when disabled. Rename the rule ID to apply those settings.',
+  'moduleSwitcher.capabilities': 'Module capabilities include {ids}. Disable the module to turn them off together.',
   'moduleSwitcher.moreAria': 'More actions for {name}',
   'moduleSwitcher.name.edit': 'Rename',
   'moduleSwitcher.name.saved': 'Module name saved',

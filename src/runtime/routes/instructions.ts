@@ -1,6 +1,6 @@
-import { basename, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { isEditableModuleDir, packageEngineDir } from '../../host/module-dirs.ts'
+import { basename } from 'node:path'
+import { getRuleEditorMeta } from '../../../engine/rule-spec.mjs'
+import { isEditableModuleDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
@@ -8,7 +8,7 @@ import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
-import type { RulePublicationFields, RuleDefinition, RuleEdit, RuleEditorMeta, RuleRevisions } from '../../shared/rules.ts'
+import type { RulePublicationFields, RuleDefinition, RuleEdit, RuleRevisions } from '../../shared/rules.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import {
   instructionOwner,
@@ -21,11 +21,6 @@ import {
 } from '../bridge-runtime.ts'
 
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'register' | 'gate' | 'schedulePublication'>
-
-async function ruleEditorMeta(): Promise<RuleEditorMeta> {
-  const { getRuleEditorMeta } = await import(pathToFileURL(join(packageEngineDir(), 'rule-spec.mjs')).href) as { getRuleEditorMeta: () => RuleEditorMeta }
-  return getRuleEditorMeta()
-}
 
 export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
   return [
@@ -201,8 +196,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
         return { ...publication, ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }) }
       }
+      const meta = getRuleEditorMeta()
       try {
-        const meta = await ruleEditorMeta()
         if (runtime.gate(tx, 'rules').inspect(writing) === undefined) return
         if (record.refreshOnly === true) {
           if (runtime.gate(tx, 'rules').authorize() === undefined) return
@@ -248,7 +243,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           }
           if (error.persisted) {
             const committed = readModuleRules(dir)
-            tx.write(200, { ok: true, value: { ...committed, meta: await ruleEditorMeta(), ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...status(committed.definitionRevision), ...published(error.message) } })
+            tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...status(committed.definitionRevision), ...published(error.message) } })
             return
           }
           tx.write(error.status, { ok: false, code: error.code, message: error.message })

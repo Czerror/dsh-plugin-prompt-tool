@@ -7,7 +7,6 @@ import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextMod
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
 import { ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
-import { invalidateModuleSpec } from './module-spec.ts'
 import { reservedConfigSequences } from './module-config-order.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
@@ -251,15 +250,12 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   try {
     saved = commitModuleDefinition(snapshot, text, prepared, renamed)
     onCommitted?.(saved.revision)
-    invalidateModuleSpec(snapshot.dir)
     for (const candidate of crossCandidates) {
       commitModuleDefinition(candidate.snapshot, candidate.text, candidate.prepared)
-      invalidateModuleSpec(candidate.snapshot.dir)
     }
   } catch (error) {
     if (request.activateRuleId === undefined || crossCandidates.length === 0 || (saved === undefined && !(error instanceof ModuleWriteError && error.persisted))) throw error
     const committed = loadModuleDefinition(snapshot.dir, saved ?? snapshot)
-    invalidateModuleSpec(snapshot.dir)
     const pending = new ModuleWriteError(`目标规则已保存，但跨模块选择未完成；请用当前版本重试启用 ${request.activateRuleId}：${String((error as Error).message ?? error)}`, 500, 'rules-rebuild-failed', true, structuredClone(committed.revisions))
     pending.activationPending = request.activateRuleId
     throw pending

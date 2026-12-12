@@ -11,14 +11,8 @@ import {
   type Fields,
   type HostDefaultModel,
 } from './prompt-tool-fields.ts'
-import { bridgeViewFromBoot, fieldsFromView } from './prompt-tool-view.ts'
-import {
-  EMPTY_SWITCHES,
-  shouldReloadAfterModuleSave,
-  snapshotSwitches,
-  switchesEqual,
-  type SwitchSnapshot,
-} from './dirty-state.ts'
+import { fieldsFromView } from './prompt-tool-view.ts'
+import { shouldReloadAfterModuleSave } from './dirty-state.ts'
 import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditor, type ParamEditorDependencies } from './param-editor.ts'
@@ -31,7 +25,7 @@ import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublicati
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
-import type { BridgeResponse, ModelReasoningView } from '../../shared/bridge-contract.ts'
+import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type {
   DraftsPort,
   HostApiPort,
@@ -50,8 +44,6 @@ export interface PromptToolSettingsTransport {
   ensure: () => Promise<void>
   mutate: (ops: SettingsPathOpView[], expectedRevision?: number) => Promise<void>
 }
-
-export type SwitchKey = 'modulesEnabled'
 
 import type { ModuleVariablesView } from './module-variables.ts'
 export type { ModuleVariablesView }
@@ -122,7 +114,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       ? { ...candidate, declares: [...(candidate.declares ?? []), section] }
       : candidate) })
   }, [publishMeta])
-  const [savedSwitches, setSavedSwitches] = useState<SwitchSnapshot>(EMPTY_SWITCHES)
+  const [savedModulesEnabled, setSavedModulesEnabled] = useState(EMPTY_FIELDS.modulesEnabled)
   const variablesScopesRef = useRef(new Map<string, ModuleVariableScope>())
   const [, publishSubject] = useState(0)
   const editableSubject = useCallback((moduleId: string): boolean =>
@@ -256,8 +248,8 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     void refreshVariables(moduleId, scope)
   }, [refreshVariables])
 
-  const loadModels = useCallback(async (refresh = false): Promise<void> => {
-    const res = refresh ? await bridgeCall('models', { refresh: true }) : await bridgeCall('models')
+  const loadModels = useCallback(async (): Promise<void> => {
+    const res = await bridgeCall('models')
     if (res.ok) setModelCatalog(res.value.modelCatalog ?? {})
   }, [])
 
@@ -272,16 +264,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       if (!res.ok) return
       setModelReasoning((previous) => ({ ...previous, [key]: res.value.reasoning }))
     })()
-  }, [])
-
-  const applyView = useCallback((res: BridgeResponse<'bootstrap'>): Fields => {
-    setModelCatalog(res.ok ? res.modelCatalog ?? {} : {})
-    setHostDefaultModel(res.ok ? res.hostDefaultModel : undefined)
-    const next = fieldsFromView(res)
-    publishFields(next)
-    setSavedSwitches(snapshotSwitches(next))
-    if (res.ok && revisionRef.current === undefined) revisionRef.current = res.value.revision
-    return next
   }, [])
 
   const load = useCallback(async (options?: { silent?: boolean; sessionId?: string }) => {
@@ -313,7 +295,12 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       }
       const fieldsChanged = draftVersionRef.current !== draftVersion
       if (!fieldsChanged) {
-        applyView(bridgeViewFromBoot(boot))
+        setModelCatalog(boot.modelCatalog ?? {})
+        setHostDefaultModel(boot.hostDefaultModel)
+        const next = fieldsFromView(boot.value)
+        publishFields(next)
+        setSavedModulesEnabled(next.modulesEnabled)
+        revisionRef.current ??= boot.value.revision
         if (boot.globalParams !== undefined) paramEditorRef.current!.editor.applyGlobal(boot.globalParams)
       }
       if (fieldsChanged) return fieldsRef.current
@@ -342,7 +329,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     })()
     loadInFlightRef.current = operation
     try { return await operation } finally { loadInFlightRef.current = undefined }
-  }, [applyView, assembledModule, clearNotice, consumers, contexts, editorDrafts, publishDrafts, showNotice, variablesDraftFor])
+  }, [assembledModule, clearNotice, consumers, contexts, editorDrafts, publishDrafts, publishFields, publishMeta, showNotice, variablesDraftFor])
 
   const openWorkspace = useCallback(async (sessionId?: string) => {
     const context = instructionsFor(sessionId)
@@ -377,61 +364,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     } catch {
     }
   }, [settings])
-
-  const patch = useCallback((partial: Partial<Omit<Fields, 'instructionCards'>>) => {
-    draftVersionRef.current += 1
-    const next: Fields = { ...fieldsRef.current, ...partial }
-    publishFields(next)
-  }, [publishFields])
-
-
-  const enqueueSave = useCallback((ops: SettingsPathOpView[], okMessage: string | undefined, onSaved: () => void, setBusy?: (busy: boolean) => void): Promise<boolean> => {
-    setBusy?.(true)
-    return saveQueueRef.current.enqueue(async () => {
-      try {
-        await settings.mutate(ops, revisionRef.current)
-        revisionRef.current = settings.scope.getSnapshot().revision
-        onSaved()
-        if (okMessage) showNotice('ok', okMessage)
-        return true
-      } catch (error) {
-        const message = errorMessage(error)
-        if (/expected revision|changed since it was read/i.test(message)) {
-          try {
-            await settings.mutate(ops)
-            revisionRef.current = settings.scope.getSnapshot().revision
-            onSaved()
-            if (okMessage) showNotice('ok', okMessage)
-            return true
-          } catch (retryError) {
-            await refreshRevision()
-            showNotice('error', '保存失败：' + errorMessage(retryError) + '（已刷新配置版本，可重试）')
-          }
-        } else {
-          await refreshRevision()
-          showNotice('error', '保存失败：' + message + '（已刷新配置版本，可重试）')
-        }
-        return false
-      } finally {
-        setBusy?.(false)
-      }
-    })
-  }, [refreshRevision, settings, showNotice])
-
-  const savedSwitchesRef = useRef(savedSwitches)
-  savedSwitchesRef.current = savedSwitches
-
-  const persistSwitches = useCallback((onSaved?: () => void): Promise<boolean> => {
-    const savedSnapshot = snapshotSwitches(fieldsRef.current)
-    return enqueueSave(
-      modulesEnabledOps(fieldsRef.current.modulesEnabled),
-      undefined,
-      () => {
-        setSavedSwitches(savedSnapshot)
-        onSaved?.()
-      },
-    )
-  }, [enqueueSave])
 
   const paramDeps: ParamEditorDependencies = {
     isPresent: assembledModule,
@@ -534,9 +466,27 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
   }, [variablesDraftFor])
 
   const toggle = useCallback(() => {
-    patch({ modulesEnabled: !fieldsRef.current.modulesEnabled })
-    void persistSwitches(() => { void load({ silent: true }) })
-  }, [patch, persistSwitches, load])
+    const modulesEnabled = !fieldsRef.current.modulesEnabled
+    const version = ++draftVersionRef.current
+    publishFields({ ...fieldsRef.current, modulesEnabled })
+    void saveQueueRef.current.enqueue(async () => {
+      const ops = modulesEnabledOps(modulesEnabled)
+      try {
+        try {
+          await settings.mutate(ops, revisionRef.current)
+        } catch (error) {
+          if (!/expected revision|changed since it was read/i.test(errorMessage(error))) throw error
+          await settings.mutate(ops)
+        }
+        revisionRef.current = settings.scope.getSnapshot().revision
+        setSavedModulesEnabled(modulesEnabled)
+        if (draftVersionRef.current === version) void load({ silent: true })
+      } catch (error) {
+        await refreshRevision()
+        showNotice('error', '保存失败：' + errorMessage(error) + '（已刷新配置版本，可重试）')
+      }
+    })
+  }, [load, publishFields, refreshRevision, settings, showNotice])
 
   const changeModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
     if (!editableSubject(moduleId)) {
@@ -588,7 +538,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       publishMeta({ ...metaRef.current, modules: (result.value.meta as unknown as EngineMeta).modules }, false)
       return true
     }
-    publishMeta({ ...metaRef.current, ...result.value.meta })
+    publishMeta(result.value.meta as unknown as EngineMeta)
     paramEditor.refreshModules()
     for (const draft of editorDrafts.rules.values()) if (draft.loaded && draft.busy === undefined) draft.loaded = false
     publishDrafts()
@@ -609,13 +559,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     reconcileRules,
   })
 
-  const currentSwitches = snapshotSwitches(fields)
-  const dirtySwitches = !switchesEqual(currentSwitches, savedSwitches)
-
-
-
-  const storeRef = useRef<GlobalWorkspaceStore>(undefined)
-  storeRef.current = {
+  return {
     editorDrafts,
     api,
     fields,
@@ -638,8 +582,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     noticeKind,
     load,
     showNotice,
-    patch,
-    persistSwitches,
     persistParamOverrides: paramEditor.persistParamOverrides,
     moduleParamsOf: paramEditor.moduleParamsOf,
     ensureModuleParams: paramEditor.ensureModuleParams,
@@ -666,7 +608,6 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     createModule,
     moduleActions,
     createTemplateRule: templateWriter.current,
-    dirtySwitches,
+    dirtySwitches: fields.modulesEnabled !== savedModulesEnabled,
   }
-  return storeRef.current
 }

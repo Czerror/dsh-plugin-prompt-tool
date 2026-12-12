@@ -10,37 +10,24 @@ export interface ConfigPageBrowse {
   moduleFilter?: string
   moduleNavigation?: string
   rulesScroll?: number
-  ruleNodes?: Map<string, string>
-  ruleCanvas?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
+  ruleNodes: Map<string, string>
+  ruleCanvas: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
   diagnosticTarget?: RuleDiagnosticTarget
   sidebar?: WorkspaceSidebar
   publish(): void
   subscribe(listener: () => void): () => void
   revision(): number
-  variablesExpanded: boolean
-  feedback?: { kind: 'ok' | 'error'; message: string }
+  diagnosticReturn?: RuleDiagnosticTarget
 }
 
-export function createWorkspaceBrowseState() {
+export function createWorkspaceBrowseState(): ConfigPageBrowse {
+  const listeners = new Set<() => void>()
+  let revision = 0
   return {
-    configs: new Map<string, ConfigPageBrowse>(),
-    diagnosticReturn: undefined as RuleDiagnosticTarget | undefined,
+    filter: '', viewFilter: 'all',
+    ruleNodes: new Map(), ruleCanvas: new Map(),
+    publish() { revision++; for (const listener of listeners) listener() },
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    revision: () => revision,
   }
-}
-
-export function configPageBrowse(state: ReturnType<typeof createWorkspaceBrowseState>, key: string): ConfigPageBrowse {
-  let value = state.configs.get(key)
-  if (value === undefined) {
-    const listeners = new Set<() => void>()
-    let revision = 0
-    value = {
-      filter: '', viewFilter: 'all', variablesExpanded: false,
-      ruleCanvas: new Map(),
-      publish() { revision++; for (const listener of listeners) listener() },
-      subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
-      revision: () => revision,
-    }
-    state.configs.set(key, value)
-  }
-  return value
 }
