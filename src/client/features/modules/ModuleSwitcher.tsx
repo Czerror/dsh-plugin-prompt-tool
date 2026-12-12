@@ -112,7 +112,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   search: ReactNode
   feedback: ReactNode
   scope: string
-  editingModule?: string
   onBrowse: (moduleId: string, ruleKey?: string) => void
 }): ReactNode {
   const { store, t, open } = props
@@ -346,27 +345,30 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
         <div className={css.row}>
+          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded}
+            onClick={() => setExpandedModule(expanded ? undefined : module.id)}>
+            <IconChevronDownOutlineRegular />
+          </Button>
           <button className={css.name} type="button" data-module-browse={module.id}
-            title={name === module.id ? name : `${name} · ${module.id}`} aria-current={current || undefined} disabled={blocked}
+            data-overflow-hint={name === module.id ? name : `${name} · ${module.id}`} aria-current={current || undefined} disabled={blocked}
             onClick={() => props.onBrowse(module.id)}>
-            <strong>{name}</strong>
+            <span data-hint-text>{name}</span>
           </button>
           <div className={css.switchLabel}>
             <Switch checked={enabled} disabled={blocked || enableState.busy || enableState.refreshFailed}
               label={t('rules.moduleSwitchLabel', { name })} onChange={next => void setModuleEnabled(module.id, next)} />
           </div>
-          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded}
-            onClick={() => setExpandedModule(expanded ? undefined : module.id)}>
-            <IconChevronDownOutlineRegular />
-          </Button>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
         {expanded && <div className={css.details}>
-          {module.description && <p>{module.description}</p>}
-          <p>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
+          {module.description && <p className={css.description}>{module.description}</p>}
+          <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
-            <li key={entry.key}><button type="button" disabled={blocked} title={entry.value.name || entry.value.id}
-              onClick={() => props.onBrowse(module.id, entry.key)}>{entry.value.name || entry.value.id}</button></li>)}</ul>}
+            <li key={entry.key}><button type="button" disabled={blocked} data-overflow-hint=""
+              onClick={() => props.onBrowse(module.id, entry.key)}>
+              <span data-hint-text>{entry.value.name || entry.value.id}</span>
+              <IconChevronDownOutlineRegular />
+            </button></li>)}</ul>}
           <div className={css.toolbar}>
           <HintTooltip label={t('moduleSwitcher.name.edit')}>
             <button type="button" className={styles.moduleIconButton}

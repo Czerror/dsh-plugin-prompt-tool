@@ -1,38 +1,52 @@
-.collection { display: grid; gap: 6px; min-inline-size: 0; }
-.cards { display: grid; gap: 2px; min-inline-size: 0; }
+.collection { display: grid; gap: 6px; min-inline-size: 0; font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
+.cards { display: grid; gap: 5px; min-inline-size: 0; }
 .header, .filterRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.header h2 { flex: 1; margin: 0; font: 600 14px/20px system-ui, sans-serif; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.globalSwitch { display: flex; align-items: center; gap: 5px; font: 500 12px/18px system-ui, sans-serif; }
-.card { display: grid; min-inline-size: 0; color: var(--pt-text); }
-.row { position: relative; display: flex; align-items: center; gap: 6px; min-inline-size: 0; padding: 5px 4px 5px 8px; border-radius: var(--dsw-radius-sm, 8px); }
-.row:hover { background: var(--pt-hover); }
-.card[data-active] .row { background: var(--pt-selected); }
-.card[data-active] .row::before { content: ''; position: absolute; inset-inline-start: 2px; inset-block: 25%; border-inline-start: 3px solid var(--pt-focus); border-radius: 2px; }
-.name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 3px 4px; background: transparent; color: inherit; font: 13px/18px system-ui, sans-serif; text-align: start; cursor: pointer; }
-.name strong { min-inline-size: 0; overflow-wrap: anywhere; font-weight: 600; }
+.header h2 { flex: 1; margin: 0; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
+.header button, .collection .filterRow button { font-family: inherit; }
+.filterRow button[aria-pressed] { padding-inline: 5px; }
+.globalSwitch { display: flex; align-items: center; gap: 5px; }
+.card { min-inline-size: 0; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); overflow: hidden; color: var(--pt-text); }
+.card[data-active] { border-color: var(--pt-focus); }
+.row {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  padding: 3px 8px 3px 2px;
+  background: var(--pt-fill);
+}
+.row:hover, .row:has([aria-expanded=true]) { background-color: var(--dsw-alias-interactive-bg-hover); }
+.card[data-active] .row { box-shadow: inset 3px 0 var(--pt-focus); }
+.row > button:focus-visible { outline-offset: -2px; }
+.row > button[aria-expanded=false] svg, .rules svg { rotate: -90deg; }
+.name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 4px 6px 4px 2px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 400; text-align: start; cursor: pointer; }
+.name span, .rules span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .name:disabled { cursor: default; color: var(--pt-muted); }
-.name:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
-.switchLabel { flex: none; display: flex; align-items: center; color: var(--pt-muted); cursor: pointer; }
-.switchLabel:has(button:disabled) { cursor: default; }
-.row > button[aria-expanded="true"] svg { rotate: 180deg; }
-.details { display: grid; gap: 6px; min-inline-size: 0; margin: 4px 4px 8px 12px; padding-inline-start: 10px; border-inline-start: 0.5px solid var(--pt-border); overflow-wrap: anywhere; }
-.details p, .warning { margin: 0; color: var(--pt-muted); }
-.warning { padding-inline: 5px; color: var(--pt-warn); overflow-wrap: anywhere; }
-.card > .warning { padding: 4px 4px 4px 12px; }
-.rules { display: grid; gap: 2px; min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.switchLabel { flex: none; display: flex; align-items: center; }
+.details { border-block-start: 0.5px solid var(--pt-border); overflow-wrap: anywhere; }
+.description, .count { margin: 0; color: var(--pt-muted); }
+.description { padding: 8px; line-height: 19px; }
+.count { padding: 6px 10px; font-variant-numeric: tabular-nums; }
+.description + .count { border-block-start: 0.5px solid var(--pt-border); }
+.warning { margin: 0; padding-inline: 5px; color: var(--pt-warn); overflow-wrap: anywhere; }
+.card > .warning { padding: 6px 10px; }
+.rules { display: grid; gap: 3px; margin: 0; padding: 0 6px 7px; list-style: none; }
 .rules li { min-inline-size: 0; }
-.rules button { display: block; width: 100%; min-block-size: 30px; padding: 4px 8px; overflow-wrap: anywhere; text-align: start; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.rules button { display: flex; align-items: center; justify-content: space-between; gap: 6px; inline-size: 100%; min-block-size: 30px; padding: 5px 6px; text-align: start; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); color: inherit; font: inherit; cursor: pointer; }
+.rules svg { flex: none; color: var(--pt-muted); }
+.rules li:nth-child(even) button { background: color-mix(in srgb, var(--pt-fill) 55%, transparent); }
 .rules button:hover:not(:disabled), .rules button:focus-visible { background: var(--pt-hover); }
-.rules button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .rules button:disabled { opacity: .5; cursor: default; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px; border-block-start: 0.5px solid var(--pt-border); }
+.toolbar button { justify-content: center; }
 @media (pointer: coarse) {
-  .rules button { min-block-size: 44px; }
+  .name, .rules button { min-block-size: 44px; }
+  .toolbar { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; }
 }
 .commands { display: grid; gap: 6px; justify-items: start; min-inline-size: 0; }
 .commands ul { display: grid; gap: 4px; inline-size: 100%; margin: 0; padding: 0; list-style: none; }
 .commands li button { inline-size: 100%; justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
-  .card[data-active] .row::before { border-color: Highlight; }
-  .name:focus-visible, .rules button:focus-visible { outline-color: Highlight; }
+  .card[data-active] { border-color: Highlight; }
+  .card[data-active] .row { border-inline-start: 3px solid Highlight; }
+  .rules button { border: 1px solid ButtonText; }
 }

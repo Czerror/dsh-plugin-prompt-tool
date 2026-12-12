@@ -3,11 +3,14 @@
   z-index: 1400;
   width: max-content;
   max-width: min(360px, calc(100vw - 24px));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   padding: 3px 7px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--dsw-alias-tooltip-bg) 94%, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-toast-label);
-  font: 13px/20px system-ui, sans-serif;
+  font: 400 13px/20px var(--dsw-font-family, system-ui, sans-serif);
   white-space: pre-line;
   overflow-wrap: break-word;
   pointer-events: auto;

@@ -60,14 +60,14 @@ function selectedRuleIdentity(expanded: string | undefined): [string, string] | 
   }
 }
 
-function ModuleBrowser({ store, t, open, scope, editingModule, onBrowse, feedback }: {
-  store: RulesWorkspaceProps['store']; t: PromptToolTranslate; open: boolean; scope: string; editingModule?: string
+function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
+  store: RulesWorkspaceProps['store']; t: PromptToolTranslate; open: boolean; scope: string
   onBrowse: (id: string, ruleKey?: string) => void; feedback: ReactNode
 }): ReactNode {
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
-  return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} editingModule={editingModule} onBrowse={onBrowse}
+  return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse}
     feedback={feedback} search={<div className={css.ruleSearchBar}>
       <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} placeholder={t('rules.moduleSearch')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
@@ -133,8 +133,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const [filter, setFilter] = useState(props.browse?.filter ?? '')
   const nodeBrowse = props.browse && (props.browse.ruleNodes ??= new Map())
   const modules = store.meta.modules ?? []
+  const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
   const requestedModule = props.browse?.publish ? props.browse.moduleFilter : localModuleFilter
-  const moduleFilter = modules.find(module => module.id === requestedModule)?.id
+  const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
   const moduleNavigation = props.browse?.moduleNavigation
   const diagnosticTarget = props.browse?.diagnosticTarget
   const enabledModules = modules.filter(module => module.enabled === true)
@@ -535,7 +536,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   return <CanvasChoiceContext.Provider value={t}><section className={css.workspaceContainer} aria-label={t('rules.list')}>
     {diagnosticTarget && diagnosticKey === undefined && (diagnosticOwner === undefined || diagnosticOwner.draft.loaded || diagnosticOwner.draft.error) &&
       <p role="status">{t('diagnostics.targetUnavailable')}</p>}
-    <div ref={workspace} className={css.ruleWorkspace} data-rule-open={selected !== undefined || files.length > 0 || undefined} data-list-open={panelOpen || undefined} data-canvas-workspace
+    <HintTooltip overflow><div ref={workspace} className={css.ruleWorkspace} data-rule-open={selected !== undefined || files.length > 0 || undefined} data-list-open={panelOpen || undefined} data-canvas-workspace
       onClick={event => {
         if ((!dismissDrawer.current && !activeSettings) || event.defaultPrevented || !(event.target instanceof Element)) return
         const target = event.target
@@ -579,7 +580,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>
     <aside id={modulePaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={sidebar !== 'modules'} aria-label={t('rules.sidebarModules')}>
       <ModuleBrowser store={store} t={t} open={sidebar === 'modules'} scope={moduleFilter ? `module:${moduleFilter}` : allModules ? 'all' : 'active'}
-        editingModule={selected?.moduleId} onBrowse={(id, key) => changeModuleScope(`module:${id}`, key)} feedback={enableFeedback} />
+        onBrowse={(id, key) => changeModuleScope(`module:${id}`, key)} feedback={enableFeedback} />
     </aside>
     <aside id={diagnosticPaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={sidebar !== 'diagnostics'} aria-label={t('rules.sidebarDiagnostics')}>
       {sidebar === 'diagnostics' && props.renderDiagnostics?.()}
@@ -646,7 +647,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       listScroll.current = event.currentTarget.scrollTop
       if (props.browse) props.browse.rulesScroll = listScroll.current
     }}>
-    {entries.map(row => {
+    {entries.map((row, index) => {
         const { entry, moduleId: id, key, draft, editor } = row
         const orderEntry = orderByIdentity.get(row.identity)?.entry
         const pendingWinner = draft.activationPending === entry.value.id && ruleFeedback(draft, editor, t).activationTarget === entry.value.id
@@ -662,8 +663,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         }
         const name = entry.value.name || entry.value.id
         const state = t(entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
-        return <li key={key} data-module-id={id}>
-          <button type="button" title={`${name} · ${id}`} aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
+        const startsGroup = entries[index - 1]?.moduleId !== id
+        return <li key={key} data-module-id={id}
+          data-group-start={startsGroup || undefined} data-group-end={entries[index + 1]?.moduleId !== id || undefined}>
+          {startsGroup && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
+          <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
             onClick={event => {
               closeRightEditor()
               if (key !== expanded) saveSelected.current?.()
@@ -671,7 +675,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
               focus.current = 'detail'
               select(key)
             }}>
-            <strong>{name}</strong>
+            <strong data-hint-text>{name}</strong>
             <small data-enabled={entry.value.enabled !== false}>{state}</small>
           </button>
           {showList && selectableWinner && <button type="button" className={css.ruleWinner}
@@ -698,20 +702,23 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </ul>}
     {entries.length === 0 && moduleSettings.length === 0 && owners.every(owner => owner.draft.loaded) && <p>{t('rules.noMatch')}</p>}
     {props.beforeCards}
-    {moduleSettings.length > 0 && <ul className={css.moduleSettingsList}>
-      {moduleSettings.flatMap(item => item.layers.map(layer => <li key={configIdentityKey({ moduleId: item.moduleId, configId: layer })}>
-        <button className={css.ruleChoice} type="button" data-open-module-settings
-          aria-current={activeSettings?.moduleId === item.moduleId && activeSettings.layer === layer || undefined}
-          onClick={event => {
-            closeInstruction(false)
-            dismissDrawer.current?.()
-            settingsTrigger.current = event.currentTarget
-            setSettingsSelection({ moduleId: item.moduleId, layer, owner: store.editorDrafts })
-          }}>
-          <strong>{item.name}</strong><small>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</small>
-        </button>
-      </li>))}
-    </ul>}
+    {moduleSettings.length > 0 && <section className={css.settingsGroup}>
+      <h3 className={css.groupHeading}>{t('rules.settings')}</h3>
+      <ul className={css.moduleSettingsList}>
+        {moduleSettings.flatMap(item => item.layers.map(layer => <li key={configIdentityKey({ moduleId: item.moduleId, configId: layer })}>
+          <button className={css.ruleChoice} type="button" data-open-module-settings data-overflow-hint=""
+            aria-current={activeSettings?.moduleId === item.moduleId && activeSettings.layer === layer || undefined}
+            onClick={event => {
+              closeInstruction(false)
+              dismissDrawer.current?.()
+              settingsTrigger.current = event.currentTarget
+              setSettingsSelection({ moduleId: item.moduleId, layer, owner: store.editorDrafts })
+            }}>
+            <strong data-hint-text>{item.name}</strong><small>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</small>
+          </button>
+        </li>))}
+      </ul>
+    </section>}
     </div>
     {!selected && files.length > 0 && <div className={css.ruleDetail}>
       <InstructionCanvas t={t} files={files} activeId={activeFileId} onSelect={openInstruction} onPaneClick={closeRightEditor} />
@@ -733,7 +740,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         }}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
-        moduleName={modules.find(module => module.id === selected.moduleId)?.name || selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}
+        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}
         onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={nodeBrowse} canvasBrowse={props.browse?.ruleCanvas} onBrowseChange={props.browse?.publish}
         libraryOpen={libraryOpen} libraryId={libraryId} onCloseLibrary={() => {
           setSidebar('hidden')
@@ -767,7 +774,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       </header>
       <div className={css.inspectorBody}>{props.renderModuleSettings?.(settingsModule.id, activeSettings.layer, create.openToolsForModule)}</div>
     </aside>}
-    </div>
+    </div></HintTooltip>
     {create.dialogs}
     {discard && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('triggers.discard')} cancelLabel={t('triggers.cancel')} onCancel={() => setDiscard(undefined)} onConfirm={() => { owners.find(owner => owner.moduleId === discard)?.editor.discard(); setDiscard(undefined) }} />}
   </section></CanvasChoiceContext.Provider>
