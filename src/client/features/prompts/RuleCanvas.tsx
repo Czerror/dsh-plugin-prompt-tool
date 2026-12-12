@@ -728,9 +728,13 @@ export function RuleCanvas(props: RuleCanvasProps) {
           buttons[next]?.focus()
         }}>
       <div className={css.dockGroup} role="group" aria-label={t('canvas.zoom')}>
-      <button type="button" aria-label={t('canvas.zoomOut')} title={t('canvas.zoomOut')} aria-disabled={props.view.scale <= .35} onClick={() => { if (props.view.scale > .35) zoom(-.1) }}>−</button>
+      <button type="button" aria-label={t('canvas.zoomOut')} title={t('canvas.zoomOut')} aria-disabled={props.view.scale <= .35} onClick={() => { if (props.view.scale > .35) zoom(-.1) }}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
+      </button>
       <span className={css.percent}>{props.view.scale < .01 ? '<1' : Math.round(props.view.scale * 100)}%</span>
-      <button type="button" aria-label={t('canvas.zoomIn')} title={t('canvas.zoomIn')} aria-disabled={props.view.scale >= 2.5} onClick={() => { if (props.view.scale < 2.5) zoom(.1) }}>+</button>
+      <button type="button" aria-label={t('canvas.zoomIn')} title={t('canvas.zoomIn')} aria-disabled={props.view.scale >= 2.5} onClick={() => { if (props.view.scale < 2.5) zoom(.1) }}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
+      </button>
       <button type="button" aria-label={t('canvas.fit')} title={t('canvas.fit')} onClick={event => { event.stopPropagation(); fitManually() }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/></svg></button>
       </div>
       <span className={css.dockSeparator} role="separator" aria-orientation="vertical" />
