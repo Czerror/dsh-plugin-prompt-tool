@@ -124,7 +124,7 @@
     "breakpoints": [
       {
         "name": "rule-workspace-list",
-        "value": "56rem"
+        "value": "768px"
       },
       {
         "name": "viewport-legend",

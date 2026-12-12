@@ -128,13 +128,15 @@
 .canvasSurface .ruleProperties { position: absolute; z-index: 5; inset: 110px 12px 88px auto; inline-size: min(320px, calc(100% - 24px)); max-block-size: none; overflow: hidden; padding: 12px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-md, 12px); background: var(--pt-floating-panel); box-shadow: var(--pt-floating-shadow); }
 .canvasSurface .ruleProperties, .canvasSurface .definitionDrawer { inset-block-start: var(--pt-canvas-top, 110px); }
 .canvasSurface .canvasLibrary:not([hidden]) { inset-block-start: var(--pt-canvas-top, 110px); }
-@container rule-workspace (width < 56rem) {
+.canvasSurface .ruleCanvas[data-node-open] > .steps { display: flex; }
+@container rule-workspace (width < 768px) {
   .canvasTopbar { inset-inline: 8px; }
   .moduleScope { inset: 8px auto auto 8px; }
   .ruleListPane:not([hidden]) { inset: 68px 40px 8px 8px; inline-size: auto; }
   .ruleWorkspace[data-list-open] > :is(.ruleDetail, .moduleSettingsInspector) { visibility: hidden; }
+}
+@container rule-workspace (width < 56rem) {
   .canvasSurface .canvasLibrary:not([hidden]) { max-block-size: calc(100% - var(--pt-canvas-top, 148px) - 96px); }
-  .canvasSurface .ruleCanvas[data-node-open] > .steps { display: flex; }
   .canvasSurface .definitionDrawer { inset-inline: 40px 8px; inline-size: auto; }
   .canvasSurface .ruleProperties, .canvasSurface .definitionDrawer[data-rule-drawer=identity] { inset-inline: auto 8px; }
   .ruleCanvas[data-node-open] {
@@ -158,18 +160,20 @@
     inset-block-end: calc(8px + (100% - var(--pt-canvas-top, 110px)) / 2);
   }
 }
-@container rule-workspace (width >= 56rem) {
-  .canvasSurface .ruleCanvas[data-node-open] > .steps { display: flex; }
+@container rule-workspace (width >= 768px) {
   .ruleWorkspace:has(.ruleListPane:not([hidden]) > .ruleList) { --rule-list-width: clamp(17rem, 30cqi, 22rem); }
   .ruleListPane:has(> .ruleList):not([hidden]) { inline-size: var(--rule-list-width); }
   .ruleWorkspace[data-list-open] > .ruleDetail { margin-inline-start: calc(var(--rule-list-width, 17rem) + 24px); }
-  .ruleListPane:not([hidden]) { inset-block-start: 68px; }
+  .ruleListPane:not([hidden]) { inset-block-start: max(68px, calc(var(--pt-canvas-top, 0px) - 4px)); }
+  .canvasTopbar { inset: 12px 12px auto auto; inline-size: calc(100cqi - var(--panel-nav-width, 188px) - 36px); }
+  .contextCluster:not(:has(.canvasFeedback > button)) { flex-wrap: nowrap; padding-block: 1px; }
+  .canvasStates { flex: none; max-inline-size: max(120px, 100% - 160px); row-gap: 0; }
+  @media (pointer: coarse) {
+    .canvasTopbar { --panel-nav-width: 238px; }
+    .contextCluster, .commandCluster { min-block-size: 54px; }
+  }
 }
-@container rule-workspace (width >= 64rem) {
-  .canvasTopbar { inset: 12px 12px auto 330px; }
-  .ruleWorkspace[data-list-open] .canvasTopbar { inset-inline-start: 44px; }
-}
-@container rule-workspace (width < 43rem) {
+@container rule-workspace (width < 768px) and (width < 43rem) {
   .canvasTopbar { flex-direction: column; align-items: stretch; gap: 4px; }
   .contextCluster { max-inline-size: none; padding-block: 6px; gap: 4px 10px; }
   .canvasStates { padding-inline-start: 8px; }
@@ -190,7 +194,6 @@
   .canvasSurface .definitionDrawer[data-rule-drawer=identity] { inset-block-start: max(var(--pt-canvas-top, 110px), 42%); }
 }
 @container rule-workspace (width < 30rem) {
-  .ruleListPane:has(> .ruleList):not([hidden]) { inset-inline-end: 8px; }
   .ruleWorkspace :global([data-instruction-inspector]), .ruleWorkspace .moduleSettingsInspector,
   .canvasSurface .definitionDrawer {
     inset-block: var(--pt-inspector-top) 64px;
@@ -200,6 +203,9 @@
   .ruleDetail:has(.canvasLibrary:not([hidden])) > :global([data-instruction-inspector]) {
     inset-block-start: var(--pt-canvas-top, 68px);
   }
+}
+@container rule-workspace (width < 768px) and (width < 30rem) {
+  .ruleListPane:has(> .ruleList):not([hidden]) { inset-inline-end: 8px; }
   .moduleScope > button { min-block-size: 44px; inline-size: 44px; }
   .commandCluster { gap: 4px; }
   .headerActions { margin-inline-end: auto; }
