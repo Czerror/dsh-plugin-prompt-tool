@@ -91,7 +91,7 @@ dsh --profile web
 - **PTC 模式**沿用预设或第三方提供的 `run_code` 与 SDK，缺少入口时为当前 Agent 补挂官方 PTC 根。
 - **技能面收窄**：隐藏完整技能目录，通过 `skill_search`／`skill_load` 按需查找和加载。
 - **Soul**：提供判据、结构化账本、授权检索与动态 SELF 等持续身份能力；改编自 [dsh-agent-soul](https://github.com/cyanwell/dsh-agent-soul)。
-- **工具面收窄**：保留核心工具，其余通过 `tool_search` 按需解锁。
+- **工具面收窄** 默认保留核心工具、提问和子代理协作工具，其余通过 `tool_search` 按需解锁。
 
 ## 本地开发
 
