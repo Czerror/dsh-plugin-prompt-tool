@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const heading = '## [1.2.3]'
+const example = '````md\n```\n## 示例\n`````\n后续正文'
 for (const [name, changelog, expected] of [
+  ['短围栏不能提前结束示例', `${heading}\n${example}\n## 附录\n其他内容`, `${example}\n`],
+  ['波浪线围栏内的版本不计重复', `~~~md\r\n${heading}\r\n~~~\r\n${heading}\r\n正文`, '正文\n'],
   ['普通二级标题截断正文', `${heading}\n正文\n## 附录\n其他内容`, '正文\n'],
   ['单个带日期版本', `${heading} - 2030-01-01\n\n- 条目\n`, '- 条目\n'],
   ['末尾版本无尾换行', `## [Unreleased]\n待发布\n${heading}\n末尾`, '末尾\n'],
