@@ -254,7 +254,14 @@
 .ruleListHeader > button[aria-haspopup=dialog]:hover:not(:disabled) { background: var(--pt-hover); }
 .ruleListPane:has(> .ruleList) { gap: 7px; }
 .ruleListPane :is(button, input), .canvasLibrary input { font-family: inherit; }
-.ruleListPane button[aria-pressed=true] { font-weight: 400; }
+.ruleListPane [role=group]:has(> button[aria-pressed]) { background: transparent; }
+.ruleListPane [role=group] > button[aria-pressed=false]:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ruleListPane [role=group] > button[aria-pressed=true] {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--pt-text);
+  box-shadow: none;
+  font-weight: 400;
+}
 .ruleSearchBar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .ruleFilters { display: flex; align-items: center; gap: 6px; }
 .ruleLayerFilter { position: relative; flex: 1; min-inline-size: 0; }
@@ -272,10 +279,8 @@
 .ruleList { display: flex; flex: 0 1 auto; min-block-size: min(8rem, 30vh); flex-direction: column; margin: 0; padding: 1px; max-block-size: 60vh; overflow: auto; list-style: none; }
 .ruleList:empty { display: none; }
 .ruleList > li {
-  display: flex;
+  display: block;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
   min-inline-size: 0;
   padding: 2px 4px;
   border-inline: 0.5px solid var(--pt-border);
@@ -302,12 +307,13 @@
   overflow-wrap: anywhere;
 }
 .groupHeading { border-block-end: 0.5px solid var(--pt-border); }
-.ruleList .groupHeading { flex: 0 0 calc(100% + 8px); margin: 0 -4px 4px; }
-.ruleList .ruleChoice[aria-current] { background: var(--pt-selected); box-shadow: inset 3px 0 var(--pt-focus); }
+.ruleList .groupHeading { margin: 0 -4px 4px; }
+.ruleRow { display: flex; align-items: center; border-radius: 5px; }
+.ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
+.ruleRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ruleRow:has(> .ruleChoice[aria-current]) { background: var(--dsw-alias-button-ghost-active-fill); box-shadow: inset 3px 0 var(--pt-focus); }
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; gap: 2px; padding: 5px 8px; border: 0; }
-.ruleList > li:nth-child(even):not([data-group-start]) .ruleChoice:not([aria-current], :hover) { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
-.ruleList > li .ruleChoice:hover:not([aria-current]) { background: var(--pt-hover); }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
 .ruleList .ruleChoice small { font-size: 11px; line-height: 16px; }
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }
@@ -319,7 +325,10 @@
 .ruleMove, .ruleWinner { display: grid; place-items: center; flex: none; inline-size: 27px; block-size: 28px; padding: 0; border: 0; border-radius: 4px; color: var(--pt-muted); background: transparent; font: inherit; cursor: pointer; }
 .ruleMove svg { stroke-width: 1.5; }
 .ruleMove[data-direction=up] svg { rotate: 180deg; }
-:is(.ruleMove, .ruleWinner):hover:not(:disabled, [aria-disabled=true]) { background: var(--pt-panel); color: var(--pt-accent); }
+:is(.ruleMove, .ruleWinner):is(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--pt-text);
+}
 .ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
 @media (pointer: coarse) {
@@ -423,7 +432,7 @@
 @media (forced-colors: active) {
   .error { color: CanvasText; }
   .moduleScope > button[aria-pressed=true], .compactCommand button[aria-expanded=true], .libraryItem[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
-  .ruleList .ruleChoice[aria-current] { outline: 1px solid Highlight; outline-offset: -2px; }
+  .ruleRow:has(> .ruleChoice[aria-current]) { outline: 1px solid Highlight; outline-offset: -1px; }
   .ruleLayerFilter select { appearance: auto; padding-inline: 6px; }
   .ruleLayerFilter svg { display: none; }
   .workspace [data-drop-before], .workspace [data-drop-after] { outline: 2px solid Highlight; }
@@ -507,7 +516,7 @@
 .propertyFooter { flex: none; padding-block-start: 10px; align-self: stretch; border-block-start: 0.5px solid var(--pt-border); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .moduleScope > button, .canvasIdentity, .compactCommand button, .ruleList > li, .libraryItem, .propertySummary summary {
+  .moduleScope > button, .canvasIdentity, .compactCommand button, .ruleRow, .libraryItem, .propertySummary summary {
     transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
   }
   .canvasIdentity svg { transition: rotate 140ms ease-out; }

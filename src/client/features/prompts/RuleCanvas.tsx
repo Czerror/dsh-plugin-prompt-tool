@@ -728,20 +728,21 @@ export function RuleCanvas(props: RuleCanvasProps) {
           buttons[next]?.focus()
         }}>
       <div className={css.dockGroup} role="group" aria-label={t('canvas.zoom')}>
-      <button type="button" aria-label={t('canvas.zoomOut')} title={t('canvas.zoomOut')} aria-disabled={props.view.scale <= .35} onClick={() => { if (props.view.scale > .35) zoom(-.1) }}>
+      <button type="button" aria-label={t('canvas.zoomOut')} data-action-hint="" aria-disabled={props.view.scale <= .35} onClick={() => { if (props.view.scale > .35) zoom(-.1) }}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
       </button>
       <span className={css.percent}>{props.view.scale < .01 ? '<1' : Math.round(props.view.scale * 100)}%</span>
-      <button type="button" aria-label={t('canvas.zoomIn')} title={t('canvas.zoomIn')} aria-disabled={props.view.scale >= 2.5} onClick={() => { if (props.view.scale < 2.5) zoom(.1) }}>
+      <button type="button" aria-label={t('canvas.zoomIn')} data-action-hint="" aria-disabled={props.view.scale >= 2.5} onClick={() => { if (props.view.scale < 2.5) zoom(.1) }}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
       </button>
-      <button type="button" aria-label={t('canvas.fit')} title={t('canvas.fit')} onClick={event => { event.stopPropagation(); fitManually() }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/></svg></button>
+      <button type="button" aria-label={t('canvas.fit')} data-action-hint="" onClick={event => { event.stopPropagation(); fitManually() }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/></svg></button>
       </div>
       <span className={css.dockSeparator} role="separator" aria-orientation="vertical" />
-      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} title={t('canvas.keys')} aria-expanded={keysOpen} aria-controls={keysId} onClick={() => setPanel(keysOpen ? undefined : 'keys')}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
+      <button type="button" ref={keysButton} aria-label={t('canvas.keys')} data-action-hint={keysOpen ? undefined : ''}
+        aria-expanded={keysOpen} aria-controls={keysId} onClick={() => setPanel(keysOpen ? undefined : 'keys')}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
       {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => setPanel(legendOpen ? undefined : 'legend')}>{t('canvas.legend')}</button>}
       {!!edgeGeometry?.notices.length && <button type="button" ref={edgeNoticeButton} className={css.edgeNoticeButton}
-        title={t('canvas.edgeNotices', { count: edgeGeometry.notices.length })} aria-expanded={edgeNoticeOpen} aria-controls={edgeNoticeId}
+        data-action-hint={edgeNoticeOpen ? undefined : t('canvas.edgeNotices', { count: edgeGeometry.notices.length })} aria-expanded={edgeNoticeOpen} aria-controls={edgeNoticeId}
         onClick={() => setPanel(edgeNoticeOpen ? undefined : 'notices')}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
       </div>
       {!!edgeGeometry?.notices.length && <ul className={css.edgeNotices} id={edgeNoticeId} hidden={!edgeNoticeOpen} tabIndex={0}>
@@ -767,7 +768,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       </div>
       {props.edges && <div className={css.legend} id={legendId} data-open={legendOpen || undefined} aria-label={t('canvas.legend')}>
         <span className={css.condition}><i />{t('canvas.condition')}</span><span className={css.then}><i />THEN</span><span className={css.else}><i />ELSE</span>
-        <span className={css.order} title={t('canvas.orderHint')}><i />{t('canvas.order')}</span>
+        <span className={css.order} data-action-hint={t('canvas.orderHint')}><i />{t('canvas.order')}</span>
         <span className={css.inKey}>{t('canvas.in')}</span><span className={css.outKey}>{t('canvas.out')}</span>
       </div>}
     </div>
