@@ -182,7 +182,11 @@
     inset-block-start: max(68px, calc(var(--pt-canvas-top, 0px) - 4px));
   }
   .ruleWorkspace[data-list-open] > .moduleSettingsInspector { max-inline-size: calc(100% - var(--rule-list-width) - 36px); }
-  .ruleWorkspace[data-list-open] > .ruleDetail { margin-inline-start: calc(var(--rule-list-width) + 24px); }
+  .ruleWorkspace[data-list-open] > .ruleDetail {
+    --rule-list-offset: calc(var(--rule-list-width) + 24px);
+    margin-inline-start: var(--rule-list-offset);
+  }
+  .ruleWorkspace[data-list-open] > .ruleDetail [data-rule-stage] { margin-inline-start: calc(-1 * var(--rule-list-offset)); }
   .canvasTopbar { inset: 12px 12px auto auto; inline-size: calc(100cqi - var(--panel-nav-width, 188px) - 36px); }
   .canvasIdentity { padding-inline: 6px; }
   .canvasIdentity > span { padding-inline-start: 6px; }
