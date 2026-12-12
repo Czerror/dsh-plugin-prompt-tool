@@ -694,9 +694,9 @@ export function RuleStepsPanel(props: {
             <h4>{label} · {edges.length}</h4>
             {edges.map(edge => {
               const target = nodeById.get(outgoing ? edge.to : edge.from)!
-              const scopeLabel = target.id.startsWith('scope:') && graph.descriptors.get(edge.to)?.kind !== 'unknown'
+              const omitBranchLabel = target.id.startsWith('scope:') && graph.descriptors.get(edge.to)?.kind !== 'unknown'
               const detail = target.kind === 'action' ? target.noticeIdentity : target.value
-              const subtitle = [!scopeLabel && edge.label, target.ruleEntry && t('canvas.ruleEntry'), detail].filter(Boolean).join(' · ')
+              const subtitle = [!omitBranchLabel && edge.label, target.ruleEntry && t('canvas.ruleEntry'), detail].filter(Boolean).join(' · ')
               return <button key={target.id} type="button" data-neighbor={target.id} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
                 onPointerMove={event => { if (event.pointerType !== 'touch' && hoveredEdge !== edge) setHoveredEdge(edge) }}
                 onPointerLeave={() => setHoveredEdge(undefined)}
