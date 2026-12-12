@@ -63,11 +63,13 @@ export function RuleCard(props: {
   const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [drawer, setDrawer] = useState<'properties' | 'definition' | 'identity' | undefined>()
+  const [definitionExpanded, setDefinitionExpanded] = useState(false)
   const surface = useRef<HTMLElement>(null)
   const drawerTrigger = useRef<HTMLElement>(undefined)
   const openDrawer = (next: NonNullable<typeof drawer>, trigger: HTMLButtonElement): void => {
     props.onCloseInstruction()
     drawerTrigger.current = trigger
+    setDefinitionExpanded(false)
     setDrawer(drawer === next ? undefined : next)
   }
   const closeDrawer = (restoreFocus: boolean): void => {
@@ -164,8 +166,14 @@ export function RuleCard(props: {
   const saveText = saveStatus ?? (dirty ? t('rules.dirty') : feedback.publication ? undefined : t('rules.clean'))
   const saveLabel = saveStatus ?? t(dirty ? 'rules.dirtyShort' : 'rules.syncedShort')
   const drawerLabel = t(drawer === 'identity' ? 'rules.identityDetails' : drawer === 'properties' ? 'rules.ruleSettings' : 'rules.definition')
+  const definitionKey = entry.key + ':full'
+  const definitionTitle = t('rules.definitionTitle', { name: ruleName })
+  const resizeLabel = t(definitionExpanded ? 'rules.restoreDefinition' : 'rules.expandDefinition')
+  const definitionStatus = draft.fields.get(definitionKey)?.error ? t('rules.dirtyShort')
+    : !saveText && feedback.publication ? feedback.publication : saveLabel
   const renderDrawer = (content: ReactNode): ReactNode =>
-    <aside data-rule-drawer={drawer} data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
+    <aside data-rule-drawer={drawer} data-expanded={drawer === 'definition' && definitionExpanded || undefined}
+      data-canvas-obstacle="right" className={`${css.definitionDrawer} ${ui.configForm}`} aria-label={drawerLabel}
       onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
         event.stopPropagation()
@@ -173,9 +181,21 @@ export function RuleCard(props: {
         closeDrawer(true)
       }}>
       <div className={css.drawerHeading}>
-        <h3>{drawerLabel}</h3>
+        {drawer === 'definition' ? <>
+          <HintTooltip label={definitionTitle}><h3 tabIndex={0}>{definitionTitle}</h3></HintTooltip>
+          <Button icon title={resizeLabel} aria-label={resizeLabel} aria-expanded={definitionExpanded} onClick={() => setDefinitionExpanded(!definitionExpanded)}>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={definitionExpanded ? 'M14 2 9.5 6.5m0-4v4h4M2 14l4.5-4.5m-4 0h4v4' : 'M9.5 6.5 14 2m-4 0h4v4M6.5 9.5 2 14m0-4v4h4'} />
+            </svg>
+          </Button>
+        </> : <h3>{drawerLabel}</h3>}
         <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
       </div>
+      {drawer === 'definition' && <div className={css.definitionMeta}>
+        <span>JSON</span>
+        <HintTooltip label={moduleName}><span tabIndex={0}>{moduleName}</span></HintTooltip>
+        <HintTooltip label={definitionStatus}><span tabIndex={0}>{definitionStatus}</span></HintTooltip>
+      </div>}
       {content}
     </aside>
   const renderOverview = drawer === 'identity' ? (outline: ReactNode) => renderDrawer(
@@ -281,13 +301,19 @@ export function RuleCard(props: {
         <Button variant="outline" shape="pill" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
           disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}>{t('rules.deleteButton')}</Button>
       </div></>)}
-      {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={entry.key + ':full'} label={t('triggers.advanced')} shape="object" value={rule} onChange={value => {
+      {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={definitionKey} label={t('triggers.advanced')}
+        invalidMessage={t('rules.definitionJson')} shape="object" value={rule} onChange={value => {
         const candidate = asTriggerRecord(value)
-        if (typeof candidate.id !== 'string' || !Array.isArray(candidate.then) || !candidate.then.every(isValidNode)
-          || (candidate.else !== undefined && !nodeList(candidate.else).every(isValidNode))) {
-          const raw = draft.fields.get(entry.key + ':full'); if (raw) raw.error = t('triggers.invalidJson'); return
+        const error = typeof candidate.id !== 'string' ? t('rules.definitionId')
+          : !Array.isArray(candidate.then) ? t('rules.definitionThen')
+          : !candidate.then.every(isValidNode) ? t('rules.definitionNode', { branch: 'then' })
+          : !nodeList(candidate.else).every(isValidNode) ? t('rules.definitionNode', { branch: 'else' }) : undefined
+        if (error) {
+          const raw = draft.fields.get(definitionKey)
+          if (raw) raw.error = error
+          return
         }
-        for (const key of draft.fields.keys()) if (key.startsWith(entry.key + ':') && key !== entry.key + ':full') draft.fields.delete(key)
+        for (const key of draft.fields.keys()) if (key.startsWith(entry.key + ':') && key !== definitionKey) draft.fields.delete(key)
         replaceRule(candidate as unknown as RuleDefinition)
       }} />)}
       {unsupported && !scopeMismatch && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}

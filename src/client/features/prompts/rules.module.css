@@ -133,11 +133,72 @@
 .canvasAccessibleHeading { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); }
 .canvasSurface .body > .status { position: absolute; z-index: 3; inset: calc(var(--pt-canvas-top, 110px) - 8px) 16px auto auto; margin: 0; max-inline-size: min(28rem, 90%); padding: 6px 10px; background: var(--pt-panel); border-radius: var(--dsw-radius-sm, 8px); }
 .canvasSurface .definitionDrawer { position: absolute; inset: 94px 12px 76px auto; inline-size: min(34rem, calc(100% - 24px)); z-index: 8; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); color: var(--pt-text); box-shadow: var(--pt-floating-shadow); }
-.canvasSurface .definitionDrawer:not([data-rule-drawer=identity]), .moduleSettingsInspector { max-block-size: max-content; }
-.definitionDrawer[data-rule-drawer=definition] > div:has(> textarea) { min-block-size: 0; }
-.definitionDrawer[data-rule-drawer=definition] textarea { max-block-size: none; }
+.canvasSurface .definitionDrawer[data-rule-drawer=properties], .moduleSettingsInspector { max-block-size: max-content; }
 .drawerHeading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; }
 .drawerHeading h3 { margin: 0; font-size: 14px; }
+.canvasSurface .definitionDrawer[data-rule-drawer=definition] {
+  gap: 0;
+  padding: 0;
+  border-color: var(--pt-border-strong);
+  overscroll-behavior: contain;
+}
+.definitionDrawer[data-rule-drawer=definition] .drawerHeading,
+.definitionMeta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-block-size: 38px;
+  padding-inline: 12px;
+  gap: 8px;
+  border-block-end: 1px solid var(--pt-border);
+}
+.definitionDrawer[data-rule-drawer=definition] .drawerHeading { padding-inline-end: 8px; gap: 2px; }
+.definitionDrawer[data-rule-drawer=definition] .drawerHeading h3 {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 14px/21px var(--dsw-font-family, system-ui, sans-serif);
+}
+.definitionDrawer[data-rule-drawer=definition] .drawerHeading button { color: var(--pt-muted); }
+.definitionDrawer[data-rule-drawer=definition] .drawerHeading button:hover { color: var(--pt-text); }
+.definitionMeta { color: var(--pt-muted); font-size: 12px; }
+.definitionMeta > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.definitionMeta > span:first-child, .definitionMeta > span:last-child {
+  border: 1px solid var(--pt-border-strong);
+  border-radius: 5px;
+  padding-inline: 5px;
+  font-weight: 500;
+}
+.definitionMeta > span:first-child { flex: none; color: var(--pt-text); background: var(--dsw-alias-bg-base); }
+.definitionMeta > span:last-child { margin-inline-start: auto; max-inline-size: 48%; background: var(--pt-fill); }
+.definitionDrawer[data-rule-drawer=definition] > div:has(> textarea) {
+  flex: 1;
+  min-block-size: 8rem;
+  padding: 12px;
+  gap: 8px;
+}
+.definitionDrawer[data-rule-drawer=definition] > div:has(> textarea) > span { display: none; }
+.definitionDrawer[data-rule-drawer=definition] textarea {
+  flex: 1;
+  min-block-size: 4rem;
+  max-block-size: none;
+  field-sizing: fixed;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--pt-border);
+  border-radius: 5px;
+  color: var(--pt-text);
+  background: var(--dsw-alias-bg-base);
+  font: 13px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  tab-size: 2;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.definitionDrawer[data-rule-drawer=definition] textarea:focus-visible { outline-offset: 0; }
+.definitionDrawer[data-rule-drawer=definition] textarea[aria-invalid] { border-color: var(--pt-danger); }
+.definitionDrawer[data-rule-drawer=definition] [role=alert] { color: var(--pt-danger); font-size: 13px; line-height: 20px; }
 .canvasSurface .canvasLibrary:not([hidden]) { position: absolute; z-index: 4; inset: 140px auto 88px 12px; inline-size: 224px; max-block-size: none; display: flex; flex-direction: column; align-items: stretch; gap: 8px; overflow: hidden; background: var(--pt-floating-panel); border-color: var(--pt-floating-border); box-shadow: var(--pt-floating-shadow); }
 .canvasSurface .ruleProperties { position: absolute; z-index: 5; inset: 110px 12px 88px auto; inline-size: min(320px, calc(100% - 24px)); max-block-size: max-content; overflow: auto; overscroll-behavior: contain; padding: 12px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); box-shadow: var(--pt-floating-shadow); }
 .canvasSurface .ruleProperties, .canvasSurface .definitionDrawer { inset-block-start: var(--pt-canvas-top, 110px); }
@@ -259,6 +320,10 @@
   .commandCluster { gap: 4px; }
   .headerActions { margin-inline-end: auto; }
   .headerActions::after { display: none; }
+}
+.canvasSurface .definitionDrawer[data-rule-drawer=definition][data-expanded] {
+  inset: var(--pt-canvas-top, 110px) 4px 4px;
+  inline-size: auto;
 }
 .ruleWorkspace { display: grid; gap: 12px; min-width: 0; }
 .ruleListPane, .ruleDetail { flex-direction: column; align-items: stretch; min-width: 0; gap: 10px; }

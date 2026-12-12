@@ -31,7 +31,7 @@ export function editTriggerJson(fields: Map<string, FieldDraft>, key: string, va
 
 export function TriggerJsonField(props: {
   t: PromptToolTranslate; label: string; value: unknown; shape: 'object' | 'array'
-  fields: Map<string, FieldDraft>; fieldKey: string; disabled?: boolean
+  fields: Map<string, FieldDraft>; fieldKey: string; disabled?: boolean; invalidMessage?: string
   onChange: (value: unknown) => void; onDraft: () => void
 }): ReactNode {
   const draft = triggerJsonText(props.fields, props.fieldKey, props.value)
@@ -39,7 +39,7 @@ export function TriggerJsonField(props: {
     <textarea className={ui.configTextarea} aria-label={props.label} rows={8} spellCheck={false} readOnly={props.disabled}
       value={draft.text} onChange={(event) => {
         if (props.disabled) return
-        editTriggerJson(props.fields, props.fieldKey, props.value, event.target.value, props.shape, props.t('triggers.invalidJson'), props.onChange)
+        editTriggerJson(props.fields, props.fieldKey, props.value, event.target.value, props.shape, props.invalidMessage ?? props.t('triggers.invalidJson'), props.onChange)
         props.onDraft()
       }} />
   </FormField>
