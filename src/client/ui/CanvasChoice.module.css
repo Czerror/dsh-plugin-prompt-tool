@@ -1,21 +1,37 @@
-.radios { display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; }
-.radio {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 32px;
-  max-inline-size: 100%;
-  padding: 4px 8px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+.radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 3px;
   border-radius: var(--dsw-radius-sm, 8px);
-  color: var(--dsw-alias-label-primary);
+  background: var(--pt-fill);
+}
+.radio {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 30px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 4px 6px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  color: var(--pt-muted);
   cursor: pointer;
+  text-align: center;
   overflow-wrap: anywhere;
 }
-.radio input { flex: none; margin: 0; accent-color: var(--dsw-alias-state-business-primary); }
-.radio:has(input:checked) { border-color: var(--dsw-alias-state-business-primary); background: var(--dsw-alias-bg-layer-2); }
+.radio input { flex: none; margin: 0; cursor: inherit; }
+@media (forced-colors: none) {
+  .radio input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
+}
+.radio:hover:has(input:enabled:not(:checked)) { background: var(--dsw-alias-interactive-bg-hover); color: var(--pt-text); }
+.radio:has(input:checked) { background: var(--pt-panel); color: var(--pt-accent); box-shadow: 0 1px 3px var(--pt-shadow); font-weight: 600; }
 .radio:has(input:disabled) { color: var(--dsw-alias-label-tertiary); cursor: default; }
-.radio:has(input:focus-visible) { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
+.radio:has(input:focus-visible) { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .unknown { flex-basis: 100%; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .trigger { display: flex; justify-content: space-between; gap: 8px; max-inline-size: 100%; min-inline-size: 0; text-align: start; }
 .trigger span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

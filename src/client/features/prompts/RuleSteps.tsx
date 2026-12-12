@@ -22,7 +22,7 @@ import { ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
 import {
-  actionSummary, collectActionIds, conditionSummary, nodeList,
+  actionDetail, collectActionIds, conditionSummary, nodeList,
 } from './rule-steps.ts'
 import css from './rules.module.css'
 
@@ -106,9 +106,9 @@ function LibraryProperties({ t, item, targets, disabled, onAdd }: {
   const target = options.some(option => option.value === targetId) ? targetId : options[0]?.value
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : actionSummary(t, { ...item.example, kind: item.name } as RuleAction)
+    : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
-    {detail && detail !== item.label && <p className={css.libraryExample}>{detail.startsWith(item.label + ' · ') ? detail.slice(item.label.length + 3) : detail}</p>}
+    {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
     {options.length > 0 ? <AutoSaveSelection.Provider value={undefined}>
       <FormField label={t('rules.libraryTarget')}><CanvasChoice t={t} ariaLabel={t('rules.libraryTarget')} value={target ?? ''}
         options={options} onChange={setTargetId} disabled={disabled} /></FormField>
@@ -631,7 +631,7 @@ export function RuleStepsPanel(props: {
       children = (operator === 'not' ? [operands] : nodeList(operands)).map((_, index) => `${path}:${operator}:${index}`)
     }
     const label = descriptor.kind === 'branch' ? t('canvas.conditionalBranch')
-      : descriptor.kind === 'condition' ? node.value ?? node.title : node.title
+      : descriptor.kind === 'condition' && node.value ? conditionSummary(t, descriptor.value) : node.title
     return <li key={id} data-branch={branch}>
       <button type="button" className={css.outlineLink} data-node-kind={node.kind}
         aria-current={id === selectedNode || undefined} onClick={() => selectCanvasNode(id)}>
@@ -694,7 +694,9 @@ export function RuleStepsPanel(props: {
             <h4>{label} · {edges.length}</h4>
             {edges.map(edge => {
               const target = nodeById.get(outgoing ? edge.to : edge.from)!
-              const detail = target.ruleEntry ? t('canvas.ruleEntry') : target.kind === 'action' ? target.noticeIdentity : target.value
+              const scopeLabel = target.id.startsWith('scope:') && graph.descriptors.get(edge.to)?.kind !== 'unknown'
+              const detail = target.kind === 'action' ? target.noticeIdentity : target.value
+              const subtitle = [!scopeLabel && edge.label, target.ruleEntry && t('canvas.ruleEntry'), detail].filter(Boolean).join(' · ')
               return <button key={target.id} type="button" data-neighbor={target.id} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
                 onPointerMove={event => { if (event.pointerType !== 'touch' && hoveredEdge !== edge) setHoveredEdge(edge) }}
                 onPointerLeave={() => setHoveredEdge(undefined)}
@@ -705,9 +707,10 @@ export function RuleStepsPanel(props: {
                 }}
                 onBlur={() => setFocusedEdge(undefined)}
                 onClick={() => selectCanvasNode(target.id)}>
-                <span aria-hidden="true">{outgoing ? '→' : '←'}</span>
-                <strong>{target.title}</strong>
-                <small>{[edge.label, detail].filter(Boolean).join(' · ')}</small>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 8h12m-5-5 5 5-5 5" />
+                </svg>
+                <span><strong>{target.title}</strong>{subtitle && <small>{subtitle}</small>}</span>
               </button>
             })}
           </section>
