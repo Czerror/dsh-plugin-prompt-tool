@@ -6,7 +6,7 @@
 
 - **更新触发**　**日常开发默认不改文档**；内部重构、性能优化、普通修复和布局调整记入提交或 PR。事实变化时只改负责该事实的唯一入口。
 - **用户与契约入口**　安装与使用看 [README](README.md)，迁移、导入损失和授权看[资产交换](docs/asset-transfer.md)。公开契约用类型、校验、目录与示例表达，模块编写看[随包技能](skills/dsh-module/SKILL.md)。
-- **长期架构决策**　无法从实现推导的长期取舍、所有权与安全边界记入[架构决策](docs/adr/architecture.md)。决策变化、术语新增或冲突用 `domain-modeling` 核对，**就地修订，不编号**；历史留在 Git。
+- **长期架构决策**　决策变化、术语新增或冲突时，对照实现和公开契约核实。无法从实现推导的长期取舍、所有权与安全边界在[架构决策](docs/adr/architecture.md)中就地修订。**不另建术语表或编号 ADR**，历史留在 Git。
 - **发布说明**　仅发版时整理 [CHANGELOG](CHANGELOG.md)。发版、重试或核验前先读[发布手册](D:/AI/workspase/.ai-memory/03_Knowledge/dsh-plugin-prompt-tool/dsh-plugin-prompt-tool发布手册.md)。
 - **不维护项**　不重复维护字段表、实现手册、架构图或截图。PRODUCT、DESIGN 与 `.impeccable/` 仅作设计工具输入。
 
