@@ -1,23 +1,48 @@
-.streak { display: none; }
+.flow { display: none; }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (offset-path: path("M 0 0 L 10 0")) {
-    .streak {
+    .flow {
+      --travel-time: 1s;
       display: inline;
       fill: var(--edge-color);
       pointer-events: none;
+    }
+    .flight > *, .ripple {
       offset-anchor: 0 0;
       transform-box: view-box;
-      opacity: 0;
-      animation: travel 1.2s linear 100ms;
     }
-    .streak circle:last-child { fill: light-dark(var(--pt-panel), var(--pt-text)); }
+    .flight {
+      opacity: 0;
+      animation: fade var(--travel-time) linear;
+    }
+    .flight > * { animation: travel var(--travel-time) linear; }
+    .flight > ellipse { fill: color-mix(in srgb, var(--edge-color) 45%, white); }
+    .flight > ellipse:nth-child(1) { --lag: 26px; }
+    .flight > ellipse:nth-child(2) { --lag: 18px; }
+    .flight > ellipse:nth-child(3) { --lag: 8px; }
+    .core { fill: white; }
+    .ripple {
+      offset-distance: 100%;
+      fill: none;
+      stroke: var(--edge-color);
+      stroke-width: 2;
+      opacity: 0;
+      animation: arrive 360ms ease-out var(--travel-time);
+    }
   }
 }
 
 @keyframes travel {
-  from { offset-distance: 0%; opacity: 0; }
-  8% { opacity: 1; }
-  92% { opacity: 1; }
-  to { offset-distance: 100%; opacity: 0; }
+  from { offset-distance: calc(0% - var(--lag, 0px)); }
+  to { offset-distance: calc(100% - var(--lag, 0px)); }
+}
+
+@keyframes fade {
+  8%, 94% { opacity: 1; }
+}
+
+@keyframes arrive {
+  from { opacity: .7; }
+  to { r: 18px; opacity: 0; }
 }
