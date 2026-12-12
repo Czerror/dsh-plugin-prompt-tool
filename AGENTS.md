@@ -14,7 +14,7 @@
 | 引擎、晋升、PTC、插入点、组合来源或重建契约 | [引擎复用](docs/engine-reuse.md)；编辑组合声明时查 [dsh-module](skills/dsh-module/SKILL.md) 的对应规则 |
 | SillyTavern、角色卡或世界书转换契约 | 在 `F:\ai\other\SillyTavern` 定位相关 API/实现，结合 [转换约定](docs/SillyTavern.md) 的对应部分 |
 | 宿主 API、Cordis 生命周期、Settings、Slot 或官方预设契约 | 在 `D:\AI\GitHub\deepseek-harness` 定位相关服务、类型或文档 |
-| 创建、读取或推进 [GitHub 上的 Issue/规格/票据](https://github.com/Czerror/dsh-plugin-prompt-tool/issues) | [Issue tracker](docs/agents/issue-tracker.md)；仅改 triage 分类/状态时查 [标签规则](docs/agents/triage-labels.md) |
+| 创建、读取或推进 [GitHub 上的 Issue、Spec、Map 或子票](https://github.com/Czerror/dsh-plugin-prompt-tool/issues) | [Issue tracker](docs/agents/issue-tracker.md)；仅改 triage 分类/状态时查 [标签规则](docs/agents/triage-labels.md) |
 | 新增或修改领域词汇、ADR，或术语/决策有冲突 | [Domain docs](docs/agents/domain.md)，只查相关术语与 ADR |
 | 维护框架文档 | [维护架构文档](docs/agents/domain.md#维护架构文档) |
 | 需要跨会话状态账本 | [PLAN 格式](docs/agents/plan-format.md)，记录到 `.scratch/plan/`；普通任务不建 PLAN |
@@ -32,7 +32,7 @@
 
 ### 测试准入
 
-常驻套件覆盖少量核心行为与真实安装冒烟。新增测试先说明会防住哪种核心功能故障、数据丢失或权限越界，以及现有检查为何抓不到。新建测试文件、框架、共享基础设施或扩大矩阵前，先说明现有入口不足及必要范围，取得用户授权。
+常驻套件覆盖少量核心行为与真实安装冒烟。新增测试先说明会防住哪种核心功能故障、数据丢失或权限越界，以及现有检查为何抓不到。
 
 模块机制使用最小自建夹具，不固定内置模块的行为。增改或评审测试，以及删除或替换功能时，按[测试准入](docs/agents/verification.md#测试准入)核对覆盖、隔离和清理要求。
 
@@ -63,16 +63,18 @@
 
 ### 变更流程
 
-实施变更前先加载 `chief-of-staff` 协调子代理，确认问题与范围已明确，每项验收条件均能通过行为、产物或检查结果判断是否满足，按下列分流确定实施路径，再进入 [Git 与交付](#git-与交付)，从开工执行至收尾。知识沉淀按全局记忆规则复用现有 `.ai-memory`。
+**自主决策**　在用户授权的任务范围内，代理自行决定方案、Spec、Map、拆票与依赖、实施顺序、验收、审查修复及 PR 创建与合并。技能要求用户选择或批准时，代理依据需求、仓库约定和验证结果作出决定并继续执行，无需询问用户。用户明确要求暂停或亲自决定的事项除外。
+
+实施前加载 `chief-of-staff` 协调子代理，明确问题与范围，为每项验收条件指定可核对的行为、产物或检查结果。按下列分流确定实施路径，再按 [Git 与交付](#git-与交付) 执行至收尾。知识沉淀按全局记忆规则复用现有 `.ai-memory`。
 
 **大型改造**：新增/删除公开接口、桥端点、页面或模块目录；跨 ≥3 个 `src/` 子目录或改 ≥10 个文件；删除子系统、依赖或用户可见功能。任一命中：
 
-- 目标明确：能写出问题、验收标准和至少一条可测行为时，`to-spec` → 用户批准 GitHub 上的规格 Issue → `to-tickets` → 逐票 `implement`。
-- 目标未定：先澄清；一次会话装不下时，用 `wayfinder` 逐张解决决策票，全部关闭、边界清楚后交接 `to-spec`。澄清后仍属大型改造的，走目标明确路径。
+- **目标明确**　核对问题、验收标准和至少一条可测行为后，用 `to-spec` 发布 GitHub 规格 Issue，再用 `to-tickets` 拆票并建立依赖，按依赖顺序逐票 `implement`。
+- **目标未定**　根据需求和现有实现确定边界，必要时用 `grilling` 逐项自查。跨会话时用 `wayfinder` 建立 Map，逐张解决并关闭决策票，把结论记回 Map。边界明确后按改动规模分流。
 
 **普通任务**：未触发上述条件的单会话任务，按目标和验收条件直接实施。
 
-取舍需用户决定时提问；需要系统盘问时用 `grilling`。新术语/ADR 用 `domain-modeling`，结论落本次规格或票据，只有新增术语才更新 `GLOSSARY.md`；涉及模块接口或接缝设计时用 `codebase-design`。
+新术语/ADR 用 `domain-modeling`，结论落本次规格或票据，只有新增术语才更新 `GLOSSARY.md`；涉及模块接口或接缝设计时用 `codebase-design`。
 
 ## 运行中的 DSH 服务
 
@@ -88,7 +90,7 @@
 
 1. **开工**：fetch 后从 `origin/dev` 创建 `feat/`、`fix/`、`refactor/` 或 `chore/` 任务分支，默认在 `D:\AI\workspase\_temp\<任务唯一名>\worktree` 建独立 worktree，并将 `$Repo` 指向它。
 2. **开发与验证**：按选定路径实施；行为变化同步 README 或契约文档，只记录稳定行为。交付前同步 `CHANGELOG.md`，记录本次变更及用户影响，并随任务提交；未发布内容记入 `Unreleased`，发版时归入对应版本与日期。完成 [环境与验证](#环境与验证) 要求，核对 diff，仅暂存本次文件，按逻辑单元创建中文 Conventional Commit。可先推送任务分支并开草稿 PR。
-3. **双轴审查**：fetch 后，以任务分支与最新 `origin/dev` 的 merge-base SHA 为固定点，按 `code-review` 审查任务分支完整差异并汇报。发现问题时由用户指定修复范围。向审查者提供以下共同要求：
+3. **双轴审查**　fetch 后，以任务分支与最新 `origin/dev` 的 merge-base SHA 为固定点，按 `code-review` 审查完整差异。代理核实问题，自行决定修复范围和方案，按收益和风险取舍建议。修复后重跑相关验证并复审，直至两轴阻塞项清零。汇报两轴结论和未采纳建议的理由。审查者遵循以下要求：
 
    - **证据**：报告缺陷前结合调用方、防护条件与现有测试核实触发路径；每项注明位置、触发条件和影响，区分本次回归与基线既有问题。
    - **分级**：每项发现标注阻塞或建议。阻塞项说明违反的规范、规格或可证实风险；结构意见说明具体维护影响，并给出最小调整方案。写法偏好列为建议。
