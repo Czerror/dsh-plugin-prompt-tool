@@ -1,5 +1,7 @@
 # 统一规则引擎复用指南
 
+[规则与模块](adr/0007-unified-condition-action-rules.md)决定行为归属。[宿主增强](adr/0002-insertion-points-remain-independent.md)约定插入点、作用域和方法改写的撤回条件。[编辑目标](adr/0014-module-subject-declared-per-operation.md)与[安装契约](adr/0017-named-rule-files.md)分别约束写入权限和数据来源。
+
 | 要查的问题 | 入口 |
 | --- | --- |
 | 保存后怎样发布，失败怎样恢复，怎样在别的项目装配引擎？ | [装配、发布与跨项目复用](subsystems/engine-assembly.md) |
