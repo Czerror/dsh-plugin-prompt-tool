@@ -11,6 +11,8 @@
 | 工作台普通包 | 只保留 `data/`，同名数据以原文件为准。旧 `memory.md` 和包外附件会丢失 |
 | 角色来源或 `module_import` 工具 | 另保留原 `memory.md`、未替换的头像和其他未替换的用户附件 |
 
+普通覆盖可能改变目录身份，使知识库绑定失效。需保留绑定时先检查是否支持[受控升级](#升级与降级)。
+
 ### SillyTavern 转换
 
 保留原始 JSON 预设、PNG 或 JSON 角色卡、世界书。转换生成普通模块，导出无法还原原格式。按提示选择来源类型和顺序组，启用前检查转换报告与规则。
@@ -46,8 +48,9 @@
 1. 默认根为模块的 `data/`，也可用绝对路径 `root`。在 `read` 逐个列出旧文件，按需选择通用和项目写入范围。核对后保持选择，改用 `confirm`，将预览的 `revision` 填入 `expectedRevision`。重新绑定需重选来源。
 2. 用 `sources` 查来源和版本。选项目、启停、撤权和管理学习时，将最新的 `revision` 填入 `expectedRevision`。用 `project` 加绝对路径 `projectDirectory` 绑定当前会话。同仓 worktree 共享项目，独立克隆分开。
 3. 登记旧资料用 `source-preview`，指定 `scope` 为 `general` 或 `project`，提供已选文件的 `path` 或历史会话的 `sessionId` 和事件序号 `seqs`。改用 `source-confirm` 并保留选择，带回预览的 `expectedRevision`。
-4. 绑定项目后用 `enable` 开始持续记忆，只处理后续材料。辅助整理可能调用会话模型并消耗额度。`disable` 停止新处理，保留原文和已授权查询。
-5. 用 `revoke` 加 `sourceId` 撤权。相关摘要与学习停止注入，原文保留，已投递内容无法收回。用 `learning-list` 查看学习记录，以条目 ID 作 `sourceId`，用 `learning-confirm` 确认、`learning-withdraw` 撤回或 `learning-forget` 停用条目及其后续依赖。
+4. 在已绑定项目的会话中用 `enable` 开始持续记忆。无法读取当前会话时会拒绝启用。开关作用于来源模块，同项目的后续会话可自动参与，子任务继承派发范围。辅助整理可能调用会话模型并消耗额度。`disable` 停止新处理，保留原文和已授权查询。
+5. 用 `revoke` 加 `sourceId` 撤权。相关摘要与学习停止注入，原文保留，已投递内容无法收回。
+6. 符合条件的明确长期反馈或证据充分且评估通过的推断可自动采纳。核心与锁定项须用户确认。用 `learning-list` 查看学习记录，以条目 ID 作 `sourceId`，用 `learning-confirm` 确认、`learning-withdraw` 撤回或 `learning-forget` 停用条目及其后续依赖。
 
 ## 升级与降级
 

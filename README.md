@@ -24,7 +24,7 @@ dsh --profile web
 3. 确认规则已启用、所属模块参与运行、全局开关已开启。批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。
 4. 确认保存和发布结果，再发送符合条件的消息。运行诊断，按模块、规则或动作定位画布节点。已写盘但发布失败时重试发布，避免重复提交。
 
-在终端用 `/prompt-tool module <模块ID> status` 查看指定模块。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[随包引擎](engine/)核对当前支持的能力。
+在终端用 `/prompt-tool module <模块ID> status` 查看状态并将该模块设为当前 Agent 后续命令的默认目标。编辑前可用 `/prompt-tool module` 核对。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[随包引擎](engine/)核对当前支持的能力。
 
 ## 数据与权限
 
