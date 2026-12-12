@@ -17,7 +17,8 @@ import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
-import { triggerLabel } from './rule-labels.ts'
+import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
+import { scopedRuleMeta } from '../../data/host-control-policy.ts'
 import { ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
@@ -48,7 +49,7 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
     const items: LibraryItem[] = (kind === 'condition' ? meta.predicates : meta.actions).map(entry => ({
       kind, name: entry.kind, label: triggerLabel(t, entry.kind), example: entry.example,
     }))
-    if (kind === 'action') items.push({ kind: 'branch', name: 'branch', label: branchLabel })
+    if (kind === 'action' && meta.predicates.length) items.push({ kind: 'branch', name: 'branch', label: branchLabel })
     return { kind, items: items.map(item => ({ item, search: `${item.name} ${item.label}`.toLowerCase() })) }
   }), [meta, t, branchLabel])
   if (!libraryOpen) return <section id={libraryId} className={css.canvasLibrary} data-canvas-obstacle="left" hidden />
@@ -176,12 +177,15 @@ function ActionFields(props: {
   context: StepContext
   action: RuleAction
   path: string
-  scopeConditional: boolean
+  choices: RuleEditorMeta['actions']
+  controls: RuleEditorMeta['hostControls']
   onChange: (action: RuleAction) => void
 }): ReactNode {
   const { context, action } = props
   const { t } = context
   const entry = context.meta.actions.find(item => item.kind === action.kind)
+  const host = action.kind === 'host-control'
+  const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
   const fieldKey = `${props.path}:${action.id}`
   const config = asTriggerRecord(action.config), params = asTriggerRecord(config.params)
   const layer = String(config.layer ?? 'pre-step'), policy = context.engineMeta.layerFieldPolicies[layer]
@@ -189,26 +193,36 @@ function ActionFields(props: {
   const example = action.kind === 'stream-output' ? { ...entry?.example, mode: 'pass', text: '' }
     : action.kind === 'request-params' ? { ...entry?.example, patch: { provider: '', model: '', reasoningEffort: '', temperature: undefined, maxTokens: undefined } }
     : action.kind === 'inject-text' ? { ...entry?.example, config: { strategy: 'static', configKind: 'ordered', ...(policy?.merge ? { mergeMode: 'separate' } : {}), ...(policy?.position ? { position: 'after-user' } : {}), ...(staticAudience ? { audience: '' } : {}), ...asTriggerRecord(entry?.example.config) } }
-      : entry?.example
+      : host ? control && { value: control.value } : entry?.example
   return <div className={css.inspectorFields}>
     {entry === undefined
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
         <FormField label={t('triggers.actionType')}><MenuSelect ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
-          options={(props.scopeConditional ? context.meta.actions.filter(item => item.supportsWhen) : context.meta.actions).map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
+          options={props.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
           onChange={kind => {
-            const next = context.meta.actions.find(item => item.kind === kind)
+            const next = props.choices.find(item => item.kind === kind)
             if (next === undefined) return
             cleared(context.fields, fieldKey)
             props.onChange({ ...structuredClone(next.example), id: action.id, kind } as unknown as RuleAction)
           }} /></FormField>
+        {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
+          value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}
+          disabled={context.disabled || !props.controls?.length || !props.choices.some(item => item.kind === action.kind)}
+          options={(props.controls ?? []).map(item => ({ value: item.capability, label: hostCapabilityLabel(t, item.capability) }))}
+          onChange={capability => {
+            const next = props.controls?.find(item => item.capability === capability)
+            if (!next || action.capability === capability) return
+            cleared(context.fields, fieldKey + ':value')
+            props.onChange({ ...action, capability, value: structuredClone(next.value) })
+          }} /></FormField>}
         {action.kind === 'persona' ? <ModulePersonaCard t={t} action={action} disabled={context.disabled} onChange={props.onChange} />
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} requestPatch={action.kind === 'request-params'} example={example}
-          omit={['id', 'kind', ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
+          omit={['id', 'kind', ...(host ? ['capability'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
           configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', ...staticAudience ? [] : ['audience']] : undefined}
           onChange={next => props.onChange({ ...next, id: action.id, kind: String(next.kind ?? action.kind) } as unknown as RuleAction)} /></div>}
       </>}
@@ -244,7 +258,8 @@ export function RuleStepsPanel(props: {
   onChange: (rule: RuleDefinition) => void
   onMove: (path: string, index: number, offset: -1 | 1) => void
 }): ReactNode {
-  const { t, rule, meta, libraryOpen } = props
+  const { t, rule, libraryOpen } = props
+  const meta = useMemo(() => scopedRuleMeta(props.meta, rule.executionScope), [props.meta, rule.executionScope])
   const structureLabel = t('rules.structure')
   const disabled = props.disabled === true
   const usedIds = useMemo(() => collectActionIds([...nodeList(rule.then), ...nodeList(rule.else)]), [rule])
@@ -389,7 +404,7 @@ export function RuleStepsPanel(props: {
   }
   useLayoutEffect(() => { if (libraryDetail) propertyHeading.current?.focus({ preventScroll: true }) }, [libraryDetail])
   const context: StepContext = {
-    t, meta, engineMeta: props.engineMeta, fields: props.fields, expanded: props.expanded,
+    t, meta: props.meta, engineMeta: props.engineMeta, fields: props.fields, expanded: props.expanded,
     prefix: props.prefix, disabled, onDraft: props.onDraft,
     creation: { active: activeCreation, select: setActiveCreation },
     select: path => {
@@ -508,7 +523,7 @@ export function RuleStepsPanel(props: {
     const branchActions = members ? [] : candidates.filter(item => item.supportsWhen)
     const canCreateBranch = branchActions.length > 0 && meta.predicates.length > 0
     const elsePath = !members && target?.kind === 'then' ? path.replace(/then$/, 'else') : undefined
-    const canCreateElse = elsePath !== undefined && valueAt(rule, elsePath) === undefined
+    const canCreateElse = meta.predicates.length > 0 && elsePath !== undefined && valueAt(rule, elsePath) === undefined
     const mode = creationTarget?.nodeId === id ? creationTarget.kind : 'action'
     const createBranch = mode === 'branch' && canCreateBranch
     const createElse = mode === 'else' && canCreateElse
@@ -571,6 +586,7 @@ export function RuleStepsPanel(props: {
 
   const renderCondition = (path: string): ReactNode => {
     const value = valueAt(rule, path) as RuleCondition | undefined
+    if (rule.executionScope === 'process' && value === undefined) return <p role="note">{t('rules.processUnconditional')}</p>
     const kind = Object.keys(value ?? {})[0] ?? ''
     const listPath = `${path}:${kind}`
     const children = kind === 'not' ? [0] : meta.composites.includes(kind) ? nodeList(valueAt(rule, listPath)).map((_, index) => index) : []
@@ -721,7 +737,8 @@ export function RuleStepsPanel(props: {
         onAdd={target => { closeLibraryDetail(false); add(target, libraryPayload) }} />}
       {!libraryDetail && shownNode === undefined && <p>{t('rules.chooseNode')}</p>}
       {selectedDescriptor?.kind === 'action' && <ActionFields key={selectedDescriptor.actionId} context={context} action={selectedDescriptor.value}
-        path={`${props.fieldKey}:${selectedDescriptor.path}`} scopeConditional={rule.if !== undefined || selectedDescriptor.path.split(':').length > 2}
+        path={`${props.fieldKey}:${selectedDescriptor.path}`} controls={meta.hostControls}
+        choices={actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2)}
         onChange={action => changeAt(selectedDescriptor.path, action)} />}
       {selectedDescriptor?.kind === 'group' && /(?:^|:)(then|else)$/.test(selectedDescriptor.path) &&
         shownNode && renderScope(selectedDescriptor.path, shownNode)}

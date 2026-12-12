@@ -89,6 +89,12 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
     { id: 'suppress', kind: 'inject-text', config: { id: 'suppress', layer: 'system-section', text: 'ALL', params: { suppressRuntimeContext: true } } },
   ]) assert.throws(() => compileRules([{ id: 'fixed', if: { phase: { promoted: false } }, then: [action] }]), /registration|when/)
   const meta = getRuleEditorMeta()
+  const { capability, value } = meta.hostControls.find(item => item.scope === 'process' && item.default)
+  assert.deepEqual({ capability, value }, { capability: 'ptc-disable-node-api', value: true })
+  const processRule = { id: 'process', executionScope: 'process', then: [{ id: 'control', kind: 'host-control', capability, value }] }
+  assert.doesNotThrow(() => compileRules([processRule]))
+  assert.throws(() => compileRules([{ ...processRule, executionScope: 'agent' }]), /executionScope/)
+  assert.throws(() => compileRules([{ ...processRule, if: { scope: { audience: 'main' } } }]), /conditions/)
   assert.equal(meta.actions.find(action => action.kind === 'inject-text').supportsWhen, true)
   const example = meta.actions.find(action => action.kind === 'inject-text').example
   const derived = compileRules([{ id: 'two-texts', then: [{ ...example, id: 'first' }, { ...example, id: 'second' }] }])[0]

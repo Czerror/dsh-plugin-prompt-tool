@@ -13,7 +13,7 @@ import { identityOf, textRegistrationName } from './delivery.mjs'
 import { AUDIENCE_ALL, audienceOf, intersectAudiences } from './audience.mjs'
 import { isFixedRegistration } from './fixed-registration.mjs'
 import { record } from './record.mjs'
-import { hostControlDescriptor } from './host-control-catalog.mjs'
+import { hostControlDescriptor, hostControlEditorMeta } from './host-control-catalog.mjs'
 
 const RULE_FIELDS = new Set(['id', 'name', 'enabled', 'executionScope', 'layer', 'group', 'groupScope', 'exclusive', 'if', 'then', 'else', 'when', 'do'])
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
@@ -432,5 +432,5 @@ export function getRuleEditorMeta() {
     const execution = ruleActionExecution(example)
     return { kind, example, ...execution, supportsWhen: execution.lifecycle === 'event' }
   })
-  return { predicates, actions, injectionPoints: structuredClone(INJECTION_CHANNELS), composites: [...COMPOSITE_OPERATORS], waterfallPositions: [...WATERFALL_POSITIONS] }
+  return { predicates, actions, hostControls: hostControlEditorMeta(), injectionPoints: structuredClone(INJECTION_CHANNELS), composites: [...COMPOSITE_OPERATORS], waterfallPositions: [...WATERFALL_POSITIONS] }
 }

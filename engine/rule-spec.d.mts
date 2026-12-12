@@ -57,6 +57,7 @@ export interface InjectionConfigSpec {
 }
 
 export interface RuleEditorMeta {
+  hostControls: Array<{ capability: string; scope: 'agent' | 'process'; channel: string; value: unknown; default: boolean }>
   injectionPoints: Record<string, { channel: string; phase: string }>
   predicates: Array<{ kind: string; example: Record<string, unknown> }>
   actions: Array<{

@@ -1,7 +1,6 @@
 import { Children, useState, type ReactNode } from 'react'
 import type { RuleCondition, RuleEditorMeta } from '../../../shared/rules.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
-import { changeHostCapability } from '../../data/host-control-policy.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
 import { FormField } from '../../ui/FormField.tsx'
@@ -11,7 +10,7 @@ import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
-import { triggerLabel, ruleFieldOptions } from './rule-labels.ts'
+import { hostCapabilityLabel, triggerLabel, ruleFieldOptions } from './rule-labels.ts'
 import { StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { LAYER_LABEL_KEYS, STRATEGY_LABEL_KEYS, POSITION_LABEL_KEYS, AUDIENCE_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, SUBJECT_LABEL_KEYS, MERGE_MODE_LABEL_KEYS, DEDUPE_LABEL_KEYS, PROMOTION_LABEL_KEYS, SLOT_KIND_LABEL_KEYS, ROLE_LABEL_KEYS, FILL_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
 import ui from '../../ui/controls.module.css'
@@ -50,16 +49,12 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const fieldKey = props.fieldKey + ':' + key
     const label = props.injectionConfig && key === 'text' ? t('form.text.label')
       : readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit')
-      : props.value.kind === 'host-control' && key === 'value' ? t(props.value.capability === 'ptc-disable-node-api' ? 'triggers.option.ptc-disable-node-api' : 'triggers.label.readLimitsValue')
+      : props.value.kind === 'host-control' && key === 'value' ? hostCapabilityLabel(t, props.value.capability)
       : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
       : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
       : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction')
       : FIELD_LABELS[key] === undefined ? triggerLabel(t, key) : t(FIELD_LABELS[key])
     const patch = (next: unknown): void => {
-      if (key === 'capability' && props.value.kind === 'host-control') {
-        props.onChange(changeHostCapability(props.value, next, props))
-        return
-      }
       const updated = { ...props.value }
       if (next === undefined) delete updated[key]; else updated[key] = next
       if (key === 'action' && props.value.kind === 'tool-result') {
@@ -90,10 +85,11 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       : key === 'modelScope' ? MODEL_SCOPE_LABEL_KEYS : key === 'subject' ? SUBJECT_LABEL_KEYS
         : key === 'mergeMode' ? MERGE_MODE_LABEL_KEYS : key === 'dedupe' ? DEDUPE_LABEL_KEYS : key === 'promotion' ? PROMOTION_LABEL_KEYS
           : key === 'configKind' ? SLOT_KIND_LABEL_KEYS : key === 'role' ? ROLE_LABEL_KEYS : key === 'fill' ? FILL_LABEL_KEYS : AUDIENCE_LABEL_KEYS
-    if (enums !== undefined && typeof value === 'string') return <FormField key={key} label={label}><MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
+    if (enums !== undefined && typeof value === 'string') return <FormField key={key} label={label} hint={key === 'audience' ? t('form.audience.hint') : undefined} hintMode="tooltip">
+      <MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
       options={[...new Set([...enums, value])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))} onChange={next => patch(key === 'audience' && next === '' ? undefined : next)} /></FormField>
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) return (props.depth ?? 0) < 2
-      ? <div key={key} className={css.parameterGroup}>{key !== 'config' && <h5>{props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value' ? t('triggers.option.delegation-limits') : label}</h5>}<div className={css.fields}><RuleParameterFields {...props} injectionConfig={props.value.kind === 'inject-text' && key === 'config'} readLimits={props.value.kind === 'host-control' && props.value.capability === 'file-read-limits' && key === 'value'} delegationLimits={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value'} depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey} value={asTriggerRecord(value)} example={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value' ? { maxDepth: 10, askTimeout: 300 } : asTriggerRecord(props.example?.[key])} onChange={patch} /></div></div>
+      ? <div key={key} className={css.parameterGroup}>{key !== 'config' && <h5>{label}</h5>}<div className={css.fields}><RuleParameterFields {...props} injectionConfig={props.value.kind === 'inject-text' && key === 'config'} readLimits={props.value.kind === 'host-control' && props.value.capability === 'file-read-limits' && key === 'value'} delegationLimits={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value'} depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey} value={asTriggerRecord(value)} example={asTriggerRecord(props.example?.[key])} onChange={patch} /></div></div>
       : <div key={key} className={css.full}><TriggerJsonField {...props} value={value} shape="object" fieldKey={fieldKey} label={label} onChange={patch} /></div>
     if (Array.isArray(value) && (key === 'match' || key === 'edits' && props.value.kind === 'tool-result' || !value.every(item => typeof item === 'string'))) return <div key={key} className={css.full}><TriggerJsonField {...props} value={value} shape="array" fieldKey={fieldKey} label={label} onChange={patch} /></div>
     if (Array.isArray(value)) return <div key={key} className={css.full}><TagInput label={label} value={value} disabled={props.disabled}
@@ -124,8 +120,8 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
   const textIndex = content.findIndex(([key]) => key === 'text')
   if (textIndex > 0) content.unshift(...content.splice(textIndex, 1))
   return <>
-    {content.length > 0 && <fieldset className={css.inspectorGroup}><legend>{t('form.section.content')}</legend><div className={css.fields}>{content.map(renderField)}</div></fieldset>}
-    {placement.length > 0 && <fieldset className={css.inspectorGroup}><legend>{t('rules.injectionPlacement')}</legend><div className={css.fields}>{placement.map(renderField)}</div></fieldset>}
+    {content.length > 0 && <fieldset className={`${css.inspectorGroup} ${css.fields}`} aria-label={t('form.section.content')}>{content.map(renderField)}</fieldset>}
+    {placement.length > 0 && <fieldset className={`${css.inspectorGroup} ${css.fields}`}><legend>{t('rules.injectionPlacement')}</legend>{placement.map(renderField)}</fieldset>}
   </>
 }
 export function RuleConditionFields(props: FieldContext & { expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {

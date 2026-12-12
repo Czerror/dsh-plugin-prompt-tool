@@ -1,7 +1,6 @@
 export const TRIGGERS_ZH = {
   'triggers.label.host-control': '宿主能力控制',
   'triggers.label.capability': '宿主能力',
-  'triggers.label.readLimitsValue': '读取上限',
   'triggers.label.readMaxLineLength': '每行长度',
   'triggers.label.readMaxBytes': '输出字节',
   'triggers.label.readLimit': '读取行数',
@@ -215,7 +214,6 @@ export const TRIGGERS_ZH = {
 export const TRIGGERS_EN: Record<keyof typeof TRIGGERS_ZH, string> = {
   'triggers.label.host-control': 'Host capability control',
   'triggers.label.capability': 'Host capability',
-  'triggers.label.readLimitsValue': 'Read limits',
   'triggers.label.readMaxLineLength': 'Line length',
   'triggers.label.readMaxBytes': 'Output bytes',
   'triggers.label.readLimit': 'Read lines',

@@ -1,6 +1,5 @@
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { TRIGGERS_ZH } from '../../locales-triggers.ts'
-import { hostCapabilityOptions } from '../../data/host-control-policy.ts'
 
 export function triggerLabel(t: PromptToolTranslate, name: string): string {
   const key = `triggers.label.${name}` as PromptToolLocaleKey
@@ -21,8 +20,13 @@ const FIELD_OPTIONS: Record<string, Record<string, readonly string[]>> = {
 }
 
 export function ruleFieldOptions(t: PromptToolTranslate, kind: string, field: string): { value: string; label: string }[] | undefined {
-  if (kind === 'host-control' && field === 'capability') return hostCapabilityOptions(t)
   const values = field === 'waterfallPosition' ? ['default', 'outermost'] : FIELD_OPTIONS[kind]?.[field]
   return values?.map(value => ({ value, label: field === 'waterfallPosition' ? triggerLabel(t, value)
     : t(`triggers.option.${kind === 'count' && field === 'of' && value === 'turn' ? 'turn-count' : value}` as PromptToolLocaleKey) }))
+}
+
+export function hostCapabilityLabel(t: PromptToolTranslate, capability: unknown): string {
+  if (typeof capability !== 'string') return t('triggers.label.capability')
+  const key = `triggers.option.${capability}` as PromptToolLocaleKey
+  return Object.hasOwn(TRIGGERS_ZH, key) ? t(key) : capability
 }
