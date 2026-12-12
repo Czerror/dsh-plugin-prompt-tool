@@ -34,10 +34,10 @@ function pointHandler(ctx, point, snapshot, warnOnce, report, isActive, assembly
   return (...args) => {
     const handlers = snapshot()
     const free = noNext.has(point.channel)
-    const payload = free ? args : args.slice(0, -1)
     const next = free ? () => undefined : args.at(-1)
+    if (!isActive() || handlers.length === 0) return next()
+    const payload = free ? args : args.slice(0, -1)
     const replacements = point.channel === 'system-prompt/assemble' ? { sections: new WeakMap(), contexts: new WeakMap() } : undefined
-    if (!isActive()) return next()
     let frame
     try { frame = assemblyFrame !== undefined && point.channel === 'system-prompt/assemble'
       ? assemblyFrame(payload[1], payload[0]) : ruleFrame(point.channel, payload, warnOnce, ctx, report) }
