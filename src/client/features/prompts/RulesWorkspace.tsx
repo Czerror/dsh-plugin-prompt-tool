@@ -10,7 +10,7 @@ import { canEditModule, canEditSubject, moduleDeclares, writableModuleTargets } 
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
-import { canSubmitRules, hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
+import { canSubmitRules, hasRuleFields, invalidateRules, rulesDirty } from '../../data/rule-drafts.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import { instructionFileIdOf } from '../../data/prompt-config-content.ts'
 import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
@@ -146,7 +146,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const activeIds = new Set(ownersRef.current.map(owner => owner.moduleId))
     for (const [id, draft] of store.editorDrafts.rules) {
       if (enabledIds.has(id) && !activeIds.has(id) && draft.loaded) {
-        draft.loaded = false
+        invalidateRules(draft, 'settings')
         store.publishDrafts(id)
       }
     }
@@ -487,7 +487,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       const editor = active.get(peerId)
       if (editor) void editor.load(true)
       else {
-        draft.loaded = false
+        invalidateRules(draft, 'settings')
         store.publishDrafts(peerId)
       }
     }

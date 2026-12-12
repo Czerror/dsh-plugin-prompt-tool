@@ -17,6 +17,7 @@ import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
+import { invalidateRules } from './rule-drafts.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { capabilityRefreshBody, createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
@@ -309,7 +310,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
         if (!assembledModule(moduleId)) variablesScopesRef.current.delete(moduleId)
       }
       for (const rulesDraft of editorDrafts.rules.values()) {
-        if (rulesDraft.loaded && rulesDraft.busy === undefined && !rulesDraft.pending) rulesDraft.loaded = false
+        if (rulesDraft.busy === undefined && !rulesDraft.pending) invalidateRules(rulesDraft, 'all')
       }
       publishDrafts()
       const pendingPublication = [...variablesScopesRef.current].flatMap(([moduleId, scope]) => {
@@ -540,7 +541,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     }
     publishMeta(result.value.meta as unknown as EngineMeta)
     paramEditor.refreshModules()
-    for (const draft of editorDrafts.rules.values()) if (draft.loaded && draft.busy === undefined) draft.loaded = false
+    for (const draft of editorDrafts.rules.values()) if (draft.busy === undefined) invalidateRules(draft, 'all')
     publishDrafts()
     return true
   }, [editorDrafts, paramEditor, publishMeta, publishDrafts])

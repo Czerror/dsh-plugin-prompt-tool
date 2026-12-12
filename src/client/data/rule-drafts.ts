@@ -28,6 +28,7 @@ export interface RulesDraft {
   retryCreate?: () => Promise<boolean>
   retrySave?: { key?: string; activateRuleId?: string }
   loaded: boolean
+  invalidated?: 'settings' | 'all'
   busy?: 'read' | 'save'
   saving?: Promise<void>
   error?: string
@@ -39,6 +40,10 @@ export interface RulesDraft {
   activationPending?: string
   latest: number
   nextKey: number
+}
+export function invalidateRules(draft: RulesDraft, scope: 'settings' | 'all'): void {
+  draft.loaded = false
+  draft.invalidated = scope
 }
 export function getRulesDraft(drafts: WorkspaceDrafts, moduleId: string): RulesDraft {
   let draft = drafts.rules.get(moduleId)

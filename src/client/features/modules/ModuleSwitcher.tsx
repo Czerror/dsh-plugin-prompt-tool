@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconFolderOpenOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
@@ -105,16 +105,19 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
   </DialogSurface>
 }
 
-function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
+const ModelRuleWarning = memo(function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
   store: DraftsPort; t: PromptToolTranslate; moduleId: string; id: string; overridden: boolean
 }): ReactNode {
+  const subscribe = useCallback((listener: () => void) => store.subscribeDrafts(listener, moduleId), [store.subscribeDrafts, moduleId])
   const conflict = () => {
     const draft = store.editorDrafts.rules.get(moduleId)
-    return draft?.loaded && draft.revisions ? Object.hasOwn(draft.revisions.rules, id) : overridden
+    if (!draft?.loaded && draft?.invalidated !== 'settings') return overridden
+    const revisions = draft.remote?.revisions ?? draft.revisions
+    return revisions ? Object.hasOwn(revisions.rules, id) : overridden
   }
-  const visible = useSyncExternalStore(store.subscribeDrafts, conflict, conflict)
+  const visible = useSyncExternalStore(subscribe, conflict, conflict)
   return visible ? <p role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p> : null
-}
+})
 
 export const ModulePickerCards = memo(function ModulePickerCards(props: {
   store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort
