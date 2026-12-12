@@ -281,7 +281,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       if (deferredSave.current?.moduleId === moduleId) deferredSave.current = undefined
     }
     props.onRuleEdit?.()
-    for (const { editor } of targets) void editor.submit()
+    for (const { moduleId, editor } of targets) void editor.submit({ target: batchKeys.get(moduleId)! })
   }
   const winnerBlocks = new Map<string, boolean>()
   const winnerBlocked = (draft: ModuleRuleEditor['draft']): boolean => !canSubmitRules(draft) || rulesDirty(draft)

@@ -15,6 +15,8 @@ function validSnapshot(value: RulesSnapshot | undefined): value is RulesSnapshot
 }
 
 export interface RuleEntry { key: string; previousId: string | null; value: RuleDefinition; deleted?: boolean }
+type RuleTarget = string | ReadonlySet<string>
+interface RuleSave { target?: RuleTarget; activateRuleId?: string }
 export interface RulesDraft {
   entries: RuleEntry[]
   saved: RuleDefinition[]
@@ -24,9 +26,9 @@ export interface RulesDraft {
   definitionRevision?: string
   meta?: RulesSnapshot['meta']
   remote?: RulesSnapshot
-  pending?: { checked: boolean; read: () => Promise<boolean>; entries?: RuleEntry[]; request: RulesRequest; key?: string; retryCreate?: () => Promise<boolean> }
+  pending?: { checked: boolean; read: () => Promise<boolean>; entries?: RuleEntry[]; request: RulesRequest; target?: RuleTarget; retryCreate?: () => Promise<boolean> }
   retryCreate?: () => Promise<boolean>
-  retrySave?: { key?: string; activateRuleId?: string }
+  retrySave?: RuleSave
   loaded: boolean
   invalidated?: 'settings' | 'all'
   busy?: 'read' | 'save'
@@ -58,10 +60,12 @@ export const hasRuleFields = (draft: RulesDraft, key?: string): boolean => [...d
 const ruleChanged = (entry: RuleEntry, previous: RuleDefinition | undefined): boolean =>
   entry.deleted ? entry.previousId !== null : previous === undefined || !deepEqual(entry.value, previous)
 
-export function ruleEdits(draft: RulesDraft, key?: string): RuleEdit[] {
+const targeted = (target: RuleTarget | undefined, key: string): boolean =>
+  target === undefined || (typeof target === 'string' ? target === key : target.has(key))
+
+function ruleEdits(draft: RulesDraft, entries: RuleEntry[]): RuleEdit[] {
   const saved = new Map(draft.saved.map(rule => [rule.id, rule]))
-  return draft.entries.flatMap<RuleEdit>(entry => {
-    if (key !== undefined && entry.key !== key) return []
+  return entries.flatMap<RuleEdit>(entry => {
     const previous = entry.previousId === null ? undefined : saved.get(entry.previousId)
     if (!ruleChanged(entry, previous)) return []
     if (entry.deleted) return [{ previousId: entry.previousId, rule: null }]
@@ -69,14 +73,15 @@ export function ruleEdits(draft: RulesDraft, key?: string): RuleEdit[] {
       || !deepEqual([entry.value.enabled, entry.value.group, entry.value.groupScope, entry.value.exclusive], [previous.enabled, previous.group, previous.groupScope, previous.exclusive]) }]
   })
 }
-export function rulesDirty(draft: RulesDraft, key?: string): boolean {
+export function rulesDirty(draft: RulesDraft, target?: RuleTarget): boolean {
+  const key = typeof target === 'string' ? target : undefined
   if (hasRuleFields(draft, key)) return true
   if (key !== undefined) {
     const entry = draft.entries.find(item => item.key === key)
     return entry !== undefined && ruleChanged(entry, draft.saved.find(rule => rule.id === entry.previousId))
   }
   const saved = new Map(draft.saved.map(rule => [rule.id, rule]))
-  return draft.entries.some(entry => ruleChanged(entry, entry.previousId === null ? undefined : saved.get(entry.previousId)))
+  return draft.entries.some(entry => targeted(target, entry.key) && ruleChanged(entry, entry.previousId === null ? undefined : saved.get(entry.previousId)))
 }
 export const canSubmitRules = (draft: RulesDraft, key?: string): draft is RulesDraft & { revisions: RuleRevisions } =>
   draft.loaded && draft.busy === undefined && draft.remote === undefined && draft.pending === undefined && draft.retry !== 'read'
@@ -107,7 +112,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   }
   const clearRevertedSave = (): void => {
     const failed = draft.retrySave
-    if (!failed || rulesDirty(draft, failed.key)) return
+    if (!failed || rulesDirty(draft, failed.target)) return
     const target = failed.activateRuleId
     if (target === undefined || draft.entries.some(entry => !entry.deleted && entry.value.id === target && entry.value.enabled === false)) clearFailure()
   }
@@ -220,7 +225,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       }
       draft.pending = undefined
       if (deepEqual(saved.revisions, draft.revisions)) {
-        draft.retrySave = { key: pending.key, activateRuleId: request.activateRuleId }
+        draft.retrySave = { target: pending.target, activateRuleId: request.activateRuleId }
         draft.retry = 'save'; draft.error = '原模块仍为保存前版本，可重试。'
         clearRevertedSave()
       } else {
@@ -337,24 +342,26 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     } catch (error) { if (isLatest(draft, sequence)) draft.publicationError = String(error); return false }
     finally { if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() } }
   }
-  const submit = async ({ activateRuleId }: { activateRuleId?: string } = {}, key?: string): Promise<boolean> => {
+  const submit = async ({ activateRuleId, target }: RuleSave = {}): Promise<boolean> => {
     if (!deps.isCurrent()) return false
+    const key = typeof target === 'string' ? target : undefined
     if (key !== undefined && draft.saving) {
       const requested = draft.entries.find(entry => entry.key === key)
       while (draft.saving) await draft.saving
       const current = draft.entries.find(entry => entry.key === key)
       if (!requested || !current || !deepEqual(current.value, requested.value) || current.deleted !== requested.deleted) return false
     }
-    if (activateRuleId === undefined && draft.activationPending !== undefined
-      && draft.entries.some(entry => !entry.deleted && entry.value.id === draft.activationPending && entry.value.enabled !== false)) activateRuleId = draft.activationPending
     if (!canSubmitRules(draft, key)) return false
-    const edits = ruleEdits(draft, key)
+    const selected = target === undefined ? draft.entries : draft.entries.filter(entry => targeted(target, entry.key))
+    if (activateRuleId === undefined && draft.activationPending !== undefined
+      && selected.some(entry => !entry.deleted && entry.value.id === draft.activationPending && entry.value.enabled !== false)) activateRuleId = draft.activationPending
+    const edits = ruleEdits(draft, selected)
     const expectedRevisions: Partial<RuleRevisions> = { rules: Object.fromEntries(edits.flatMap(edit =>
       edit.previousId === null ? [] : [[edit.previousId, draft.revisions!.rules[edit.previousId]!]])) }
     if (activateRuleId !== undefined || edits.some(edit => edit.settingsChanged || edit.previousId === null
       || edit.rule === null || edit.previousId !== edit.rule.id)) expectedRevisions.settings = draft.revisions.settings
-    if (edits.length === 0 && activateRuleId === undefined) return key === undefined && draft.publicationPending ? retryPublication() : true
-    const sequence = beginLatest(draft), entries = structuredClone(key === undefined ? draft.entries : draft.entries.filter(entry => entry.key === key))
+    if (edits.length === 0 && activateRuleId === undefined) return target === undefined && draft.publicationPending ? retryPublication() : true
+    const sequence = beginLatest(draft), entries = structuredClone(selected)
     const completed = Promise.withResolvers<void>()
     draft.saving = completed.promise
     const compactEdit = activateRuleId === undefined && key !== undefined
@@ -362,7 +369,9 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       && edits[0]!.previousId === edits[0]!.rule.id && edits[0]!.settingsChanged !== true
     const request = { expectedModuleId: moduleId, expectedRevisions, edits, ...(activateRuleId === undefined ? {} : { activateRuleId }),
       ...(compactEdit ? { compactEdit: true as const } : {}) }
-    draft.busy = 'save'; clearFailure(); deps.changed()
+    draft.busy = 'save'
+    if (!draft.retrySave || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
+    deps.changed()
     try {
       const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
         ? deps.request(request) : undefined)
@@ -373,11 +382,12 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         && 'settingsRevision' in compactValue && 'variablesRevision' in compactValue
         ? compactValue as CompactRulesSnapshot : undefined
       if ((!result.ok && result.code === 'bridge-response-unknown')
-        || (result.ok && !(compactResult ? compactResult.rule?.id === edits[0]!.rule!.id : validSnapshot(result.value as RulesSnapshot)))) return unknown({ request, entries, key })
+        || (result.ok && !(compactResult ? compactResult.rule?.id === edits[0]!.rule!.id : validSnapshot(result.value as RulesSnapshot)))) return unknown({ request, entries, target })
       if (!result.ok) {
+        clearFailure()
         draft.retry = READ_FIRST_CODES.includes(result.code ?? '') ? 'read' : 'save'
         draft.errorCode = result.code
-        if (draft.retry === 'save') draft.retrySave = { key, activateRuleId }
+        if (draft.retry === 'save') draft.retrySave = { target, activateRuleId }
         draft.error = result.message ?? result.code ?? 'rules-save-failed'
         clearRevertedSave()
         return false
@@ -387,14 +397,14 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       publication(compactResult ?? result.value as RulesSnapshot)
       return !draft.publicationPending
     } catch {
-      return isLatest(draft, sequence) ? unknown({ request, entries, key }) : false
+      return isLatest(draft, sequence) ? unknown({ request, entries, target }) : false
     }
     finally {
       draft.saving = undefined; completed.resolve()
       if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() }
     }
   }
-  const submitRule = (key: string, options?: { activateRuleId?: string }): Promise<boolean> => submit(options, key)
+  const submitRule = (key: string, options?: { activateRuleId?: string }): Promise<boolean> => submit({ ...options, target: key })
   const move = async (key: string, path: string, index: number, offset: -1 | 1): Promise<boolean> => {
     if (!deps.isCurrent() || !draft.loaded || draft.busy !== undefined || draft.remote !== undefined
       || draft.retry === 'read' || !draft.revisions || hasRuleFields(draft) || draft.composing?.size) return false
@@ -443,13 +453,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (kind === 'read') return load(true)
     if (kind === 'publish') return retryPublication()
     if (draft.retryCreate) return draft.retryCreate()
-    if (draft.retrySave) {
-      const { key, activateRuleId } = draft.retrySave
-      return submit({ activateRuleId }, key)
-    }
+    if (draft.retrySave) return submit(draft.retrySave)
     const activateRuleId = draft.activationPending
     if (activateRuleId !== undefined) {
-      return submit({ activateRuleId }, draft.entries.find(entry => !entry.deleted && entry.value.id === activateRuleId)?.key)
+      return submit({ activateRuleId, target: draft.entries.find(entry => !entry.deleted && entry.value.id === activateRuleId)?.key })
     }
     return submit()
   }
