@@ -72,7 +72,7 @@ export interface RuleEditorMeta {
 }
 
 /** 非法值抛 `TypeError`。 */
-export function assertRuleId(id: unknown): void
+export function assertRuleId(id: unknown): asserts id is string
 
 export function compileRules(specs: readonly unknown[], options?: CompileRulesOptions): CompiledRule[]
 export function ruleCrossValidation(rules: readonly CompiledRule[], moduleId: string): {

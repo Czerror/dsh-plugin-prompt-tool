@@ -49,8 +49,11 @@ export function assertVariableValues(value: unknown): asserts value is Record<st
 }
 
 export function assertRuleFileId(id: unknown): asserts id is string {
-  assertRuleId(id)
-  if (typeof id !== 'string' || id.startsWith('_') || id.toLowerCase() === 'variables'
+  try { assertRuleId(id) } catch (error) {
+    if (error instanceof TypeError) throw new ModuleWriteError(error.message)
+    throw error
+  }
+  if (id.startsWith('_') || id.toLowerCase() === 'variables'
     || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)) throw new ModuleWriteError(`规则标识是保留文件名：${String(id)}`)
 }
 
