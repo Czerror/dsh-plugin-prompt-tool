@@ -35,7 +35,7 @@
   .world[data-link-focus=active] :is([data-edge-route], [data-edge-direction]):not([data-emphasis]) { opacity: .8; }
   .world[data-link-focus=preview] :is([data-edge-route], [data-edge-direction], [data-edge-label]):not([data-emphasis=preview]) { opacity: .2; }
   .edges [data-emphasis=preview] { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--edge-color) 58%, transparent)); }
-  .world[data-link-focus=preview] :is(.node, .instructionCard):not([data-emphasis=selected], [data-emphasis=preview], [data-drop-ready], :focus-visible, :hover),
+  .world[data-link-focus=preview] :is(.node, .instructionCard):not([data-emphasis=selected], [data-emphasis=preview], [data-drop-ready], :focus-visible),
   .world[data-link-focus=preview] .region strong, .world[data-link-focus=preview] .region::before { opacity: .25; }
 }
 .world[data-link-focus=active] .edgeLabel:not([data-emphasis]) text { fill: var(--pt-muted); }

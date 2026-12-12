@@ -490,7 +490,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding-block-end: 8px;
-  border-block-end: 1px solid var(--pt-border);
+  border-block-end: 0.5px solid var(--pt-border);
 }
 .connections section { --direction: light-dark(#007b9a, #56cff2); }
 .connections [data-direction=incoming] { --direction: light-dark(#7342c4, #bd9eff); }
@@ -505,7 +505,7 @@
   min-block-size: 44px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm, 8px);
   color: var(--pt-text);
   background: transparent;
   font: inherit;
