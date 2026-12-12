@@ -1,11 +1,5 @@
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { INJECTION_POINT_ORDER, engineGroupParamKeys, type InjectionPoint } from '../../../shared/engine-capabilities.ts'
-import { LAYER_FIELD_POLICY_KEYS, type EngineMeta, type LayerFieldPolicy, type LayerFieldPolicyKey, type PromptConfigDraft } from '../../prompt-tool-types.ts'
-import type { LayerContract } from '../../../shared/bridge-contract.ts'
-export const SOURCE_KINDS = ['', 'plugin', 'instruction-hint', 'instruction-file', 'skill-catalog', 'env-facts'] as const
-export const SOURCE_FORMS = ['notice', 'hint', 'instructions', ''] as const
-
-export const INSERTION_LAYERS = INJECTION_POINT_ORDER
+import { engineGroupParamKeys, type InjectionPoint } from '../../../shared/engine-capabilities.ts'
 
 export function translateLabel(
   t: PromptToolTranslate,
@@ -40,20 +34,7 @@ export const MERGE_MODE_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { sepa
 export const DEDUPE_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { none: 'dedupe.none', session: 'dedupe.session', batch: 'dedupe.batch' }
 export const PROMOTION_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { none: 'promotion.none', main: 'promotion.main', 'include-subagents': 'promotion.subagents' }
 export const MODEL_SCOPE_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { all: 'modelScope.all', pro: 'modelScope.pro', flash: 'modelScope.flash' }
-export const OFFICIAL_ORDER_GROUP_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
-  identity: 'orderGroup.identity',
-  policy: 'orderGroup.policy',
-  tools: 'orderGroup.tools',
-  sdk: 'orderGroup.sdk',
-  deliverable: 'orderGroup.deliverable',
-  closing: 'orderGroup.closing',
-  'runtime-policy': 'orderGroup.runtimePolicy',
-}
-export const OFFICIAL_ORDER_LAYERS: readonly InjectionPoint[] = ['system-section', 'runtime-context']
 export const FILL_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { '': 'fill.none', 'instruction-hint': 'fill.instructionHint', 'env-facts': 'fill.envFacts', 'skill-catalog': 'fill.skillCatalog', 'tool-catalog': 'fill.toolCatalog' }
-export const SOURCE_KIND_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { '': 'sourceKind.default', plugin: 'sourceKind.plugin', 'instruction-hint': 'sourceKind.instructionHint', 'instruction-file': 'sourceKind.instructionFile', 'skill-catalog': 'sourceKind.skillCatalog', 'env-facts': 'sourceKind.envFacts' }
-export const SOURCE_FORM_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { notice: 'sourceForm.notice', hint: 'sourceForm.hint', instructions: 'sourceForm.instructions', '': 'sourceForm.default' }
-export const IDENTITY_FIELD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { plugin: 'identity.plugin', kind: 'identity.kind' }
 export const EMPTY_BEHAVIOR_LABEL_KEYS: Record<string, PromptToolLocaleKey> = { skip: 'emptyBehavior.skip', text: 'emptyBehavior.text' }
 export const SUBJECT_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   toolArgs: 'subject.toolArgs',
@@ -61,33 +42,6 @@ export const SUBJECT_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   userMessage: 'subject.userMessage',
   assistantText: 'subject.assistantText',
   subagentInfo: 'subject.subagentInfo',
-}
-
-const EMPTY_POLICY = Object.fromEntries(
-  LAYER_FIELD_POLICY_KEYS.map((key): [LayerFieldPolicyKey, boolean] => [key, false]),
-) as LayerFieldPolicy
-
-export function fieldPolicyFor(meta: EngineMeta, layer: string | undefined): LayerFieldPolicy {
-  return meta.layerFieldPolicies[(layer ?? 'pre-step')] ?? EMPTY_POLICY
-}
-
-export function layerContractFor(meta: EngineMeta, layer: string | undefined): LayerContract | undefined {
-  return (meta.layerContracts as Record<string, LayerContract> | undefined)?.[layer ?? 'pre-step']
-}
-
-export function layerChangePatch(meta: EngineMeta, config: PromptConfigDraft, layer: string): Partial<PromptConfigDraft> {
-  const policy = fieldPolicyFor(meta, layer)
-  const contract = layerContractFor(meta, layer)
-  const patch: Partial<PromptConfigDraft> = { layer }
-  for (const field of ['position', 'dedupe', 'promotion', 'audience', 'modelScope', 'role'] as const) {
-    if (!policy[field] && config[field] != null) Object.assign(patch, { [field]: undefined })
-  }
-  if (!policy.merge && config.mergeMode !== undefined) patch.mergeMode = undefined
-  if (contract !== undefined && !contract.strategies.includes(config.strategy ?? 'static')) {
-    patch.strategy = 'static'
-    patch.fill = undefined
-  }
-  return patch
 }
 
 export function matchesEditorGroup(id: string, keyword: string, t: PromptToolTranslate): boolean {

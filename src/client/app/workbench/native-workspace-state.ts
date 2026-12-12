@@ -1,15 +1,9 @@
 import { createWorkspaceBrowseState } from '../workspace/workspace-browse-state.ts'
 
-export function createWorkspaceViewState() {
-  return { browse: createWorkspaceBrowseState() }
-}
-
-export type WorkspaceViewState = ReturnType<typeof createWorkspaceViewState>
-
 export function createNativeWorkspaceState() {
   let snapshot = { active: false }
   const surfaces = new Set<symbol>()
-  const view = createWorkspaceViewState()
+  const browse = createWorkspaceBrowseState()
   const listeners = new Set<() => void>()
   const publish = (): void => {
     const active = surfaces.size > 0
@@ -25,7 +19,7 @@ export function createNativeWorkspaceState() {
       publish()
       return () => { surfaces.delete(id); publish() }
     },
-    view,
+    browse,
     dispose() { surfaces.clear(); listeners.clear() },
   }
 }

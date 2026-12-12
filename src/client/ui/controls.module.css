@@ -337,28 +337,6 @@
   background: var(--dsw-alias-interactive-bg-active);
 }
 
-.dragHandle {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--dsw-alias-label-secondary);
-  background: transparent;
-  cursor: grab;
-  font: 14px/22px system-ui, sans-serif;
-  user-select: none;
-}
-
-.configCard:hover .dragHandle {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.dragHandle:active { cursor: grabbing; }
-
 .configEnable {
   display: inline-flex;
   position: relative;
@@ -455,23 +433,6 @@
 .notice { font: 12px/18px system-ui, sans-serif; color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary)); overflow-wrap: anywhere; }
 .noticeError { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); }
 
-.configList { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
-.configCard {
-  container: config-card / inline-size;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-3);
-  scroll-margin-block: 8px;
-}
-.configCard:hover { border-color: var(--dsw-alias-border-l3); }
-.configCard[data-dragging] { opacity: .4; }
-.configCard[data-drop-before] { box-shadow: 0 -2px 0 0 var(--dsw-alias-state-business-primary); }
-.configCard[data-drop-after] { box-shadow: 0 2px 0 0 var(--dsw-alias-state-business-primary); }
-.configCardOpen { border-color: var(--dsw-alias-border-l3); }
-.configHeader { display: flex; min-width: 0; min-height: 48px; align-items: center; gap: 12px; padding: 8px 12px 8px 14px; flex-wrap: wrap; }
 .configHeaderActions {
   display: flex;
   align-items: center;
@@ -479,13 +440,7 @@
   flex: 0 0 auto;
   margin-left: auto;
 }
-.configToggle { flex: 1 1 160px; min-width: 0; min-height: 28px; appearance: none; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.configToggle:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.configTitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.configTitleRow { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.configName { font: 500 13px/20px system-ui, sans-serif; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
 .configMeta { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-.configChip { max-width: 100%; padding: 1px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; corner-shape: round; font: 11px/14px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); background: transparent; overflow-wrap: anywhere; }
 .configSectionTitle { margin: 16px 0 8px; padding-top: 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); font: 500 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
 .configSectionTitle:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .chevron { flex: none; color: var(--dsw-alias-label-secondary); transition: transform 150ms ease-in-out; }
@@ -693,8 +648,7 @@
 .configInput:focus-visible,
 .configTextarea:focus-visible,
 .tagChipRemove:focus-visible,
-.tagInputField:focus-visible,
-.dragHandle:focus-visible {
+.tagInputField:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
@@ -702,7 +656,6 @@
 @container workspace (max-width: 620px) {
   .configActions { width: 100%; }
   .configActions { justify-content: flex-end; }
-  .configHeader { align-items: flex-start; }
   .emptyState { flex-direction: column; gap: 12px; text-align: center; }
 }
 
@@ -757,24 +710,19 @@
   .moduleIconButton,
   .moduleNameTrigger,
   .tagChipRemove,
-  .dragHandle,
   .dialogClose,
   .configEnable,
   .menuSelectTrigger { min-width: 44px; min-height: 44px; }
   .iconButton { width: 44px; }
-  .dragHandle { width: 44px; height: 44px; }
   .configHeaderActions { flex-wrap: wrap; }
 }
 
 @media (forced-colors: active) {
-  .configCard,
   .moduleCard,
   .tagChip,
   .emptyState { border-color: CanvasText; }
   .templatePopover,
   .templateModal { outline: 1px solid CanvasText; }
-  .configCard[data-drop-before],
-  .configCard[data-drop-after] { outline: 2px solid Highlight; }
   .moduleCard[data-active] { border-color: Highlight; }
 }
 

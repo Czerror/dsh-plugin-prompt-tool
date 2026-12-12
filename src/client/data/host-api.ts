@@ -16,5 +16,4 @@ export interface PromptToolHostApi {
   openPath(path: string): Promise<void>
   sessionModel: SessionModelFace
   currentSessionId(): string | undefined
-  subscribeSessionChange(listener: () => void): () => void
 }

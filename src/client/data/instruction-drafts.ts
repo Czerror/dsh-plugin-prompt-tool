@@ -1,7 +1,6 @@
 import type {
   InstructionFileSnapshot,
   InstructionFileStatus,
-  InstructionsOwnerView,
   InstructionsSnapshot,
 } from '../../shared/instructions.ts'
 
@@ -27,7 +26,6 @@ export interface InstructionDraftPool {
   source: 'session' | 'deploy-cwd' | 'global-only'
   latest: number
   drafts: InstructionDraft[]
-  owner: InstructionsOwnerView
 }
 
 export interface InstructionSaveRequest {
@@ -52,7 +50,6 @@ export const EMPTY_INSTRUCTION_POOL: InstructionDraftPool = {
   source: 'global-only',
   latest: 0,
   drafts: [],
-  owner: { officialInstructions: null },
 }
 
 export const INSTRUCTION_CONFLICT_CODES: readonly string[] = [
@@ -132,12 +129,11 @@ export function poolFromSnapshot(
     source: snapshot.context.source,
     latest: seq,
     drafts,
-    owner: snapshot.owner ?? { officialInstructions: null },
   }
 }
 
 export function switchInstructionContext(pool: InstructionDraftPool, seq: number): InstructionDraftPool {
-  return { ...pool, contextId: null, cwd: null, source: 'global-only', latest: seq, drafts: pool.drafts.map((draft) => ({ ...draft, saving: false })), owner: { officialInstructions: null } }
+  return { ...pool, contextId: null, cwd: null, source: 'global-only', latest: seq, drafts: pool.drafts.map((draft) => ({ ...draft, saving: false })) }
 }
 
 export { isLatest as isCurrentInstructionSeq } from './resource-track.ts'

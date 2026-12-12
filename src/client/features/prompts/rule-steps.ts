@@ -21,7 +21,6 @@ export const isActionNode = (node: unknown): node is RuleAction => {
   return typeof kind === 'string' && kind.length > 0
 }
 export const isBranchNode = (node: unknown): node is RuleBranch => !isActionNode(node) && Array.isArray(asRecord(node).then)
-export const isUnknownNode = (node: unknown): boolean => !isActionNode(node) && !isBranchNode(node)
 export const nodeList = (value: unknown): RuleNode[] => Array.isArray(value) ? value as RuleNode[] : []
 
 const SUMMARY_LIMIT = 2

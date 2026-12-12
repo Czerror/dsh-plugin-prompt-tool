@@ -33,7 +33,6 @@ import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
 import { RuleCard } from './RuleCard.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import { useTemplateCreate } from './useTemplatePicker.tsx'
-import type { ModuleCreateItem } from '../modules/EngineModuleList.tsx'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
@@ -84,23 +83,21 @@ export interface RulesWorkspaceProps {
   store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
-  browse?: Partial<ConfigPageBrowse> & Pick<ConfigPageBrowse, 'filter'>
+  browse: ConfigPageBrowse
   onRuleEdit?: () => void
   onReturnToDiagnostics?: () => void
   createdHidden?: boolean; onShowCreated?: () => void
   beforeCards?: ReactNode
-  viewFilter?: string; onViewFilterChange?: (value: string) => void
-  keyword?: string; onKeywordChange?: (value: string) => void
+  onViewFilterChange: (value: string) => void
   renderLayerSettings?: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
   renderInstructionSettings?: (config: PromptConfigDraft) => ReactNode
   hasLayerSettings?: (layer: string, moduleId: string) => boolean
   layerCards?: (layer: string, moduleId: string) => readonly LayerCardView[]
   renderModuleSettings?: (moduleId: string, layer: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
-  createItems?: readonly ModuleCreateItem[]
 }
 
 export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
-  const { store, t } = props, fields = usePromptToolFields(store, value => value)
+  const { store, t, browse } = props, fields = usePromptToolFields(store, value => value)
 
   const workspace = useRef<HTMLDivElement>(null)
   const saveInstruction = useRef<() => void>(undefined)
@@ -109,9 +106,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const settingsTitleId = useId()
   const settingsHeading = useRef<HTMLHeadingElement>(null)
   const settingsTrigger = useRef<HTMLButtonElement>(undefined)
-  const [localExpanded, setExpanded] = useState<string | undefined>(props.browse?.expanded)
-  const [localSidebar, setLocalSidebar] = useState<WorkspaceSidebar>('rules')
-  const sidebar = props.browse?.publish ? props.browse.sidebar ?? 'rules' : localSidebar
+  const { expanded, sidebar = 'rules', moduleFilter: requestedModule, diagnosticTarget, moduleNavigation } = browse
   const showList = sidebar === 'rules'
   const libraryOpen = sidebar === 'library'
   const panelOpen = showList || sidebar === 'modules' || sidebar === 'diagnostics'
@@ -122,22 +117,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticPaneId = useId()
   const libraryId = useId()
   const libraryToggle = useRef<HTMLButtonElement>(null)
-  const [localAllModules, setAllModules] = useState(props.browse?.allModules ?? false)
-  const [localModuleFilter, setModuleFilter] = useState(props.browse?.moduleFilter)
-  const expanded = props.browse?.publish ? props.browse.expanded : localExpanded
-  const allModules = props.browse?.publish ? props.browse.allModules === true : localAllModules
+  const allModules = browse.allModules === true
   const { subscribeEnable, getEnableState, retryEnable } = store.moduleActions
   const { busy: modulePending, error: enableError, publication: enablePublication, refreshFailed: enableRefreshFailed } =
     useSyncExternalStore(subscribeEnable, getEnableState, getEnableState)
   const [orderFeedback, setOrderFeedback] = useState('')
-  const [filter, setFilter] = useState(props.browse?.filter ?? '')
-  const nodeBrowse = props.browse && (props.browse.ruleNodes ??= new Map())
   const modules = store.meta.modules ?? []
   const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
-  const requestedModule = props.browse?.publish ? props.browse.moduleFilter : localModuleFilter
   const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
-  const moduleNavigation = props.browse?.moduleNavigation
-  const diagnosticTarget = props.browse?.diagnosticTarget
   const enabledModules = modules.filter(module => module.enabled === true)
   const enabledIds = new Set(enabledModules.map(module => module.id))
   const [editingModule, editingKey] = (!moduleFilter && !allModules ? selectedRuleIdentity(expanded) : undefined) ?? []
@@ -187,15 +174,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   })
   const blocked = useSyncExternalStore(store.subscribeDrafts, orderBlocked, orderBlocked)
   const sortDisabled = order.busy || modulePending || blocked
-  const query = (props.keyword ?? filter).trim().toLowerCase(), view = props.viewFilter ?? 'all'
+  const query = browse.filter.trim().toLowerCase(), view = browse.viewFilter
   const changeFilter = (value: string): void => {
-    if (props.browse?.publish) { props.browse.filter = value; props.browse.publish() }
-    else { setFilter(value); props.onKeywordChange?.(value); if (props.browse) props.browse.filter = value }
+    browse.filter = value
+    browse.publish()
   }
   const select = (key: string | undefined): void => {
     if (key !== expanded) setSettingsSelection(undefined)
-    if (props.browse) { props.browse.expanded = key; props.browse.publish?.() }
-    if (!props.browse?.publish) setExpanded(key)
+    browse.expanded = key
+    browse.publish()
   }
   const enabledModuleKey = enabledModules.map(module => module.id).join('\u0000')
   useEffect(() => { order.reset() }, [enabledModuleKey, order.reset])
@@ -336,18 +323,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const create = useTemplateCreate({
     store,
     t,
-    items: props.createItems ?? [],
     targets: writableModuleTargets(store.meta.modules).sort((a, b) => a.id.localeCompare(b.id)),
     existingIds: (store.meta.modules ?? []).map(module => module.id),
     onCreated: (moduleId, configKey) => {
-      if (moduleFilter && moduleFilter !== moduleId) {
-        if (props.browse) props.browse.moduleFilter = moduleId
-        setModuleFilter(moduleId)
-      }
-      if (!enabledIds.has(moduleId)) {
-        setAllModules(true)
-        if (props.browse) props.browse.allModules = true
-      }
+      if (moduleFilter && moduleFilter !== moduleId) browse.moduleFilter = moduleId
+      if (!enabledIds.has(moduleId)) browse.allModules = true
       select(configIdentityKey({ moduleId, configId: configKey }))
     },
   })
@@ -391,7 +371,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (moduleNavigation === undefined && expanded === undefined && entries[0]) select(entries[0].key)
   })
   const list = useRef<HTMLUListElement>(null)
-  const listScroll = useRef(props.browse?.rulesScroll ?? 0)
   const selectedButton = useRef<HTMLButtonElement>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
@@ -400,8 +379,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
   useLayoutEffect(() => {
-    const browse = props.browse
-    if (browse?.moduleNavigation !== undefined && store.meta.layers.length > 0) {
+    if (browse.moduleNavigation !== undefined && store.meta.layers.length > 0) {
       const moduleId = browse.moduleNavigation
       browse.moduleNavigation = undefined
       if (modules.some(module => module.id === moduleId)) {
@@ -414,7 +392,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         changeModuleScope(`module:${moduleId}`)
         return
       }
-      browse.publish?.()
+      browse.publish()
     }
     if (diagnosticTarget === undefined) handledDiagnostic.current = undefined
     else if (diagnosticKey !== undefined && handledDiagnostic.current !== diagnosticTarget) {
@@ -429,7 +407,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     }
     if (!showList) scrollRestored.current = false
     else if (list.current && !scrollRestored.current && entries.length > 0) {
-      list.current.scrollTop = props.browse?.rulesScroll ?? listScroll.current
+      list.current.scrollTop = browse.rulesScroll ?? 0
       scrollRestored.current = true
     }
     if (focus.current === 'detail' && detailHeading.current) {
@@ -451,28 +429,18 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       focus.current = ruleKey === undefined ? 'list' : 'detail'
       lastButton.current = null
     }
-    if (props.browse) {
-      props.browse.moduleFilter = nextModule
-      props.browse.allModules = nextAll
-      props.browse.sidebar = 'rules'
-    }
-    if (!props.browse?.publish) {
-      setModuleFilter(nextModule)
-      setAllModules(nextAll)
-      setLocalSidebar('rules')
-    }
+    browse.moduleFilter = nextModule
+    browse.allModules = nextAll
+    browse.sidebar = 'rules'
     if (nextModule !== undefined && ruleKey !== undefined) {
       select(configIdentityKey({ moduleId: nextModule, configId: ruleKey }))
     } else if (leavesRule) select(undefined)
-    else props.browse?.publish?.()
+    else browse.publish()
   }
   const setSidebar = (next: WorkspaceSidebar): void => {
     if (next === sidebar) return
-    if (props.browse) {
-      props.browse.sidebar = next
-      props.browse.publish?.()
-    }
-    if (!props.browse?.publish) setLocalSidebar(next)
+    browse.sidebar = next
+    browse.publish()
   }
   const openList = (): void => {
     saveSelected.current?.()
@@ -594,7 +562,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
     <div className={css.ruleSearchBar}>
-      <SearchInput inline aria-label={t('rules.search')} placeholder={t('rules.search')} value={props.keyword ?? filter} onChange={event => changeFilter(event.target.value)} />
+      <SearchInput inline aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter} onChange={event => changeFilter(event.target.value)} />
       <div ref={batchControls} className={css.ruleBatchActions} role="group" aria-label={t('rules.batchActions')}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveDeferred() }}>
         <button type="button" data-batch="enable" disabled={batchDisabled}
@@ -605,7 +573,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>
     <div className={css.ruleFilters}>
       <div className={css.ruleLayerFilter}>
-        <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange?.(event.currentTarget.value)}>
+        <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
           <option value="all">{t('rules.all')}</option>
           <option value="context-activation">{t('rules.worldBook')}</option>
           {store.meta.layers.map(layer => <option key={layer} value={layer}>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</option>)}
@@ -645,8 +613,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
     {props.createdHidden && <Button variant="outline" shape="pill" onClick={props.onShowCreated}>{t('rules.showCreated')}</Button>}
     {showList && <ul className={css.ruleList} ref={list} onScroll={event => {
-      listScroll.current = event.currentTarget.scrollTop
-      if (props.browse) props.browse.rulesScroll = listScroll.current
+      browse.rulesScroll = event.currentTarget.scrollTop
     }}>
     {entries.map((row, index) => {
         const { entry, moduleId: id, key, draft, editor } = row
@@ -744,7 +711,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
         moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}
-        onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={nodeBrowse} canvasBrowse={props.browse?.ruleCanvas} onBrowseChange={props.browse?.publish}
+        onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={browse.ruleNodes} canvasBrowse={browse.ruleCanvas} onBrowseChange={browse.publish}
         libraryOpen={libraryOpen} libraryId={libraryId} onCloseLibrary={() => {
           setSidebar('hidden')
           libraryToggle.current?.focus({ preventScroll: true })

@@ -1,16 +1,18 @@
-import { ENGINE_PARAM_DEFINITIONS, engineParamList } from '../../shared/engine-params.ts'
-import { EMPTY_FIELDS, SHARED_PARAM_KEYS, type Fields, type SharedParamKey } from './prompt-tool-fields.ts'
+import { ENGINE_PARAM_DEFINITIONS, engineParamList, type EngineParams } from '../../shared/engine-params.ts'
+import { SHARED_PARAM_KEYS, type SharedParamKey } from './prompt-tool-fields.ts'
 import { deepEqual } from './dirty-state.ts'
 
-export type ParamSnapshot = Pick<Fields, SharedParamKey>
+export type ParamSnapshot = {
+  [K in SharedParamKey]-?: NonNullable<EngineParams[K]> extends string | string[] ? string : NonNullable<EngineParams[K]>
+}
 
 export const EMPTY_PARAMS: ParamSnapshot = Object.fromEntries(
-  SHARED_PARAM_KEYS.map((key) => [key, EMPTY_FIELDS[key]]),
+  SHARED_PARAM_KEYS.map((key) => [key, ENGINE_PARAM_DEFINITIONS[key].defaultValue]),
 ) as ParamSnapshot
 
-export const paramSnapshot = (patch: Partial<Fields>): ParamSnapshot => ({ ...EMPTY_PARAMS, ...patch })
+export const paramSnapshot = (patch: Partial<ParamSnapshot>): ParamSnapshot => ({ ...EMPTY_PARAMS, ...patch })
 
-export function readParamOverridesPatch(source: Record<string, unknown>): Partial<Fields> {
+export function readParamOverridesPatch(source: Record<string, unknown>): Partial<ParamSnapshot> {
   const patch: Record<string, unknown> = {}
   for (const key of SHARED_PARAM_KEYS) {
     const value = source[key]
@@ -35,12 +37,12 @@ export function readParamOverridesPatch(source: Record<string, unknown>): Partia
         break
     }
   }
-  return patch as Partial<Fields>
+  return patch as Partial<ParamSnapshot>
 }
 
 export interface ParamOverrideBuildOptions {
   loadedKeys: ReadonlySet<string>
-  baseline?: Partial<Fields>
+  baseline?: Partial<ParamSnapshot>
 }
 
 export function updateLoadedParamKeys(loadedKeys: Set<string>, overrides: Readonly<Record<string, unknown>>): void {
@@ -58,7 +60,7 @@ function serializedParam(key: SharedParamKey, value: unknown): unknown {
   }
 }
 
-export function buildParamOverrides(fields: Partial<Fields>, options: ParamOverrideBuildOptions): Record<string, unknown> {
+export function buildParamOverrides(fields: Partial<ParamSnapshot>, options: ParamOverrideBuildOptions): Record<string, unknown> {
   const overrides: Record<string, unknown> = {}
   for (const key of SHARED_PARAM_KEYS) {
     const value = serializedParam(key, fields[key])
