@@ -1,7 +1,7 @@
 .workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--dsw-alias-label-primary); font: 12px/18px system-ui, sans-serif; font-feature-settings: "cv01", "ss03"; }
 .workspaceContainer {
-  --pt-floating-panel: color-mix(in srgb, var(--pt-panel) 97%, var(--pt-condition));
-  --pt-floating-border: color-mix(in srgb, var(--pt-border) 86%, var(--pt-condition));
+  --pt-floating-panel: color-mix(in srgb, var(--pt-panel) 97%, var(--pt-accent));
+  --pt-floating-border: color-mix(in srgb, var(--pt-border) 86%, var(--pt-accent));
   --pt-floating-shadow: 0 2px 5px color-mix(in srgb, var(--pt-shadow) 55%, transparent),
     0 8px 24px color-mix(in srgb, var(--pt-shadow) 75%, transparent);
   container: rule-workspace / inline-size;
@@ -12,7 +12,7 @@
 .ruleWorkspace[data-canvas-workspace] { position: relative; display: flex; block-size: 100%; min-block-size: 0; background: radial-gradient(var(--pt-dot) .8px, transparent .8px) 0 0 / 20px 20px var(--pt-canvas); color: var(--pt-text); }
 .moduleScope { position: absolute; z-index: 11; inset: 12px auto auto 12px; display: flex; align-items: center; gap: 2px; max-inline-size: calc(100% - 24px); padding: 4px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-md, 12px); background: var(--pt-floating-panel); box-shadow: var(--pt-floating-shadow); }
 .moduleScope > button { position: relative; display: grid; place-items: center; inline-size: 34px; min-block-size: 34px; padding: 0; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); cursor: pointer; font: inherit; }
-.moduleScope > button[aria-pressed=true] { color: var(--pt-condition); border-color: color-mix(in srgb, var(--pt-condition) 45%, var(--pt-panel)); background: var(--pt-selected); }
+.moduleScope > button[aria-pressed=true] { color: var(--pt-accent); border-color: color-mix(in srgb, var(--pt-accent) 45%, var(--pt-panel)); background: var(--pt-selected); }
 .moduleScope > button:hover:not(:disabled, [aria-pressed=true]) { color: var(--pt-text); background: var(--pt-hover); }
 .moduleScope > button:disabled { cursor: not-allowed; opacity: .4; }
 .moduleScope > button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
@@ -38,7 +38,7 @@
 .contextCluster { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-inline-size: min(54rem, 100%); min-block-size: 44px; padding: 5px 14px 5px 6px; }
 .canvasIdentity { display: flex; align-items: center; gap: 10px; min-inline-size: 0; max-inline-size: 100%; min-block-size: 32px; padding: 4px 8px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .canvasIdentity:hover { background: var(--pt-hover); }
-.canvasIdentity[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-condition); }
+.canvasIdentity[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-accent); }
 .canvasIdentity:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
 .canvasIdentity > span, .canvasIdentity strong, .canvasPublicationError { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .canvasIdentity strong { max-inline-size: 24rem; color: var(--pt-text); font: 600 15px/22px system-ui, sans-serif; }
@@ -50,8 +50,6 @@
   overflow: hidden;
   gap: 8px;
   padding: 12px;
-  border: 0.5px solid var(--pt-floating-border);
-  border-radius: var(--dsw-radius-md, 12px);
 }
 .overviewBody { overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 2px 4px; }
 .overviewIdentity { display: grid; gap: 3px; }
@@ -118,12 +116,11 @@
 .ruleEnable { display: inline-flex; align-items: center; gap: 4px; min-block-size: 28px; white-space: nowrap; cursor: pointer; }
 .ruleEnable:has(button:disabled) { cursor: default; }
 .compactCommand { display: inline-flex; }
-.compactCommand button[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-condition); border-color: var(--pt-floating-border); }
+.compactCommand button[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-accent); border-color: var(--pt-floating-border); }
 .compactCommand svg { display: none; }
 .canvasAccessibleHeading { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); }
 .canvasSurface .body > .status { position: absolute; z-index: 3; inset: calc(var(--pt-canvas-top, 110px) - 8px) 16px auto auto; margin: 0; max-inline-size: min(28rem, 90%); padding: 6px 10px; background: var(--pt-panel); border-radius: var(--dsw-radius-sm, 8px); }
-.definitionDrawer { position: absolute; inset: 94px 12px 76px auto; inline-size: min(34rem, calc(100% - 24px)); z-index: 8; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-md, 12px); }
-.canvasSurface .definitionDrawer { border-color: var(--pt-floating-border); background: var(--pt-floating-panel); color: var(--pt-text); box-shadow: var(--pt-floating-shadow); }
+.canvasSurface .definitionDrawer { position: absolute; inset: 94px 12px 76px auto; inline-size: min(34rem, calc(100% - 24px)); z-index: 8; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-md, 12px); background: var(--pt-floating-panel); color: var(--pt-text); box-shadow: var(--pt-floating-shadow); }
 .definitionDrawer .headerFields { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .drawerHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .drawerHeading h3 { margin: 0; font-size: 14px; }
@@ -230,9 +227,9 @@
 .ruleLayerFilter { box-sizing: border-box; min-block-size: 28px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); padding-inline: 6px; color: var(--pt-text); background: var(--pt-fill); font: 500 12px/18px system-ui, sans-serif; }
 .ruleLayerFilter:focus-visible, .ruleBatchActions button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .ruleList { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; margin: 0; padding: 2px; max-block-size: 60vh; overflow: auto; list-style: none; }
-.ruleList > li { display: flex; align-items: center; min-inline-size: 0; padding-inline-end: 3px; border: 1px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); background: color-mix(in srgb, var(--pt-fill) 75%, var(--pt-floating-panel)); }
+.ruleList > li { display: flex; align-items: center; min-inline-size: 0; padding-inline-end: 3px; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); background: color-mix(in srgb, var(--pt-fill) 75%, var(--pt-floating-panel)); }
 .ruleList > li:hover { background: var(--pt-hover); border-color: var(--pt-border-strong); }
-.ruleList > li:has(.ruleChoice[aria-current]) { border-color: var(--pt-condition); background: var(--pt-selected); }
+.ruleList > li:has(.ruleChoice[aria-current]) { border-color: var(--pt-accent); background: var(--pt-selected); }
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; min-block-size: 32px; padding: 4px 10px; }
 .ruleList .ruleChoice strong { font-size: 14px; line-height: 20px; font-weight: 600; }
