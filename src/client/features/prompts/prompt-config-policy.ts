@@ -1,5 +1,5 @@
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { engineGroupParamKeys, type InjectionPoint } from '../../../shared/engine-capabilities.ts'
+import type { InjectionPoint } from '../../../shared/engine-capabilities.ts'
 
 export function translateLabel(
   t: PromptToolTranslate,
@@ -42,10 +42,4 @@ export const SUBJECT_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   userMessage: 'subject.userMessage',
   assistantText: 'subject.assistantText',
   subagentInfo: 'subject.subagentInfo',
-}
-
-export function matchesEditorGroup(id: string, keyword: string, t: PromptToolTranslate): boolean {
-  if (keyword.length === 0) return true
-  const keys = engineGroupParamKeys(id)
-  return [id, ...keys, ...keys.map((key) => t(`param.${key}`))].join(' ').toLowerCase().includes(keyword)
 }

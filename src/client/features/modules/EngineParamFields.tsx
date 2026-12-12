@@ -7,7 +7,7 @@ import { engineGroupParamKeys } from '../../../shared/engine-capabilities.ts'
 import { moduleFactsOf, paramDraftKey } from '../../data/module-subject.ts'
 import type { DraftsPort, ModuleFactsPort, ParamsPort } from '../../data/store-ports.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
-import type { PromptToolTranslate } from '../../locales.ts'
+import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
@@ -22,8 +22,13 @@ export function editorGroupSearchText(id: string, t: PromptToolTranslate): strin
   return [id, ...keys.flatMap((key) => [key, t(`param.${key}`)])].join(' ')
 }
 
-export function matchesEditorGroup(id: string, keyword: string, t: PromptToolTranslate): boolean {
-  return keyword.length === 0 || editorGroupSearchText(id, t).toLowerCase().includes(keyword)
+const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
+  subagentModelProvider: 'triggers.label.provider',
+  subagentModelName: 'param.modelName',
+  instructionHint: 'param.pathHint',
+  instructionHintPromoteOn: 'param.promotionTrigger',
+  instructionHintIncludeSubagents: 'promotion.subagents',
+  presentAsEnabled: 'param.enablePresentation',
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {
@@ -100,6 +105,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   })
   const id = instanceId === undefined ? `pt-param-${param}` : `pt-param-${instanceId}-${param}`
   const label = t(`param.${param}`)
+  const shortLabel = shortLabels[param]
   const hint = param === 'instructionHint' ? t('param.instructionHint.hint') : t('param.hint', { param, label })
   const optionLabels: Record<string, string> = {
     either: t('param.option.either'),
@@ -140,7 +146,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   return <div className={styles.settingRowStack} data-param-key={param} data-param-kind={definition.kind}
     data-control={menuField ? 'select' : definition.kind === 'boolean' ? 'switch' : definition.kind === 'number' ? 'number' : 'text'}>
     <HintTooltip label={hint}><span className={styles.settingCopy}>
-      <span>{label}</span>
+      <span>{shortLabel === undefined ? label : t(shortLabel)}</span>
     </span></HintTooltip>
     {control}
     {error !== undefined && <small id={`${id}-error`} role="alert">{error}</small>}
