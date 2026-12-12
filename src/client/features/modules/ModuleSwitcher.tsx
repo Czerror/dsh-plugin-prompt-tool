@@ -351,7 +351,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </Button>
           <button className={css.name} type="button" data-module-browse={module.id}
             data-overflow-hint={name === module.id ? name : `${name} · ${module.id}`} aria-current={current || undefined} aria-disabled={blocked || undefined}
-            onClick={blocked ? undefined : () => props.onBrowse(module.id)}>
+            onClick={event => blocked ? event.preventDefault() : props.onBrowse(module.id)}>
             <span data-hint-text>{name}</span>
           </button>
           <div className={css.switchLabel}>
@@ -365,7 +365,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""
-              onClick={blocked ? undefined : () => props.onBrowse(module.id, entry.key)}>
+              onClick={event => blocked ? event.preventDefault() : props.onBrowse(module.id, entry.key)}>
               <span data-hint-text>{entry.value.name || entry.value.id}</span>
               <IconChevronDownOutlineRegular />
             </button></li>)}</ul>}
