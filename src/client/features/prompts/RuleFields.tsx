@@ -147,10 +147,12 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
   const first = meta.predicates.find(item => !meta.composites.includes(item.kind))
   const selected = meta.predicates.find(item => item.kind === addKind) ?? first
   const add = kind !== 'not' && (composite || !props.nested && value !== undefined) && <StepAdd
-    creation={props.creation} path={props.fieldKey} label={t('rules.addCondition')} disabled={props.disabled}>
-    <MenuSelect compact ariaLabel={t('rules.steps.addConditionType')} value={selected?.kind ?? ''} disabled={props.disabled || selected === undefined}
-      options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind === 'tool' ? 'toolReady' : item.kind) }))} onChange={setAddKind} />
-    <Button variant="outline" shape="pill" disabled={props.disabled || selected === undefined} onClick={() => {
+    creation={props.creation} path={props.fieldKey} label={t('configList.create')} disabled={props.disabled}>
+    <FormField label={t('rules.steps.addConditionType')}>
+      <MenuSelect ariaLabel={t('rules.steps.addConditionType')} value={selected?.kind ?? ''} disabled={props.disabled || selected === undefined}
+        options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind === 'tool' ? 'toolReady' : item.kind) }))} onChange={setAddKind} />
+    </FormField>
+    <Button variant="primary" size="md" className={css.stepAddSubmit} aria-label={t('rules.addCondition')} disabled={props.disabled || selected === undefined} onClick={() => {
       if (!selected || value === undefined) return
       if (composite) {
         props.expanded.set(viewKey(props.fieldKey + ':' + kind + ':' + children.length), true)
@@ -161,7 +163,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
         props.expanded.set(viewKey(props.fieldKey + ':all:1'), true)
         props.onChange({ all: [value, structuredClone(selected.example)] })
       }
-    }}>{t('rules.addCondition')}</Button>
+    }}>{t('rules.addButton')}</Button>
   </StepAdd>
   const selectKind = (next: string): void => {
     if (value !== undefined && meta.composites.includes(next)) {

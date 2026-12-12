@@ -11,6 +11,7 @@ import { SearchInput } from '../../ui/SearchInput.tsx'
 import { IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular } from '../../ui/icons.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
+import ui from '../../ui/controls.module.css'
 import { CloseButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
@@ -112,8 +113,8 @@ function LibraryProperties({ t, item, targets, disabled, onAdd }: {
       <FormField label={t('rules.libraryTarget')}><CanvasChoice t={t} ariaLabel={t('rules.libraryTarget')} value={target ?? ''}
         options={options} onChange={setTargetId} disabled={disabled} /></FormField>
     </AutoSaveSelection.Provider> : <p role="status">{t('rules.libraryNoTarget')}</p>}
-    <Button shape="pill" variant="primary" disabled={disabled || target === undefined}
-      onClick={() => { if (target !== undefined) onAdd(target) }}>{t('rules.libraryAdd')}</Button>
+    <Button className={css.stepAddSubmit} size="md" variant="primary" disabled={disabled || target === undefined}
+      aria-label={t('rules.libraryAdd')} onClick={() => { if (target !== undefined) onAdd(target) }}>{t('rules.addButton')}</Button>
   </div>
 }
 
@@ -250,6 +251,7 @@ export function RuleStepsPanel(props: {
   const diagnosticNode = props.diagnosticActionId === undefined || !usedIds.has(props.diagnosticActionId) ? undefined : `action:${props.diagnosticActionId}`
   const [addActionKind, setAddActionKind] = useState('inject-text')
   const [addConditionKind, setAddConditionKind] = useState('')
+  const [creationTarget, setCreationTarget] = useState<{ nodeId: string; kind: 'branch' | 'else' }>()
   const [activeCreation, setActiveCreation] = useState(`${props.fieldKey}:then`)
   const [libraryItem, setLibraryItem] = useState<LibraryItem>()
   const libraryTrigger = useRef<HTMLButtonElement>(undefined)
@@ -377,7 +379,6 @@ export function RuleStepsPanel(props: {
       if (path === shownNode) { propertyHeading.current?.focus(); focusPane.current = undefined }
     },
   }
-  const patch = (next: Partial<RuleDefinition>): void => { if (!disabled) props.onChange({ ...rule, ...next }) }
   const changeAt = (path: string, value: unknown): void => {
     if (!disabled) props.onChange(withValue(rule, definitionPath(path), value) as RuleDefinition)
   }
@@ -405,9 +406,11 @@ export function RuleStepsPanel(props: {
     } catch { return undefined }
   }
   const targetFor = (id: string) => targetById.get(id) ?? targetById.get(`${id}:target`)
+  const needsRuleCondition = rule.if == null
   const canAdd = (id: string, text: string): boolean => {
     const target = targetFor(id), item = parsePayload(text)
     if (disabled || !target || !item) return false
+    if (target.path === 'else' && needsRuleCondition) return false
     if (target.kind === 'condition') return item.kind === 'condition' && meta.predicates.some(entry => entry.kind === item.name)
     if (item.kind === 'branch') return item.name === 'branch' && !target.executionPoint && meta.predicates.some(entry => entry.kind === 'scope')
     if (item.kind !== 'action') return false
@@ -480,12 +483,32 @@ export function RuleStepsPanel(props: {
     const conditional = rule.if !== undefined || path.includes(':')
     const target = targetFor(id)
     const candidates = target ? actionSelectable(conditional).filter(entry => canAdd(target.id, payload('action', entry.kind))) : []
-    const selected = candidates.find(action => action.kind === addActionKind) ?? candidates[0]
-    const addBranch = (): void => {
-      const predicate = meta.predicates.find(item => item.kind === addConditionKind)
-      const action = selected?.supportsWhen ? selected : candidates.find(item => item.supportsWhen)
-      if (disabled || !predicate || !action) return
-      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [{ ...structuredClone(action.example), id: nextActionId(), kind: action.kind }] }])
+    const branchActions = members ? [] : candidates.filter(item => item.supportsWhen)
+    const canCreateBranch = branchActions.length > 0 && meta.predicates.length > 0
+    const elsePath = !members && target?.kind === 'then' ? path.replace(/then$/, 'else') : undefined
+    const canCreateElse = elsePath !== undefined && valueAt(rule, elsePath) === undefined
+    const mode = creationTarget?.nodeId === id ? creationTarget.kind : 'action'
+    const createBranch = mode === 'branch' && canCreateBranch
+    const createElse = mode === 'else' && canCreateElse
+    const missingCondition = elsePath === 'else' && needsRuleCondition
+    const actions = createBranch ? branchActions : candidates
+    const selected = actions.find(action => action.kind === addActionKind) ?? actions[0]
+    const predicate = createBranch ? meta.predicates.find(item => item.kind === addConditionKind) : undefined
+    const canSubmit = !disabled && (createElse ? !missingCondition : !!selected && (!createBranch || !!predicate))
+    const create = (): void => {
+      if (!canSubmit || !target) return
+      if (createElse) {
+        changeAt(elsePath, [])
+        setCreationTarget(undefined)
+        return
+      }
+      if (!selected) return
+      if (!createBranch) {
+        add(target.id, payload('action', selected.kind))
+        return
+      }
+      if (!predicate) return
+      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [{ ...structuredClone(selected.example), id: nextActionId(), kind: selected.kind }] }])
     }
     return <div className={css.inspectorFields}>
       {ids.map(childId => {
@@ -500,17 +523,27 @@ export function RuleStepsPanel(props: {
           }} />)
       })}
       {target && candidates.length > 0 && <StepAdd creation={context.creation} path={`${props.fieldKey}:${path}`} label={t('configList.create')} disabled={disabled}>
-        <FormField label={t('rules.steps.addActionType')}><MenuSelect compact ariaLabel={t('rules.steps.addActionType')} value={selected?.kind ?? ''} disabled={disabled}
-          options={candidates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddActionKind} /></FormField>
-        <Button shape="pill" variant="outline" disabled={disabled || !selected}
-          onClick={() => { if (selected) add(target.id, payload('action', selected.kind)) }}>{t('rules.addAction')}</Button>
-        {!members && <><FormField label={t('rules.steps.addConditionType')}><MenuSelect compact ariaLabel={t('rules.steps.addConditionType')} value={addConditionKind} disabled={disabled}
-          options={[{ value: '', label: t('triggers.unconditional') }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
-          onChange={setAddConditionKind} /></FormField>
-        <Button shape="pill" variant="outline" disabled={disabled || !addConditionKind || !candidates.some(item => item.supportsWhen)} onClick={addBranch}>{t('rules.steps.addBranch')}</Button></>}
+        {(canCreateBranch || canCreateElse) && <div className={`${ui.segmentedFilter} ${css.stepAddModes}`} role="group" aria-label={t('configList.create')}>
+          <button type="button" aria-pressed={!createBranch && !createElse} disabled={disabled} onClick={() => setCreationTarget(undefined)}>{t('canvas.action')}</button>
+          {canCreateBranch && <button type="button" aria-pressed={createBranch} disabled={disabled} onClick={() => setCreationTarget({ nodeId: id, kind: 'branch' })}>{t('canvas.conditionalBranch')}</button>}
+          {canCreateElse && <button type="button" aria-pressed={createElse} disabled={disabled} onClick={() => setCreationTarget({ nodeId: id, kind: 'else' })}>{t('canvas.elseBranch')}</button>}
+        </div>}
+        {createBranch && <FormField label={t('rules.steps.addConditionType')}>
+          <MenuSelect ariaLabel={t('rules.steps.addConditionType')} value={predicate?.kind ?? ''} placeholder={t('choice.empty')} disabled={disabled}
+            options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddConditionKind} />
+        </FormField>}
+        {createElse ? <p className={css.elseHint} id={`${propertyId}-else-hint`}>
+          {t(missingCondition ? 'rules.steps.elseRequiresCondition' : 'rules.steps.elseHint')}
+        </p> : <FormField label={t('rules.steps.addActionType')}>
+          <MenuSelect ariaLabel={t('rules.steps.addActionType')} value={selected?.kind ?? ''} disabled={disabled}
+            options={actions.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddActionKind} />
+        </FormField>}
+        <Button className={css.stepAddSubmit} variant="primary" size="md" disabled={!canSubmit} onClick={create}
+          aria-label={t(createElse ? 'rules.steps.addElse' : createBranch ? 'rules.steps.addBranch' : 'rules.addAction')}
+          aria-describedby={createElse ? `${propertyId}-else-hint` : undefined}>
+          {t('rules.addButton')}
+        </Button>
       </StepAdd>}
-      {path === 'then' && !members && rule.else === undefined &&
-        <Button shape="pill" variant="outline" disabled={disabled} onClick={() => patch({ else: [] })}>{t('rules.steps.addElse')}</Button>}
     </div>
   }
 
@@ -642,8 +675,7 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor?.kind === 'branch' && <div className={css.inspectorFields}>
         {renderCondition(`${selectedDescriptor.path}:if`)}
         {nodeLink(idByPath.get(`${selectedDescriptor.path}:then`))}
-        {idByPath.has(`${selectedDescriptor.path}:else`) ? nodeLink(idByPath.get(`${selectedDescriptor.path}:else`))
-          : <Button shape="pill" variant="outline" disabled={disabled} onClick={() => changeAt(`${selectedDescriptor.path}:else`, [])}>{t('rules.steps.addElse')}</Button>}
+        {nodeLink(idByPath.get(`${selectedDescriptor.path}:else`))}
       </div>}
       {selectedDescriptor?.kind === 'unknown' && <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} value={selectedDescriptor.value} shape="object"
         fieldKey={`${props.fieldKey}:${selectedDescriptor.path}`} label={t(conditionSelection ? 'triggers.conditionJson' : 'rules.rawAction')} onChange={value => changeAt(selectedDescriptor.path, value)} /></>}
@@ -652,22 +684,24 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
         || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
       <footer className={css.propertyFooter}>
-        <Button shape="pill" variant="outline" data-danger disabled={disabled} onClick={() => {
-          const path = selectedDescriptor.path
-          if (conditionSelection) removeCondition(path)
-          else {
-            const entry = /^(.*):(\d+)$/.exec(path)
-            if (entry) removeNodeDrafts(entry[1]!, Number(entry[2]))
+        <Button shape="pill" variant="outline" data-danger disabled={disabled}
+          aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
+            : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
+          onClick={() => {
+            const path = selectedDescriptor.path
+            if (conditionSelection) removeCondition(path)
             else {
-              cleared(props.fields, `${props.fieldKey}:${path}`)
-              cleared(props.expanded, `${props.prefix}:${props.fieldKey}:${path}`)
+              const entry = /^(.*):(\d+)$/.exec(path)
+              if (entry) removeNodeDrafts(entry[1]!, Number(entry[2]))
+              else {
+                cleared(props.fields, `${props.fieldKey}:${path}`)
+                cleared(props.expanded, `${props.prefix}:${props.fieldKey}:${path}`)
+              }
+              changeAt(path, undefined)
             }
-            changeAt(path, undefined)
-          }
-          focusPane.current = 'structure'
-          select(undefined)
-        }}>{t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
-          : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}</Button>
+            focusPane.current = 'structure'
+            select(undefined)
+          }}>{t('rules.deleteButton')}</Button>
       </footer>}
     </section>
   </div>
