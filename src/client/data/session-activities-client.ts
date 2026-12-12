@@ -36,6 +36,7 @@ export interface SessionActivitiesClientOptions {
 
 export interface SessionActivitiesClient {
   observe(sessionId: string): ObservableSnapshot<readonly SessionPanelActivityItem[]>
+  navigationTarget(sessionId: string, itemId: string): SessionActivityNavigateTarget | undefined
   reset(): void
   dispose(): void
 }
@@ -44,7 +45,10 @@ interface SessionStreamEntry {
   readonly sessionId: string
   readonly listeners: Set<() => void>
   readonly stopCallbacks: Map<string, () => Promise<boolean>>
-  readonly navCallbacks: Map<string, { readonly key: string; readonly action: SessionPanelActivityItemAction }>
+  readonly navCallbacks: Map<string, {
+    readonly target: SessionActivityNavigateTarget
+    readonly action: SessionPanelActivityItemAction
+  }>
   items: readonly SessionPanelActivityItem[]
   source: SessionActivityEventSourceLike | undefined
   detachSource: (() => void) | undefined
@@ -162,10 +166,10 @@ export function createSessionActivitiesClient(
       let action: SessionPanelActivityItemAction | undefined
       if (item.navigate !== undefined && options.onNavigate !== undefined) {
         const navigateTarget = item.navigate
-        const navKey = JSON.stringify(navigateTarget)
         activeNavIds.add(item.id)
         const cached = entry.navCallbacks.get(item.id)
-        if (cached !== undefined && cached.key === navKey) {
+        if (cached !== undefined && cached.target.kind === navigateTarget.kind
+          && cached.target.moduleId === navigateTarget.moduleId && cached.target.placement === navigateTarget.placement) {
           action = cached.action
         } else {
           const onNavigate = options.onNavigate
@@ -173,7 +177,7 @@ export function createSessionActivitiesClient(
             kind: 'goto',
             onClick: () => onNavigate(navigateTarget, entry.sessionId),
           }
-          entry.navCallbacks.set(item.id, { key: navKey, action })
+          entry.navCallbacks.set(item.id, { target: navigateTarget, action })
         }
       }
 
@@ -336,6 +340,7 @@ export function createSessionActivitiesClient(
 
   return {
     observe,
+    navigationTarget: (sessionId, itemId) => sessions.get(sessionId)?.navCallbacks.get(itemId)?.target,
     reset,
     dispose,
   }
