@@ -19,7 +19,7 @@ import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { triggerLabel } from './rule-labels.ts'
 import { ruleExecutionPoint } from '../../data/rule-execution-point.ts'
-import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasView } from './RuleCanvas.tsx'
+import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
 import {
   actionSummary, collectActionIds, conditionSummary, nodeList,
@@ -305,6 +305,7 @@ export function RuleStepsPanel(props: {
   const propertyId = useId()
   const structureHeading = useRef<HTMLHeadingElement>(null)
   const propertyHeading = useRef<HTMLHeadingElement>(null)
+  const propertyBody = useRef<HTMLDivElement>(null)
   const focusPane = useRef<'structure' | 'properties'>(undefined)
   const handledDiagnosticNode = useRef<string>(undefined)
   const structureRef = useRef<HTMLDivElement>(null)
@@ -348,6 +349,25 @@ export function RuleStepsPanel(props: {
   const libraryDetail = libraryOpen && !inspectingOther && lastDiagnosticFocus.current === props.diagnosticFocusToken ? libraryItem : undefined
   const selectedCanvasNode = selectedNode?.startsWith('action:') && !usedIds.has(selectedNode.slice('action:'.length)) ? undefined : selectedNode
   const shownNode = inspectingOther || libraryDetail ? undefined : selectedCanvasNode
+  const [hoveredEdge, setHoveredEdge] = useState<RuleCanvasEdge>()
+  const [focusedEdge, setFocusedEdge] = useState<RuleCanvasEdge>()
+  const connections = useMemo(() => {
+    if (!shownNode) return []
+    const outgoing: RuleCanvasEdge[] = [], incoming: RuleCanvasEdge[] = []
+    for (const edge of graph.edges) {
+      if (edge.from === shownNode) outgoing.push(edge)
+      if (edge.to === shownNode) incoming.push(edge)
+    }
+    return [
+      { direction: 'outgoing', edges: outgoing },
+      { direction: 'incoming', edges: incoming },
+    ] as const
+  }, [graph, shownNode])
+  useLayoutEffect(() => {
+    setHoveredEdge(undefined)
+    setFocusedEdge(undefined)
+    propertyBody.current?.scrollTo(0, 0)
+  }, [shownNode])
   useLayoutEffect(() => {
     if (inspectingOther || !libraryOpen || lastDiagnosticFocus.current !== props.diagnosticFocusToken) setLibraryItem(undefined)
     lastDiagnosticFocus.current = props.diagnosticFocusToken
@@ -646,7 +666,7 @@ export function RuleStepsPanel(props: {
     <RuleCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} view={view}
       activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
       onSelectInstruction={id => { closeLibraryDetail(false); props.onSelectInstruction(id) }}
-      onViewChange={changeView} onSelect={selectCanvasNode}
+      onViewChange={changeView} onSelect={selectCanvasNode} previewEdge={hoveredEdge ?? focusedEdge}
       onPaneClick={() => {
         closeLibraryDetail(false)
         props.onCanvasInteract()
@@ -665,7 +685,35 @@ export function RuleStepsPanel(props: {
           else { focusPane.current = 'structure'; select(undefined) }
         }}><IconCloseFillRegular /></Button>
       </header>
-      <div className={css.inspectorBody}>
+      {connections.some(group => group.edges.length) && <div className={css.connections} key={shownNode}>
+        {connections.map(({ direction, edges }) => {
+          if (!edges.length) return null
+          const outgoing = direction === 'outgoing'
+          const label = t(outgoing ? 'canvas.outgoing' : 'canvas.incoming')
+          return <section key={direction} data-direction={direction} aria-label={label}>
+            <h4>{label} · {edges.length}</h4>
+            {edges.map(edge => {
+              const target = nodeById.get(outgoing ? edge.to : edge.from)!
+              const detail = target.ruleEntry ? t('canvas.ruleEntry') : target.kind === 'action' ? target.noticeIdentity : target.value
+              return <button key={target.id} type="button" data-neighbor={target.id} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
+                onPointerMove={event => { if (event.pointerType !== 'touch' && hoveredEdge !== edge) setHoveredEdge(edge) }}
+                onPointerLeave={() => setHoveredEdge(undefined)}
+                onFocus={event => {
+                  if (!event.currentTarget.matches(':focus-visible')) return
+                  setHoveredEdge(undefined)
+                  setFocusedEdge(edge)
+                }}
+                onBlur={() => setFocusedEdge(undefined)}
+                onClick={() => selectCanvasNode(target.id)}>
+                <span aria-hidden="true">{outgoing ? '→' : '←'}</span>
+                <strong>{target.title}</strong>
+                <small>{[edge.label, detail].filter(Boolean).join(' · ')}</small>
+              </button>
+            })}
+          </section>
+        })}
+      </div>}
+      <div className={css.inspectorBody} ref={propertyBody}>
       {libraryDetail && libraryPayload && <LibraryProperties key={libraryPayload} t={t} item={libraryDetail} targets={libraryTargets} disabled={disabled}
         onAdd={target => { closeLibraryDetail(false); add(target, libraryPayload) }} />}
       {!libraryDetail && shownNode === undefined && <p>{t('rules.chooseNode')}</p>}

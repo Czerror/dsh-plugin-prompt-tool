@@ -1,64 +1,69 @@
 .canvas { --edge-color: var(--pt-condition); container: viewport / inline-size; display: flex; flex: 1; position: relative; flex-direction: column; min-width: 0; min-height: 0; block-size: 100%; }
 .stage {
+  --surface: light-dark(#fff, color-mix(in srgb, #0f172a 55%, var(--pt-stage)));
+  --grid-dot: light-dark(#dce3ec, #2c3443);
   position: relative;
   flex: 1;
   min-height: 0;
   overflow: clip;
   touch-action: none;
   cursor: grab;
-  background: radial-gradient(var(--pt-dot) .7px, transparent 1px) 0 0 / 20px 20px var(--pt-stage);
+  background: radial-gradient(var(--grid-dot) 1px, transparent 1.1px) 0 0 / 20px 20px var(--surface);
 }
 .stage:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .stage:active { cursor: grabbing; }
 .world { position: absolute; width: 1280px; height: 710px; transform-origin: 0 0; }
 .edges { position: absolute; inset: 0; width: 1280px; height: 710px; overflow: visible; pointer-events: none; }
-.edges path { fill: none; stroke: var(--edge-color); stroke-width: 2; }
-.edges [data-edge-route][data-emphasis=active] > path:first-child { stroke-width: 3.5; }
-.world[data-link-focus] :is([data-edge-route], [data-edge-direction]):not([data-emphasis]) { opacity: .8; }
+.edges [data-edge-route] > path { fill: none; stroke: var(--edge-color); stroke-width: 2; stroke-linejoin: round; }
+.edges [data-edge-route][data-emphasis] > path { stroke-width: 3; }
 .then { --edge-color: var(--pt-then); }
 .condition { --edge-color: var(--pt-condition); }
 .else { --edge-color: var(--pt-else); }
 .order { --edge-color: var(--pt-order); }
-.edges .else path { stroke-dasharray: 7 5; }
-.edges .order path { stroke-dasharray: 2 4; }
+.edges .else > path { stroke-dasharray: 7 5; }
+.edges .order > path { stroke-dasharray: 2 4; }
 .arrow { fill: var(--pt-text); fill: context-stroke; }
-.shortDirection { fill: var(--pt-text); stroke: var(--pt-stage); stroke-linejoin: round; }
-.inPort { fill: var(--pt-stage); stroke: var(--edge-color); stroke-width: 2.5; }
-.outPort { fill: var(--edge-color); stroke: var(--pt-stage); stroke-width: 1.5; }
-.edgeLabel rect { fill: color-mix(in srgb, var(--edge-color) 6%, var(--pt-panel)); stroke: color-mix(in srgb, var(--edge-color) 55%, var(--pt-panel)); }
-.edgeLabel[data-emphasis=active] rect { fill: color-mix(in srgb, var(--edge-color) 16%, var(--pt-panel)); stroke: var(--edge-color); stroke-width: 2; }
-.world[data-link-focus] .edgeLabel:not([data-emphasis]) rect { stroke: var(--pt-border-strong); }
-.world[data-link-focus] .edgeLabel:not([data-emphasis]) text { fill: var(--pt-muted); }
-.edgeLabel text { fill: color-mix(in srgb, var(--edge-color) 60%, var(--pt-text)); text-anchor: middle; dominant-baseline: central; font: 500 12px var(--dsw-font-family, system-ui, sans-serif); }
-.node {
-  --node-accent: var(--pt-warn);
+.shortDirection { fill: var(--edge-color); stroke: var(--surface); stroke-linejoin: round; }
+.inPort { fill: var(--surface); stroke: var(--edge-color); stroke-width: 2; }
+.outPort { fill: var(--edge-color); stroke: var(--surface); stroke-width: 1; }
+.edgeLabel rect { fill: var(--surface); }
+.edgeLabel line { stroke: var(--edge-color); }
+.edgeLabel text { fill: var(--edge-color); text-anchor: middle; dominant-baseline: central; font: 500 12px var(--dsw-font-family, system-ui, sans-serif); }
+.edgeLabel[data-emphasis] text { font-weight: 600; }
+.edgeLabel[data-emphasis] rect { fill: color-mix(in srgb, var(--edge-color) 9%, var(--surface)); }
+@media (forced-colors: none) {
+  .world[data-link-focus=active] :is([data-edge-route], [data-edge-direction]):not([data-emphasis]) { opacity: .8; }
+  .world[data-link-focus=preview] :is([data-edge-route], [data-edge-direction], [data-edge-label]):not([data-emphasis=preview]) { opacity: .2; }
+  .edges [data-emphasis=preview] { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--edge-color) 58%, transparent)); }
+  .world[data-link-focus=preview] :is(.node, .instructionCard):not([data-emphasis=selected], [data-emphasis=preview], [data-drop-ready], :focus-visible),
+  .world[data-link-focus=preview] .region strong, .world[data-link-focus=preview] .region::before { opacity: .25; }
+}
+.world[data-link-focus=active] .edgeLabel:not([data-emphasis]) text { fill: var(--pt-muted); }
+.edges [data-edge-route][data-emphasis=preview] > path { stroke-width: 4; }
+.node, .instructionCard {
   box-sizing: border-box;
   position: absolute;
-  display: grid;
-  grid-template:
-    "mark kind" 22px
-    "title title" auto
-    "summary summary" minmax(0, 1fr)
-    / 22px minmax(0, 1fr);
-  gap: 4px 7px;
-  block-size: 112px;
-  padding: 8px 12px;
-  border: 0.5px solid color-mix(in srgb, var(--node-accent) 18%, var(--pt-border));
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--pt-floating-panel);
+  border: 1px solid color-mix(in srgb, var(--node-accent) 68%, var(--surface));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--node-accent) 10%, var(--surface));
   color: var(--pt-text);
-  text-align: start;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--pt-shadow) 55%, transparent), 0 6px 18px color-mix(in srgb, var(--pt-shadow) 32%, transparent);
+}
+.node {
+  --node-accent: light-dark(#b46b0e, #efbd65);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  block-size: 112px;
+  padding: 24px 12px 7px;
+  text-align: center;
   cursor: grab;
-  box-shadow: 0 1px 3px var(--pt-shadow), 0 5px 12px color-mix(in srgb, var(--pt-shadow) 55%, transparent);
   -webkit-user-select: none;
   user-select: none;
 }
-.node[data-node-kind=group] { --node-accent: var(--pt-condition); }
-.node[data-node-kind=action] { --node-accent: var(--pt-success); }
-.node:not(:has(> span)) {
-  grid-template-rows: 22px 24px 0;
-  align-content: center;
-}
+.node[data-node-kind=group] { --node-accent: light-dark(#0787ac, #38c8ec); }
+.node[data-node-kind=action] { --node-accent: light-dark(#06966e, #36d4a0); }
 .node:active { cursor: grabbing; }
 .region { position: absolute; padding: 12px 16px; text-align: start; display: flex; align-items: flex-start; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); }
 .region::before {
@@ -76,48 +81,57 @@
 .node[data-drop-ready], .region[data-drop-ready] { outline: 3px solid var(--pt-success); outline-offset: 3px; }
 .node[data-emphasis=related] {
   border-color: var(--node-accent);
-  background-color: color-mix(in srgb, var(--node-accent) 5%, var(--pt-panel));
+  background-color: color-mix(in srgb, var(--node-accent) 15%, var(--surface));
 }
 .node[data-emphasis=selected], .instructionCard[aria-pressed=true] {
   border-color: var(--pt-condition);
-  background-color: var(--pt-selected);
-  box-shadow: inset 0 0 0 1px var(--pt-condition), 0 0 0 4px color-mix(in srgb, var(--pt-condition) 18%, transparent),
-    0 6px 22px color-mix(in srgb, var(--pt-condition) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--pt-condition), 0 0 0 3px color-mix(in srgb, var(--pt-condition) 18%, transparent),
+    0 0 18px color-mix(in srgb, var(--pt-condition) 42%, transparent);
 }
-.world[data-link-focus] .node:where(:not([data-emphasis], [data-drop-ready], :focus-visible)) {
-  border-color: var(--pt-border);
-  background: color-mix(in srgb, var(--pt-panel) 65%, var(--pt-stage));
+.node[data-emphasis=preview] {
+  border-color: var(--node-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--node-accent) 22%, transparent), 0 0 18px color-mix(in srgb, var(--node-accent) 55%, transparent);
+}
+.world[data-link-focus] .node:where(:not([data-emphasis], [data-drop-ready], :focus-visible, :hover)) {
+  border-color: var(--pt-border-strong);
+  background: color-mix(in srgb, var(--node-accent) 4%, var(--surface));
   color: var(--pt-muted);
   box-shadow: none;
 }
 .node:focus-visible, .region:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
-.node::after {
-  content: "";
-  grid-area: mark;
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: color-mix(in srgb, var(--node-accent) 15%, transparent);
-  pointer-events: none;
+.node small {
+  position: absolute;
+  inset: 5px 10px auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: color-mix(in srgb, var(--node-accent) 66%, var(--pt-text));
+  font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif);
 }
-.node::before {
+.node small::before {
   content: "";
-  grid-area: mark;
-  place-self: center;
-  box-sizing: border-box;
   inline-size: 10px;
   block-size: 10px;
-  border: 2px solid var(--node-accent);
+  border: 1.5px solid var(--node-accent);
   rotate: 45deg;
-  pointer-events: none;
 }
-.node[data-node-kind=group]::before { border-radius: 50%; corner-shape: round; rotate: none; }
-.node[data-node-kind=action]::before { border-radius: 2px; rotate: none; }
-.node[data-emphasis=selected]::before { background: var(--node-accent); }
-.node strong { grid-area: title; align-self: center; font: 500 15px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.node span { grid-area: summary; min-block-size: 0; align-self: start; max-block-size: 100%; color: var(--pt-muted); font: 13px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.node small { grid-area: kind; display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--node-accent) 72%, var(--pt-text)); font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
-.ruleEntry { margin-inline-start: auto; padding-inline: 6px; border-radius: var(--dsw-radius-xs, 4px); white-space: nowrap; color: var(--pt-accent); background: var(--pt-selected); font-weight: 500; }
+.node[data-node-kind=group] small::before { border-radius: 50%; corner-shape: round; rotate: none; }
+.node[data-node-kind=action] small::before { border-radius: 2px; rotate: none; }
+.node[data-emphasis=selected] small::before { background: var(--node-accent); }
+.node strong, .node span {
+  flex: none;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.node strong { font: 600 16px/20px var(--dsw-font-family, system-ui, sans-serif); }
+.node span { color: var(--pt-muted); font: 13px/17px var(--dsw-font-family, system-ui, sans-serif); }
+.ruleEntry { margin-inline-start: auto; white-space: nowrap; color: var(--pt-condition); font-weight: 500; }
 .instructionsOnly { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
-.instructionCard { box-sizing: border-box; position: absolute; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 0.5px solid var(--pt-border-strong); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); color: var(--pt-text); text-align: start; cursor: pointer; box-shadow: 0 5px 14px var(--pt-shadow); }
+.instructionCard { --node-accent: light-dark(#8855d5, #b598ff); display: flex; align-items: flex-start; gap: 10px; padding: 12px; text-align: start; cursor: pointer; }
 .instructionCard[data-enabled=false] { border-style: dashed; }
 .instructionCard:not([aria-pressed=true]):hover { border-color: var(--pt-accent); background: var(--pt-hover); }
 .instructionCard:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
@@ -167,6 +181,12 @@
   .dock button:not([aria-disabled=true], [aria-expanded=true], :active):hover { background: var(--pt-hover); }
 }
 @media (forced-colors: active) {
+  .stage { --surface: Canvas; background: Canvas; }
+  .edges [data-edge-route] > path, .edgeLabel line, .inPort { stroke: CanvasText; }
+  .edges [data-edge-route][data-emphasis=preview] > path { stroke: Highlight; }
+  .edgeLabel rect, .edgeLabel[data-emphasis] rect { fill: Canvas; }
+  .edgeLabel text, .shortDirection, .outPort { fill: CanvasText; }
+  .node[data-emphasis=preview] { outline: 3px dashed Highlight; }
   .dock button:focus-visible { outline-color: Highlight; }
   .dockSeparator { border-color: ButtonText; }
   .node[data-emphasis=selected], .instructionCard[aria-pressed=true], .region[data-emphasis=selected] { border-color: Highlight; }
@@ -197,7 +217,7 @@
 @container viewport (width < 56rem) { .world { width: 900px; } }
 @media (prefers-reduced-motion: no-preference) {
   .dock button, .instructionCard { transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out; }
-  .node[data-emphasis=selected]::before { animation: selectMark 280ms ease-out; }
+  .node[data-emphasis=selected] small::before { animation: selectMark 280ms ease-out; }
   .keysPanel:not([hidden]), .edgeNotices:not([hidden]), .legend[data-open] { animation: revealTools 140ms ease-out; }
 }
 @keyframes selectMark {
