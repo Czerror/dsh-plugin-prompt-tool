@@ -49,6 +49,8 @@ export function assertSafeConfigId(id: string): void {
   if (id.startsWith('_')) throw new Error('规则 id 不得以下划线开头（保留命名空间）')
 }
 
+export const MODEL_RULE_IDS = { main: 'param-model-params', subagent: 'param-subagent-model-params' } as const
+
 export function modelRequestRules(params: Record<string, unknown>): RuleDefinition[] {
   const patchOf = (prefix: 'model' | 'subagent'): Record<string, unknown> => {
     const patch: Record<string, unknown> = {}
@@ -63,9 +65,9 @@ export function modelRequestRules(params: Record<string, unknown>): RuleDefiniti
     return patch
   }
   const rules: RuleDefinition[] = []
-  const add = (id: string, name: string, audience: 'main' | 'subagent', patch: Record<string, unknown>): void => {
+  const add = (name: string, audience: 'main' | 'subagent', patch: Record<string, unknown>): void => {
     if (Object.keys(patch).length > 0) rules.push({
-      id, name, layer: 'agent-request', if: { scope: { audience } },
+      id: MODEL_RULE_IDS[audience], name, layer: 'agent-request', if: { scope: { audience } },
       then: [{ id: 'request', kind: 'request-params', patch }],
     })
   }
@@ -75,13 +77,13 @@ export function modelRequestRules(params: Record<string, unknown>): RuleDefiniti
     mainPatch.provider = params.modelProvider.trim()
     mainPatch.model = params.modelName.trim()
   }
-  add('param-model-params', '模型参数（主对话）', 'main', mainPatch)
+  add('模型参数（主对话）', 'main', mainPatch)
   const subagentPatch = patchOf('subagent')
   if (typeof params.subagentModelProvider === 'string' && params.subagentModelProvider.trim().length > 0
     && typeof params.subagentModelName === 'string' && params.subagentModelName.trim().length > 0) {
     subagentPatch.provider = params.subagentModelProvider.trim()
     subagentPatch.model = params.subagentModelName.trim()
   }
-  add('param-subagent-model-params', '模型参数（子代理）', 'subagent', subagentPatch)
+  add('模型参数（子代理）', 'subagent', subagentPatch)
   return rules
 }

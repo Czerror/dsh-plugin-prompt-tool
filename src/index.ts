@@ -84,7 +84,6 @@ export function apply(ctx: Context, configIn: Config): void {
     schedulePublication: (id, reason) => {
       assembly?.schedule(reason === 'list' ? undefined : id)
     },
-    moduleWarnings: () => assembly?.moduleWarnings() ?? [],
     publicationFailures: () => assembly?.publicationFailures() ?? [],
     ruleDiagnostics: () => assembly?.ruleDiagnostics() ?? emptyRuleDiagnostics(),
     warn: message => warn(ctx, message),

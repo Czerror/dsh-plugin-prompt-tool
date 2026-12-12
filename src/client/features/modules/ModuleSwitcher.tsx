@@ -362,6 +362,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
+        {modulesEnabled && enabled && module.modelRuleConflicts?.map(id =>
+          <p key={id} role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p>)}
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}

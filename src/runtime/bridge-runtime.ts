@@ -67,7 +67,6 @@ export interface BridgeDeps {
   capabilityChanged?: (moduleId?: string) => void | Promise<void>
   moduleListChanged?: () => void | Promise<void>
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
-  moduleWarnings?: () => string[]
   publicationFailures?: () => readonly PublicationFailure[]
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
   warn?: (message: string) => void
@@ -432,7 +431,7 @@ export function createBridgeRuntime(options: BridgeRuntimeOptions): BridgeRuntim
     const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
     meta.modules = listModules(userModulesDir(), deployment)
     meta.builtinTemplates = listBuiltinTemplates()
-    const warnings = deps.moduleWarnings?.() ?? []
+    const warnings: string[] = []
     const globalLayerError = deployment.error
     if (globalLayerError !== undefined) {
       warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令卡的全局开关暂不可用）：${globalLayerError}`)

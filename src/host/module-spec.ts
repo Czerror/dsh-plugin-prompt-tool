@@ -69,8 +69,8 @@ export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof 
 }
 
 export function readModuleMetadata(dir: string, deployment: ModuleDeployment) {
-  const { source, declaredKeys } = readNamedModuleMeta(dir)
-  return { spec: withGlobalParams(moduleSpec(dir, source), dir, deployment), declaredKeys }
+  const { source, declaredKeys, settings } = readNamedModuleMeta(dir)
+  return { spec: withGlobalParams(moduleSpec(dir, source), dir, deployment), declaredKeys, hasRule: (id: string) => settings?.rules.has(id) === true }
 }
 
 export function loadModuleMetadataSpec(dir: string): ModuleSpec {

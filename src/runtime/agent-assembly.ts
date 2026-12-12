@@ -53,7 +53,6 @@ const PRIVATE_SERVICES: Record<string, string> = Object.fromEntries(Object.value
 
 export interface AgentAssemblyRuntime {
   settled(): Promise<void>
-  moduleWarnings(): string[]
   moduleIds(sessionId: string): readonly string[]
   ruleDiagnostics(): RuleDiagnosticsSnapshot
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
@@ -995,14 +994,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         previous = pending
         await previous
       } while (previous !== pending)
-    },
-    moduleWarnings: () => {
-      const warnings = new Set<string>()
-      for (const mount of mounts.values()) {
-        if (!mount.committed) continue
-        for (const item of mount.prepared) for (const message of item.warnings) warnings.add(message)
-      }
-      return [...warnings]
     },
     moduleIds: (sessionId) => mounts.get(sessionId)?.moduleIds ?? [],
     ruleDiagnostics: () => active ? ruleDiagnostics.snapshot() : emptyRuleDiagnostics(),

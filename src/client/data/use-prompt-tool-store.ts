@@ -467,7 +467,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
 
   const toggle = useCallback(() => {
     const modulesEnabled = !fieldsRef.current.modulesEnabled
-    draftVersionRef.current += 1
+    const version = ++draftVersionRef.current
     publishFields({ ...fieldsRef.current, modulesEnabled })
     void saveQueueRef.current.enqueue(async () => {
       const ops = modulesEnabledOps(modulesEnabled)
@@ -480,7 +480,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
         }
         revisionRef.current = settings.scope.getSnapshot().revision
         setSavedModulesEnabled(modulesEnabled)
-        void load({ silent: true })
+        if (draftVersionRef.current === version) void load({ silent: true })
       } catch (error) {
         await refreshRevision()
         showNotice('error', '保存失败：' + errorMessage(error) + '（已刷新配置版本，可重试）')
@@ -538,7 +538,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       publishMeta({ ...metaRef.current, modules: (result.value.meta as unknown as EngineMeta).modules }, false)
       return true
     }
-    publishMeta({ ...metaRef.current, ...result.value.meta })
+    publishMeta(result.value.meta as unknown as EngineMeta)
     paramEditor.refreshModules()
     for (const draft of editorDrafts.rules.values()) if (draft.loaded && draft.busy === undefined) draft.loaded = false
     publishDrafts()

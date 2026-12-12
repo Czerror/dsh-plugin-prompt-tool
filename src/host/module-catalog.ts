@@ -11,7 +11,8 @@ import { findModuleDir, isEditableModuleDir, packageModulesDir, userModulesDir }
 import { readModuleMetadata } from './module-spec.ts'
 import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
-import { moduleFactsView, resolveModuleFacts } from './module-params.ts'
+import { MODEL_RULE_IDS, modelRequestRules } from './prompt-configs.ts'
+import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { loadModuleDefinition, readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
 import { withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
@@ -50,8 +51,11 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
       if ('broken' in entry) return [{ id, name: id, user: true, renderable: false, broken: entry.broken, enabled: active }]
       const directory = entry.dir
       try {
-        const { spec, declaredKeys } = readModuleMetadata(directory, deployment)
+        const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
         if (typeof spec.id !== 'string' || spec.id.length === 0) return []
+        const modelRuleConflicts = Object.values(MODEL_RULE_IDS).some(hasRule)
+          ? modelRequestRules(resolveModuleParams(spec, {})).map(rule => rule.id).filter(hasRule)
+          : []
         let facts: ModuleSummary['facts']
         try { facts = moduleFactsView(resolveModuleFacts(spec, directory, isEditableModuleDir(directory))) } catch {}
         return [{
@@ -63,6 +67,7 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
           ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
           enabled: active,
           ...(facts === undefined ? {} : { facts }),
+          ...(modelRuleConflicts.length === 0 ? {} : { modelRuleConflicts }),
           declares: declaredKeys,
         }]
       } catch (error) {
