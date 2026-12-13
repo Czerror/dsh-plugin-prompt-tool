@@ -37,6 +37,10 @@ export type MountedAgent = {
   live: boolean; committed: boolean; mutating: boolean
 }
 
+export function mountRecoveryFailed(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'recoveryFailed' in error && error.recoveryFailed === true
+}
+
 export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, hooks: PublicationHooks) {
   const { isActive, warn, warnOnce, ruleDiagnostics } = hooks
   const persona = inheritedPersona(ctx, options.personaCapture, warn)
@@ -152,7 +156,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       }
     } catch (error) {
       record.moduleIds = previousModuleIds
-      if (error !== null && typeof error === 'object' && 'recoveryFailed' in error && error.recoveryFailed === true) {
+      if (mountRecoveryFailed(error)) {
         await releaseNow(agent.id, agent)
       }
       throw error
@@ -171,7 +175,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
           const current = currentFor(context.agent!)
           current?.registrations.refreshVisibility()
           try { current?.rules.prepareAssembly(context) } catch (error) {
-            if (error !== null && typeof error === 'object' && 'recoveryFailed' in error && error.recoveryFailed === true) await releaseNow(context.agent!.id, context.agent)
+            if (mountRecoveryFailed(error)) await releaseNow(context.agent!.id, context.agent)
             warn(error)
           }
           context.signal?.throwIfAborted()

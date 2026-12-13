@@ -16,7 +16,7 @@ import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '
 import { ModuleLayerSettingsError, readLayerSettings } from '../host/module-layer-settings.ts'
 import { isDelegated } from '../../engine/shared.mjs'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
-import { createAgentMounts, type MountedAgent } from './publication/agent-mounts.ts'
+import { createAgentMounts, mountRecoveryFailed, type MountedAgent } from './publication/agent-mounts.ts'
 import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp, failureReason } from './publication/module-snapshots.ts'
 import { forAudience, requireServices, restrictRecovery, ModulePreparationError, type ModuleSelection, type PreparedAssembly } from './capabilities/prepare-module.ts'
 import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
@@ -371,7 +371,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         try {
           if (goodSnapshot === undefined) lastGood.delete(agent)
           else lastGood.set(agent, new Map(goodSnapshot))
-          if (error !== null && typeof error === 'object' && 'recoveryFailed' in error && error.recoveryFailed === true && !mounts.currentFor(agent)) continue
+          if (mountRecoveryFailed(error) && !mounts.currentFor(agent)) continue
           if (previous?.agent === agent) await mount(agent, previous.prepared, [], previous.stamp, previous.content, previous.dependencies)
           else await release(agent.id, agent)
         } catch (restoreError) {
