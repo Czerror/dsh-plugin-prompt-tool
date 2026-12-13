@@ -80,7 +80,6 @@ function guardModuleIdentity(tx: BridgeTransaction, dir: string): boolean {
 }
 
 const GATE_POLICY: Partial<Record<BridgeEndpointKey, { format?: false }>> = {
-  mutate: { format: false },
   moduleDelete: { format: false },
 }
 

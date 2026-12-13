@@ -29,7 +29,7 @@ export function createWorkspaceInstructions(sessionId: string | undefined, notif
     ensure() {
       if (loaded || reading) return reading
       const expectPolicy = editor.getPolicy(), pool = editor.getPool()
-      reading = Promise.all([bridgeCall('promptConfigs', { sessionId }), bridgeCall('instructionsPolicy')])
+      reading = Promise.all([bridgeCall('instructions', { sessionId }), bridgeCall('instructionsPolicy')])
         .then(([result, policyResult]) => {
           if (!result.ok) { notify('error', result.message ?? '读取指令文件失败'); return }
           if (editor.getPool() === pool) ingest({ instructions: result.value.instructions, promptConfigs: result.value, policyResult, expectPolicy })

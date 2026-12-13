@@ -9,7 +9,7 @@ interface VariablesBaseline {
   scope: ModuleVariableScope
   variables: Record<string, string>
   enabled: boolean
-  revisions: ModuleVariableRevisions
+  revisions: Partial<ModuleVariableRevisions>
   publicationPending?: boolean
   publicationError?: string
 }

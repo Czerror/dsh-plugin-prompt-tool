@@ -47,4 +47,4 @@ export function bridgeUpload(file: Blob, fileName: string): Promise<BridgeRespon
 }
 
 export { errorMessage } from './bridge-transport.ts'
-export type { BridgeResult } from './bridge-transport.ts'
+export type { BridgeResult } from '../../shared/bridge-contract.ts'

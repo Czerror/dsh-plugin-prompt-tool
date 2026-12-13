@@ -4,6 +4,7 @@ import {
   type BridgeRequestMap,
 } from '../shared/bridge-contract.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
+import { SESSION_ACTIVITIES_STREAM_PATH } from '../shared/session-activities.ts'
 
 type RequestFieldRule =
   | { body: 'none' }
@@ -12,16 +13,13 @@ type RequestFieldRule =
 const BRIDGE_REQUEST_FIELDS = {
   meta: { body: 'none' },
   bootstrap: { fields: ['sessionId'] },
-  describe: { body: 'none' },
   models: { fields: ['refresh'] },
   modelReasoning: { fields: ['provider', 'model'] },
-  mutate: { fields: ['ops', 'expectedRevision'] },
   templates: { body: 'none' },
-  promptConfigs: { fields: ['sessionId'] },
+  instructions: { fields: ['sessionId'] },
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  triggers: { body: 'none' },
   rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
   customTools: { fields: ['customTools', 'expectedModuleId', 'refreshOnly'] },
@@ -66,6 +64,7 @@ const RULES_BY_PATH = new Map<string, RequestFieldRule>(
   (Object.entries(BRIDGE_REQUEST_FIELDS) as Array<[BridgeEndpointKey, RequestFieldRule]>)
     .map(([key, rule]) => [BRIDGE_ENDPOINTS[key], rule]),
 )
+RULES_BY_PATH.set(SESSION_ACTIVITIES_STREAM_PATH, { body: 'none' })
 
 export function assertBridgeRequest(endpoint: string, record: Record<string, unknown>): void {
   const rule = RULES_BY_PATH.get(endpoint)

@@ -11,7 +11,7 @@ import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
 import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
-import { ModuleWriteError, record as isRecord, revisionOf } from '../host/module-write.ts'
+import { ModuleWriteError, record as isRecord } from '../host/module-write.ts'
 import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
 import { effectiveModuleParams, moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
@@ -22,14 +22,6 @@ import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
 import { ENGINE_EDITOR_GROUP_MAP, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { isModuleId } from '../shared/module-ids.ts'
-import {
-  agentsFileCardSpecs,
-  detectAgentsFiles,
-  readAgentsFileSnapshot,
-  type AgentsFileCard,
-} from '../host/agents-cards.ts'
-import type { InstructionContextView, InstructionFileSnapshot, InstructionsOwnerView } from '../shared/instructions.ts'
-import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.mjs'
 import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 import {
   bridgeTransaction,
@@ -49,7 +41,7 @@ import {
   type BridgeEndpointKey,
   type CapabilityStatus,
   type BridgeSessionExtras,
-  type EngineMetaLayerContract,
+  type EngineMeta,
 } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
@@ -149,100 +141,6 @@ export function readBridgeFiles(files: unknown): AssetFile[] {
   return entries
 }
 
-function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
-  const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
-    | { get?: (id: string) => unknown }
-    | undefined
-  const agent = agents?.get?.(sessionId) as { session?: { header?: { cwd?: unknown } } } | undefined
-  const cwd = agent?.session?.header?.cwd
-  return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
-}
-
-function withSnapshot(
-  card: Record<string, unknown> & { params: Record<string, unknown> },
-  file: InstructionFileSnapshot,
-): Record<string, unknown> {
-  return {
-    ...card,
-    ...(file.agentControl === undefined ? {} : { agentControl: file.agentControl }),
-    params: {
-      ...card.params,
-      scope: file.scope,
-      file: file.path,
-      displayPath: file.displayPath,
-      fileId: file.fileId,
-      revision: file.revision,
-      readStatus: file.status,
-      ...(file.message === undefined ? {} : { readMessage: file.message }),
-      text: file.text,
-    },
-  }
-}
-
-export function mergeInstructionCards(files: readonly InstructionFileSnapshot[]): unknown[] {
-  const defaults = agentsFileCardSpecs(files)
-  return files.flatMap((file, index) => {
-    const fallback = defaults[index]
-    return fallback === undefined
-      ? []
-      : [withSnapshot(fallback as unknown as Record<string, unknown> & { params: Record<string, unknown> }, file)]
-  })
-}
-
-interface ResolvedInstructionScope {
-  context: InstructionContextView
-  cards: AgentsFileCard[]
-  files: InstructionFileSnapshot[]
-}
-
-export function instructionOwner(): InstructionsOwnerView {
-  return { officialInstructions: null }
-}
-
-export async function resolveInstructionScope(ctx: Context, sessionId: string | undefined): Promise<ResolvedInstructionScope> {
-  let sessionCwd = sessionId === undefined ? undefined : localAgentCwd(ctx, sessionId)
-  if (sessionCwd === undefined && sessionId !== undefined) {
-    const persistence = ctx.get?.('sessionPersistence') as {
-      stat(id: string): Promise<{ header: { cwd?: unknown } } | undefined>
-    } | undefined
-    const storedCwd = (await persistence?.stat(sessionId))?.header.cwd
-    if (typeof storedCwd === 'string' && storedCwd.length > 0) sessionCwd = storedCwd
-  }
-  const cwd = sessionCwd ?? process.cwd()
-  const cards = detectAgentsFiles({ cwd })
-  const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)
-  let agent: { ctx?: Context; session?: { deriveMessages?: () => unknown } } | undefined
-  try {
-    agent = sessionId === undefined ? undefined : (ctx.get?.('agents') as { get?: (id: string) => unknown } | undefined)?.get?.(sessionId) as typeof agent
-  } catch {}
-  let coordinator: { instructionPolicyOf?: (target: unknown, messages?: unknown[]) => Record<string, string[]> | undefined } | undefined
-  try { coordinator = agent?.ctx?.get?.(PRE_STEP_COORDINATOR_SERVICE) as typeof coordinator } catch {}
-  let localPolicy: Record<string, string[]> | undefined
-  let visibleMessages: unknown[] | undefined
-  try {
-    if (typeof agent?.session?.deriveMessages === 'function') {
-      const derived = agent.session.deriveMessages()
-      if (Array.isArray(derived)) visibleMessages = derived
-    }
-  } catch {}
-  try {
-    if (visibleMessages !== undefined) localPolicy = coordinator?.instructionPolicyOf?.(agent, visibleMessages)
-  } catch {}
-  const controlledFiles = new Set(Object.keys(localPolicy ?? {}))
-  const scopedFiles = cards.map(readAgentsFileSnapshot).map(file => {
-    if (localPolicy === undefined) return file
-    const controlRules = localPolicy[file.fileId] ?? []
-    return controlledFiles.has(file.fileId)
-      ? { ...file, agentControl: { enabled: false, controlRules } }
-      : { ...file, agentControl: { enabled: true, controlRules: [] } }
-  })
-  return {
-    context: { contextId, cwd, source: sessionCwd === undefined ? 'deploy-cwd' : 'session' },
-    cards,
-    files: scopedFiles,
-  }
-}
-
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
 export function declarationsOf(dir: string): Set<string> | undefined {
@@ -267,12 +165,12 @@ function createSerialQueue(): SerialQueue {
 
 export interface BridgeRuntime {
   readonly deps: BridgeDeps
-  readonly ns: string
   readonly scope: Context
   readonly agentScope: Context
   attachSettingsScope(scope: Context): () => void
   attachAgentScope(scope: Context): void
   register(endpoint: string, spec: BridgeRouteSpec): () => void
+  registerWebRoute(scope: Context, endpoint: string, spec: BridgeRouteSpec): () => void
   registerAgentRoute(endpoint: string, spec: BridgeRouteSpec): () => void
   gate(tx: BridgeTransaction, key: BridgeEndpointKey): GateHandle
   readonly descriptor: {
@@ -288,8 +186,8 @@ export interface BridgeRuntime {
   refreshModuleList(): Promise<PublicationState>
   schedulePublication(moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields>
   writeModuleOrderError(write: BridgeWrite, error: unknown): void
-  loadEngineMeta(deployment?: ModuleDeployment): Promise<Record<string, unknown> & EngineMetaLayerContract>
-  collectDescribeExtras(activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
+  loadEngineMeta(deployment?: ModuleDeployment): Promise<EngineMeta>
+  collectBootstrapExtras(activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
   readParamOverrides(dir: string): Record<string, unknown>
   readParamEffective(dir: string): Record<string, unknown>
   variableView(dir: string): ModuleVariablesSnapshot
@@ -379,10 +277,8 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
       await spec.handle(tx)
     },
   }, { editDir })
-  const register = (endpoint: string, spec: BridgeRouteSpec): (() => void) =>
-    settingsContext().webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
-  const registerAgentRoute = (endpoint: string, spec: BridgeRouteSpec): (() => void) =>
-    agentContext().webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
+  const registerWebRoute = (scope: Context, endpoint: string, spec: BridgeRouteSpec): (() => void) =>
+    scope.webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
 
   const readDescriptor = (): ReturnType<BridgeRuntime['descriptor']['read']> => {
     const now = Date.now()
@@ -402,12 +298,12 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     cachedDescriptor = undefined
   }
 
-  const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<Record<string, unknown> & EngineMetaLayerContract> => {
+  const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<EngineMeta> => {
     const engineMetaUrl = pathToFileURL(join(packageEngineDir(), 'schema.mjs'))
     const { getEngineMeta } = await import(engineMetaUrl.href) as {
-      getEngineMeta: () => Record<string, unknown> & EngineMetaLayerContract
+      getEngineMeta: () => Omit<EngineMeta, 'editorGroups'>
     }
-    const meta = getEngineMeta() as Record<string, unknown> & EngineMetaLayerContract
+    const meta: EngineMeta = { ...getEngineMeta(), editorGroups: ENGINE_EDITOR_GROUP_MAP }
     meta.modules = listModules(userModulesDir(), deployment)
     meta.builtinTemplates = listBuiltinTemplates()
     const warnings: string[] = []
@@ -418,16 +314,10 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     if (warnings.length > 0) meta.moduleWarnings = warnings
     const publicationFailures = deps.publicationFailures?.()
     if (publicationFailures !== undefined && publicationFailures.length > 0) meta.publicationFailures = publicationFailures
-    meta.editorGroups = ENGINE_EDITOR_GROUP_MAP.map(({ id, displayLayer, relatedLayers, hook }) => ({
-      id,
-      displayLayer,
-      ...(relatedLayers === undefined ? {} : { relatedLayers }),
-      hook,
-    }))
     return meta
   }
 
-  const collectDescribeExtras = async (activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
+  const collectBootstrapExtras = async (activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
     const detection = deps.models()
     let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
     try {
@@ -526,13 +416,13 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
 
   return {
     deps,
-    ns,
     get scope() { return settingsContext() },
     get agentScope() { return agentContext() },
     attachSettingsScope,
     attachAgentScope,
-    register,
-    registerAgentRoute,
+    registerWebRoute,
+    register: (endpoint, spec) => registerWebRoute(settingsContext(), endpoint, spec),
+    registerAgentRoute: (endpoint, spec) => registerWebRoute(agentContext(), endpoint, spec),
     gate: gateFor,
     descriptor: { read: readDescriptor, forTarget: descriptorForTarget, invalidate: invalidateDescriptor },
     get assetSources() { return attached(uploads, 'settings') },
@@ -544,7 +434,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     schedulePublication,
     writeModuleOrderError,
     loadEngineMeta,
-    collectDescribeExtras,
+    collectBootstrapExtras,
     readParamOverrides,
     readParamEffective,
     variableView,

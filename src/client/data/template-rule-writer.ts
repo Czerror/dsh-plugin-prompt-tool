@@ -32,7 +32,7 @@ export function createTemplateRuleWriter(deps: {
       return { ...committed, moduleEnabled: true, ...(enabled.refreshError === undefined ? {} : { refreshError: enabled.refreshError }) }
     }
     const editor = createRuleEditor(moduleId, draft, {
-      request: body => bridgeCall('rules', body, moduleId) as Promise<BridgeResult<RulesSnapshot>>, enqueue: (_id, task) => deps.enqueue(task),
+      request: body => bridgeCall('rules', body, moduleId), enqueue: (_id, task) => deps.enqueue(task),
       isCurrent: () => true, changed: deps.changed,
       onUnconfirmed: deps.reconcileRules,
       onRetriedCreate: async value => {
