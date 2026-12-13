@@ -1,3 +1,4 @@
+import { failureReason } from '../host/module-write.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   SessionActivityDetails,
@@ -218,7 +219,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       const items = producer.list(sessionId)
       return Array.isArray(items) ? items : []
     } catch (error) {
-      warn(`session-activities producer "${producer.id}" list failed: ${error instanceof Error ? error.message : String(error)}`)
+      warn(`session-activities producer "${producer.id}" list failed: ${failureReason(error)}`)
       return []
     }
   }
@@ -263,7 +264,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       try {
         listener(snapshot)
       } catch (error) {
-        warn(`session-activities subscriber failed for "${sessionId}": ${error instanceof Error ? error.message : String(error)}`)
+        warn(`session-activities subscriber failed for "${sessionId}": ${failureReason(error)}`)
       }
     }
   }

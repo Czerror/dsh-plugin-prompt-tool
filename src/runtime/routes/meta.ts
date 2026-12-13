@@ -1,3 +1,4 @@
+import { failureReason } from '../../host/module-write.ts'
 import { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } from '../models.ts'
 import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
@@ -52,7 +53,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         } satisfies { ok: true; value: unknown } & BridgeBootstrapExtras & BridgeSessionExtras)
       } catch (error) {
         if (writeLayerSettingsError(tx.write, error)) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(500, { ok: false, code: 'bootstrap-failed', message })
       }
     } }),

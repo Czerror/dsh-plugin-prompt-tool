@@ -10,6 +10,7 @@ import { atomicWriteTextFile } from './text-file.ts'
 
 export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 export const revisionOf = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
+export const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export class ModuleWriteError extends Error {
   readonly status: 400 | 403 | 409 | 500
@@ -23,6 +24,8 @@ export class ModuleWriteError extends Error {
     this.persisted = persisted; this.revisions = revisions
   }
 }
+
+export const rulesConflict = (message: string) => new ModuleWriteError(message, 409, 'rules-conflict')
 
 const SHARED_ALIAS_CODE = 'shared-alias'
 
@@ -78,7 +81,7 @@ export function canonicalDirectory(directory: string): string {
 export const directoryKey = (directory: string): string => process.platform === 'win32' ? directory.toLowerCase() : directory
 const lockDirectory = (directory: string): string => join(dirname(directory), '.' + basename(directory) + '.locks')
 const activeKeys = new Set<string>()
-const busy = (): ModuleWriteError => new ModuleWriteError('模块保存或恢复正在进行，请重试', 409, 'rules-conflict')
+const busy = (): ModuleWriteError => rulesConflict('模块保存或恢复正在进行，请重试')
 
 function processLocks(directory: string, own?: string, recover = false): boolean {
   const locks = lockDirectory(directory)
@@ -89,7 +92,7 @@ function processLocks(directory: string, own?: string, recover = false): boolean
   for (const name of names) {
     if (name === own) continue
     const match = /^([1-9][0-9]*)-([a-f0-9-]{36})\.lock$/.exec(name)
-    if (!match) throw new ModuleWriteError('模块锁目录含未知文件，拒绝自动清理', 409, 'rules-conflict')
+    if (!match) throw rulesConflict('模块锁目录含未知文件，拒绝自动清理')
     const path = join(locks, name)
     try { assertPlain(path) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
     let live = true

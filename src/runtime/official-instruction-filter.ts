@@ -1,7 +1,5 @@
+import { record as isRecord } from '../host/module-write.ts'
 import { instructionBlocks } from '../../engine/instruction-blocks.mjs'
-
-const isRecord = (value: unknown): value is Record<string, any> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
 
 interface Change {
   path: string
@@ -28,7 +26,7 @@ export function filterOfficialInstructionMessages(
       return [message]
     }
     if (!changes.every(change => isRecord(change) && typeof change.path === 'string'
-      && ['set', 'replace', 'remove'].includes(change.action)) || !Array.isArray(message.content)) return keepOriginal()
+      && (change.action === 'set' || change.action === 'replace' || change.action === 'remove')) || !Array.isArray(message.content)) return keepOriginal()
     const entries = changes as Change[]
     if (source.baseline === true && entries.some(entry => entry.action === 'remove')) return keepOriginal()
     const counts = new Map<string, number>()
@@ -42,7 +40,7 @@ export function filterOfficialInstructionMessages(
     const content: unknown[] = []
     for (const block of message.content) {
       if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return keepOriginal()
-      const text = block.text as string
+      const text = block.text
       const close = text.lastIndexOf('\n</system-reminder>')
       if (!text.startsWith('<system-reminder>\n') || close < 0
         || text.slice(close) !== '\n</system-reminder>'
@@ -101,7 +99,7 @@ export function adaptOfficialInstructionIntros(
       if (first === undefined || headings.some(heading => !paths.has(heading.path))
         || block.text.indexOf('<system-reminder>', prefix.length) >= 0) return undefined
       const introEnd = block.text.slice(0, first.index).indexOf('\n\n', prefix.length)
-      return introEnd < 0 ? undefined : { block, introEnd }
+      return introEnd < 0 ? undefined : { block, text: block.text, introEnd }
     })
     if (validation.diagnostics.length > 0 || paths.size === 0 || parsed.length === 0 || parsed.some(block => block === undefined)) {
       diagnostics.push(`官方指令消息 ${String(message.id ?? '')} 包装或分段不明确，导语保持原样`)
@@ -109,9 +107,9 @@ export function adaptOfficialInstructionIntros(
     }
     let messageChanged = false
     const content = parsed.map(item => {
-      const { block, introEnd } = item!
-      const next = `${prefix}${intro.trim()}\n\n${block.text.slice(introEnd + 2)}`
-      if (next === block.text) return block
+      const { block, text, introEnd } = item!
+      const next = `${prefix}${intro.trim()}\n\n${text.slice(introEnd + 2)}`
+      if (next === text) return block
       changed = true
       messageChanged = true
       return { ...block, text: next }

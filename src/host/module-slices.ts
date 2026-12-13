@@ -10,11 +10,11 @@ import { nextConfigSequence } from '../shared/module-config-order.ts'
 import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
-  try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
+  try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(failureReason(error)) }
 }
 import { assertModuleId, assertModuleDefinitionSource, assertNoModuleLinks, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { recoverMissingRules, swapModuleRules } from './module-install-transaction.ts'
-import {
+import { failureReason, rulesConflict,
   assertPlain, assertUnownedUnchanged, canonicalDirectory, initializeNamedModuleFiles, ModuleWriteError, namedRuleFileStamp,
   namedRulesDirectory, readNamedRuleBytes, record, removeNamedRuleFile, revisionOf, serializeWithoutSharedAlias, withModuleLock, writeNamedRuleFile,
 } from './module-write.ts'
@@ -414,7 +414,7 @@ function readDefinitionText(directory: string): { dir: string; text: string } {
   return { dir, text }
 }
 
-const sourceConflict = (): ModuleWriteError => new ModuleWriteError('写入前模块再次变化，请重新读取', 409, 'rules-conflict')
+const sourceConflict = (): ModuleWriteError => rulesConflict('写入前模块再次变化，请重新读取')
 function assertSource(snapshot: ModuleDefinitionSnapshot): void {
   assertPlain(snapshot.file)
   if (revisionOf(readFileSync(snapshot.file)) !== snapshot.revision) throw sourceConflict()
@@ -831,7 +831,7 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
   const apply = (dir: string) => {
     for (const id of ids) {
       if (!existingIds.has(fileKey(id)) && lstatSync(join(dir, RULES_DIR, id + '.yml'), { throwIfNoEntry: false })) {
-        throw new ModuleWriteError(id + '.yml 已存在且不属于当前规则，未覆盖', 409, 'rules-conflict')
+        throw rulesConflict(id + '.yml 已存在且不属于当前规则，未覆盖')
       }
     }
     for (const id of removed) removeNamedRuleFile(dir, id + '.yml')

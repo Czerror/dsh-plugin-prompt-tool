@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-session-data'
 import { userModulesDir } from '../host/module-dirs.ts'
 import { readModulesRevision } from '../host/module-spec.ts'
 import { createProcessHostControls } from '../../engine/host-control-process.mjs'
-import { ModuleWriteError, withModuleLock } from '../host/module-write.ts'
+import { failureReason, ModuleWriteError, rulesConflict, withModuleLock } from '../host/module-write.ts'
 import { createRuleDiagnosticsLedger, emptyRuleDiagnostics, type RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
@@ -17,7 +17,7 @@ import { ModuleLayerSettingsError, readLayerSettings } from '../host/module-laye
 import { isDelegated } from '../../engine/shared.mjs'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 import { createAgentMounts, mountRecoveryFailed, type MountedAgent } from './publication/agent-mounts.ts'
-import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp, failureReason } from './publication/module-snapshots.ts'
+import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp } from './publication/module-snapshots.ts'
 import { forAudience, requireServices, restrictRecovery, ModulePreparationError, type ModuleSelection, type PreparedAssembly } from './capabilities/prepare-module.ts'
 import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
 export { prepareAssembly } from './capabilities/prepare-module.ts'
@@ -150,8 +150,9 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       watchFile(file, { persistent: false, interval: 200 }, listener)
     }
   }
-  const replace = async (targets: readonly Agent[], retry: readonly string[] | boolean = false, attempt = 0,
-    expected?: { id: string; generation: string }, moduleIds?: readonly string[]): Promise<boolean> => {
+  type Retry = readonly string[] | boolean
+  type Expected = { id: string; generation: string }
+  function beginReplacement(targets: readonly Agent[], expected?: Expected, moduleIds?: readonly string[]) {
     const files = new Map([options.moduleRoot, userModulesDir()].map(root => {
       const file = enableTablePath(root)
       return [file, fileStamp(file)] as const
@@ -167,28 +168,29 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
       ids.includes(id) || mounts.currentFor(agent)?.moduleIds.includes(id)))
     const failures: Error[] = []
-    const candidates = []
     const definitions = readDefinitions(ids, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
       if ('error' in source) throw source.error
-      if (source.generation !== expected.generation) throw new ModuleWriteError('模块定义已更新，请重新读取', 409, 'rules-conflict')
+      if (source.generation !== expected.generation) throw rulesConflict('模块定义已更新，请重新读取')
     }
     const signatureSnapshot = new Map([...definitions].map(([id, source]) => [id, sourceSignature(source)]))
     const batchCurrent = (): boolean => JSON.stringify(options.enabledModules()) === JSON.stringify(ids)
       && dependenciesCurrent(files, fileStamp) && dependenciesCurrent(observed)
     const stale = new Error('模块定义在准备期间持续变化，已安排重新发布')
-    const retryChanged = (): Promise<boolean> => {
-      if (attempt < 3) return replace(targets, retry, attempt + 1, expected, moduleIds)
-      publication.schedule()
-      throw stale
-    }
     const { prepare, accept } = snapshots.beginBatch(observed)
     const rememberDependencies = (item: PreparedAssembly): void => {
       for (const [file, version] of sourceInputs.get(item)?.dependencies ?? []) {
         if (!observed.has(file)) observed.set(file, version)
       }
     }
+    return { ids, stamp, live, affected, failures, definitions, signatureSnapshot, batchCurrent, stale,
+      prepare, accept, observed, rememberDependencies }
+  }
+  type Batch = ReturnType<typeof beginReplacement>
+
+  async function prepareProcess(batch: Batch) {
+    const { definitions, observed, prepare, rememberDependencies, failures } = batch
     const processCandidates = new Map<string, PreparedAssembly | null>()
     const enabledProcessRules = new Map<string, ReadonlySet<string>>()
     for (const [id, source] of definitions) {
@@ -214,7 +216,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         failures.push(new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }))
       }
     }
-    if (!batchCurrent()) return retryChanged()
+    return { processCandidates, enabledProcessRules }
+  }
+  type ProcessPlan = Awaited<ReturnType<typeof prepareProcess>>
+
+  async function withdrawInvalid(batch: Batch, { processCandidates, enabledProcessRules }: ProcessPlan) {
+    const { ids, definitions, live, failures, batchCurrent } = batch
     const retained = new Set(ids.filter(id => {
       const source = definitions.get(id)!
       return !('error' in source && isBroken(source.error))
@@ -223,7 +230,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const keep = new Set([...retained].filter(id => processCandidates.get(id) !== null))
       await processControls.retain([...keep], enabledProcessRules)
       for (const id of processSources.keys()) if (!keep.has(id)) processSources.delete(id)
-      if (!batchCurrent()) return retryChanged()
+      if (!batchCurrent()) return false
     }
     for (const agent of live) {
       const good = lastGood.get(agent)
@@ -237,92 +244,198 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         await release(agent.id, agent)
         failures.push(new Error(`Agent ${agent.id} 撤回失效模块时释放了装配：${failureReason(error)}`, { cause: error }))
       }
-      if (!batchCurrent()) return retryChanged()
+      if (!batchCurrent()) return false
     }
-    for (const agent of affected) {
-      const previous = mounts.currentFor(agent)
-      if (retry === true) rejectedVersions.delete(agent)
-      else if (Array.isArray(retry)) for (const id of retry) rejectedVersions.get(agent)?.delete(id)
-      const good = lastGood.get(agent)
-      const audience = isDelegated(agent.session) ? 'subagent' : 'main'
-      const withdrawals = new Map<PreparedAssembly, PreparedAssembly | null>()
-      const retain = (items: PreparedAssembly[]) => withdrawals.size ? items.flatMap(item => {
-        const next = withdrawals.get(item)
-        return next === null ? [] : [next ?? item]
-      }) : items
-      const prepared: PreparedAssembly[] = []
-      const previousSources = new Map(previous?.prepared.map(item => [item.moduleId, item]))
-      for (const [id, source] of definitions) {
-        const old = previousSources.get(id)
-        let selection: ModuleSelection | undefined
-        try {
-          if ('error' in source) throw source.error
-          const oldInputs = old === undefined ? undefined : sourceInputs.get(old)
-          let item: PreparedAssembly
-          let version: string
-          let dependencies: ReadonlyMap<string, string>
-          if (old !== undefined && oldInputs?.signature === source.signature && currentDependencies(old)) {
-            item = old
-            version = oldInputs.version
-            dependencies = oldInputs.dependencies
-            rememberDependencies(old)
-          } else {
-            const definition = await prepare(id, source)
-            dependencies = definition.dependencies
-            version = definition.version
-            selection = definition.item
-            item = forAudience(definition.item, audience, old)
-          }
-          requireServices(item.services, name => agent.ctx.get(name) !== undefined)
-          if (rejectedVersions.get(agent)?.get(id)?.has(version)) {
-            failures.push(new Error(`模块 ${id}（Agent ${agent.id}）上次发布失败：${rejectedVersions.get(agent)!.get(id)!.get(version)}`))
-            const fallback = good?.get(id)
-            if (fallback !== undefined) prepared.push(fallback)
-          } else {
-            rejectedVersions.get(agent)?.delete(id)
-            if (item !== old) {
-              sourceInputs.set(item, { signature: source.signature, generation: source.generation, version, dependencies })
-            }
-            prepared.push(item)
-          }
+    return true
+  }
+
+  async function prepareAgent(agent: Agent, batch: Batch, retry: Retry) {
+    const { definitions, failures, rememberDependencies, prepare, batchCurrent } = batch
+    const previous = mounts.currentFor(agent)
+    if (retry === true) rejectedVersions.delete(agent)
+    else if (Array.isArray(retry)) for (const id of retry) rejectedVersions.get(agent)?.delete(id)
+    const good = lastGood.get(agent)
+    const audience = isDelegated(agent.session) ? 'subagent' : 'main'
+    const withdrawals = new Map<PreparedAssembly, PreparedAssembly | null>()
+    const retain = (items: PreparedAssembly[]) => withdrawals.size ? items.flatMap(item => {
+      const next = withdrawals.get(item)
+      return next === null ? [] : [next ?? item]
+    }) : items
+    const prepared: PreparedAssembly[] = []
+    const previousSources = new Map(previous?.prepared.map(item => [item.moduleId, item]))
+    for (const [id, source] of definitions) {
+      const old = previousSources.get(id)
+      let selection: ModuleSelection | undefined
+      try {
+        if ('error' in source) throw source.error
+        const oldInputs = old === undefined ? undefined : sourceInputs.get(old)
+        let item: PreparedAssembly
+        let version: string
+        let dependencies: ReadonlyMap<string, string>
+        if (old !== undefined && oldInputs?.signature === source.signature && currentDependencies(old)) {
+          item = old
+          version = oldInputs.version
+          dependencies = oldInputs.dependencies
+          rememberDependencies(old)
+        } else {
+          const definition = await prepare(id, source)
+          dependencies = definition.dependencies
+          version = definition.version
+          selection = definition.item
+          item = forAudience(definition.item, audience, old)
         }
+        requireServices(item.services, name => agent.ctx.get(name) !== undefined)
+        if (rejectedVersions.get(agent)?.get(id)?.has(version)) {
+          failures.push(new Error(`模块 ${id}（Agent ${agent.id}）上次发布失败：${rejectedVersions.get(agent)!.get(id)!.get(version)}`))
+          const fallback = good?.get(id)
+          if (fallback !== undefined) prepared.push(fallback)
+        } else {
+          rejectedVersions.get(agent)?.delete(id)
+          if (item !== old) {
+            sourceInputs.set(item, { signature: source.signature, generation: source.generation, version, dependencies })
+          }
+          prepared.push(item)
+        }
+      }
+      catch (error) {
+        if (error instanceof ModulePreparationError) selection = error.selection
+        failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
+        if (isBroken(error)) {
+          for (const prior of [old, good?.get(id)]) if (prior) withdrawals.set(prior, null)
+        } else {
+          const fallback = good?.get(id)
+          if (fallback !== undefined) prepared.push(fallback)
+        }
+      }
+      if (selection) for (const prior of new Set([old, good?.get(id)])) {
+        if (prior === undefined) continue
+        const restricted = restrictRecovery(prior, selection, audience)
+        if (restricted !== prior) withdrawals.set(prior, restricted)
+      }
+      await new Promise<void>(resolve => setImmediate(resolve))
+    }
+    if (withdrawals.size) {
+      if (!batchCurrent()) return undefined
+      for (const [prior, restricted] of withdrawals) {
+        if (good?.get(prior.moduleId) !== prior) continue
+        if (restricted === null) good.delete(prior.moduleId)
+        else good.set(prior.moduleId, restricted)
+      }
+      if (previous?.prepared.some(item => withdrawals.has(item))) {
+        const restricted = retain(previous.prepared)
+        try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
         catch (error) {
-          if (error instanceof ModulePreparationError) selection = error.selection
-          failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
-          if (isBroken(error)) {
-            for (const prior of [old, good?.get(id)]) if (prior) withdrawals.set(prior, null)
-          } else {
-            const fallback = good?.get(id)
-            if (fallback !== undefined) prepared.push(fallback)
-          }
-        }
-        if (selection) for (const prior of new Set([old, good?.get(id)])) {
-          if (prior === undefined) continue
-          const restricted = restrictRecovery(prior, selection, audience)
-          if (restricted !== prior) withdrawals.set(prior, restricted)
-        }
-        await new Promise<void>(resolve => setImmediate(resolve))
-      }
-      if (withdrawals.size) {
-        if (!batchCurrent()) return retryChanged()
-        for (const [prior, restricted] of withdrawals) {
-          if (good?.get(prior.moduleId) !== prior) continue
-          if (restricted === null) good.delete(prior.moduleId)
-          else good.set(prior.moduleId, restricted)
-        }
-        if (previous?.prepared.some(item => withdrawals.has(item))) {
-          const restricted = retain(previous.prepared)
-          try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
-          catch (error) {
-            await release(agent.id, agent)
-            failures.push(new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }))
-          }
+          await release(agent.id, agent)
+          failures.push(new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }))
         }
       }
-      const current = mounts.currentFor(agent)
-      const goodSnapshot = good === undefined ? undefined : new Map(good)
-      candidates.push({ agent, prepared: retain(prepared),
-        previous: current === undefined ? undefined : { ...current }, goodSnapshot })
+    }
+    const current = mounts.currentFor(agent)
+    const goodSnapshot = good === undefined ? undefined : new Map(good)
+    return { agent, prepared: retain(prepared),
+      previous: current === undefined ? undefined : { ...current }, goodSnapshot }
+  }
+  type Candidate = NonNullable<Awaited<ReturnType<typeof prepareAgent>>>
+
+  async function publishAgent(candidate: Candidate, batch: Batch) {
+    const { stamp, signatureSnapshot, observed, failures, stale, batchCurrent } = batch
+    while (true) {
+      try {
+        await mount(candidate.agent, candidate.prepared, duplicateDedupeIdentities(candidate.prepared), stamp, signatureSnapshot, observed,
+          () => { if (!batchCurrent()) throw stale })
+        break
+      } catch (error) {
+        const sourceIds = error !== null && typeof error === 'object'
+          ? 'sourceModuleIds' in error && Array.isArray(error.sourceModuleIds) ? error.sourceModuleIds
+            : 'sourceModuleId' in error ? [error.sourceModuleId] : [] : []
+        const failed = candidate.prepared.filter(item => sourceIds.includes(item.moduleId))
+        if (failed.length === 0) throw error
+        for (const item of failed) {
+          failures.push(new Error(`模块 ${item.moduleId}（Agent ${candidate.agent.id}）发布失败：${failureReason(error)}`, { cause: error }))
+          reject(candidate.agent, item, error)
+        }
+        candidate.prepared = candidate.prepared.flatMap(item => {
+          if (!failed.includes(item)) return [item]
+          const fallback = lastGood.get(candidate.agent)?.get(item.moduleId)
+          return fallback !== undefined && fallback !== item ? [fallback] : []
+        })
+        validatePrepared(candidate.agent, candidate.prepared)
+      }
+    }
+  }
+
+  async function restoreAgents(changed: Candidate[], error: unknown) {
+    const restoreErrors: unknown[] = []
+    for (const { agent, previous, goodSnapshot } of changed.reverse()) {
+      if (!active || disposed.has(agent)) continue
+      try {
+        if (goodSnapshot === undefined) lastGood.delete(agent)
+        else lastGood.set(agent, new Map(goodSnapshot))
+        if (mountRecoveryFailed(error) && !mounts.currentFor(agent)) continue
+        if (previous?.agent === agent) await mount(agent, previous.prepared, [], previous.stamp, previous.content, previous.dependencies)
+        else await release(agent.id, agent)
+      } catch (restoreError) {
+        restoreErrors.push(restoreError)
+        try { await release(agent.id, agent) } catch (cleanupError) { restoreErrors.push(cleanupError) }
+      }
+    }
+    if (restoreErrors.length > 0) {
+      throw new AggregateError([error, ...restoreErrors],
+        `切换装配失败（${failureReason(error)}），且恢复原有装配也失败（${restoreErrors.map(failureReason).join('；')}）`)
+    }
+  }
+
+  function acceptGenerations(prepared: PreparedAssembly[], definitions: Batch['definitions']) {
+    for (const item of prepared) {
+      const source = definitions.get(item.moduleId), input = sourceInputs.get(item)
+      if (source && 'generation' in source && input?.signature === source.signature) input.generation = source.generation
+    }
+  }
+
+  async function commitPublication(batch: Batch, { processCandidates }: ProcessPlan, candidates: Candidate[]) {
+    const { ids, batchCurrent, definitions, stamp, accept, observed, failures } = batch
+    for (const [id, item] of processCandidates) {
+      if (item === null && !processSources.has(id)) continue
+      let accepted = false
+      await processControls.publish(id, item, () => accepted = active && batchCurrent())
+      if (!active || !accepted) return false
+      if (item === null) processSources.delete(id)
+      else processSources.set(id, item)
+      if (!batchCurrent()) return false
+    }
+    const retiring = processControls.retain(ids)
+    if (retiring) {
+      await retiring
+      if (!active) return false
+      if (!batchCurrent()) return false
+    }
+    for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
+    processStamp = stamp
+    accept(definitions)
+    publicationDependencies = observed
+    watchSources()
+    for (const { prepared } of candidates) acceptGenerations(prepared, definitions)
+    if (failures.length > 0) throw new AggregateError(failures, failures.map(failureReason).join('；'))
+    return true
+  }
+
+  const replace = async (targets: readonly Agent[], retry: Retry = false, attempt = 0,
+    expected?: Expected, moduleIds?: readonly string[]): Promise<boolean> => {
+    const batch = beginReplacement(targets, expected, moduleIds)
+    const { live, affected, batchCurrent, stale } = batch
+    const retryChanged = (): Promise<boolean> => {
+      if (attempt < 3) return replace(targets, retry, attempt + 1, expected, moduleIds)
+      publication.schedule()
+      throw stale
+    }
+    const plan = await prepareProcess(batch)
+    if (!batchCurrent()) return retryChanged()
+    if (!await withdrawInvalid(batch, plan)) return retryChanged()
+    const candidates: Candidate[] = []
+    for (const agent of affected) {
+      const candidate = await prepareAgent(agent, batch, retry)
+      if (!candidate) return retryChanged()
+      candidates.push(candidate)
     }
     if (!batchCurrent()) return retryChanged()
     for (const item of candidates.flatMap(candidate => candidate.prepared)) {
@@ -332,89 +445,23 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     await mounts.initialize()
     if (!batchCurrent()) return retryChanged()
     for (const { agent, prepared } of candidates) validatePrepared(agent, prepared)
-    validateCrossModuleGroups([...processCandidates.values()].filter((source): source is PreparedAssembly => source !== null))
-    const changed: typeof candidates = []
+    validateCrossModuleGroups([...plan.processCandidates.values()].filter((source): source is PreparedAssembly => source !== null))
+    const changed: Candidate[] = []
     try {
       for (const candidate of candidates) {
         if (!active || disposed.has(candidate.agent)) continue
         changed.push(candidate)
-        while (true) {
-          try {
-            await mount(candidate.agent, candidate.prepared, duplicateDedupeIdentities(candidate.prepared), stamp, signatureSnapshot, observed,
-              () => { if (!batchCurrent()) throw stale })
-            break
-          } catch (error) {
-            const sourceIds = error !== null && typeof error === 'object'
-              ? 'sourceModuleIds' in error && Array.isArray(error.sourceModuleIds) ? error.sourceModuleIds
-                : 'sourceModuleId' in error ? [error.sourceModuleId] : [] : []
-            const failed = candidate.prepared.filter(item => sourceIds.includes(item.moduleId))
-            if (failed.length === 0) throw error
-            for (const item of failed) {
-              failures.push(new Error(`模块 ${item.moduleId}（Agent ${candidate.agent.id}）发布失败：${failureReason(error)}`, { cause: error }))
-              reject(candidate.agent, item, error)
-            }
-            candidate.prepared = candidate.prepared.flatMap(item => {
-              if (!failed.includes(item)) return [item]
-              const fallback = lastGood.get(candidate.agent)?.get(item.moduleId)
-              return fallback !== undefined && fallback !== item ? [fallback] : []
-            })
-            validatePrepared(candidate.agent, candidate.prepared)
-          }
-        }
+        await publishAgent(candidate, batch)
         await new Promise<void>(resolve => setImmediate(resolve))
         if (!batchCurrent()) throw stale
       }
     } catch (error) {
-      const restoreErrors: unknown[] = []
-      for (const { agent, previous, goodSnapshot } of changed.reverse()) {
-        if (!active || disposed.has(agent)) continue
-        try {
-          if (goodSnapshot === undefined) lastGood.delete(agent)
-          else lastGood.set(agent, new Map(goodSnapshot))
-          if (mountRecoveryFailed(error) && !mounts.currentFor(agent)) continue
-          if (previous?.agent === agent) await mount(agent, previous.prepared, [], previous.stamp, previous.content, previous.dependencies)
-          else await release(agent.id, agent)
-        } catch (restoreError) {
-          restoreErrors.push(restoreError)
-          try { await release(agent.id, agent) } catch (cleanupError) { restoreErrors.push(cleanupError) }
-        }
-      }
-      if (restoreErrors.length > 0) {
-        throw new AggregateError([error, ...restoreErrors],
-          `切换装配失败（${failureReason(error)}），且恢复原有装配也失败（${restoreErrors.map(failureReason).join('；')}）`)
-      }
+      await restoreAgents(changed, error)
       if (error === stale) return retryChanged()
       throw error
     }
     if (!active) return false
-    for (const [id, item] of processCandidates) {
-      if (item === null && !processSources.has(id)) continue
-      let accepted = false
-      await processControls.publish(id, item, () => accepted = active && batchCurrent())
-      if (!active) return false
-      if (!accepted) return retryChanged()
-      if (item === null) processSources.delete(id)
-      else processSources.set(id, item)
-      if (!batchCurrent()) return retryChanged()
-    }
-    const retiring = processControls.retain(ids)
-    if (retiring) {
-      await retiring
-      if (!active) return false
-      if (!batchCurrent()) return retryChanged()
-    }
-    for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
-    processStamp = stamp
-    accept(definitions)
-    publicationDependencies = observed
-    watchSources()
-    for (const { prepared } of candidates) {
-      for (const item of prepared) {
-        const source = definitions.get(item.moduleId), input = sourceInputs.get(item)
-        if (source && 'generation' in source && input?.signature === source.signature) input.generation = source.generation
-      }
-    }
-    if (failures.length > 0) throw new AggregateError(failures, failures.map(failureReason).join('；'))
+    if (!await commitPublication(batch, plan, candidates)) return active ? retryChanged() : false
     return affected.length === live.length
   }
   const install = async (agent: Agent): Promise<void> => {
@@ -456,10 +503,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         const definitions = dependenciesUnchanged ? readDefinitions(ids) : undefined
         if (current !== undefined && definitions !== undefined && unchanged(definitions, current.content)) {
           current.stamp = stamp
-          for (const item of current.prepared) {
-            const source = definitions.get(item.moduleId), input = sourceInputs.get(item)
-            if (source && 'generation' in source && input?.signature === source.signature) input.generation = source.generation
-          }
+          acceptGenerations(current.prepared, definitions)
         } else { publication.schedule(); await publication.flush(undefined, false) }
       }
       lastReadError = undefined

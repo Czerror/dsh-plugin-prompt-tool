@@ -185,6 +185,30 @@ test('importPresetPackage：路径穿越条目被明确拒绝，不落盘', asyn
   assert.ok(!existsSync(join(PRESETS, 'demo', 'abs-evil.yml')))
 })
 
+test('预设、角色与世界书合并后按声明装配，报告引用最终规则', async () => {
+  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
+  const { loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const assets = [
+    { path: 'preset.json', content: JSON.stringify({ prompts: [{ identifier: 'lore-1', content: 'first' }] }) },
+    { path: 'card.json', content: JSON.stringify({ spec: 'chara_card_v2', data: { name: 'Case', first_mes: 'hello' } }) },
+    { path: 'lore.json', content: JSON.stringify({ entries: [{ uid: 1, key: ['case'], content: 'second', extensions: { position: 4 } }] }) },
+  ]
+  const preview = moduleImportPreview(PRESETS, assets, {})
+  assert.ok('prepared' in preview)
+  const { id } = await installModulePackage(PRESETS, assets, {
+    expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision,
+  })
+  const { source, rules } = loadValidatedModuleDefinition(join(PRESETS, id))
+  assert.deepEqual(source.capabilities?.map(row => row.use), [
+    'plugin.rules', 'plugin.module-import', 'plugin.module-variables', 'plugin.custom-tools', 'plugin.module-rules', 'plugin.module-files',
+  ])
+  const report = preview.prepared.report
+  const lore = report.entries.find(entry => entry.sourceName === 'lore.json')
+  assert.ok(lore.codes.includes('depth-collapsed'))
+  assert.notEqual(lore.targetId, report.entries[0].targetId)
+  assert.equal(rules.find(rule => rule.id === lore.targetId).then[0].config.text, 'second')
+})
+
 test.after(() => {
   for (const dispose of bridgeDisposers) dispose()
   rmSync(home, { recursive: true, force: true })

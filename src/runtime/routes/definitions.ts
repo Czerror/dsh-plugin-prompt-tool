@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { legacyToolRows } from '../../host/module-capability-compat.ts'
 import { withModuleDefinition } from '../../host/module-slices.ts'
 import { loadModuleSpec } from '../../host/module-spec.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'
 import { validateCustomTools } from '../../host/custom-tools.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -84,7 +84,7 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           tx.write(200, { ok: true, value: { customTools: record.customTools as unknown[], ...published(error.message) } })
           return
         }
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(error instanceof ModuleWriteError ? error.status : 409, {
           ok: false,
           code: error instanceof ModuleWriteError ? error.code : 'custom-tools-rejected',
@@ -121,7 +121,7 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
               return
             }
             if (writeLayerSettingsError(tx.write, error)) return
-            tx.write(400, { ok: false, code: 'engine-capability-invalid', message: error instanceof Error ? error.message : String(error) })
+            tx.write(400, { ok: false, code: 'engine-capability-invalid', message: failureReason(error) })
           }
         })
         return
@@ -150,7 +150,7 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
             tx.write(200, { ok: true, value: { changed: true, capabilityIds, ...published(error.message) } })
             return
           }
-          const message = error instanceof Error ? error.message : String(error)
+          const message = failureReason(error)
           tx.write(409, { ok: false, code: 'engine-capability-rejected', message: `引擎能力变更失败：${message}` })
         }
       })

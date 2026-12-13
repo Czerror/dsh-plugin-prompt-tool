@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } from '../../shared/bridge-contract.ts'
-import { assertBridgeRequest } from '../../shared/bridge-request-shape.ts'
+import { assertBridgeRequest } from '../bridge-request-shape.ts'
+import { failureReason } from '../../host/module-write.ts'
 import {
   SESSION_ACTIVITIES_STREAM_PATH,
   readSessionActivityQueryId,
@@ -54,7 +55,7 @@ export function registerSessionActivityRoutes(
         tx.write(400, {
           ok: false,
           code: 'bridge-request-invalid',
-          message: error instanceof Error ? error.message : String(error),
+          message: failureReason(error),
         })
         return
       }

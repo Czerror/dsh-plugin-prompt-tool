@@ -6,12 +6,11 @@ import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts
 import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionDocument } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
-import { ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
+import { record, rulesConflict, ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
 import { reservedConfigSequences } from './module-config-order.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
 
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 export interface ModuleRulesSnapshot { definitionRevision: string; rules: RuleDefinition[]; revisions: RuleRevisions }
 function publicSnapshot(snapshot: ModuleDefinitionSnapshot, rules = snapshot.rules): ModuleRulesSnapshot {
   return { definitionRevision: snapshot.revision, rules: structuredClone(rules), revisions: structuredClone(snapshot.revisions) }
@@ -68,10 +67,10 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = loadModuleDefinition(directory)
     if (request.expectedRulesAbsent === true && Object.hasOwn(current.source, 'rules')) {
-      throw new ModuleWriteError('目标模块已声明 rules，请重新读取后保存', 409, 'rules-conflict')
+      throw rulesConflict('目标模块已声明 rules，请重新读取后保存')
     }
     if (request.expectedRulesAbsent !== true && !Object.hasOwn(current.source, 'rules')) {
-      throw new ModuleWriteError('目标模块尚未声明 rules，请重新确认后创建', 409, 'rules-conflict')
+      throw rulesConflict('目标模块尚未声明 rules，请重新确认后创建')
     }
     const base = request.rule.id
     const used = new Set(current.rules.map(rule => rule.id.toLowerCase()))
@@ -89,7 +88,7 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
       if (!(error instanceof ModuleWriteError) || error.code !== 'rules-conflict' || request.expectedRulesAbsent === true || attempt === 2) throw error
     }
   }
-  throw new ModuleWriteError('规则创建冲突，请重试', 409, 'rules-conflict')
+  throw rulesConflict('规则创建冲突，请重试')
 }
 
 export function editModuleRuleContent(directory: string, edit: RuleEdit, expected: Partial<RuleRevisions>) {
@@ -97,7 +96,7 @@ export function editModuleRuleContent(directory: string, edit: RuleEdit, expecte
   if (fast) return fast
   const saved = editModuleRules(directory, { expectedRevisions: expected, edits: [edit] })
   const rule = saved.rules.find(item => item.id === edit.previousId)
-  if (!rule) throw new ModuleWriteError('目标规则已不存在', 409, 'rules-conflict')
+  if (!rule) throw rulesConflict('目标规则已不存在')
   return { rule, ruleRevision: saved.revisions.rules[rule.id]!, definitionRevision: saved.definitionRevision,
     settingsRevision: saved.revisions.settings, variablesRevision: saved.revisions.variables, deferUntilRequest: false }
 }
@@ -121,11 +120,11 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   }
   const snapshot = loadModuleDefinition(directory)
   if (request.expectedRulesAbsent === true && Object.hasOwn(snapshot.source, 'rules')) {
-    throw new ModuleWriteError('目标模块已声明 rules，请重新读取后保存', 409, 'rules-conflict')
+    throw rulesConflict('目标模块已声明 rules，请重新读取后保存')
   }
   const expectedRevisions = request.expectedRevisions
-  const checkSettings = () => { if (expectedRevisions.settings !== snapshot.revisions.settings) throw new ModuleWriteError('规则状态已变化，请重新读取', 409, 'rules-conflict') }
-  const checkRule = (id: string) => { if (expectedRevisions.rules?.[id] !== snapshot.revisions.rules[id]) throw new ModuleWriteError(`规则 ${id} 正文已变化，请重新读取`, 409, 'rules-conflict') }
+  const checkSettings = () => { if (expectedRevisions.settings !== snapshot.revisions.settings) throw rulesConflict('规则状态已变化，请重新读取') }
+  const checkRule = (id: string) => { if (expectedRevisions.rules?.[id] !== snapshot.revisions.rules[id]) throw rulesConflict(`规则 ${id} 正文已变化，请重新读取`) }
   if (!Array.isArray(snapshot.source.modules) && !Array.isArray(snapshot.source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
   const previous = (snapshot.source.rules ?? []) as RuleDefinition[]
   const rules = request.activateRuleId === undefined ? [...previous] : structuredClone(previous)
@@ -144,7 +143,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       || (edit.rule !== null && !record(edit.rule)) || (edit.previousId === null && edit.rule === null)) throw new ModuleWriteError('规则修改项不合法')
     if (edit.previousId !== null && touched.has(edit.previousId)) throw new ModuleWriteError('同一规则不能在一次事务中重复修改')
     const index = edit.previousId === null ? -1 : rules.findIndex(rule => rule.id === edit.previousId)
-    if (edit.previousId !== null && index < 0) throw new ModuleWriteError(`规则 ${edit.previousId} 已不存在`, 409, 'rules-conflict')
+    if (edit.previousId !== null && index < 0) throw rulesConflict(`规则 ${edit.previousId} 已不存在`)
     if (edit.previousId !== null) { assertRuleFileId(edit.previousId); checkRule(edit.previousId); touched.add(edit.previousId) }
     if (edit.previousId === null || edit.rule === null || edit.previousId !== edit.rule.id || edit.settingsChanged === true) checkSettings()
     if (edit.rule === null) { rules.splice(index, 1); ruleNodes.items.splice(index, 1); delete order[edit.previousId!]; continue }
@@ -239,7 +238,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   }
   for (const candidate of crossCandidates) {
     const current = loadModuleDefinition(candidate.snapshot.dir, candidate.snapshot)
-    if (current.revision !== candidate.snapshot.revision) throw new ModuleWriteError('跨模块互斥成员已变化，请重新读取后保存', 409, 'rules-conflict')
+    if (current.revision !== candidate.snapshot.revision) throw rulesConflict('跨模块互斥成员已变化，请重新读取后保存')
   }
   assertCrossModuleGroups(root, participants, overrides)
   const text = serializeWithoutSharedAlias(snapshot.doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')

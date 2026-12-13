@@ -1,3 +1,4 @@
+import { failureReason } from '../../host/module-write.ts'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
@@ -137,7 +138,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
     } catch (error) {
       await release(key, current)
       const sourceModuleIds = owners.map(item => item.moduleId)
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = failureReason(error)
       throw Object.assign(new Error(`模块 ${sourceModuleIds.join('、')} 的 ${capability.use} 挂载失败：${reason}`, { cause: error }), { sourceModuleIds })
     }
   }

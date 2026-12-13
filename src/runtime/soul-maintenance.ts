@@ -1,3 +1,4 @@
+import { failureReason as errorMessage } from '../host/module-write.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -173,7 +174,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRe
       } catch (error) {
         if (valid()) {
           state.state = 'failed'
-          state.error = error instanceof Error ? error.message : String(error)
+          state.error = errorMessage(error)
           publish(id, state, cycle, 'failed', '维护失败', failureReason(stage, state.error))
         }
       } finally {

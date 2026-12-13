@@ -3,7 +3,7 @@ import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import type { ModelDetection } from './models.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { readModuleRules, editModuleRules } from '../host/module-rules.ts'
-import { ModuleWriteError } from '../host/module-write.ts'
+import { failureReason, ModuleWriteError } from '../host/module-write.ts'
 import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { loadModuleMetadataSpec } from '../host/module-spec.ts'
 import { ENGINE_PARAM_DEFINITIONS, parameterName, type EngineParamKey } from '../shared/capabilities/setting-definitions.ts'
@@ -163,7 +163,7 @@ export function registerTuiCommand(
             const result = request.expectedRevision === undefined ? previewModuleDataImport(dir, request) : applyModuleDataImport(dir, request)
             return { kind: 'success', text: JSON.stringify(result) }
           } catch (error) {
-            return { kind: 'error', text: `数据导入失败：${error instanceof Error ? error.message : String(error)}` }
+            return { kind: 'error', text: `数据导入失败：${failureReason(error)}` }
           }
         }
         const usage = (): CommandResult => ({
@@ -207,14 +207,14 @@ export function registerTuiCommand(
             await saveModuleParam(declared, key, value)
             return undefined
           } catch (error) {
-            return { kind: 'error', text: `保存 ${key} 失败：${error instanceof Error ? error.message : String(error)}` }
+            return { kind: 'error', text: `保存 ${key} 失败：${failureReason(error)}` }
           }
         }
         let snapshot: ReturnType<typeof readModuleRules> | undefined
         try {
           if (moduleDir) snapshot = readModuleRules(moduleDir)
         } catch (error) {
-          return { kind: 'error', text: `读取规则失败：${error instanceof Error ? error.message : String(error)}` }
+          return { kind: 'error', text: `读取规则失败：${failureReason(error)}` }
         }
         const rules = snapshot?.rules ?? []
         if (tokens.length === 0 || tokens[0] === 'status') {
@@ -256,10 +256,10 @@ export function registerTuiCommand(
             })
           } catch (error) {
             if (error instanceof ModuleWriteError && error.persisted) return { kind: 'error', text: error.message }
-            return { kind: 'error', text: `保存规则失败：${error instanceof Error ? error.message : String(error)}` }
+            return { kind: 'error', text: `保存规则失败：${failureReason(error)}` }
           }
           try { await refreshModule(declared) } catch (error) {
-            return { kind: 'error', text: `规则已保存，但重新装配失败：${error instanceof Error ? error.message : String(error)}` }
+            return { kind: 'error', text: `规则已保存，但重新装配失败：${failureReason(error)}` }
           }
           return { kind: 'success', text: `已把规则 ${id} 设为 ${next ? '开' : '关'}\n\n${renderConfigDetail(id, readModuleRules(moduleDir).rules)}` }
         }

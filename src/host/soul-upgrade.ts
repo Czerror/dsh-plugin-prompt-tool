@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { assertModuleDirectory } from './module-install.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
-import { serializeWithoutSharedAlias } from './module-write.ts'
+import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
 import { expandModuleSource, exportModulePackage } from './module-package.ts'
 import type { AssetFile } from '../shared/asset-transfer.ts'
@@ -12,7 +12,6 @@ import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
-import { createHash } from 'node:crypto'
 
 const ASSET_BASELINES: Record<string, string> = {
   'assets/tools.md': '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
@@ -89,7 +88,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
     const before = index < 0 ? null : decodeAssetFile(result.files[index]!).toString('utf8')
     const normalized = (text: string) => text.replaceAll('\r\n', '\n')
     if (before !== null && normalized(before) === normalized(content)) continue
-    if (before !== null && createHash('sha256').update(normalized(before)).digest('hex') !== ASSET_BASELINES[path]) {
+    if (before !== null && revisionOf(normalized(before)) !== ASSET_BASELINES[path]) {
       result.conflicts.push(`${path}: 用户已修改资产，请先审阅并解决差异`)
       continue
     }

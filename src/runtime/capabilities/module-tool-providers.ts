@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { ModuleToolHost } from '../../host/module-tool-target.ts'
+import type { ModuleToolHost } from '../module-tool-target.ts'
 import { installSessionVariables } from '../session-variables.ts'
 import { installSoulKnowledge } from '../soul-knowledge.ts'
 import { installSoulRuntime } from '../soul-runtime.ts'

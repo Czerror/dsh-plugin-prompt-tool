@@ -1,3 +1,4 @@
+import { failureReason } from '../../host/module-write.ts'
 import { loadPromptTemplates, loadToolTemplates } from '../../host/templates.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
@@ -12,7 +13,7 @@ export function registerTemplates(runtime: TemplatesRuntime): Array<() => void> 
         const toolTemplates = loadToolTemplates()
         tx.write(200, { ok: true, value: { templates, toolTemplates } })
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(500, { ok: false, code: 'templates-unavailable', message })
       }
     } }),

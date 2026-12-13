@@ -3,14 +3,14 @@ import { PARAM_KEYS } from '../../config.ts'
 import { readGlobalLayerSettingsSafe, writeGlobalLayerSettings } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { saveModuleParams } from '../../host/module-definition-edit.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
 import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import { declarationsOf, declaresAny, isRecord, type BridgeRuntime } from '../bridge-runtime.ts'
+import { declarationsOf, declaresAny, type BridgeRuntime } from '../bridge-runtime.ts'
 
 type ParamsRuntime = Pick<BridgeRuntime,
   'register' | 'gate' | 'runOverridesChange' | 'schedulePublication' | 'readParamOverrides' | 'readParamEffective' | 'variableView' | 'saveVariables' | 'refreshVariables'>
@@ -91,7 +91,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           return
         }
         if (writeLayerSettingsError(tx.write, error)) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(500, { ok: false, code: 'overrides-write-failed', message })
       }
     } }),
@@ -146,7 +146,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(200, { ok: true, value: { ...runtime.variableView(dir), ...published(error.message) } })
           return
         }
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(error instanceof ModuleWriteError ? error.status : 409, { ok: false, code: error instanceof ModuleWriteError ? error.code : 'module-variables-rejected', message: `变量读取或保存失败：${message}` })
       }
     } }),

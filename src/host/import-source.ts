@@ -7,7 +7,8 @@ import { ruleInjections } from './rule-content.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import type { AssetFile, ImportChoices, ImportKind } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
+import { failureReason, record as isRecord } from './module-write.ts'
 import type { StConversionReport } from '../shared/bridge-contract.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
@@ -16,10 +17,6 @@ import { assertSafeConfigId } from './prompt-configs.ts'
 import { decodePngCharacterCard, isPngBuffer } from './character-png.ts'
 import { convertStToModuleWithReport, mergeStConversionReports, mergeStModulesWithReport, stOrderSelectionState, stModuleId } from './sillytavern.ts'
 import type { StOrderGroupSummary } from './sillytavern.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 
 export function decodeAssetFile(file: AssetFile): Buffer {
   if (typeof file.content !== 'string') throw new Error(`${file.path}: 文件内容必须是字符串`)
@@ -66,15 +63,9 @@ export function assetSourceDigest(files: AssetFile[]): string {
   return hash.digest('hex')
 }
 
-function validateCharacterSpec(spec: ModuleSpec): void {
+function validateCharacterRules(spec: ModuleSpec): void {
   assertCanonicalRuleSource(spec)
   readModuleLayerSettings(spec)
-  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
-    const value = spec[field]
-    if (value !== undefined && !(Array.isArray(value) && value.length === 0) && !(isRecord(value) && Object.keys(value).length === 0)) {
-      throw new Error(`角色片段不支持 ${field}；请从预设页导入完整预设`)
-    }
-  }
   for (const rule of spec.rules ?? []) assertSafeConfigId(rule.id)
   for (const { config } of ruleInjections(spec.rules)) {
     if (config.templateFile !== undefined) throw new Error(`角色配置 ${String(config.id)} 的 templateFile 外部文件不受支持`)
@@ -82,6 +73,16 @@ function validateCharacterSpec(spec: ModuleSpec): void {
     if (config.text !== undefined && typeof config.text !== 'string') throw new Error(`角色配置 ${String(config.id)} 的 text 必须是字符串`)
   }
   compileRules(spec.rules ?? [])
+}
+
+function validateCharacterSpec(spec: ModuleSpec): void {
+  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
+    const value = spec[field]
+    if (value !== undefined && !(Array.isArray(value) && value.length === 0) && !(isRecord(value) && Object.keys(value).length === 0)) {
+      throw new Error(`角色片段不支持 ${field}；请从预设页导入完整预设`)
+    }
+  }
+  validateCharacterRules(spec)
 }
 
 type PreparedImport = {
@@ -171,9 +172,10 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         spec = raw as ModuleSpec
         if (spec.id === undefined) doc.set('id', stModuleId(posix.basename(file.path).replace(/\.[^.]+$/, '')))
         if (spec.name === undefined) doc.set('name', String(doc.get('id')))
-        if (kind === 'native-character' && spec.modules === undefined && spec.composition === undefined) {
+        if (kind === 'native-character' && target === 'character') validateCharacterSpec(spec)
+        if (kind === 'native-character' && spec.modules === undefined && spec.capabilities === undefined && spec.composition === undefined) {
           const hasActivation = ruleInjections(spec.rules).some(({ config }) => config.strategy === 'context-activation')
-          doc.set('modules', hasActivation ? ['module-rule-tools', 'module-file-tools'] : [])
+          doc.set('capabilities', [{ use: 'plugin.rules' }, ...(hasActivation ? [{ use: 'plugin.module-rules' }, { use: 'plugin.module-files' }] : [])])
         }
         if (['characterMemories', 'importedCharacters', 'characterModules'].some(key => doc.hasIn(['meta', key]))) throw new Error('旧私有记忆或角色来源标记需要先显式转换；拒绝丢弃标记后继续导入')
         spec = doc.toJS() as ModuleSpec
@@ -181,11 +183,11 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         const converted = convertStToModuleWithReport(raw, posix.basename(file.path).replace(/\.[^.]+$/, ''), options)
         spec = converted.spec
         report = converted.report
+        if (target === 'character') validateCharacterRules(spec)
         doc = new Document<YAMLMap>(spec)
       }
-      if (target === 'character') validateCharacterSpec(spec)
       parts.push({ spec, report, kind, doc, file, sourceText, ...(png === undefined ? {} : { avatar: png.avatar }) })
-    } catch (error) { throw new Error(`${file.path}: ${error instanceof Error ? error.message : String(error)}`) }
+    } catch (error) { throw new Error(`${file.path}: ${failureReason(error)}`) }
   }
   if (parts.length > 1 && parts.some(part => part.kind.startsWith('native-'))) throw new Error(`多个定义候选不能自动合并：${candidates.map(file => file.path).join('、')}`)
   const first = parts[0]!

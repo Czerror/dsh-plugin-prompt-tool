@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
@@ -11,7 +11,7 @@ import { revisionOf, withModuleLock } from './module-write.ts'
 const SOUL_SELF_SOURCE = 'data/SELF.src.md'
 const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
 export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
-export const soulContributionTag = (id: string): string => createHash('sha256').update(id).digest('hex')
+export const soulContributionTag = revisionOf
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
 interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
 type SoulSelfTemplate = (source: string) => { text: string; revision: string }

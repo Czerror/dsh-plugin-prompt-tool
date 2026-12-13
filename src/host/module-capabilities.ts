@@ -5,7 +5,7 @@ import { engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../s
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
-import { assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { failureReason, assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { assertCompositionArray } from './module-composition.ts'
@@ -84,7 +84,7 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
     }))
   } catch (error) {
     if (stage !== undefined && backupPath !== undefined) return discardDeletedStage(stage, backupPath)
-    return { ok: false, message: `删除失败：${error instanceof Error ? error.message : String(error)}` }
+    return { ok: false, message: `删除失败：${failureReason(error)}` }
   }
   if (stage === undefined || backupPath === undefined) return { ok: true }
   return discardDeletedStage(stage, backupPath)

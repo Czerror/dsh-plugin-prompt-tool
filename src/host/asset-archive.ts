@@ -1,7 +1,7 @@
 import { ZipReader, ZipWriter, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js'
 import type { AssetFile } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 export { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 
 export async function unpackZip(bytes: Uint8Array): Promise<AssetFile[]> {

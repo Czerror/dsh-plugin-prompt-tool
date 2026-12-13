@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { isModuleId } from '../shared/module-ids.ts'
 import { assertModuleId, assertModuleTree, canonicalModulesRoot, modulePathExists } from './module-install.ts'
 import { directoryVersionOf } from './preview-revision.ts'
-import { assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { rulesConflict, assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { isRulesSwapStage, RULES_DIR } from './paths.ts'
 
 const installStageName = /^\.(.+)\.install-[A-Za-z0-9]{6}$/
@@ -142,7 +142,7 @@ export function swapModuleRules(dir: string, apply: (stage: string) => void, ver
     cpSync(rules, candidate, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
     assertModuleTree(candidate)
     apply(stage)
-    if (rulesVersion() !== version) throw new ModuleWriteError('规则目录已变化，请重新读取', 409, 'rules-conflict')
+    if (rulesVersion() !== version) throw rulesConflict('规则目录已变化，请重新读取')
     verify()
     recovery = replaceDirectory(rules, candidate, backup)
     if (recovery) throw new ModuleWriteError('规则恢复失败，原目录保留在 ' + recovery.backupPath, 500)

@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
+import { revisionOf as digest } from './module-write.ts'
 import { cpSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { assertModuleDirectory, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { isEditableModuleDir } from './module-dirs.ts'
@@ -21,7 +21,6 @@ export interface ModuleDataImportRequest {
 }
 
 interface DataImportEntry { source: string; path: string; kind: 'file' | 'dir'; state: 'create' | 'skip' | 'conflict'; bytes: number }
-const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
 
 function prepare(moduleDir: string, input: ModuleDataImportRequest) {
   if (!input || typeof input !== 'object' || Array.isArray(input)

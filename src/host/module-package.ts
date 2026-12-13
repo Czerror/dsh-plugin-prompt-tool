@@ -1,14 +1,13 @@
-import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import { parseDocument } from 'yaml'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
 import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
-import { withModuleLock } from './module-write.ts'
+import { record as isRecord, revisionOf as sha, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
@@ -24,8 +23,6 @@ import { loadModuleDefinition, serializeModuleDefinition, validateModuleDefiniti
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
 const STORAGE_VERSION = 6
-const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex')
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 class AssetTransferError extends Error {
   readonly code: string

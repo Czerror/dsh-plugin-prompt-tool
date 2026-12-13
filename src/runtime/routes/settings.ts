@@ -1,3 +1,4 @@
+import { failureReason } from '../../host/module-write.ts'
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { PARAM_KEYS, readModulesEnabled } from '../../config.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -31,7 +32,7 @@ export function registerSettingsDomain(runtime: SettingsRuntime): Array<() => vo
         if (toggles.length > 0) readModulesEnabled(values)
         await runtime.scope.settings.mutate(runtime.ns, ops, expectedRevision)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(409, { ok: false, code: 'settings-rejected', message })
         return
       }

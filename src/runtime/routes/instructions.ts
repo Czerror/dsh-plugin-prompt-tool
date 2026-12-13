@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../../engine/rule-spec.mjs'
 import { isEditableModuleDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { record as isRecord, ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { writeAgentsFileChecked } from '../../host/agents-cards.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
@@ -12,7 +12,6 @@ import type { RulePublicationFields, RuleDefinition, RuleEdit, RuleRevisions } f
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import {
   instructionOwner,
-  isRecord,
   mergeInstructionCards,
   readSessionIdField,
   resolveInstructionScope,

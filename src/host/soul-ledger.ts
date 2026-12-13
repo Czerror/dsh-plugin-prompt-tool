@@ -1,18 +1,17 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { resolveLedgerPath } from './capability-resources.ts'
 import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
-import { canonicalDirectory, withModuleLock } from './module-write.ts'
+import { revisionOf as hash, canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
 
 export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 'loss', 'persona', 'container'] as const
 interface SoulLedgerInput { type: string; text?: string; '概要'?: string; ref?: string; feel?: string }
 interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
 const METADATA_PATH = 'data/.soul-ledger-v2.json'
-const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
 interface Boundary { version: 2; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
 interface SoulLedgerItem { id: string; entry: SoulLedgerEntry; status: 'open' | 'pending-review' }

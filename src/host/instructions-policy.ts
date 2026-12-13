@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { Document, isMap, isScalar, parseDocument, visit } from 'yaml'
 import { dshHome, storageRootOf } from './paths.ts'
 import { instructionFileIdFromDisplayPath } from './agents-cards.ts'
 import { replaceVersionedText } from './versioned-text.ts'
-import { ModuleWriteError, withModuleLock } from './module-write.ts'
+import { failureReason, record as isRecord, revisionOf as sha256, ModuleWriteError, withModuleLock } from './module-write.ts'
 import type {
   InstructionPolicy,
   InstructionPolicyFileOverride,
@@ -40,9 +39,6 @@ export function instructionPolicyPath(home: string = dshHome()): string {
   return join(storageRootOf(home), INSTRUCTIONS_POLICY_FILE)
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
 type InstructionIdentityProblem = 'missing-baseline' | 'invalid-baseline' | 'unknown-path'
 type InstructionIdentity = { fileId: string } | { problem: InstructionIdentityProblem }
 
@@ -74,8 +70,6 @@ export function instructionFileIdentityOf(path: string, context: InstructionIden
   const fileId = instructionFileIdFromDisplayPath(path, projectRoot, context.home)
   return fileId === undefined ? { problem: 'unknown-path' } : { fileId }
 }
-
-const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex')
 
 function validateInstructionPolicyPatch(
   input: unknown,
@@ -125,7 +119,7 @@ export function readInstructionPolicy(file: string = instructionPolicyPath()): I
   try {
     bytes = readFileSync(file)
   } catch (error) {
-    return { ...empty, exists: true, error: `读取指令策略失败：${error instanceof Error ? error.message : String(error)}` }
+    return { ...empty, exists: true, error: `读取指令策略失败：${failureReason(error)}` }
   }
   const revision = sha256(bytes)
   let raw: string
@@ -140,7 +134,7 @@ export function readInstructionPolicy(file: string = instructionPolicyPath()): I
     if (doc.errors.length > 0) throw doc.errors[0]
     data = doc.toJS()
   } catch (error) {
-    return { ...empty, exists: true, revision, error: `指令策略不是合法 YAML：${error instanceof Error ? error.message : String(error)}` }
+    return { ...empty, exists: true, revision, error: `指令策略不是合法 YAML：${failureReason(error)}` }
   }
   if (!isRecord(data)) return { ...empty, exists: true, revision, error: '指令策略必须是 YAML 映射' }
   const version = data.schemaVersion
@@ -187,7 +181,7 @@ function documentFor(file: string): { doc: Document } | { error: string } {
     doc.toJS()
     return { doc }
   } catch (error) {
-    return { error: `读取或解析指令策略失败，已拒绝覆盖：${error instanceof Error ? error.message : String(error)}` }
+    return { error: `读取或解析指令策略失败，已拒绝覆盖：${failureReason(error)}` }
   }
 }
 
@@ -328,7 +322,7 @@ function writeInstructionPolicyLocked(file: string, options: {
       ok: false,
       status: 409,
       code: 'instructions-policy-write-failed',
-      message: `写入指令策略失败：${error instanceof Error ? error.message : String(error)}`,
+      message: `写入指令策略失败：${failureReason(error)}`,
     }
   }
   const written = readInstructionPolicy(file)

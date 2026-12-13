@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { revisionOf as digest } from '../host/module-write.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SoulSelfParts } from '../host/soul-self.ts'
 import { SOUL_CONTEXT_RESET, soulContributionTag } from '../host/soul-self.ts'
@@ -32,7 +32,6 @@ export function messageText(value: unknown): string | undefined {
   return content.map(part => part.text).join('')
 }
 
-export const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
 const summarize = (mapping: Record<string, string>) => digest(JSON.stringify(Object.entries(mapping).sort(([a], [b]) => a.localeCompare(b))))
 
 export function createSoulDelivery() {

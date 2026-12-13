@@ -13,7 +13,7 @@ import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-module-rule-tools-')
-const { resolveModuleToolTarget } = await import('../../src/host/module-tool-target.ts')
+const { resolveModuleToolTarget } = await import('../../src/runtime/module-tool-target.ts')
 const { restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
 const { resolveModuleFacts } = await import('../../src/host/module-params.ts')
 const { prepareCapabilities, selectCapabilities } = await import('../../src/runtime/capabilities/prepare-providers.ts')

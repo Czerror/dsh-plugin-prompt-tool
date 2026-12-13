@@ -2,8 +2,8 @@ import {
   BRIDGE_ENDPOINTS,
   type BridgeEndpointKey,
   type BridgeRequestMap,
-} from './bridge-contract.ts'
-import { ASSET_IMPORT_FIELD_KEYS } from './asset-transfer.ts'
+} from '../shared/bridge-contract.ts'
+import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
 
 type RequestFieldRule =
   | { body: 'none' }

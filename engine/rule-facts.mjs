@@ -1,6 +1,6 @@
 import { audienceOf, intersectAudiences, isAudience } from './audience.mjs'
 import { conjunction, expandActionsLenient } from './branch.mjs'
-import { isFixedRegistration } from './fixed-registration.mjs'
+import { isFixedRegistration } from '#rule-engine/compile/execution-point'
 import { record } from './record.mjs'
 import { CONTEXT_ACTIVATION_STRATEGY } from './strategy-ids.mjs'
 

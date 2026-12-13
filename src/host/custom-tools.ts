@@ -1,3 +1,4 @@
+import { failureReason } from './module-write.ts'
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
 import { validateDefinition } from '../../engine/tool-definition.mjs'
 import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
@@ -15,7 +16,7 @@ function compileCustomTool(tool: Record<string, unknown>): Record<string, unknow
     try {
       next.parameters = parameterSchemaSpecToJsonSchema(tool.parameters as never)
     } catch (error) {
-      throw new TypeError(`parameters: ${error instanceof Error ? error.message : String(error)}`)
+      throw new TypeError(`parameters: ${failureReason(error)}`)
     }
   }
   const output = tool.output
@@ -26,7 +27,7 @@ function compileCustomTool(tool: Record<string, unknown>): Record<string, unknow
   try {
     next.output = { ...outputRecord, schema: valueSchemaSpecToJsonSchema(outputRecord.schema as never) }
   } catch (error) {
-    throw new TypeError(`output.schema: ${error instanceof Error ? error.message : String(error)}`)
+    throw new TypeError(`output.schema: ${failureReason(error)}`)
   }
   validateDefinition(next)
   return next
@@ -41,7 +42,7 @@ export function inspectCustomTools(tools: readonly unknown[]) {
     try {
       compiled.push(compileCustomTool(tool as Record<string, unknown>))
     } catch (error) {
-      errors.push(`customTools[${index}]: ${error instanceof Error ? error.message : String(error)}`)
+      errors.push(`customTools[${index}]: ${failureReason(error)}`)
     }
   }
   return { compiled, errors }

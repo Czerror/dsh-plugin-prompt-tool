@@ -1,54 +1,9 @@
 import type { RuleAudience } from './audience.mjs'
 import type { RuleExecutionPoint, ActionStage } from '#rule-engine/compile/execution-point'
-import type { RuleDefinition } from '#rule-engine/compile/rule-definition'
+import type { CompiledRule, CompileRulesOptions, RulePlan, PromptConfigCompileOptions } from '#rule-engine/compile/rule-definition'
+export type { CompiledRule, CompiledRuleAction, CompileRulesOptions, PromptConfigCompileOptions, RulePlan } from '#rule-engine/compile/rule-definition'
 export type { RuleAudience, RuleExecutionPoint, ActionStage }
 export type { RuleAction, RuleBranch, RuleCondition, RuleDefinition, RuleNode } from '#rule-engine/compile/rule-definition'
-
-export interface CompiledRuleAction {
-  id: string
-  kind: string
-  maxPerTurn?: number
-  execution: RuleExecutionPoint
-  channelOrder: number
-  waterfallPosition: string
-  actionIndex: number
-  compiledConfig?: Record<string, unknown>
-  [key: string]: unknown
-}
-
-export interface CompiledRule {
-  id: string
-  readonly definition: Readonly<RuleDefinition>
-  readonly definitionRevision?: string
-  readonly executionScope: 'agent' | 'process'
-  name?: string
-  layer?: string
-  enabled: boolean
-  exclusive: boolean
-  sequence: number
-  actions: CompiledRuleAction[]
-  [key: string]: unknown
-}
-
-export interface PromptConfigCompileOptions {
-  templateBaseUrl?: URL
-  templateModuleRoot?: URL
-  strategyDir?: string
-  loadTemplate?: (file: unknown) => unknown
-}
-
-export interface CompileRulesOptions {
-  moduleId?: string
-  ruleRevisions?: Record<string, string>
-  sourceModuleId?: string
-  configOrder?: Record<string, number>
-  variables?: Record<string, string>
-  variablesEnabled?: boolean
-  contextActivationRecursive?: boolean
-  promptConfigOptions?: PromptConfigCompileOptions
-  ctx?: unknown
-  standingMountFor?: unknown
-}
 
 export interface InjectionConfigSpec {
   id: string
@@ -89,7 +44,6 @@ export interface RuleEditorMeta {
 /** 非法值抛 `TypeError`。 */
 export function assertRuleId(id: unknown): asserts id is string
 
-export type RulePlan = readonly CompiledRule[]
 export function compileRulePlan(specs: readonly unknown[], options?: CompileRulesOptions, previous?: RulePlan): RulePlan
 export function compileRules(specs: readonly unknown[], options?: CompileRulesOptions): CompiledRule[]
 export function ruleCrossValidation(rules: readonly CompiledRule[], moduleId: string): {

@@ -1,6 +1,6 @@
 import { freezeDefinition } from '../registry/definitions.ts'
 import { isDeepStrictEqual } from 'node:util'
-import type { CompiledRule, CompileRulesOptions, RulePlan } from '../../../engine/rule-spec.mjs'
+import type { CompiledRule, CompileRulesOptions, RulePlan } from './rule-definition.ts'
 
 interface Inputs {
   moduleId?: string

@@ -5,7 +5,7 @@ import { isMap, isSeq, parseDocument } from 'yaml'
 import { replaceVersionedText } from './versioned-text.ts'
 import { moduleDirExists } from './module-dirs.ts'
 import { assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
-import { ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
+import { failureReason, ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import { assertUniqueSettings, engineParamPath, readLayerSettings } from './module-layer-settings.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
@@ -144,7 +144,7 @@ export function readGlobalLayerSettingsSafe(moduleRoot: string): ModuleDeploymen
     source = readStorageConfig(moduleRoot).source
     return { source, params: readLayerSettings(source.layerSettings) }
   } catch (error) {
-    return { source, params: {}, error: error instanceof Error ? error.message : String(error) }
+    return { source, params: {}, error: failureReason(error) }
   }
 }
 

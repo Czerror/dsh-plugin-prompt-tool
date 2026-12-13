@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { revisionOf as digest } from './module-write.ts'
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename } from 'node:path'
 import { readModuleFile } from './module-files.ts'
@@ -20,7 +20,6 @@ type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; 
 export type RetrievalReference = FileReference | SessionReference | KnowledgeReference
 type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
 interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
-const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
 const MAX_CHUNK = MAX_REFERENCE_CHARS
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
 const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent & { data?: EventData }).data ?? {}

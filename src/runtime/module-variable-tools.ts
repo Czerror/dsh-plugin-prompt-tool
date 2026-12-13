@@ -5,8 +5,8 @@ import { editModuleVariables, readModuleVariables } from '../host/module-variabl
 import type { ModuleVariableRevisions, ModuleVariablesResult } from '../host/module-variables.ts'
 import { assertVariableValues } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
-import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import { MODULE_ID_PARAM } from './module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { sessionVariablePolicy } from '../host/session-variable-policies.ts'
 

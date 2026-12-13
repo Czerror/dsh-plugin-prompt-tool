@@ -14,7 +14,7 @@ import type { ModuleDeployment } from './config-store.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
-import { withModuleLock } from './module-write.ts'
+import { failureReason, withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
 
@@ -202,7 +202,7 @@ export function cloneBuiltinModule(id: string, autoSuffix = false, moduleRoot = 
     else copyModuleDirectory(builtin!, moduleRoot, allocated.id, warn)
     return { ok: true, id: allocated.id }
   } catch (error) {
-    return { ok: false, message: `新建预设失败：${error instanceof Error ? error.message : String(error)}` }
+    return { ok: false, message: `新建预设失败：${failureReason(error)}` }
   }
 }
 
@@ -220,7 +220,7 @@ export function duplicateUserModule(id: string, moduleRoot = userModulesDir(), w
     copyModuleDirectory(source, root, targetId, warn)
     return { ok: true, id: targetId }
   } catch (error) {
-    return { ok: false, message: `复制预设失败：${error instanceof Error ? error.message : String(error)}` }
+    return { ok: false, message: `复制预设失败：${failureReason(error)}` }
   }
 }
 
@@ -248,12 +248,12 @@ export async function openModuleLocation(
     const child = spawnImpl(command, [dir], { detached: true, stdio: 'ignore' })
     const failure = await new Promise<string | null>((resolveFailure) => {
       child.once('spawn', () => resolveFailure(null))
-      child.once('error', (error) => resolveFailure(error instanceof Error ? error.message : String(error)))
+      child.once('error', (error) => resolveFailure(failureReason(error)))
     })
     if (failure !== null) return { ok: false, message: `打开目录失败：${failure}`, path: dir }
     child.unref()
     return { ok: true, path: dir }
   } catch (error) {
-    return { ok: false, message: `打开目录失败：${error instanceof Error ? error.message : String(error)}`, path: dir }
+    return { ok: false, message: `打开目录失败：${failureReason(error)}`, path: dir }
   }
 }

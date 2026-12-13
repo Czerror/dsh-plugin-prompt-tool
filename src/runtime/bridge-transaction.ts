@@ -1,8 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
+import { failureReason, record as isRecord } from '../host/module-write.ts'
 
 export function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body)
@@ -143,7 +141,7 @@ export function bridgeTransaction(
     } catch (error) {
       if (handled) return
       handled = true
-      const message = error instanceof Error ? error.message : String(error)
+      const message = failureReason(error)
       writeBridgeJson(res, 500, { ok: false, code: 'bridge-handler-failed', message })
       return
     }

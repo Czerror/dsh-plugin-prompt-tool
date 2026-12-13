@@ -4,13 +4,14 @@ import { parseDocument } from 'yaml'
 import { MODULE_DEFINITION_FILE, RULES_DIR, isRulesSwapStage, modulesDir } from './paths.ts'
 import { assertModuleDirectory, assertModuleId, assertModuleTree, setModuleDefinitionId } from './module-install.ts'
 import { validateCustomTools } from './custom-tools.ts'
+import { conversionWarnings } from './sillytavern.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir } from './module-dirs.ts'
 import { renderComposition } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, serializeModuleDefinition } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { ModuleWriteError, withModuleLock } from './module-write.ts'
+import { rulesConflict, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { installModuleDirectory, leftoverStageWarning } from './module-install-transaction.ts'
@@ -39,9 +40,7 @@ function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: str
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
-  if (Array.isArray(spec.meta?.stWarnings)) for (const warning of spec.meta.stWarnings) {
-    if (typeof warning === 'string') warn?.(`prompt-tool: ST 导入兼容提示：${warning}`)
-  }
+  if (warn) for (const warning of conversionWarnings(spec)) warn(warning)
 }
 
 function removeLegacyArtifacts(directory: string): void {
@@ -152,7 +151,7 @@ export function writeModule(options: WriteModuleOptions): string {
     build: (candidate) => buildModuleCandidate(candidate, source, targetId, options.agentsInstructionText,
       { checkSource: snapshot => validateModule(snapshot, options.warn) }),
   })
-  if (result.state === 'conflict') throw new ModuleWriteError('模块安装期间目标已变化，未覆盖', 409, 'rules-conflict')
+  if (result.state === 'conflict') throw rulesConflict('模块安装期间目标已变化，未覆盖')
   if (result.state === 'recovery-required') {
     throw new Error(`模块安装失败且恢复失败；原目录保留在 ${result.backupPath}: ${String(result.cause)}`)
   }

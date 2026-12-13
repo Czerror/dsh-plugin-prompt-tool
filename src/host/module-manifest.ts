@@ -1,3 +1,4 @@
+import { record } from './module-write.ts'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
@@ -15,7 +16,6 @@ interface ManifestFile { from: string; to: string }
 interface ManifestCheck { path: string; kind: string; maxBytes: number }
 interface Manifest { dirs: string[]; files: ManifestFile[]; checks: ManifestCheck[] }
 
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
 function stringList(value: unknown, label: string): string[] {

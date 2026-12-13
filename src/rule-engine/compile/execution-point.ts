@@ -1,5 +1,3 @@
-import { isFixedRegistration } from '../../../engine/fixed-registration.mjs'
-
 export type ActionStage =
   | 'event' | 'registration' | 'layer' | 'pre-step' | 'instruction-policy'
   | 'host-control' | 'persona' | 'subagent-params'
@@ -14,6 +12,14 @@ export interface RuleExecutionPoint extends Point {
 }
 
 export const DEFAULT_INJECTION_LAYER = 'pre-step'
+
+export function isFixedRegistration(config: unknown, layer?: unknown): boolean {
+  if (!config || typeof config !== 'object' || Array.isArray(config) || !('params' in config)) return false
+  if ((('layer' in config ? config.layer : undefined) ?? layer) !== 'system-section') return false
+  const params = config.params
+  return !!params && typeof params === 'object' && (('complete' in params && params.complete === true)
+    || ('suppressRuntimeContext' in params && params.suppressRuntimeContext === true))
+}
 
 export function injectionLayer(config: unknown, ruleLayer?: string): string | undefined {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) return undefined

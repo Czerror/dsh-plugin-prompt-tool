@@ -1,3 +1,4 @@
+import { failureReason, record as isRecord } from '../../host/module-write.ts'
 import type { IncomingMessage } from 'node:http'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
@@ -5,7 +6,6 @@ import { expandModuleSource, exportModulePackage, installModulePackage, moduleIm
 import type { ModuleExportRequest } from '../../shared/asset-transfer.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import {
-  isRecord,
   readBridgeFiles,
   readImportRequestParams,
   SHA256_HEX_RE,
@@ -33,7 +33,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
         const value = await runtime.assetSources.upload(uploadFileName(tx.req), tx.req)
         tx.write(200, { ok: true, value })
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(message.includes('64 MiB') ? 413 : 400, { ok: false, code: 'asset-upload-rejected', message })
       }
     } }),
@@ -55,7 +55,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
           return
         }
         try { assertModuleId(targetId) } catch (error) {
-          tx.write(400, { ok: false, code: 'module-package-invalid', message: error instanceof Error ? error.message : String(error) })
+          tx.write(400, { ok: false, code: 'module-package-invalid', message: failureReason(error) })
           return
         }
         const publication = await runtime.finishModuleChange(() => runtime.deps.moduleInstalled?.(targetId))
@@ -86,7 +86,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
         tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })
       } catch (error) {
         const code = typeof (error as { code?: unknown }).code === 'string' ? String((error as { code: string }).code) : 'module-package-invalid'
-        tx.write(code === 'module-preview-stale' ? 409 : 400, { ok: false, code, message: error instanceof Error ? error.message : String(error) })
+        tx.write(code === 'module-preview-stale' ? 409 : 400, { ok: false, code, message: failureReason(error) })
       }
     } }),
     runtime.register(BRIDGE_ENDPOINTS.exportModule, { handle: async (tx) => {
@@ -102,7 +102,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
         const value = await exportModulePackage(userModulesDir(), record as unknown as ModuleExportRequest)
         tx.write(200, { ok: true, value })
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         const code = typeof (error as { code?: unknown }).code === 'string' ? String((error as { code: string }).code) : 'module-export-failed'
         tx.write(code.includes('stale') ? 409 : 400, { ok: false, code, message })
       }

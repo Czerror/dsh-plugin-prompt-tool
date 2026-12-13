@@ -1,6 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
-import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
@@ -12,13 +11,12 @@ import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
 import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
-import { moduleDeclarations } from '../host/module-declarations.ts'
-import { ModuleWriteError } from '../host/module-write.ts'
+import { ModuleWriteError, record as isRecord, revisionOf } from '../host/module-write.ts'
 import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
 import { effectiveModuleParams, moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
-import { loadModuleDefinition, readNamedModuleMeta } from '../host/module-slices.ts'
+import { loadModuleDefinition, readModuleDeclaredKeys, readNamedModuleMeta } from '../host/module-slices.ts'
 import { createAssetSources } from '../host/asset-sources.ts'
 import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
@@ -38,7 +36,7 @@ import {
   type BridgeRouteSpec,
   type BridgeTransaction,
 } from './bridge-transaction.ts'
-import { assertBridgeRequest } from '../shared/bridge-request-shape.ts'
+import { assertBridgeRequest } from './bridge-request-shape.ts'
 import { published, type PublicationFailure, type PublicationFields, type PublicationState } from '../shared/publication.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { gateFor, type GateHandle } from './module-subject-gate.ts'
@@ -71,9 +69,6 @@ export interface BridgeDeps {
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
   warn?: (message: string) => void
 }
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
 
 type BridgeWrite = (status: number, body: unknown) => void
 
@@ -215,10 +210,7 @@ export async function resolveInstructionScope(ctx: Context, sessionId: string | 
   }
   const cwd = sessionCwd ?? process.cwd()
   const cards = detectAgentsFiles({ cwd })
-  const contextId = createHash('sha256')
-    .update([cwd, ...cards.map((card) => card.fileId)].join('\n'))
-    .digest('hex')
-    .slice(0, 16)
+  const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)
   let agent: { ctx?: Context; session?: { deriveMessages?: () => unknown } } | undefined
   try {
     agent = sessionId === undefined ? undefined : (ctx.get?.('agents') as { get?: (id: string) => unknown } | undefined)?.get?.(sessionId) as typeof agent
@@ -255,7 +247,7 @@ const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? 
 
 export function declarationsOf(dir: string): Set<string> | undefined {
   try {
-    return moduleDeclarations(dir)
+    return readModuleDeclaredKeys(dir)
   } catch {
     return undefined
   }

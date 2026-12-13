@@ -2,17 +2,16 @@ import { createHash } from 'node:crypto'
 import type { ModuleSpec } from './module-spec.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
-import { promptConfigToRule } from './rule-builder.ts'
 import { compileRules } from '../../engine/rule-spec.mjs'
 import { mapRuleInjections, ruleInjections } from './rule-content.ts'
-import { readModuleLayerSettings } from './module-layer-settings.ts'
+import { record as isRecord } from './module-write.ts'
 import type {
   StConversionDiagnostic,
   StConversionEntryReport,
   StConversionReport,
 } from '../shared/bridge-contract.ts'
-import { prepareStText } from './st-template.ts'
-import { isReservedInterpolationName } from '../../engine/interpolate.mjs'
+import { splitTemplateArgument, transformTemplate } from '../../engine/template-evaluation.mjs'
+import { isReservedInterpolationName, normalizeMacroSyntax } from '../../engine/interpolate.mjs'
 
 const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
 
@@ -26,6 +25,38 @@ const SYSTEM_SECTION_SLOT = 100
 
 const ST_WEB_TOOLS = ['web_search', 'web_fetch'] as const
 
+function prepareStText(text: string, cardName = '', replaceNames = true): string {
+  const name = cardName.trim()
+  return transformTemplate(text, (body, expand) => {
+    if (/^\s*(?:\/\/|(?:trim|ERA)(?=$|[:\s]))/i.test(body)) return ''
+    if (replaceNames && /^char$/i.test(body) && name) return name
+    if (/^charifnotgroup$/i.test(body) && name) return replaceNames ? name : '{{char}}'
+    if (replaceNames && /^user$/i.test(body)) return '用户'
+    const [macro, args] = splitTemplateArgument(body)
+    const operation = /^(set|add|get|inc|dec)(global)?var$/i.exec(macro.trim())
+    if (operation && args !== undefined) return `{{${operation[2] ? 'global' : 'module'}.${operation[1]!.toLowerCase()}::${expand(args)}}}`
+    return normalizeMacroSyntax(`{{${expand(body)}}}`) as string
+  }).replace(/(?:\r?\n){3,}/g, '\n\n').trim()
+}
+
+function conversionCapabilities(hasActivation: boolean) {
+  return [
+    { use: 'plugin.rules' },
+    { use: 'plugin.module-import' },
+    ...(hasActivation ? [{ use: 'plugin.module-rules' }, { use: 'plugin.module-files' }] : []),
+    { use: 'plugin.module-variables' },
+    { use: 'plugin.custom-tools' },
+  ]
+}
+
+function stWarnings(spec: ModuleSpec): string[] {
+  const warnings = spec.meta?.stWarnings
+  return Array.isArray(warnings) ? warnings.filter((value): value is string => typeof value === 'string') : []
+}
+
+export function conversionWarnings(spec: ModuleSpec): string[] {
+  return stWarnings(spec).map(warning => `prompt-tool: ST 导入兼容提示：${warning}`)
+}
 
 type MergeIdMap = Map<number, Map<number, string>>
 
@@ -68,33 +99,8 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
     }
     idMap.set(sourceIndex, perSource)
   }
-  const params: Record<string, unknown> = {}
-  const layerSettings: NonNullable<ModuleSpec['layerSettings']> = {}
-  for (const spec of specs) {
-    readModuleLayerSettings(spec)
-    Object.assign(params, spec.params ?? {})
-    for (const [layer, fields] of Object.entries(spec.layerSettings ?? {})) layerSettings[layer] = { ...layerSettings[layer], ...fields }
-  }
-  const warnings = [...new Set(specs.flatMap(spec => Array.isArray(spec.meta?.stWarnings) ? spec.meta.stWarnings.filter((value): value is string => typeof value === 'string') : []))]
-  const modules: string[] = []
-  for (const spec of specs) {
-    for (const name of spec.modules ?? []) {
-      if (!modules.includes(name)) modules.push(name)
-    }
-  }
-  const managementModules = [
-    'module-import-tools',
-    ...(ruleInjections(rules).some(({ config }) => config.strategy === 'context-activation') ? ['module-rule-tools', 'module-file-tools'] : []),
-    'module-variable-tools',
-    'tool-config-engine',
-  ]
-  for (const name of managementModules) if (!modules.includes(name)) modules.push(name)
-  const moduleConfigs: Record<string, Record<string, unknown>> = {}
-  for (const spec of specs) {
-    for (const [key, value] of Object.entries(spec.moduleConfigs ?? {})) {
-      moduleConfigs[key] = { ...moduleConfigs[key], ...value }
-    }
-  }
+  const warnings = [...new Set(specs.flatMap(stWarnings))]
+  const capabilities = new Map(specs.flatMap(item => (item.capabilities ?? []).map(row => [row.use, row] as const)))
   const stripSuffix = (name: string): string => name.replace(/（SillyTavern 转换）$/, '')
   const spec: ModuleSpec = {
     id: specs.length > 1 ? specs.map((item) => item.id).join('-') : specs[0]!.id,
@@ -102,11 +108,8 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
     version: '1.0.0',
     engineCompat: '>=0.4.2',
     meta: { source: 'sillytavern', ...(warnings.length > 0 ? { stWarnings: warnings } : {}) },
-    ...(Object.keys(params).length > 0 ? { params } : {}),
-    ...(Object.keys(layerSettings).length > 0 ? { layerSettings } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
-    modules,
-    moduleConfigs,
+    capabilities: [...capabilities.values()],
     configOrder: Object.fromEntries(rules.map((rule, index) => [String(rule.id), index * 10])),
     rules,
   }
@@ -165,54 +168,51 @@ function resolveStOrder(record: Record<string, unknown>, options: StConversionOp
 export function stOrderSelectionState(card: unknown, options: StConversionOptions = {}):
   { needsSelection: true; candidates: StOrderGroupSummary[] }
   | { needsSelection: false; error?: string } {
-  const record = card !== null && typeof card === 'object' ? card as Record<string, unknown> : {}
+  const record = isRecord(card) ? card : {}
   const resolved = resolveStOrder(record, options)
   if (resolved.error !== undefined) return { needsSelection: false, error: resolved.error }
   if (resolved.needsSelection !== undefined) return { needsSelection: true, candidates: resolved.needsSelection }
   return { needsSelection: false }
 }
 
-export function convertStToModuleWithReport(
-  card: unknown,
-  baseName: string,
-  options: StConversionOptions = {},
-): { spec: ModuleSpec; report: StConversionReport } {
-  const record = card !== null && typeof card === 'object' ? card as Record<string, unknown> : {}
-  const prompts = Array.isArray(record.prompts)
-    ? (record.prompts as Array<Record<string, unknown>>).filter((item) => item !== null && typeof item === 'object')
-    : []
+type StRecord = Record<string, unknown>
+
+function promptOrder(record: StRecord, options: StConversionOptions) {
   // prompt_order（per-character 顺序 + 禁用标记）：ST 中 RELATIVE 注入的排列顺序
   // 完全由 prompt_order 数组顺序决定（injection_order 只对 in-chat 注入有效）。
   const orderIndex = new Map<string, number>()
   const orderEnabled = new Map<string, boolean>()
   const orderGroups: StConversionReport['orderGroups'] = []
   let ordered = false
-  {
-    const resolved = resolveStOrder(record, options)
-    if (resolved.error !== undefined) throw new TypeError(resolved.error)
-    if (resolved.needsSelection !== undefined) throw new TypeError('SillyTavern prompt_order 包含多个角色，请提供 character_id 或导出全局预设')
-    const { groups, group } = resolved
-    for (const entry of groups) {
-      orderGroups.push({ characterId: String(entry.character_id ?? ''), selected: entry === group, entries: (entry.order as unknown[]).length })
-    }
-    if (Array.isArray(record.prompt_order)) {
-      const order = group === undefined ? record.prompt_order : group.order as unknown[]
-      ordered = group !== undefined || order.some(entry => entry !== null && typeof entry === 'object' && typeof (entry as Record<string, unknown>).identifier === 'string')
-      let rank = 0
-      for (const entry of order as Array<Record<string, unknown>>) {
-        if (entry === null || typeof entry !== 'object') continue
-        const id = typeof entry.identifier === 'string' ? entry.identifier : ''
-        if (id.length === 0) continue
-        if (!orderIndex.has(id)) orderIndex.set(id, rank)
-        orderEnabled.set(id, entry.enabled === true)
-        rank += 1
-      }
+  const resolved = resolveStOrder(record, options)
+  if (resolved.error !== undefined) throw new TypeError(resolved.error)
+  if (resolved.needsSelection !== undefined) throw new TypeError('SillyTavern prompt_order 包含多个角色，请提供 character_id 或导出全局预设')
+  const { groups, group } = resolved
+  for (const entry of groups) {
+    orderGroups.push({ characterId: String(entry.character_id ?? ''), selected: entry === group, entries: (entry.order as unknown[]).length })
+  }
+  if (Array.isArray(record.prompt_order)) {
+    const order = group === undefined ? record.prompt_order : group.order as unknown[]
+    ordered = group !== undefined || order.some(entry => entry !== null && typeof entry === 'object' && typeof (entry as Record<string, unknown>).identifier === 'string')
+    let rank = 0
+    for (const entry of order as Array<Record<string, unknown>>) {
+      if (entry === null || typeof entry !== 'object') continue
+      const id = typeof entry.identifier === 'string' ? entry.identifier : ''
+      if (id.length === 0) continue
+      if (!orderIndex.has(id)) orderIndex.set(id, rank)
+      orderEnabled.set(id, entry.enabled === true)
+      rank += 1
     }
   }
-  const configs: Array<Record<string, unknown>> = []
-  const stSequences = new Map<string, number>()
-  const webRules: RuleDefinition[] = []
-  const worldBookSources = new Map<string, string>()
+  return { orderIndex, orderEnabled, orderGroups, ordered }
+}
+
+type Conversion = ReturnType<typeof createConversion>
+type Injection = Omit<PromptConfigSpec, 'layer'> & { layer: 'system-section' | 'pre-step' }
+
+function createConversion(record: StRecord, order: ReturnType<typeof promptOrder>) {
+  const rules: RuleDefinition[] = []
+  const sequence = new Map<string, number>()
   const droppedMarkers: string[] = []
   const diagnostics: StConversionDiagnostic[] = []
   const reportEntries: StConversionEntryReport[] = []
@@ -221,7 +221,6 @@ export function convertStToModuleWithReport(
   const classifications = { equivalent: 0, degraded: 0, unsupported: 0, excluded: 0 }
   let needsReview = 0
   let reportTruncated = false
-  let sourceInputs = 0
   const note = (code: string, message: string, extra: { entryId?: string; field?: string } = {}, severity: StConversionDiagnostic['severity'] = 'warning'): void => {
     const key = JSON.stringify([code, extra.entryId])
     if (diagnosticKeys.has(key)) return
@@ -241,33 +240,53 @@ export function convertStToModuleWithReport(
     for (const key of Object.keys(entry) as Array<keyof StConversionEntryReport>) if (entry[key] === undefined) delete entry[key]
     classifications[entry.classification] += 1
     if (reportEntries.length >= REPORT_ENTRY_LIMIT) { reportTruncated = true; return }
-    let targetIndex: number | undefined
-    if (entry.targetId !== undefined) {
-      for (let index = configs.length - 1; index >= 0; index--) {
-        if (configs[index]?.id === entry.targetId) { targetIndex = index; break }
-      }
-    }
-    reportEntries.push(targetIndex === undefined ? entry : { ...entry, targetIndex })
+    reportEntries.push(entry.targetId === undefined ? entry : { ...entry, targetIndex: rules.length - 1 })
   }
   const noteInfo = (code: string, message: string, extra: { entryId?: string; field?: string } = {}): void => {
     note(code, message, extra, 'info')
   }
-  let systemSectionCount = 0
-  const body = (record.data !== null && typeof record.data === 'object' ? record.data as Record<string, unknown> : record) as Record<string, unknown>
-  const extensions = body.extensions !== null && typeof body.extensions === 'object'
-    ? body.extensions as Record<string, unknown>
-    : undefined
+  const body = isRecord(record.data) ? record.data : record
+  const extensions = isRecord(body.extensions) ? body.extensions : undefined
   if (extensions && Object.keys(extensions).some(key => /helper|script|regex|tavern/i.test(key))) {
     note('st-extension-scripts', 'ST 扩展脚本与正则不执行，依赖它们的界面或状态更新需要单独适配', { field: 'extensions' })
   }
-  const bodyText = (key: string): string => typeof body[key] === 'string' ? (body[key] as string).trim() : ''
+  const bodyText = (key: string): string => typeof body[key] === 'string' ? body[key].trim() : ''
   const cardName = (typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim()
     : typeof body.name === 'string' && body.name.trim().length > 0 ? (body.name as string).trim() : '')
   const variables: Record<string, string> = {}
+  const clean = (text: string): string => prepareStText(text, cardName)
+  function inject({ name, enabled, ...payload }: Injection) {
+    const { id, layer, params } = payload
+    payload.params = { ...params, source: params?.source ?? { format: 'sillytavern', id, original: {} }, templateEvaluation: true }
+    sequence.set(id, payload.order ?? 0)
+    rules.push({ id, layer, ...(name === undefined ? {} : { name }), ...(enabled === undefined ? {} : { enabled }),
+      then: [{ id: 'inject', kind: 'inject-text', config: payload }] })
+  }
+  const report = (baseName: string): StConversionReport => ({
+    converter: ST_CONVERTER_VERSION,
+    sourceName: baseName,
+    orderGroups: order.orderGroups,
+    entries: reportEntries,
+    diagnostics,
+    summary: {
+      inputs: rules.length + classifications.excluded,
+      converted: rules.length,
+      disabled: rules.filter(rule => rule.enabled === false).length,
+      excluded: classifications.excluded,
+      unsupported: classifications.unsupported,
+      degraded: classifications.degraded,
+      needsReview,
+    },
+    ...(reportTruncated ? { truncated: true } : {}),
+  })
+  return { body, extensions, bodyText, cardName, clean, variables, rules, sequence, order, droppedMarkers,
+    note, noteInfo, recordEntry, inject, warnings, report }
+}
+
+function addCharacterSections({ body, bodyText, cardName, clean, variables, inject, recordEntry, noteInfo }: Conversion) {
   if (cardName && (body.description !== undefined || body.first_mes !== undefined || body.character_book !== undefined)) {
     variables.char = cardName
   }
-  const clean = (text: string): string => prepareStText(text, cardName)
   for (const key of ['description', 'personality', 'scenario', 'persona'] as const) {
     const value = bodyText(key)
     if (value.length > 0) variables[key] = clean(value)
@@ -280,31 +299,28 @@ export function convertStToModuleWithReport(
     .filter((text) => text.length > 0).join('\n\n')
   const characterDefinitionClean = clean(characterDefinition)
   if (characterDefinitionClean.length > 0) {
-    sourceInputs += 1
-    configs.push({ id: 'character-definition', name: '角色设定', strategy: 'static', order: -30, text: characterDefinitionClean, layer: 'system-section', mergeMode: 'merged' })
+    inject({ id: 'character-definition', name: '角色设定', strategy: 'static', order: -30, text: characterDefinitionClean, layer: 'system-section', mergeMode: 'merged' })
     recordEntry({ sourceId: 'description/personality/scenario', sourceIndex: 0, targetId: 'character-definition',
       layer: 'system-section', order: -30, classification: 'equivalent', codes: [] })
-    systemSectionCount += 1
   }
   const systemPrompt = bodyText('system_prompt')
   const systemPromptClean = clean(systemPrompt)
   if (systemPromptClean.length > 0) {
-    sourceInputs += 1
-    configs.push({ id: 'system-prompt', name: '系统提示', strategy: 'static', order: -20, text: systemPromptClean, layer: 'system-section', mergeMode: 'merged' })
+    inject({ id: 'system-prompt', name: '系统提示', strategy: 'static', order: -20, text: systemPromptClean, layer: 'system-section', mergeMode: 'merged' })
     recordEntry({ sourceId: 'system_prompt', sourceIndex: 0, targetId: 'system-prompt',
       layer: 'system-section', order: -20, classification: 'equivalent', codes: [] })
-    systemSectionCount += 1
   }
   const postHistory = bodyText('post_history_instructions')
   const postHistoryClean = clean(postHistory)
   if (postHistoryClean.length > 0) {
-    sourceInputs += 1
-    configs.push({ id: 'post-history-instructions', name: '后续指令', strategy: 'static', order: -10, text: postHistoryClean, layer: 'system-section', mergeMode: 'merged' })
+    inject({ id: 'post-history-instructions', name: '后续指令', strategy: 'static', order: -10, text: postHistoryClean, layer: 'system-section', mergeMode: 'merged' })
     noteInfo('st-post-history', 'ST post_history_instructions 放入 system-section，不等于历史后覆盖', { entryId: 'post-history-instructions', field: 'post_history_instructions' })
     recordEntry({ sourceId: 'post_history_instructions', sourceIndex: 0, targetId: 'post-history-instructions',
       layer: 'system-section', order: -10, classification: 'degraded', codes: ['post-history-position'] })
-    systemSectionCount += 1
   }
+}
+
+function addDialogueExamples({ bodyText, cardName, clean, inject, recordEntry, noteInfo }: Conversion) {
   const examples = bodyText('mes_example')
   if (examples.length > 0) {
     const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -320,13 +336,12 @@ export function convertStToModuleWithReport(
       for (const part of parts) {
         const text = clean(part.text)
         if (!text) continue
-        sourceInputs += 1
         const entryIndex = ++index
         const targetId = `dialogue-example-${entryIndex}`
         const order = -60 + entryIndex / 1000
         const downgraded = part.role === 'assistant'
         exampleDowngraded ||= downgraded
-        configs.push({ id: targetId, name: `示例对话 ${entryIndex}`, strategy: 'static', text,
+        inject({ id: targetId, name: `示例对话 ${entryIndex}`, strategy: 'static', text,
           layer: 'pre-step', role: 'user', position: 'before-all', dedupe: 'session', order,
           params: { source: { format: 'sillytavern', id: 'mes_example', original: { field: 'mes_example', role: part.role } } } })
         recordEntry({ sourceId: `mes_example[${entryIndex}]`, sourceIndex: entryIndex - 1, targetId,
@@ -339,151 +354,159 @@ export function convertStToModuleWithReport(
       noteInfo('st-example-role', 'DSH pre-step 只接受 user 角色：示例对话的 assistant 轮次降级为 user，原角色保留在 source.original.role', { entryId: 'mes_example', field: 'mes_example' })
     }
   }
-  const book = body.character_book ?? (body.entries !== undefined ? body : undefined)
-  if (book !== null && typeof book === 'object' && !Array.isArray(book)) {
-    const rawEntries = (book as Record<string, unknown>).entries
-    const entryList = Array.isArray(rawEntries)
-      ? rawEntries as Array<Record<string, unknown>>
-      : rawEntries !== null && typeof rawEntries === 'object'
-        ? Object.values(rawEntries as Record<string, unknown>)
-          .filter((e): e is Record<string, unknown> => e !== null && typeof e === 'object' && !Array.isArray(e))
-        : []
-    for (const [index, entry] of entryList.entries()) {
-      if (entry === null || typeof entry !== 'object') continue
-      const content = clean(typeof entry.content === 'string' ? entry.content : '')
-      sourceInputs += 1
-      const sourceId = String(entry.id ?? entry.uid ?? index)
-      if (content.length === 0) {
-        recordEntry({ sourceId, sourceIndex: index, classification: 'excluded', codes: ['empty-content'] })
-        continue
-      }
-      const comment = typeof entry.comment === 'string' && entry.comment.trim().length > 0
-        ? entry.comment.trim() : `世界书 ${String(entry.id ?? entry.uid ?? index)}`
-      const rawKeys = entry.keys ?? entry.key
-      const keys = Array.isArray(rawKeys) ? rawKeys.map(key => prepareStText(String(key), cardName, false)).filter((key) => key.trim().length > 0) : []
-      const rawSecondary = entry.secondary_keys ?? entry.keysecondary
-      const secondaryKeys = Array.isArray(rawSecondary)
-        ? rawSecondary.map(key => prepareStText(String(key), cardName, false)).filter((key) => key.trim().length > 0) : []
-      const constant = entry.constant === true || entry.add_always === true
-      const enabled = entry.disable !== undefined ? entry.disable !== true : entry.enabled !== false
-      const stOrder = typeof entry.insertion_order === 'number'
-        ? entry.insertion_order
-        : (typeof entry.order === 'number' ? entry.order : 100)
-      const ext = entry.extensions !== null && typeof entry.extensions === 'object' && !Array.isArray(entry.extensions)
-        ? entry.extensions as Record<string, unknown> : {}
-      const option = (...names: string[]): unknown => {
-        for (const scope of [ext, entry]) {
-          for (const name of names) if (scope[name] !== undefined) return scope[name]
-        }
-        return undefined
-      }
-      const position = option('position') ?? (entry.position === 'after_char' ? 1 : 0)
-      const activation: Record<string, unknown> = {
-        scan: 'history',
-        selective: entry.selective === true,
-        scanDepth: option('scan_depth', 'scanDepth') ?? (book as Record<string, unknown>).scan_depth ?? 2,
-      }
-      const original: Record<string, unknown> = { ...entry, position, depth: option('depth') ?? 4, role: option('role') ?? 0,
-        ...((book as Record<string, unknown>).recursive_scanning === undefined ? {} : { recursive_scanning: (book as Record<string, unknown>).recursive_scanning }) }
-      for (const [target, source] of Object.entries({ probability: 'probability', useProbability: 'useProbability', selectionGroup: 'group',
-        groupOverride: 'group_override', groupWeight: 'group_weight', sticky: 'sticky', cooldown: 'cooldown', delay: 'delay',
-        excludeRecursion: 'exclude_recursion', preventRecursion: 'prevent_recursion',
-        delayUntilRecursion: 'delay_until_recursion', useGroupScoring: 'use_group_scoring',
-      })) {
-        const value = option(source, target, ...(target === 'useProbability' ? ['use_probability'] : []))
-        if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') activation[target] = value
-      }
-      const scanVariables = [
-        ['match_character_description', 'matchCharacterDescription', 'description'], ['match_character_personality', 'matchCharacterPersonality', 'personality'],
-        ['match_scenario', 'matchScenario', 'scenario'], ['match_persona_description', 'matchPersonaDescription', 'persona'],
-        ['match_creator_notes', 'matchCreatorNotes', 'creator_notes'], ['match_character_depth_prompt', 'matchCharacterDepthPrompt', 'depth_prompt'],
-      ].filter(([snake, camel]) => option(snake!, camel!) === true).map(([, , key]) => key!)
-      if (scanVariables.length > 0) activation.scanVariables = scanVariables
-      const sourceRole = original.role
-      const rawFilter = entry.characterFilter
-      const filterSource = rawFilter !== null && typeof rawFilter === 'object' && !Array.isArray(rawFilter)
-        ? rawFilter as Record<string, unknown> : undefined
-      const filterNames = Array.isArray(filterSource?.names) ? filterSource.names as unknown[] : []
-      const filterTags = Array.isArray(filterSource?.tags) ? filterSource.tags as unknown[] : []
-      if (filterSource !== undefined) {
-        original.characterFilter = {
-          ...filterSource,
-          ...(Array.isArray(filterSource.names) ? { names: [...filterSource.names as unknown[]] } : {}),
-          ...(Array.isArray(filterSource.tags) ? { tags: [...filterSource.tags as unknown[]] } : {}),
-        }
-      }
-      const entryCodes: string[] = []
-      if (filterNames.length > 0 || filterTags.length > 0) {
-        entryCodes.push('character-filter-unsupported')
-        note('st-worldbook-character-filter', 'ST 角色/标签过滤在本项目不受支持：该条目会对所有角色生效', { entryId: sourceId, field: 'characterFilter' })
-      }
-      if (position === 4) {
-        entryCodes.push('depth-collapsed')
-        note('st-worldbook-depth', 'ST 世界书深度位置无法映射到持久历史：保留 position/depth/role，降级为当前消息批末尾', { entryId: sourceId, field: 'position' })
-      } else if (![0, 1, 'before_char', 'after_char'].includes(position as number | string)) {
-        entryCodes.push('position-downgraded')
-        note('st-worldbook-position', 'ST 世界书特殊插入点暂不可用：保留来源位置，降级为当前消息批头部', { entryId: sourceId, field: 'position' })
-      }
-      if (sourceRole === 0) {
-        entryCodes.push('system-role-downgrade')
-        note('st-worldbook-role', 'DSH pre-step 不接受 system 角色：世界书 system 消息降级为 user，原角色保留在 source.original', { entryId: sourceId, field: 'role' })
-      } else if (sourceRole === 2) {
-        entryCodes.push(ST_ROLE_DOWNGRADE_CODE)
-        noteInfo('st-worldbook-role-assistant', 'DSH pre-step 只接受 user 角色：世界书 assistant 消息降级为 user，原角色保留在 source.original.role', { entryId: sourceId, field: 'role' })
-      }
-      const rawAutomationId = option('automation_id', 'automationId')
-      const rawOutletName = option('outlet_name', 'outletName')
-      const automationId = typeof rawAutomationId === 'string' ? rawAutomationId.trim() : ''
-      const outletName = typeof rawOutletName === 'string' ? rawOutletName.trim() : ''
-      if (automationId.length > 0) original.automationId = rawAutomationId
-      if (outletName.length > 0) original.outletName = rawOutletName
-      const unsupportedControl = position === 7 || option('vectorized') === true || outletName.length > 0
-        || (Array.isArray(option('triggers')) && (option('triggers') as unknown[]).length > 0)
-      if (unsupportedControl) {
-        entryCodes.push('unsupported-controls')
-        note('st-worldbook-controls', 'ST 世界书向量、outlet 或生成类型控制不受支持：已禁用该规则，原始控制项仅作来源记录', { entryId: sourceId, field: 'extensions' })
-      }
-      if (automationId.length > 0) {
-        entryCodes.push('automation-dependent')
-        const onlyAutomation = keys.length === 0 && secondaryKeys.length === 0 && constant !== true
-        note('st-worldbook-automation', onlyAutomation
-          ? '该条目依赖 STscript 自动化触发，本项目不执行自动化；它没有主键也非常驻，因此不会自动注入'
-          : '该条目依赖 STscript 自动化触发，本项目不执行自动化', { entryId: sourceId, field: 'automationId' })
-      }
-      if (enabled === false || unsupportedControl) entryCodes.push('disabled')
-      const logic = option('selectiveLogic', 'selective_logic') ?? 0
-      if (typeof logic !== 'number' || !Number.isInteger(logic) || logic < 0 || logic > 3) throw new TypeError(`ST entry ${sourceId}: invalid selectiveLogic`)
-      const worldConfig = {
-        id: `lore-${sourceId}`, name: comment, enabled: enabled && !unsupportedControl,
-        strategy: 'context-activation', layer: 'pre-step', order: stOrder, text: content,
-        params: { constant, keys, secondaryKeys, wordBoundary: 'ascii-token',
-          selectiveLogic: ['AND_ANY', 'NOT_ALL', 'NOT_ANY', 'AND_ALL'][logic],
-          ...(option('case_sensitive', 'caseSensitive') === true ? { caseSensitive: true } : {}),
-          ...(option('match_whole_words', 'matchWholeWords') === true ? { wholeWords: true } : {}),
-          activation, source: { format: 'sillytavern', id: sourceId, original },
-        },
-      }
-      configs.push({ ...worldConfig, role: ST_PRE_STEP_ROLE,
-        position: position === 4 ? 'after-all' : 'before-all',
-        params: worldConfig.params })
-      worldBookSources.set(String(worldConfig.id), sourceId)
-      recordEntry({ sourceId, sourceIndex: index, targetId: `lore-${sourceId}`,
-        layer: 'pre-step', order: stOrder, role: ST_PRE_STEP_ROLE,
-        position: position === 4 ? 'after-all' : 'before-all',
-        classification: entryCodes.includes('unsupported-controls') ? 'unsupported'
-          : entryCodes.some((code) => code !== 'disabled') ? 'degraded' : 'equivalent',
-        codes: entryCodes })
+}
+
+function worldBookOptions(book: StRecord, entry: StRecord) {
+  const ext = isRecord(entry.extensions) ? entry.extensions : {}
+  const option = (...names: string[]): unknown => {
+    for (const scope of [ext, entry]) {
+      for (const name of names) if (scope[name] !== undefined) return scope[name]
+    }
+    return undefined
+  }
+  const position = option('position') ?? (entry.position === 'after_char' ? 1 : 0)
+  const activation: Record<string, unknown> = {
+    scan: 'history',
+    selective: entry.selective === true,
+    scanDepth: option('scan_depth', 'scanDepth') ?? book.scan_depth ?? 2,
+  }
+  const original: Record<string, unknown> = { ...entry, position, depth: option('depth') ?? 4, role: option('role') ?? 0,
+    ...(book.recursive_scanning === undefined ? {} : { recursive_scanning: book.recursive_scanning }) }
+  for (const [target, source] of Object.entries({ probability: 'probability', useProbability: 'useProbability', selectionGroup: 'group',
+    groupOverride: 'group_override', groupWeight: 'group_weight', sticky: 'sticky', cooldown: 'cooldown', delay: 'delay',
+    excludeRecursion: 'exclude_recursion', preventRecursion: 'prevent_recursion',
+    delayUntilRecursion: 'delay_until_recursion', useGroupScoring: 'use_group_scoring',
+  })) {
+    const value = option(source, target, ...(target === 'useProbability' ? ['use_probability'] : []))
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') activation[target] = value
+  }
+  const scanVariables = [
+    ['match_character_description', 'matchCharacterDescription', 'description'], ['match_character_personality', 'matchCharacterPersonality', 'personality'],
+    ['match_scenario', 'matchScenario', 'scenario'], ['match_persona_description', 'matchPersonaDescription', 'persona'],
+    ['match_creator_notes', 'matchCreatorNotes', 'creator_notes'], ['match_character_depth_prompt', 'matchCharacterDepthPrompt', 'depth_prompt'],
+  ].filter(([snake, camel]) => option(snake!, camel!) === true).map(([, , key]) => key!)
+  if (scanVariables.length > 0) activation.scanVariables = scanVariables
+  return { option, position, activation, original }
+}
+
+function worldBookControls({ note, noteInfo }: Conversion, sourceId: string,
+  { position, original, option }: ReturnType<typeof worldBookOptions>, onlyAutomation: boolean) {
+  const sourceRole = original.role
+  const filterSource = isRecord(original.characterFilter) ? original.characterFilter : undefined
+  const filterNames = Array.isArray(filterSource?.names) ? filterSource.names as unknown[] : []
+  const filterTags = Array.isArray(filterSource?.tags) ? filterSource.tags as unknown[] : []
+  if (filterSource !== undefined) {
+    original.characterFilter = {
+      ...filterSource,
+      ...(Array.isArray(filterSource.names) ? { names: [...filterSource.names as unknown[]] } : {}),
+      ...(Array.isArray(filterSource.tags) ? { tags: [...filterSource.tags as unknown[]] } : {}),
     }
   }
+  const entryCodes: string[] = []
+  if (filterNames.length > 0 || filterTags.length > 0) {
+    entryCodes.push('character-filter-unsupported')
+    note('st-worldbook-character-filter', 'ST 角色/标签过滤在本项目不受支持：该条目会对所有角色生效', { entryId: sourceId, field: 'characterFilter' })
+  }
+  if (position === 4) {
+    entryCodes.push('depth-collapsed')
+    note('st-worldbook-depth', 'ST 世界书深度位置无法映射到持久历史：保留 position/depth/role，降级为当前消息批末尾', { entryId: sourceId, field: 'position' })
+  } else if (![0, 1, 'before_char', 'after_char'].includes(position as number | string)) {
+    entryCodes.push('position-downgraded')
+    note('st-worldbook-position', 'ST 世界书特殊插入点暂不可用：保留来源位置，降级为当前消息批头部', { entryId: sourceId, field: 'position' })
+  }
+  if (sourceRole === 0) {
+    entryCodes.push('system-role-downgrade')
+    note('st-worldbook-role', 'DSH pre-step 不接受 system 角色：世界书 system 消息降级为 user，原角色保留在 source.original', { entryId: sourceId, field: 'role' })
+  } else if (sourceRole === 2) {
+    entryCodes.push(ST_ROLE_DOWNGRADE_CODE)
+    noteInfo('st-worldbook-role-assistant', 'DSH pre-step 只接受 user 角色：世界书 assistant 消息降级为 user，原角色保留在 source.original.role', { entryId: sourceId, field: 'role' })
+  }
+  const rawAutomationId = option('automation_id', 'automationId')
+  const rawOutletName = option('outlet_name', 'outletName')
+  const automationId = typeof rawAutomationId === 'string' ? rawAutomationId.trim() : ''
+  const outletName = typeof rawOutletName === 'string' ? rawOutletName.trim() : ''
+  if (automationId.length > 0) original.automationId = rawAutomationId
+  if (outletName.length > 0) original.outletName = rawOutletName
+  const unsupportedControl = position === 7 || option('vectorized') === true || outletName.length > 0
+    || (Array.isArray(option('triggers')) && (option('triggers') as unknown[]).length > 0)
+  if (unsupportedControl) {
+    entryCodes.push('unsupported-controls')
+    note('st-worldbook-controls', 'ST 世界书向量、outlet 或生成类型控制不受支持：已禁用该规则，原始控制项仅作来源记录', { entryId: sourceId, field: 'extensions' })
+  }
+  if (automationId.length > 0) {
+    entryCodes.push('automation-dependent')
+    note('st-worldbook-automation', onlyAutomation
+      ? '该条目依赖 STscript 自动化触发，本项目不执行自动化；它没有主键也非常驻，因此不会自动注入'
+      : '该条目依赖 STscript 自动化触发，本项目不执行自动化', { entryId: sourceId, field: 'automationId' })
+  }
+  return { entryCodes, unsupportedControl }
+}
+
+function addWorldBookEntry(conversion: Conversion, book: StRecord, entry: StRecord, index: number) {
+  const { inject, recordEntry, clean, cardName } = conversion
+  const content = clean(typeof entry.content === 'string' ? entry.content : '')
+  const sourceId = String(entry.id ?? entry.uid ?? index)
+  if (content.length === 0) {
+    recordEntry({ sourceId, sourceIndex: index, classification: 'excluded', codes: ['empty-content'] })
+    return
+  }
+  const comment = typeof entry.comment === 'string' && entry.comment.trim().length > 0
+    ? entry.comment.trim() : `世界书 ${String(entry.id ?? entry.uid ?? index)}`
+  const rawKeys = entry.keys ?? entry.key
+  const keys = Array.isArray(rawKeys) ? rawKeys.map(key => prepareStText(String(key), cardName, false)).filter((key) => key.trim().length > 0) : []
+  const rawSecondary = entry.secondary_keys ?? entry.keysecondary
+  const secondaryKeys = Array.isArray(rawSecondary)
+    ? rawSecondary.map(key => prepareStText(String(key), cardName, false)).filter((key) => key.trim().length > 0) : []
+  const constant = entry.constant === true || entry.add_always === true
+  const enabled = entry.disable !== undefined ? entry.disable !== true : entry.enabled !== false
+  const stOrder = typeof entry.insertion_order === 'number'
+    ? entry.insertion_order
+    : (typeof entry.order === 'number' ? entry.order : 100)
+  const controls = worldBookOptions(book, entry)
+  const { option, position, activation, original } = controls
+  const { entryCodes, unsupportedControl } = worldBookControls(conversion, sourceId, controls, !keys.length && !secondaryKeys.length && !constant)
+  if (enabled === false || unsupportedControl) entryCodes.push('disabled')
+  const logic = option('selectiveLogic', 'selective_logic') ?? 0
+  if (typeof logic !== 'number' || !Number.isInteger(logic) || logic < 0 || logic > 3) throw new TypeError(`ST entry ${sourceId}: invalid selectiveLogic`)
+  inject({
+    id: `lore-${sourceId}`, name: comment, enabled: enabled && !unsupportedControl,
+    strategy: 'context-activation', layer: 'pre-step', order: stOrder, text: content,
+    params: { constant, keys, secondaryKeys, wordBoundary: 'ascii-token',
+      selectiveLogic: ['AND_ANY', 'NOT_ALL', 'NOT_ANY', 'AND_ALL'][logic],
+      ...(option('case_sensitive', 'caseSensitive') === true ? { caseSensitive: true } : {}),
+      ...(option('match_whole_words', 'matchWholeWords') === true ? { wholeWords: true } : {}),
+      activation, source: { format: 'sillytavern', id: sourceId, original },
+    },
+    role: ST_PRE_STEP_ROLE, position: position === 4 ? 'after-all' : 'before-all',
+  })
+  recordEntry({ sourceId, sourceIndex: index, targetId: `lore-${sourceId}`,
+    layer: 'pre-step', order: stOrder, role: ST_PRE_STEP_ROLE,
+    position: position === 4 ? 'after-all' : 'before-all',
+    classification: entryCodes.includes('unsupported-controls') ? 'unsupported'
+      : entryCodes.some((code) => code !== 'disabled') ? 'degraded' : 'equivalent',
+    codes: entryCodes })
+}
+
+function addWorldBook(conversion: Conversion) {
+  const { body } = conversion
+  const book = body.character_book ?? (body.entries !== undefined ? body : undefined)
+  if (!isRecord(book)) return
+  const { entries } = book
+  const list = Array.isArray(entries) ? entries : isRecord(entries) ? Object.values(entries).filter(isRecord) : []
+  for (const [index, entry] of list.entries()) {
+    if (isRecord(entry)) addWorldBookEntry(conversion, book, entry, index)
+  }
+}
+
+function addDepthAndGreetings({ body, extensions, clean, variables, inject, recordEntry, noteInfo, bodyText }: Conversion) {
   const depthPromptRaw = extensions?.depth_prompt
   const depthPromptSource = depthPromptRaw !== null && typeof depthPromptRaw === 'object' && !Array.isArray(depthPromptRaw)
     ? depthPromptRaw as Record<string, unknown> : undefined
   const depthPromptText = typeof depthPromptSource?.prompt === 'string' ? clean(depthPromptSource.prompt) : ''
   if (depthPromptText.length > 0) {
     variables.depth_prompt = depthPromptText
-    sourceInputs += 1
     const order = -50
-    configs.push({
+    inject({
       id: 'st-depth-prompt', name: '角色深度提示词', strategy: 'static', enabled: false, order,
       text: depthPromptText, layer: 'pre-step', mergeMode: 'merged', role: ST_PRE_STEP_ROLE,
       position: 'before-all', dedupe: 'none',
@@ -496,8 +519,7 @@ export function convertStToModuleWithReport(
   }
   const firstMes = clean(bodyText('first_mes'))
   if (firstMes.length > 0) {
-    sourceInputs += 1
-    configs.push({
+    inject({
       id: 'first-mes', name: '开场白', strategy: 'static', order: -40, text: firstMes,
       layer: 'pre-step', mergeMode: 'merged', role: ST_PRE_STEP_ROLE, position: 'before-all', dedupe: 'session',
       params: { source: { format: 'sillytavern', id: 'first_mes', original: { field: 'first_mes', role: 'assistant' } } },
@@ -514,10 +536,9 @@ export function convertStToModuleWithReport(
     noteInfo('st-alternate-greetings-role', 'DSH pre-step 只接受 user 角色：备用开场白降级为 user，原角色保留在 source.original.role', { entryId: 'alternate_greetings', field: 'alternate_greetings' })
   }
   for (const [index, greeting] of alternateGreetings.entries()) {
-    sourceInputs += 1
     const targetId = `first-mes-${index + 2}`
     const order = -40 + index + 1
-    configs.push({
+    inject({
       id: targetId,
       name: `开场白 ${index + 2}`,
       strategy: 'static',
@@ -535,11 +556,14 @@ export function convertStToModuleWithReport(
       layer: 'pre-step', order, role: ST_PRE_STEP_ROLE, position: 'before-all',
       classification: 'degraded', codes: [ST_ROLE_DOWNGRADE_CODE] })
   }
+}
 
+function addPresetPrompts({ inject, recordEntry, sequence, order, droppedMarkers, clean, note, noteInfo }: Conversion, record: StRecord) {
+  const { orderIndex, orderEnabled, ordered } = order
+  const prompts = Array.isArray(record.prompts) ? record.prompts.filter(isRecord) : []
   for (const [index, prompt] of prompts.entries()) {
     const rawId = typeof prompt.identifier === 'string' ? prompt.identifier : ''
     const sourceId = rawId.length > 0 ? rawId : `prompt-${index + 1}`
-    sourceInputs += 1
     if (prompt.marker === true || rawId === 'SPresetSettings') {
       if (rawId.length > 0) droppedMarkers.push(rawId)
       recordEntry({ sourceId, sourceIndex: index, classification: 'excluded', codes: ['marker-dropped'] })
@@ -556,7 +580,7 @@ export function convertStToModuleWithReport(
     const role = preStep ? ST_PRE_STEP_ROLE : 'system'
     const roleDowngraded = preStep && stRole !== 'user'
     const systemPromptFlag = prompt.system_prompt === true
-    stSequences.set(id, ((rawId.length > 0 ? orderIndex.get(rawId) : undefined) ?? (ordered ? orderIndex.size + index : index)) * 10)
+    const rank = ((rawId.length > 0 ? orderIndex.get(rawId) : undefined) ?? (ordered ? orderIndex.size + index : index)) * 10
     const base = {
       id,
       name: typeof prompt.name === 'string' && prompt.name.length > 0 ? prompt.name : id,
@@ -590,18 +614,18 @@ export function convertStToModuleWithReport(
     }
     if (base.enabled === false) codes.push(ordered && orderIndex.get(rawId) === undefined ? 'not-in-order-group' : 'disabled')
     if (!preStep) {
-      configs.push({ ...base, layer: 'system-section', mergeMode: 'merged' })
-      systemSectionCount += 1
+      inject({ ...base, layer: 'system-section', mergeMode: 'merged' })
     } else {
-      configs.push({
+      inject({
         ...base,
         layer: 'pre-step',
         mergeMode: 'merged',
-        role,
+        role: ST_PRE_STEP_ROLE,
         position: prompt.injection_position === 0 ? 'before-all' : 'after-user',
         dedupe: 'none',
       })
     }
+    sequence.set(id, rank)
     recordEntry({ sourceId, sourceIndex: index, targetId: id,
       layer: preStep ? 'pre-step' : 'system-section', order: base.order,
       role: preStep ? role : undefined,
@@ -609,26 +633,9 @@ export function convertStToModuleWithReport(
       classification: codes.includes('depth-collapsed') || codes.includes('generation-trigger') || roleDowngraded ? 'degraded' : 'equivalent',
       codes })
   }
+}
 
-  const modules = ['rule-engine', 'module-import-tools']
-  if (configs.some((config) => config.strategy === 'context-activation')) modules.push('module-rule-tools', 'module-file-tools')
-  modules.push('module-variable-tools', 'tool-config-engine')
-  const moduleConfigs: Record<string, Record<string, unknown>> = {}
-  if (record.enable_web_search === true) {
-    noteInfo('st-web-search-preset-provided', 'enable_web_search: true —— web 工具行已从模块库退役，本插件不再组装；请确认会话预设装配了 web 工具', { field: 'enable_web_search' })
-  } else if (record.enable_web_search === false) {
-    webRules.push(
-      { id: 'st-web-visibility', then: [{ id: 'st-web-visibility', kind: 'tool-visibility', deny: [...ST_WEB_TOOLS] }] },
-    )
-  }
-
-  const moduleId = stModuleId(baseName)
-  for (const config of configs) {
-    if (config.layer !== 'pre-step' || config.role === ST_PRE_STEP_ROLE) continue
-    const requested = config.role
-    config.role = ST_PRE_STEP_ROLE
-    noteInfo('st-pre-step-role-fallback', `DSH pre-step 只接受 user 角色：${String(config.id)} 声明的 ${JSON.stringify(requested)} 已降级为 user`, { entryId: String(config.id), field: 'role' })
-  }
+function registerVariables({ rules, variables, note }: Conversion) {
   const MACRO_RE = /\{\{([A-Za-z0-9_.\u4e00-\u9fff-]+)\}\}/g
   const declaredKeys = new Set(Object.keys(variables).map((key) => key.toLowerCase()))
   const knownKeys = new Set(declaredKeys)
@@ -647,62 +654,54 @@ export function convertStToModuleWithReport(
     return missing
   }
   const KEY_MACRO_MESSAGE = '世界书触发键含未解析的 ST 宏：已登记为空占位，在「模板变量」中赋值后该键才会命中'
-  for (const config of configs) {
-    const params = config.params as Record<string, unknown> | undefined
-    config.params = { ...params, source: params?.source ?? { format: 'sillytavern', id: String(config.id), original: {} }, templateEvaluation: true }
-    const configRecord = config as { params?: { text?: unknown; keys?: unknown; secondaryKeys?: unknown } }
-    const texts = [
-      ...(typeof config.text === 'string' && config.text.length > 0 ? [config.text] : []),
-      ...(Array.isArray(config.texts) ? config.texts : []),
-      ...(typeof configRecord.params?.text === 'string' ? [configRecord.params.text] : []),
-    ]
-    for (const raw of texts) registerMacros(raw)
-    if (config.strategy === 'context-activation') {
-      const entryId = worldBookSources.get(String(config.id))
-      for (const [field, value] of [['keys', configRecord.params?.keys], ['secondaryKeys', configRecord.params?.secondaryKeys]] as const) {
-        const missing = (Array.isArray(value) ? value : []).flatMap((key) => registerMacros(key))
-        if (missing.length > 0 && entryId !== undefined) note('st-key-macro', KEY_MACRO_MESSAGE, { entryId, field })
-      }
+  let hasActivation = false
+  for (const { config } of ruleInjections(rules)) {
+    const { params } = config
+    if (config.text) registerMacros(config.text)
+    if (config.strategy !== 'context-activation' || !params || !isRecord(params.source)) continue
+    hasActivation = true
+    const entryId = String(params.source.id)
+    for (const field of ['keys', 'secondaryKeys'] as const) {
+      const keys = params[field]
+      if (Array.isArray(keys) && keys.flatMap(registerMacros).length) note('st-key-macro', KEY_MACRO_MESSAGE, { entryId, field })
     }
   }
-  const stWarnings = [...warnings]
-  const report: StConversionReport = {
-    converter: ST_CONVERTER_VERSION,
-    sourceName: baseName,
-    orderGroups,
-    entries: reportEntries,
-    diagnostics,
-    summary: {
-      inputs: sourceInputs,
-      converted: configs.length,
-      disabled: configs.filter((config) => config.enabled === false).length,
-      excluded: classifications.excluded,
-      unsupported: classifications.unsupported,
-      degraded: classifications.degraded,
-      needsReview,
-    },
-    ...(reportTruncated ? { truncated: true } : {}),
+  return hasActivation
+}
+
+export function convertStToModuleWithReport(
+  card: unknown,
+  baseName: string,
+  options: StConversionOptions = {},
+): { spec: ModuleSpec; report: StConversionReport } {
+  const record = isRecord(card) ? card : {}
+  const conversion = createConversion(record, promptOrder(record, options))
+  addCharacterSections(conversion)
+  addDialogueExamples(conversion)
+  addWorldBook(conversion)
+  addDepthAndGreetings(conversion)
+  addPresetPrompts(conversion, record)
+  const { cardName, variables, sequence, droppedMarkers, noteInfo, rules, warnings } = conversion
+  if (record.enable_web_search === true) {
+    noteInfo('st-web-search-preset-provided', 'enable_web_search: true —— web 工具行已从模块库退役，本插件不再组装；请确认会话预设装配了 web 工具', { field: 'enable_web_search' })
   }
-  const sequenceIntent = (config: Record<string, unknown>): number => {
-    const st = stSequences.get(String(config.id))
-    if (st !== undefined) return st
-    return typeof config.order === 'number' ? config.order : 0
+  const hasActivation = registerVariables(conversion)
+  const report = conversion.report(baseName)
+  const configOrder = Object.fromEntries([...sequence].sort((a, b) => a[1] - b[1]).map(([id], index) => [id, index * 10]))
+  if (record.enable_web_search === false) {
+    rules.push(
+      { id: 'st-web-visibility', then: [{ id: 'st-web-visibility', kind: 'tool-visibility', deny: [...ST_WEB_TOOLS] }] },
+    )
   }
-  const configOrder = Object.fromEntries(
-    [...configs].sort((left, right) => sequenceIntent(left) - sequenceIntent(right))
-      .map((config, index) => [String(config.id), index * 10]),
-  )
-  const rules: RuleDefinition[] = [
-    ...configs.map(config => promptConfigToRule(config as unknown as PromptConfigSpec)), ...webRules,
-  ]
-  if (systemSectionCount > 0) {
+  if (rules.some(rule => rule.layer === 'system-section')) {
     let id = 'st-persona'
     for (let suffix = 2; rules.some(rule => rule.id === id); suffix++) id = `st-persona-${suffix}`
     rules.push({ id, then: [{ id: 'persona', kind: 'persona', prefix: '', complete: false }] })
   }
   compileRules(rules)
+  const stWarnings = [...warnings]
   const spec: ModuleSpec = {
-    id: moduleId,
+    id: stModuleId(baseName),
     name: `${cardName || baseName}（SillyTavern 转换）`,
     version: '1.0.0',
     engineCompat: '>=0.4.2',
@@ -712,8 +711,7 @@ export function convertStToModuleWithReport(
       ...(droppedMarkers.length > 0 ? { stDroppedMarkers: droppedMarkers } : {}),
     },
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
-    modules,
-    moduleConfigs,
+    capabilities: conversionCapabilities(hasActivation),
     configOrder,
     rules,
   }

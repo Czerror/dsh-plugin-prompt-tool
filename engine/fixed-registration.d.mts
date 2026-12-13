@@ -1,1 +1,1 @@
-export function isFixedRegistration(config: unknown, layer?: unknown): boolean
+export { isFixedRegistration } from '#rule-engine/compile/execution-point'

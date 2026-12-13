@@ -1,3 +1,4 @@
+import { record as isRecord } from './module-write.ts'
 import { INJECTION_POINT_ORDER } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, LEGACY_PARAMETER_NAMES, parameterName } from '../shared/capabilities/setting-definitions.ts'
 
@@ -8,8 +9,6 @@ export class ModuleLayerSettingsError extends Error {
     this.name = 'ModuleLayerSettingsError'
   }
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const originalNames = new Map(Array.from(LEGACY_PARAMETER_NAMES, ([old, name]) => [name, old]))
 
