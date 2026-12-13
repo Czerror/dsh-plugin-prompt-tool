@@ -1,17 +1,17 @@
+import { rulePlanBuilder } from '#rule-engine/compile/rule-plan'
+import { retryTextOf } from './actions/request-retry.mjs'
 import { ACTION_KINDS, actionExecutionPoint, prepareAction, validateActionOptions } from './actions/index.mjs'
 import { ACTION_FIELDS } from './actions/catalog.mjs'
-import { compileWhen, PREDICATE_FACTORIES, COMPOSITE_OPERATORS, FACT_PREDICATE_SUBJECTS, channelFactSubjects, channelTextSubjects } from './conditions/index.mjs'
-import { createPromptConfigs, INJECT_CONFIG_FIELDS, INJECTION_CHANNELS, KNOWN_LAYERS, SESSION_VARIABLES_DISABLED, assertLlmCallPatch } from './schema.mjs'
+import { compileConditionTree, bindConditions, CONDITIONS, COMPOSITE_OPERATORS, FACT_PREDICATE_SUBJECTS, channelFactSubjects, channelTextSubjects } from './conditions/index.mjs'
+import { planPromptConfigs, INJECT_CONFIG_FIELDS, INJECTION_CHANNELS, KNOWN_LAYERS, SESSION_VARIABLES_DISABLED, assertLlmCallPatch } from './schema.mjs'
 import { bindResolver } from './strategies.mjs'
 import { stripDeclaredRefs } from './interpolate.mjs'
 import { matchesAudience, validateConfig } from './shared.mjs'
 import { WATERFALL_POSITIONS } from './trigger.mjs'
-import { ACTION_EXAMPLES } from './actions/examples.mjs'
-import { PREDICATE_EXAMPLES } from './conditions/examples.mjs'
-import { conjunction, expandActions } from './branch.mjs'
+import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '#rule-engine/compile/execution-point'
+import { conjunction, expandActions, expandActionsLenient } from './branch.mjs'
 import { identityOf, textRegistrationName } from './delivery.mjs'
 import { AUDIENCE_ALL, audienceOf, intersectAudiences } from './audience.mjs'
-import { isFixedRegistration } from './fixed-registration.mjs'
 import { record } from './record.mjs'
 import { hostControlDescriptor, hostControlEditorMeta } from './host-control-catalog.mjs'
 
@@ -46,6 +46,7 @@ function referencedActions(node, out = new Set()) {
 }
 
 function validateActionLinks(rule) {
+  if (!rule.conditionPlan.dependencies.includes('resolveAction') && !rule.actions.some(action => action.compiledConfig?.fill === 'tool-catalog')) return
   const actions = new Map(rule.actions.map(action => [action.id, action]))
   const edges = new Map()
   for (const action of rule.actions) {
@@ -145,7 +146,7 @@ export function assertRuleId(id) {
 export function injectionConfigSpec(rule, action, options = {}) {
   if (action?.kind !== 'inject-text' || !record(action.config)) throw new TypeError('inject-text config must be an object')
   if (Object.hasOwn(action.config, 'variables')) throw new TypeError('动作 config.variables 已退役；请显式提升为模块 variables，同名不同值须先解决冲突')
-  const config = { ...action.config, id: action.config.id ?? `rule:${encodeURIComponent(rule.id)}:${encodeURIComponent(action.id)}`, layer: action.config.layer ?? rule.layer ?? 'pre-step' }
+  const config = { ...action.config, id: action.config.id ?? `rule:${encodeURIComponent(rule.id)}:${encodeURIComponent(action.id)}`, layer: action.config.layer ?? rule.layer ?? DEFAULT_INJECTION_LAYER }
   const variables = record(options.variables) ? options.variables : {}
   if (options.variablesEnabled === false) {
     const keys = new Set(Object.keys(variables))
@@ -191,8 +192,9 @@ export function actionAudiences(rule, actionId) {
 }
 
 export function ruleActionExecution(action) {
-  const fixed = action.kind === 'inject-text' && isFixedRegistration(action.config)
-  return { ...actionExecutionPoint(action), lifecycle: fixed ? 'registration' : 'event' }
+  const point = actionExecutionPoint(action)
+  if (action.kind === 'inject-text') return injectionExecution(action.config, undefined, INJECTION_CHANNELS)
+  return eventExecution(point, ACTION_KINDS[action.kind].stages ?? ['event'], action)
 }
 
 function normalizeActionGates(action, execution) {
@@ -215,8 +217,17 @@ function normalizeActionGates(action, execution) {
 }
 
 export function compileRules(specs, options = {}) {
+  return instantiateCompiledRules(compileRulePlan(specs, options), options.promptConfigOptions)
+}
+
+function rejectMatch(spec, action) {
+  if (action.match !== undefined) throw new TypeError(`rule ${spec.id}: action ${action.id}.match 已取消 — 声明路径写不了函数，条件改用 rule.if`)
+}
+
+export function compileRulePlan(specs, options = {}, previous) {
   if (!Array.isArray(specs)) throw new TypeError('rules must be an array')
-  const { ctx: _ctx, standingMountFor: _standingMountFor, variableStore: _variableStore, manifestCheck: _manifestCheck, soulReminder: _soulReminder, ...conditionOptions } = options
+  const builder = rulePlanBuilder(options, previous)
+  const variables = structuredClone(options.variables)
   const ids = new Set()
   const pendingConfigs = []
   const moduleId = options.moduleId ?? options.sourceModuleId
@@ -235,18 +246,24 @@ export function compileRules(specs, options = {}) {
     if (spec.layer !== undefined && !KNOWN_LAYERS.has(spec.layer)) throw new TypeError(`rule ${spec.id}: unknown layer ${spec.layer}`)
     if (spec.when !== undefined) throw new TypeError(`rule ${spec.id}: "when" 已退役，改用 "if"`)
     if (spec.do !== undefined) throw new TypeError(`rule ${spec.id}: "do" 已退役，改用 "then"`)
+    if (!Array.isArray(spec.then) || spec.then.length === 0) throw new TypeError(`rule ${spec.id}.then must be a non-empty array`)
+    const sequence = Object.hasOwn(options.configOrder ?? {}, spec.id) ? options.configOrder[spec.id] : index * 10
+    if (!Number.isSafeInteger(sequence) || sequence < 0) throw new TypeError(`rule ${spec.id}: invalid configOrder`)
+    const revision = Object.hasOwn(options.ruleRevisions ?? {}, spec.id) ? options.ruleRevisions[spec.id] : undefined
+    const reusable = builder.lookup(spec, sequence, revision)
+    if (reusable) return reusable
+    try { spec = builder.snapshot(spec) }
+    catch (error) {
+      for (const { node } of [...expandActionsLenient(spec.then), ...expandActionsLenient(spec.else)]) rejectMatch(spec, node)
+      throw error
+    }
     const ruleIf = spec.if
     const ruleNegation = ruleIf === undefined ? undefined : { not: ruleIf }
-    const ruleThen = spec.then
-    if (!Array.isArray(ruleThen) || ruleThen.length === 0) throw new TypeError(`rule ${spec.id}.then must be a non-empty array`)
-    const sequence = options.configOrder?.[spec.id] ?? index * 10
-    if (!Number.isSafeInteger(sequence) || sequence < 0) throw new TypeError(`rule ${spec.id}: invalid configOrder`)
-    const when = compileWhen(ruleIf, conditionOptions)
     if (spec.else !== undefined && (ruleIf === undefined || ruleIf === null)) {
       throw new TypeError(`rule ${spec.id}: else requires an if — 规则级 else 不能脱离 if 存在`)
     }
     const expanded = [
-      ...expandActions(ruleThen, { branchPath: ['then'] }, `rule ${spec.id}.then`),
+      ...expandActions(spec.then, { branchPath: ['then'] }, `rule ${spec.id}.then`),
       ...(spec.else === undefined ? [] : expandActions(spec.else, {
         outer: [ruleNegation],
         bypass: true,
@@ -269,10 +286,8 @@ export function compileRules(specs, options = {}) {
       if (branchKeys.length > 0) throw new TypeError(`rule ${spec.id}: action ${source.id} 写了 ${branchKeys.join(', ')} — 分支必须写成无 \`kind\` 的节点`)
       if (source.when !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: "when" 已退役，改用 "if"`)
       if (source.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: ${PREPEND_RETIRED}`)
-      if (source.match !== undefined) {
-        throw new TypeError(`rule ${spec.id}: action ${source.id}.match 已取消 — 声明路径写不了函数，条件改用 rule.if`)
-      }
-      const action = structuredClone(source)
+      rejectMatch(spec, source)
+      const action = { ...source }
       const retiredPersonaInstructions = action.kind === 'persona' && Object.hasOwn(action, 'instructionsMaxBytes')
       if (retiredPersonaInstructions) {
         delete action.instructionsMaxBytes
@@ -307,13 +322,18 @@ export function compileRules(specs, options = {}) {
       if (!Number.isSafeInteger(channelOrder) || channelOrder < 0) throw new TypeError(`action ${action.id}: channelOrder must be a non-negative safe integer`)
       const waterfallPosition = action.waterfallPosition ?? 'default'
       if (!WATERFALL_POSITIONS.has(waterfallPosition)) throw new TypeError(`action ${action.id}: invalid waterfallPosition`)
-      if (execution.lifecycle === 'registration' && (when !== undefined || waterfallPosition !== 'default')) throw new TypeError(`action ${action.id}: registration effects do not support when or waterfall positioning`)
+      if (execution.lifecycle === 'registration' && (ruleIf != null || waterfallPosition !== 'default')) throw new TypeError(`action ${action.id}: registration effects do not support when or waterfall positioning`)
       if (action.kind === 'inject-text' && waterfallPosition !== 'default') throw new TypeError(`action ${action.id}: inject-text placement belongs to its official layer, not waterfallPosition`)
       if (action.kind === 'inject-text') {
         validateActionOptions(action)
         if (!record(action.config)) throw new TypeError(`action ${action.id}: config must be an object`)
-        pendingConfigs.push({ action, source: { ...action.config }, sequence: channelOrder, ruleId: spec.id, actionIndex })
-      } else prepareAction(action, { promptConfigOptions: options.promptConfigOptions })
+        pendingConfigs.push({ action, source: action.config, sequence: channelOrder, ruleId: spec.id, actionIndex })
+      } else {
+        if (action.kind === 'request-retry' && action.templateFile !== undefined) {
+          action.text = retryTextOf(action, 'prompt-actions', options.promptConfigOptions)
+        }
+        prepareAction(action.kind === 'request-retry' ? { ...action, templateFile: undefined } : action)
+      }
       const actionConditions = conjunction(conditions)
       const ownConditions = conjunction(conditions.filter(node => node !== ruleNegation))
       for (const { predicate, subject } of conditionSubjects(ownConditions)) {
@@ -321,11 +341,10 @@ export function compileRules(specs, options = {}) {
           predicate === 'text' ? channelTextSubjects(execution.channel) : channelFactSubjects(execution.channel),
           `rule ${spec.id}: action ${action.id}`)
       }
-      const actionWhen = compileWhen(actionConditions, conditionOptions)
-      if (actionWhen !== undefined && execution.lifecycle === 'registration') {
+      if (actionConditions !== undefined && execution.lifecycle === 'registration') {
         throw new TypeError(`action ${action.id}: registration effects do not support conditional branches`)
       }
-      return Object.assign(action, { execution, channelOrder, waterfallPosition, actionIndex, actionWhen, bypassRuleWhen: bypass, branchPath, conditions: structuredClone(actionConditions) })
+      return Object.assign(action, { execution, channelOrder, waterfallPosition, actionIndex, bypassRuleWhen: bypass, branchPath, conditions: actionConditions })
     })
     for (const action of actions) {
       if ((spec.executionScope === 'process') !== (hostControlDescriptor(action)?.scope === 'process')) throw new TypeError(`rule ${spec.id}: process actions require executionScope process and only process actions`)
@@ -338,16 +357,18 @@ export function compileRules(specs, options = {}) {
       if (previous !== undefined && previous.channelOrder !== action.channelOrder) throw new TypeError(`rule ${spec.id}: conflicting channelOrder for actions ${previous.id} and ${action.id} at ${key}`)
       pointOrders.set(key, action)
     }
+    const conditionTrees = {
+      when: ruleIf,
+      actions: Object.fromEntries(actions.filter(action => action.conditions !== undefined).map(action => [action.id, action.conditions])),
+    }
     return {
       id: spec.id, name: spec.name, layer: spec.layer, group: spec.group, groupScope: spec.groupScope ?? 'module', exclusive: spec.exclusive === true, enabled: spec.enabled !== false,
       executionScope: spec.executionScope ?? 'agent',
-      sequence, when, actions, promptConfigOptions: options.promptConfigOptions,
-      definitionRevision: options.ruleRevisions?.[spec.id],
-      variables: options.variables, variablesEnabled: options.variablesEnabled,
-      conditionTrees: {
-        ...(ruleIf === undefined ? {} : { when: structuredClone(ruleIf) }),
-        actions: Object.fromEntries(actions.filter(action => action.conditions !== undefined).map(action => [action.id, action.conditions])),
-      },
+      sequence, actions, strategyDir: actions.some(action => action.kind === 'inject-text') ? options.promptConfigOptions?.strategyDir : undefined,
+      definitionRevision: revision,
+      ...(actions.some(action => action.kind === 'inject-text' || action.kind === 'persona')
+        ? { variables, variablesEnabled: options.variablesEnabled } : {}),
+      conditionTrees, conditionPlan: compileConditionTree(conditionTrees),
     }
   })
   validateRuleGroups(rules)
@@ -358,79 +379,84 @@ export function compileRules(specs, options = {}) {
     }
   }
   if (pendingConfigs.length) {
-    const compiled = createPromptConfigs(pendingConfigs.map(item => item.source), { ...options.promptConfigOptions, ...(moduleId === undefined ? {} : { sourceModuleId: moduleId }) })
-    const byId = new Map(compiled.map(config => [config.id, config]))
-    for (const item of pendingConfigs) {
-      const config = byId.get(item.source.id)
+    const compiled = planPromptConfigs(pendingConfigs.map(item => item.source), { ...options.promptConfigOptions, ...(moduleId === undefined ? {} : { sourceModuleId: moduleId }) })
+    for (const [index, item] of pendingConfigs.entries()) {
+      const config = compiled[index]
       Object.assign(config, { sequence: item.sequence, ruleId: item.ruleId, ruleActionId: item.action.id, ruleActionIndex: item.actionIndex })
       if (options.variablesEnabled === false) config[SESSION_VARIABLES_DISABLED] = true
-      if (options.contextActivationRecursive === true) config.contextActivationRecursive = true
+      if (config.strategy === 'context-activation' && options.contextActivationRecursive === true) config.contextActivationRecursive = true
       item.action.compiledConfig = config
     }
   }
-  for (const rule of rules) validateActionLinks(rule)
+  for (const rule of rules) if (!Object.isFrozen(rule)) validateActionLinks(rule)
   validateDeliverySources([{ moduleId, rules }])
-  return rules
+  return builder.finish(rules)
 }
 
-export function instantiateCompiledRules(rules) {
+const programs = new WeakMap()
+
+export function instantiateCompiledRules(rules, promptConfigOptions, previousInstances) {
+  const previous = previousInstances && new Map(previousInstances.map(instance => [programs.get(instance), instance]))
   return rules.map(rule => {
-    const actions = rule.actions.map(action => {
-      const copy = { ...action, actionWhen: compileWhen(rule.conditionTrees.actions[action.id]) }
+    const program = programs.get(rule) ?? rule
+    const retained = previous?.get(program)
+    if (retained && (promptConfigOptions === undefined || retained.promptConfigOptions === promptConfigOptions)) return retained
+    const instance = { ...program, actions: program.actions.map(action => ({ ...action })) }
+    instance.promptConfigOptions = promptConfigOptions ?? rule.promptConfigOptions ?? { strategyDir: program.strategyDir }
+    for (const action of instance.actions) {
+      if (action.kind === 'request-retry') delete action.templateFile
       if (action.compiledConfig !== undefined) {
-        const { resolve: _resolve, ...input } = action.compiledConfig
-        const config = { ...input, ...structuredClone(input) }
-        copy.compiledConfig = Object.assign(config, { resolve: bindResolver(config, rule.promptConfigOptions?.strategyDir) })
+        const config = { ...action.compiledConfig }
+        config.resolve = bindResolver(config, instance.promptConfigOptions.strategyDir)
+        action.compiledConfig = config
       }
-      return copy
-    })
-    return { ...rule, actions, when: compileWhen(rule.conditionTrees.when) }
+    }
+    bindRule(instance)
+    programs.set(instance, program)
+    return instance
   })
 }
 
-function needsMountContext(node) {
-  if (node === null || typeof node !== 'object') return false
-  if (Array.isArray(node)) return node.some(needsMountContext)
-  if (Object.hasOwn(node, 'preset')) return true
-  if (Object.hasOwn(node, 'variable')) return true
-  if (Object.hasOwn(node, 'manifest')) return true
-  if (Object.hasOwn(node, 'tool')) return true
-  if (Object.hasOwn(node, 'soul')) return true
-  if (Object.hasOwn(node, 'phase') && node.phase?.subscribe !== false) return true
-  if (node.anchor?.after !== undefined) return true
-  return Object.values(node).some(needsMountContext)
+function bindRule(rule, context) {
+  const { when, actions } = bindConditions(rule.conditionPlan, context)
+  rule.when = when
+  for (const action of rule.actions) action.actionWhen = Object.hasOwn(actions, action.id) ? actions[action.id] : undefined
 }
 
 export function rebindConditions(sources, context = {}) {
   if (!Array.isArray(sources)) throw new TypeError('sources must be an array')
   for (const source of sources) {
     for (const rule of source?.rules ?? []) {
-      const trees = rule.conditionTrees
-      if (trees === undefined) continue
+      if (!rule.conditionTrees) continue
+      rule.conditionPlan ??= compileConditionTree(rule.conditionTrees)
+      if (!rule.conditionPlan.dependencies.length) continue
+      if (!rule.conditionPlan.dependencies.includes('resolveAction')) {
+        bindRule(rule, { ...context, moduleId: source.moduleId })
+        continue
+      }
       const targets = new Map(rule.actions.filter(action => action.compiledConfig !== undefined)
         .map(action => [action.id, { ...action.compiledConfig, sourceModuleId: source.moduleId }]))
-      const binding = { ...context, moduleId: source.moduleId, resolveAction: id => targets.get(id) }
-      if (trees.when !== undefined && needsMountContext(trees.when)) rule.when = compileWhen(trees.when, binding)
-      for (const action of rule.actions ?? []) {
-        const tree = trees.actions?.[action.id]
-        if (tree !== undefined && needsMountContext(tree)) action.actionWhen = compileWhen(tree, binding)
-      }
+      bindRule(rule, { ...context, moduleId: source.moduleId, resolveAction: id => targets.get(id) })
     }
   }
   return sources
 }
 
 export function getRuleEditorMeta() {
-  const predicates = Object.keys(PREDICATE_FACTORIES).map(kind => ({ kind, example: { [kind]: structuredClone(PREDICATE_EXAMPLES[kind]) } }))
+  const predicates = Object.entries(CONDITIONS).map(([kind, { example, fields, defaults = {}, options = {}, dependencies = [] }]) =>
+    structuredClone({ kind, fields, defaults, options, dependencies, example: { [kind]: example } }))
   for (const kind of COMPOSITE_OPERATORS) {
     const child = { phase: { promoted: false } }
     predicates.push({ kind, example: { [kind]: kind === 'not' ? child : [child] } })
   }
   const actions = Object.keys(ACTION_KINDS).map(kind => {
-    const example = { kind, ...structuredClone(ACTION_EXAMPLES[kind]) }
+    const { defaults = {}, options = {}, services, stages, degrade, example: sample } = ACTION_KINDS[kind]
+    const example = { kind, ...structuredClone(sample) }
     if (kind === 'inject-text') delete example.config.id
     const execution = ruleActionExecution(example)
-    return { kind, example, ...execution, supportsWhen: execution.lifecycle === 'event' }
+    return { kind, example, ...execution, supportsWhen: execution.lifecycle === 'event',
+      ...structuredClone({ fields: [...ACTION_FIELDS[kind]], defaults, options, dependencies: services, degrade,
+        ...(stages?.length > 1 ? { possibleStages: stages } : {}) }) }
   })
   return { predicates, actions, hostControls: hostControlEditorMeta(), injectionPoints: structuredClone(INJECTION_CHANNELS), composites: [...COMPOSITE_OPERATORS], waterfallPositions: [...WATERFALL_POSITIONS] }
 }

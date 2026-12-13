@@ -4,8 +4,10 @@ import { sessionOf } from './subject.mjs'
 import { keyList, optionalBoolean } from './values.mjs'
 import { UNAVAILABLE } from './availability.mjs'
 
-const SUBJECTS = ['userMessage', 'assistantReasoning', 'assistantText', 'toolResult']
-const FIELDS = new Set(['subject', 'keys', 'secondaryKeys', 'caseSensitive', 'wholeWords', 'useRegex', 'logic', 'mode', 'wordBoundary', 'fallbackAfter', 'after'])
+export const ANCHOR_SUBJECTS = ['userMessage', 'assistantReasoning', 'assistantText', 'toolResult']
+export const ANCHOR_FIELDS = Object.freeze(['subject', 'keys', 'secondaryKeys', 'caseSensitive', 'wholeWords', 'useRegex', 'logic', 'mode', 'wordBoundary', 'fallbackAfter', 'after'])
+
+export const ANCHOR_DEFAULTS = Object.freeze({ subject: 'assistantReasoning', mode: 'prefix' })
 
 function outputText(subject, event, message) {
   if (subject === 'userMessage') {
@@ -19,10 +21,10 @@ function outputText(subject, event, message) {
 }
 
 export function createAnchorPredicate(options = {}, context = {}) {
-  for (const key of Object.keys(options)) if (!FIELDS.has(key)) throw new TypeError(`anchor: unknown field ${key}`)
-  const subject = options.subject ?? 'assistantReasoning'
-  if (!SUBJECTS.includes(subject)) throw new TypeError(`anchor.subject must be one of ${SUBJECTS.join(', ')}`)
-  const mode = options.mode ?? 'prefix'
+  for (const key of Object.keys(options)) if (!ANCHOR_FIELDS.includes(key)) throw new TypeError(`anchor: unknown field ${key}`)
+  const subject = options.subject ?? ANCHOR_DEFAULTS.subject
+  if (!ANCHOR_SUBJECTS.includes(subject)) throw new TypeError(`anchor.subject must be one of ${ANCHOR_SUBJECTS.join(', ')}`)
+  const mode = options.mode ?? ANCHOR_DEFAULTS.mode
   if (!['prefix', 'scan'].includes(mode)) throw new TypeError('anchor.mode must be prefix or scan')
   if (mode === 'prefix' && ['secondaryKeys', 'caseSensitive', 'wholeWords', 'useRegex', 'logic', 'wordBoundary'].some(key => options[key] !== undefined)) {
     throw new TypeError('anchor prefix matches literal keys only; use scan for other matching options')

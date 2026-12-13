@@ -265,6 +265,13 @@ export const CONFIG_FIELDS = [
   { field: 'mergeMode', known: KNOWN_MERGE_MODES, default: 'separate' },
 ]
 
+export const INJECTION_DEFAULTS = Object.freeze({
+  strategy: 'static',
+  configKind: 'ordered',
+  ...Object.fromEntries(CONFIG_FIELDS.filter(rule => rule.field === 'mergeMode' || rule.field === 'position')
+    .map(rule => [rule.field, rule.default])),
+})
+
 export const SESSION_VARIABLES_DISABLED = 'variablesDisabled'
 
 export const INJECT_CONFIG_FIELDS = new Set([
@@ -343,7 +350,7 @@ function validateActivation(params, strategy, label) {
   if (params.wordBoundary !== undefined && !['ascii-token', 'unicode'].includes(params.wordBoundary)) throw new TypeError(`${label}.params.wordBoundary must be ascii-token or unicode`)
 }
 
-export function createPromptConfigs(specs, options = {}) {
+function normalizePromptConfigs(specs, options, bind) {
   if (options.templateModuleRoot !== undefined && options.templatePresetRoot !== undefined
     && String(options.templateModuleRoot) !== String(options.templatePresetRoot)) throw new TypeError('templateModuleRoot and templatePresetRoot conflict')
   const templateModuleRoot = options.templateModuleRoot ?? options.templatePresetRoot
@@ -366,8 +373,7 @@ export function createPromptConfigs(specs, options = {}) {
     if (typeof spec.id !== 'string' || spec.id.length === 0) {
       throw new TypeError(`${name}: ${label}.id must be a non-empty string`)
     }
-    const rawStrategy = spec.strategy ?? 'static'
-    const strategy = rawStrategy
+    const strategy = spec.strategy ?? INJECTION_DEFAULTS.strategy
     if (strategy === 'world-book') throw new TypeError(`${name}: world-book is retired; reimport or explicitly convert to context-activation`)
     if (['custom-fallback', 'first-turn-anchor', 'anchor-notice', 'guide-auto'].includes(strategy)) throw new TypeError(`${name}: retired strategy ${strategy}; use rule conditions and static content`)
     if (!KNOWN_STRATEGIES.has(strategy)) {
@@ -375,7 +381,7 @@ export function createPromptConfigs(specs, options = {}) {
         throw new TypeError(`${name}: ${label} unknown strategy ${JSON.stringify(strategy)}`)
       }
     }
-    const configKind = spec.configKind ?? 'ordered'
+    const configKind = spec.configKind ?? INJECTION_DEFAULTS.configKind
     if (!KNOWN_SLOT_KINDS.has(configKind)) {
       throw new TypeError(`${name}: ${label} unknown configKind ${JSON.stringify(configKind)}`)
     }
@@ -406,7 +412,7 @@ export function createPromptConfigs(specs, options = {}) {
     }
     const template = (options.loadTemplate ?? loadTemplate)(spec.templateFile, options.templateBaseUrl, templateModuleRoot)
     const templatePatch = template !== null && typeof template === 'object'
-      ? { id: template.id, role: template.role, content: template.content, source: template.source }
+      ? structuredClone({ id: template.id, role: template.role, content: template.content, source: template.source })
       : undefined
     const params = normalizeLayerParams(spec.params, layer, `${name}: ${label}`)
     validateActivation(params, strategy, `${name}: ${label}`)
@@ -451,10 +457,19 @@ export function createPromptConfigs(specs, options = {}) {
       ?? (typeof options.sourceModuleId === 'string' ? index * 10 : undefined)
     if (sequence !== undefined) config.sequence = sequence
     if (typeof options.sourceModuleId === 'string') config.sourceModuleId = options.sourceModuleId
-    config.resolve = bindResolver(config, options.strategyDir)
+    if (bind) config.resolve = bindResolver(config, options.strategyDir)
+    else if (strategy !== 'static' && strategy !== CONTEXT_ACTIVATION_STRATEGY) bindResolver(config, options.strategyDir)
     return config
   })
   return configs
+}
+
+export function planPromptConfigs(specs, options) {
+  return normalizePromptConfigs(specs, options, false)
+}
+
+export function createPromptConfigs(specs, options = {}) {
+  return normalizePromptConfigs(specs, options, true)
     .map((config, fileOrder) => ({ config, fileOrder }))
     .sort((a, b) => {
       if (a.config.sequence !== undefined || b.config.sequence !== undefined) {

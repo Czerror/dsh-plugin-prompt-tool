@@ -1,4 +1,3 @@
-import { ACTION_EXAMPLES } from './actions/examples.mjs'
 import { validateReadLimits, bindReadLimitsDependencies, prepareReadLimits } from './read-limits.mjs'
 import { validateDelegationLimits, bindDelegationLimitsDependencies, prepareDelegationLimits } from './delegation-limits.mjs'
 import { validateCommandConfine, commandConfineState, installCommandConfine } from './command-confine.mjs'
@@ -12,11 +11,10 @@ const repeatCompaction = { key: 'repeatCompaction', prepareOrder: 3, sharedFrame
   create: registerRepeatCompaction, dependencyOrder: 9,
   bind: (rule, moduleId, _entries, onOutcome, owner) => bindRepeatCompactionDependencies(rule, moduleId, (action, agent) => owner.status(action, agent), onOutcome),
   prepare: (entries, frame, _preview, owner, context) => { owner.prepare(entries, frame, context) } }
-const readLimits = ACTION_EXAMPLES['host-control']
 const catalog = new Map([
   ['command-confine-passthrough', { scope: 'process', value: true, validate: validateCommandConfine, process: command }],
   ['ptc-disable-node-api', { scope: 'process', value: true, default: true, validate: validatePtcDisableNodeApi, process: ptcDisableNodeApi }],
-  [readLimits.capability, { scope: 'agent', value: readLimits.value, default: true, validate: validateReadLimits,
+  ['file-read-limits', { scope: 'agent', value: { maxLineLength: 10000, maxBytes: 1048576, limit: 20000 }, default: true, validate: validateReadLimits,
     agent: { key: 'readLimits', prepareOrder: 7, needsAssembly: true, preflight: 'before', bind: bindReadLimitsDependencies, prepare: prepareReadLimits, dependencyOrder: 8 } }],
   ['delegation-limits', { scope: 'agent', value: { maxDepth: 10, askTimeout: 300 }, validate: validateDelegationLimits,
     agent: { key: 'delegationLimits', prepareOrder: 8, needsAssembly: true, preflight: 'before', bind: bindDelegationLimitsDependencies, prepare: prepareDelegationLimits, dependencyOrder: 7 } }],

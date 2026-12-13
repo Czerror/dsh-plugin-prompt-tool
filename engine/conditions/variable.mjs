@@ -4,6 +4,9 @@ import { agentOf } from './subject.mjs'
 const OPS = new Set(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte', 'present', 'absent'])
 const SCOPES = new Set(['effective', 'session', 'module', 'global', 'runtime'])
 
+export const VARIABLE_DEFAULTS = Object.freeze({ op: 'eq', scope: 'effective' })
+export const VARIABLE_OPTIONS = Object.freeze({ op: [...OPS], scope: [...SCOPES] })
+
 function numeric(text) {
   if (text.trim().length === 0) return undefined
   const value = Number(text)
@@ -23,11 +26,11 @@ export function createVariablePredicate(options = {}, context = {}) {
   if (typeof key !== 'string' || key.length === 0) {
     throw new TypeError('predicates: variable key must be a non-empty string')
   }
-  const op = options.op ?? 'eq'
+  const op = options.op ?? VARIABLE_DEFAULTS.op
   if (!OPS.has(op)) {
     throw new TypeError(`predicates: variable op must be one of ${[...OPS].join(', ')}`)
   }
-  const scope = options.scope ?? 'effective'
+  const scope = options.scope ?? VARIABLE_DEFAULTS.scope
   if (!SCOPES.has(scope)) {
     throw new TypeError(`predicates: variable scope must be one of ${[...SCOPES].join(', ')}`)
   }

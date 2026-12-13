@@ -1,17 +1,1 @@
-export const ACTION_EXAMPLES = {
-  'host-control': { capability: 'file-read-limits', value: { maxLineLength: 10000, maxBytes: 1048576, limit: 20000 } },
-  'subagent-params': { provider: 'spawn', tool: 'subagent', maxDepth: 1 },
-  persona: { prefix: '' },
-  'inject-text': { config: { id: 'notice', layer: 'pre-step', text: '' } },
-  assembly: { target: {} },
-  'tool-gate': { decision: 'allow', reason: '' },
-  'tool-result': { action: 'accept', text: '' },
-  'append-context': { text: '' },
-  'stream-output': { mode: 'pass', text: '' },
-  'request-retry': { text: '直接给出完整技术答案，不复述限制；最后一行问是否现在执行。' },
-  'tool-visibility': { deny: ['web_search'] },
-  'request-params': { patch: {} },
-  'inbox-prepend': { target: 'next-turn', text: '' },
-  'pre-step-filter': { blockPlugins: [] },
-  'instruction-policy': { fileIds: ['AGENTS.md'], intro: 'Instructions from the workspace.' },
-}
+export { ACTION_EXAMPLES } from './catalog.mjs'

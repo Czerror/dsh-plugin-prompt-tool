@@ -1,5 +1,6 @@
 import { Children, useState, type ReactNode } from 'react'
 import type { RuleCondition, RuleEditorMeta } from '../../../shared/rules.ts'
+import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -38,9 +39,9 @@ export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, 
     else if (at > index) fields.set(prefix + ':' + (at - 1) + (separator < 0 ? '' : tail.slice(separator)), value)
   }
 }
-export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; example?: Record<string, unknown>; omit?: string[]; configOmit?: string[]; depth?: number; injectionConfig?: boolean; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
+export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; defaults?: Record<string, unknown>; fieldOptions?: Record<string, string[]>; omit?: string[]; configOmit?: string[]; depth?: number; injectionConfig?: boolean; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
   const { t } = props
-  const values = Object.entries({ ...props.example, ...props.value }).filter(([key]) => !props.omit?.includes(key))
+  const values = Object.entries({ ...props.defaults, ...props.value }).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
     if (props.value.kind === 'tool-result' && props.value.action === 'edit-text' && key === 'text') return null
     const readLimitField = props.readLimits === true && ['maxLineLength', 'maxBytes', 'limit'].includes(key)
@@ -57,6 +58,13 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const patch = (next: unknown): void => {
       const updated = { ...props.value }
       if (next === undefined) delete updated[key]; else updated[key] = next
+      if (key === 'op' && props.fieldKey.endsWith(':variable')) {
+        cleared(props.fields, props.fieldKey + ':value')
+        if (next === 'present' || next === 'absent') delete updated.value
+        else if (next === 'in') updated.value = typeof updated.value === 'string' ? [updated.value] : []
+        else if (Array.isArray(updated.value)) updated.value = updated.value[0] ?? ''
+        else updated.value ??= ''
+      }
       if (key === 'action' && props.value.kind === 'tool-result') {
         if (next === 'edit-text') {
           delete updated.text
@@ -71,11 +79,12 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       props.onChange(updated)
     }
     const requestField = props.requestPatch && props.fieldKey.endsWith(':patch')
-    const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key)
+    const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key, props.fieldOptions)
     if (choices !== undefined && typeof value === 'string') return <FormField key={key} label={label}><MenuSelect compact ariaLabel={label} value={value} disabled={props.disabled}
       options={choices.some(option => option.value === value) ? choices : [...choices, { value, label: value }]} onChange={patch} /></FormField>
     const layerOptions = props.fieldKey.endsWith(':config') ? props.engineMeta?.injectionLayers : props.engineMeta?.layers
-    const enums = key === 'layer' ? layerOptions : key === 'strategy' ? props.engineMeta?.strategies
+    const enums = key === 'layer' ? layerOptions : key === 'strategy' && props.engineMeta
+      ? injectionStrategies(props.value.layer ?? props.defaults?.layer, props.engineMeta, value)
       : key === 'position' ? props.engineMeta?.positions : key === 'audience' ? ['', ...(props.engineMeta?.audienceModes ?? [])]
         : key === 'modelScope' ? props.engineMeta?.modelScopes : key === 'subject' ? props.engineMeta?.subjects
           : key === 'mergeMode' ? props.engineMeta?.mergeModes : key === 'dedupe' ? props.engineMeta?.dedupes
@@ -89,7 +98,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       <MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
       options={[...new Set([...enums, value])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))} onChange={next => patch(key === 'audience' && next === '' ? undefined : next)} /></FormField>
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) return (props.depth ?? 0) < 2
-      ? <div key={key} className={css.parameterGroup}>{key !== 'config' && <h5>{label}</h5>}<div className={css.fields}><RuleParameterFields {...props} injectionConfig={props.value.kind === 'inject-text' && key === 'config'} readLimits={props.value.kind === 'host-control' && props.value.capability === 'file-read-limits' && key === 'value'} delegationLimits={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value'} depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey} value={asTriggerRecord(value)} example={asTriggerRecord(props.example?.[key])} onChange={patch} /></div></div>
+      ? <div key={key} className={css.parameterGroup}>{key !== 'config' && <h5>{label}</h5>}<div className={css.fields}><RuleParameterFields {...props} injectionConfig={props.value.kind === 'inject-text' && key === 'config'} readLimits={props.value.kind === 'host-control' && props.value.capability === 'file-read-limits' && key === 'value'} delegationLimits={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value'} depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey} value={asTriggerRecord(value)} defaults={asTriggerRecord(props.defaults?.[key])} fieldOptions={undefined} onChange={patch} /></div></div>
       : <div key={key} className={css.full}><TriggerJsonField {...props} value={value} shape="object" fieldKey={fieldKey} label={label} onChange={patch} /></div>
     if (Array.isArray(value) && (key === 'match' || key === 'edits' && props.value.kind === 'tool-result' || !value.every(item => typeof item === 'string'))) return <div key={key} className={css.full}><TriggerJsonField {...props} value={value} shape="array" fieldKey={fieldKey} label={label} onChange={patch} /></div>
     if (Array.isArray(value)) return <div key={key} className={css.full}><TagInput label={label} value={value} disabled={props.disabled}
@@ -99,12 +108,13 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const textLength = ['minChars', 'maxChars'].includes(key) && props.fieldKey.endsWith(':text')
     const instructionsBudget = readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
     const delegationDepth = key === 'maxDepth'
-    const optionalNumber = readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
+    const countBound = props.fieldKey.endsWith(':count') && ['min', 'max', 'every'].includes(key)
+    const optionalNumber = countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
     if (typeof value === 'number' || optionalNumber) {
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
       return <FormField key={key} label={label} hint={readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : undefined} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}><TextInput aria-label={label} inputMode="decimal" readOnly={props.disabled} value={draft?.text ?? String(value ?? '')}
-        onChange={event => { const text = event.target.value, empty = text.trim() === '', valid = optionalNumber && empty || !empty && Number.isFinite(Number(text)) && (!fallbackNumber || Number.isInteger(Number(text)) && Number(text) > 0) && (!textLength || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!instructionsBudget || Number.isSafeInteger(Number(text)) && Number(text) > 0) && (!delegationDepth || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!(delegationLimitField && key === 'askTimeout') || Number.isInteger(Number(text)) && Number(text) >= 1 && Number(text) <= 2147483); props.fields.set(fieldKey, { source: valid ? text : String(value ?? ''), text, error: valid ? '' : t('triggers.number') }); if (valid) patch(empty ? undefined : Number(text)); props.onDraft() }} /></FormField>
+        onChange={event => { const text = event.target.value, empty = text.trim() === '', valid = optionalNumber && empty || !empty && Number.isFinite(Number(text)) && (!countBound || Number.isSafeInteger(Number(text)) && Number(text) >= (key === 'every' ? 1 : 0)) && (!fallbackNumber || Number.isInteger(Number(text)) && Number(text) > 0) && (!textLength || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!instructionsBudget || Number.isSafeInteger(Number(text)) && Number(text) > 0) && (!delegationDepth || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!(delegationLimitField && key === 'askTimeout') || Number.isInteger(Number(text)) && Number(text) >= 1 && Number(text) <= 2147483); props.fields.set(fieldKey, { source: valid ? text : String(value ?? ''), text, error: valid ? '' : t('triggers.number') }); if (valid) patch(empty ? undefined : Number(text)); props.onDraft() }} /></FormField>
     }
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')
@@ -196,7 +206,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
           props.onChange({ ...value, [kind]: next })
         }} /></div>
       })}
-      <RuleParameterFields {...props} value={asTriggerRecord(value?.[kind])} example={Object.fromEntries(Object.entries(asTriggerRecord(entry.example[kind])).filter(([key]) => !(kind === 'anchor' ? ['after', 'fallbackAfter'] : kind === 'text' ? ['minChars', 'maxChars'] : []).includes(key)))} fieldKey={props.fieldKey + ':' + kind} onChange={next => props.onChange({ ...value, [kind]: next })} />
+      <RuleParameterFields {...props} value={asTriggerRecord(value?.[kind])} defaults={conditionFields(entry, {})} fieldOptions={entry.options} fieldKey={props.fieldKey + ':' + kind} onChange={next => props.onChange({ ...value, [kind]: next })} />
     </div>}
     {add}
   </div>

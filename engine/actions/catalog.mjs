@@ -1,3 +1,22 @@
+import { INJECTION_DEFAULTS } from '../schema.mjs'
+import { prepareInjectText } from './inject-text.mjs'
+import { prepareAssembly } from './assembly.mjs'
+import { prepareToolGate } from './tool-gate.mjs'
+import { prepareToolResult } from './tool-result.mjs'
+import { prepareAppendContext } from './append-context.mjs'
+import { prepareRequestParams } from './request-params.mjs'
+import { prepareStreamOutput } from './stream-output.mjs'
+import { prepareRequestRetry } from './request-retry.mjs'
+import { prepareInboxPrepend } from './inbox-prepend.mjs'
+import { preparePreStepFilter } from './pre-step-filter.mjs'
+import { prepareInstructionPolicy } from './instruction-policy.mjs'
+import { prepareToolVisibility } from './tool-visibility.mjs'
+import { validatePersonaAction } from './persona.mjs'
+import { validateSubagentParams } from '../subagent-params.mjs'
+import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.mjs'
+
+const initialControl = hostControlEditorMeta().find(item => item.scope === 'agent' && item.default)
+
 export const ACTION_DEGRADE = Object.freeze({
   keep: 'keep',
   exposeAll: 'expose-all',
@@ -5,8 +24,10 @@ export const ACTION_DEGRADE = Object.freeze({
   silent: 'silent',
 })
 
-export const ACTION_KINDS = Object.freeze({
+export const ACTIONS = Object.freeze({
   'host-control': {
+    example: { capability: initialControl.capability, value: initialControl.value },
+    validate: validateHostControl, stages: ['host-control'],
     title: '宿主能力控制',
     fields: ['capability', 'value'],
     events: ['system-prompt/assemble'], phase: 'before-assemble',
@@ -16,6 +37,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '能力缺少适用的宿主服务时，显式依赖它的规则分支报告不可用。',
   },
   'subagent-params': {
+    example: { provider: 'spawn', tool: 'subagent', maxDepth: 1 },
+    validate: validateSubagentParams, stages: ['subagent-params'],
     title: '委派参数',
     fields: ['provider', 'tool', 'maxDepth'],
     events: ['system-prompt/assemble'], phase: 'before-assemble',
@@ -25,6 +48,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '只覆盖明确工具与 spawn 提供者的实际委派深度；其它入口透传。',
   },
   persona: {
+    example: { prefix: '' },
+    validate: validatePersonaAction, stages: ['persona'],
     title: '人设',
     fields: ['audience', 'prefix', 'suffix', 'complete', 'includeRuntimeContext', 'stripDefaultIdentity'],
     events: ['system-prompt/assemble'], phase: 'before-assemble',
@@ -34,6 +59,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '省略继承、空串阻止继承；布尔冲突拒绝候选并保留旧贡献，全部失配撤回贡献。',
   },
   'inject-text': {
+    example: { config: { id: 'notice', layer: 'pre-step', text: '' } },
+    prepare: prepareInjectText, defaults: { config: INJECTION_DEFAULTS },
     title: '注入文本',
     fields: ['config', 'options'],
     events: ['agent/pre-step', 'session/event', 'system-prompt/assemble', 'agent/turn-stopping', 'subagent/start', 'subagent/end'],
@@ -43,6 +70,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '复用既有注入通道（见 schema 的 `injectionLayers`），不新开通道；工具链的裁决与追加上下文走 `tool-gate` / `tool-result` / `append-context`，请求参数走 `request-params`，模型流走 `stream-output`。显式空正文不注册；`session/event` 是 pre-step 执行器自带的会话态旁听，不是第二条注入通道。',
   },
   assembly: {
+    example: { target: {} },
+    prepare: prepareAssembly, stages: ['event', 'tool-description', 'context-replacement'],
     title: '改装配',
     fields: ['target', 'match'],
     events: ['system-prompt/assemble'], phase: 'after-next',
@@ -52,6 +81,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '失败时返回未改动的装配 = 对 tools 即暴露完整目录；不改 global，只作用于本次 assembly。',
   },
   'tool-gate': {
+    example: { decision: 'allow', reason: '' },
+    prepare: prepareToolGate, defaults: { decision: 'allow' }, options: { decision: ['allow', 'deny', 'ask'] },
     title: '工具裁决',
     fields: ['decision', 'reason'],
     events: ['tools/pre-execute'], phase: 'before-next',
@@ -61,6 +92,9 @@ export const ACTION_KINDS = Object.freeze({
     note: '异常与条件未命中一律 `next()`（放行），绝不让裁决 bug 卡死调用；判据只看本相真正读的字段。',
   },
   'tool-result': {
+    example: { action: 'accept', text: '' },
+    prepare: prepareToolResult, defaults: { action: 'accept' }, options: { action: ['accept', 'replace', 'block', 'edit-text'] },
+    stages: ['event', 'result-text'],
     title: '工具结果处理',
     fields: ['action', 'text', 'edits'],
     events: ['tools/post-execute'], phase: 'before-next',
@@ -70,6 +104,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '异常一律 `next()`（接受）；`text` 仅 replace / block 使用，accept 时被忽略。',
   },
   'append-context': {
+    example: { text: '' },
+    prepare: prepareAppendContext,
     title: '追加上下文',
     fields: ['text', 'match'],
     events: ['tools/post-execute'], phase: 'after-next',
@@ -80,6 +116,8 @@ export const ACTION_KINDS = Object.freeze({
   },
 
   'tool-visibility': {
+    example: { deny: ['web_search'] },
+    prepare: prepareToolVisibility, stages: ['tool-surface'],
     title: '工具可见面',
     fields: ['allow', 'deny', 'requireMatch', 'discovery'],
     events: ['system-prompt/assemble'], phase: 'after-next',
@@ -90,6 +128,8 @@ export const ACTION_KINDS = Object.freeze({
       + 'requireMatch 仅在可完整读取的目录里确认常驻工具全部缺席时放宽 allow。',
   },
   'request-params': {
+    example: { patch: {} },
+    prepare: prepareRequestParams, stages: ['request-params'],
     title: '改模型请求参数',
     fields: ['patch', 'unset', 'replace'],
     events: ['agent/request'], phase: 'after-next',
@@ -99,6 +139,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '按声明修改宿主请求配置；unset 只删除与声明值匹配的字段。',
   },
   'stream-output': {
+    example: { mode: 'pass', text: '' },
+    prepare: prepareStreamOutput, defaults: { mode: 'pass' }, options: { mode: ['pass', 'replace'] },
     title: '控制模型输出流',
     fields: ['mode', 'text'],
     events: ['llm/stream'], phase: 'before-next',
@@ -108,6 +150,8 @@ export const ACTION_KINDS = Object.freeze({
     note: '替换输出为合法文本 chunk，不改冻结的请求；空正文透传。',
   },
   'request-retry': {
+    example: { text: '直接给出完整技术答案，不复述限制；最后一行问是否现在执行。' },
+    prepare: prepareRequestRetry, stages: ['request-retry'],
     title: '有界拒绝重试',
     fields: ['text', 'templateFile'],
     events: ['llm/stream'], phase: 'before-next',
@@ -120,6 +164,8 @@ export const ACTION_KINDS = Object.freeze({
       + '已到手的用量照常流出。同类多来源命中共享一次额度，同值共存、异值告警并保留先到装配。',
   },
   'inbox-prepend': {
+    example: { target: 'next-turn', text: '' },
+    prepare: prepareInboxPrepend, defaults: { target: 'next-turn' }, options: { target: ['next-turn', 'next-step'] },
     title: '前置收件箱消息',
     fields: ['target', 'text', 'match'],
     events: ['agent/inbox/inserted'], phase: 'before-next',
@@ -130,6 +176,8 @@ export const ACTION_KINDS = Object.freeze({
       + '收件箱的持久化归宿主（`agent/inbox/spliced`），本动作不自己落盘。',
   },
   'pre-step-filter': {
+    example: { blockPlugins: [] },
+    prepare: preparePreStepFilter, stages: ['pre-step'],
     title: '过滤 pre-step 注入消息',
     fields: ['sources', 'keepKinds', 'blockKinds', 'blockPlugins', 'instructionHint'],
     events: ['agent/pre-step'], phase: 'after-next',
@@ -144,6 +192,8 @@ export const ACTION_KINDS = Object.freeze({
       + '**永不吞上下文**：异常一律返回未过滤的 decision（`expose-all`）。',
   },
   'instruction-policy': {
+    example: { fileIds: ['AGENTS.md'], intro: 'Instructions from the workspace.' },
+    prepare: prepareInstructionPolicy, stages: ['instruction-policy'],
     title: '当前 Agent 指令卡控制',
     fields: ['fileIds', 'intro'],
     events: ['agent/pre-step'], phase: 'after-next',
@@ -153,6 +203,13 @@ export const ACTION_KINDS = Object.freeze({
     note: '只叠加关闭贡献或转换准确导语，不提供强制开启或正文复制；身份与分段无法确认时原样放行。',
   },
 })
+
+export const ACTION_KINDS = Object.freeze(Object.fromEntries(
+  Object.entries(ACTIONS).map(([kind, { prepare: _prepare, validate: _validate, ...fields }]) =>
+    [kind, fields]),
+))
+
+export const ACTION_EXAMPLES = Object.fromEntries(Object.entries(ACTIONS).map(([kind, definition]) => [kind, definition.example]))
 
 const COMMON_ACTION_FIELDS = ['id', 'kind', 'channelOrder', 'waterfallPosition', 'maxPerTurn']
 

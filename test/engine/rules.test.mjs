@@ -8,11 +8,11 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
-import { compileRules, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
+import { compileRulePlan, compileRules, getRuleEditorMeta, instantiateCompiledRules } from '../../engine/rule-spec.mjs'
 import { compileWhen } from '../../engine/conditions/index.mjs'
 import { registerAction } from '../../engine/actions/index.mjs'
 import { createRuleRuntime, mountRuleSources } from '../../engine/rule-runtime.mjs'
-import { ruleFrame, ruleMatches } from '../../engine/conditions/evaluation.mjs'
+import { ruleFrame, ruleMatches, actionMatches } from '../../engine/conditions/evaluation.mjs'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -88,6 +88,10 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
     { id: 'complete', kind: 'inject-text', config: { id: 'complete', layer: 'system-section', text: 'ALL', params: { complete: true } } },
     { id: 'suppress', kind: 'inject-text', config: { id: 'suppress', layer: 'system-section', text: 'ALL', params: { suppressRuntimeContext: true } } },
   ]) assert.throws(() => compileRules([{ id: 'fixed', if: { phase: { promoted: false } }, then: [action] }]), /registration|when/)
+  const planned = compileRules([{ id: 'edit', then: [
+    { id: 'edit', kind: 'assembly', target: { toolDescriptions: [{ name: 'read', match: 'old', text: 'description' }] } },
+  ] }])[0]
+  assert.ok(planned.actions[0].execution.stages.includes('tool-description'))
   const meta = getRuleEditorMeta()
   const { capability, value } = meta.hostControls.find(item => item.scope === 'process' && item.default)
   assert.deepEqual({ capability, value }, { capability: 'ptc-disable-node-api', value: true })
@@ -100,10 +104,42 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
   const derived = compileRules([{ id: 'two-texts', then: [{ ...example, id: 'first' }, { ...example, id: 'second' }] }])[0]
   assert.deepEqual(derived.actions.map(action => action.compiledConfig.id), ['rule:two-texts:first', 'rule:two-texts:second'])
   for (const { example } of meta.predicates) assert.doesNotThrow(() => compileWhen(example))
-  for (const { kind, example, channel, phase, lifecycle } of meta.actions) {
+  for (const { kind, example, channel, phase, lifecycle, stages } of meta.actions) {
     const [rule] = compileRules([{ id: kind, then: [{ ...example, id: 'action' }] }])
-    assert.deepEqual(rule.actions[0].execution, { channel, phase, lifecycle })
+    assert.deepEqual(rule.actions[0].execution, { channel, phase, lifecycle, stages })
   }
+})
+
+test('共享规则计划独立绑定同名会话，增量编译仍检查跨规则投递冲突', async t => {
+  const root = new Context()
+  await root.plugin(MemorySessionDataService)
+  await root.plugin(SessionProjections)
+  t.after(() => root.fiber.dispose())
+  const source = { id: 'greet', if: { count: { of: 'turn', min: 1 } }, then: [textAction('notice', 'hello')] }
+  const plan = compileRulePlan([source])
+  assert.doesNotThrow(() => structuredClone(compileRulePlan([{ ...source, id: 'constructor' }], { ruleRevisions: {}, configOrder: {} })))
+  const [first] = instantiateCompiledRules(plan)
+  const expanded = compileRulePlan([source, { id: 'sibling', then: [textAction('extra', 'extra')] }], {}, plan)
+  assert.equal(instantiateCompiledRules(expanded, undefined, [first])[0], first)
+  const changed = compileRulePlan([source], { configOrder: { greet: 100 } }, expanded)
+  assert.equal(changed[0].actions[0].channelOrder, 100)
+  const [second] = instantiateCompiledRules(structuredClone(plan))
+  const active = await createUnpublishedSession(root, { id: 'reused' })
+  active.append('turn/start', { turn: 1 })
+  const empty = await createUnpublishedSession(root, { id: 'reused' })
+  assert.equal(ruleMatches(first, ruleFrame('agent/request', [{ agent: { session: active } }])), true)
+  assert.equal(ruleMatches(second, ruleFrame('agent/request', [{ agent: { session: empty } }])), false)
+  assert.throws(() => compileRulePlan([source, { ...source, id: 'duplicate' }], {}, plan), /duplicate prompt config/)
+  const [branch] = compileRules([{ id: 'branch', then: [
+    { if: { session: { type: 'turn/start', present: true } }, then: [textAction('yes', 'Y')], else: [textAction('no', 'N')] },
+  ] }])
+  const frame = () => ruleFrame('agent/pre-step', [{ agent: { session: empty } }])
+  const initial = frame()
+  const [yes, no] = branch.actions.map(action => ({ rule: branch, ...action }))
+  assert.equal(actionMatches(yes, initial), false)
+  empty.append('turn/start', { turn: 1 })
+  assert.equal(actionMatches(no, initial), true, '同一帧的另一分支沿用已判定的条件')
+  assert.equal(actionMatches(yes, frame()), true, '新帧重新读取会话')
 })
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {
@@ -341,6 +377,8 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
     dispose()
   }
   const matchingRule = when => compileRules([{ id: 'known-facts', if: when, then: [{ id: 'request', kind: 'request-params', patch: {} }] }])[0]
+  const unrelated = ruleFrame('agent/request', [{ name: 'bash', source: { kind: 'user' }, resultText: 'text' }, {}])
+  for (const condition of missingFacts) assert.equal(ruleMatches(matchingRule(condition), unrelated), false, '同名参数不能补齐当前通道缺少的事实')
   assert.equal(ruleMatches(matchingRule(missingFacts[1]), ruleFrame('tools/post-execute', [{ agent: actor(), name: 'bash' }, { content: [] }])), true, '合法空工具结果是已知空文本，不是缺事实')
   assert.equal(ruleMatches(matchingRule({ not: { source: { plugin: 'blocked' } } }), ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source: { kind: 'user' }, content: [] } }])), true, '已知source对象明确没有plugin可以判断')
 })

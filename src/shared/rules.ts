@@ -1,3 +1,4 @@
+import type { RuleEditorMeta as RuntimeRuleEditorMeta, RuleParameterMeta } from '../../engine/rule-spec.mjs'
 import type { InjectionPoint } from './engine-capabilities.ts'
 import type { PublicationFields } from './publication.ts'
 
@@ -52,18 +53,12 @@ export interface RulesRequest {
 }
 
 export interface RuleEditorMeta {
-  hostControls?: import('../../engine/rule-spec.mjs').RuleEditorMeta['hostControls']
-  injectionPoints?: Record<string, { channel: string; phase: string }>
-  predicates: Array<{ kind: string; example: Record<string, unknown> }>
+  hostControls?: RuntimeRuleEditorMeta['hostControls']
+  injectionPoints?: RuntimeRuleEditorMeta['injectionPoints']
+  predicates: RuleParameterMeta[]
   composites: string[]
-  actions: Array<{
-    kind: string
-    example: Record<string, unknown>
-    channel: string
-    phase: string
-    supportsWhen: boolean
-    lifecycle?: 'event' | 'registration'
-  }>
+  actions: Array<RuleParameterMeta & Pick<RuntimeRuleEditorMeta['actions'][number], 'channel' | 'phase' | 'supportsWhen'> &
+    Partial<Pick<RuntimeRuleEditorMeta['actions'][number], 'lifecycle' | 'stages' | 'degrade' | 'possibleStages'>>>
   waterfallPositions: string[]
 }
 
