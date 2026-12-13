@@ -358,7 +358,9 @@ export function restoreModuleRules(directory: string): void {
   if (dirname(dir) === canonicalDirectory(packageModulesDir())) return
   const rules = join(dir, RULES_DIR)
   withModuleLock(dirname(dir), basename(dir), () => {
-    if (modulePathExists(rules) || recoverMissingRules(dir) || !modulePathExists(join(dir, MODULE_DEFINITION_FILE))) return
+    if (modulePathExists(rules)) return
+    if (recoverMissingRules(dir, backup => validateRulesBackup(backup, basename(dir)))) return
+    if (!modulePathExists(join(dir, MODULE_DEFINITION_FILE))) return
     const identity = moduleDirectoryIdentity(dir)
     const { text } = readDefinitionText(dir)
     const snapshot = snapshotFromText(dir, text)
@@ -443,9 +445,9 @@ export function readNamedModuleMeta(directory: string, verifyBytes = false) {
 }
 
 type NamedYaml = { doc: ReturnType<typeof parseDocument>; value: unknown; textRevision: string }
-function readNamedYaml(dir: string, file: string, previous?: NamedYaml): NamedYaml {
+function readNamedYaml(rules: string, file: string, previous?: NamedYaml): NamedYaml {
   try {
-    const bytes = readNamedRuleBytes(namedRulesDirectory(dir), file)
+    const bytes = readNamedRuleBytes(rules, file)
     const textRevision = revisionOf(bytes)
     if (previous?.textRevision === textRevision) return previous
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
@@ -466,11 +468,18 @@ function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings 
   }
   const cached = settingsCache.get(dir)
   if (!verifyBytes && cached?.stamp === stamp) return cached.settings
-  const yaml = readNamedYaml(dir, RULES_SETTINGS_FILE, cached?.settings)
+  const yaml = readNamedYaml(namedRulesDirectory(dir), RULES_SETTINGS_FILE, cached?.settings)
   if (cached && yaml === cached.settings) {
     cached.stamp = stamp
     return cached.settings
   }
+  const settings = parseNamedSettings(yaml)
+  if (settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
+  settingsCache.set(dir, { stamp, settings })
+  return settings
+}
+
+function parseNamedSettings(yaml: NamedYaml): NamedSettings {
   const { doc, value, textRevision } = yaml
   const states = doc.get('rules', true)
   if (!record(value) || !record(value.module)) throw new ModuleWriteError('_settings.yml 缺少 module 定义，请重新安装或导入模块')
@@ -490,17 +499,21 @@ function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings 
     rules.set(id, Object.fromEntries(['order', 'enabled', 'group', 'groupScope', 'exclusive']
       .filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]])) as unknown as RuleSettings)
   }
-  const settings = { doc, value, textRevision, module: value.module, rules, variablesEnabled: value.variablesEnabled !== false,
+  return { doc, value, textRevision, module: value.module, rules, variablesEnabled: value.variablesEnabled !== false,
     revision: digest([Array.from(rules), value.variablesEnabled !== false]) }
-  if (settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
-  settingsCache.set(dir, { stamp, settings })
-  return settings
+}
+
+function validateRulesBackup(backup: string, moduleId: string): void {
+  const settings = parseNamedSettings(readNamedYaml(backup, RULES_SETTINGS_FILE))
+  if (settings.module.id !== undefined && settings.module.id !== moduleId) throw new ModuleWriteError('规则备份的模块身份不匹配')
+  assertVariableValues(readNamedYaml(backup, RULES_VARIABLES_FILE).value)
+  for (const id of settings.rules.keys()) readNamedRuleBody(backup, id)
 }
 
 type NamedBody = NamedYaml & { content: RuleContent; revision: string }
-export function readNamedRuleBody(dir: string, id: string, previous?: NamedBody): NamedBody {
+export function readNamedRuleBody(rules: string, id: string, previous?: NamedBody): NamedBody {
   const name = id + '.yml'
-  const yaml = readNamedYaml(dir, name, previous)
+  const yaml = readNamedYaml(rules, name, previous)
   if (yaml === previous) return previous
   const { value } = yaml
   if (!record(value) || value.id !== id) throw new ModuleWriteError(name + '：规则身份不匹配')
@@ -510,7 +523,7 @@ export function readNamedRuleBody(dir: string, id: string, previous?: NamedBody)
 
 type NamedVariables = NamedYaml & { value: Record<string, string>; revision: string }
 export function readNamedVariables(dir: string, previous?: NamedVariables): NamedVariables {
-  const yaml = readNamedYaml(dir, RULES_VARIABLES_FILE, previous)
+  const yaml = readNamedYaml(namedRulesDirectory(dir), RULES_VARIABLES_FILE, previous)
   if (yaml === previous) return previous
   const { doc, value, textRevision } = yaml
   try { assertVariableValues(value) } catch (error) {
@@ -555,7 +568,8 @@ function readNamedDefinition(directory: string, validateRules: boolean, previous
   if (!settings) return snapshotFromDocument(meta.dir, meta.text, () => meta.doc, meta.source, {}, undefined, validateRules)
   const previousDocuments = previous?.dir === meta.dir ? namedDocuments.get(previous) : undefined
   const variables = readNamedVariables(meta.dir, previousDocuments?.variables)
-  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(meta.dir, id, previousDocuments?.bodies.get(id))]))
+  const rulesDir = namedRulesDirectory(meta.dir)
+  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(rulesDir, id, previousDocuments?.bodies.get(id))]))
   const source = namedSource(settings, variables.value, bodies)
   const generation = namedDefinitionRevision(settings, variables, id => bodies.get(id)!.textRevision)
   const snapshot = snapshotFromDocument(meta.dir, undefined, () => {

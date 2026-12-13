@@ -3,8 +3,8 @@ import { dirname, join, resolve } from 'node:path'
 import { isModuleId } from '../shared/module-ids.ts'
 import { assertModuleId, assertModuleTree, canonicalModulesRoot, modulePathExists } from './module-install.ts'
 import { directoryVersionOf } from './preview-revision.ts'
-import { assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
-import { isRulesSwapStage, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
+import { assertPlain, directoryKey, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { isRulesSwapStage, RULES_DIR } from './paths.ts'
 
 const installStageName = /^\.(.+)\.install-[A-Za-z0-9]{6}$/
 
@@ -90,7 +90,7 @@ function cleanupStage(stage: string): string | undefined {
   }
 }
 
-export function recoverMissingRules(dir: string): boolean {
+export function recoverMissingRules(dir: string, validate: (backup: string) => void): boolean {
   const rules = join(dir, RULES_DIR)
   if (modulePathExists(rules)) return false
   const backups: string[] = []
@@ -107,8 +107,8 @@ export function recoverMissingRules(dir: string): boolean {
   const previous = backups[0]!
   const stage = dirname(previous)
   assertPlain(previous, true)
-  assertPlain(join(previous, RULES_SETTINGS_FILE))
   assertModuleTree(stage)
+  validate(previous)
   if (modulePathExists(rules)) return false
   renameSync(previous, rules)
   if (readdirSync(stage).every(name => name === RULES_DIR)) cleanupStage(stage)
@@ -132,7 +132,7 @@ function replaceDirectory(target: string, candidate: string, backup: string) {
 export function swapModuleRules(dir: string, apply: (stage: string) => void, verify: () => void): void {
   const rules = join(dir, RULES_DIR)
   assertPlain(rules, true)
-  const rulesVersion = () => directoryVersionOf(dir, name => name === RULES_DIR)
+  const rulesVersion = () => directoryVersionOf(dir, name => directoryKey(name) === RULES_DIR)
   const version = rulesVersion()
   const stage = mkdtempSync(join(dir, '.rules-swap-'))
   const candidate = join(stage, RULES_DIR)

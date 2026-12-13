@@ -30,7 +30,8 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     if (!settings) return undefined
     const state = settings.rules.get(id)
     if (!state) throw conflict(id)
-    const before = readNamedRuleBody(dir, id)
+    const rulesDir = namedRulesDirectory(dir)
+    const before = readNamedRuleBody(rulesDir, id)
     if (before.revision !== expectedRevisions.rules![id]) throw conflict(id)
     const { order, ...fields } = state
     const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = edit.rule!
@@ -63,7 +64,6 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const ruleRevision = changed ? ruleValueRevision(content) : before.revision
     const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
-    const rulesDir = namedRulesDirectory(dir)
     const definitionRevision = namedDefinitionRevision(settings, variables, member =>
       member === id ? targetRevision : revisionOf(readNamedRuleBytes(rulesDir, member + '.yml')))
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
