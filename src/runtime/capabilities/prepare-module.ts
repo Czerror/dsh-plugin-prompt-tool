@@ -7,7 +7,7 @@ import { loadModuleSpec, type ModuleSpec } from '../../host/module-spec.ts'
 import { modelRequestRules } from '../../host/prompt-configs.ts'
 import { restoreModuleRules, rulePromptConfigOptions } from '../../host/module-slices.ts'
 import { readConfigOrder } from '../../host/module-config-order.ts'
-import { disabledCapability, isCapabilityDisabled, prepareCapabilities, selectCapabilities, type CapabilityRequest, type PreparedCapability } from './prepare-providers.ts'
+import { capabilitiesForAudience, disabledCapability, isCapabilityDisabled, prepareCapabilities, selectCapabilities, type CapabilityRequest, type PreparedCapability } from './prepare-providers.ts'
 
 export interface ModuleSelection {
   modules: CapabilityRequest[]
@@ -115,7 +115,7 @@ function disabledToolPolicy(moduleId: string, modules: PreparedCapability[]): Ru
 }
 
 export function forAudience(definition: PreparedAssembly, audience: RuleAudience, previous?: PreparedAssembly): PreparedAssembly {
-  const modules = definition.modules.filter(item => !item.audience || item.audience === audience)
+  const modules = capabilitiesForAudience(definition.modules, audience)
   const selected = definition.ruleAudiences.has(audience) ? definition.plan : []
   const policy = disabledToolPolicy(definition.moduleId, modules)
   const rules = instantiateCompiledRules([...selected, ...policy], undefined, previous?.rules)
@@ -153,7 +153,7 @@ function restrictRetrieval(previous: PreparedCapability, next: CapabilityRequest
 }
 
 export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSelection, audience: RuleAudience): PreparedAssembly {
-  const desired = new Map(requested.modules.filter(row => !row.audience || row.audience === audience).map(row => [row.id, row]))
+  const desired = new Map(capabilitiesForAudience(requested.modules, audience).map(row => [row.id, row]))
   const retained: PreparedCapability[] = []
   let changed = false
   for (const row of previous.modules) {

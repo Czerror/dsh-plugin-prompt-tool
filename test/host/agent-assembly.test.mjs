@@ -81,6 +81,31 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
+test('生成恢复按旧配置与声明受众的交集生效，状态与实际流一致', async t => {
+  const id = 'recovery-audience'
+  const moduleConfigs = { 'generation-recovery': { audience: 'main', silentReasoningChars: 3 } }
+  installFixture(id, { id, modules: ['generation-recovery'], moduleConfigs })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  const main = await makeAgent('recovery-main'), child = await makeAgent('recovery-child', 1)
+  const output = async agent => {
+    const stream = root.waterfall(scopeTarget(agent, agent), 'llm/stream', { sessionId: agent.id },
+      () => [{ type: 'reasoning-delta', index: 0, text: 'abcdef' }])
+    return (await Array.fromAsync(stream))[0].text
+  }
+  const states = () => runtime.capabilityStatus(id).map(row => [row.agentId, row.state])
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abc', 'abcdef'])
+  assert.deepEqual(states(), [[main.id, 'mounted'], [child.id, 'disabled']])
+  const capabilities = [{ use: 'plugin.generation-recovery', audience: 'subagent' }]
+  installFixture(id, { id, capabilities, moduleConfigs })
+  await runtime.refresh(id)
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abcdef', 'abcdef'])
+  assert.deepEqual(states(), [[child.id, 'disabled']])
+  installFixture(id, { id, capabilities: [{ ...capabilities[0], with: { silentReasoningChars: 3 } }] })
+  await runtime.refresh(id)
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abcdef', 'abc'])
+  assert.deepEqual(states(), [[child.id, 'mounted']])
+})
+
 test('关闭一个来源的呈现配置不影响其他来源，继承的工具根撤回后等待宿主重选', async t => {
   const enabled = ['presentation-off', 'presentation-on']
   for (const id of enabled) installFixture(id, {

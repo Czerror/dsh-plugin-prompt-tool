@@ -60,7 +60,6 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     detail = reason
     notify(next, reason)
   }
-  if (mode === 'disable') return report('disabled')
   const dynamic = ['official.web', 'official.document', 'official.agent-team'].includes(definition.use)
   const checkVisibility = (mounted: boolean, snapshot: ReturnType<typeof visibleTools>, sharingDiscovery = false): boolean => {
     if (!names.length) return !mounted

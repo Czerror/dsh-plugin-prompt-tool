@@ -155,7 +155,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (refresh) refreshVisibility()
       for (const slot of active.values()) {
         if (!slot.owners.includes(source)) continue
-        if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited'].includes(slot.state)) return false
+        if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited', 'disabled'].includes(slot.state)) return false
       }
       return true
     },
@@ -169,7 +169,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
           tools: slot.capability.tools, detail: slot.detail })
       }
       for (const row of source.modules) if (isCapabilityDisabled(row)) {
-        result.push({ ...common, use: row.use, state: 'disabled', tools: row.tools })
+        result.push({ ...common, use: row.use, state: 'disabled', tools: row.tools, detail: row.disabledReason })
       }
       return result
     },
