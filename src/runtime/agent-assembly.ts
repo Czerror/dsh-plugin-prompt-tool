@@ -13,7 +13,7 @@ import { createPublicationQueue } from './publication/queue.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
 import type { PersonaCapture } from './persona-registration.ts'
 import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '../host/config-store.ts'
-import { readLayerSettings } from '../host/module-layer-settings.ts'
+import { ModuleLayerSettingsError, readLayerSettings } from '../host/module-layer-settings.ts'
 import { isDelegated } from '../../engine/shared.mjs'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 import { createAgentMounts, type MountedAgent } from './publication/agent-mounts.ts'
@@ -53,7 +53,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const processSources = new Map<string, PreparedAssembly>()
   const lastGood = new WeakMap<Agent, Map<string, PreparedAssembly>>()
   const sourceInputs = new WeakMap<PreparedAssembly, { signature: string; generation: string; version: string; dependencies: ReadonlyMap<string, string> }>()
-  const isBroken = (error: unknown): boolean => error instanceof ModuleWriteError && error.code === 'module-broken'
+  const isBroken = (error: unknown): boolean => error instanceof ModuleLayerSettingsError
+    || (error instanceof ModuleWriteError && (error.status === 400 || error.status === 403))
   const rejectedVersions = new WeakMap<Agent, Map<string, Map<string, string>>>()
   const knownAgents = new Set<Agent>()
   const watched = new Map<string, () => void>()
