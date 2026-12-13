@@ -749,7 +749,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           <h2 id={settingsTitleId} ref={settingsHeading} tabIndex={-1}>{settingsModule.name || settingsModule.id}</h2>
           <small>{translateLabel(t, LAYER_LABEL_KEYS, activeSettings.layer)}</small>
         </div>
-        <Button icon aria-label={t('rules.closePanel', { name: t('form.navigation.settings') })} onClick={() => closeSettings(true)}><IconCloseFillRegular /></Button>
+        <Button icon data-action-hint={activeSettings.layer === 'tool-pipeline' ? '' : undefined}
+          aria-label={t('rules.closePanel', { name: t('form.navigation.settings') })} onClick={() => closeSettings(true)}><IconCloseFillRegular /></Button>
       </header>
       <div className={css.inspectorBody}>{props.renderModuleSettings?.(settingsModule.id, activeSettings.layer, create.openToolsForModule)}</div>
     </aside>}

@@ -52,7 +52,7 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
     commit(rows.map(([name, spec], at) => at === index ? [key ?? name, patchToolParameter(asRecord(spec), changes)] : [name, spec]))
   }
   return (
-    <div className={styles.configFieldStack}>
+    <div className={`${styles.configFieldStack} ${styles.parameters}`}>
       <div className={styles.customToolActions}>
         <span className={styles.configFieldLabel}>{t('toolEditor.params.label')}</span>
         <Button aria-label={t('toolEditor.params.add')} data-action-hint=""
@@ -148,6 +148,7 @@ export function CustomToolEditor(props: {
   const { tool, index, t, disabled } = props
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const removeButton = useRef<HTMLButtonElement>(null)
+  const timeoutId = useId()
   const timeoutKey = `${String(tool.id ?? index)}:timeout`
   const timeoutRetained = props.fieldDrafts?.get(timeoutKey)
   const [timeoutDraft, setTimeoutDraft] = useState<string | undefined>(timeoutRetained?.text)
@@ -187,17 +188,15 @@ export function CustomToolEditor(props: {
         confirmLabel={t('toolEditor.confirmRemove')} cancelLabel={t('toolEditor.cancel')}
         returnFocusRef={removeButton}
         onConfirm={props.onRemove} onCancel={() => setConfirmingDelete(false)} />}
-      <div className={styles.identity}>
-        <FormField label={t('toolEditor.field.id')}>
-          <TextInput aria-label={t('toolEditor.field.idAria')} value={id} spellCheck={false}
-            onChange={(e) => props.onPatch({ id: e.target.value })} />
-        </FormField>
-        <FormField label={t('toolEditor.field.name')}>
-          <TextInput aria-label={t('toolEditor.field.nameAria')} value={name} spellCheck={false} placeholder="my_tool"
-            onChange={(e) => props.onPatch({ name: e.target.value })} />
-        </FormField>
-      </div>
-      <FormField label={t('toolEditor.field.description')}>
+      <FormField className={styles.inlineField} label={t('toolEditor.field.id')}>
+        <TextInput aria-label={t('toolEditor.field.idAria')} value={id} spellCheck={false}
+          onChange={(e) => props.onPatch({ id: e.target.value })} />
+      </FormField>
+      <FormField className={styles.inlineField} label={t('toolEditor.field.name')} hintMode="tooltip" hint={t('toolEditor.field.nameHint')}>
+        <TextInput aria-label={t('toolEditor.field.nameAria')} value={name} spellCheck={false} placeholder="my_tool"
+          onChange={(e) => props.onPatch({ name: e.target.value })} />
+      </FormField>
+      <FormField className={styles.inlineField} label={t('toolEditor.field.description')} hintMode="tooltip" hint={t('toolEditor.field.descriptionHint')}>
         <textarea className={styles.configTextarea} rows={2} aria-label={t('toolEditor.field.descriptionAria')} value={description} spellCheck={false}
           placeholder={t('toolEditor.field.descriptionPlaceholder')}
           onChange={(e) => props.onPatch({ description: e.target.value })} />
@@ -209,12 +208,12 @@ export function CustomToolEditor(props: {
       </FormField>
       {kind === 'shell' && (
         <>
-          <FormField label="command" hint={t('toolEditor.field.command.hint')}>
+          <FormField label={t('toolEditor.field.command')} hint={t('toolEditor.field.command.hint')}>
             <textarea className={styles.configTextarea} rows={3} aria-label={t('toolEditor.field.commandAria')} spellCheck={false}
               value={typeof execute.command === 'string' ? execute.command : ''} placeholder="Write-Output {{args.x}}"
               onChange={(e) => patchExecute({ command: e.target.value })} />
           </FormField>
-          <FormField className={styles.inlineField} label="shell" hintMode="tooltip" hint={t('toolEditor.field.shell.hint')}>
+          <FormField className={styles.inlineField} label={t('toolEditor.field.shell')} hintMode="tooltip" hint={t('toolEditor.field.shell.hint')}>
             <MenuSelect compact disabled={disabled} ariaLabel="shell"
               value={typeof execute.shell === 'string' ? execute.shell : 'pwsh'}
               options={SHELLS.map((shell) => ({ value: shell, label: shell }))}
@@ -224,12 +223,12 @@ export function CustomToolEditor(props: {
       )}
       {kind === 'http' && (
         <>
-          <FormField label="url" hintMode="tooltip" hint={t('toolEditor.field.url.hint')}>
+          <FormField className={styles.inlineField} label={t('toolEditor.field.url')} hintMode="tooltip" hint={t('toolEditor.field.url.hint')}>
             <TextInput aria-label={t('toolEditor.field.urlAria')} spellCheck={false}
               value={typeof execute.url === 'string' ? execute.url : ''} placeholder="https://…/{{args.q}}"
               onChange={(e) => patchExecute({ url: e.target.value })} />
           </FormField>
-          <FormField className={styles.inlineField} label="method">
+          <FormField className={styles.inlineField} label={t('toolEditor.field.method')}>
             <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.methodAria')}
               value={typeof execute.method === 'string' ? execute.method : 'GET'}
               options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
@@ -238,7 +237,7 @@ export function CustomToolEditor(props: {
         </>
       )}
       {kind === 'delegate' && (
-        <FormField label={t('toolEditor.field.delegate')} hintMode="tooltip" hint={t('toolEditor.field.delegate.hint', { names: BUILTIN_TOOL_NAMES.join(' / ') })}>
+        <FormField className={styles.inlineField} label={t('toolEditor.field.delegate')} hintMode="tooltip" hint={t('toolEditor.field.delegate.hint', { names: BUILTIN_TOOL_NAMES.join(' / ') })}>
           <TextInput aria-label={t('toolEditor.field.delegateAria')} spellCheck={false}
             value={typeof execute.tool === 'string' ? execute.tool : ''} placeholder={MODULE_TOOL_NAMES.rulesEdit}
             onChange={(e) => patchExecute({ tool: e.target.value })} />
@@ -246,19 +245,19 @@ export function CustomToolEditor(props: {
       )}
       {kind === 'fs' && (
         <>
-          <FormField className={styles.inlineField} label="action">
+          <FormField className={styles.inlineField} label={t('toolEditor.field.action')}>
             <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.fsActionAria')}
               value={typeof execute.action === 'string' && (FS_ACTIONS as readonly string[]).includes(execute.action) ? execute.action : 'read'}
               options={FS_ACTIONS.map((action) => ({ value: action, label: action }))}
               onChange={(value) => patchExecute({ action: value })} />
           </FormField>
-          <FormField label="path" hint={t('toolEditor.field.path.hint')}>
+          <FormField className={styles.inlineField} label={t('toolEditor.field.path')} hint={t('toolEditor.field.path.hint')}>
             <TextInput variant="directory" compact aria-label={t('toolEditor.field.pathAria')} spellCheck={false}
               value={typeof execute.path === 'string' ? execute.path : ''} placeholder="data/{{args.name}}.json"
               onChange={(e) => patchExecute({ path: e.target.value })} />
           </FormField>
           {(execute.action === 'write' || execute.action === 'append' || String(execute.action).includes('{{args.')) && (
-            <FormField label="content" hint={t('toolEditor.field.content.hint')}>
+            <FormField label={t('toolEditor.field.content')} hint={t('toolEditor.field.content.hint')}>
               <textarea className={styles.configTextarea} rows={4} aria-label={t('toolEditor.field.contentAria')} spellCheck={false}
                 value={typeof execute.content === 'string' ? execute.content : ''}
                 onChange={(event) => patchExecute({ content: event.target.value })} />
@@ -267,7 +266,7 @@ export function CustomToolEditor(props: {
         </>
       )}
       {kind === 'ask-user' && (
-        <FormField label={t('toolEditor.field.question')}>
+        <FormField className={styles.inlineField} label={t('toolEditor.field.question')}>
           <TextInput aria-label={t('toolEditor.field.questionAria')} spellCheck={false}
             value={typeof execute.question === 'string' ? execute.question : ''} placeholder={t('toolEditor.field.questionPlaceholder')}
             onChange={(e) => patchExecute({ question: e.target.value })} />
@@ -284,8 +283,11 @@ export function CustomToolEditor(props: {
       <ToolJsonField t={t} drafts={props.fieldDrafts} draftKey={`${id}:output`} label={t('toolEditor.json.output')} value={asRecord(tool.output)} onChange={(output) => props.onPatch({
         output: Object.keys(output).length > 0 ? output : { schema: { type: 'object', additionalProperties: true } },
       })} />
-      <FormField className={styles.inlineField} label="timeoutMs" hintMode="tooltip" hint={t('toolEditor.timeout.hint')} error={timeoutError}>
-        <TextInput type="text" inputMode="decimal" aria-label={t('toolEditor.timeoutAria')}
+      <div className={styles.inlineField} data-control="number">
+        <label htmlFor={timeoutId}>{t('param.timeoutMs')}</label>
+        <TextInput id={timeoutId} type="text" inputMode="numeric" aria-label={t('toolEditor.timeoutAria')} placeholder={t('param.defaultValue')}
+          data-action-hint={timeoutError ? undefined : t('toolEditor.timeout.hint')}
+          aria-invalid={!!timeoutError} aria-describedby={timeoutError ? `${timeoutId}-error` : undefined}
           value={timeoutDraft ?? String(tool.timeoutMs ?? '')}
           onChange={(event) => { setTimeoutDraft(event.target.value); setTimeoutError(''); props.fieldDrafts?.set(timeoutKey, { source: String(tool.timeoutMs ?? ''), text: event.target.value, error: '' }) }}
           onBlur={() => {
@@ -301,7 +303,9 @@ export function CustomToolEditor(props: {
             props.fieldDrafts?.delete(timeoutKey)
             setTimeoutDraft(undefined)
           }} />
-      </FormField>
+        <span aria-hidden="true">{t('param.milliseconds')}</span>
+        {timeoutError && <small className={styles.configFieldError} role="alert" id={`${timeoutId}-error`}>{timeoutError}</small>}
+      </div>
     </fieldset>
   )
 }

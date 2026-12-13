@@ -132,6 +132,18 @@ export function LayerSettingsContent(props: {
   if (params.length === 0 && capabilities.length === 0 && assets.length === 0 && pendingAdds.length === 0) return null
   const variables = wantsVariables ? store.moduleVariables(moduleId) : undefined
   const afterDeclared = (): void => { void store.load({ silent: true }) }
+  const capabilityList = capabilities.some(card => matches(card.id)) && (
+    <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
+      <h4 className={css.groupTitle}>{t(toolPipeline ? 'modules.layer.declaredTools' : 'modules.layer.assembled')}</h4>
+      <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
+        if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
+        const use = byLegacy.get(id)?.use ?? id
+        return <li key={id} className={css.capabilityRow} data-layer-capability={id}>
+          {toolPipeline ? use : t('modules.layer.capability', { id: use })}
+        </li>
+      })}</ul>
+    </section>
+  )
   return (
     <div className={css.settings} data-layer-settings-content={layer}>
       {moduleSettings === undefined && <div className={css.actions}>
@@ -149,28 +161,18 @@ export function LayerSettingsContent(props: {
           </Button>
         </section>
       ))}
+      {toolPipeline && capabilityList}
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>
-          {card !== 'tool-git-bash' && card !== 'tool-config-engine' &&
+          {!toolPipeline &&
             <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}</h4>}
           <div className={css.paramFields} data-layer-param-fields={card}>
             <EngineParamFields store={store} moduleId={moduleId} card={card} t={t} audience={props.audience} instanceId={`${instanceId}-${props.audience ?? 'shared'}-${card}`} />
           </div>
         </section>
       ))}
-      {capabilities.some(card => matches(card.id)) && (
-        <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
-          <h4 className={css.groupTitle}>{t(toolPipeline ? 'modules.layer.declaredTools' : 'modules.layer.assembled')}</h4>
-          <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
-            if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
-            const use = byLegacy.get(id)?.use ?? id
-            return <li key={id} className={css.capabilityRow} data-layer-capability={id}>
-              {toolPipeline ? use : t('modules.layer.capability', { id: use })}
-            </li>
-          })}</ul>
-        </section>
-      )}
+      {!toolPipeline && capabilityList}
       {assets.map((id) => (
         <section key={id} hidden={!matches(id)} className={css.asset} data-layer-asset={id} aria-label={t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
           {id === 'variables' && variables !== undefined && (

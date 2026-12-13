@@ -97,40 +97,78 @@
 .asset { min-width: 0; }
 
 .settings[data-layer-settings-content='tool-pipeline'] {
-  --pt-label-width: min(6.5rem, 34cqi);
-  gap: 8px;
-  > :not([hidden], :empty) ~ :is(.group, .asset) { padding-top: 8px; }
-  .paramFields { gap: 6px; }
-  [data-layer-param-fields='tool-git-bash'] > [data-param-key],
-  [data-control='switch'],
-  [data-layer-capabilities] {
+  --pt-label-width: min(5.5rem, 26cqi);
+  --pt-section-heading: 500 13px/20px var(--dsw-font-family, system-ui, sans-serif);
+  gap: 6px;
+  > :not([hidden], :empty) ~ :is(.group, .asset) { padding-top: 0; border-top: 0; }
+  :is(input, textarea)::placeholder { opacity: 1; color: var(--pt-muted); }
+  [data-layer-capabilities]:not([hidden]),
+  [data-layer-param-group='tool-config-engine'] { padding-inline: 9px; }
+  [data-layer-capabilities]:not([hidden]),
+  .paramFields > [data-param-key]:not([data-control='list']) {
     display: grid;
     flex-basis: 100%;
     grid-template-columns: var(--pt-label-width) minmax(0, 1fr);
     align-items: center;
     gap: 4px 8px;
-    font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif);
+    min-block-size: 28px;
   }
-  [data-control='switch'] button { justify-self: end; }
-  [data-layer-param-fields='tool-git-bash'] input { align-self: center; }
+  [data-layer-capabilities] .groupTitle { margin: 0; font-size: 12px; line-height: 18px; }
+  .capabilities { flex-flow: row wrap; gap: 2px 10px; }
+  .capabilityRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    color: var(--pt-muted);
+    overflow-wrap: anywhere;
+  }
+  .capabilityRow button { color: var(--pt-danger); }
+  .paramFields:not([data-layer-param-fields='tool-config-engine']) {
+    padding: 0 8px 8px;
+    gap: 5px;
+    border: 1px solid var(--pt-border);
+    border-radius: var(--dsw-radius-sm, 8px);
+    > [data-control='switch'] {
+      display: flex;
+      flex-basis: calc(100% + 16px);
+      max-width: none;
+      padding: 2px 8px;
+      margin: 0 -8px 2px;
+      background: var(--pt-fill);
+      border-block-end: 1px solid var(--pt-border);
+      border-radius: 7px 7px 0 0;
+      flex-direction: row;
+      h4 { display: flex; align-items: center; gap: 7px; margin: 0 auto 0 0; font: var(--pt-section-heading); }
+      svg { color: var(--pt-muted); }
+      > span { color: var(--pt-muted); }
+      &:has([aria-checked=true]) > span { color: var(--pt-success); }
+    }
+  }
+  .paramFields [role=alert] { font-size: 12px; line-height: 18px; color: var(--pt-danger); }
   [data-control='number'] [role=alert] { grid-column: 2; }
+  [data-control='select'] button[aria-haspopup=menu],
   [data-control='number'] > input,
   [data-param-key='gitBashExecutable'] input {
+    grid-area: 1 / 2;
     width: 100%;
     max-width: 100%;
     min-width: 0;
     border-color: var(--pt-border);
     background: var(--pt-fill);
+    &:hover { border-color: var(--pt-border-strong); }
+    &[aria-invalid=true] { border-color: var(--pt-danger); }
+    &:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 0; }
   }
-  [data-layer-capabilities] .groupTitle { margin: 0; font-size: 12px; line-height: 18px; }
-  .capabilities { flex-flow: row wrap; gap: 4px; }
-  .capabilityRow {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 2px 6px;
-    border-radius: 5px;
-    background: var(--pt-fill);
-    overflow-wrap: anywhere;
+  [data-control='number'] > input[inputmode=numeric] { padding-inline-end: 4em; }
+  [data-control='number'] > span {
+    grid-area: 1 / 2;
+    justify-self: end;
+    padding-inline-end: 8px;
+    color: var(--pt-muted);
+    pointer-events: none;
+  }
+  @media (pointer: coarse) {
+    [data-layer-capabilities] button { min-width: 44px; min-height: 44px; }
   }
 }

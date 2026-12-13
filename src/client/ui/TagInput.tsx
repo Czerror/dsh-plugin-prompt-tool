@@ -31,6 +31,7 @@ export function TagInput(props: TagInputProps): ReactNode {
   const id = props.id ?? generatedId
   const [draft, setDraft] = useState('')
   const composing = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
   const tags = typeof value === 'string' ? value.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0) : value
 
   const change = (next: string[]) => {
@@ -63,12 +64,20 @@ export function TagInput(props: TagInputProps): ReactNode {
           <span key={`${index}-${tag}`} className={styles.tagChip}>
             <span className={styles.tagChipText}>{tag}</span>
             {!disabled && (
-              <button type="button" className={styles.tagChipRemove} aria-label={removeLabel?.(tag) ?? `移除 ${tag}`} onMouseDown={(event) => event.preventDefault()} onClick={() => remove(tag)}><IconCloseFillRegular /></button>
+              <button type="button" className={styles.tagChipRemove} aria-label={removeLabel?.(tag) ?? `移除 ${tag}`}
+                data-action-hint={props.inlineLabel ? '' : undefined}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  remove(tag)
+                  if (props.inlineLabel && event.detail === 0) input.current?.focus()
+                }}><IconCloseFillRegular /></button>
             )}
           </span>
         ))}
         <input
+          ref={input}
           id={id}
+          data-action-hint={props.inlineLabel && hintMode === 'tooltip' && !props.error ? hint : undefined}
           className={styles.tagInputField}
           value={draft}
           aria-label={label}
@@ -96,7 +105,7 @@ export function TagInput(props: TagInputProps): ReactNode {
   const field = (
     <div className={props.inlineLabel ? styles.inlineTags : styles.settingRowStack}>
       <span className={styles.settingCopy}><label htmlFor={id}><strong>{props.inlineLabel ?? label}</strong></label>{hint && hintMode !== 'tooltip' && <small>{hint}</small>}</span>
-      {hint && hintMode === 'tooltip' ? <HintTooltip label={hint}>{control}</HintTooltip> : control}
+      {hint && hintMode === 'tooltip' && !props.inlineLabel ? <HintTooltip label={hint}>{control}</HintTooltip> : control}
       {props.error && <small id={`${id}-error`} className={styles.configFieldError} role="alert">{props.error}</small>}
     </div>
   )
