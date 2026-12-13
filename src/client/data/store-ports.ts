@@ -73,7 +73,7 @@ export interface ModuleActionsPort {
   moduleActions: ModuleActions
   createModule: () => Promise<string | undefined>
   toggle: () => void
-  createModuleCapability: (moduleId: string, action: 'create' | 'create-recipe', id: string) => Promise<ModuleCapabilityResult>
+  createModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   retryModuleCapability: (moduleId: string) => Promise<ModuleCapabilityResult>
   dirtySwitches: boolean

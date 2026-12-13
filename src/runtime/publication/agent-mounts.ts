@@ -8,11 +8,11 @@ import { createRuleRuntime } from '../../../engine/rule-runtime.mjs'
 import { ensureProgramRoot } from '../../../engine/tool-registry-root.mjs'
 import { installToolStepAssembly } from '../../../engine/tool-step-assembly.mjs'
 import { loadStandingMountFor } from '../../../engine/conditions/index.mjs'
-import { MANIFEST_CHECK_SERVICE } from '../../../engine/service-names.mjs'
+import { MANIFEST_CHECK_SERVICE, SOUL_SELF_SERVICE } from '../../../engine/service-names.mjs'
 import { createTargetQueue } from '../../shared/target-queue.ts'
 import { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { createModuleVariableAdapter } from '../module-variable-adapter.ts'
-import { moduleRuntimeOf } from '../capabilities/module-runtime.ts'
+import type { SoulRuntimeHooks } from '../soul-runtime.ts'
 import { createAgentRegistrations } from '../capabilities/agent-registrations.ts'
 import type { PreparedAssembly } from '../capabilities/prepare-module.ts'
 import type { DuplicateIdentity } from '../capabilities/check-composition.ts'
@@ -44,10 +44,22 @@ export function mountRecoveryFailed(error: unknown): boolean {
 export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, hooks: PublicationHooks) {
   const { isActive, warn, warnOnce, ruleDiagnostics } = hooks
   const persona = inheritedPersona(ctx, options.personaCapture, warn)
-  const runtime = moduleRuntimeOf(ctx, warnOnce)
+  const soul = () => ctx.get(SOUL_SELF_SERVICE) as SoulRuntimeHooks | undefined
+  const updateParticipation = (agent: Agent, previous: readonly string[], next: readonly string[]) => {
+    const service = soul()
+    if (!service) return
+    for (const id of previous) if (!next.includes(id)) service.detached(id, agent)
+    const added = next.filter(id => !previous.includes(id))
+    if (!added.length) return
+    const boundary = typeof agent.session.readonlyView === 'function' ? agent.session.readonlyView().seq - 1
+      : agent.session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
+    for (const id of added) {
+      void service.attached(id, agent, boundary).catch(error => warnOnce(`模块参与界线登记失败：${String(error)}`))
+    }
+  }
   const variableStore = createModuleVariableAdapter(options.moduleRoot, {
     sessionVariables: options.sessionVariables,
-    runtimeValue: runtime.runtimeValue,
+    runtimeValue: (id, key, agent, signal) => soul()?.readValue(id, key, agent, signal),
   })
   const manifestCheck = ctx.get(MANIFEST_CHECK_SERVICE)
   const recoveryState = createGenerationRecoveryState(join(dirname(options.moduleRoot), 'generation-recovery'))
@@ -68,7 +80,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     if (current === undefined) return
     if (agent !== undefined && current.agent !== agent) return
     mounts.delete(sessionId)
-    runtime.update(current.agent, current.moduleIds, [])
+    updateParticipation(current.agent, current.moduleIds, [])
     ruleDiagnostics.invalidateIdentity(current.moduleIds)
     await current.fiber.dispose()
   }
@@ -100,7 +112,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       try { await root } catch (error) { await root.dispose(); throw error }
       if (scope === undefined) { await root.dispose(); throw new Error('运行时配装作用域未初始化') }
       let rules: ReturnType<typeof createRuleRuntime>
-      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, standingMountFor: await loadStandingMountFor(), manifestCheck, ...runtime.ruleOptions(), persona: {
+      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, standingMountFor: await loadStandingMountFor(), manifestCheck, soulReminder: soul()?.reminder, persona: {
         inherited: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : persona.section(key, name) },
         suspend: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : options.personaCapture?.records(key).find(record => record.name === name)?.suspend() },
       } }) }
@@ -142,7 +154,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       record.prepared = prepared
       record.dependencies = dependencies
       record.stamp = stamp; record.content = content; record.committed = true
-      runtime.update(agent, previousModuleIds, record.moduleIds)
+      updateParticipation(agent, previousModuleIds, record.moduleIds)
       for (const item of duplicateIdentities) {
         const where = item.channel === 'kind' ? `显式 sourceKind ${JSON.stringify(item.identity)}` : `去重身份 ${JSON.stringify(item.identity)}`
         warnOnce(item.suspectedCopy
@@ -175,7 +187,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
           context.signal?.throwIfAborted()
           return invoke()
         })
-        return runtime.withEvidence(ids, context.agent!, context.signal, assemble)
+        return soul()?.withEvidence(ids, context.agent!, context.signal, assemble) ?? assemble()
       },
       prepareToolSurface: context => currentFor(context.agent!)?.rules.prepareToolSurface(context),
       settlePresentation: (assembly, context) => currentFor(context.agent!)?.rules.settlePresentation(assembly, context) ?? Promise.resolve(assembly),

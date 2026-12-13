@@ -415,6 +415,8 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
     return response.value?.snapshot
   }
   const initial = await request({})
+  await request({ action: 'create-recipe', recipeId: 'old' }, 400)
+  await request({ action: 'create-recipe', refreshOnly: true }, 400)
   const capabilities = [{ use: 'official.filesystem', tools: ['read'], audience: 'main' }]
   const update = { action: 'replace', capabilities, expectedRevision: initial.revision }
   for (const invalid of [{ expectedModuleId: 'other' }, { expectedRevision: undefined }, { capabilities: null },

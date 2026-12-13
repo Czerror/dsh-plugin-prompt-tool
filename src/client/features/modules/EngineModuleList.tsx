@@ -2,7 +2,6 @@ import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from
 import { Button } from '../../ui/Button.tsx'
 import type { ModuleActionsPort, ModuleFactsPort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { MODULE_CAPABILITIES, ENGINE_RECIPES, engineRecipe } from '../../../shared/capabilities/module-configuration.ts'
 import { canEditModule } from '../../data/module-subject.ts'
 import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
@@ -61,28 +60,19 @@ export function ModuleCapabilityCreateMenu(props: {
   const capabilities = useMemo(() => editable
     ? layerCards(modules, layer, moduleId, excludeCapabilities).filter(card => card.kind === 'missingCapability')
     : [], [editable, modules, layer, moduleId, excludeCapabilities])
-  const recipes = useMemo(() => editable
-    ? ENGINE_RECIPES.filter(({ capabilities }) => !capabilities.some(id => excludeCapabilities.includes(id))
-      && MODULE_CAPABILITIES.find(({ id }) => id === capabilities[0])?.displayLayer === layer)
-    : [], [editable, layer, excludeCapabilities])
   if (!editable) return null
-  const hasCommands = capabilities.length > 0 || recipes.length > 0
+  const hasCommands = capabilities.length > 0
   if (!hasCommands && !publication?.pending) return null
   return <div data-engine-create-layer={layer}>
     {hasCommands && <CreateCommands key={moduleId} label={t('modules.addCapability')} trigger={fallbackAnchor}
-      items={() => [
-        ...capabilities.map(({ id }) => ({ id: `cap:${id}`, label: t('modules.addCapabilityItem', { id }) })),
-        ...recipes.map(({ id }) => ({ id: `recipe:${id}`, label: t('modules.createRecipeItem', { id }) })),
-      ]}
-    onSelect={(id) => {
-      const [kind, value] = id.split(':', 2)
-      if (value === undefined || !(kind === 'recipe' ? recipes : capabilities).some(item => item.id === value)) return
-      void store.createModuleCapability(moduleId, kind === 'recipe' ? 'create-recipe' : 'create', value).then((result) => {
-        const capabilityId = kind === 'recipe' ? engineRecipe(value)?.capabilities[0] : value
-        if (result.ok) setReceipt({ moduleId, publication: result.publication })
-        if (result.ok && capabilityId !== undefined) props.onCreated?.(capabilityId)
-      })
-    }} />}
+      items={() => capabilities.map(({ id }) => ({ id, label: t('modules.addCapabilityItem', { id }) }))}
+      onSelect={(id) => {
+        void store.createModuleCapability(moduleId, id).then((result) => {
+          if (!result.ok) return
+          setReceipt({ moduleId, publication: result.publication })
+          props.onCreated?.(id)
+        })
+      }} />}
     <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       onRetry={() => { void store.retryModuleCapability(moduleId).then(result => {
         if (result.ok) setReceipt({ moduleId, publication: result.publication })

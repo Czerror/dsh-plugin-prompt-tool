@@ -2,7 +2,6 @@ import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { RulePlan } from '../../../engine/rule-spec.mjs'
 import { pluginContracts } from '../../../engine/capabilities/options.mjs'
 import { toolServiceName } from '../../../engine/service-names.mjs'
 import type { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
@@ -36,6 +35,7 @@ export interface CapabilityRequest {
   tools: string[]
   audience?: 'main' | 'subagent'
   disabledReason?: string
+  optional?: boolean
   shared: boolean
   config: Record<string, unknown>
 }
@@ -67,8 +67,8 @@ interface EngineModule {
   configContract?: { parse(value: unknown, name: string): unknown }
 }
 
-export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[], plan: RulePlan = []) {
-  const declarations = runtimeDeclarations(spec, facts, warnings, plan)
+export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
+  const declarations = runtimeDeclarations(spec, facts, warnings)
   const requests: (CapabilityRequest | PreparedCapability)[] = []
   const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {
@@ -89,7 +89,8 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
     }
     const disabledReason = facts.disabledRows?.includes(id) ? `当前平台 ${process.platform} 的组合配置已禁用 ${id}`
       : id === 'tool-config-engine' && !tools.length ? '尚无已启用的自定义工具' : undefined
-    requests.push({ id, use, tools, mode, audience, shared: definition.shared, config, disabledReason })
+    const optional = use === 'plugin.skill-search' && !facts.declaredModules?.includes(id) && !facts.declaredCapabilities?.includes(id)
+    requests.push({ id, use, tools, mode, audience, optional, shared: definition.shared, config, disabledReason })
   }
   return { requests, errors }
 }

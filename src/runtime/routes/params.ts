@@ -4,7 +4,7 @@ import { readGlobalLayerSettingsSafe, writeGlobalLayerSettings } from '../../hos
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
-import { saveModuleParams } from '../../host/module-definition-edit.ts'
+import { saveModuleParams } from '../../host/write-module.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
 import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'

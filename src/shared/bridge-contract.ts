@@ -159,7 +159,6 @@ export interface BridgeRequestMap {
   moduleConfigOrder: ({ moduleId: string } | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string }) & { refreshOnly?: boolean } | undefined
   moduleCapability: (
     | { action: 'create' | 'remove'; capabilityId: string }
-    | { action: 'create-recipe'; recipeId: string }
     | { action: 'replace'; capabilities: CapabilityDeclaration[]; expectedRevision: string }
     | { action?: undefined; expectedRevision?: string }
   ) & { expectedModuleId?: string; refreshOnly?: boolean }

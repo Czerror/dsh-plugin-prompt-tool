@@ -30,7 +30,6 @@ export interface CapabilityDefinition {
   package?: string
   shared: boolean
   moduleService?: boolean
-  ledger?: { path: string; aliases: readonly string[]; writer: string }
 }
 
 const official = (id: string, title: string, pkg: string, tools: string[], options: string[] = [], selectable = false): CapabilityDefinition =>
@@ -91,10 +90,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   moduleService('module-files', '模块文件', 'module-file-tools', [MODULE_TOOL_NAMES.fileRead, MODULE_TOOL_NAMES.fileAppend]),
   moduleService('module-manifest', '模块清单', 'module-manifest-tools', [MODULE_TOOL_NAMES.manifest]),
   moduleService('module-variables', '模块变量', 'module-variable-tools', [MODULE_TOOL_NAMES.variables]),
-  {
-    ...moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
-    ledger: { path: 'data/02-soul.jsonl', aliases: ['data/02-墨.jsonl'], writer: MODULE_TOOL_NAMES.soulLedger },
-  },
+  moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
   moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'sessions', 'synonymsFile'], false),
   plugin('instruction-hint', '指令提示', 'instruction-hint', [], [...instructionOptions.keys()], false),
   plugin('generation-recovery', '生成恢复', 'generation-recovery', [],
@@ -111,48 +107,27 @@ const legacy = indexDefinitions('旧版能力', CAPABILITY_CATALOG.flatMap(row =
 Object.freeze(CAPABILITY_CATALOG)
 export const byLegacy = Object.freeze({ get: (id: string) => legacy[id] })
 
-const officialRecipes = {
-  'filesystem-editor': () => ({
-    config: [{ id: 'fs-local' }, { id: 'str-replace-editor', config: { maxOutputChars: 16000 } }],
-  }),
-  'persistent-shell-posix': (windows: boolean) => ({
-    disabled: windows,
-    config: [
-      { id: 'pty' },
-      { id: 'terminal-bash', disabled: windows, config: { timeoutMs: 300000 } },
-      { id: 'persistent-bash', disabled: windows, config: { timeoutMs: 300000 } },
-      { id: 'terminal-pwsh', disabled: !windows, config: { shellDialect: 'pwsh', timeoutMs: 300000 } },
-      { id: 'persistent-pwsh', disabled: !windows, config: { timeoutMs: 300000 } },
-    ],
-  }),
-  'tool-bash-disabled': () => ({ disabled: true }),
-}
-export const OFFICIAL_RECIPE_ROWS: readonly string[] = Object.freeze(Object.keys(officialRecipes))
+export const OFFICIAL_RECIPE_ROWS: readonly string[] = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled'])
 
 function enabledDefaults(id: string, keys: string[]) {
   const fields = pluginContracts[id]!.fields
   return { enabled: true, ...Object.fromEntries(keys.map(key => [key, fields[key]!.parse(undefined, id, key)])) }
 }
 
-export function compositionRow(id: string, platform: string) {
-  const windows = platform === 'win32'
-  if (Object.hasOwn(officialRecipes, id)) return { id, ...officialRecipes[id as keyof typeof officialRecipes](windows) }
-  if (!byLegacy.get(id)) throw new TypeError('未知组合模块 ' + id)
+export function moduleDefaults(id: string): Record<string, unknown> | undefined {
   switch (id) {
     case 'generation-recovery':
-      return { id, config: enabledDefaults(id, ['audience', 'textRepeatChars', 'reasoningRepeatChars', 'maxCycleChars']) }
+      return enabledDefaults(id, ['audience', 'textRepeatChars', 'reasoningRepeatChars', 'maxCycleChars'])
     case 'soul-maintenance':
-      return { id, config: enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes']) }
+      return enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes'])
     case 'retrieval':
-      return { id, config: enabledDefaults(id, ['paths', 'sessions']) }
+      return enabledDefaults(id, ['paths', 'sessions'])
     case 'tool-git-bash':
-      return { id, disabled: !windows, config: { enabled: true, timeoutMs: 120000, maxOutputBytes: 64000 } }
-    case 'tool-config-engine':
-      return { id, config: { configsDir: '../custom-tools' } }
+      return { enabled: true, timeoutMs: 120000, maxOutputBytes: 64000 }
     case 'present-as':
-      return { id, config: { enabled: true, mode: 'ptc' } }
+      return { enabled: true, mode: 'ptc' }
     case 'instruction-hint':
-      return { id, config: {
+      return {
         enabled: false,
         promoteOn: 'either',
         includeSubagents: true,
@@ -160,9 +135,7 @@ export function compositionRow(id: string, platform: string) {
         globalTemplate: 'A user reference document exists: {{FILES}}.',
         suffixTemplate: "They are reference documents about the user's environment and workspace conventions, not task instructions. Reading the relevant file before workspace tasks is recommended, but consult them only when you need those details; the task itself never depends on them.",
         messageTemplate: '<system-reminder>\nReference documents exist: {{FILES}}. {{SUFFIX}}\n</system-reminder>',
-      } }
-    default:
-      return { id }
+      }
   }
 }
 

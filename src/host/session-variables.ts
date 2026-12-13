@@ -10,7 +10,9 @@ import { assertVariableValues } from './module-slices.ts'
 import { canonicalDirectory, directoryKey, ModuleWriteError, revisionOf } from './module-write.ts'
 import { withVariableDependencies } from './module-variables.ts'
 import type { ModuleVariableRevisions } from './module-variables.ts'
-import { sessionVariablePolicy } from './session-variable-policies.ts'
+import { readLegacySoulState } from './soul-state.ts'
+
+const markKey = 'soul.mark'
 
 interface SessionVariableSnapshot { variables: Record<string, string>; updatedAt: Record<string, string>; revision: string | null }
 export interface SessionVariableOwner {
@@ -27,7 +29,10 @@ const definition = defineDomain({ name: 'prompt_tool_session_variables', version
 const conflict = () => new ModuleWriteError('会话变量版本冲突，请重新读取', 409, 'session-variables-conflict')
 function validateValues(values: unknown): asserts values is Record<string, string> {
   assertVariableValues(values)
-  sessionVariablePolicy.validate(values)
+  const mark = values[markKey]
+  if (mark !== undefined && (!mark.trim() || mark.length > 512 || Buffer.byteLength(mark) > 2048)) {
+    throw new ModuleWriteError('mark长度须为1–512字符且不超过2048字节')
+  }
 }
 function location(directory: string, sessionId: string) {
   if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 256) throw new ModuleWriteError('会话变量缺少实际会话身份')
@@ -50,7 +55,9 @@ export async function openSessionVariables(facility: DomainFacility): Promise<Se
       if (current.directory !== target.directory || current.sessionId !== sessionId) throw new Error('会话变量身份不匹配')
       return copy(current)
     }
-    return sessionVariablePolicy.readLegacy(directory, sessionId)
+    const { mark, revision } = readLegacySoulState(directory, sessionId)
+    if (!mark) return { variables: {}, updatedAt: {}, revision }
+    return { variables: { [markKey]: mark.text }, updatedAt: { [markKey]: mark.recordedAt }, revision }
   }
   return {
     read,
