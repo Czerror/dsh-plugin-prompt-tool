@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
+import { IconTerminalOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { ENGINE_PARAM_DEFINITIONS, validateEngineParamValues } from '../../../shared/capabilities/setting-definitions.ts'
 import { SHARED_PARAM_KEYS, type SharedParamKey } from '../../data/prompt-tool-fields.ts'
@@ -28,7 +29,13 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
   instructionHint: 'param.pathHint',
   instructionHintPromoteOn: 'param.promotionTrigger',
   instructionHintIncludeSubagents: 'promotion.subagents',
-  toolPresentationEnabled: 'param.enablePresentation',
+  toolPresentationEnabled: 'modules.group.present-as',
+  mainToolMode: 'page.features.label',
+  subagentToolMode: 'page.subagent.label',
+  gitBashEnabled: 'modules.group.tool-git-bash',
+  gitBashExecutable: 'param.executable',
+  gitBashTimeoutMs: 'param.timeoutMs',
+  gitBashMaxOutputBytes: 'param.maxOutputBytes',
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {
@@ -78,6 +85,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     const current = (isGlobal ? store.globalParams : store.moduleParamsOf(moduleId ?? ''))[param]
     const reason = validateEngineParamValues({ [param]: current })[0]?.message
     if (reason !== undefined) { writeDraft({ source: String(current ?? ''), text: String(current ?? ''), error: reason }); return }
+    if (definition.kind === 'string-list' && error !== undefined) writeDraft(undefined)
     void (isGlobal ? store.persistGlobalParams() : store.persistParamOverrides(moduleId ?? ''))
   }
   const patch = (next: unknown): void => {
@@ -105,6 +113,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   })
   const id = instanceId === undefined ? `pt-param-${param}` : `pt-param-${instanceId}-${param}`
   const label = t(`param.${param}`)
+  const bash = definition.card === 'tool-git-bash'
   const shortLabel = shortLabels[param]
   const hint = param === 'instructionHint' ? t('param.instructionHint.hint') : t('param.hint', { param, label })
   const optionLabels: Record<string, string> = {
@@ -116,8 +125,12 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   }
   const menuField = definition.kind === 'string' && definition.options !== undefined
   if (definition.kind === 'string-list') {
+    const kinds = definition.options?.join(', ')
     return <div data-param-key={param} data-param-kind={definition.kind} data-control="list">
-      <TagInput id={id} label={label} hint={hint} value={String(value ?? '')} disabled={disabled}
+      <TagInput id={id} label={label} inlineLabel={t('param.approval')} hintMode="tooltip" hint={kinds ? t('param.kindHint', { kinds }) : hint}
+        placeholder={t('param.addKind')} removeLabel={tag => t('param.removeKind', { tag })}
+        error={error && kinds ? t('param.invalidKind', { kinds }) : error}
+        value={String(value ?? '')} disabled={disabled}
         onChange={patch} onCommit={save} />
     </div>
   }
@@ -130,26 +143,39 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     control = <Switch className={styles.configEnable} checked={value === true} disabled={disabled} label={label}
       onChange={(next) => { patch(next); save() }} />
   } else if (definition.kind === 'number') {
-    control = <TextInput id={id} inputMode="decimal" aria-label={label}
+    control = <TextInput id={id} inputMode={bash ? 'numeric' : 'decimal'} aria-label={label}
+      placeholder={bash ? t('param.defaultValue') : undefined}
       aria-invalid={error !== undefined} aria-describedby={error === undefined ? undefined : `${id}-error`}
       value={draftText ?? String(value ?? '')} readOnly={disabled}
       onFocus={composition.onFocus}
       onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
       onChange={(event) => { writeDraft({ source: String(value ?? ''), text: event.target.value, error: '' }) }}
       onBlur={composition.onBlur} />
+  } else if (param === 'gitBashExecutable') {
+    control = <TextInput id={id} aria-label={label} placeholder={t('param.autoDetect')} spellCheck={false} readOnly={disabled} value={String(value ?? '')}
+      onFocus={composition.onFocus} onBlur={composition.onBlur}
+      onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
+      onChange={event => patch(event.target.value)} />
   } else {
     control = <textarea id={id} className={styles.configTextarea} rows={2} aria-label={label} value={String(value ?? '')}
       onFocus={composition.onFocus} onBlur={composition.onBlur}
       onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
       readOnly={disabled} onChange={(event) => patch(event.target.value)} />
   }
+  const caption = shortLabel === undefined ? label : t(shortLabel)
+  if (param === 'gitBashEnabled' || param === 'toolPresentationEnabled') {
+    return <div data-param-key={param} data-param-kind={definition.kind} data-control="switch">
+      <h4>{bash && <IconTerminalOutlineRegular />}{caption}</h4>
+      <span>{t(value === true ? 'customTools.enabled' : 'customTools.disabled')}</span>
+      {control}
+    </div>
+  }
   return <div className={styles.settingRowStack} data-param-key={param} data-param-kind={definition.kind}
     data-control={menuField ? 'select' : definition.kind === 'boolean' ? 'switch' : definition.kind === 'number' ? 'number' : 'text'}>
-    <HintTooltip label={hint}><span className={styles.settingCopy}>
-      <span>{shortLabel === undefined ? label : t(shortLabel)}</span>
-    </span></HintTooltip>
+    {bash ? <label htmlFor={id}>{caption}</label> : <HintTooltip label={hint}><span className={styles.settingCopy}>{caption}</span></HintTooltip>}
     {control}
-    {error !== undefined && <small id={`${id}-error`} role="alert">{error}</small>}
+    {bash && definition.kind === 'number' && <span aria-hidden="true">{t(param === 'gitBashTimeoutMs' ? 'param.milliseconds' : 'param.bytes')}</span>}
+    {error !== undefined && <small id={`${id}-error`} role="alert">{bash && definition.kind === 'number' ? t('param.positiveInteger') : error}</small>}
     {isGlobal && <PublicationNotice publication={store.publicationOf('global')}
       onRetry={() => { void store.retryParamPublication('global') }}
       pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} />}

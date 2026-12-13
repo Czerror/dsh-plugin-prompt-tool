@@ -100,6 +100,11 @@
 .templateModalWide { width: min(760px, 100%); }
 .dialogFooter { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .templateModalWide .dialogClose { min-height: 44px; min-width: 44px; }
+.templateModal[data-compact] .templateModalHead { padding: 6px 12px; align-items: center; }
+.templateModal[data-compact] .dialogFooter { padding: 8px 12px; gap: 6px; }
+@media (pointer: fine) {
+  .templateModal[data-compact] .dialogClose { min-height: 28px; min-width: 28px; }
+}
 .templateModalHead > strong { flex: 1 1 0; min-width: 0; font: 500 13px/20px system-ui, sans-serif; overflow-wrap: anywhere; }
 
 .dialogClose {
@@ -423,6 +428,17 @@
 }
 
 .tagInputField::placeholder { color: var(--dsw-alias-label-caption); }
+.inlineTags { display: grid; grid-template-columns: var(--pt-label-width) minmax(0, 1fr); align-items: center; gap: 4px 8px; }
+.inlineTags .tagInput { gap: 4px; padding: 2px; border-color: var(--pt-border); background: var(--pt-fill); }
+.inlineTags .tagInput:focus-within { outline: 2px solid var(--pt-focus); outline-offset: 0; }
+.inlineTags .tagInput:has(button:focus-visible),
+.inlineTags .tagInputField:focus-visible { outline: none; }
+.inlineTags .tagInput:has([aria-invalid=true]) { border-color: var(--pt-danger); }
+.inlineTags .tagChip { gap: 0; border-radius: 5px; padding: 0 0 0 6px; background: var(--pt-selected); }
+.inlineTags .tagChipRemove { color: var(--pt-muted); border-radius: 4px; }
+.inlineTags .tagChipRemove:hover { color: var(--pt-danger); }
+.inlineTags .tagInputField { min-width: min(3em, 100%); min-height: 24px; padding: 2px 4px; }
+.inlineTags [role=alert] { grid-column: 1 / -1; }
 
 .notice { font: 12px/18px system-ui, sans-serif; color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary)); overflow-wrap: anywhere; }
 .noticeError { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); }
@@ -556,6 +572,7 @@
   max-width: 100%;
 }
 .menuSelectOwner { width: max-content; max-width: min(100%, 18rem); flex: 0 1 auto; align-self: flex-start; }
+[data-layer-settings-content='tool-pipeline'] .menuSelectOwner { width: 100%; max-width: 100%; }
 .menuSelectOwner > .menuSelect { width: 100%; min-width: 0; max-width: 100%; flex: 0 1 auto; }
 
 .menuSelectTrigger {
@@ -684,6 +701,7 @@
 .confirmActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
 
 @media (pointer: coarse) {
+  .inlineTags .tagInputField { min-width: min(44px, 100%); min-height: 44px; }
   .configInput,
   .directoryInput { min-width: 44px; height: 44px; min-height: 44px; }
   .pillButton,

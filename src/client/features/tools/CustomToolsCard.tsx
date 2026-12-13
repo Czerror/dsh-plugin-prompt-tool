@@ -3,6 +3,7 @@ import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
+import { IconAddOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { ToolsEditorDraft, WorkspaceDrafts } from '../../data/workspace-drafts.ts'
@@ -128,16 +129,27 @@ export function useCustomToolsEditor(props: {
     focusSelection()
   }
   return { content: (
-    <AutoSaveSelection.Provider value={autosave.flush}><section aria-label={t('customTools.aria')}
+    <AutoSaveSelection.Provider value={autosave.flush}><section className={styles.toolPanel} aria-label={t('customTools.aria')}
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
-      <p className={styles.configFieldHint}>{t('customTools.hint')}</p>
-      {undeclared && <p className={styles.configFieldHint} role="status">{t('declare.createHint')}</p>}
+      <div className={styles.customToolActions}>
+        <h4><IconToolsOutlineRegular />{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
+        <Button ref={createButton} disabled={disabled || saving} data-action-hint=""
+          aria-label={t('main.newBlankTool')} onClick={createTool}>
+          <IconAddOutlineRegular />{t('main.newBlankToolButton')}
+        </Button>
+        {props.onChooseTemplate !== undefined && <Button variant="outline" disabled={disabled || saving}
+          aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
+          onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
+      </div>
+      {!props.disabled && !loading && !loadError && <p className={styles.toolHint}>
+        {t(undeclared ? 'customTools.firstSave' : 'customTools.hint')}
+      </p>}
       {props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.readonly')}</p>}
-      {loading && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
-      {loadError && <p role="alert">{loadError} <Button shape="pill" size="md" variant="outline" type="button"
-        aria-label={t('customTools.retry')} title={t('customTools.retry')} onClick={() => { void owner.load() }}>{t('customTools.retryButton')}</Button></p>}
-      {saveError && <p role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
+      {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
+      {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button variant="outline"
+        aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load() }}>{t('customTools.retryButton')}</Button></p>}
+      {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         retryButtonLabel={t('publication.retryButton')}
         disabled={saving}
@@ -147,30 +159,21 @@ export function useCustomToolsEditor(props: {
           if (!result.ok) { props.onNotice('error', result.message ?? t('customTools.saveFailed')); return }
           props.onNotice(editor.publicationPending ? 'error' : 'ok', editor.publicationError ?? (editor.publicationPending ? t('publication.pending') : t('publication.done')))
         }).catch(() => { if (active.current) props.onNotice('error', t('customTools.saveFailed')) }) }} />
-      <fieldset className={styles.customToolsFields} aria-label={t('customTools.fieldsAria')}>
-        <div className={styles.configActions}>
-          <Button ref={createButton} shape="pill" size="sm" variant="outline" type="button" disabled={disabled || saving}
-            aria-label={t('main.newBlankTool')} title={t('main.newBlankTool')} onClick={createTool}>{t('main.newBlankToolButton')}</Button>
-          {props.onChooseTemplate !== undefined && <Button shape="pill" size="sm" variant="outline" type="button" disabled={disabled || saving}
-            aria-label={t('main.addToolTemplate')} title={t('main.addToolTemplate')}
-            onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
-        </div>
-        {tools.length > 0 && (
-          <ul ref={toolList} className={styles.customToolList}>
-            {tools.map((item, index) => {
-              const id = typeof item.id === 'string' ? item.id : `tool-${index + 1}`
-              const name = typeof item.name === 'string' ? item.name : ''
-              const kind = asRecord(item.execute).kind
-              return <li key={index}>
-                <Button shape="pill" variant="outline" size="sm" className={styles.customToolChoice}
-                  aria-pressed={index === selectedIndex} onClick={() => select(index)}>
-                  <span>{name && name !== id ? `${name} · ${id}` : id}</span>
-                  <small className={styles.configFieldHint}>{typeof kind === 'string' ? kind : 'shell'}{item.enabled === false && ` · ${t('customTools.disabled')}`}</small>
-                </Button>
-              </li>
-            })}
-          </ul>
-        )}
+      {tools.length > 0 && <fieldset className={styles.customToolsFields} aria-label={t('customTools.fieldsAria')}>
+        <ul ref={toolList} className={styles.customToolList}>
+          {tools.map((item, index) => {
+            const id = typeof item.id === 'string' ? item.id : `tool-${index + 1}`
+            const name = typeof item.name === 'string' ? item.name : ''
+            const kind = asRecord(item.execute).kind
+            return <li key={index}>
+              <Button className={styles.customToolChoice} data-overflow-hint="" data-enabled={item.enabled !== false}
+                aria-pressed={index === selectedIndex} onClick={() => select(index)}>
+                <span data-hint-text="">{name || id}{name && name !== id && <small> · {id}</small>}</span>
+                <small>{typeof kind === 'string' ? kind : 'shell'}{item.enabled === false && ` · ${t('customTools.disabled')}`}</small>
+              </Button>
+            </li>
+          })}
+        </ul>
         {selectedIndex !== undefined && tool !== undefined && <CustomToolEditor
           key={`${selectedIndex}:${deletedCount}`}
           t={t}
@@ -202,7 +205,7 @@ export function useCustomToolsEditor(props: {
           canMoveUp={selectedIndex > 0}
           canMoveDown={selectedIndex < tools.length - 1}
         />}
-      </fieldset>
+      </fieldset>}
     </section></AutoSaveSelection.Provider>
   ) }
 }

@@ -1,26 +1,62 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind } from '../../../shared/capabilities/catalog.ts'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort } from '../../data/store-ports.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
+import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
+import { HintTooltip } from '../../ui/HintTooltip.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { Button } from '../../ui/Button.tsx'
 import css from './capabilities.module.css'
 
-function changes(before: CapabilityRow[], after: CapabilityRow[], t: PromptToolTranslate) {
+function DraftSummary({ before, after, disk, feedback, t, children }: {
+  before: CapabilityRow[]
+  after: CapabilityRow[]
+  disk?: readonly CapabilityDeclaration[]
+  feedback?: Ref<HTMLParagraphElement>
+  t: PromptToolTranslate
+  children: ReactNode
+}): ReactNode {
+  const [expanded, setExpanded] = useState(false)
   const names = new Set([...before, ...after].map(row => row.use))
-  const result: string[] = []
+  const changes: Record<'add' | 'update' | 'remove', string[]> = { add: [], update: [], remove: [] }
   for (const use of names) {
     const old = before.filter(row => row.use === use)
     const next = after.filter(row => row.use === use)
     if (deepEqual(old, next)) continue
     const operation = !old.length ? 'add' : !next.length ? 'remove' : 'update'
-    result.push(t(`capability.preview.${operation}`, { name: capabilityDefinition(use).title }))
+    changes[operation].push(use)
   }
-  return result
+  const groups = (['add', 'update', 'remove'] as const).filter(operation => changes[operation].length)
+  const total = changes.add.length + changes.update.length + changes.remove.length
+  const label = disk ? t('capability.conflictHint') : t('capability.changes')
+  return <div className={css.draft}>
+    <div className={css.draftBar}>
+      <p className={css.state} role={disk ? 'alert' : 'status'} tabIndex={-1} ref={feedback}
+        aria-description={disk ? label : undefined}>{t(disk ? 'capability.conflict' : 'capability.unsaved')}</p>
+      {(disk || total > 0) && <Button className={css.changeToggle} aria-expanded={expanded} data-action-hint={label}
+        onClick={() => setExpanded(!expanded)}>
+        <span className={css.counts}>{groups.map(operation => <span key={operation}>
+          {t(`capability.preview.${operation}`)} <b>{changes[operation].length}</b>
+        </span>)}</span>
+        {total > 0 ? <span className={css.total}>{t('capability.total', { count: total })}</span> : t('capability.disk')}
+        <IconChevronDownOutlineRegular />
+      </Button>}
+      <div className={css.actions}>{children}</div>
+    </div>
+    {expanded && <div className={css.changeList}>
+      {groups.map(operation => <div key={operation}>
+        <span>{t(`capability.preview.${operation}`)}</span>
+        <span>{changes[operation].map(use => capabilityDefinition(use).title).join(' · ')}</span>
+      </div>)}
+      {disk && <><strong>{t('capability.disk')}</strong>
+        <pre tabIndex={0} aria-label={t('capability.disk')}>{JSON.stringify(disk, null, 2)}</pre></>}
+    </div>}
+  </div>
 }
 
 function DeclarationFields({ t, row, disabled, update, remove }: {
@@ -33,13 +69,15 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   const definition = capabilityDefinition(row.use)
   const tools = row.tools ?? definition.tools
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
-  return <fieldset disabled={disabled} className={css.entry}>
-    <legend>{definition.title}</legend>
-    <div className={css.bar}>
+  return <fieldset disabled={disabled} className={css.entry} aria-label={definition.title}>
+    <div className={css.heading}>
+      <strong>{definition.title}</strong>
       <span>{row.use}{definition.package && ' · ' + definition.package}</span>
-      <Button variant="outline" onClick={remove}>{t('capability.remove', { name: definition.title })}</Button>
+      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: definition.title })} onClick={remove}>
+        <IconTrashOutlineRegular />
+      </Button>
     </div>
-    <div className={css.fields}>
+    <div className={css.scope}>
       <label>{t('form.section.scope')}
         <select value={row.audience ?? ''} onChange={event => update({ audience: event.target.value as CapabilityRow['audience'] || undefined })}>
           <option value="">{t('persona.all')}</option>
@@ -109,8 +147,8 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   const busy = reading || !!writing
   useEffect(() => {
     if (busy) body.current?.focus({ preventScroll: true })
-    else if (error || saved) feedback.current?.focus()
-  }, [busy, error, saved])
+    else if (error || saved || conflict) feedback.current?.focus()
+  }, [busy, error, saved, conflict])
 
   const load = useCallback(async (discard = false) => {
     const finish = editor.beginRead(discard)
@@ -123,7 +161,6 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   useEffect(() => { void load() }, [load])
 
   const rows = draft?.entries ?? baseline
-  const preview = draft && snapshot ? changes(baseline, rows, t) : []
   const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
@@ -154,44 +191,59 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
       else editor.error = message
     } finally { publishDrafts(moduleId) }
   }
-  return <DialogSurface title={t('capability.edit') + ' · ' + moduleId} size="wide" onClose={onClose}
+  return <DialogSurface title={t('capability.edit') + ' · ' + moduleId} size="wide" compact
+    closeLabel={t('rules.closePanel', { name: t('capability.edit') })} onClose={onClose}
     footer={<>
-      <Button variant="outline" disabled={busy} onClick={() => void load()}>{t('moduleSwitcher.name.reload')}</Button>
+      <HintTooltip label={t('moduleSwitcher.name.reload')}>
+        <Button icon aria-label={t('moduleSwitcher.name.reload')} disabled={busy} onClick={() => void load()}><IconRefreshOutlineRegular /></Button>
+      </HintTooltip>
       <Button variant="primary" disabled={disabled || !!writing || conflict || !draft} onClick={() => void submit()}>{t('configs.save')}</Button>
     </>}>
-    <div ref={body} tabIndex={-1} className={css.body} aria-busy={busy}>
+    <HintTooltip delegated><div ref={body} tabIndex={-1} className={css.body} aria-busy={busy}>
       {error && <p ref={feedback} tabIndex={-1} role="alert">{error}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         disabled={disabled || !!writing} onRetry={() => void submit(true)} />
-      {saved && <p ref={feedback} tabIndex={-1} role="status">{t('capability.saved')}</p>}
+      {saved && <p ref={feedback} className={css.state} data-state="saved" tabIndex={-1} role="status">{t('capability.saved')}</p>}
       {!enabled && <p>{t('capability.inactive')}</p>}
       {snapshot && <>
         {snapshot.modules.length > 0 && <p>{t('capability.legacy')} · {snapshot.modules.join(', ')}</p>}
-        {draft && <div className={css.bar}>
-          {conflict && <div role="alert">{t('capability.conflict')}<pre>{JSON.stringify(snapshot.capabilities, null, 2)}</pre></div>}
-          <span aria-live="polite">{[t('card.unsaved'), ...preview].join(' · ')}</span>
-          <Button variant="outline" disabled={busy} onClick={() => void load(true)}>{t('capability.discard')}</Button>
-          {conflict && <Button disabled={disabled || !!writing} onClick={() => edit(rows, true)}>{t('capability.rebase')}</Button>}
-        </div>}
-        <div className={css.bar}>
+        {draft && <DraftSummary key={snapshot.revision} t={t} before={baseline} after={rows}
+          disk={conflict ? snapshot.capabilities : undefined} feedback={conflict && !error ? feedback : undefined}>
+          <Button variant="outline" data-action-hint={t('capability.discardHint')} disabled={busy} onClick={() => void load(true)}>{t('capability.discard')}</Button>
+          {conflict && <Button variant="primary" data-action-hint={t('capability.rebaseHint')} disabled={disabled || !!writing} onClick={() => {
+            edit(rows, true)
+            catalog.current?.focus()
+          }}>{t('capability.rebase')}</Button>}
+        </DraftSummary>}
+        <div className={css.catalog}>
           <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
             {choices.map(item => <option key={item.use} value={item.use}>{item.title} · {item.use}</option>)}
           </select>
-          <Button variant="outline" disabled={disabled || !selected} onClick={() => {
+          <Button icon variant="outline" data-action-hint="" aria-label={t('modules.addCapability')} disabled={disabled || !selected} onClick={() => {
             if (selected) edit([{ use: selected.use, options: {} }, ...rows])
-          }}>{t('modules.addCapability')}</Button>
+          }}><IconAddOutlineRegular /></Button>
         </div>
         {rows.map((row, index) => <DeclarationFields key={row.use + index} t={t} row={row} disabled={disabled}
           remove={() => { edit(rows.filter((_, i) => i !== index)); catalog.current?.focus() }}
           update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))} />)}
-        <strong>{t('capability.status')}</strong>
-        {snapshot.status.length === 0 && <p>{t('capability.noStatus')}</p>}
-        {snapshot.status.map(({ agentId, state, source, use, tools, detail }, index) =>
-          <div key={index} className={css.result}>
-            <strong>{t(state === 'conflict' ? 'capability.conflicted' : `capability.${state}`)}</strong>
-            <span>{[agentId, use, source, tools?.join(', '), detail].filter(Boolean).join(' · ')}</span>
-          </div>)}
+        <section className={css.status}>
+          <strong>{t('capability.status')}</strong>
+          {snapshot.status.length === 0 && <p>{t('capability.noStatus')}</p>}
+          {snapshot.status.map(({ agentId, state, source, use, tools, detail }, index) =>
+            <DiagnosticGroup key={`${agentId}:${use}:${index}`} level="record"
+              label={`${use} · ${agentId.length > 16 ? '…' + agentId.slice(-8) : agentId}`}
+              meta={<span className={css.state} data-state={state}>
+                {t(state === 'conflict' ? 'capability.conflicted' : `capability.${state}`)}
+              </span>}>
+              {() => <>
+                <p>{use} · {agentId}</p>
+                {source && <p>{t('rules.source', { module: source })}</p>}
+                {tools?.length ? <p>{t('capability.tools')} · {tools.join(', ')}</p> : null}
+                {detail && <p>{detail}</p>}
+              </>}
+            </DiagnosticGroup>)}
+        </section>
       </>}
-    </div>
+    </div></HintTooltip>
   </DialogSurface>
 }

@@ -99,7 +99,7 @@ export function HintTooltip(props: HintProps): ReactNode {
     }
     const rect = target?.getBoundingClientRect()
     if (rect === undefined) return
-    setPosition({ kind: 'focus', left: rect.left, right: rect.right, centerY: rect.top + rect.height / 2 })
+    setPosition({ kind: 'focus', left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom })
   }, [delegated, dismiss])
   const scheduleHover = useCallback(() => {
     cancelShow()
