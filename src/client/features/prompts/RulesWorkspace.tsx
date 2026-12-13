@@ -246,9 +246,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         && isModuleSettingsCard(card, toolSettingsDeclared(module)) && card.searchText.includes(query)))
     return visible.length === 0 ? [] : [{ moduleId: module.id, name: module.name || module.id, layers: visible }]
   })
-  useLayoutEffect(() => {
-    if (activeSettings) settingsHeading.current?.focus({ preventScroll: true })
-  }, [activeSettings])
   const batchKeys = new Map<string, Set<string>>()
   let enabledCount = 0
   if (showList) for (const { moduleId, entry } of visibleRows) {
@@ -455,6 +452,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     setSidebar('hidden')
     if (restoreFocus) nav.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
   }
+  useLayoutEffect(() => {
+    const heading = settingsHeading.current
+    if (!activeSettings || !heading) return
+    if (showList && getComputedStyle(heading).visibility === 'hidden') {
+      closeList(false)
+      return
+    }
+    heading.focus({ preventScroll: true })
+  }, [activeSettings, showList])
   const withEnableFocus = async (run: () => Promise<unknown>): Promise<void> => {
     if (getEnableState().busy || order.busy) return
     const action = document.activeElement

@@ -9,7 +9,7 @@ import {
 } from '../../shared/capabilities/module-configuration.ts'
 import { moduleDeclares, moduleFactsOf } from './module-subject.ts'
 
-export type LayerCardKind = 'param' | 'capability' | 'missingCapability' | 'asset' | 'add'
+export type LayerCardKind = 'param' | 'capability' | 'catalogCapability' | 'missingCapability' | 'asset' | 'add'
 
 export interface LayerCard {
   id: string
@@ -45,7 +45,7 @@ export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint>
 }
 
 export const isModuleSettingsCard = (card: LayerCard, toolsDeclared: boolean): boolean =>
-  card.kind === 'param' || card.kind === 'capability'
+  card.kind === 'param' || card.kind === 'capability' || card.kind === 'catalogCapability'
   || toolsDeclared && card.kind === 'asset' && card.id === 'custom-tools'
 
 function assetCandidates(layer: string, exclude: readonly string[]): string[] {
@@ -73,10 +73,12 @@ export function layerCards(
     cards.push({ id: group.id, kind: 'param' })
   }
   const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
-  for (const { id, displayLayer } of MODULE_CAPABILITIES) {
+  for (const { id, displayLayer, moduleKeys } of MODULE_CAPABILITIES) {
     if (displayLayer !== layer || excluded.has(id)) continue
-    if (isModuleCapabilityDeclared(id, facts)) cards.push({ id, kind: 'capability' })
-    else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
+    if (isModuleCapabilityDeclared(id, facts)) {
+      const catalog = moduleKeys.some(key => facts?.declaredCapabilities?.includes(key))
+      cards.push({ id, kind: catalog ? 'catalogCapability' : 'capability' })
+    } else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }
   for (const id of assetCandidates(layer, exclude)) {
     const sections = LAYER_ASSET_SECTIONS[id]

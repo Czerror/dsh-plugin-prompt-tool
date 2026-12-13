@@ -2,6 +2,37 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
+import { layerCards, moduleSettingsLayers } from '../../src/client/data/layer-cards.ts'
+import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
+import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
+
+test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
+  const inspect = definition => {
+    const spec = { id: 'sample', ...definition }
+    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec, {}), undefined, true))
+    const module = { id: spec.id, declares: Object.keys(spec), facts }
+    const cards = layerCards([module], 'tool-pipeline', spec.id)
+    const parameters = cards.filter(card => card.kind === 'param').flatMap(card => engineGroupParamKeys(card.id))
+    const removable = cards.filter(card => card.kind === 'capability').map(card => card.id)
+    const assets = cards.filter(card => card.kind === 'asset').map(card => card.id)
+    return { layers: [...moduleSettingsLayers(module)], parameters, removable, assets }
+  }
+  const modern = inspect({ capabilities: [{ use: 'plugin.git-bash' }] })
+  const legacy = inspect({ modules: ['tool-git-bash'] })
+  assert.deepEqual(modern.layers, ['tool-pipeline'])
+  assert.ok(modern.parameters.includes('gitBashExecutable') && modern.parameters.includes('gitBashEnabled'))
+  assert.deepEqual(modern.parameters, legacy.parameters)
+  assert.deepEqual(modern.removable, [])
+  assert.deepEqual(legacy.removable, ['tool-git-bash'])
+  const mixed = inspect({ modules: ['tool-config-engine'], capabilities: [{ use: 'plugin.git-bash' }] })
+  assert.deepEqual(mixed.removable, ['tool-config-engine'])
+  assert.ok(mixed.parameters.includes('customToolApprovalKinds'))
+  const custom = inspect({ capabilities: [{ use: 'plugin.custom-tools', mode: 'disable' }], customTools: [] })
+  assert.ok(custom.assets.includes('custom-tools') && custom.parameters.includes('customToolApprovalKinds'))
+  assert.deepEqual(custom.removable, [])
+  const implied = inspect({ capabilities: [], moduleConfigs: { 'tool-git-bash': { enabled: true } } })
+  assert.deepEqual(implied.parameters, [])
+})
 
 test('能力编辑在其他入口继续时，旧保存回执只确认发起保存的草稿', () => {
   const workspace = createWorkspaceDrafts()
