@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { Pair, Scalar, YAMLMap, YAMLSeq, parse as parseYaml, parseDocument } from 'yaml'
+import { capabilityDefinition, parseCapabilities } from '../shared/capabilities/catalog.ts'
 import { impliedModulesForParams } from '../shared/engine-capabilities.ts'
 import { assertModuleAssetReference } from './module-file-path.ts'
 import { assertNoModuleLinks } from './module-install.ts'
@@ -93,14 +94,19 @@ export function applyModuleConfigs(raw: string, configs: Record<string, Record<s
 export function loadCompositionText(spec: ModuleSpec, params: Record<string, unknown>, templateDir?: string,
   read: (file: string, encoding: 'utf8') => string = readFileSync): string {
   let raw: string
-  let modules = spec.modules
+  const declarations = parseCapabilities(spec.capabilities, spec.modules)
+  let modules = spec.modules ?? (spec.capabilities === undefined ? undefined : [])
   if (Array.isArray(modules)) {
     const declared: string[] = modules
     const extra = [
+      ...declarations.flatMap(entry => {
+        const id = capabilityDefinition(entry.use).legacy
+        return id && entry.mode !== 'disable' ? [id] : []
+      }),
       ...impliedModulesForParams(params, spec.moduleConfigs),
       ...((spec.rules?.length ?? 0) > 0 ? ['rule-engine'] : []),
     ].filter((module) => !declared.includes(module))
-    if (extra.length > 0) modules = [...declared, ...extra]
+    if (extra.length > 0) modules = [...declared, ...new Set(extra)]
   }
   if (Array.isArray(modules)) raw = assembleModules({ ...spec, modules }, read)
   else {

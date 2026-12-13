@@ -6,7 +6,7 @@ import { readModuleRules, editModuleRules } from '../host/module-rules.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { resolveModuleParams } from '../host/module-params.ts'
 import { loadModuleMetadataSpec } from '../host/module-spec.ts'
-import { ENGINE_PARAM_DEFINITIONS, type EngineParamKey } from '../shared/engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, parameterName, type EngineParamKey } from '../shared/engine-params.ts'
 import { modulesEnabledOps } from '../shared/module-settings.ts'
 import { previewModuleDataImport, applyModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
 import type { SoulKnowledgeOwner, SoulKnowledgeRequest } from '../host/soul-knowledge.ts'
@@ -263,7 +263,7 @@ export function registerTuiCommand(
           return { kind: 'success', text: `已把规则 ${id} 设为 ${next ? '开' : '关'}\n\n${renderConfigDetail(id, readModuleRules(moduleDir).rules)}` }
         }
         const action = tokens[0]
-        const key = tokens[1]
+        const key = tokens[1] && (parameterName(tokens[1]) ?? tokens[1])
         if (action !== 'on' && action !== 'off' && action !== 'toggle') return usage()
         const globalSwitch = key === 'modulesEnabled'
         if (key === undefined || (!globalSwitch && !TUI_PARAM_SWITCHES.includes(key))) return usage()

@@ -61,7 +61,7 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
           id,
           name: spec.name,
           user: true,
-          renderable: Array.isArray(spec.modules) || (typeof spec.composition === 'string' && spec.composition.length > 0),
+          renderable: Array.isArray(spec.modules) || Array.isArray(spec.capabilities) || (typeof spec.composition === 'string' && spec.composition.length > 0),
           ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
           ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
           enabled: active,

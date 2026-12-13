@@ -1,5 +1,6 @@
 import { lstatSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
+import type { CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
@@ -18,6 +19,7 @@ export interface ModuleSpec {
   meta?: Record<string, unknown>
   content?: { presetText?: string; agentsText?: string }
   modules?: string[]
+  capabilities?: CapabilityDeclaration[]
   ruleRevisions?: Record<string, string>
   composition?: string
   params?: Record<string, unknown>

@@ -6,7 +6,7 @@ import { replaceVersionedText } from './versioned-text.ts'
 import { moduleDirExists } from './module-dirs.ts'
 import { assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
-import { engineParamPath, readLayerSettings } from './module-layer-settings.ts'
+import { assertUniqueSettings, engineParamPath, readLayerSettings } from './module-layer-settings.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
@@ -149,6 +149,7 @@ export function readGlobalLayerSettingsSafe(moduleRoot: string): ModuleDeploymen
 }
 
 export function writeGlobalLayerSettings(moduleRoot: string, params: Record<string, unknown>): void {
+  assertUniqueSettings(params)
   updateStorageConfig(moduleRoot, undefined, (doc, source) => {
     const expected: Record<string, unknown> = { ...source }
     readLayerSettings(source.layerSettings)
@@ -156,7 +157,7 @@ export function writeGlobalLayerSettings(moduleRoot: string, params: Record<stri
       ? {} : source.layerSettings as Record<string, Record<string, unknown>>) }
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined || value === null) continue
-      const [section, layer, paramKey] = engineParamPath(key)
+      const [section, layer, paramKey] = engineParamPath(key, source.layerSettings)
       const empty = value === '' || (Array.isArray(value) && value.length === 0)
       const entries = { ...next[layer] }
       if (empty) {

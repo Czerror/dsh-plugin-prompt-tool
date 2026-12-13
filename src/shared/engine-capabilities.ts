@@ -1,50 +1,24 @@
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './engine-params.ts'
 
+import { CAPABILITY_CATALOG } from './capabilities/catalog.ts'
+export { MODULE_TOOL_NAMES } from './capabilities/catalog.ts'
+
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
 }
 
 export type ModuleSourceMode = 'explicit' | 'composition' | 'official' | 'unknown'
 
-export const MODULE_TOOL_NAMES = {
-  import: 'module_import', rulesRead: 'module_rules_read', rulesEdit: 'module_rules_edit',
-  fileRead: 'module_file_read', fileAppend: 'module_file_append', manifest: 'module_manifest', variables: 'module_variables',
-  soulLedger: 'soul_ledger', soulState: 'soul_state', search: 'module_search', open: 'module_open',
-} as const
-export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = {
-  [MODULE_TOOL_NAMES.import]: 'module-import-tools',
-  [MODULE_TOOL_NAMES.rulesRead]: 'module-rule-tools', [MODULE_TOOL_NAMES.rulesEdit]: 'module-rule-tools',
-  [MODULE_TOOL_NAMES.fileRead]: 'module-file-tools', [MODULE_TOOL_NAMES.fileAppend]: 'module-file-tools',
-  [MODULE_TOOL_NAMES.manifest]: 'module-manifest-tools',
-  [MODULE_TOOL_NAMES.variables]: 'module-variable-tools',
-  [MODULE_TOOL_NAMES.soulLedger]: 'soul-ledger',
-  [MODULE_TOOL_NAMES.soulState]: 'soul-ledger',
-  [MODULE_TOOL_NAMES.search]: 'retrieval', [MODULE_TOOL_NAMES.open]: 'retrieval',
-}
+export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),
+))
 
-export type InjectionPoint =
-  | 'pre-step'
-  | 'system-section'
-  | 'runtime-context'
-  | 'agent-request'
-  | 'llm-stream'
-  | 'tool-pipeline'
-  | 'turn-stop'
-  | 'subagent-start'
-  | 'subagent-end'
+export const INJECTION_POINT_ORDER = [
+  'pre-step', 'system-section', 'runtime-context', 'agent-request', 'llm-stream',
+  'tool-pipeline', 'turn-stop', 'subagent-start', 'subagent-end',
+] as const
 
-
-export const INJECTION_POINT_ORDER: readonly InjectionPoint[] = [
-  'pre-step',
-  'system-section',
-  'runtime-context',
-  'agent-request',
-  'llm-stream',
-  'tool-pipeline',
-  'turn-stop',
-  'subagent-start',
-  'subagent-end',
-]
+export type InjectionPoint = typeof INJECTION_POINT_ORDER[number]
 
 export interface ModuleFacts {
   declaredModules: string[] | null

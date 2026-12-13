@@ -1,11 +1,12 @@
 import { isAbsolute } from 'node:path'
 import { parse as parseYaml } from 'yaml'
+import { capabilityDefinition, parseCapabilities } from '../shared/capabilities/catalog.ts'
 import { impliedModulesForParams } from '../shared/engine-capabilities.ts'
 import type { ModuleFacts, ModuleSourceMode } from '../shared/engine-capabilities.ts'
-import { buildEngineModuleParams } from '../shared/engine-params.ts'
+import { buildEngineModuleParams as buildModuleConfigsFromParams } from '../shared/engine-params.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
-import { asString, loadModuleMetadataSpec } from './module-spec.ts'
+import { loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { applyModuleConfigs, loadCompositionText } from './module-composition.ts'
 
@@ -30,19 +31,7 @@ export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, un
   }
   return params
 }
-export function buildModuleConfigsFromParams(params: Record<string, unknown>): Record<string, Record<string, unknown>> {
-  const out = buildEngineModuleParams(params)
-
-  const subagent: Record<string, unknown> = {}
-  const provider = asString(params.subagentModelProvider, '')
-  const model = asString(params.subagentModelName, '')
-  if (provider.length > 0 && model.length > 0) subagent.agentOptions = { provider, model }
-  if (Object.keys(subagent).length > 0) {
-    out['tool-subagent'] = subagent
-    out['tool-subagent-fork'] = subagent
-  }
-  return out
-}
+export { buildModuleConfigsFromParams }
 export function rowDisabled(value: unknown): boolean {
   if (value === undefined || value === null || value === false) return false
   if (value === true) return true
@@ -60,10 +49,11 @@ export function resolveModuleFacts(
   editable = false,
   readComposition?: Parameters<typeof loadCompositionText>[3],
 ): ModuleFacts {
+  const declarations = parseCapabilities(spec.capabilities, spec.modules)
   const declaredModules = Array.isArray(spec.modules)
     ? [...new Set(spec.modules.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim()))]
-    : null
-  const sourceMode: ModuleSourceMode = Array.isArray(spec.modules)
+    : spec.capabilities === undefined ? null : []
+  const sourceMode: ModuleSourceMode = declaredModules !== null
     ? 'explicit'
     : typeof spec.composition === 'string' && spec.composition.trim().length > 0
       ? 'composition'
@@ -119,6 +109,10 @@ export function resolveModuleFacts(
   }
   visit(parsed)
   if (effectiveModules !== null) {
+    for (const declaration of declarations) {
+      const id = capabilityDefinition(declaration.use).legacy ?? declaration.use
+      if (declaration.mode !== 'disable' && !effectiveModules.includes(id)) effectiveModules.push(id)
+    }
     for (const module of impliedModulesForParams(params, spec.moduleConfigs)) {
       if (!effectiveModules.includes(module)) effectiveModules.push(module)
     }

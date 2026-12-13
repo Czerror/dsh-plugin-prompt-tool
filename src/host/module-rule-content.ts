@@ -27,7 +27,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
   const dir = canonicalDirectory(directory)
   return withModuleLock(dirname(dir), basename(dir), () => {
     const { source, settings } = readNamedModuleMeta(dir, true)
-    if (!Array.isArray(source.modules)) throw new ModuleWriteError('当前组合没有可编辑的 modules 清单')
+    if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
     if (!settings) return undefined
     const state = settings.rules.get(id)
     if (!state) throw conflict(id)

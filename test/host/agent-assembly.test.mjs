@@ -503,6 +503,22 @@ function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerS
   }, files)
 }
 
+test('新参数名编辑旧模块保留原拼写，拒绝同义键同时写入', async () => {
+  const { saveModuleParams } = await import('../../src/host/module-definition-edit.ts')
+  const { readLayerSettings } = await import('../../src/host/module-layer-settings.ts')
+  const id = 'named-params'
+  const dir = writeModuleFixture(id, { modules: ['present-as'], layerSettings: { 'tool-pipeline': { ptcMainMode: 'native' } } })
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, 'native')
+  saveModuleParams(moduleRoot, id, { mainToolMode: 'ptc', ptcSubagentMode: 'native' })
+  const exported = parse(readModuleDefinitionExport(dir).text)
+  assert.deepEqual(exported.layerSettings['tool-pipeline'], { ptcMainMode: 'ptc', subagentToolMode: 'native' })
+  assert.throws(() => saveModuleParams(moduleRoot, id, { mainToolMode: 'native', ptcMainMode: 'ptc' }))
+  assert.throws(() => readLayerSettings({ 'tool-pipeline': { mainToolMode: 'native', ptcMainMode: 'ptc' } }))
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, 'ptc')
+  saveModuleParams(moduleRoot, id, { mainToolMode: '' })
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, undefined)
+})
+
 test('部署人设 Volatile 热更新立即反映在继承人设的装配结果，createFromData 同层官方人设被捕获与恢复', async (t) => {
   const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
   const { PERSONA_PREFIX_SECTION } = await import('@deepseek-ai/dsh-system-prompt')

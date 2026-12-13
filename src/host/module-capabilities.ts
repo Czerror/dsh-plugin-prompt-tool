@@ -6,19 +6,63 @@ import { isModuleId } from '../shared/module-ids.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/engine-params.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
-import { assertUnownedUnchanged, withModuleLock } from './module-write.ts'
+import { assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { renderComposition, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
+function declarations(snapshot: ModuleDefinitionSnapshot) {
+  const { modules, capabilities } = snapshot.source
+  return {
+    revision: snapshot.revision,
+    capabilities: parseCapabilities(capabilities, modules),
+    modules: Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : [],
+  }
+}
+
+function checkedDefinition(dir: string, expectedRevision: string | undefined) {
+  const snapshot = loadModuleDefinition(dir)
+  if (expectedRevision !== undefined && snapshot.revision !== expectedRevision) {
+    throw new ModuleWriteError('模块定义已变化，请重新读取能力声明', 409, 'module-capability-conflict')
+  }
+  return snapshot
+}
+
+export function readModuleCapabilities(dir: string, expectedRevision?: string) {
+  return declarations(checkedDefinition(dir, expectedRevision))
+}
+
+export function replaceModuleCapabilities(dir: string, value: unknown, expectedRevision: string) {
+  if (typeof expectedRevision !== 'string' || !Array.isArray(value)) throw new ModuleWriteError('需要能力数组和模块定义版本')
+  const snapshot = checkedDefinition(dir, expectedRevision)
+  const { doc, source } = snapshot
+  if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+  doc.set('capabilities', parseCapabilities(value, source.modules))
+  assertUnownedUnchanged(source, doc, ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
+  return declarations(commitModuleDefinition(snapshot, doc))
+}
+
 export function appendModuleCapabilities(
   doc: ReturnType<typeof parseDocument>,
   additions: readonly string[],
 ): void {
   if (additions.length === 0) return
-  const source = doc.toJS() as { modules?: unknown }
+  const source = doc.toJS() as { modules?: unknown; capabilities?: unknown }
+  if (source.capabilities !== undefined) {
+    const capabilities = parseCapabilities(source.capabilities, source.modules)
+    for (const id of additions) {
+      const definition = byLegacy.get(id)
+      if (!definition) throw new Error('未知工具模块：' + id)
+      if (Array.isArray(source.modules) && source.modules.includes(id) || capabilities.some(entry => entry.use === definition.use)) continue
+      capabilities.push({ use: definition.use })
+    }
+    doc.set('capabilities', capabilities)
+    return
+  }
   if (!Array.isArray(source.modules)) throw new Error('当前预设缺少 modules 数组，不能自动装配工具模块')
   const current = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
   const modules = [...current]
@@ -188,7 +232,7 @@ export function removeModuleCapability(
   }
   if (removedModules.length > 0) doc.set('modules', modules.filter((module) => !capability.moduleKeys.includes(module)))
   if (sectionPresent) doc.deleteIn([section!.key])
-  for (const key of paramKeys) doc.deleteIn(engineParamPath(key))
+  for (const key of paramKeys) doc.deleteIn(engineParamPath(key, source.layerSettings))
   for (const rowId of configRows) doc.deleteIn(['moduleConfigs', rowId])
   const candidate = doc.toJS() as ModuleSpec
   assertCompositionArray(renderComposition(candidate, {}, moduleDir), candidate)

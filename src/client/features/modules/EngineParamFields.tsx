@@ -28,7 +28,7 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
   instructionHint: 'param.pathHint',
   instructionHintPromoteOn: 'param.promotionTrigger',
   instructionHintIncludeSubagents: 'promotion.subagents',
-  presentAsEnabled: 'param.enablePresentation',
+  toolPresentationEnabled: 'param.enablePresentation',
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {

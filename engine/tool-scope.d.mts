@@ -20,3 +20,7 @@ export function beginToolCatalog(context: AssembleContext): void
 export function deferToolCatalog(context: AssembleContext, render: (assembly: PromptAssembly) => Promise<void>): boolean
 export function settleToolCatalog(assembly: PromptAssembly, context: AssembleContext): Promise<void>
 export function toolCatalogNames(context: unknown): ReadonlySet<string> | null | undefined
+export function toolScopeSnapshot(tools: import('@deepseek-ai/dsh-tools').default, agent?: object): {
+  visible: readonly import('@deepseek-ai/dsh-tools').ToolDefinition[]
+  complete: boolean
+}

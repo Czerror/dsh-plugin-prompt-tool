@@ -9,7 +9,7 @@ modules:
   - rule-engine
   - tool-search
   # Windows Git Bash 适配行：以 `bash` 之名注册工具、实际执行 Git Bash。
-  # 不声明 layerSettings 覆盖 toolGitBashEnabled：能力卡默认就是 true，写出来只会让本模块
+  # 不声明 layerSettings 覆盖 gitBashEnabled：能力卡默认就是 true，写出来只会让本模块
   # 覆盖全局开关（内置模块只声明 rules/modules 的声明面契约）。
   - tool-git-bash
 order: 7
