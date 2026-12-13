@@ -1,6 +1,7 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
+import { toolScopeReady } from '../../../engine/tool-scope.mjs'
 import { registrationChanges } from '../../rule-engine/execution/registration-changes.ts'
 import type { CapabilityStatus } from '../../shared/bridge-contract.ts'
 import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
@@ -49,8 +50,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       for (const refresh of observers) refresh(snapshot, missing)
       if (toolsChanged) {
         for (const [report, names] of registeredTools) {
-          if (!snapshot) { report('waiting', '等待宿主选择 Native 或 PTC 工具根'); continue }
-          if (!snapshot.complete) { report('unavailable', '宿主未公开当前 PTC 绑定，无法核对已注册工具'); continue }
+          if (!toolScopeReady(snapshot, report, '已注册工具')) continue
           const absent = names.find(name => missing(name) !== undefined)
           if (absent) report('waiting', '当前 Agent 无法访问工具 ' + absent)
           else report('mounted')

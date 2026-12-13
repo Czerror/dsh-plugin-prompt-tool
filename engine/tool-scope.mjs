@@ -160,6 +160,13 @@ export function associateToolStep(original, wrapped, agent, step) {
   }
 }
 
+export function toolScopeReady(snapshot, report, subject) {
+  if (snapshot?.complete) return true
+  if (!snapshot) report('waiting', '等待宿主选择 Native 或 PTC 工具根')
+  else report('unavailable', '宿主未公开当前 PTC 绑定，无法核对' + subject)
+  return false
+}
+
 export function toolScopeSnapshot(tools, agent) {
   const program = programRootFor(tools, agent)
   if (program) return { visible: program.source.getAll(agent), complete: true }

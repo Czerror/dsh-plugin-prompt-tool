@@ -24,3 +24,5 @@ export function toolScopeSnapshot(tools: import('@deepseek-ai/dsh-tools').defaul
   visible: readonly import('@deepseek-ai/dsh-tools').ToolDefinition[]
   complete: boolean
 }
+export function toolScopeReady(snapshot: ReturnType<typeof toolScopeSnapshot> | undefined,
+  report: (state: 'waiting' | 'unavailable', detail: string) => void, subject: string): snapshot is ReturnType<typeof toolScopeSnapshot>

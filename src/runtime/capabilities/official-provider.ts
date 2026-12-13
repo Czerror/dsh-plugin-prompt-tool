@@ -4,7 +4,7 @@ import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-tools'
 import { resolveHostPackage } from '../../../engine/host-package.mjs'
-import { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
+import { toolScopeReady, toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
 import type { CapabilityDeclaration, CapabilityDefinition, CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import type { CapabilityMount, CapabilityState, PreparedCapability } from './prepare-providers.ts'
 
@@ -63,14 +63,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
   const dynamic = ['official.web', 'official.document', 'official.agent-team'].includes(definition.use)
   const checkVisibility = (mounted: boolean, snapshot: ReturnType<typeof visibleTools>, sharingDiscovery = false): boolean => {
     if (!names.length) return !mounted
-    if (!snapshot) {
-      report('waiting', '等待宿主选择 Native 或 PTC 工具根')
-      return false
-    }
-    if (!snapshot.complete) {
-      report('unavailable', '宿主未公开当前 PTC 绑定，无法确认工具归属')
-      return false
-    }
+    if (!toolScopeReady(snapshot, report, '工具归属')) return false
     const present = snapshot.visible.filter(tool => names.includes(tool.name))
     if (mounted) {
       const missing = names.filter(name => !present.some(tool => tool.name === name))
