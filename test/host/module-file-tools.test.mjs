@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tempDir } from '../fixtures/host-harness.mjs'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
+import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
 import { resolveModuleToolTarget } from '../../src/host/module-tool-target.ts'
 
@@ -340,6 +342,64 @@ function fixture(t) {
   t.after(() => { dispose(); assert.equal(tools.size, 0) })
   return { root, dir, tools, rebuilds: () => rebuilds }
 }
+
+test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', async t => {
+  const { moduleRoot } = isolatedHome('retrieval-scope-')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  const { toolServiceName } = await import('../../engine/service-names.mjs')
+  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { ctx, agent } = await startRuleAgent(t)
+  const history = (await ctx.agents.create({ sessionId: 'history', agentOptions: { provider: 'local', model: 'fixture' } })).agent
+  history.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'marker' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  const ids = ['lookup', 'other']
+  const host = { target: (exec, id) => resolveModuleToolTarget(exec, moduleRoot, () => ids, id) }
+  const provider = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal))
+  ctx.provide(toolServiceName('retrieval'), provider)
+  const scope = { paths: ['assets/note.md'], sessions: ['history'], synonymsFile: 'assets/terms.json' }
+  const definition = (id, options, mode) => JSON.stringify({ id, capabilities: [
+    { use: 'plugin.retrieval', with: options },
+    { use: 'plugin.presentation', with: { mode } },
+  ] })
+  for (const id of ids) {
+    const dir = join(moduleRoot, id)
+    mkdirSync(join(dir, 'assets'), { recursive: true })
+    writeFileSync(join(dir, 'assets', 'note.md'), 'marker')
+    writeFileSync(join(dir, 'assets', 'other.md'), 'unpublished')
+    writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"]]')
+    writeFileSync(join(dir, 'module.yml'), definition(id, scope, 'native'))
+    materializeModuleDefinition(dir)
+  }
+  const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ids })
+  t.after(() => assembly.dispose())
+  await assembly.settled()
+  const publish = (options, mode) => {
+    commitModuleDefinition(loadModuleDefinition(join(moduleRoot, 'lookup')), definition('lookup', options, mode))
+    return assembly.refresh()
+  }
+  const execute = async (moduleId, args) => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [
+    { type: 'tool-call', id: 'retrieve', name: args.reference ? 'module_open' : 'module_search', arguments: JSON.stringify({ moduleId, ...args }) },
+  ] })).results[0].result
+  for (const reduced of [{ paths: ['assets/other.md'] }, { sessions: [] }, { synonymsFile: undefined }]) {
+    const hits = (await execute('lookup', { query: 'alias' })).value.hits
+    assert.deepEqual(new Set(hits.map(hit => hit.reference.kind)), new Set(['file', 'session']))
+    const next = { ...scope, ...reduced }
+    await assert.rejects(publish(next, 'ptc'), /plugin.presentation/)
+    for (const { reference } of hits) {
+      const revoked = reference.kind === 'file' ? 'paths' in reduced : 'sessions' in reduced
+      assert.equal((await execute('lookup', { reference })).isError, revoked, reference.kind)
+    }
+    await assert.rejects(assembly.refresh(), /plugin.presentation/)
+    const remaining = (await execute('lookup', { query: 'alias' })).value.hits
+    assert.equal(remaining.length, next.synonymsFile ? 1 : 0)
+    assert.deepEqual((await execute('lookup', { query: 'unpublished' })).value.hits, [])
+    assert.equal((await execute('other', { query: 'alias' })).value.hits.length, 2)
+    await publish(scope, 'native')
+  }
+  await assembly.dispose()
+  assert.equal(ctx.tools.get('module_search', agent), undefined)
+})
 
 test('模块文件工具：读三处根、缺失为空、追加文本与 JSON 行', async t => {
   const f = fixture(t)

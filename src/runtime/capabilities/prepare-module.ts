@@ -93,7 +93,7 @@ export async function prepareDefinition(
       moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
       variables: spec.variables, variablesEnabled: spec.variablesEnabled,
       contextActivationRecursive: spec.contextActivationRecursive,
-      promptConfigOptions: rulePromptConfigOptions(moduleDir, undefined, dependOn),
+      promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
@@ -133,6 +133,25 @@ function restrictCustomTools(previous: PreparedCapability, next: CapabilityReque
   return { ...previous, tools: definitions.map(tool => tool.name), config: { ...previous.config, tools: definitions, requireApproval } }
 }
 
+function restrictRetrieval(previous: PreparedCapability, next: CapabilityRequest): PreparedCapability {
+  const config = { ...previous.config }
+  let changed = false
+  for (const key of ['paths', 'sessions']) {
+    const current = config[key], requested = next.config[key]
+    if (!Array.isArray(current) || !current.length) continue
+    const allowed = new Set(Array.isArray(requested) ? requested : [])
+    const retained = current.filter(value => allowed.has(value))
+    if (retained.length === current.length) continue
+    config[key] = retained
+    changed = true
+  }
+  if (config.synonymsFile !== undefined && config.synonymsFile !== next.config.synonymsFile) {
+    delete config.synonymsFile
+    changed = true
+  }
+  return changed ? { ...previous, config } : previous
+}
+
 export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSelection, audience: RuleAudience): PreparedAssembly {
   const desired = new Map(requested.modules.filter(row => !row.audience || row.audience === audience).map(row => [row.id, row]))
   const retained: PreparedCapability[] = []
@@ -149,8 +168,8 @@ export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSe
       changed = true
       continue
     }
-    if (row.use === 'plugin.custom-tools') {
-      const restricted = restrictCustomTools(row, next)
+    if (row.use === 'plugin.custom-tools' || row.use === 'plugin.retrieval') {
+      const restricted = row.use === 'plugin.retrieval' ? restrictRetrieval(row, next) : restrictCustomTools(row, next)
       retained.push(restricted)
       if (restricted !== row) changed = true
     } else if (row.tools.some(tool => !next.tools.includes(tool))) changed = true

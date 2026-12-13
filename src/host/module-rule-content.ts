@@ -37,14 +37,12 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = edit.rule!
     const rule = { ...content, ...fields }
     const variables = readNamedVariables(dir)
-    const moduleConfig = record(source.moduleConfigs) ? source.moduleConfigs['rule-engine'] : undefined
-    const strategy = record(moduleConfig) ? moduleConfig.strategyDir : undefined
     const options = {
       moduleId: basename(dir),
       configOrder: { [id]: order },
       variables: variables.value,
       variablesEnabled: settings.variablesEnabled,
-      promptConfigOptions: rulePromptConfigOptions(dir, strategy),
+      promptConfigOptions: rulePromptConfigOptions(dir),
     }
     let deferUntilRequest: boolean
     try {
