@@ -17,10 +17,6 @@ import { decodePngCharacterCard, isPngBuffer } from './character-png.ts'
 import { convertStToModuleWithReport, mergeStConversionReports, mergeStModulesWithReport, stOrderSelectionState, stModuleId } from './sillytavern.ts'
 import type { StOrderGroupSummary } from './sillytavern.ts'
 
-export const MAX_ASSET_FILE_BYTES = MAX_ASSET_BYTES
-export const MAX_ASSET_TOTAL_BYTES = MAX_ASSET_BYTES
-export { MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -29,10 +25,10 @@ export function decodeAssetFile(file: AssetFile): Buffer {
   if (typeof file.content !== 'string') throw new Error(`${file.path}: 文件内容必须是字符串`)
   if (file.encoding === undefined && /\.(png|jpe?g|gif|webp|zip|ico|pdf|woff2?|bin)$/i.test(file.path)) throw new Error(`${file.path}: 二进制文件缺少编码标记，请刷新页面后重新选择文件`)
   if (file.encoding !== undefined && file.encoding !== 'utf8' && file.encoding !== 'base64') throw new Error(`${file.path}: 未知文件编码`)
-  if (file.content.length > MAX_ASSET_FILE_BYTES * 4 / 3 + 4) throw new Error(`${file.path}: 文件大小超限`)
+  if (file.content.length > MAX_ASSET_BYTES * 4 / 3 + 4) throw new Error(`${file.path}: 文件大小超限`)
   if (file.encoding === 'base64' && (file.content.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.content))) throw new Error(`${file.path}: 非法 base64`)
   const bytes = Buffer.from(file.content, file.encoding === 'base64' ? 'base64' : 'utf8')
-  if (bytes.length > MAX_ASSET_FILE_BYTES) throw new Error(`${file.path}: 文件大小超限`)
+  if (bytes.length > MAX_ASSET_BYTES) throw new Error(`${file.path}: 文件大小超限`)
   return bytes
 }
 
@@ -48,7 +44,7 @@ export function assertAssetFiles<T extends { path: string }>(files: T[], byteLen
     if (seen.has(key)) throw new Error(`文件路径重复或大小写冲突：${file.path}`)
     seen.add(key)
     total += byteLength(file)
-    if (total > MAX_ASSET_TOTAL_BYTES) throw new Error('导入总大小超限')
+    if (total > MAX_ASSET_BYTES) throw new Error('导入总大小超限')
   }
   for (const path of seen) {
     const segments = path.split('/')
@@ -70,7 +66,7 @@ export function assetSourceDigest(files: AssetFile[]): string {
   return hash.digest('hex')
 }
 
-export function validateCharacterSpec(spec: ModuleSpec): void {
+function validateCharacterSpec(spec: ModuleSpec): void {
   assertCanonicalRuleSource(spec)
   readModuleLayerSettings(spec)
   for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
@@ -88,7 +84,7 @@ export function validateCharacterSpec(spec: ModuleSpec): void {
   compileRules(spec.rules ?? [])
 }
 
-export type PreparedImport = {
+type PreparedImport = {
   state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: AssetFile[]
   sourceName: string; sourceDigest: string; report?: StConversionReport; avatar?: Buffer; sourceText?: string
 } | { state: 'needs-order-selection'; candidates: StOrderGroupSummary[]; sourceName: string }

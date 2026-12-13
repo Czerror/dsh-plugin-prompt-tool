@@ -2,7 +2,7 @@ import type { RuleAction, RuleDefinition, RuleNode } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
 import { injectionConfigSpec } from '../../engine/rule-spec.mjs'
 
-export interface RuleInjection {
+interface RuleInjection {
   rule: RuleDefinition
   action: RuleAction
   config: PromptConfigSpec

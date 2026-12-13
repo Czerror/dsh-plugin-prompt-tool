@@ -4,21 +4,21 @@ import { join } from 'node:path'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 import { moduleDirectoryIdentity } from './module-install.ts'
 
-export const PREVIEW_PROTOCOL_VERSION = 'st-preview/1'
+const PREVIEW_PROTOCOL_VERSION = 'st-preview/1'
 
-export interface PreviewFileEntry {
+interface PreviewFileEntry {
   path: string
   content: string
 }
 
-export interface PreviewTargetIdentity {
+interface PreviewTargetIdentity {
   kind: 'module-package'
   targetId: string
   targetVersion: string | null
   ownerModule: string
 }
 
-export interface PreviewRevisionInput {
+interface PreviewRevisionInput {
   files: PreviewFileEntry[]
   orderCharacterId?: string
   converter: string

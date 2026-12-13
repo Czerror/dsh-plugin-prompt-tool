@@ -26,14 +26,14 @@ const STORAGE_VERSION = 6
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex')
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export class AssetTransferError extends Error {
+class AssetTransferError extends Error {
   readonly code: string
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
 function stale(): never { throw new AssetTransferError('module-preview-stale', '预览已过期，请重新预览') }
 
-export function assertTransferId(id: string): void {
+function assertTransferId(id: string): void {
   assertModuleId(id)
   if (id.length > 128) throw new Error('预设 id 过长')
 }

@@ -84,7 +84,7 @@ function parseIdentifierAndAction(
   return { id: tokens.join(' ') }
 }
 
-export type SaveModuleParam = (moduleId: string, key: string, value: unknown) => void | Promise<void>
+type SaveModuleParam = (moduleId: string, key: string, value: unknown) => void | Promise<void>
 
 export function registerTuiCommand(
   ctx: Context,

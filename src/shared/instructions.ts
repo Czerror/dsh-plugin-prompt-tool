@@ -1,6 +1,6 @@
 export const MAX_INSTRUCTION_FILE_BYTES = 64 * 1024
 
-export const INSTRUCTION_FILE_STATUSES = ['ready', 'missing', 'unreadable', 'too-large'] as const
+const INSTRUCTION_FILE_STATUSES = ['ready', 'missing', 'unreadable', 'too-large'] as const
 
 export type InstructionFileStatus = (typeof INSTRUCTION_FILE_STATUSES)[number]
 

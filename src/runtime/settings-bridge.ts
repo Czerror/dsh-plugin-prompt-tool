@@ -13,9 +13,6 @@ import { registerTemplates } from './routes/templates.ts'
 import { registerTransfer } from './routes/transfer.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 
-export type { BridgeDeps }
-export { mergeInstructionCards } from './bridge-runtime.ts'
-
 export function registerSettingsBridge(
   ctx: Context,
   deps: BridgeDeps,

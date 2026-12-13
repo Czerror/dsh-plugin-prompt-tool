@@ -7,7 +7,7 @@ export type SessionActivityStatus =
   | 'canceled'
   | 'inactive'
 
-export interface SessionActivityUsage {
+interface SessionActivityUsage {
   readonly tokens?: number
   readonly durationMs?: number
 }
@@ -49,7 +49,7 @@ export interface SessionActivitySnapshotEvent {
 
 export const SESSION_ACTIVITIES_STREAM_PATH = '/session-activities/stream' as const
 
-export const MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH = 256
+const MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH = 256
 
 export function readSessionActivityQueryId(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined

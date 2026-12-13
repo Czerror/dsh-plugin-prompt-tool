@@ -30,7 +30,7 @@ export interface ModuleFacts {
 
 export const OFFICIAL_RECIPE_ROWS = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled']) as readonly string[];
 
-export interface ModuleCapability {
+interface ModuleCapability {
   id: string
   moduleKeys: readonly string[]
   rowIds: readonly string[]
@@ -57,7 +57,7 @@ export interface EngineEditorGroup {
   hook: string
 }
 
-export const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
+const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
   { id: 'prompt-defaults', displayLayer: 'pre-step', hook: 'pre-step' },
   { id: 'persona', displayLayer: 'system-section', relatedLayers: ['runtime-context'], hook: 'system-section' },
   { id: 'variables', displayLayer: 'runtime-context', hook: 'runtime-context' },
@@ -71,7 +71,7 @@ export const ENGINE_EDITOR_GROUP_MAP: readonly EngineEditorGroup[] = [
   ...ENGINE_EDITOR_GROUPS,
 ]
 
-export interface EngineRecipe {
+interface EngineRecipe {
   id: string
   capabilities: readonly string[]
   initialParams?: Readonly<Record<string, unknown>>

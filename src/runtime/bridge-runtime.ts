@@ -75,7 +75,7 @@ export interface BridgeDeps {
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export type BridgeWrite = (status: number, body: unknown) => void
+type BridgeWrite = (status: number, body: unknown) => void
 
 export function readSessionIdField(body: unknown): { ok: true; sessionId?: string } | { ok: false; message: string } {
   if (body === undefined || body === null) return { ok: true }
@@ -90,9 +90,9 @@ export function readSessionIdField(body: unknown): { ok: true; sessionId?: strin
 }
 
 export const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
-export const MAX_ORDER_CHARACTER_ID_LENGTH = 128
+const MAX_ORDER_CHARACTER_ID_LENGTH = 128
 
-export interface ImportRequestParams extends AssetImportRequest {
+interface ImportRequestParams extends AssetImportRequest {
   preview: boolean
   expectedSourceDigest?: string
   expectedPreviewRevision?: string
@@ -154,7 +154,7 @@ export function readBridgeFiles(files: unknown): AssetFile[] {
   return entries
 }
 
-export function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
+function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
     | { get?: (id: string) => unknown }
     | undefined
@@ -194,7 +194,7 @@ export function mergeInstructionCards(files: readonly InstructionFileSnapshot[])
   })
 }
 
-export interface ResolvedInstructionScope {
+interface ResolvedInstructionScope {
   context: InstructionContextView
   cards: AgentsFileCard[]
   files: InstructionFileSnapshot[]
@@ -264,11 +264,11 @@ export function declarationsOf(dir: string): Set<string> | undefined {
 export const declaresAny = (declares: Set<string> | undefined, sections: readonly string[]): boolean =>
   declares === undefined || sections.some((section) => declares.has(section))
 
-export interface SerialQueue {
+interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
 }
 
-export function createSerialQueue(): SerialQueue {
+function createSerialQueue(): SerialQueue {
   const queue = createTargetQueue()
   return { run: task => queue.run('global', task) }
 }

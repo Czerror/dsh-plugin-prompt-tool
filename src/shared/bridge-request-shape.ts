@@ -9,7 +9,7 @@ type RequestFieldRule =
   | { body: 'none' }
   | { fields: readonly string[] }
 
-export const BRIDGE_REQUEST_FIELDS = {
+const BRIDGE_REQUEST_FIELDS = {
   meta: { body: 'none' },
   bootstrap: { fields: ['sessionId'] },
   describe: { body: 'none' },

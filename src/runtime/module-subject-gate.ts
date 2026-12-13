@@ -72,7 +72,7 @@ function guardModuleIdentity(tx: BridgeTransaction, dir: string): boolean {
   return true
 }
 
-export const GATE_POLICY: Partial<Record<BridgeEndpointKey, { format?: false }>> = {
+const GATE_POLICY: Partial<Record<BridgeEndpointKey, { format?: false }>> = {
   mutate: { format: false },
   moduleDelete: { format: false },
 }
@@ -93,7 +93,7 @@ export function gateFor(tx: BridgeTransaction, key: BridgeEndpointKey): GateHand
   }
 }
 
-export function subjectGate(
+function subjectGate(
   tx: BridgeTransaction,
   key: BridgeEndpointKey,
   needs: { write?: boolean; format?: boolean; declaration?: string | false } = {},

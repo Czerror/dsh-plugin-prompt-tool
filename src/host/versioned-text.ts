@@ -1,13 +1,13 @@
 import { atomicWriteTextFile } from './text-file.ts'
 
-export interface VersionedTextSnapshot<T> {
+interface VersionedTextSnapshot<T> {
   revision: string | null
   value: T
   text?: string
   mode?: number
 }
 
-export interface VersionedTextOptions<T> {
+interface VersionedTextOptions<T> {
   file: string
   expectedRevision: string | null
   read: () => VersionedTextSnapshot<T>
@@ -17,7 +17,7 @@ export interface VersionedTextOptions<T> {
   mkdir?: boolean
 }
 
-export interface VersionedTextResult {
+interface VersionedTextResult {
   changed: boolean
   text?: string
 }

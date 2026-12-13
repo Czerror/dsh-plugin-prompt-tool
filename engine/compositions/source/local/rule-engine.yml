@@ -1,4 +1,1 @@
 - id: rule-engine
-  name: ./engine/rule-engine.mjs
-  config:
-    rulesFile: ../rules.yml

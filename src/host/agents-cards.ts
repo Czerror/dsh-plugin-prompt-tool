@@ -15,7 +15,7 @@ import { PROJECT_INSTRUCTION_CANDIDATES, USER_GLOBAL_INSTRUCTION_FILE } from '..
 import { hostInstructionPlan } from './project-root.ts'
 const CASE_INSENSITIVE_PLATFORM = process.platform === 'win32' || process.platform === 'darwin'
 
-export interface AgentsFileIdentity {
+interface AgentsFileIdentity {
   fileId: string
   path: string
   displayPath: string
@@ -172,7 +172,7 @@ export function readAgentsFileSnapshot(file: AgentsFileCard): InstructionFileSna
   return { ...base, status: 'ready', text, revision: sha256(bytes) }
 }
 
-export type AgentsFileWriteOutcome =
+type AgentsFileWriteOutcome =
   | { ok: true; fileId: string; revision: string }
   | { ok: false; status: 400 | 404 | 409 | 413; code: string; message: string }
 

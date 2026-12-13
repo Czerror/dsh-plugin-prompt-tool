@@ -12,18 +12,15 @@ import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy
 import { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } from './official-instruction-filter.ts'
 import { ruleFrame, actionMatches } from '../../engine/conditions/evaluation.mjs'
 
-export { PRE_STEP_COORDINATOR_SERVICE }
-export const PRE_STEP_COORDINATOR_VERSION = 2
+const PRE_STEP_COORDINATOR_VERSION = 2
 const WARN_LABEL = 'prompt-tool:pre-step-coordinator'
 
-export type { PreStepSource }
-
-export interface PreStepCoordinatorOptions {
+interface PreStepCoordinatorOptions {
   policyFile?: string
   home?: string
 }
 
-export interface PreStepCoordinatorService {
+interface PreStepCoordinatorService {
   readonly version: number
   readonly promotionPool: PromotionPool
   readonly promotion: PreStepPromotion

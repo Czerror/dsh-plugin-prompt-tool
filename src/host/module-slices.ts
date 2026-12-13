@@ -113,7 +113,7 @@ interface Projection {
   variablesEnabled: boolean
   revisions: RuleRevisions
 }
-export interface ModuleDefinitionValidationOptions {
+interface ModuleDefinitionValidationOptions {
   loadTemplate?: (file: unknown) => unknown
 }
 
@@ -166,7 +166,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
     revisions: revisions ?? { rules: ruleRevisions, settings: digest(state), variables: digest(variables) } }
 }
 
-export function templateDependencyRevision(file: string): string | undefined {
+function templateDependencyRevision(file: string): string | undefined {
   assertNoModuleLinks(file)
   try { return revisionOf(readFileSync(file)) }
   catch (error) {
@@ -467,7 +467,7 @@ function readNamedYaml(dir: string, file: string, previous?: NamedYaml): NamedYa
 
 type NamedSettings = NamedYaml & { module: Record<string, unknown>; rules: Map<string, RuleSettings>; variablesEnabled: boolean; revision: string }
 const settingsCache = new Map<string, { stamp: string; settings: NamedSettings }>()
-export function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings {
+function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings {
   let stamp: string
   try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error

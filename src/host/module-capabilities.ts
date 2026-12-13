@@ -108,17 +108,17 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
   return discardDeletedStage(stage, backupPath)
 }
 
-export type ModuleCapabilityCreateRequest =
+type ModuleCapabilityCreateRequest =
   | { action: 'create'; capabilityId: string }
   | { action: 'create-recipe'; recipeId: string }
 
-export interface ModuleCapabilityCreateResult {
+interface ModuleCapabilityCreateResult {
   changed: boolean
   addedModules: string[]
   capabilityIds: string[]
 }
 
-export interface ModuleCapabilityRemoveResult {
+interface ModuleCapabilityRemoveResult {
   changed: boolean
   removedModules: string[]
   capabilityIds: string[]

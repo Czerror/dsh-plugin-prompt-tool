@@ -13,12 +13,12 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>
-export interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean }
-export type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
-export type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
+interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean }
+type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
+type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
 export type RetrievalReference = FileReference | SessionReference | KnowledgeReference
-export type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
-export interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
+type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
+interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
 const MAX_CHUNK = MAX_REFERENCE_CHARS
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }

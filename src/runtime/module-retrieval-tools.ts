@@ -10,9 +10,9 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
 
-export interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
-export interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
-export interface RetrievalStatus {
+interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
+interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
+interface RetrievalStatus {
   state: 'unauthorized' | 'unbuilt' | 'refreshing' | 'ready' | 'stale' | 'failed'
   observedAt?: string
   files?: number
@@ -20,7 +20,7 @@ export interface RetrievalStatus {
   events?: number
 }
 
-export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
+function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
   const tools = ctx.get('tools')
   if (tools === undefined) throw new Error('检索工具注册需要 tools 服务')
   const disposers: Array<() => void> = []

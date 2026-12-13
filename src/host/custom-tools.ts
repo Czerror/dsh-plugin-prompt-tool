@@ -3,7 +3,7 @@ import { validateDefinition } from '../../engine/tool-definition.mjs'
 import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 
-export function compileCustomTool(tool: Record<string, unknown>): Record<string, unknown> {
+function compileCustomTool(tool: Record<string, unknown>): Record<string, unknown> {
   if (tool === null || typeof tool !== 'object' || Array.isArray(tool)) {
     throw new TypeError('custom tool must be an object')
   }

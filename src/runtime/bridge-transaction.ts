@@ -93,7 +93,7 @@ async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerRespons
   return { body: result.body }
 }
 
-export type BridgeBodyMode = 'json' | 'none'
+type BridgeBodyMode = 'json' | 'none'
 
 export interface BridgeTransaction {
   req: IncomingMessage
@@ -107,7 +107,7 @@ export interface BridgeRouteSpec {
   handle(tx: BridgeTransaction): Promise<void> | void
 }
 
-export interface BridgeTransactionDeps {
+interface BridgeTransactionDeps {
   editDir(req: IncomingMessage): string
 }
 

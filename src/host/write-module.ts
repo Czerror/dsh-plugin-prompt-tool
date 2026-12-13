@@ -17,7 +17,7 @@ import { installModuleDirectory, leftoverStageWarning } from './module-install-t
 
 export const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
 
-export interface WriteModuleOptions {
+interface WriteModuleOptions {
   modulesRoot: string
   moduleId: string
   targetModuleId?: string

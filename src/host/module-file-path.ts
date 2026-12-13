@@ -14,13 +14,13 @@ export function assertModuleAssetReference(path: string, field: 'composition' | 
   }
 }
 
-export type ModuleFileRoot = 'assets' | 'data'
+type ModuleFileRoot = 'assets' | 'data'
 
-export interface ModuleFilePathOptions {
+interface ModuleFilePathOptions {
   allowRootMemory?: boolean
 }
 
-export interface ModuleFilePath {
+interface ModuleFilePath {
   path: string
   file: string
 }

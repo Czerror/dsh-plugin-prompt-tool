@@ -1,10 +1,10 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
 import { ensureDataDirectory, resolveModuleFilePath, resolveModuleReadPath } from './module-file-path.ts'
 
-export const MAX_FILE_BYTES = 1024 * 1024
+const MAX_FILE_BYTES = 1024 * 1024
 export const MAX_DATA_FILE_BYTES = 8 * 1024 * 1024
 
-export interface ModuleFileContent {
+interface ModuleFileContent {
   path: string
   content: string
   bytes: number

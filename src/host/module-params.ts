@@ -31,7 +31,7 @@ export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, un
   return params
 }
 export { buildModuleConfigsFromParams }
-export function rowDisabled(value: unknown): boolean {
+function rowDisabled(value: unknown): boolean {
   if (value === undefined || value === null || value === false) return false
   if (value === true) return true
   if (typeof value !== 'string') throw new TypeError(`组合行 disabled 必须是布尔或 process.platform 比较，收到 ${typeof value}`)

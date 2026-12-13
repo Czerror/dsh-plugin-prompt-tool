@@ -142,7 +142,7 @@ function behavior(rule: Rule): string {
   return JSON.stringify(value)
 }
 
-export function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
+function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
   const documents = [source, baseline, newSeed].map(text => {
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Soul升级YAML超过1 MiB')
     const doc = parseDocument(text)

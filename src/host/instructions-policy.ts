@@ -13,18 +13,16 @@ import type {
   InstructionPolicySnapshot,
 } from '../shared/instructions.ts'
 
-export type { InstructionPolicy, InstructionPolicyFileOverride, InstructionPolicyPatch, InstructionPolicySnapshot }
-
 const INSTRUCTIONS_POLICY_FILE = 'instructions.yml'
 
-export const INSTRUCTIONS_POLICY_VERSION = 1
+const INSTRUCTIONS_POLICY_VERSION = 1
 const INSTRUCTIONS_POLICY_LOCK = 'instructions'
 
-export type InstructionPolicyWriteOutcome =
+type InstructionPolicyWriteOutcome =
   | { ok: true; revision: string; policy: InstructionPolicy }
   | { ok: false; status: 400 | 409; code: string; message: string }
 
-export interface InstructionPolicyRead extends InstructionPolicySnapshot {
+interface InstructionPolicyRead extends InstructionPolicySnapshot {
   path: string
 }
 
@@ -34,7 +32,7 @@ class InstructionPolicyReadError extends Error {}
 const RETIRED_FILE_KEYS = ['order', 'position', 'promotion', 'audience', 'modelScope'] as const
 const OVERRIDE_KEYS = ['enabled', 'name'] as const
 
-export function defaultInstructionPolicy(): InstructionPolicy {
+function defaultInstructionPolicy(): InstructionPolicy {
   return { files: {} }
 }
 
@@ -79,7 +77,7 @@ export function instructionFileIdentityOf(path: string, context: InstructionIden
 
 const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex')
 
-export function validateInstructionPolicyPatch(
+function validateInstructionPolicyPatch(
   input: unknown,
 ): { ok: true; patch: InstructionPolicyPatch } | { ok: false; message: string } {
   if (!isRecord(input)) return { ok: false, message: '策略载荷必须是对象' }

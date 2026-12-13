@@ -8,7 +8,7 @@ const MANIFEST_PATH = 'assets/manifest.yml'
 const DEFAULT_MAX_BYTES = 1024 * 1024
 const KINDS = new Set(['file', 'text', 'json', 'jsonl'])
 
-export type ManifestAction = 'next' | 'check' | 'apply'
+type ManifestAction = 'next' | 'check' | 'apply'
 
 interface ManifestFile { from: string; to: string }
 interface ManifestCheck { path: string; kind: string; maxBytes: number }
@@ -118,7 +118,7 @@ function ensureDirectory(moduleDir: string, path: string): void {
   }
 }
 
-export interface ManifestEntry {
+interface ManifestEntry {
   kind: string
   path: string
   ok?: boolean
@@ -126,7 +126,7 @@ export interface ManifestEntry {
   skipped?: boolean
 }
 
-export interface ManifestResult {
+interface ManifestResult {
   action: ManifestAction
   ok: boolean
   entries: ManifestEntry[]

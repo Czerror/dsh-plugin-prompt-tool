@@ -54,7 +54,7 @@ export interface ModuleRuleEditRequest {
   validateOnly?: boolean
 }
 
-export interface ModuleRuleCreateRequest {
+interface ModuleRuleCreateRequest {
   rule: RuleDefinition
   expectedRulesAbsent?: true
 }

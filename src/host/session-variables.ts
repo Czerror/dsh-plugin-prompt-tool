@@ -12,7 +12,7 @@ import { withVariableDependencies } from './module-variables.ts'
 import type { ModuleVariableRevisions } from './module-variables.ts'
 import { readLegacySoulState } from './soul-state.ts'
 
-export interface SessionVariableSnapshot { variables: Record<string, string>; updatedAt: Record<string, string>; revision: string | null }
+interface SessionVariableSnapshot { variables: Record<string, string>; updatedAt: Record<string, string>; revision: string | null }
 export interface SessionVariableOwner {
   read(directory: string, sessionId: string): SessionVariableSnapshot
   edit(directory: string, sessionId: string, request: { changes: Record<string, string | null>; expectedRevision: string | null; expectedDependencies?: Partial<ModuleVariableRevisions> }, options?: { signal?: AbortSignal; assertAuthorized?: () => void }): Promise<SessionVariableSnapshot & { persisted: true }>

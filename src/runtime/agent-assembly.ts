@@ -20,7 +20,7 @@ import { createAgentMounts, mountRecoveryFailed, type MountedAgent } from './pub
 import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp, failureReason } from './publication/module-snapshots.ts'
 import { forAudience, requireServices, restrictRecovery, ModulePreparationError, type ModuleSelection, type PreparedAssembly } from './capabilities/prepare-module.ts'
 import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
-export { prepareAssembly, type PreparedAssembly } from './capabilities/prepare-module.ts'
+export { prepareAssembly } from './capabilities/prepare-module.ts'
 
 export interface AgentAssemblyRuntime {
   settled(): Promise<void>

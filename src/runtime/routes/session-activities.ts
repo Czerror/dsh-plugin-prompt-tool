@@ -36,7 +36,7 @@ function readStreamSessionId(req: IncomingMessage): string | undefined {
   }
 }
 
-export interface SessionActivityRouteDeps {
+interface SessionActivityRouteDeps {
   sessionActivities: () => SessionActivitiesService | undefined
 }
 

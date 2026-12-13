@@ -1,7 +1,7 @@
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertModuleDirectory } from './module-install.ts'
 
-export interface ModuleToolTarget {
+interface ModuleToolTarget {
   id: string
   root: string
   dir: string

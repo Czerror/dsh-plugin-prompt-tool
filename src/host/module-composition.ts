@@ -8,19 +8,15 @@ import { assertNoModuleLinks } from './module-install.ts'
 import { packageEngineDir } from './module-dirs.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
-export function compositionModuleDirs(): string[] {
-  return [join(packageEngineDir(), 'compositions', 'source', 'local')]
-}
-
 function assertBareModuleName(name: string): void {
   if (name.includes('/') || name.includes('\\') || name === '.' || name === '..' || name.includes('..')) {
     throw new Error(`composition module name ${JSON.stringify(name)} must be a bare library name`)
   }
 }
 
-export function moduleFile(name: string): string {
+function moduleFile(name: string): string {
   assertBareModuleName(name)
-  const file = join(compositionModuleDirs()[0]!, `${name}.yml`)
+  const file = join(packageEngineDir(), 'compositions', 'source', 'local', `${name}.yml`)
   if (!existsSync(file)) throw new Error(`composition module ${name} not found in source/local`)
   return file
 }

@@ -5,13 +5,13 @@ import { parse as parseYaml } from 'yaml'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { compileRules } from '../../engine/rule-spec.mjs'
 
-export interface PromptConfigTemplate {
+interface PromptConfigTemplate {
   file: string
   content: string
   spec: RuleDefinition
 }
 
-export interface ToolTemplate {
+interface ToolTemplate {
   file: string
   content: string
   spec: Record<string, unknown>

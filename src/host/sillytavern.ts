@@ -14,7 +14,7 @@ import type {
 import { prepareStText } from './st-template.ts'
 import { isReservedInterpolationName } from '../../engine/interpolate.mjs'
 
-export const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
+const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
 
 const REPORT_ENTRY_LIMIT = 500
 const REPORT_DIAGNOSTIC_LIMIT = 200
@@ -27,7 +27,7 @@ const SYSTEM_SECTION_SLOT = 100
 const ST_WEB_TOOLS = ['web_search', 'web_fetch'] as const
 
 
-export type MergeIdMap = Map<number, Map<number, string>>
+type MergeIdMap = Map<number, Map<number, string>>
 
 export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpec; idMap: MergeIdMap } {
   const rules: RuleDefinition[] = []
@@ -113,7 +113,7 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
   return { spec, idMap }
 }
 
-export interface StConversionOptions {
+interface StConversionOptions {
   characterId?: string
 }
 
@@ -720,7 +720,7 @@ export function convertStToModuleWithReport(
   return { spec, report }
 }
 
-export interface MergeReportSource {
+interface MergeReportSource {
   sourceName: string
   idMap?: Map<number, string>
 }

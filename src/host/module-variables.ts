@@ -8,7 +8,7 @@ import { replaceVersionedText } from './versioned-text.ts'
 import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
 import { ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
 import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
-export type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
+export type { ModuleVariableRevisions } from '../shared/module-variables.ts'
 
 export interface ModuleVariablesEdit {
   scope: 'global' | 'module'

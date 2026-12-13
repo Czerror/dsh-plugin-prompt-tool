@@ -28,7 +28,7 @@ export function packageEngineDir(): string {
   ]
   for (const candidate of candidates) {
     const dir = fileURLToPath(candidate)
-    if (existsSync(join(dir, 'rule-engine.mjs'))) return dir
+    if (existsSync(join(dir, 'schema.mjs'))) return dir
   }
   throw new Error('prompt-tool: cannot locate package engine/ directory')
 }

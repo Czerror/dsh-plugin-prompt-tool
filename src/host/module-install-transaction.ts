@@ -60,7 +60,7 @@ export function recoverModuleInstallations(root: string, warn?: (message: string
   return blocked
 }
 
-export type ModuleInstallExpectation = string | null
+type ModuleInstallExpectation = string | null
 
 export const leftoverStageWarning = (path: string): string =>
   `prompt-tool: 模块已安装，但暂存目录清理失败：${path}`
@@ -70,7 +70,7 @@ export type ModuleInstallOutcome =
   | { state: 'conflict'; actualVersion: string | null }
   | { state: 'recovery-required'; backupPath: string; cause: unknown }
 
-export interface ModuleInstallOptions {
+interface ModuleInstallOptions {
   root: string
   id: string
   expectedVersion: ModuleInstallExpectation
@@ -78,7 +78,7 @@ export interface ModuleInstallOptions {
   signal?: AbortSignal
   beforeCommit?: () => void
 }
-export interface ModuleInstallCommitOptions extends ModuleInstallOptions { commit: () => Promise<void> }
+interface ModuleInstallCommitOptions extends ModuleInstallOptions { commit: () => Promise<void> }
 
 function cleanupStage(stage: string): string | undefined {
   try {

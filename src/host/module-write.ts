@@ -22,7 +22,7 @@ export class ModuleWriteError extends Error {
   }
 }
 
-export const SHARED_ALIAS_CODE = 'shared-alias'
+const SHARED_ALIAS_CODE = 'shared-alias'
 
 function changedUnownedKeys(before: Record<string, unknown>, after: Record<string, unknown>, owns: readonly string[]): string[] {
   const owned = new Set(owns)
@@ -76,10 +76,9 @@ export function canonicalDirectory(directory: string): string {
 export const directoryKey = (directory: string): string => process.platform === 'win32' ? directory.toLowerCase() : directory
 const lockDirectory = (directory: string): string => join(dirname(directory), '.' + basename(directory) + '.locks')
 const activeKeys = new Set<string>()
-export const active: ReadonlySet<string> = activeKeys
 const busy = (): ModuleWriteError => new ModuleWriteError('模块保存或恢复正在进行，请重试', 409, 'rules-conflict')
 
-export function processLocks(directory: string, own?: string, recover = false): boolean {
+function processLocks(directory: string, own?: string, recover = false): boolean {
   const locks = lockDirectory(directory)
   let names: string[]
   try { assertPlain(locks, true); names = readdirSync(locks) }
@@ -103,7 +102,7 @@ export function processLocks(directory: string, own?: string, recover = false): 
 export function withModuleLock<T>(root: string, id: string, action: () => T): T {
   assertModuleId(id)
   const dir = join(canonicalModulesRoot(root), id), key = directoryKey(dir)
-  if (active.has(key)) throw busy()
+  if (activeKeys.has(key)) throw busy()
   const locks = lockDirectory(dir)
   const token = process.pid + '-' + randomUUID() + '.lock'
   const file = join(locks, token)

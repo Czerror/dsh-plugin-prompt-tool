@@ -105,9 +105,3 @@ export function readModulesRevision(moduleRoot: string, ids: readonly string[]):
   if (moduleRoot !== userModulesDir()) stamp(enableTablePath(userModulesDir()))
   return parts.join('|')
 }
-
-export const asString = (value: unknown, fallback = ''): string => {
-  if (typeof value === 'string') return value
-  if (value === undefined || value === null) return fallback
-  return String(value)
-}

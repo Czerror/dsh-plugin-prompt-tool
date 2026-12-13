@@ -7,13 +7,13 @@ import { readModuleFile } from './module-files.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
 
-export const SOUL_SELF_SOURCE = 'data/SELF.src.md'
-export const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
+const SOUL_SELF_SOURCE = 'data/SELF.src.md'
+const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
 export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
 export const soulContributionTag = (id: string): string => createHash('sha256').update(id).digest('hex')
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
-export interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
-export type SoulSelfTemplate = (source: string) => { text: string; revision: string }
+interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
+type SoulSelfTemplate = (source: string) => { text: string; revision: string }
 
 export interface SoulSelfParts {
   identity: string
@@ -84,7 +84,7 @@ function selfInputs(moduleDir: string, template?: SoulSelfTemplate) {
   return { source, renderedSource: rendered?.text ?? source, ledger, version: revisionOf(source) + ':' + ledger.revision + ':' + ledger.pendingVersion + ':' + ledger.initialized + ':' + (rendered?.revision ?? '') }
 }
 
-export function deriveSoulSelf(moduleDir: string, index: SoulIndexStatus = { state: 'unbuilt（未建）' }, budgetBytes = 12288, template?: SoulSelfTemplate) {
+function deriveSoulSelf(moduleDir: string, index: SoulIndexStatus = { state: 'unbuilt（未建）' }, budgetBytes = 12288, template?: SoulSelfTemplate) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const input = selfInputs(moduleDir, template)
     const candidate = renderSelfFacts(input, index, budgetBytes)

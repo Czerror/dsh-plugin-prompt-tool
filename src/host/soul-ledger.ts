@@ -7,15 +7,15 @@ import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
 
-export const SOUL_LEDGER_PATH = 'data/02-soul.jsonl'
+const SOUL_LEDGER_PATH = 'data/02-soul.jsonl'
 export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 'loss', 'persona', 'container'] as const
-export interface SoulLedgerInput { type: string; text?: string; '概要'?: string; ref?: string; feel?: string }
-export interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
+interface SoulLedgerInput { type: string; text?: string; '概要'?: string; ref?: string; feel?: string }
+interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
 const METADATA_PATH = 'data/.soul-ledger-v2.json'
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
 interface Boundary { version: 2; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
-export interface SoulLedgerItem { id: string; entry: SoulLedgerEntry; status: 'open' | 'pending-review' }
+interface SoulLedgerItem { id: string; entry: SoulLedgerEntry; status: 'open' | 'pending-review' }
 
 function boundaryOf(moduleDir: string, content: string): Boundary | undefined {
   const stored = readModuleFile(moduleDir, METADATA_PATH).content

@@ -1,8 +1,6 @@
 import { join } from 'node:path'
 import { resolveDshHome } from '../../engine/dsh-home.mjs'
 
-export { resolveDshHome }
-
 export const dshHome = (): string => resolveDshHome()
 
 export function storageRootOf(home: string): string {
