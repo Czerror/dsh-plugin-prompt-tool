@@ -1,5 +1,5 @@
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import type { InjectionPoint } from '../../../shared/engine-capabilities.ts'
+import type { InjectionPoint } from '../../../shared/capabilities/module-configuration.ts'
 
 export function translateLabel(
   t: PromptToolTranslate,

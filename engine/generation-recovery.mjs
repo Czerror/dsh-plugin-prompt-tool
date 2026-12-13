@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { bool, defineConfig, enumOf, int, passthrough } from './fields.mjs'
+import { pluginContracts } from './capabilities/options.mjs'
 import { capabilityAudience } from './agent-capability.mjs'
 import { recoveryCoordinator } from './generation-recovery-coordinator.mjs'
 import { pluginMessage } from './layers.mjs'
@@ -10,30 +10,7 @@ export const inject = ['llm']
 const observations = new WeakMap()
 export const recoveryObservationOf = agent => observations.get(agent)
 
-const recoveryLimit = passthrough((value, plugin, field) => {
-  if (value === undefined) return 0
-  if (!Number.isSafeInteger(value) || value < 0 || value > 1000) throw new TypeError(`${plugin}: ${field} must be an integer from 0 to 1000`)
-  return value
-})
-
-export const configContract = defineConfig({
-  enabled: bool({ default: false }),
-  audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
-  textRepeatChars: int({ min: 3, default: 4096 }),
-  reasoningRepeatChars: int({ min: 3, default: 8192 }),
-  silentReasoningChars: int({ min: 0, default: 0 }),
-  lineRepeatChars: int({ min: 0, default: 0 }),
-  crossCallRepeatChars: int({ min: 0, default: 0 }),
-  recoverEmpty: bool({ default: false }),
-  mainRecoveryLimit: recoveryLimit,
-  subagentRecoveryLimit: recoveryLimit,
-  maintenanceCompression: bool({ default: false }),
-  maxCycleChars: passthrough((value, plugin, field) => {
-    if (value === undefined) return 256
-    if (!Number.isSafeInteger(value) || value < 1 || value > 1024) throw new TypeError(`${plugin}: ${field} must be an integer from 1 to 1024`)
-    return value
-  }),
-})
+export const configContract = pluginContracts[name]
 
 function repeatDetector(threshold, maxCycle) {
   const tail = []

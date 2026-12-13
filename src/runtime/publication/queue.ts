@@ -1,6 +1,6 @@
-import { createTargetQueue } from '../shared/target-queue.ts'
-import type { PublicationFailure } from '../shared/publication.ts'
-import { ModuleWriteError } from '../host/module-write.ts'
+import { createTargetQueue } from '../../shared/target-queue.ts'
+import type { PublicationFailure } from '../../shared/publication.ts'
+import { ModuleWriteError } from '../../host/module-write.ts'
 
 interface PublicationQueueOptions {
   publish(moduleIds: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<boolean | void>

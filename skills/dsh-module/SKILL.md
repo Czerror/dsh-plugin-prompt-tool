@@ -30,7 +30,8 @@ description: 用于编写、导入或审查 DSH Prompt Tool 的模块定义，�
 ```yaml
 id: my-module
 name: 我的模块
-modules: [rule-engine]
+capabilities:
+  - use: plugin.rules
 rules:
   - id: project-rules
     enabled: false

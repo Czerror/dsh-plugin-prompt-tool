@@ -1,0 +1,116 @@
+import { capabilityDefinition, capabilityOptionKind, parseCapabilities, type CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
+import type { ModuleCapabilitySnapshot } from '../../shared/bridge-contract.ts'
+import { deepEqual } from './dirty-state.ts'
+
+export type CapabilityRow = Omit<CapabilityDeclaration, 'with'> & { options: Record<string, string> }
+interface Draft {
+  revision: string
+  entries: CapabilityRow[]
+  lineage: object
+}
+interface Write {
+  revision: string
+  owner?: Draft
+  capabilities?: CapabilityDeclaration[]
+}
+type Publication = { pending: boolean; error?: string }
+
+function rowOf({ with: values, ...entry }: CapabilityDeclaration): CapabilityRow {
+  const definition = capabilityDefinition(entry.use)
+  const options = Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => {
+    const kind = capabilityOptionKind(definition, key)
+    return [key, kind === 'presentation' || kind === 'string' ? String(value) : JSON.stringify(value)]
+  }))
+  return { ...entry, options }
+}
+
+function declarationOf({ options, ...entry }: CapabilityRow): CapabilityDeclaration {
+  if (entry.mode === 'inherit' || entry.mode === 'disable') return entry
+  const definition = capabilityDefinition(entry.use)
+  const values: Record<string, unknown> = {}
+  for (const [key, text] of Object.entries(options)) {
+    const kind = capabilityOptionKind(definition, key)
+    try { values[key] = kind === 'presentation' || kind === 'string' ? text : JSON.parse(text) }
+    catch { throw new TypeError(entry.use + '.' + key + ' 需要有效的 JSON 值') }
+  }
+  return Object.keys(values).length ? { ...entry, with: values } : entry
+}
+
+export class CapabilityEditor {
+  snapshot?: ModuleCapabilitySnapshot
+  draft?: Draft
+  writing?: Write
+  publication?: Publication
+  error = ''
+  saved = false
+  reading = false
+  private readVersion = 0
+
+  get baseline() { return this.snapshot?.capabilities.map(rowOf) ?? [] }
+  get conflict() { return this.draft !== undefined && this.snapshot?.revision !== this.draft.revision }
+
+  beginRead(discard = false) {
+    const version = ++this.readVersion
+    const owner = this.draft
+    this.reading = true
+    this.saved = false
+    this.error = ''
+    return (snapshot?: ModuleCapabilitySnapshot, error = '') => {
+      if (version !== this.readVersion) return
+      this.reading = false
+      this.error = error
+      if (!snapshot) return
+      if (this.snapshot && this.snapshot.revision !== snapshot.revision) this.publication = undefined
+      this.snapshot = snapshot
+      if (discard && this.draft === owner) this.draft = undefined
+    }
+  }
+
+  edit(entries: CapabilityRow[], rebase = false) {
+    if (!this.snapshot) return
+    const previous = rebase ? undefined : this.draft
+    this.draft = !this.writing?.capabilities && deepEqual(entries, this.baseline) ? undefined
+      : { entries, revision: previous?.revision ?? this.snapshot.revision, lineage: previous?.lineage ?? {} }
+    this.saved = false
+    this.error = ''
+  }
+
+  beginWrite(retry: boolean): Write | undefined {
+    if (!this.snapshot || this.reading || this.writing) return
+    const { revision, modules } = this.snapshot
+    const owner = this.draft
+    if (retry && !this.publication?.pending) return
+    if (!retry && (!owner || this.conflict)) return
+    this.saved = false
+    this.error = ''
+    const capabilities = owner && !retry ? parseCapabilities(owner.entries.map(declarationOf), modules) : undefined
+    this.writing = { revision, owner, capabilities }
+    return this.writing
+  }
+
+  reject(write: Write, error: string) {
+    if (this.writing !== write) return
+    this.writing = undefined
+    if (this.draft === write.owner && this.snapshot?.revision === write.revision) this.error = error
+  }
+
+  commit(write: Write, snapshot?: ModuleCapabilitySnapshot, publication?: Publication, error = '') {
+    if (this.writing !== write) return
+    this.writing = undefined
+    const current = this.snapshot?.revision
+    if (current !== write.revision && current !== snapshot?.revision) return
+    this.readVersion++
+    this.reading = false
+    this.snapshot = snapshot
+    this.publication = publication?.pending ? publication : undefined
+    const same = this.draft === write.owner
+    if (write.capabilities && same) this.draft = undefined
+    else if (write.capabilities && snapshot && this.draft && this.draft.lineage === write.owner?.lineage) {
+      this.draft = { ...this.draft, revision: snapshot.revision }
+    }
+    if (same) {
+      this.error = error
+      this.saved = !this.draft && !error && !this.publication
+    }
+  }
+}

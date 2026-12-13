@@ -1,19 +1,63 @@
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
-import { engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/engine-capabilities.ts'
+import { enabledRowIds, engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { isModuleId } from '../shared/module-ids.ts'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
-import { assertUnownedUnchanged, withModuleLock } from './module-write.ts'
+import { assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { renderComposition, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
-import type { ModuleSpec } from './module-spec.ts'
+import { moduleSpecFromSnapshot, type ModuleSpec } from './module-spec.ts'
+import { modelRequestRules } from './prompt-configs.ts'
 
-export function appendModuleCapabilities(
+function declarations(snapshot: ModuleDefinitionSnapshot) {
+  const { modules, capabilities } = snapshot.source
+  const legacy = Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : []
+  const entries = parseCapabilities(capabilities, modules)
+  if (capabilities === undefined && Array.isArray(modules)) {
+    const spec = moduleSpecFromSnapshot(snapshot)
+    const params = resolveModuleParams(spec, {})
+    const facts = resolveModuleFacts(spec, params, snapshot.dir)
+    const inferred = new Set(enabledRowIds(facts))
+    if (modelRequestRules(params).length) inferred.add('rule-engine')
+    for (const row of inferred) {
+      if (facts.declaredModules?.includes(row) || facts.effectiveConfigs?.[row]?.enabled === false) continue
+      const definition = byLegacy.get(row)
+      if (definition) entries.push({ use: definition.use })
+    }
+  }
+  return { revision: snapshot.revision, capabilities: entries, modules: legacy }
+}
+
+function checkedDefinition(dir: string, expectedRevision: string | undefined) {
+  const snapshot = loadModuleDefinition(dir)
+  if (expectedRevision !== undefined && snapshot.revision !== expectedRevision) {
+    throw new ModuleWriteError('模块定义已变化，请重新读取能力声明', 409, 'module-capability-conflict')
+  }
+  return snapshot
+}
+
+export function readModuleCapabilities(dir: string, expectedRevision?: string) {
+  return declarations(checkedDefinition(dir, expectedRevision))
+}
+
+export function replaceModuleCapabilities(dir: string, value: unknown, expectedRevision: string) {
+  if (typeof expectedRevision !== 'string' || !Array.isArray(value)) throw new ModuleWriteError('需要能力数组和模块定义版本')
+  const snapshot = checkedDefinition(dir, expectedRevision)
+  const { doc, source } = snapshot
+  if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+  doc.set('capabilities', parseCapabilities(value, source.modules))
+  assertUnownedUnchanged(source, doc, ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
+  return declarations(commitModuleDefinition(snapshot, doc))
+}
+
+export function appendLegacyToolModules(
   doc: ReturnType<typeof parseDocument>,
   additions: readonly string[],
 ): void {
@@ -176,6 +220,9 @@ export function removeModuleCapability(
   if (capability === undefined) throw new Error(`未知引擎能力：${capabilityId}`)
   const modules = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
   const removedModules = modules.filter((module) => capability.moduleKeys.includes(module))
+  if (source.capabilities !== undefined && !removedModules.length) {
+    throw new Error('该能力未在 modules 中声明，请从能力目录进行修改')
+  }
   const section = capability.ownSection
   const sectionPresent = section !== undefined && source[section.key] !== undefined && source[section.key] !== null
   const paramKeys = ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === capabilityId
@@ -188,7 +235,7 @@ export function removeModuleCapability(
   }
   if (removedModules.length > 0) doc.set('modules', modules.filter((module) => !capability.moduleKeys.includes(module)))
   if (sectionPresent) doc.deleteIn([section!.key])
-  for (const key of paramKeys) doc.deleteIn(engineParamPath(key))
+  for (const key of paramKeys) doc.deleteIn(engineParamPath(key, source.layerSettings))
   for (const rowId of configRows) doc.deleteIn(['moduleConfigs', rowId])
   const candidate = doc.toJS() as ModuleSpec
   assertCompositionArray(renderComposition(candidate, {}, moduleDir), candidate)

@@ -6,7 +6,7 @@ import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
 import { createModuleRetrieval, isRetrievalUserEvent, retrievalEventRevision } from '../host/module-retrieval.ts'
 import type { LoadRetrievalSession, RetrievalReference } from '../host/module-retrieval.ts'
-import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
 

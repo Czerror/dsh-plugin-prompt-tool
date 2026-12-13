@@ -13,6 +13,9 @@ const COUNT_SIGNALS = {
   turn: { type: 'turn/start', measure: 'count' },
 }
 
+export const COUNT_DEFAULTS = Object.freeze({ per: 'session' })
+export const COUNT_OPTIONS = Object.freeze({ per: ['session', 'turn'], of: Object.keys(COUNT_SIGNALS) })
+
 const MAX_TRACKED_TURNS = 8
 
 const TURN_EVENT = 'turn/start'
@@ -26,12 +29,12 @@ const TURN_EVENT = 'turn/start'
  * @returns {((payload: unknown) => boolean) & { kind: string, observe: Function }}
  */
 export function createCountPredicate(options = {}) {
-  const signal = COUNT_SIGNALS[options.of]
+  const signal = Object.hasOwn(COUNT_SIGNALS, options.of) ? COUNT_SIGNALS[options.of] : undefined
   if (signal === undefined) {
     throw new TypeError(`predicates: count of must be one of ${Object.keys(COUNT_SIGNALS).join(', ')}`)
   }
-  const per = options.per ?? 'session'
-  if (per !== 'session' && per !== 'turn') {
+  const per = options.per ?? COUNT_DEFAULTS.per
+  if (!COUNT_OPTIONS.per.includes(per)) {
     throw new TypeError('predicates: count per must be "session" or "turn"')
   }
   const min = boundOf(options.min, 'min')

@@ -41,6 +41,11 @@ for (const path of retiredPaths) {
   await assert.rejects(import('dsh-plugin-prompt-tool' + path.slice(1)), { code })
 }
 const plugin = await import('dsh-plugin-prompt-tool')
+const delivery = plugin.CAPABILITY_CATALOG.find(item => item.use === 'plugin.presentation')
+assert.ok(delivery.options.includes('mainMode'))
+assert.equal(plugin.SETTING_DEFINITIONS.mainToolMode.storageLayer, 'tool-pipeline')
+assert.throws(() => plugin.parseCapabilities([{use: './unregistered'}]))
+assert.equal(plugin.parseCapabilities([{use: delivery.use}])[0].use, delivery.use)
 if (plugin.name !== 'prompt-tool' || typeof plugin.apply !== 'function') throw new Error('主入口导出不完整')
 if (typeof plugin.Config !== 'function') throw new Error('主入口缺少 Config（Cordis 配置 schema）')
 // 数组 inject 声明的是**必需**服务；webServer 这类可选服务只能动态等待，不能写进静态表。
@@ -52,9 +57,10 @@ if (inject.join(',') !== [...REQUIRED_INJECT].sort().join(',')) {
 for (const symbol of ['loadPromptTemplates', 'writeModule', 'userModulesDir']) {
   if (typeof plugin[symbol] !== 'function') throw new Error('主入口缺少 ' + symbol)
 }
-const { compileRules } = await import(pathToFileURL(join(pluginRoot, 'engine/rule-spec.mjs')).href)
+const { compileRules, compileRulePlan } = await import(pathToFileURL(join(pluginRoot, 'engine/rule-spec.mjs')).href)
 const rules = [{ id: 'smoke', then: [{ id: 's', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'context-activation', text: '{{module.get::greeting}}', params: { activation: { scan: 'batch' }, keys: ['hello'], templateEvaluation: true } } }] }]
 const compiled = compileRules(rules)
+assert.equal(structuredClone(compileRulePlan(rules))[0].id, 'smoke')
 if (compiled.length !== 1 || compiled[0].actions.length !== 1) throw new Error('包内引擎编译规则失败')
 console.log('smoke: 主入口、退役路径与原生规则编译均通过')
 `

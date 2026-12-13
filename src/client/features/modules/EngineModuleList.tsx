@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from
 import { Button } from '../../ui/Button.tsx'
 import type { ModuleActionsPort, ModuleFactsPort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { MODULE_CAPABILITIES, ENGINE_RECIPES, engineRecipe } from '../../../shared/engine-capabilities.ts'
+import { MODULE_CAPABILITIES, ENGINE_RECIPES, engineRecipe } from '../../../shared/capabilities/module-configuration.ts'
 import { canEditModule } from '../../data/module-subject.ts'
 import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'

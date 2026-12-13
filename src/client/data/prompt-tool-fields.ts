@@ -1,5 +1,5 @@
-import { ENGINE_PARAM_KEYS, type EngineParamKey } from '../../shared/engine-params.ts'
-import { INJECTION_POINT_ORDER } from '../../shared/engine-capabilities.ts'
+import { ENGINE_PARAM_KEYS, type EngineParamKey } from '../../shared/capabilities/setting-definitions.ts'
+import { INJECTION_POINT_ORDER } from '../../shared/capabilities/module-configuration.ts'
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
 
 export interface HostDefaultModel {

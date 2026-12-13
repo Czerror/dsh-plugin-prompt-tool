@@ -1,5 +1,6 @@
 import { rulesDirty, type RulesDraft } from './rule-drafts.ts'
 import { variablesDirty, type VariablesDraft } from './module-variables.ts'
+import { CapabilityEditor } from './capability-editor.ts'
 
 export interface FieldDraft {
   source: string
@@ -26,7 +27,17 @@ export interface ToolsEditorDraft {
   latest: number
 }
 
+export function capabilityEditor(drafts: WorkspaceDrafts, moduleId: string): CapabilityEditor {
+  let editor = drafts.capabilities.get(moduleId)
+  if (!editor) {
+    editor = new CapabilityEditor()
+    drafts.capabilities.set(moduleId, editor)
+  }
+  return editor
+}
+
 export interface WorkspaceDrafts {
+  capabilities: Map<string, CapabilityEditor>
   rules: Map<string, RulesDraft>
   tools: Map<string, ToolsEditorDraft>
   variables: Map<string, VariablesDraft>
@@ -35,7 +46,7 @@ export interface WorkspaceDrafts {
 }
 
 export function createWorkspaceDrafts(): WorkspaceDrafts {
-  return { rules: new Map(), tools: new Map(),
+  return { rules: new Map(), tools: new Map(), capabilities: new Map(),
     variables: new Map(), fields: new Map(), expanded: new Map() }
 }
 
@@ -43,7 +54,9 @@ export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const owner = (key: string): boolean => key.startsWith(`${moduleId}:`)
   const rules = drafts.rules.get(moduleId)
   const tools = drafts.tools.get(moduleId)
-  return (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
+  const capabilities = drafts.capabilities.get(moduleId)
+  return capabilities?.draft !== undefined || capabilities?.writing !== undefined
+    || (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
     || (tools !== undefined && (tools.saving || JSON.stringify(tools.tools) !== JSON.stringify(tools.saved)
     || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)))
     || [...drafts.variables].some(([key, draft]) => owner(key) && variablesDirty(draft))

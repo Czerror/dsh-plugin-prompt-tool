@@ -7,13 +7,14 @@ import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { OFFICIAL_RECIPE_ROWS } from '../../../shared/engine-capabilities.ts'
+import { OFFICIAL_RECIPE_ROWS } from '../../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ImportDialog } from '../../ui/ImportDialog.tsx'
 import { ModuleExportDialog } from './ModuleExportDialog.tsx'
+import { CapabilityDialog } from './CapabilityDialog.tsx'
 import { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
@@ -140,6 +141,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   const [importOpen, setImportOpen] = useState(false)
   const [exportTarget, setExportTarget] = useState<{ id: string; name: string; writeBack: 'only' | 'export' }>()
   const [nameTarget, setNameTarget] = useState<ModuleSummary | undefined>()
+  const [capabilityTarget, setCapabilityTarget] = useState<string>()
   const [status, setStatus] = useState('all')
   const [expandedModule, setExpandedModule] = useState<string>()
   const query = props.query.trim().toLowerCase()
@@ -315,6 +317,10 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           setImportOpen(false)
         }} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} writeBack={exportTarget.writeBack} onClose={() => setExportTarget(undefined)} />}
+      {capabilityTarget && <CapabilityDialog key={capabilityTarget} moduleId={capabilityTarget} t={t} store={store}
+        enabled={modulesEnabled && modules.some(module => module.id === capabilityTarget && module.enabled)}
+        editable={modulesEnabled && modules.some(module => module.id === capabilityTarget && module.user && module.facts?.editable)}
+        onClose={() => setCapabilityTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('moduleSwitcher.delete.cancel')}
@@ -381,6 +387,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}
+          {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
+            <div className={css.count}><Button variant="outline" onClick={() => setCapabilityTarget(module.id)}>{t('capability.edit')}</Button></div>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""

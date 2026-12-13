@@ -1,4 +1,4 @@
-import type { RuleAction, RuleCondition } from '../../../shared/rules.ts'
+import type { RuleAction, RuleBranch, RuleCondition, RuleNode } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { triggerLabel } from './rule-labels.ts'
 import {
@@ -6,12 +6,7 @@ import {
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
 } from './prompt-config-policy.ts'
 
-export type RuleNode = RuleAction | RuleBranch
-export interface RuleBranch extends Record<string, unknown> {
-  if?: RuleCondition
-  then: RuleNode[]
-  else?: RuleNode[]
-}
+export type { RuleBranch, RuleNode }
 
 export const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}

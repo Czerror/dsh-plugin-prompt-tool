@@ -5,13 +5,10 @@ engineCompat: ">=0.7.2"
 description: 保留常驻工具及 dsh-ops 已发布的入口。非 MCP 工具可通过 tool_search 查询并请求解锁；按需 MCP 工具由各服务器的官方加载器提供。
 meta:
   source: manual
-modules:
-  - rule-engine
-  - tool-search
-  # Windows Git Bash 适配行：以 `bash` 之名注册工具、实际执行 Git Bash。
-  # 不声明 layerSettings 覆盖 toolGitBashEnabled：能力卡默认就是 true，写出来只会让本模块
-  # 覆盖全局开关（内置模块只声明 rules/modules 的声明面契约）。
-  - tool-git-bash
+capabilities:
+  - use: plugin.rules
+  - use: plugin.tool-search
+  - use: plugin.git-bash
 order: 7
 rules:
   - id: tool-surface-resident

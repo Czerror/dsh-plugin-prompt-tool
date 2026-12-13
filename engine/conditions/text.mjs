@@ -3,11 +3,12 @@ import { subjectTextOf } from '../condition-facts.mjs'
 import { keyList } from './values.mjs'
 import { conditionInputAvailable, UNAVAILABLE } from './availability.mjs'
 const MATCH_FLAGS = ['caseSensitive', 'wholeWords', 'useRegex']
-const MATCH_MODES = ['scan', 'prefix']
+export const MATCH_OPTIONS = Object.freeze({ mode: ['scan', 'prefix'], logic: Object.values(MATCH_LOGIC), wordBoundary: ['ascii-token', 'unicode'] })
+export const TEXT_DEFAULTS = Object.freeze({ mode: 'scan', logic: MATCH_LOGIC.ANY })
 
 export function createTextPredicate(options = {}) {
   if (options.stWords !== undefined) throw new TypeError('stWords 已退役，请显式转换为 wordBoundary')
-  if (options.wordBoundary !== undefined && !['ascii-token', 'unicode'].includes(options.wordBoundary)) throw new TypeError('wordBoundary 必须是 ascii-token 或 unicode')
+  if (options.wordBoundary !== undefined && !MATCH_OPTIONS.wordBoundary.includes(options.wordBoundary)) throw new TypeError('wordBoundary 必须是 ascii-token 或 unicode')
   const keys = keyList(options.keys, 'keys')
   const secondaryKeys = keyList(options.secondaryKeys, 'secondaryKeys')
   const bounds = ['minChars', 'maxChars'].map(field => {
@@ -25,13 +26,13 @@ export function createTextPredicate(options = {}) {
   if (!hasKeys && minChars === undefined && maxChars === undefined) {
     throw new TypeError('predicates: a text predicate needs a non-empty key or minChars/maxChars')
   }
-  const logic = options.logic ?? MATCH_LOGIC.ANY
-  if (!Object.values(MATCH_LOGIC).includes(logic)) {
-    throw new TypeError(`predicates: logic must be one of ${Object.values(MATCH_LOGIC).join(', ')}`)
+  const logic = options.logic ?? TEXT_DEFAULTS.logic
+  if (!MATCH_OPTIONS.logic.includes(logic)) {
+    throw new TypeError(`predicates: logic must be one of ${MATCH_OPTIONS.logic.join(', ')}`)
   }
-  const mode = options.mode ?? 'scan'
-  if (!MATCH_MODES.includes(mode)) {
-    throw new TypeError(`predicates: mode must be one of ${MATCH_MODES.join(', ')}`)
+  const mode = options.mode ?? TEXT_DEFAULTS.mode
+  if (!MATCH_OPTIONS.mode.includes(mode)) {
+    throw new TypeError(`predicates: mode must be one of ${MATCH_OPTIONS.mode.join(', ')}`)
   }
   for (const field of MATCH_FLAGS) {
     if (options[field] !== undefined && typeof options[field] !== 'boolean') {

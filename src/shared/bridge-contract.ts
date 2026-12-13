@@ -1,10 +1,11 @@
 import type { PreStepDiagnostics } from '../../engine/context-activation.mjs'
+import type { CapabilityDeclaration } from './capabilities/catalog.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
 import type { CompactRulesSnapshot, RulesRequest, RulesSnapshot } from './rules.ts'
 import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-config-order.ts'
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
-import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './engine-capabilities.ts'
+import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
 import { isModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,
@@ -161,11 +162,28 @@ export interface BridgeRequestMap {
   moduleCapability: (
     | { action: 'create' | 'remove'; capabilityId: string }
     | { action: 'create-recipe'; recipeId: string }
-    | { action?: undefined }
+    | { action: 'replace'; capabilities: CapabilityDeclaration[]; expectedRevision: string }
+    | { action?: undefined; expectedRevision?: string }
   ) & { expectedModuleId?: string; refreshOnly?: boolean }
   contextActivationDiagnostics: { sessionId?: string } | undefined
   ruleDiagnostics: undefined
   sessionActivityStop: { sessionId: string; itemId: string }
+}
+
+export interface CapabilityStatus {
+  use: string
+  agentId: string
+  state: 'inherited' | 'mounted' | 'waiting' | 'conflict' | 'unavailable' | 'disabled'
+  source?: string
+  tools?: readonly string[]
+  detail?: string
+}
+
+export interface ModuleCapabilitySnapshot {
+  revision: string
+  capabilities: CapabilityDeclaration[]
+  modules: string[]
+  status: readonly CapabilityStatus[]
 }
 
 export interface BridgeSettingsView {
@@ -360,7 +378,7 @@ export interface BridgeValueMap {
   moduleName: { name: string; revision: string } & PublicationFields
   moduleEnable: { enabled: string[] } & PublicationFields
   moduleConfigOrder: ModuleConfigOrderSnapshot & PublicationFields
-  moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[] } & PublicationFields
+  moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[]; snapshot?: ModuleCapabilitySnapshot } & PublicationFields
   contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
   sessionActivityStop: { stopped: boolean }

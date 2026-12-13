@@ -1,12 +1,14 @@
-import type { InjectionPoint } from './engine-capabilities.ts'
+import { TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
+import type { InjectionPoint } from './module-configuration.ts'
+import { freezeDefinition } from '../../rule-engine/registry/definitions.ts'
 
 export interface EngineParams {
-  presentAsEnabled?: boolean
-  ptcMainMode?: string
-  ptcSubagentMode?: string
-  toolGitBashPath?: string
-  toolGitBashTimeoutMs?: string
-  toolGitBashMaxOutputBytes?: string
+  toolPresentationEnabled?: boolean
+  mainToolMode?: string
+  subagentToolMode?: string
+  gitBashExecutable?: string
+  gitBashTimeoutMs?: string
+  gitBashMaxOutputBytes?: string
   instructionHintPromoteOn?: string
   instructionHintIncludeSubagents?: boolean
   instructionHintProjectTemplate?: string
@@ -24,8 +26,8 @@ export interface EngineParams {
   subagentTemperature?: string
   subagentMaxTokens?: string
   instructionHint?: boolean
-  toolGitBashEnabled?: boolean
-  customToolRequireApproval?: string[] | string
+  gitBashEnabled?: boolean
+  customToolApprovalKinds?: string[] | string
 }
 
 export type EngineParamKey = keyof EngineParams
@@ -62,9 +64,9 @@ export type EngineParamDefinition = ParamRule & {
 }
 
 export const ENGINE_PARAM_DEFINITIONS: Record<EngineParamKey, EngineParamDefinition> = {
-  presentAsEnabled: { kind: 'boolean', defaultValue: true, card: 'present-as', storageLayer: 'tool-pipeline', module: { row: 'present-as', key: 'enabled' } },
-  ptcMainMode: { kind: 'string', options: ['native', 'ptc'], defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'main', module: { row: 'present-as', key: 'mainMode' } },
-  ptcSubagentMode: { kind: 'string', options: ['native', 'ptc'], defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'subagent', module: { row: 'present-as', key: 'subagentMode' } },
+  toolPresentationEnabled: { kind: 'boolean', defaultValue: true, card: 'present-as', storageLayer: 'tool-pipeline', module: { row: 'present-as', key: 'enabled' } },
+  mainToolMode: { kind: 'string', options: TOOL_PRESENTATION_MODES, defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'main', module: { row: 'present-as', key: 'mainMode' } },
+  subagentToolMode: { kind: 'string', options: TOOL_PRESENTATION_MODES, defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'subagent', module: { row: 'present-as', key: 'subagentMode' } },
   modelProvider: { kind: 'string', defaultValue: '', card: 'main-model', storageLayer: 'agent-request' },
   modelName: { kind: 'string', defaultValue: '', card: 'main-model', storageLayer: 'agent-request' },
   subagentModelProvider: { kind: 'string', defaultValue: '', card: 'subagent-model', storageLayer: 'subagent-start' },
@@ -76,11 +78,11 @@ export const ENGINE_PARAM_DEFINITIONS: Record<EngineParamKey, EngineParamDefinit
   subagentTemperature: { kind: 'number', check: FINITE_NUMBER, defaultValue: '', card: 'subagent-model', storageLayer: 'subagent-start' },
   subagentMaxTokens: { kind: 'number', check: POSITIVE_INTEGER, defaultValue: '', card: 'subagent-model', storageLayer: 'subagent-start' },
   instructionHint: { kind: 'boolean', defaultValue: false, card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'enabled' } },
-  toolGitBashEnabled: { kind: 'boolean', defaultValue: true, card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'enabled' } },
-  customToolRequireApproval: { kind: 'string-list', options: ['shell', 'http', 'delegate', 'fs', 'ask-user'], defaultValue: '', card: 'tool-config-engine', storageLayer: 'tool-pipeline', module: { row: 'tool-config-engine', key: 'requireApproval' } },
-  toolGitBashPath: { kind: 'string', defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'bashPath' } },
-  toolGitBashTimeoutMs: { kind: 'number', check: POSITIVE_INTEGER, defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'timeoutMs' } },
-  toolGitBashMaxOutputBytes: { kind: 'number', check: POSITIVE_INTEGER, defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'maxOutputBytes' } },
+  gitBashEnabled: { kind: 'boolean', defaultValue: true, card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'enabled' } },
+  customToolApprovalKinds: { kind: 'string-list', options: ['shell', 'http', 'delegate', 'fs', 'ask-user'], defaultValue: '', card: 'tool-config-engine', storageLayer: 'tool-pipeline', module: { row: 'tool-config-engine', key: 'requireApproval' } },
+  gitBashExecutable: { kind: 'string', defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'bashPath' } },
+  gitBashTimeoutMs: { kind: 'number', check: POSITIVE_INTEGER, defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'timeoutMs' } },
+  gitBashMaxOutputBytes: { kind: 'number', check: POSITIVE_INTEGER, defaultValue: '', card: 'tool-git-bash', storageLayer: 'tool-pipeline', module: { row: 'tool-git-bash', key: 'maxOutputBytes' } },
   instructionHintPromoteOn: { kind: 'string', options: ['either', 'tool-call', 'assistant-message'], defaultValue: '', card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'promoteOn' } },
   instructionHintIncludeSubagents: { kind: 'boolean', defaultValue: true, card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'includeSubagents' } },
   instructionHintProjectTemplate: { kind: 'string', defaultValue: '', card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'projectTemplate' } },
@@ -89,7 +91,23 @@ export const ENGINE_PARAM_DEFINITIONS: Record<EngineParamKey, EngineParamDefinit
   instructionHintMessageTemplate: { kind: 'string', defaultValue: '', card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'messageTemplate' } },
 }
 
+freezeDefinition(ENGINE_PARAM_DEFINITIONS)
 export const ENGINE_PARAM_KEYS = Object.keys(ENGINE_PARAM_DEFINITIONS) as EngineParamKey[]
+
+export const LEGACY_PARAMETER_NAMES = new Map<string, EngineParamKey>([
+  ['ptcMainMode', 'mainToolMode'],
+  ['ptcSubagentMode', 'subagentToolMode'],
+  ['presentAsEnabled', 'toolPresentationEnabled'],
+  ['customToolRequireApproval', 'customToolApprovalKinds'],
+  ['toolGitBashEnabled', 'gitBashEnabled'],
+  ['toolGitBashPath', 'gitBashExecutable'],
+  ['toolGitBashTimeoutMs', 'gitBashTimeoutMs'],
+  ['toolGitBashMaxOutputBytes', 'gitBashMaxOutputBytes'],
+])
+
+export function parameterName(key: string): EngineParamKey | undefined {
+  return Object.hasOwn(ENGINE_PARAM_DEFINITIONS, key) ? key as EngineParamKey : LEGACY_PARAMETER_NAMES.get(key)
+}
 
 export const WRITER_PARAM_KEYS = [...ENGINE_PARAM_KEYS]
 
@@ -124,19 +142,16 @@ export function buildEngineModuleParams(params: Record<string, unknown>): Record
   return result
 }
 
-export function moduleParamFallbacks(configs: Record<string, Record<string, unknown>>): Record<string, unknown> {
+export function paramsFromModuleConfigs(configs: Record<string, Record<string, unknown>>, subagentConfigs?: Record<string, Record<string, unknown>>): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const key of ENGINE_PARAM_KEYS) {
-    const binding = ENGINE_PARAM_DEFINITIONS[key].module
+    const { module: binding, audience } = ENGINE_PARAM_DEFINITIONS[key]
     if (binding === undefined) continue
-    const value = configs[binding.row]?.[binding.key ?? key]
+    const config = audience === 'subagent'
+      ? subagentConfigs?.[binding.row] ?? configs[binding.row]
+      : configs[binding.row]
+    const value = config?.[binding.key ?? key] ?? (binding.row === 'present-as' && audience ? config?.mode : undefined)
     if (value !== undefined) result[key] = value
-  }
-  const present = configs['present-as']
-  if (present !== undefined) {
-    const mode = present.mode
-    if (result.ptcMainMode === undefined && typeof mode === 'string') result.ptcMainMode = mode
-    if (result.ptcSubagentMode === undefined && typeof mode === 'string') result.ptcSubagentMode = mode
   }
   return result
 }
@@ -178,14 +193,17 @@ function validateParamValue(key: string, rule: ParamRule, value: unknown): strin
 
 export function validateEngineParamValues(overrides: Record<string, unknown>): EngineParamValueError[] {
   const errors: EngineParamValueError[] = []
+  const names = new Set<EngineParamKey>()
   for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined || value === null) continue
-    const rule = Object.hasOwn(ENGINE_PARAM_DEFINITIONS, key) ? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey] : undefined
-    if (rule === undefined) {
+    const name = parameterName(key)
+    if (name === undefined) {
       errors.push({ key, message: `${key}: 未知参数键，请按当前参数定义更新模块` })
       continue
     }
-    const message = validateParamValue(key, rule, value)
+    if (names.has(name)) errors.push({ key, message: `请只使用一种写法声明参数 ${name}` })
+    names.add(name)
+    if (value === undefined || value === null) continue
+    const message = validateParamValue(key, ENGINE_PARAM_DEFINITIONS[name], value)
     if (message !== undefined) errors.push({ key, message })
   }
   return errors

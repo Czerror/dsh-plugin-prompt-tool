@@ -1,6 +1,8 @@
 import { bool, defineConfig, enumOf } from './fields.mjs'
+import { TOOL_PRESENTATION_MODES } from './capabilities/options.mjs'
 import { capabilityAudience } from './agent-capability.mjs'
 import { installRegistryRoots, mountProgramRoot, programEntryFor } from './tool-registry-root.mjs'
+import { programRootFor } from './tool-scope.mjs'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 
 export const name = 'present-as'
@@ -9,47 +11,86 @@ export const inject = ['tools']
 
 export const configContract = defineConfig({
   enabled: bool({ default: false }),
-  mode: enumOf(['native', 'ptc'], { required: true }),
-  mainMode: enumOf(['native', 'ptc']),
-  subagentMode: enumOf(['native', 'ptc']),
+  mode: enumOf(TOOL_PRESENTATION_MODES, { required: true }),
+  mainMode: enumOf(TOOL_PRESENTATION_MODES),
+  subagentMode: enumOf(TOOL_PRESENTATION_MODES),
 })
 
-export async function apply(ctx, config, { agent } = {}) {
+function observeRoots(ctx, refresh) {
+  let active = true, queued = false
+  ctx.effect(() => () => { active = false })
+  ctx.on('tools/change', () => {
+    if (queued) return
+    queued = true
+    queueMicrotask(() => {
+      queued = false
+      if (!active) return
+      try { refresh() }
+      catch (error) { ctx.logger.warn('present-as: 工具根更新失败：%s', error?.message ?? error) }
+    })
+  }, { global: true })
+  refresh()
+}
+
+function observeInheritedRoot(ctx, scope, mode, report) {
+  if (!report) return
+  let previous
+  observeRoots(ctx, () => {
+    let current
+    try { current = ctx.tools.get('run_code', scope) ?? 'native' }
+    catch (error) {
+      if (error?.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
+      current = 'waiting'
+    }
+    if (previous === current) return
+    previous = current
+    if (current === 'waiting') return report('waiting', '继承的工具根已卸载，等待宿主重新选择工具根')
+    const selected = current === 'native' ? 'native' : 'ptc'
+    if (selected !== mode) return report('conflict', '宿主当前工具根与声明的呈现方式不一致')
+    report('inherited', selected === 'ptc' && !programRootFor(ctx.tools, scope) ? '现有 PTC 根未公开工具绑定' : undefined)
+  })
+}
+
+export async function apply(ctx, config, { agent, report } = {}) {
   const source = configContract.parse(config, name)
-  if (!source.enabled) return
+  if (!source.enabled) return void report?.('disabled')
   const mode = (capabilityAudience(agent) === 'subagent' ? source.subagentMode : source.mainMode) ?? source.mode
+  const scope = agent ?? scopeOf(ctx)
+  const installed = () => report?.('mounted', '宿主在当前工具根卸载后暂停工具调用，恢复时请显式选择 Native 或 PTC。')
   if (mode === 'native') {
-    await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'))
+    try {
+      const selected = ctx.tools.get('run_code', scope)
+      if (selected === undefined) return observeInheritedRoot(ctx, scope, mode, report)
+      if (!programRootFor(ctx.tools, scope)) return void report?.('conflict', '已有 PTC 根未公开绑定，无法安全切换到 Native')
+    } catch (error) {
+      if (error?.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
+    }
+    const { NativeToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-native')
+    try { ctx.tools.setRoot(new NativeToolRegistry()) }
+    catch (error) {
+      if (error?.message !== 'Only one root tool registry may be installed in each scope') throw error
+      return void report?.('conflict', '当前作用域已有工具根，请先在宿主移除冲突配置')
+    }
+    installed()
     return
   }
   ctx.effect(() => installRegistryRoots(ctx))
-  const scope = agent ?? scopeOf(ctx)
-  let warnedPending = false
-  if (programEntryFor(ctx.tools, scope) === undefined && ctx.get('ptcRuntime') === undefined) {
-    warnedPending = true
+  if (programEntryFor(ctx.tools, scope) !== undefined) {
+    return observeInheritedRoot(ctx, scope, mode, report)
+  }
+  if (ctx.get('ptcRuntime') === undefined) {
+    report?.('waiting', '等待宿主提供 ptcRuntime')
     ctx.logger?.warn?.('present-as: 正在等待 ptcRuntime，当前 Agent 在此期间沿用已有的工具根')
   }
   const { PtcToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-ptc')
   await ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], runtimeCtx => {
-    const refresh = () => {
+    observeRoots(runtimeCtx, () => {
       if (programEntryFor(runtimeCtx.tools, scope) !== undefined) return
-      if (mountProgramRoot(runtimeCtx, PtcToolRegistry) && warnedPending) {
-        warnedPending = false
-        runtimeCtx.logger.info('present-as: ptcRuntime 已就绪，声明 ptc')
-      }
-    }
-    refresh()
-    let active = true, queued = false
-    runtimeCtx.effect(() => () => { active = false })
-    runtimeCtx.on('tools/change', () => {
-      if (queued) return
-      queued = true
-      queueMicrotask(() => {
-        queued = false
-        if (!active) return
-        try { refresh() }
-        catch (error) { runtimeCtx.logger.warn('present-as: PTC 根更新失败：%s', error?.message ?? error) }
-      })
-    }, { global: true })
+      if (mountProgramRoot(runtimeCtx, PtcToolRegistry)) installed()
+      else report?.('conflict', '当前作用域已有工具根，请先在宿主移除冲突配置')
+    })
+    runtimeCtx.effect(() => () => {
+      if (ctx.fiber.uid !== null) report?.('waiting', '等待宿主恢复 ptcRuntime 或显式重选 Native')
+    })
   })
 }

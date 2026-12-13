@@ -10,10 +10,10 @@
 | 哪些字段合法、何时生效 | `engine/actions/catalog.mjs`，`engine/conditions/index.mjs`，`engine/conditions/subject.mjs` |
 | 插入位置、策略与字段组合 | `engine/schema.mjs` 的 `getEngineMeta()` |
 | 宿主能力的作用域和取值 | `engine/host-control-catalog.mjs` 及它引用的校验器 |
-| 能力、工具与完整配置 | `engine/compositions/source/local/`、`templates/`、`modules/` |
-| 共享参数 | 工作台参数信息，离线核对 `lib/index.mjs` 中的 `ENGINE_PARAM_DEFINITIONS` |
+| 能力与工具 | 包主入口的 `CAPABILITY_CATALOG`、`parseCapabilities`，以及 `modules/` 中的组合 |
+| 共享参数 | 工作台参数信息及包主入口的 `SETTING_DEFINITIONS` |
 
-源码仓库中可查 `src/shared/engine-params.ts` 和根级 `module.yml`。安装包没有这些开发文件。旧技能副本与当前目录冲突时，按当前目录和实际编译结果判断。
+源码中的能力与参数定义在 `src/shared/capabilities/`。新模块用 `capabilities`，如 `{ use: official.filesystem, tools: [read], audience: main }`。按目录选取 `mode` 和 `with`。使用能力目录时，运行规则须声明 `plugin.rules`，自定义工具须声明 `plugin.custom-tools`，使用委派时还需确保目标工具在相同作用域可用。保存工具内容不授予能力。移除声明会停用对应能力，保留参数和内容。旧 `modules` 继续可用，同一能力只能选一种声明方式。共享参数沿用已有键名，新增项使用目录中的规范名。
 
 ## 条件与事实
 
@@ -37,7 +37,7 @@
 
 ## 参数与宿主控制
 
-共享参数按 `storageLayer` 写入 `layerSettings.<层>.<键>`，显示位置不能决定磁盘路径。模块显式值优先于全局值。`moduleConfigs` 保留行级配置。主会话和子代理的模型参数分别生成请求规则，同 ID 的显式规则即使关闭也会阻止生成。
+共享参数按 `storageLayer` 写入 `layerSettings.<层>.<键>`，显示位置不能决定磁盘路径。模块显式值优先于全局值。`moduleConfigs` 保留行级配置。温度和输出上限分别生成请求规则，同 ID 的显式规则即使关闭也会阻止生成。模型与推理强度由宿主在步骤前确定，子代理通过 `official.subagent` 的选模能力在委派时按授权选择。
 
 先核对 `getRuleEditorMeta().hostControls`。进程级能力要求 `executionScope: process` 且不能依赖 Agent 条件。审批、文件、沙箱和委派设置必须取得相应授权。保留官方预设提供的工具，不重复声明。
 

@@ -1,4 +1,8 @@
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
+
+import type { RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
+import { CAPABILITY_CATALOG } from './catalog.ts'
+export { MODULE_TOOL_NAMES } from './catalog.ts'
 
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
@@ -6,54 +10,22 @@ export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
 
 export type ModuleSourceMode = 'explicit' | 'composition' | 'official' | 'unknown'
 
-export const MODULE_TOOL_NAMES = {
-  import: 'module_import', rulesRead: 'module_rules_read', rulesEdit: 'module_rules_edit',
-  fileRead: 'module_file_read', fileAppend: 'module_file_append', manifest: 'module_manifest', variables: 'module_variables',
-  soulLedger: 'soul_ledger', soulState: 'soul_state', search: 'module_search', open: 'module_open',
-} as const
-export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = {
-  [MODULE_TOOL_NAMES.import]: 'module-import-tools',
-  [MODULE_TOOL_NAMES.rulesRead]: 'module-rule-tools', [MODULE_TOOL_NAMES.rulesEdit]: 'module-rule-tools',
-  [MODULE_TOOL_NAMES.fileRead]: 'module-file-tools', [MODULE_TOOL_NAMES.fileAppend]: 'module-file-tools',
-  [MODULE_TOOL_NAMES.manifest]: 'module-manifest-tools',
-  [MODULE_TOOL_NAMES.variables]: 'module-variable-tools',
-  [MODULE_TOOL_NAMES.soulLedger]: 'soul-ledger',
-  [MODULE_TOOL_NAMES.soulState]: 'soul-ledger',
-  [MODULE_TOOL_NAMES.search]: 'retrieval', [MODULE_TOOL_NAMES.open]: 'retrieval',
-}
+export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),
+))
 
-export type InjectionPoint =
-  | 'pre-step'
-  | 'system-section'
-  | 'runtime-context'
-  | 'agent-request'
-  | 'llm-stream'
-  | 'tool-pipeline'
-  | 'turn-stop'
-  | 'subagent-start'
-  | 'subagent-end'
-
-
-export const INJECTION_POINT_ORDER: readonly InjectionPoint[] = [
-  'pre-step',
-  'system-section',
-  'runtime-context',
-  'agent-request',
-  'llm-stream',
-  'tool-pipeline',
-  'turn-stop',
-  'subagent-start',
-  'subagent-end',
-]
+export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
 
 export interface ModuleFacts {
   declaredModules: string[] | null
+  declaredCapabilities?: readonly string[]
   effectiveModules: string[] | null
   rowIds: string[]
   disabledRows?: string[]
   sourceMode: ModuleSourceMode
   editable: boolean
   effectiveConfigs?: Record<string, Record<string, unknown>>
+  subagentConfigs?: Record<string, Record<string, unknown>>
 }
 
 export const OFFICIAL_RECIPE_ROWS = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled']) as readonly string[];
@@ -155,9 +127,7 @@ export function isModuleCapabilityDeclared(id: string, facts: ModuleFacts | unde
   if (facts === undefined || facts.sourceMode !== 'explicit') return false
   const capability = moduleCapability(id)
   if (capability === undefined) return false
-  const modules = facts.declaredModules
-  if (modules === null) return false
-  return capability.moduleKeys.some((key) => modules.includes(key))
+  return capability.moduleKeys.some(key => facts.declaredModules?.includes(key) || facts.declaredCapabilities?.includes(key))
 }
 
 export function validateCustomToolIdentities(tools: readonly unknown[]): string[] {

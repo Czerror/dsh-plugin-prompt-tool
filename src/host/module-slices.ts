@@ -7,6 +7,7 @@ import { Document, isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit
 import type { Alias, Scalar, YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
+import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(error instanceof Error ? error.message : String(error)) }
@@ -59,6 +60,10 @@ export function assertRuleFileId(id: unknown): asserts id is string {
 
 export function assertCanonicalRuleSource(source: unknown): asserts source is Record<string, unknown> {
   if (!record(source)) throw new ModuleWriteError('module.yml 必须是对象')
+  if (source.capabilities !== undefined) {
+    try { parseCapabilities(source.capabilities, source.modules) }
+    catch (error) { throw new ModuleWriteError((error as Error).message, 400, 'engine-capability-invalid') }
+  }
   if (Object.hasOwn(source, 'persona')) throw new ModuleWriteError('顶层 persona 已退役；请手工重建为 rules 中的 persona 动作', 400, 'persona-format-retired')
   if (source.rules !== undefined && !Array.isArray(source.rules)) throw new ModuleWriteError('module.yml.rules 必须是数组')
   if (typeof source.composition === 'string' && source.composition.startsWith('./') && !source.composition.includes('\n')) {
@@ -69,12 +74,10 @@ export function assertCanonicalRuleSource(source: unknown): asserts source is Re
   if (names.some(name => retired.includes(String(name)))) throw new ModuleWriteError('旧角色/世界书/会话变量能力已退役；请重新导入或显式转换为模块工具')
 }
 
-export function rulePromptConfigOptions(directory: string, strategy?: unknown, dependOn?: (file: string) => void, fromPackage?: (file: unknown) => unknown) {
+export function rulePromptConfigOptions(directory: string, dependOn?: (file: string) => void, fromPackage?: (file: unknown) => unknown) {
   const templateBaseUrl = pathToFileURL(join(directory, MODULE_DEFINITION_FILE))
-  const strategyDir = typeof strategy !== 'string' || strategy.length === 0 ? undefined
-    : isAbsolute(strategy) ? pathToFileURL(strategy).href : new URL(strategy, templateBaseUrl).href
   const templateModuleRoot = pathToFileURL(directory.replace(/[\\/]?$/, '/'))
-  return { templateBaseUrl, templateModuleRoot, strategyDir, loadTemplate: (file: unknown): unknown => {
+  return { templateBaseUrl, templateModuleRoot, loadTemplate: (file: unknown): unknown => {
     if (typeof file !== 'string' || file.length === 0) return fromPackage?.(file)
     const target = fileURLToPath(new URL(file, templateBaseUrl))
     const path = relative(directory, target).split(sep).join('/')
@@ -137,11 +140,9 @@ function projection(source: Record<string, unknown>, directory: string, validati
   if (source.contextActivationRecursive !== undefined && typeof source.contextActivationRecursive !== 'boolean') throw new ModuleWriteError('contextActivationRecursive 必须是布尔值')
   const variables = structuredClone((source.variables ?? {}) as Record<string, string>)
   const variablesEnabled = source.variablesEnabled !== false
-  const configs = record(source.moduleConfigs) ? source.moduleConfigs : {}
-  const options = record(configs['rule-engine']) ? configs['rule-engine'] : {}
   if (validateRules) try {
     compileRules(rules, { moduleId: basename(directory), configOrder: order, variables, variablesEnabled,
-      promptConfigOptions: rulePromptConfigOptions(directory, options.strategyDir, dependOn, validation.loadTemplate) })
+      promptConfigOptions: rulePromptConfigOptions(directory, dependOn, validation.loadTemplate) })
   } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
   const contents: RuleContent[] = []
   const settings: Record<string, RuleSettings> = Object.create(null)
@@ -432,14 +433,6 @@ function parseLocal(text: string) {
   return doc
 }
 
-export function freezeModuleValue<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value)
-    for (const item of Object.values(value)) freezeModuleValue(item)
-  }
-  return value
-}
-
 export function readNamedModuleMeta(directory: string, verifyBytes = false) {
   const dir = canonicalDirectory(directory)
   if (dirname(dir) === canonicalDirectory(packageModulesDir())) {
@@ -494,6 +487,7 @@ export function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSe
     throw new ModuleWriteError('_settings.yml：规则状态或变量开关格式无效')
   }
   readModuleLayerSettings(value.module)
+  assertCanonicalRuleSource(value.module)
   const rules = new Map<string, RuleSettings>()
   for (const pair of states.items) {
     const id = String(pair.key)
@@ -719,6 +713,24 @@ export function exportModuleDefinitionText(directory: string): string {
   return readModuleDefinitionExport(directory).text
 }
 
+function capabilityIndices(before: unknown[], after: unknown[]) {
+  const available = new Set(before.keys())
+  const indices = new Map<number, number>()
+  for (const fields of [['use', 'audience', 'tools'], ['use', 'audience'], ['use']]) {
+    for (const [index, next] of after.entries()) {
+      if (indices.has(index) || !record(next)) continue
+      for (const previous of available) {
+        const entry = before[previous]
+        if (!record(entry) || !fields.every(key => isDeepStrictEqual(entry[key], next[key]))) continue
+        indices.set(index, previous)
+        available.delete(previous)
+        break
+      }
+    }
+  }
+  return indices
+}
+
 function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, before: unknown, after: unknown): unknown {
   if (isDeepStrictEqual(before, after)) return node
   if (isMap(node) && record(before) && record(after)) {
@@ -727,6 +739,14 @@ function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, befo
     return node
   }
   if (isSeq(node) && Array.isArray(before) && Array.isArray(after)) {
+    if (node === doc.getIn(['module', 'capabilities'], true)) {
+      const indices = capabilityIndices(before, after)
+      node.items = after.map((entry, index) => {
+        const at = indices.get(index)
+        return at === undefined ? doc.createNode(entry) : reconcileYaml(doc, node.items[at], before[at], entry)
+      })
+      return node
+    }
     const byId = new Map(before.flatMap((v, i) => record(v) && typeof v.id === 'string' ? [[v.id, i] as const] : []))
     const items = node.items
     node.items = after.map((v,i) => {

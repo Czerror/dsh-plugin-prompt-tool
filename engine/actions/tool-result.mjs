@@ -1,3 +1,4 @@
+import { interceptAsync } from '#rule-engine/execution/waterfall'
 import { labelOf } from './shared.mjs'
 import { editResultText, validateResultTextEdits } from '../result-text.mjs'
 import { resultTextOwners } from '../result-text-owners.mjs'
@@ -21,32 +22,30 @@ export function prepareToolResult(action, plugin) {
   const text = typeof action.text === 'string' ? action.text : ''
   return (ctx, { warnOnce, on, collect, take }) => {
     const plan = { edits: action.edits, plugin, warnOnce, take }
-    const handler = async (exec, result, next) => {
+    const handler = interceptAsync((exec, result) => {
+      if (mode === 'accept') return
       if (mode === 'edit-text') {
-        if (resultTextOwners.handled.has(exec)) return next()
-        const decision = await next()
-        try { return editResultText(exec, result, decision, [plan]) }
-        catch (error) {
-          warnOnce(`${plugin}: tool-result action ${label} failed: ${String(error?.message ?? error)}`)
-          return decision
-        }
+        if (resultTextOwners.handled.has(exec)) return
+        return { after: async pending => {
+          const decision = await pending
+          try { return editResultText(exec, result, decision, [plan]) }
+          catch (error) {
+            warnOnce(`${plugin}: tool-result action ${label} failed: ${String(error?.message ?? error)}`)
+            return decision
+          }
+        } }
       }
       try {
-        if (mode === 'accept') return next()
-        if (mode === 'replace' && text.length > 0) {
-          if (!take(exec)) return next()
-          return { kind: 'accept', content: [{ type: 'text', text }] }
+        if (mode === 'replace' && text.length > 0 && take(exec)) {
+          return { stop: { kind: 'accept', content: [{ type: 'text', text }] } }
         }
-        if (mode === 'block') {
-          if (!take(exec)) return next()
-          return { kind: 'block', feedback: [{ type: 'text', text: text.length > 0 ? text : `${label}: blocked by action` }] }
+        if (mode === 'block' && take(exec)) {
+          return { stop: { kind: 'block', feedback: [{ type: 'text', text: text || `${label}: blocked by action` }] } }
         }
-        return next()
       } catch (error) {
         warnOnce(`${plugin}: tool-result action ${label} failed: ${String(error?.message ?? error)}`)
-        return next()
       }
-    }
+    })
     if (mode === 'edit-text') handler.resultTextPlan = plan
     return collect(on('tools/post-execute', handler))
   }

@@ -5,6 +5,35 @@ import { bridgeCall } from '../../src/client/data/bridge-client.ts'
 import { createRuleEditor, getRulesDraft, rulesDirty } from '../../src/client/data/rule-drafts.ts'
 import { createTemplateRuleWriter } from '../../src/client/data/template-rule-writer.ts'
 
+import { compileRulePlan, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
+import { getEngineMeta } from '../../engine/schema.mjs'
+import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
+
+test('编辑已有规则使用运行时默认值，保留未设的计数下限和继承的注入层', () => {
+  const catalog = getRuleEditorMeta()
+  const count = catalog.predicates.find(entry => entry.kind === 'count')
+  const value = conditionFields(count, { of: 'user-message', max: 1 })
+  assert.equal(value.per, 'session')
+  assert.equal(value.min, undefined)
+  const variable = catalog.predicates.find(entry => entry.kind === 'variable')
+  assert.ok(variable.options.op.includes('in'))
+  assert.ok(['session', 'runtime'].every(scope => variable.options.scope.includes(scope)))
+  const action = { id: 'body', kind: 'inject-text', config: { text: 'body', params: { complete: true } } }
+  const rule = { layer: 'system-section' }
+  assert.equal(ruleExecutionPoint(action, rule, catalog).lifecycle, 'registration')
+  const draft = actionDraft(catalog.actions.find(entry => entry.kind === 'inject-text'), 'draft', rule, catalog)
+  assert.equal(ruleExecutionPoint(draft, rule, catalog).channel, 'system-prompt/assemble')
+  const engine = getEngineMeta()
+  assert.deepEqual(injectionStrategies('system-section', engine, 'static'), ['static'])
+  assert.deepEqual(injectionStrategies('system-section', engine, 'placeholder'), ['static', 'placeholder'])
+  const edit = { id: 'edit', kind: 'assembly', target: { toolDescriptions: [{ name: 'read', match: 'old', text: 'new' }] } }
+  const input = { id: 'test', then: [edit, action], ...rule }
+  const [planned] = compileRulePlan([input])
+  for (const [index, step] of input.then.entries()) {
+    assert.deepEqual(ruleExecutionPoint(step, input, catalog), planned.actions[index].execution)
+  }
+})
+
 const meta = { predicates: [], composites: ['all', 'any', 'not', 'notAny'], actions: [], waterfallPositions: ['default'] }
 const alpha = { id: 'alpha', enabled: true, group: 'mode', exclusive: true, then: [{ id: 'alpha-text', kind: 'inject-text', config: { id: 'text', text: 'Alpha', layer: 'pre-step', future: { keep: 42 } } }] }
 const beta = { id: 'beta', enabled: false, group: 'mode', then: [{ id: 'beta-text', kind: 'inject-text', config: { id: 'other', text: 'Beta', layer: 'pre-step' } }] }

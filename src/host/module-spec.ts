@@ -1,9 +1,11 @@
 import { lstatSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
+import { freezeDefinition } from '../rule-engine/registry/definitions.ts'
+import type { CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
-import { freezeModuleValue, loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
+import { loadModuleDefinition, readNamedModuleMeta } from './module-slices.ts'
 import { revisionOf } from './module-write.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { userModulesDir } from './module-dirs.ts'
@@ -18,6 +20,7 @@ export interface ModuleSpec {
   meta?: Record<string, unknown>
   content?: { presetText?: string; agentsText?: string }
   modules?: string[]
+  capabilities?: CapabilityDeclaration[]
   ruleRevisions?: Record<string, string>
   composition?: string
   params?: Record<string, unknown>
@@ -63,7 +66,7 @@ function definitionSpec(dir: string, inputs: Record<string, unknown>, snapshot: 
 export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof loadModuleDefinition>) {
   const snapshot = loadModuleDefinition(dir, previous)
   const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-  const spec = freezeModuleValue(definitionSpec(dir, inputs, snapshot))
+  const spec = freezeDefinition(definitionSpec(dir, inputs, snapshot))
   const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
   return { spec, snapshot, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
 }
@@ -80,8 +83,12 @@ export function loadModuleMetadataSpec(dir: string): ModuleSpec {
 export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
   const snapshot = loadModuleDefinition(dir)
   verifyRevision?.(snapshot.revision)
+  return moduleSpecFromSnapshot(snapshot)
+}
+
+export function moduleSpecFromSnapshot(snapshot: ReturnType<typeof loadModuleDefinition>): ModuleSpec {
   const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-  return definitionSpec(dir, inputs, snapshot)
+  return definitionSpec(snapshot.dir, inputs, snapshot)
 }
 
 export function readModulesRevision(moduleRoot: string, ids: readonly string[]): string {

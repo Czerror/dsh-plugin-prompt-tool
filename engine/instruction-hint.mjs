@@ -169,12 +169,13 @@ function hasVisibleInstructionHint(session) {
   return Array.isArray(messages) && messages.some((message) => message?.source?.kind === 'instruction-hint')
 }
 
-export function apply(ctx, config) {
+export function apply(ctx, config, { report } = {}) {
   const source = validateConfig(name, config, ALLOWED_KEYS)
   const promoteEvents = parsePromoteOn(name, source.promoteOn)
   const includeSubagents = booleanOption(name, source.includeSubagents, 'includeSubagents', false)
   const enabled = booleanOption(name, source.enabled, 'enabled', false)
-  if (!enabled || templateOf(source, 'messageTemplate').trim().length === 0) return
+  if (!enabled) return void report?.('disabled')
+  if (!templateOf(source, 'messageTemplate').trim()) return void report?.('disabled', '指令提示模板 messageTemplate 为空')
 
   const promotion = createEpochPromotion(promoteEvents, { includeSubagents })
   const warnOnce = createWarnOnce(ctx, name)

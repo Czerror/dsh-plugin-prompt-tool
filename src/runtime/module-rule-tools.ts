@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { InferValue } from '@deepseek-ai/dsh-tools'
 import { editModuleRules, readModuleRules } from '../host/module-rules.ts'
 import type { ModuleRuleEditRequest, ModuleRulesSnapshot } from '../host/module-rules.ts'

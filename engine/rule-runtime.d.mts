@@ -1,6 +1,7 @@
 import type { StandingMountFor } from './conditions/index.mjs'
 import type { PromotionPool } from './promotion-pool.mjs'
 import type { PreStepPromotion } from './pre-step-source.mjs'
+import type { RulePlan } from './rule-spec.mjs'
 import type { WarnOnce } from './shared.mjs'
 import type { PromptSection, PromptAssembly, PromptPresentation, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 
@@ -32,7 +33,7 @@ export interface RuleOutcomeReport {
 
 export interface RuleSourceLike {
   moduleId: string
-  rules: readonly unknown[]
+  rules: RulePlan
 }
 
 export interface MountRuleSourcesOptions {

@@ -1,15 +1,15 @@
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
-import type { InjectionPoint } from '../../shared/engine-capabilities.ts'
+import type { InjectionPoint } from '../../shared/capabilities/module-configuration.ts'
 import {
   ENGINE_EDITOR_GROUP_MAP,
   MODULE_CAPABILITIES,
   engineGroupParamKeys,
   isModuleCapabilityDeclared,
   moduleCapability,
-} from '../../shared/engine-capabilities.ts'
+} from '../../shared/capabilities/module-configuration.ts'
 import { moduleDeclares, moduleFactsOf } from './module-subject.ts'
 
-export type LayerCardKind = 'param' | 'capability' | 'missingCapability' | 'asset' | 'add'
+export type LayerCardKind = 'param' | 'capability' | 'catalogCapability' | 'missingCapability' | 'asset' | 'add'
 
 export interface LayerCard {
   id: string
@@ -29,8 +29,11 @@ export const LAYER_ASSET_SECTIONS: Record<string, readonly string[]> = {
 
 const isLayerAsset = (id: string): boolean => (LAYER_ASSET_IDS as readonly string[]).includes(id)
 
+const customToolsSelected = (facts: ModuleSummary['facts']): boolean =>
+  facts?.declaredCapabilities?.includes('tool-config-engine') === true
+
 export const toolSettingsDeclared = (module: ModuleSummary): boolean =>
-  module.declares?.includes('customTools') === true
+  module.declares?.includes('customTools') === true || customToolsSelected(module.facts)
 
 export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint> {
   const layers = new Set<InjectionPoint>()
@@ -45,7 +48,7 @@ export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint>
 }
 
 export const isModuleSettingsCard = (card: LayerCard, toolsDeclared: boolean): boolean =>
-  card.kind === 'param' || card.kind === 'capability'
+  card.kind === 'param' || card.kind === 'capability' || card.kind === 'catalogCapability'
   || toolsDeclared && card.kind === 'asset' && card.id === 'custom-tools'
 
 function assetCandidates(layer: string, exclude: readonly string[]): string[] {
@@ -72,13 +75,18 @@ export function layerCards(
     if (moduleCapability(group.id) !== undefined && !isModuleCapabilityDeclared(group.id, facts)) continue
     cards.push({ id: group.id, kind: 'param' })
   }
-  for (const { id, displayLayer } of MODULE_CAPABILITIES) {
+  const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
+  for (const { id, displayLayer, moduleKeys } of MODULE_CAPABILITIES) {
     if (displayLayer !== layer || excluded.has(id)) continue
-    cards.push({ id, kind: isModuleCapabilityDeclared(id, facts) ? 'capability' : 'missingCapability' })
+    if (isModuleCapabilityDeclared(id, facts)) {
+      const catalog = moduleKeys.some(key => facts?.declaredCapabilities?.includes(key))
+      cards.push({ id, kind: catalog ? 'catalogCapability' : 'capability' })
+    } else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }
   for (const id of assetCandidates(layer, exclude)) {
     const sections = LAYER_ASSET_SECTIONS[id]
     const undeclared = sections !== undefined && moduleDeclares(modules, moduleId, ...sections) === false
+      && !(id === 'custom-tools' && customToolsSelected(facts))
     cards.push({ id, kind: undeclared ? 'add' : 'asset' })
   }
   return cards

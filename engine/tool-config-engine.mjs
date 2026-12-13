@@ -6,7 +6,7 @@ import { parse as parseYaml } from './vendor/yaml/index.js'
 import { importHostPackage } from './host-package.mjs'
 import { resolveRealWithin } from './path-safety.mjs'
 import { validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.mjs'
-import { executableToolDefinition } from './tool-scope.mjs'
+import { executableToolDefinition, toolScopeReady } from './tool-scope.mjs'
 import { defineConfig, passthrough } from './fields.mjs'
 import { keepDisposer } from './shared.mjs'
 
@@ -375,7 +375,7 @@ export const configContract = {
   },
 }
 
-export function apply(ctx, config) {
+export function apply(ctx, config, { observeVisibility, report } = {}) {
   const source = configContract.parse(config, name)
   const { configsDir: dirName, requireApproval, resourceRoot: rawResourceRoot } = source
   let definitions = source.tools
@@ -404,6 +404,12 @@ export function apply(ctx, config) {
       const off = () => { forget?.(); unregister() }
       registered.push(off)
       keepDisposer(ctx, off, `${name}: ${def.name}`)
+      if (tool[DELEGATE_TARGET] !== undefined) observeVisibility?.((snapshot, missing) => {
+        if (!toolScopeReady(snapshot, report, '委派目标')) return
+        const target = missing(tool.name)
+        if (target) return report('waiting', '当前 Agent 无法访问委派目标 ' + target)
+        report('mounted')
+      })
       ctx.logger?.info(`${name}: registered custom tool ${def.name} (${def.execute.kind})`)
     } catch (error) {
       if (Object.hasOwn(source, 'tools')) {

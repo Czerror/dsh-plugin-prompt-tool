@@ -1,4 +1,4 @@
-import { agentOf, sessionOf, modelOf } from './subject.mjs'
+import { agentOf, sessionOf, modelOf, supportsField } from './subject.mjs'
 import { SUBJECT_FIELDS } from '../condition-facts.mjs'
 
 export const UNAVAILABLE = Symbol('condition-input-unavailable')
@@ -11,14 +11,15 @@ export function conditionInputAvailable(kind, options, payload) {
   }
   if (kind === 'preset') return agent?.ctx != null
   if (kind === 'names') {
+    if (!supportsField(payload, 'facts', 'name')) return false
     const name = typeof payload === 'string' ? payload : payload?.name
     return typeof name === 'string' && name.length > 0
   }
-  if (kind === 'source') return payload?.source !== null && typeof payload?.source === 'object' && !Array.isArray(payload.source)
+  if (kind === 'source') return supportsField(payload, 'facts', 'source') && payload?.source !== null && typeof payload?.source === 'object' && !Array.isArray(payload.source)
   if (kind === 'text') {
     if (typeof payload === 'string') return true
     const field = Object.hasOwn(SUBJECT_FIELDS, options.subject) ? SUBJECT_FIELDS[options.subject] : undefined
-    if (field === undefined || typeof payload?.[field] !== 'string') return false
+    if (field === undefined || !supportsField(payload, 'text', field) || typeof payload?.[field] !== 'string') return false
     if (Array.isArray(payload.args)) {
       if (options.subject === 'toolArgs') return payload.args[0] != null && Object.hasOwn(payload.args[0], 'arguments')
       if (options.subject === 'toolResult') return payload.args.length > 1 && payload.args[1] !== undefined

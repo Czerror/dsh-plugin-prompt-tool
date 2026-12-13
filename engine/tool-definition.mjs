@@ -26,14 +26,36 @@ export function delegateNamesFor(agent) {
   return new Set([...(scopes?.get(undefined)?.keys() ?? []),
     ...scopeChainOf(agent).flatMap(scope => [...(scopes?.get(scope)?.keys() ?? [])])])
 }
-export function toolDependenciesReady(tools, definition, agent, toolStep, seen = new Set()) {
+
+function missingDependency(definition, resolve, seen, cache) {
   const target = definition?.[DELEGATE_TARGET]
-  if (target === undefined) return true
-  if (seen.has(definition)) return false
+  if (target === undefined) return undefined
+  if (cache?.has(definition)) return cache.get(definition)
+  if (seen.has(definition)) return target
   seen.add(definition)
-  const dependency = executableToolDefinition(tools, target, agent, toolStep)
-  return dependency !== undefined && toolDependenciesReady(tools, dependency, agent, toolStep, seen)
+  const dependency = resolve(target)
+  const missing = dependency === undefined ? target : missingDependency(dependency, resolve, seen, cache)
+  cache?.set(definition, missing)
+  return missing
 }
+
+export function toolDependenciesReady(tools, definition, agent, toolStep, seen) {
+  if (definition?.[DELEGATE_TARGET] === undefined) return true
+  return missingDependency(definition, name => executableToolDefinition(tools, name, agent, toolStep), seen ?? new Set()) === undefined
+}
+
+export function delegateDependencyLookup(visible) {
+  const definitions = new Map(visible.map(tool => [tool.name, tool]))
+  const resolve = name => definitions.get(name)
+  const cache = new Map()
+  return name => {
+    const definition = resolve(name)
+    if (definition === undefined) return name
+    if (definition[DELEGATE_TARGET] === undefined) return undefined
+    return missingDependency(definition, resolve, new Set(), cache)
+  }
+}
+
 const JSON_SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'])
 const JSON_SCHEMA_ANNOTATIONS = new Set(['description', 'title', 'default', 'examples'])
 

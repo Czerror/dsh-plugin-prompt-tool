@@ -1,9 +1,10 @@
+import { intercept } from '#rule-engine/execution/waterfall'
 import { labelOf } from './shared.mjs'
 import { subjectOf } from '../conditions/subject.mjs'
 import { loadTemplate } from '../schema.mjs'
 import { claimRequest, refusalRetryStream } from '../refusal-retry.mjs'
 
-function retryTextOf(action, plugin, promptConfigOptions) {
+export function retryTextOf(action, plugin, promptConfigOptions) {
   const label = labelOf(action)
   if (action.text !== undefined && typeof action.text !== 'string') throw new TypeError(`${plugin}: ${label}.text must be a string`)
   if (action.templateFile !== undefined && typeof action.templateFile !== 'string') throw new TypeError(`${plugin}: ${label}.templateFile must be a string`)
@@ -22,19 +23,37 @@ async function* retryThrough(llm, options, retryText) {
 
 const retryTexts = new WeakMap()
 
-function claimRetryText(scope, label, text, plugin, warnOnce) {
-  const current = retryTexts.get(scope) ?? new Map()
-  for (const [other, existing] of current) {
-    if (existing === text) continue
-    warnOnce(`${plugin}: request-retry ${label} conflicts with ${other} — 保留先到的重试正文，异值候选不注册`)
-    return undefined
-  }
-  current.set(label, text)
-  retryTexts.set(scope, current)
+export function preserveRetryOrder(scope) {
+  const current = retryTexts.get(scope)
+  if (!current || current.publishing) return
+  current.publishing = true
   return () => {
-    current.delete(label)
-    if (current.size === 0) retryTexts.delete(scope)
+    current.publishing = false
+    for (const [text, owners] of current.byText) if (!owners.size) current.byText.delete(text)
+    if (!current.byText.size) retryTexts.delete(scope)
   }
+}
+
+function claimRetryText(scope, label, text, plugin, warnOnce) {
+  const current = retryTexts.get(scope) ?? { byText: new Map(), publishing: false }
+  const { byText } = current
+  const owners = byText.get(text) ?? new Set()
+  const owner = { label }
+  owners.add(owner)
+  byText.set(text, owners)
+  retryTexts.set(scope, current)
+  const firstOwners = () => byText.values().next().value
+  const active = () => firstOwners() === owners && owners.has(owner)
+  const [first] = firstOwners()
+  if (first && !active()) {
+    warnOnce(`${plugin}: request-retry ${label} conflicts with ${first.label} — 保留先到的重试正文，等待冲突来源撤回`)
+  }
+  const release = () => {
+    if (!owners.delete(owner) || owners.size !== 0 || current.publishing) return
+    byText.delete(text)
+    if (!byText.size) retryTexts.delete(scope)
+  }
+  return { active, release }
 }
 
 export function prepareRequestRetry(action, plugin, promptConfigOptions) {
@@ -44,22 +63,22 @@ export function prepareRequestRetry(action, plugin, promptConfigOptions) {
     throw new TypeError(`${plugin}: ${label} needs text or a non-empty templateFile — 空重试正文等于没有重试`)
   }
   return (ctx, { on, collect, take, warnOnce }) => {
-    const release = claimRetryText(ctx, label, retryText, plugin, warnOnce)
-    if (release === undefined) return
-    collect(release)
-    collect(on('llm/stream', (options, next) => {
+    const claim = claimRetryText(ctx, label, retryText, plugin, warnOnce)
+    collect(claim.release)
+    const retry = intercept(options => {
+      if (!claim.active() || options?.purpose !== undefined || options?.signal?.aborted) return
+      let llm, admitted
       try {
-        if (options?.purpose !== undefined || options?.signal?.aborted) return next()
         const agent = subjectOf('llm/stream', [options], warnOnce, ctx).agent
-        if (!take({ agent })) return next()
-        const llm = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm
-        if (typeof llm?.stream !== 'function' || !claimRequest(options)) return next()
-        return refusalRetryStream({ options, first: next(), warnOnce,
-          retryStream: () => retryThrough(llm, options, retryText) })
+        llm = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm
+        admitted = typeof llm?.stream === 'function' && take({ agent }) && claimRequest(options)
       } catch (error) {
         warnOnce(`${plugin}: request-retry action ${label} failed: ${String(error?.message ?? error)}`)
-        return next()
       }
-    }))
+      if (admitted) return { after: first => refusalRetryStream({ options, first, warnOnce,
+        retryStream: () => retryThrough(llm, options, retryText) }) }
+    })
+    retry.available = claim.active
+    collect(on('llm/stream', retry))
   }
 }

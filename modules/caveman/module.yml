@@ -5,8 +5,8 @@ engineCompat: ">=0.4.2"
 description: 基于 Caveman 回答风格，保留技术事实，删去寒暄和重复。三档互斥，默认 caveman；主会话与子代理共用所选档位。原项目：https://github.com/JuliusBrussee/caveman
 meta:
   source: manual
-modules:
-  - rule-engine
+capabilities:
+  - use: plugin.rules
 order: 6
 rules:
   - id: caveman-level-caveman

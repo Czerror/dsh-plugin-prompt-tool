@@ -113,6 +113,25 @@ const warnedChannels = new Set()
 
 const SUBJECT_MARK = Symbol('predicate-subject')
 
+export function supportsField(subject, group, field) {
+  if (subject?.[SUBJECT_MARK] !== true) return true
+  return Object.hasOwn(CHANNELS[subject.channel]?.[group] ?? {}, field)
+}
+
+function attachText(subject, readers, args, ctx) {
+  for (const [field, read] of Object.entries(readers)) {
+    Object.defineProperty(subject, field, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const value = read(args, ctx)
+        Object.defineProperty(subject, field, { value, writable: true })
+        return value
+      },
+    })
+  }
+}
+
 /**
  * @param {string} channel
  * @param {unknown[]} args
@@ -135,15 +154,9 @@ export function subjectOf(channel, args, warn, ctx) {
   const payload = channel === 'system-prompt/assemble' ? args[1] : first
   const model = Object.hasOwn(spec.facts ?? {}, 'model') ? facts.model
     : modelOf(payload, facts.agent, !['llm/stream', 'tools/pre-execute', 'tools/post-execute'].includes(channel))
-  return {
-    ...base,
-    ...facts,
-    model,
-    ...pickFields(spec.text, args, ctx),
-    [SUBJECT_MARK]: true,
-    channel,
-    args,
-  }
+  const subject = { ...base, ...facts, model, [SUBJECT_MARK]: true, channel, args }
+  if (spec.text !== undefined) attachText(subject, spec.text, args, ctx)
+  return subject
 }
 
 export function agentOf(payload) {

@@ -1,9 +1,9 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
-import { ENGINE_PARAM_DEFINITIONS, validateEngineParamValues } from '../../../shared/engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, validateEngineParamValues } from '../../../shared/capabilities/setting-definitions.ts'
 import { SHARED_PARAM_KEYS, type SharedParamKey } from '../../data/prompt-tool-fields.ts'
-import { engineGroupParamKeys } from '../../../shared/engine-capabilities.ts'
+import { engineGroupParamKeys } from '../../../shared/capabilities/module-configuration.ts'
 import { moduleFactsOf, paramDraftKey } from '../../data/module-subject.ts'
 import type { DraftsPort, ModuleFactsPort, ParamsPort } from '../../data/store-ports.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
@@ -28,7 +28,7 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
   instructionHint: 'param.pathHint',
   instructionHintPromoteOn: 'param.promotionTrigger',
   instructionHintIncludeSubagents: 'promotion.subagents',
-  presentAsEnabled: 'param.enablePresentation',
+  toolPresentationEnabled: 'param.enablePresentation',
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {

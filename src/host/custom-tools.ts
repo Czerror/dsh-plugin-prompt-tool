@@ -1,6 +1,6 @@
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
 import { validateDefinition } from '../../engine/tool-definition.mjs'
-import { validateCustomToolIdentities } from '../shared/engine-capabilities.ts'
+import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 
 export function compileCustomTool(tool: Record<string, unknown>): Record<string, unknown> {
@@ -32,15 +32,21 @@ export function compileCustomTool(tool: Record<string, unknown>): Record<string,
   return next
 }
 
-export function validateCustomTools(tools: readonly unknown[]): string[] {
+export function inspectCustomTools(tools: readonly unknown[]) {
+  const compiled: Record<string, unknown>[] = []
+  if (!Array.isArray(tools)) return { compiled, errors: ['customTools must be an array'] }
   const errors = validateCustomToolIdentities(tools)
-  if (errors.length > 0) return errors
+  if (errors.length > 0) return { compiled, errors }
   for (const [index, tool] of tools.entries()) {
     try {
-      compileCustomTool(tool as Record<string, unknown>)
+      compiled.push(compileCustomTool(tool as Record<string, unknown>))
     } catch (error) {
       errors.push(`customTools[${index}]: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  return errors
+  return { compiled, errors }
+}
+
+export function validateCustomTools(tools: readonly unknown[]): string[] {
+  return inspectCustomTools(tools).errors
 }

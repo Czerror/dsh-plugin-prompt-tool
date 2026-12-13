@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
-import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import { runModuleManifest } from '../host/module-manifest.ts'
 import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'

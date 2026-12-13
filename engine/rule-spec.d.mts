@@ -1,9 +1,14 @@
 import type { RuleAudience } from './audience.mjs'
-export type { RuleAudience }
+import type { RuleExecutionPoint, ActionStage } from '#rule-engine/compile/execution-point'
+import type { RuleDefinition } from '#rule-engine/compile/rule-definition'
+export type { RuleAudience, RuleExecutionPoint, ActionStage }
+export type { RuleAction, RuleBranch, RuleCondition, RuleDefinition, RuleNode } from '#rule-engine/compile/rule-definition'
 
 export interface CompiledRuleAction {
   id: string
   kind: string
+  maxPerTurn?: number
+  execution: RuleExecutionPoint
   channelOrder: number
   waterfallPosition: string
   actionIndex: number
@@ -13,6 +18,9 @@ export interface CompiledRuleAction {
 
 export interface CompiledRule {
   id: string
+  readonly definition: Readonly<RuleDefinition>
+  readonly definitionRevision?: string
+  readonly executionScope: 'agent' | 'process'
   name?: string
   layer?: string
   enabled: boolean
@@ -56,34 +64,44 @@ export interface InjectionConfigSpec {
   params?: Record<string, unknown>
 }
 
+export interface RuleParameterMeta {
+  kind: string
+  example: Record<string, unknown>
+  defaults?: Record<string, unknown>
+  options?: Record<string, string[]>
+  fields?: string[]
+  dependencies?: string[]
+}
+
 export interface RuleEditorMeta {
   hostControls: Array<{ capability: string; scope: 'agent' | 'process'; channel: string; value: unknown; default: boolean }>
   injectionPoints: Record<string, { channel: string; phase: string }>
-  predicates: Array<{ kind: string; example: Record<string, unknown> }>
-  actions: Array<{
-    kind: string
-    example: Record<string, unknown>
-    channel: string
-    phase: string
-    lifecycle: 'event' | 'registration'
-    supportsWhen: boolean
-  }>
+  predicates: RuleParameterMeta[]
   composites: string[]
+  actions: Array<RuleParameterMeta & RuleExecutionPoint & {
+    supportsWhen: boolean
+    degrade: string
+    possibleStages?: readonly ActionStage[]
+  }>
   waterfallPositions: string[]
 }
 
 /** 非法值抛 `TypeError`。 */
 export function assertRuleId(id: unknown): asserts id is string
 
+export type RulePlan = readonly CompiledRule[]
+export function compileRulePlan(specs: readonly unknown[], options?: CompileRulesOptions, previous?: RulePlan): RulePlan
 export function compileRules(specs: readonly unknown[], options?: CompileRulesOptions): CompiledRule[]
 export function ruleCrossValidation(rules: readonly CompiledRule[], moduleId: string): {
   configIds: string[]
   complete: number[]
   delivery: Array<[string, boolean]>
 }
-export function instantiateCompiledRules(rules: readonly CompiledRule[]): CompiledRule[]
+/** Only pass previousInstances from the same Agent and module. */
+export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: PromptConfigCompileOptions, previousInstances?: readonly CompiledRule[]): CompiledRule[]
 
 export function completeRuleSections(rules: readonly unknown[], audience: RuleAudience): string[]
+export function hasSectionAppend(rules: RulePlan, audience: RuleAudience): boolean
 
 
 

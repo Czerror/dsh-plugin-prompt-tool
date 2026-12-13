@@ -94,6 +94,25 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   assert.throws(() => loadValidatedModuleDefinition(dir), /non-empty/)
 })
 
+test('模块声明的策略目录不能让外部策略通过导入和具名规则编辑', async () => {
+  const { moduleImportPreview } = await import('../../src/host/module-package.ts')
+  const { readModuleRules, editModuleRuleContent } = await import('../../src/host/module-rules.ts')
+  const id = 'module-strategy'
+  const dir = join(moduleRoot, id)
+  const source = { id, modules: [], moduleConfigs: { 'rule-engine': { strategyDir: './strategies/' } } }
+  const original = { id: 'greeting', then: [leaf('body', 'hello')] }
+  const rule = structuredClone(original)
+  rule.then[0].config.strategy = 'external'
+  const content = JSON.stringify({ ...source, rules: [rule] })
+  assert.throws(() => moduleImportPreview(moduleRoot, [{ path: 'module.yml', content }], {}), { code: 'rules-invalid' })
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ ...source, rules: [original] }))
+  materializeModuleDefinition(dir)
+  const before = readModuleRules(dir)
+  assert.throws(() => editModuleRuleContent(dir, { previousId: rule.id, rule }, before.revisions), { code: 'rules-invalid' })
+  assert.deepEqual(readModuleRules(dir), before)
+})
+
 test('改名保留原正文注释，多文件提交失败不改动模块', async t => {
   const f = await setup(t, 'named-rename')
   const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')

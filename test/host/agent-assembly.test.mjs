@@ -3,19 +3,27 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
+import { bindScopeParent, createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
+import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
 import { lastContextActivationDiagnostics } from '../../engine/context-activation.mjs'
 import { createPreStepSource } from '../../engine/pre-step-source.mjs'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as ptcRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
+import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
+import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
+import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { isolatedHome, fixtureRule } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-assembly-')
@@ -28,8 +36,16 @@ const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
 
 const hasEveryService = () => true
+const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
+const official = name => import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-' + name)).href)
 
-async function liveAssembly(t, enabledModules) {
+async function installPtcRuntime(root) {
+  for (const plugin of [(await official('fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
+  await root.plugin(SandboxPolicyService, { workspaceRoot: moduleRoot })
+  await root.plugin(NodePtcRuntime)
+}
+
+async function liveAssembly(t, enabledModules, beforeAssembly) {
   const root = new Context()
   await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
@@ -39,14 +55,15 @@ async function liveAssembly(t, enabledModules) {
   root.provide('llm', {})
   const agents = []
   root.provide('agents', { list: () => agents })
+  await beforeAssembly?.(root)
   const coordinator = installPreStepCoordinator(root)
   const warnings = []
   const runtime = createAgentAssembly(root, { moduleRoot, enabledModules, warn: (message) => warnings.push(message) })
   t.after(async () => { await runtime.dispose(); await root.fiber.dispose() })
-  const makeAgent = async (id, depth = 0) => {
+  const makeAgent = async (id, depth = 0, parent) => {
     const session = await createUnpublishedSession(root, { id, meta: { delegationDepth: depth } })
     const agent = { id, options: {}, session }
-    agent.ctx = createScope(root, agent).ctx
+    agent.ctx = createScope(root, agent, { parent }).ctx
     agents.push(agent)
     await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
     return agent
@@ -56,12 +73,204 @@ async function liveAssembly(t, enabledModules) {
       await wait()
       return { kind: 'enter', messages, startsRequestSeries: true }
     })
-  const assemble = async agent => {
-    const request = agent.ctx.plugin({ inject: ['systemPrompt'], async apply(ctx) { await ctx.systemPrompt.assemble({ agent, scope: agent }) } })
-    try { await request } finally { await request.dispose() }
+  const assemble = async (agent, toolStep) => {
+    let prompt
+    const request = agent.ctx.plugin({ inject: ['systemPrompt'], async apply(ctx) { prompt = await ctx.systemPrompt.assemble({ agent, scope: agent, toolStep }) } })
+    try { await request; return prompt } finally { await request.dispose() }
   }
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
+
+test('生成恢复按旧配置与声明受众的交集生效，状态与实际流一致', async t => {
+  const id = 'recovery-audience'
+  const moduleConfigs = { 'generation-recovery': { audience: 'main', silentReasoningChars: 3 } }
+  installFixture(id, { id, modules: ['generation-recovery'], moduleConfigs })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  const main = await makeAgent('recovery-main'), child = await makeAgent('recovery-child', 1)
+  const output = async agent => {
+    const stream = root.waterfall(scopeTarget(agent, agent), 'llm/stream', { sessionId: agent.id },
+      () => [{ type: 'reasoning-delta', index: 0, text: 'abcdef' }])
+    return (await Array.fromAsync(stream))[0].text
+  }
+  const states = () => runtime.capabilityStatus(id).map(row => [row.agentId, row.state])
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abc', 'abcdef'])
+  assert.deepEqual(states(), [[main.id, 'mounted'], [child.id, 'disabled']])
+  const capabilities = [{ use: 'plugin.generation-recovery', audience: 'subagent' }]
+  installFixture(id, { id, capabilities, moduleConfigs })
+  await runtime.refresh(id)
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abcdef', 'abcdef'])
+  assert.deepEqual(states(), [[child.id, 'disabled']])
+  installFixture(id, { id, capabilities: [{ ...capabilities[0], with: { silentReasoningChars: 3 } }] })
+  await runtime.refresh(id)
+  assert.deepEqual(await Promise.all([output(main), output(child)]), ['abcdef', 'abc'])
+  assert.deepEqual(states(), [[child.id, 'mounted']])
+})
+
+test('关闭一个来源的呈现配置不影响其他来源，继承的工具根撤回后等待宿主重选', async t => {
+  const enabled = ['presentation-off', 'presentation-on']
+  for (const id of enabled) installFixture(id, {
+    id, layerSettings: { 'tool-pipeline': { presentAsEnabled: id === 'presentation-on' } },
+    capabilities: [{ use: 'plugin.presentation', with: { mode: 'native', subagentMode: 'ptc' } }],
+  })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
+  const key = {}
+  const preset = createScope(root, key)
+  const native = await preset.ctx.plugin(nativeRegistry)
+  const main = await makeAgent('shared-presentation', 0, key)
+  assert.deepEqual(enabled.map(id => runtime.capabilityStatus(id)[0]?.state), ['disabled', 'inherited'])
+  const states = () => runtime.capabilityStatus('presentation-on').map(row => row.state)
+  await native.dispose()
+  assert.throws(() => root.tools.getAll(main), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+  assert.deepEqual(states(), ['waiting'])
+  await installPtcRuntime(root)
+  const ptc = await preset.ctx.plugin(ptcRegistry)
+  const child = await makeAgent('shared-presentation-child', 1, key)
+  assert.ok(root.tools.get('run_code', child))
+  assert.equal(root.tools.get('run_code', main), root.tools.get('run_code', child))
+  assert.deepEqual(states(), ['conflict', 'inherited'])
+  await ptc.dispose()
+  assert.throws(() => root.tools.getAll(child), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+  assert.deepEqual(states(), ['waiting', 'waiting'])
+  await preset.ctx.plugin(nativeRegistry)
+  assert.deepEqual(states(), ['inherited', 'conflict'])
+})
+
+test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
+  const id = 'tool-root-availability'
+  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.custom-tools' }], customTools: [{
+    id: 'simple', description: 'simple', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'fs', action: 'read', path: 'note.md' },
+  }] })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  const agent = await makeAgent('tool-root')
+  const check = state => {
+    assert.equal(runtime.moduleGenerations(id)[0].generation !== undefined, state === 'mounted')
+    assert.deepEqual(runtime.capabilityStatus(id).map(row => row.state), [state, state])
+  }
+  const native = await agent.ctx.plugin(nativeRegistry)
+  const tool = root.tools.get('simple', agent)
+  assert.ok(tool)
+  check('mounted')
+  await native.dispose()
+  assert.throws(() => root.tools.getAll(agent), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+  check('waiting')
+  await installPtcRuntime(root)
+  const ptc = await agent.ctx.plugin(ptcRegistry)
+  check('mounted')
+  await ptc.dispose()
+  check('waiting')
+  await agent.ctx.plugin(nativeRegistry)
+  assert.equal(root.tools.get('simple', agent), tool)
+  check('mounted')
+})
+
+test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {
+  const id = 'agent-visibility'
+  installFixture(id, { id, capabilities: [{ use: 'official.web', tools: ['web_search'], mode: 'inherit' }] })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  const tools = new AgentToolRegistry()
+  tools.register({ name: 'web_search', description: 'Search', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}) })
+  root.tools.include(tools)
+  const a = await makeAgent('first'), b = await makeAgent('second')
+  const states = () => runtime.capabilityStatus(id).map(row => [row.agentId, row.state])
+  assert.deepEqual(states(), [['first', 'waiting'], ['second', 'waiting']])
+  tools.set(a, ['web_search'])
+  assert.deepEqual(states(), [['first', 'inherited'], ['second', 'waiting']])
+  tools.set(a, [])
+  tools.set(b, ['web_search'])
+  assert.deepEqual(states(), [['first', 'waiting'], ['second', 'inherited']])
+})
+
+test('级联委派随目标出现、受限与撤回更新状态，无法核对 PTC 目录时不可用', async t => {
+  const id = 'delegate-chain'
+  const delegate = (name, tool) => ({ id: name, description: name, parameters: {},
+    output: { schema: { type: 'object', additionalProperties: true } }, execute: { kind: 'delegate', tool } })
+  installFixture(id, { id, modules: [], customTools: [delegate('alias', 'relay'), delegate('relay', 'todo_write')] })
+  const key = {}
+  const { root, runtime, makeAgent, assemble } = await liveAssembly(t, () => [id], async ctx => {
+    await installPtcRuntime(ctx)
+    await createScope(ctx, key).ctx.plugin(ptcRegistry)
+  })
+  const agent = await makeAgent('native-delegate')
+  const check = async state => {
+    const entry = runtime.moduleGenerations(id).find(item => item.agentId === agent.id)
+    assert.equal(entry.generation !== undefined, state === 'mounted')
+    const statuses = runtime.capabilityStatus(id).filter(item => item.agentId === agent.id)
+    assert.deepEqual(statuses.map(row => row.state), [state, state])
+    if (state === 'waiting') for (const status of statuses) assert.match(status.detail, /todo_write/)
+    const toolStep = ToolStep.capture(root.tools, agent)
+    const prompt = await assemble(agent, toolStep)
+    for (const name of ['alias', 'relay']) assert.equal(prompt.tools.some(tool => tool.name === name), state === 'mounted')
+  }
+  await check('waiting')
+  const target = await root.plugin(await official('tool-todo'), { allowParallelInProgress: false })
+  await check('mounted')
+  const lift = agent.ctx.get('tools').restrict({ deny: ['todo_write'] })
+  await check('waiting')
+  lift()
+  await check('mounted')
+  const opaque = await makeAgent('opaque-delegate', 1, key)
+  assert.ok(root.tools.get('run_code', opaque))
+  const ptcStates = () => runtime.capabilityStatus(id).filter(row => row.agentId === opaque.id).map(row => row.state)
+  assert.deepEqual(ptcStates(), ['unavailable', 'unavailable'])
+  const published = await opaque.ctx.plugin(ptcRegistry)
+  assert.deepEqual(ptcStates(), ['mounted', 'mounted'])
+  await target.dispose()
+  await check('waiting')
+  assert.deepEqual(ptcStates(), ['waiting', 'waiting'])
+  await published.dispose()
+  assert.deepEqual(ptcStates(), ['waiting', 'waiting'])
+})
+
+test('尚未激活的官方委派工具撤回后仍可补挂，提供者晚到时生效', async t => {
+  const id = 'agent-late-provider'
+  installFixture(id, { id, capabilities: [{ use: 'official.subagent' }] })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await official(name)).default)
+  const preset = await root.plugin(await official('tool-subagent'), { provider: 'spawn' })
+  const agent = await makeAgent('delegate')
+  assert.equal(runtime.capabilityStatus(id)[0]?.state, 'waiting')
+  await preset.dispose()
+  await runtime.settled()
+  await root.plugin(Spawn, { providerName: 'spawn' })
+  await runtime.settled()
+  assert.ok(root.tools.get('subagent', agent))
+  assert.equal(runtime.capabilityStatus(id)[0]?.state, 'mounted')
+})
+
+test('官方能力按当前预设补挂，切回已提供工具的预设时释放补挂', async t => {
+  const id = 'agent-preset-switch'
+  installFixture(id, { id, capabilities: [{ use: 'official.todo' }] })
+  const enabled = []
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
+  const first = {}, second = {}
+  const preset = createScope(root, first)
+  await preset.ctx.plugin(await official('tool-todo'), { allowParallelInProgress: false })
+  const agent = await makeAgent('switch')
+  const parent = bindScopeParent(agent, first)
+  const current = () => root.tools.get('todo_write', agent)
+  const inherited = current()
+  assert.ok(inherited)
+  enabled.push(id)
+  await runtime.refresh()
+  assert.equal(current(), inherited)
+  parent.rebind(second)
+  root.emit('tools/change')
+  await runtime.settled()
+  assert.ok(current())
+  assert.notEqual(current(), inherited)
+  parent.rebind(first)
+  root.emit('tools/change')
+  await runtime.settled()
+  assert.equal(current(), inherited)
+  parent.rebind(second)
+  root.emit('tools/change')
+  parent.rebind(first)
+  root.emit('tools/change')
+  await runtime.settled()
+  assert.equal(current(), inherited)
+})
 
 test('真实注入：启用配置进入主/子会话正确位置，关闭项不注入，释放后不再贡献', async (t) => {
   const installed = writeModuleFixture('live-injection', {
@@ -502,6 +711,22 @@ function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerS
     ...(version === undefined ? {} : { version }),
   }, files)
 }
+
+test('新参数名编辑旧模块保留原拼写，拒绝同义键同时写入', async () => {
+  const { saveModuleParams } = await import('../../src/host/module-definition-edit.ts')
+  const { readLayerSettings } = await import('../../src/host/module-layer-settings.ts')
+  const id = 'named-params'
+  const dir = writeModuleFixture(id, { modules: ['present-as'], layerSettings: { 'tool-pipeline': { ptcMainMode: 'native' } } })
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, 'native')
+  saveModuleParams(moduleRoot, id, { mainToolMode: 'ptc', ptcSubagentMode: 'native' })
+  const exported = parse(readModuleDefinitionExport(dir).text)
+  assert.deepEqual(exported.layerSettings['tool-pipeline'], { ptcMainMode: 'ptc', subagentToolMode: 'native' })
+  assert.throws(() => saveModuleParams(moduleRoot, id, { mainToolMode: 'native', ptcMainMode: 'ptc' }))
+  assert.throws(() => readLayerSettings({ 'tool-pipeline': { mainToolMode: 'native', ptcMainMode: 'ptc' } }))
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, 'ptc')
+  saveModuleParams(moduleRoot, id, { mainToolMode: '' })
+  assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, undefined)
+})
 
 test('部署人设 Volatile 热更新立即反映在继承人设的装配结果，createFromData 同层官方人设被捕获与恢复', async (t) => {
   const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')

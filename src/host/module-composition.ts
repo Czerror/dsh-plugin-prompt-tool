@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { Pair, Scalar, YAMLMap, YAMLSeq, parse as parseYaml, parseDocument } from 'yaml'
-import { impliedModulesForParams } from '../shared/engine-capabilities.ts'
+import { capabilityDefinition, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import { impliedModulesForParams } from '../shared/capabilities/module-configuration.ts'
 import { assertModuleAssetReference } from './module-file-path.ts'
 import { assertNoModuleLinks } from './module-install.ts'
 import { packageEngineDir } from './module-dirs.ts'
@@ -90,17 +91,26 @@ export function applyModuleConfigs(raw: string, configs: Record<string, Record<s
   }
   return changed ? doc.toString() : raw
 }
+export function legacyParamModules(spec: ModuleSpec, params: Record<string, unknown>) {
+  return spec.capabilities === undefined ? impliedModulesForParams(params, spec.moduleConfigs) : []
+}
+
 export function loadCompositionText(spec: ModuleSpec, params: Record<string, unknown>, templateDir?: string,
   read: (file: string, encoding: 'utf8') => string = readFileSync): string {
   let raw: string
-  let modules = spec.modules
+  const declarations = parseCapabilities(spec.capabilities, spec.modules)
+  let modules = spec.modules ?? (spec.capabilities === undefined ? undefined : [])
   if (Array.isArray(modules)) {
     const declared: string[] = modules
     const extra = [
-      ...impliedModulesForParams(params, spec.moduleConfigs),
-      ...((spec.rules?.length ?? 0) > 0 ? ['rule-engine'] : []),
+      ...declarations.flatMap(entry => {
+        const id = capabilityDefinition(entry.use).legacy
+        return id && entry.mode !== 'disable' ? [id] : []
+      }),
+      ...legacyParamModules(spec, params),
+      ...(spec.capabilities === undefined && (spec.rules?.length ?? 0) > 0 ? ['rule-engine'] : []),
     ].filter((module) => !declared.includes(module))
-    if (extra.length > 0) modules = [...declared, ...extra]
+    if (extra.length > 0) modules = [...declared, ...new Set(extra)]
   }
   if (Array.isArray(modules)) raw = assembleModules({ ...spec, modules }, read)
   else {

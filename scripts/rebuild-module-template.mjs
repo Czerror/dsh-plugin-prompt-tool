@@ -2,7 +2,8 @@
 import { readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/engine-params.ts'
+import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/capabilities/setting-definitions.ts'
 import { ENGINE_PARAM_LAYERS } from '../src/host/module-layer-settings.ts'
 import { PARAMS_ZH } from '../src/client/locales-params.ts'
 import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../engine/schema.mjs'
@@ -10,36 +11,16 @@ import { compileRules } from '../engine/rule-spec.mjs'
 
 const root = new URL('../', import.meta.url)
 const output = new URL('module.yml', root)
-const RETIRED_MODULE_NAMES = new Set(['prompt-config-engine', 'declared-triggers'])
-const moduleNames = readdirSync(new URL('engine/compositions/source/local/', root))
-  .filter(name => name.endsWith('.yml'))
-  .map(name => name.slice(0, -4))
-  .filter(name => !RETIRED_MODULE_NAMES.has(name))
 const doc = new Document({
-  id: 'my-module', name: '我的模块', description: '九层配置与全部共享参数参考；所有示例规则默认关闭。',
-  version: '1.0.0', engineCompat: '>=0.7.2', modules: ['rule-engine'], layerSettings: {},
+  id: 'my-module', name: '我的模块', description: '能力、规则和共享参数示例。规则默认关闭。',
+  version: '1.0.0', engineCompat: '>=0.7.2', capabilities: [{ use: 'plugin.rules' }], layerSettings: {},
   variables: {}, customTools: [], rules: [],
 })
-doc.commentBefore = ` dsh-plugin-prompt-tool — 全参数 module.yml 模板（自动生成）
- 生成来源：scripts/rebuild-module-template.mjs + ENGINE_PARAM_DEFINITIONS + engine/schema.mjs + templates/
- 重建：pnpm --dir $Repo rebuild:module-template；检查：pnpm --dir $Repo rebuild:module-template -- --check
- 在工作台导入完整定义。已安装模块编辑 rules/，需要更新根定义时显式回写。
- rules 用 if 选择 then 或 else 分支，提示词正文属于 inject-text 动作。
- 能力参数先按 modules 声明派生：有同层规则则内嵌，缺少承载规则则补能力卡；不生成提示词规则。
- 插入点的执行时机由宿主决定，动作及示例见 engine/actions/。
- 默认不启用锚定或模型增强；下方参考参数全部为注释，按需启用。
- 指令文件正文和指令策略不放在本文件；不得将用户 AGENTS.md/CLAUDE.md 正文复制进来。`
-doc.get('modules', true).commentBefore = ` 仅启用规则引擎。其他能力保持 opt-in；写入其已登记参数后会自动补齐装配。
- 可用模块（engine/compositions 下的文件名）：${moduleNames.join(', ')}
- filesystem-editor / persistent-shell-posix / tool-bash-disabled 由会话原有预设提供；声明它们只会产生诊断，插件不挂载官方包。
- 已退役的引擎名：${[...RETIRED_MODULE_NAMES].join(', ')}；旧定义需显式转换。
- 人设使用普通 persona 动作；启用模块内命中规则按配置序号拼接，字段全省略才继承官方。`
-doc.get('layerSettings', true).commentBefore = ' 唯一共享参数磁盘位置。按下方参考取消所需注释，不要复制旧 params/model/subagentModel 段。'
-doc.get('variables', true).commentBefore = ` 当前模块的持久变量；同名模块值覆盖全局，空字符串保留，删除才回落全局。
- 全局变量位于 DSH_HOME/.prompt-tool/variables.yml，不随模块导出。
- 普通规则只引用已有变量；WHO / stateKeys 等需在工作台变量卡手动建立。
- ST 导入会自动登记缺失的裸变量为空占位；动作 config.variables 已退役。`
-doc.get('customTools', true).commentBefore = ' 自定义模型工具列表；结构示例见 templates/tools。工具权限和执行器通过既有专用编辑器配置。'
+doc.commentBefore = ' dsh-plugin-prompt-tool · 由 pnpm rebuild:module-template 生成'
+doc.get('capabilities', true).commentBefore = ` 在工作台「配置能力」中添加工具，例如
+ - use: official.filesystem
+   tools: [read]
+   audience: main`
 const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsWith('.yml')).sort().map(file => {
   const template = parseDocument(readFileSync(new URL(`templates/${file}`, root), 'utf8'))
   if (template.errors.length) throw template.errors[0]
@@ -55,12 +36,10 @@ const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsW
         action.config.params[key] = rule.type === 'boolean' ? false : rule.type === 'object' ? {} : rule.values?.[0] ?? ''
       }
     }
-    if (action.kind === 'request-params') action.patch = { provider: 'provider-id', model: 'model-id', reasoningEffort: 'high', temperature: 0.3, maxTokens: 4096, stop: ['END'] }
+    if (action.kind === 'request-params') action.patch = { temperature: 0.3, maxTokens: 4096, stop: ['END'] }
   }
   const node = doc.createNode(spec)
-  node.commentBefore = ` ${file} — ${LAYER_LABELS[layer]?.detail ?? '动作自带执行点，顶层 layer 只是展示归属'}
- 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
- 注入动作内容策略：${contract?.strategies.join(', ') ?? '按动作自身能力'}。`
+  node.commentBefore = layer ? ` ${file} · ${LAYER_LABELS[layer]?.title ?? layer}` : ` ${file}`
   return node
 })
 specs.push(doc.createNode({ id: 'example-context-activation', name: '上下文激活条目', enabled: false, layer: 'pre-step',
@@ -71,15 +50,6 @@ specs.push(doc.createNode({ id: 'example-persona', name: '示例：动态人设'
   if: { scope: { audience: 'main' } },
   then: [{ id: 'identity', kind: 'persona', prefix: 'You are a helpful assistant.', suffix: 'Working directory: {{CWD}}.', complete: false }] }))
 doc.set('rules', doc.createNode(specs))
-doc.get('rules', true).commentBefore = ` 每条规则默认 enabled:false；规则与动作的 id 必填、各自唯一。
- if 可组合 all/any/not/notAny；then 中动作在同一执行点按数组相对顺序执行，条件只求值一次。
- 动作级分支写成 { if, then, else } 节点嵌在 then / else 里，可继续嵌套；缺必要事实时两支都不执行。
- 同模块非空 group 中存在 exclusive:true 时，整组最多一条启用；多启用是编译期拒绝，不按排序选赢家。
- 注入正文、内容策略、合并和去重属于 inject-text.config；变量由模块或全局持久表拥有。
- 需要原生赋值时显式设置 params.templateEvaluation:true，使用 module.set/get/add/inc/dec 或 global 对应操作。
- config.identity 只允许 {field: plugin, value: 唯一值}；templateFile 相对模块 module.yml 且须在模块目录内。
- inject-text 的 complete、suppressRuntimeContext 是固定注册效果，不接受规则级 if；persona 动作支持动态条件。`
-
 const reference = new Document({ layerSettings: Object.fromEntries(LAYER_ORDER.map(layer => [layer, {}])) })
 const notes = {
   modelTemperature: '有限数；空继承宿主，不写入请求 patch',
@@ -102,7 +72,9 @@ const assets = new Document({
 })
 const commented = value => value.toString().trimEnd().split('\n').map(line => `# ${line}`).join('\n')
 const text = doc.toString() + `\n# BEGIN SHARED PARAMETER REFERENCE\n# 以下穷举全部登记键；值是编辑器示例，不承诺等于模块运行时默认值。\n# '' / [] 保存时删键；false / 0 保留。按需合并到上方 layerSettings，勿保留重复顶层键。\n${commented(reference)}\n# END SHARED PARAMETER REFERENCE\n\n# 其他领域资产参考（按需合并；moduleConfigs 低于已声明共享参数，不能绕过权限）\n# persona 动作字段全省略才继承；显式空串阻止继承，但不清除其他规则正文。\n# complete/includeRuntimeContext 显式布尔冲突拒绝候选并保留旧贡献。\n${commented(assets)}\n`
-compileRules(parseDocument(text).toJS().rules)
+const definition = parseDocument(text).toJS()
+parseCapabilities(definition.capabilities)
+compileRules(definition.rules)
 if (process.argv.includes('--check')) {
   if (readFileSync(output, 'utf8') !== text) throw new Error('根 module.yml 已偏离参数契约，请运行 pnpm rebuild:module-template')
 } else {

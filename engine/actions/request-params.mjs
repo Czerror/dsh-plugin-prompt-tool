@@ -2,6 +2,8 @@ import { labelOf } from './shared.mjs'
 import { matchesAgentScope } from '../layers.mjs'
 import { assertReplacePatch } from '../schema.mjs'
 
+const selectedFields = ['provider', 'model', 'reasoningEffort']
+
 function applyAgentRequestParams(params, base) {
   const patch = params.patch ?? {}
   if (params.replace === true) return { ...patch }
@@ -34,17 +36,31 @@ export function prepareRequestParams(action, plugin) {
   }
   assertReplacePatch(patch, action.replace, `${plugin}: ${label}.patch`)
   const params = { ...(patch !== undefined ? { patch } : {}), ...(unset !== undefined ? { unset } : {}), ...(action.replace === true ? { replace: true } : {}) }
-  return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/request', async (payload, next) => {
+  return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/request', async (payload, next, _frame, _replacements, observe) => {
     const base = await next()
     try {
       if (!matchesAgentScope(action, payload?.agent, payload)) return base
       const result = applyAgentRequestParams(params, base)
+      const pinned = typeof base?.provider === 'string' && typeof base?.model === 'string'
+      const skipped = pinned ? selectedFields.filter(key => !Object.is(result[key], base[key])) : []
+      if (skipped.length > 0) {
+        for (const key of skipped) {
+          if (Object.hasOwn(base, key)) result[key] = base[key]
+          else delete result[key]
+        }
+        const reason = `宿主已固定 ${skipped.join(', ')}，请在步骤准备或委派前选择模型。`
+        warnOnce(`${plugin}: ${label}: ${reason}`)
+        observe?.('unavailable', reason)
+      }
       const keys = Object.keys(result)
       const changed = base == null || keys.length !== Object.keys(base).length
         || keys.some((key) => !Object.hasOwn(base, key) || !Object.is(result[key], base[key]))
-      return changed && take(payload) ? result : base
+      if (!changed || !take(payload)) return base
+      if (!skipped.length) observe?.('hit')
+      return result
     } catch (error) {
       warnOnce(`${plugin}: request-params action ${label} failed: ${String(error?.message ?? error)}`)
+      observe?.('error', '请求参数修改失败')
       return base
     }
   }))

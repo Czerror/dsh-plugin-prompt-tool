@@ -12,6 +12,7 @@ const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
 const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
+const { readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
 const rule = (id, text, extra = {}) => ({ id, enabled: false, then: [{ id: 'inject', kind: 'inject-text', config: { text, ...extra } }] })
@@ -28,6 +29,63 @@ async function install(files, targetId) {
   return installModulePackage(moduleRoot, files, credentials(preview))
 }
 const state = dir => readdirSync(dir).sort()
+
+test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
+  const options = fixture('legacy-params', source('legacy-params', {
+    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' } },
+  }))
+  materializeModuleDefinition(options)
+  const optionsBefore = readModuleCapabilities(options)
+  assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.rules'))
+  assert.ok(!optionsBefore.capabilities.some(entry => entry.use === 'plugin.instruction-hint' && entry.mode !== 'disable'))
+  const id = 'implicit-capabilities'
+  const dir = fixture(id, source(id, {
+    layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },
+    customTools: [{ id: 'lookup', description: 'local', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+      execute: { kind: 'fs', action: 'read', path: 'local.md' } }],
+  }))
+  materializeModuleDefinition(dir)
+  const before = loadValidatedModuleDefinition(dir)
+  const current = readModuleCapabilities(dir)
+  assert.equal(loadValidatedModuleDefinition(dir).revision, before.revision)
+  assert.deepEqual(new Set(current.capabilities.map(row => row.use)), new Set(['plugin.rules', 'plugin.custom-tools']))
+  replaceModuleCapabilities(dir, [...current.capabilities, { use: 'official.todo' }], current.revision)
+  const saved = loadValidatedModuleDefinition(dir)
+  assert.deepEqual(saved.source.modules, before.source.modules)
+  assert.deepEqual(saved.source.customTools, before.source.customTools)
+  assert.deepEqual(saved.rules, before.rules)
+  assert.throws(() => removeModuleCapability(dir, 'tool-config-engine'))
+  assert.equal(loadValidatedModuleDefinition(dir).revision, saved.revision)
+})
+
+test('能力声明独立导入、按版本编辑并从具名定义导出，拒绝非法来源和过期覆盖', async () => {
+  const id = 'declared-capabilities'
+  const files = spec => [{ path: 'module.yml', content: JSON.stringify({ id, ...spec }) }]
+  const capabilities = [{ use: 'official.filesystem', tools: ['read'] }]
+  await install([{ path: 'module.yml', content: `id: ${id}\ncapabilities:\n  - use: official.filesystem # keep-read-note\n    tools: [read]\n` }], id)
+  const dir = join(moduleRoot, id)
+  assert.deepEqual(loadValidatedModuleDefinition(dir).source.capabilities, capabilities)
+  assert.throws(() => moduleImportPreview(moduleRoot, files({ modules: [], capabilities: [{ use: './evil' }] }), {}))
+  const added = editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions, edits: [{ previousId: null, rule: rule('first', 'ONE') }] })
+  editModuleRuleContent(dir, { previousId: 'first', rule: rule('first', 'TWO') }, added.revisions)
+  const initial = readModuleCapabilities(dir)
+  const settings = join(dir, 'rules', '_settings.yml')
+  writeFileSync(settings, '# preserve\n' + readFileSync(settings, 'utf8'))
+  assert.throws(() => replaceModuleCapabilities(dir, [], initial.revision), { code: 'module-capability-conflict' })
+  const current = readModuleCapabilities(dir)
+  assert.deepEqual(current.capabilities, capabilities)
+  const entries = [{ use: 'official.subagent', audience: 'main', with: { modelDiscovery: true } }, ...capabilities]
+  const saved = replaceModuleCapabilities(dir, entries, current.revision)
+  assert.notEqual(saved.revision, current.revision)
+  assert.match(readFileSync(settings, 'utf8'), /# preserve/)
+  assert.match(readFileSync(settings, 'utf8'), /official\.filesystem\s+# keep-read-note/)
+  const exported = await exportModulePackage(moduleRoot, { id, mode: 'definition' })
+  const definition = parse(exported.content)
+  assert.deepEqual(definition.capabilities, entries)
+  assert.equal(definition.rules[0].then[0].config.text, 'TWO')
+  assert.deepEqual(parse(readFileSync(join(dir, 'module.yml'), 'utf8')).capabilities, capabilities)
+  assert.deepEqual(replaceModuleCapabilities(dir, [], saved.revision).capabilities, [])
+})
 
 test('模块包往返导出具名规则的手改，导入沿用完整定义并保留素材和变量', async () => {
   const blocked = 'blocked-seed', healthy = 'healthy-seed'

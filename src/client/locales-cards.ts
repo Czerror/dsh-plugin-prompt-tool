@@ -8,7 +8,7 @@ export const CARDS_ZH = {
 
   'customTools.aria': '自定义工具编辑',
   'customTools.fieldsAria': '自定义工具配置',
-  'customTools.hint': '离开工具编辑区时保存有效修改。',
+  'customTools.hint': '离开编辑区时保存有效修改。使用能力目录时，请在「配置能力」中启用「自定义工具」并核对作用范围和审批要求。',
   'customTools.disabled': '已停用',
   'customTools.readonly': '该模块工具只读：system 模块，或模块写入关闭／该模块不可编辑时不能编辑或保存。',
   'customTools.loading': '正在读取自定义工具…',
@@ -16,9 +16,9 @@ export const CARDS_ZH = {
   'customTools.retry': '重试读取',
   'customTools.retryButton': '重试',
   'customTools.saveFailed': '保存失败',
-  'customTools.saved': '已保存 {count} 个自定义工具（已重建）',
+  'customTools.saved': '已保存 {count} 个自定义工具定义',
   'customTools.duplicateId': '工具 id 已存在：{id}',
-  'customTools.templateInserted': '已插入工具模板 {id}（保存后生效）',
+  'customTools.templateInserted': '已插入工具模板 {id}',
 
   'toolEditor.params.label': 'parameters（模型可见参数 schema）',
   'toolEditor.params.empty': '无参数；下方添加。required=true 时模型必须提供该参数。',
@@ -182,7 +182,7 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
 
   'customTools.aria': 'Custom tool editor',
   'customTools.fieldsAria': 'Custom tool configuration',
-  'customTools.hint': 'Valid changes are saved when you leave the tool editor.',
+  'customTools.hint': 'Leaving the editor saves valid changes. For catalog modules, enable custom tools in Configure capabilities and check their scope and approval requirements.',
   'customTools.disabled': 'Disabled',
   'customTools.readonly': 'The tools of this module are read-only for system modules, or when module writing is off or the module is not editable.',
   'customTools.loading': 'Reading custom tools…',
@@ -190,9 +190,9 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'customTools.retry': 'Retry',
   'customTools.retryButton': 'Retry',
   'customTools.saveFailed': 'Save failed',
-  'customTools.saved': 'Saved {count} custom tools (rebuilt)',
+  'customTools.saved': 'Saved {count} custom tool definitions',
   'customTools.duplicateId': 'Tool id already exists: {id}',
-  'customTools.templateInserted': 'Inserted tool template {id} (applies after saving)',
+  'customTools.templateInserted': 'Inserted tool template {id}',
 
   'toolEditor.params.label': 'parameters (model-visible parameter schema)',
   'toolEditor.params.empty': 'No parameters yet; add them below. required=true forces the model to provide the parameter.',

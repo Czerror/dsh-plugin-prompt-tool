@@ -5,8 +5,8 @@ engineCompat: ">=0.4.2"
 description: 拦掉 dsh-tool-skill 注入的全量技能目录（source.kind = skill-catalog），保留真实技能正文，并提醒模型在工作前通过 skill_search / skill_load 按需发现与加载适用技能。
 meta:
   source: manual
-modules:
-  - rule-engine
+capabilities:
+  - use: plugin.rules
 order: 6
 rules:
   # 启用前置条件已满足：`skill_search` / `skill_load` 由本插件的宿主侧挂载

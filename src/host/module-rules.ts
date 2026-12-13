@@ -126,7 +126,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   const expectedRevisions = request.expectedRevisions
   const checkSettings = () => { if (expectedRevisions.settings !== snapshot.revisions.settings) throw new ModuleWriteError('规则状态已变化，请重新读取', 409, 'rules-conflict') }
   const checkRule = (id: string) => { if (expectedRevisions.rules?.[id] !== snapshot.revisions.rules[id]) throw new ModuleWriteError(`规则 ${id} 正文已变化，请重新读取`, 409, 'rules-conflict') }
-  if (!Array.isArray(snapshot.source.modules)) throw new ModuleWriteError('当前组合没有可编辑的 modules 清单')
+  if (!Array.isArray(snapshot.source.modules) && !Array.isArray(snapshot.source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
   const previous = (snapshot.source.rules ?? []) as RuleDefinition[]
   const rules = request.activateRuleId === undefined ? [...previous] : structuredClone(previous)
   const originalRules = snapshot.doc.get('rules', true)

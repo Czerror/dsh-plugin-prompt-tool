@@ -1,7 +1,113 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
+import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
+import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
+import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
+import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
+
+test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
+  const inspect = definition => {
+    const spec = { id: 'sample', ...definition }
+    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec, {}), undefined, true))
+    const module = { id: spec.id, declares: Object.keys(spec), facts }
+    const cards = layerCards([module], 'tool-pipeline', spec.id)
+    const parameters = cards.filter(card => card.kind === 'param').flatMap(card => engineGroupParamKeys(card.id))
+    const removable = cards.filter(card => card.kind === 'capability').map(card => card.id)
+    const assets = cards.filter(card => card.kind === 'asset' && isModuleSettingsCard(card, toolSettingsDeclared(module))).map(card => card.id)
+    return { layers: [...moduleSettingsLayers(module)], parameters, removable, assets }
+  }
+  const modern = inspect({ capabilities: [{ use: 'plugin.git-bash' }] })
+  const legacy = inspect({ modules: ['tool-git-bash'] })
+  assert.deepEqual(modern.layers, ['tool-pipeline'])
+  assert.ok(modern.parameters.includes('gitBashExecutable') && modern.parameters.includes('gitBashEnabled'))
+  assert.deepEqual(modern.parameters, legacy.parameters)
+  assert.deepEqual(modern.removable, [])
+  assert.deepEqual(legacy.removable, ['tool-git-bash'])
+  const mixed = inspect({ modules: ['tool-config-engine'], capabilities: [{ use: 'plugin.git-bash' }] })
+  assert.deepEqual(mixed.removable, ['tool-config-engine'])
+  assert.ok(mixed.parameters.includes('customToolApprovalKinds'))
+  const custom = inspect({ capabilities: [{ use: 'plugin.custom-tools', mode: 'disable' }], customTools: [] })
+  assert.ok(custom.assets.includes('custom-tools') && custom.parameters.includes('customToolApprovalKinds'))
+  assert.deepEqual(custom.removable, [])
+  assert.ok(inspect({ capabilities: [{ use: 'plugin.custom-tools' }] }).assets.includes('custom-tools'))
+  const implied = inspect({ capabilities: [], moduleConfigs: { 'tool-git-bash': { enabled: true } } })
+  assert.deepEqual(implied.parameters, [])
+})
+
+test('能力编辑在其他入口继续时，旧保存回执只确认发起保存的草稿', () => {
+  const workspace = createWorkspaceDrafts()
+  const first = capabilityEditor(workspace, 'module')
+  const baseline = { revision: 'old', capabilities: [], modules: [], status: [] }
+  first.beginRead()(baseline)
+  const original = { use: 'official.filesystem', options: {} }
+  first.edit([original])
+  const sent = first.beginWrite(false)
+  const reopened = capabilityEditor(workspace, 'module')
+  reopened.beginRead()(baseline)
+  const current = [{ ...original, tools: ['read'] }]
+  reopened.edit(current)
+  const saved = { ...baseline, revision: 'saved', capabilities: [{ use: original.use }] }
+  first.commit(sent, saved, { pending: true, error: 'unavailable' })
+  const again = capabilityEditor(workspace, 'module')
+  assert.equal(poolDirty(workspace, 'module'), true)
+  assert.deepEqual(again.draft.entries, current)
+  assert.equal(again.snapshot.revision, 'saved')
+  assert.equal(again.draft.revision, 'saved')
+  assert.equal(again.saved, false)
+  assert.equal(again.publication.pending, true)
+  const retry = again.beginWrite(true)
+  assert.equal(retry.revision, 'saved')
+  assert.equal(retry.capabilities, undefined)
+  again.commit(retry, saved, { pending: false })
+  assert.deepEqual(again.draft.entries, current)
+  assert.equal(again.publication, undefined)
+  const staleRead = again.beginRead()
+  again.beginRead(true)({ ...baseline, revision: 'new' })
+  staleRead(saved)
+  assert.equal(again.snapshot.revision, 'new')
+  assert.equal(poolDirty(workspace, 'module'), false)
+})
+
+test('能力编辑遇到读写失败和外部更新时保留输入，发布只重试对应的版本', () => {
+  const workspace = createWorkspaceDrafts()
+  const editor = capabilityEditor(workspace, 'module')
+  const initial = { revision: 'old', capabilities: [], modules: [], status: [] }
+  editor.beginRead()(initial)
+  const row = { use: 'official.subagent', options: { modelDiscovery: 'false' } }
+  editor.edit([row])
+  const sent = editor.beginWrite(false)
+  assert.deepEqual(sent.capabilities[0].with, { modelDiscovery: false })
+  const latest = [{ ...row, mode: 'inherit' }]
+  editor.edit(latest)
+  editor.reject(sent, 'previous edit failed')
+  assert.equal(editor.error, '')
+  editor.beginRead(true)(undefined, 'read failed')
+  assert.deepEqual(editor.draft.entries, latest)
+  const inheriting = editor.beginWrite(false)
+  assert.deepEqual(inheriting.capabilities, [{ use: row.use, mode: 'inherit' }])
+  const foreign = { ...initial, revision: 'foreign', capabilities: [{ use: 'official.web' }] }
+  editor.beginRead()(foreign)
+  editor.commit(inheriting, { ...initial, revision: 'persisted' }, { pending: true })
+  assert.equal(editor.conflict, true)
+  assert.equal(editor.snapshot.revision, 'foreign')
+  assert.equal(editor.beginWrite(true), undefined)
+  assert.equal(editor.beginWrite(false), undefined)
+  editor.edit(editor.draft.entries, true)
+  const write = editor.beginWrite(false)
+  assert.equal(write.revision, 'foreign')
+  const accepted = { ...initial, revision: 'accepted', capabilities: write.capabilities }
+  editor.commit(write, accepted, { pending: true })
+  assert.equal(poolDirty(workspace, 'module'), false)
+  editor.beginRead()(accepted)
+  editor.reject(editor.beginWrite(true), 'publish failed')
+  assert.equal(editor.publication.pending, true)
+  editor.beginRead()(foreign)
+  assert.equal(editor.beginWrite(true), undefined)
+  editor.edit([{ use: 'official.filesystem', options: { readLimit: ' ' } }])
+  assert.throws(() => editor.beginWrite(false))
+  assert.equal(poolDirty(workspace, 'module'), true)
+})
 
 const tool = (id, extra = {}) => ({ id, name: id, description: '', execute: { kind: 'shell', command: '' }, ...extra })
 const ok = (customTools) => ({ ok: true, value: { customTools } })

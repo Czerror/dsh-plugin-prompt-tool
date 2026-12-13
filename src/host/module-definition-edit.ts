@@ -1,5 +1,5 @@
 import { parseDocument } from 'yaml'
-import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
+import { assertUniqueSettings, engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { assertCanonicalRuleSource, commitModuleDefinition, loadModuleDefinition, withModuleDefinition as commitDefinitionEdit } from './module-slices.ts'
 import { deleteYamlPath } from './module-write.ts'
 import { assertModuleDirectory } from './module-install.ts'
@@ -12,14 +12,16 @@ export function saveModuleParams(
 ): void {
   const snapshot = loadModuleDefinition(assertModuleDirectory(moduleRoot, templateName))
   const doc = snapshot.doc
-  readModuleLayerSettings(doc.toJS())
-  assertCanonicalRuleSource(doc.toJS())
+  const source = doc.toJS()
+  readModuleLayerSettings(source)
+  assertCanonicalRuleSource(source)
   if (promptConfigs !== undefined) throw new Error('promptConfigs 写入已退出；请使用 rules 局部事务')
   if (params !== undefined) {
+    assertUniqueSettings(params)
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined || value === null || key.trim().length === 0) continue
       const isEmpty = value === '' || (Array.isArray(value) && value.length === 0)
-      const path = engineParamPath(key)
+      const path = engineParamPath(key, source.layerSettings)
       if (isEmpty) deleteYamlPath(doc, path)
       else doc.setIn(path, value)
     }

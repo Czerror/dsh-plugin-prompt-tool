@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { byLegacy } from '../../../../shared/capabilities/catalog.ts'
 import { isModuleSettingsCard, LAYER_ASSET_SECTIONS, layerCards as cardsOfLayer, toolSettingsDeclared, type LayerCardView } from '../../../data/layer-cards.ts'
 import type { PromptConfigDraft } from '../../../prompt-tool-types.ts'
 import type { DraftsPort, HostApiPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
@@ -73,7 +74,7 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
 
 function layerCardSearchText(id: string, t: PromptToolTranslate): string {
   const label = CARD_LABEL_KEYS[id]
-  return [editorGroupSearchText(id, t), label === undefined ? '' : t(label)].join(' ').toLowerCase()
+  return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, label === undefined ? '' : t(label)].join(' ').toLowerCase()
 }
 
 export function LayerSettingsContent(props: {
@@ -108,7 +109,7 @@ export function LayerSettingsContent(props: {
   const moduleSettings = props.moduleSettings
   const cards = moduleSettings === undefined ? allCards : allCards.filter((card) => isModuleSettingsCard(card, moduleSettings.toolsDeclared))
   const params = cards.filter((card) => card.kind === 'param').map((card) => card.id)
-  const capabilities = cards.filter((card) => card.kind === 'capability').map((card) => card.id)
+  const capabilities = cards.filter(card => card.kind === 'capability' || card.kind === 'catalogCapability')
   const assets = cards.filter((card) => card.kind === 'asset' || (card.kind === 'add' && inCreateMode(card.id))).map((card) => card.id)
   const pendingAdds = cards.filter((card) => card.kind === 'add' && !creatingSection(card.id)).map((card) => card.id)
   const instanceId = `layer-${moduleId}-${layer}-${props.configId ?? 'standalone'}`
@@ -152,10 +153,12 @@ export function LayerSettingsContent(props: {
           </div>
         </section>
       ))}
-      {capabilities.some(matches) && (
+      {capabilities.some(card => matches(card.id)) && (
         <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
           <h4 className={css.groupTitle}>{t('modules.layer.assembled')}</h4>
-          <ul className={css.capabilities}>{capabilities.filter(matches).map((id) => <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} />)}</ul>
+          <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => kind === 'catalogCapability'
+            ? <li key={id} className={css.capabilityRow} data-layer-capability={id}>{t('modules.layer.capability', { id: byLegacy.get(id)?.use ?? id })}</li>
+            : <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} />)}</ul>
         </section>
       )}
       {assets.map((id) => (
@@ -189,7 +192,7 @@ export function LayerSettingsContent(props: {
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
               drafts={store.editorDrafts} disabled={!canEdit}
               onChooseTemplate={props.onChooseToolTemplate === undefined ? undefined : (anchor) => props.onChooseToolTemplate!(moduleId, anchor)}
-              undeclared={inCreateMode('custom-tools')} onDeclared={inCreateMode('custom-tools') ? afterDeclared : undefined} />
+              undeclared={undeclaredNow(id)} onDeclared={undeclaredNow(id) ? afterDeclared : undefined} />
           ))}
         </section>
       ))}

@@ -19,7 +19,8 @@ import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
 import { scopedRuleMeta } from '../../data/host-control-policy.ts'
-import { ruleExecutionPoint } from '../../data/rule-execution-point.ts'
+import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../rule-engine/compile/execution-point.ts'
+import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
 import {
@@ -161,6 +162,7 @@ function NodeActions(props: { t: PromptToolTranslate; id: string; index: number;
 }
 
 interface StepContext {
+  rule: RuleDefinition
   t: PromptToolTranslate
   meta: RuleEditorMeta
   engineMeta: EngineMeta
@@ -187,13 +189,15 @@ function ActionFields(props: {
   const host = action.kind === 'host-control'
   const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
   const fieldKey = `${props.path}:${action.id}`
-  const config = asTriggerRecord(action.config), params = asTriggerRecord(config.params)
-  const layer = String(config.layer ?? 'pre-step'), policy = context.engineMeta.layerFieldPolicies[layer]
-  const staticAudience = layer === 'system-section' && (params.complete === true || params.suppressRuntimeContext === true)
-  const example = action.kind === 'stream-output' ? { ...entry?.example, mode: 'pass', text: '' }
-    : action.kind === 'request-params' ? { ...entry?.example, patch: { provider: '', model: '', reasoningEffort: '', temperature: undefined, maxTokens: undefined } }
-    : action.kind === 'inject-text' ? { ...entry?.example, config: { strategy: 'static', configKind: 'ordered', ...(policy?.merge ? { mergeMode: 'separate' } : {}), ...(policy?.position ? { position: 'after-user' } : {}), ...(staticAudience ? { audience: '' } : {}), ...asTriggerRecord(entry?.example.config) } }
-      : host ? control && { value: control.value } : entry?.example
+  const layer = injectionLayer(action.config, context.rule.layer) ?? DEFAULT_INJECTION_LAYER
+  const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
+  const policy = context.engineMeta.layerFieldPolicies[layer]
+  const staticAudience = ruleExecutionPoint(action, context.rule, context.meta)?.lifecycle === 'registration'
+  const defaults = action.kind === 'request-params' ? { patch: { provider: '', model: '', reasoningEffort: '', temperature: undefined, maxTokens: undefined } }
+    : action.kind === 'inject-text' ? { config: { ...injectionDefaults, layer, text: '', ...(policy?.merge ? { mergeMode } : {}), ...(policy?.position ? { position } : {}), ...(staticAudience ? { audience: '' } : {}) } }
+      : host ? control && { value: control.value }
+        : ['tool-gate', 'tool-result', 'stream-output'].includes(action.kind) ? { ...entry?.defaults, [action.kind === 'tool-gate' ? 'reason' : 'text']: '' }
+          : entry?.defaults
   return <div className={css.inspectorFields}>
     {entry === undefined
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
@@ -205,7 +209,7 @@ function ActionFields(props: {
             const next = props.choices.find(item => item.kind === kind)
             if (next === undefined) return
             cleared(context.fields, fieldKey)
-            props.onChange({ ...structuredClone(next.example), id: action.id, kind } as unknown as RuleAction)
+            props.onChange(actionDraft(next, action.id, context.rule, context.meta))
           }} /></FormField>
         {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
           value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}
@@ -221,7 +225,7 @@ function ActionFields(props: {
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
-          : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} requestPatch={action.kind === 'request-params'} example={example}
+          : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} requestPatch={action.kind === 'request-params'} defaults={defaults} fieldOptions={entry.options}
           omit={['id', 'kind', ...(host ? ['capability'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
           configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', ...staticAudience ? [] : ['audience']] : undefined}
           onChange={next => props.onChange({ ...next, id: action.id, kind: String(next.kind ?? action.kind) } as unknown as RuleAction)} /></div>}
@@ -404,6 +408,7 @@ export function RuleStepsPanel(props: {
   }
   useLayoutEffect(() => { if (libraryDetail) propertyHeading.current?.focus({ preventScroll: true }) }, [libraryDetail])
   const context: StepContext = {
+    rule,
     t, meta: props.meta, engineMeta: props.engineMeta, fields: props.fields, expanded: props.expanded,
     prefix: props.prefix, disabled, onDraft: props.onDraft,
     creation: { active: activeCreation, select: setActiveCreation },
@@ -452,7 +457,7 @@ export function RuleStepsPanel(props: {
     const entry = meta.actions.find(entry => entry.kind === item.name)
     if (!entry || ((rule.if !== undefined || target.path.includes(':')) && !entry.supportsWhen)) return false
     if (!target.executionPoint) return true
-    const point = ruleExecutionPoint({ ...entry.example, id: 'candidate', kind: entry.kind } as RuleAction, rule, meta)
+    const point = ruleExecutionPoint(actionDraft(entry, 'candidate', rule, meta), rule, meta)
     return !!point && `${point.channel}\u0000${point.phase}\u0000${point.lifecycle ?? 'event'}` === target.executionPoint
   }
   const add = (id: string, text: string): void => {
@@ -468,8 +473,7 @@ export function RuleStepsPanel(props: {
     } else if (item.kind === 'branch') {
       changeAt(target.path, [...nodeList(valueAt(rule, target.path)), { if: { scope: { audience: 'main' } }, then: [], else: [] }])
     } else {
-      const example = structuredClone(meta.actions.find(entry => entry.kind === item.name)!.example)
-      const action = { ...example, id: nextActionId(), kind: item.name } as RuleAction
+      const action = actionDraft(meta.actions.find(entry => entry.kind === item.name)!, nextActionId(), rule, meta)
       changeAt(target.path, [...nodeList(valueAt(rule, target.path)), action])
       context.select(`action:${action.id}`)
     }
@@ -545,7 +549,7 @@ export function RuleStepsPanel(props: {
         return
       }
       if (!predicate) return
-      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [{ ...structuredClone(selected.example), id: nextActionId(), kind: selected.kind }] }])
+      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [actionDraft(selected, nextActionId(), rule, meta)] }])
     }
     return <div className={css.inspectorFields}>
       {ids.map(childId => {

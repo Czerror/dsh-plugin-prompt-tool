@@ -1,13 +1,13 @@
 import { isAbsolute } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { impliedModulesForParams } from '../shared/engine-capabilities.ts'
-import type { ModuleFacts, ModuleSourceMode } from '../shared/engine-capabilities.ts'
-import { buildEngineModuleParams } from '../shared/engine-params.ts'
+import { capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import type { ModuleFacts, ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
+import { buildEngineModuleParams as buildModuleConfigsFromParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
-import { asString, loadModuleMetadataSpec } from './module-spec.ts'
+import { loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { applyModuleConfigs, loadCompositionText } from './module-composition.ts'
+import { applyModuleConfigs, legacyParamModules, loadCompositionText } from './module-composition.ts'
 
 function normalizeParam(value: unknown): unknown {
   if (value === 'on') return true
@@ -30,19 +30,7 @@ export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, un
   }
   return params
 }
-export function buildModuleConfigsFromParams(params: Record<string, unknown>): Record<string, Record<string, unknown>> {
-  const out = buildEngineModuleParams(params)
-
-  const subagent: Record<string, unknown> = {}
-  const provider = asString(params.subagentModelProvider, '')
-  const model = asString(params.subagentModelName, '')
-  if (provider.length > 0 && model.length > 0) subagent.agentOptions = { provider, model }
-  if (Object.keys(subagent).length > 0) {
-    out['tool-subagent'] = subagent
-    out['tool-subagent-fork'] = subagent
-  }
-  return out
-}
+export { buildModuleConfigsFromParams }
 export function rowDisabled(value: unknown): boolean {
   if (value === undefined || value === null || value === false) return false
   if (value === true) return true
@@ -53,6 +41,15 @@ export function rowDisabled(value: unknown): boolean {
   return match[1] === '===' ? process.platform === match[2] : process.platform !== match[2]
 }
 
+function declaredConfig(base: Record<string, unknown>, declaration?: CapabilityDeclaration) {
+  if (!declaration || declaration.mode === 'disable') return { ...base, enabled: false }
+  const config = { ...base, ...declaration.with }
+  if (Array.isArray(base.requireApproval) && Array.isArray(declaration.with?.requireApproval)) {
+    config.requireApproval = [...new Set([...base.requireApproval, ...declaration.with.requireApproval])]
+  }
+  return config
+}
+
 export function resolveModuleFacts(
   spec: ModuleSpec,
   params: Record<string, unknown>,
@@ -60,10 +57,11 @@ export function resolveModuleFacts(
   editable = false,
   readComposition?: Parameters<typeof loadCompositionText>[3],
 ): ModuleFacts {
+  const declarations = parseCapabilities(spec.capabilities, spec.modules)
   const declaredModules = Array.isArray(spec.modules)
     ? [...new Set(spec.modules.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim()))]
-    : null
-  const sourceMode: ModuleSourceMode = Array.isArray(spec.modules)
+    : spec.capabilities === undefined ? null : []
+  const sourceMode: ModuleSourceMode = declaredModules !== null
     ? 'explicit'
     : typeof spec.composition === 'string' && spec.composition.trim().length > 0
       ? 'composition'
@@ -119,13 +117,17 @@ export function resolveModuleFacts(
   }
   visit(parsed)
   if (effectiveModules !== null) {
-    for (const module of impliedModulesForParams(params, spec.moduleConfigs)) {
+    for (const declaration of declarations) {
+      const id = capabilityDefinition(declaration.use).legacy ?? declaration.use
+      if (declaration.mode !== 'disable' && !effectiveModules.includes(id)) effectiveModules.push(id)
+    }
+    for (const module of legacyParamModules(spec, params)) {
       if (!effectiveModules.includes(module)) effectiveModules.push(module)
     }
     if (rowIds.includes('rule-engine') && !effectiveModules.includes('rule-engine')) {
       effectiveModules.push('rule-engine')
     }
-    if (Array.isArray(spec.customTools) && spec.customTools.length > 0 && !effectiveModules.includes('tool-config-engine')) {
+    if (spec.capabilities === undefined && Array.isArray(spec.customTools) && spec.customTools.length > 0 && !effectiveModules.includes('tool-config-engine')) {
       effectiveModules.push('tool-config-engine')
     }
     for (const id of disabledRows) {
@@ -135,6 +137,15 @@ export function resolveModuleFacts(
   }
   const effectiveConfigs: Record<string, Record<string, unknown>> = {}
   for (const [id, config] of defaults) effectiveConfigs[id] = config
+  const byModule = new Map<string, CapabilityDeclaration[]>()
+  for (const declaration of declarations) {
+    const id = capabilityDefinition(declaration.use).legacy
+    if (!id) continue
+    const group = byModule.get(id) ?? []
+    group.push(declaration)
+    byModule.set(id, group)
+    if (id === 'instruction-hint') effectiveConfigs[id] = { ...effectiveConfigs[id], enabled: true }
+  }
   for (const [id, config] of Object.entries(spec.moduleConfigs ?? {})) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
@@ -142,11 +153,26 @@ export function resolveModuleFacts(
   for (const [id, config] of Object.entries(generated)) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
-  return { declaredModules, effectiveModules, rowIds, disabledRows, sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs }
+  let subagentConfigs: ModuleFacts['subagentConfigs']
+  for (const [id, group] of byModule) {
+    const base = effectiveConfigs[id] ?? {}
+    effectiveConfigs[id] = declaredConfig(base, group.find(row => row.audience !== 'subagent'))
+    if (group[0]?.audience) {
+      subagentConfigs ??= {}
+      subagentConfigs[id] = declaredConfig(base, group.find(row => row.audience === 'subagent'))
+    }
+  }
+  return { declaredModules, declaredCapabilities: [...byModule.keys()], effectiveModules, rowIds, disabledRows,
+    sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
+}
+
+export function effectiveModuleParams(params: Record<string, unknown>, facts: ModuleFacts): Record<string, unknown> {
+  return { ...params, ...paramsFromModuleConfigs(facts.effectiveConfigs ?? {}, facts.subagentConfigs) }
 }
 
 export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   declaredModules: facts.declaredModules,
+  declaredCapabilities: facts.declaredCapabilities,
   effectiveModules: facts.effectiveModules,
   rowIds: facts.rowIds,
   sourceMode: facts.sourceMode,

@@ -264,7 +264,7 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
   }
   let active = true
   keep(() => { active = false }, `${name}: conditional text lifecycle`)
-  return [on('system-prompt/assemble', async (assembly, context, next, invocation) => {
+  const capture = replacements => Object.assign(async (assembly, context, next, invocation) => {
     const frame = invocation ?? ruleFrame('system-prompt/assemble', [assembly, context], warnOnce)
     for (const binding of bindings) {
       const entry = binding.collection === 'sections'
@@ -282,7 +282,8 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
         target.text = blocks.map(block => block.text).filter(Boolean).join('\n\n')
         if (holder !== undefined) holder.text = target.text
       }
-      for (const config of binding.group) {
+      for (const original of binding.group) {
+        const config = replacements?.get(original.runtimeRegistration) ?? original
         if (!active || context.signal?.aborted || !actionMatches(config, frame) || !matchesAgentScope(config, context.agent, frame.subject)) continue
         const block = { text: '' }
         blocks.push(block)
@@ -290,8 +291,8 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
           try {
             const reminder = actionSoulReminder(config, frame)
             const text = config.layer === 'runtime-context' && (config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy))
-              ? await resolvedContextText(ctx, config, context, registry.get(config), warnOnce)
-              : await configText(config, registry, warnOnce, context, true)
+              ? await resolvedContextText(ctx, config, context, registry.get(original), warnOnce)
+              : await configText(original, registry, warnOnce, context, true)
             if (!recheckSoulReminder(config, frame, reminder)) return
             if (text.length) {
               const stamp = reminder === undefined ? '' : `\n<!-- soul-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, sessionId: context.agent.session.id, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
@@ -306,8 +307,8 @@ function wireRuleTextContributions(ctx, configs, registry, warnOnce, keep, on, o
       publish()
     }
     return next()
-  })]
-
+  }, { capture })
+  return [on('system-prompt/assemble', capture())]
 }
 
 function wireRuntimeContexts(ctx, configs, registry, warnOnce, keep, on, ordered, sourceError) {
@@ -707,14 +708,16 @@ export function createLayerRuntime(ctx, warnOnce, options = {}) {
     })
     return { configs, ordered, handlers, dispose }
   }
+  const registration = config => config.runtimeRegistration ?? config
   return {
     replace(configs) {
       if (!active) throw new Error('rule text runtime disposed')
       const groups = groupsOf(configs)
-      const byFirst = new Map(records.map(record => [record.configs[0], record]))
+      const byFirst = new Map(records.map(record => [registration(record.configs[0]), record]))
       const retained = groups.map(group => {
-        const record = byFirst.get(group[0])
-        return record?.configs.length === group.length && group.every((config, index) => record.configs[index] === config) ? record : undefined
+        const record = byFirst.get(registration(group[0]))
+        return record?.configs.length === group.length && group.every((config, index) =>
+          registration(record.configs[index]) === registration(config) && record.configs[index].sourceModuleId === config.sourceModuleId) ? record : undefined
       })
       const retainedSet = new Set(retained)
       const removed = records.filter(record => !retainedSet.has(record))
@@ -722,14 +725,20 @@ export function createLayerRuntime(ctx, warnOnce, options = {}) {
       const created = []
       try {
         records = groups.map((group, index) => {
-          if (retained[index] !== undefined) return retained[index]
+          const prior = retained[index]
+          if (prior) {
+            if (group.every((config, i) => config === prior.configs[i])) return prior
+            const replacements = new Map(group.map(config => [registration(config), config]))
+            const handlers = prior.handlers.map(({ channel, handler }) => ({
+              channel, config: group[0], handler: handler.capture?.(replacements) ?? handler,
+            }))
+            return { ...prior, configs: group, handlers }
+          }
           const record = mount(group)
           created.push(record)
           return record
         })
         sectionNames = orderedNamesOf(records.flatMap(record => record.ordered.sections))
-        const owners = new Set(configs.map(config => config.sourceModuleId ?? ''))
-        for (const owner of options.turnStopBudgets?.keys() ?? []) if (!owners.has(owner)) options.turnStopBudgets.delete(owner)
       } catch (error) {
         for (const record of created.reverse()) record.dispose()
         const old = records
@@ -737,6 +746,11 @@ export function createLayerRuntime(ctx, warnOnce, options = {}) {
         for (const record of removed) records.push(mount(record.configs))
         throw error
       }
+    },
+    commit(configs) {
+      if (!options.turnStopBudgets?.size) return
+      const owners = new Set(configs.map(config => config.sourceModuleId ?? ''))
+      for (const owner of options.turnStopBudgets.keys()) if (!owners.has(owner)) options.turnStopBudgets.delete(owner)
     },
     entries: () => records.flatMap(record => record.handlers),
     sectionNames: () => sectionNames,

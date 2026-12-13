@@ -1,3 +1,4 @@
+import { RULE_LAYERS, RULE_LAYER_ORDER } from '#rule-engine/registry/injection-layers'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { sep } from 'node:path'
@@ -62,73 +63,9 @@ export const STRATEGY_LAYER_SUPPORT = {
 }
 const TEMPLATE_STRATEGY_LAYERS = ['pre-step', 'runtime-context']
 export const KNOWN_SLOT_KINDS = new Set(['ordered', 'anchor'])
-const LAYER_DEFINITIONS = [
-  {
-    layer: 'pre-step',
-    channel: 'agent/pre-step', phase: 'after-next',
-    fields: { position: true, dedupe: true, promotion: true, audience: true, modelScope: true, merge: true, order: true, role: true, placeholder: true },
-    editing: { content: 'text', variables: true, messageMetadata: true, params: {} },
-    label: { title: '消息批层', detail: '官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。' },
-  },
-  {
-    layer: 'system-section',
-    channel: 'system-prompt/assemble', phase: 'before-next',
-    fields: { position: false, dedupe: false, promotion: false, audience: true, modelScope: false, merge: true, order: true, role: false, placeholder: false },
-    editing: { content: 'text', variables: true, messageMetadata: false,
-      params: { sectionName: { type: 'string' }, complete: { type: 'boolean' }, suppressRuntimeContext: { type: 'boolean' } } },
-    label: { title: '系统段层', detail: 'system-section 静态层：注册即全局，由 order 与 params.complete / sectionName 控制。' },
-  },
-  {
-    layer: 'runtime-context',
-    channel: 'system-prompt/assemble', phase: 'before-next',
-    fields: { position: false, dedupe: false, promotion: false, audience: false, modelScope: false, merge: true, order: true, role: false, placeholder: true },
-    editing: { content: 'text', variables: true, messageMetadata: false, params: { contextName: { type: 'string' } } },
-    label: { title: '运行上下文', detail: 'runtime-context 层：static 按 order 注册，placeholder 单条生效，由 params.contextName 控制。' },
-  },
-  {
-    layer: 'agent-request',
-    fields: { position: false, dedupe: false, promotion: false, audience: true, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'request', variables: false, messageMetadata: false, params: {} },
-    label: { title: '调用配置层', detail: 'agent/request 的请求参数由 request-params 动作修改。' },
-  },
-  {
-    layer: 'llm-stream',
-    fields: { position: false, dedupe: false, promotion: false, audience: false, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'stream', variables: false, messageMetadata: false, params: {} },
-    label: { title: '模型流层', detail: 'llm/stream 的透传与替换由 stream-output 动作处理。' },
-  },
-  {
-    layer: 'tool-pipeline',
-    fields: { position: false, dedupe: false, promotion: false, audience: true, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'tool-result', variables: false, messageMetadata: false,
-      params: {} },
-    label: { title: '工具管线层', detail: '工具链层：只作规则级展示归属（无 inject-text 通道）——工具链的裁决与追加上下文由 tool-gate / tool-result / append-context 动作承担。' },
-  },
-  {
-    layer: 'turn-stop',
-    channel: 'agent/turn-stopping', phase: 'before-next',
-    fields: { position: false, dedupe: true, promotion: false, audience: false, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'text', variables: true, messageMetadata: false, params: {} },
-    label: { title: '轮次停止层', detail: 'agent/turn-stopping 层：命中条件时强制续跑一步；引擎内置续跑上限，不可用配置关闭。' },
-  },
-  {
-    layer: 'subagent-start',
-    channel: 'subagent/start', phase: 'before-next',
-    fields: { position: false, dedupe: false, promotion: false, audience: false, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'text', variables: true, messageMetadata: false, params: {} },
-    label: { title: '子代理启动层', detail: 'subagent/start 层：命中条件时向该子代理注入上下文。' },
-  },
-  {
-    layer: 'subagent-end',
-    channel: 'subagent/end', phase: 'before-next',
-    fields: { position: false, dedupe: false, promotion: false, audience: false, modelScope: true, merge: false, order: true, role: false, placeholder: false },
-    editing: { content: 'subagent-result', variables: true, messageMetadata: false,
-      params: { action: { type: 'enum', values: ['observe', 'inject-main'] } } },
-    label: { title: '子代理结束层', detail: 'subagent/end 层：默认记录；action=inject-main 时向所属主会话注入配置文本，不改写子代理返回结果。' },
-  },
-]
+const LAYER_DEFINITIONS = Object.values(RULE_LAYERS)
 
-export const LAYER_ORDER = LAYER_DEFINITIONS.map((definition) => definition.layer)
+export const LAYER_ORDER = RULE_LAYER_ORDER
 export const KNOWN_LAYERS = new Set(LAYER_ORDER)
 const INJECTION_DEFINITIONS = LAYER_DEFINITIONS.filter((definition) => definition.channel !== undefined)
 export const INJECTION_LAYERS = INJECTION_DEFINITIONS.map((definition) => definition.layer)
@@ -265,6 +202,13 @@ export const CONFIG_FIELDS = [
   { field: 'mergeMode', known: KNOWN_MERGE_MODES, default: 'separate' },
 ]
 
+export const INJECTION_DEFAULTS = Object.freeze({
+  strategy: 'static',
+  configKind: 'ordered',
+  ...Object.fromEntries(CONFIG_FIELDS.filter(rule => rule.field === 'mergeMode' || rule.field === 'position')
+    .map(rule => [rule.field, rule.default])),
+})
+
 export const SESSION_VARIABLES_DISABLED = 'variablesDisabled'
 
 export const INJECT_CONFIG_FIELDS = new Set([
@@ -343,7 +287,7 @@ function validateActivation(params, strategy, label) {
   if (params.wordBoundary !== undefined && !['ascii-token', 'unicode'].includes(params.wordBoundary)) throw new TypeError(`${label}.params.wordBoundary must be ascii-token or unicode`)
 }
 
-export function createPromptConfigs(specs, options = {}) {
+function normalizePromptConfigs(specs, options, bind) {
   if (options.templateModuleRoot !== undefined && options.templatePresetRoot !== undefined
     && String(options.templateModuleRoot) !== String(options.templatePresetRoot)) throw new TypeError('templateModuleRoot and templatePresetRoot conflict')
   const templateModuleRoot = options.templateModuleRoot ?? options.templatePresetRoot
@@ -366,8 +310,7 @@ export function createPromptConfigs(specs, options = {}) {
     if (typeof spec.id !== 'string' || spec.id.length === 0) {
       throw new TypeError(`${name}: ${label}.id must be a non-empty string`)
     }
-    const rawStrategy = spec.strategy ?? 'static'
-    const strategy = rawStrategy
+    const strategy = spec.strategy ?? INJECTION_DEFAULTS.strategy
     if (strategy === 'world-book') throw new TypeError(`${name}: world-book is retired; reimport or explicitly convert to context-activation`)
     if (['custom-fallback', 'first-turn-anchor', 'anchor-notice', 'guide-auto'].includes(strategy)) throw new TypeError(`${name}: retired strategy ${strategy}; use rule conditions and static content`)
     if (!KNOWN_STRATEGIES.has(strategy)) {
@@ -375,7 +318,7 @@ export function createPromptConfigs(specs, options = {}) {
         throw new TypeError(`${name}: ${label} unknown strategy ${JSON.stringify(strategy)}`)
       }
     }
-    const configKind = spec.configKind ?? 'ordered'
+    const configKind = spec.configKind ?? INJECTION_DEFAULTS.configKind
     if (!KNOWN_SLOT_KINDS.has(configKind)) {
       throw new TypeError(`${name}: ${label} unknown configKind ${JSON.stringify(configKind)}`)
     }
@@ -406,7 +349,7 @@ export function createPromptConfigs(specs, options = {}) {
     }
     const template = (options.loadTemplate ?? loadTemplate)(spec.templateFile, options.templateBaseUrl, templateModuleRoot)
     const templatePatch = template !== null && typeof template === 'object'
-      ? { id: template.id, role: template.role, content: template.content, source: template.source }
+      ? structuredClone({ id: template.id, role: template.role, content: template.content, source: template.source })
       : undefined
     const params = normalizeLayerParams(spec.params, layer, `${name}: ${label}`)
     validateActivation(params, strategy, `${name}: ${label}`)
@@ -451,10 +394,19 @@ export function createPromptConfigs(specs, options = {}) {
       ?? (typeof options.sourceModuleId === 'string' ? index * 10 : undefined)
     if (sequence !== undefined) config.sequence = sequence
     if (typeof options.sourceModuleId === 'string') config.sourceModuleId = options.sourceModuleId
-    config.resolve = bindResolver(config, options.strategyDir)
+    if (bind) config.resolve = bindResolver(config, options.strategyDir)
+    else if (strategy !== 'static' && strategy !== CONTEXT_ACTIVATION_STRATEGY) bindResolver(config, options.strategyDir)
     return config
   })
   return configs
+}
+
+export function planPromptConfigs(specs, options) {
+  return normalizePromptConfigs(specs, options, false)
+}
+
+export function createPromptConfigs(specs, options = {}) {
+  return normalizePromptConfigs(specs, options, true)
     .map((config, fileOrder) => ({ config, fileOrder }))
     .sort((a, b) => {
       if (a.config.sequence !== undefined || b.config.sequence !== undefined) {
