@@ -50,7 +50,7 @@
 - **实施流程**　普通任务直接实施。大型改造目标未定时用 `grilling` 自查，跨会话用 `wayfinder` 把决定记回 Map。目标明确后用 `to-spec` 发规格，`to-tickets` 拆票建依赖，依序 `implement`。
 - **需求跟踪与标签**　用 [GitHub Issues](https://github.com/Czerror/dsh-plugin-prompt-tool/issues) 跟踪需求，首次建票用 `gh repo view --json nameWithOwner` 核对仓库。Map 和决策子票**仅用 `wayfinder:*` 标签**；普通票类别选 `bug` 或 `enhancement`，状态选 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix` 之一，可实施的规格和子票用 `ready-for-agent`。
 - **依赖、认领与关票**　优先用原生父子和阻塞关系，原生关联不可用才在正文声明；**无未关闭阻塞再认领**。先评论结论再关票；决定变化以实际角色（**架构师**、**评审者**、**工程师**）首行加粗署名追加原因。
-- **资料与跨会话计划**　需留存的验证资料和计划统一放在主工作区的 `.scratch/`。仅跨会话时参考[计划骨架](D:/AI/workspase/.ai-memory/05_Templates/plan-format.md)，在 `.scratch/plan/` 记录目标、基线、依赖、验收、护栏、状态和回滚点，完成后归入 `.scratch/archive/` 并登记索引。
+- **资料与交接**　需留存的验证资料、交接和计划统一放在主工作区的 `.scratch/`。按[交接与计划](D:/AI/workspase/.ai-memory/05_Templates/README.md#交接与计划)选择模板，默认四段短交接，仅在用户明确指定时使用 PLAN。交接和计划在 `.scratch/plan/` 沿用同一任务记录，完成后归入 `.scratch/archive/` 并登记索引。
 
 ### 分支、审查与合入
 
