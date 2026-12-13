@@ -1,9 +1,10 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
 import { registrationChanges } from '../../rule-engine/execution/registration-changes.ts'
 import type { CapabilityStatus } from '../../shared/bridge-contract.ts'
 import type { createModuleInitialization } from '../publication/observe-initialization.ts'
-import type { CapabilityMount, CapabilityState } from './prepare-providers.ts'
+import type { CapabilityMount, CapabilityState, VisibilityObserver } from './prepare-providers.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations, sameProvider, type Registration } from './plan-registrations.ts'
 import { visibleTools } from './official-provider.ts'
@@ -29,16 +30,18 @@ interface RegistrationOptions {
 export function createAgentRegistrations(options: RegistrationOptions) {
   const { agent, scope, initialization, recoveryState } = options
   const active = new Map<string, ActiveRegistration>()
-  const observers = new Set<(snapshot: ReturnType<typeof visibleTools>) => void>()
+  const observers = new Set<VisibilityObserver>()
   let refreshing = false
   let visibilityChanged = false
   const refreshVisibility = () => {
     if (!observers.size) return
     const tools = scope.get('tools')
     const snapshot = tools && visibleTools(tools, agent)
+    let lookup: ReturnType<typeof delegateDependencyLookup> | undefined
+    const missing = (name: string) => (lookup ??= delegateDependencyLookup(snapshot?.visible ?? []))(name)
     refreshing = true
     visibilityChanged = false
-    try { for (const refresh of observers) refresh(snapshot) }
+    try { for (const refresh of observers) refresh(snapshot, missing) }
     finally { refreshing = false }
     if (visibilityChanged) options.onReady()
   }
@@ -54,7 +57,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
     let slot: ActiveRegistration | undefined
     const report: CapabilityMount['report'] = (state, detail) => {
       if (slot === undefined) { status.state = state; status.detail = detail; return }
-      if (active.get(key) !== slot) return
+      if (active.get(key) !== slot || slot.state === state && slot.detail === detail) return
       slot.state = state
       slot.detail = detail
       if (!slot.ready) return
@@ -118,7 +121,8 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       for (const [key, request] of delta.additions) await register(key, request)
       refreshVisibility()
     },
-    ready(source: PreparedAssembly) {
+    ready(source: PreparedAssembly, refresh = true) {
+      if (refresh) refreshVisibility()
       for (const slot of active.values()) {
         if (!slot.owners.includes(source)) continue
         if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited'].includes(slot.state)) return false

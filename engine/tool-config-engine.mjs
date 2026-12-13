@@ -375,7 +375,7 @@ export const configContract = {
   },
 }
 
-export function apply(ctx, config) {
+export function apply(ctx, config, { observeVisibility, report } = {}) {
   const source = configContract.parse(config, name)
   const { configsDir: dirName, requireApproval, resourceRoot: rawResourceRoot } = source
   let definitions = source.tools
@@ -404,6 +404,13 @@ export function apply(ctx, config) {
       const off = () => { forget?.(); unregister() }
       registered.push(off)
       keepDisposer(ctx, off, `${name}: ${def.name}`)
+      if (tool[DELEGATE_TARGET] !== undefined) observeVisibility?.((snapshot, missing) => {
+        if (!snapshot) return report('waiting', '等待宿主选择 Native 或 PTC 工具根')
+        if (!snapshot.complete) return report('unavailable', '宿主未公开当前 PTC 绑定，无法核对委派目标')
+        const target = missing(tool.name)
+        if (target) return report('waiting', '当前 Agent 无法访问委派目标 ' + target)
+        report('mounted')
+      })
       ctx.logger?.info(`${name}: registered custom tool ${def.name} (${def.execute.kind})`)
     } catch (error) {
       if (Object.hasOwn(source, 'tools')) {

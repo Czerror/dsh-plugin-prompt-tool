@@ -6,17 +6,17 @@ import type { PersonaCapture } from '../persona-registration.ts'
 
 export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefined, warn: (error: unknown) => void) {
   let personaPlugin: Plugin | undefined
-  let personaKnowledge: Promise<void> | undefined
-  const readPersonaKnowledge = (): Promise<void> => {
-    personaKnowledge = personaKnowledge ?? Promise.resolve().then(async () => {
-      const loader = ctx.get('loader') as { import(name: string): unknown | Promise<unknown>, unwrapExports(value: unknown): Plugin } | undefined
-      if (loader === undefined) return
+  const observation = ctx.inject(['loader'], async scope => {
+    const loader = scope.get('loader') as { import(name: string): unknown | Promise<unknown>; unwrapExports(value: unknown): Plugin }
+    let active = true
+    scope.effect(() => () => { active = false; personaPlugin = undefined })
+    try {
       const plugin = loader.unwrapExports(await loader.import('@deepseek-ai/dsh-persona'))
+      if (!active) return
       if (!ctx.registry.resolve(plugin)) throw new Error('官方 Persona 导出无有效入口')
       personaPlugin = plugin
-    }).catch((error: unknown) => { warn(error) })
-    return personaKnowledge
-  }
+    } catch (error) { if (active) warn(error) }
+  })
   const liveFiber = (fiber: Fiber): boolean => fiber.uid !== null && fiber.state === 2
   const officialAt = (scope: ScopeKey): Fiber | undefined => {
     const fibers = [...(personaPlugin ? ctx.registry.get(personaPlugin)?.fibers ?? [] : [])].filter(fiber => liveFiber(fiber) && scopeOf(fiber.ctx) === scope)
@@ -50,5 +50,5 @@ export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefin
     }
     return undefined
   }
-  return { initialize: readPersonaKnowledge, section: inheritedSection }
+  return { initialize: () => observation.await(), dispose: () => observation.dispose(), section: inheritedSection }
 }

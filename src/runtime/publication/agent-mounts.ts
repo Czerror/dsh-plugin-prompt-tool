@@ -76,7 +76,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   const promote = (record: MountedAgent) => {
     if (!record.live || !record.committed || record.mutating || !isActive(record.agent)) return
     for (const item of record.prepared) {
-      if (record.registrations.ready(item)) hooks.accepted(record.agent, item)
+      if (record.registrations.ready(item, false)) hooks.accepted(record.agent, item)
     }
   }
   const mount = async (agent: Agent, prepared: PreparedAssembly[], duplicateIdentities: DuplicateIdentity[], stamp: string, content: ReadonlyMap<string, string>,
@@ -191,6 +191,9 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     currentFor, mount, release, attachToolSteps,
     moduleIds: (sessionId: string) => mounts.get(sessionId)?.moduleIds ?? [],
     agents: () => [...mounts.values()].map(entry => entry.agent),
-    async dispose() { for (const id of mounts.keys()) await release(id) },
+    async dispose() {
+      try { for (const id of mounts.keys()) await release(id) }
+      finally { await persona.dispose() }
+    },
   }
 }
