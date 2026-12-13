@@ -164,7 +164,7 @@ test('模块与动作按同一 Agent 判定独占系统段，仅拒绝同一受�
 test('模块共享搜索工具并独立撤回，停用工具只影响指定受众的后续声明', async t => {
   const { moduleRoot } = isolatedHome('registered-tools-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const child = (await ctx.agents.create({ sessionId: 'worker', meta: { delegationDepth: 1 },
     agentOptions: { provider: 'local', model: 'baseline', subagentDepth: 1 } })).agent
@@ -198,6 +198,25 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
   await assembly.refresh()
   assert.equal(await visible(agent), true)
   assert.equal(await visible(child), false)
+  enabled.pop()
+  await assembly.refresh()
+  assert.equal(await visible(child), true)
+  const edit = (id, capabilities, moduleConfigs) =>
+    commitModuleDefinition(loadModuleDefinition(join(moduleRoot, id)), JSON.stringify({ id, capabilities, moduleConfigs }))
+  const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
+  const search = { use: 'plugin.tool-search' }
+  edit('b', [search, presentation('native')])
+  edit('child-policy', [search], { 'tool-search': { enabled: false } })
+  enabled.push('child-policy')
+  await assembly.refresh()
+  assert.equal(await visible(child), true)
+  edit('child-policy', [{ ...search, mode: 'disable', audience: 'subagent' }, presentation('ptc')])
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(assembly.refresh(), AggregateError)
+    assert.equal(await visible(agent), true)
+    assert.equal(await visible(child), false)
+    assert.equal(ctx.tools.get('tool_search', agent), registered)
+  }
   enabled.pop()
   await assembly.refresh()
   assert.equal(await visible(child), true)

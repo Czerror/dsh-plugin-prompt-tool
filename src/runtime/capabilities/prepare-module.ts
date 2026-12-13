@@ -159,8 +159,12 @@ export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSe
   for (const row of previous.modules) {
     const next = desired.get(row.id)
     if (isCapabilityDisabled(row)) {
-      retained.push(row)
-      if (next && isCapabilityDisabled(next)) desired.delete(row.id)
+      if (next?.mode === 'disable' && (row.mode !== 'disable' || next.tools.some(name => !row.tools.includes(name)))) {
+        const tools = row.mode === 'disable' ? [...new Set([...row.tools, ...next.tools])] : next.tools
+        retained.push(disabledCapability({ ...next, tools }))
+        changed = true
+      } else retained.push(row)
+      desired.delete(row.id)
       continue
     }
     if (!next || isCapabilityDisabled(next) || (next.mode === 'inherit' && row.mode !== 'inherit')
