@@ -1,4 +1,4 @@
-import { actionAudiences, completeRuleSections } from '../rule-spec.mjs'
+import { completeRuleSections, hasSectionAppend } from '../rules/link-deliveries.mjs'
 import { actionMatches } from '../conditions/evaluation.mjs'
 import { getService, isDelegated, matchesAudience } from '../shared.mjs'
 import { PERSONA_PREFIX, planPersonaActions } from '../actions/persona.mjs'
@@ -82,10 +82,8 @@ export function assemblyPolicies(ctx, { options, warnOnce, assemblyFrame, schedu
     const complete = completeRuleSections(rules, audience)
     const prefix = plan.sections.find(section => section.name === PERSONA_PREFIX) ?? options.persona?.inherited?.(PERSONA_PREFIX)
     if (prefix?.complete === true && complete.length > 0) throw new TypeError(`persona and rules have multiple complete sections for ${audience}`)
-    if (prefix?.complete === true || complete.length > 0) {
-      const append = rules.some(rule => rule.enabled !== false && rule.actions.some(action => action.kind === 'assembly'
-        && action.target?.sections?.append?.length > 0 && actionAudiences(rule, action.id).has(audience)))
-      if (append) throw new TypeError(`persona/rules complete conflicts with sections.append for ${audience}`)
+    if ((prefix?.complete === true || complete.length > 0) && hasSectionAppend(rules, audience)) {
+      throw new TypeError(`persona/rules complete conflicts with sections.append for ${audience}`)
     }
     context.signal?.throwIfAborted()
     return plan

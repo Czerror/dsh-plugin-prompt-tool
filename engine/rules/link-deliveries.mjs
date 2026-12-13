@@ -99,6 +99,12 @@ export function completeRuleSections(rules, audience) {
   }))
 }
 
+export function hasSectionAppend(rules, audience) {
+  return rules.some(rule => rule.enabled !== false && rule.actions.some(action => action.kind === 'assembly'
+    && Array.isArray(action.target?.sections?.append) && action.target.sections.append.length > 0
+    && actionAudiences(rule, action.id).has(audience)))
+}
+
 export function actionAudiences(rule, actionId) {
   const actions = Array.isArray(rule?.actions) ? rule.actions : []
   const action = actions.find((item) => record(item) && item.id === actionId)

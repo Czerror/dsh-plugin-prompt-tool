@@ -2,7 +2,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginKind, pluginOwner } from '../../../engine/source-kind.mjs'
 import { identityOf } from '../../../engine/delivery.mjs'
 import { isDelegated } from '../../../engine/shared.mjs'
-import { actionAudiences, completeRuleSections, type CompiledRule, type RuleAudience } from '../../../engine/rule-spec.mjs'
+import { completeRuleSections, hasSectionAppend, type CompiledRule, type RuleAudience } from '../../../engine/rule-spec.mjs'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations } from './plan-registrations.ts'
 
@@ -14,19 +14,6 @@ export interface DuplicateIdentity { channel: 'plugin' | 'kind'; identity: strin
 
 function completeSectionsOf(prepared: PreparedAssembly[], audience: RuleAudience): string[] {
   return prepared.flatMap(item => completeRuleSections(item.rules, audience).map((id: string) => `${item.moduleId}/${id}`))
-}
-
-function hasSectionAppend(rules: readonly unknown[], audience: RuleAudience): boolean {
-  return rules.some((rule) => {
-    const candidate = rule as {
-      enabled?: boolean
-      actions?: Array<{ id: string; kind?: string; target?: { sections?: { append?: unknown } } }>
-    }
-    if (candidate.enabled === false) return false
-    return (candidate.actions ?? []).some(action => action.kind === 'assembly'
-      && Array.isArray(action.target?.sections?.append) && action.target.sections.append.length > 0
-      && actionAudiences(candidate, action.id).has(audience))
-  })
 }
 
 export function validateCrossModuleGroups(prepared: PreparedAssembly[]): void {

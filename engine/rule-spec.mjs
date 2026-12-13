@@ -10,7 +10,7 @@ import { record } from './record.mjs'
 import { hostControlEditorMeta } from './host-control-catalog.mjs'
 import { completeRuleSections, validateActionLinks, validateDeliverySources } from './rules/link-deliveries.mjs'
 import { compileActions, rejectMatch, ruleActionExecution } from './rules/compile-actions.mjs'
-export { actionAudiences, completeRuleSections, ruleCrossValidation, validateDeliverySources } from './rules/link-deliveries.mjs'
+export { actionAudiences, completeRuleSections, hasSectionAppend, ruleCrossValidation, validateDeliverySources } from './rules/link-deliveries.mjs'
 export { injectionConfigSpec, ruleActionExecution } from './rules/compile-actions.mjs'
 
 const RULE_FIELDS = new Set(['id', 'name', 'enabled', 'executionScope', 'layer', 'group', 'groupScope', 'exclusive', 'if', 'then', 'else', 'when', 'do'])

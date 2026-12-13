@@ -101,6 +101,7 @@ export function ruleCrossValidation(rules: readonly CompiledRule[], moduleId: st
 export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: PromptConfigCompileOptions, previousInstances?: readonly CompiledRule[]): CompiledRule[]
 
 export function completeRuleSections(rules: readonly unknown[], audience: RuleAudience): string[]
+export function hasSectionAppend(rules: RulePlan, audience: RuleAudience): boolean
 
 
 
