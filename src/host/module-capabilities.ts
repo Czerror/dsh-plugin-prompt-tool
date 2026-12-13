@@ -1,5 +1,5 @@
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
@@ -39,8 +39,16 @@ function editableSnapshot(dir: string, expectedRevision?: string) {
   return snapshot
 }
 
-function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[]) {
+function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[], previous?: CapabilityDeclaration[]) {
   const { source, doc } = snapshot
+  if (previous && usesSkillFallback(basename(snapshot.dir)) && previous.some(row => row.use === 'plugin.skill-search')) {
+    const skills = next.filter(row => row.use === 'plugin.skill-search')
+    if (!skills.length) next.push({ use: 'plugin.skill-search', mode: 'disable' })
+    else if (skills.length === 1 && Object.keys(skills[0]!).length === 1
+      && !(Array.isArray(source.capabilities) && source.capabilities.some(row => row.use === 'plugin.skill-search'))) {
+      next = next.filter(row => row.use !== 'plugin.skill-search')
+    }
+  }
   doc.set('capabilities', next)
   assertUnownedUnchanged(source, doc, ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   return commitModuleDefinition(snapshot, doc)
@@ -50,11 +58,7 @@ export function replaceModuleCapabilities(dir: string, value: unknown, expectedR
   if (typeof expectedRevision !== 'string' || !Array.isArray(value)) throw new ModuleWriteError('需要能力数组和模块定义版本')
   const snapshot = editableSnapshot(dir, expectedRevision)
   const next = parseCapabilities(value, snapshot.source.modules)
-  if (usesSkillFallback(snapshot.source.id) && !next.some(row => row.use === 'plugin.skill-search')
-    && declarations(snapshot).capabilities.some(row => row.use === 'plugin.skill-search')) {
-    next.push({ use: 'plugin.skill-search', mode: 'disable' })
-  }
-  return declarations(writeCapabilities(snapshot, next))
+  return declarations(writeCapabilities(snapshot, next, declarations(snapshot).capabilities))
 }
 
 // shortcut: 清理失败只返回残留路径，部分删除后的 stage 不能用作完整备份。
@@ -101,7 +105,7 @@ export function createModuleCapability(moduleDir: string, request: { action: 'cr
   if (modules.includes(id) || capabilities.some(row => row.use === entry.use)) {
     return { changed: false, addedModules: [], capabilityIds: [id] }
   }
-  writeCapabilities(snapshot, [...capabilities, { use: entry.use }])
+  writeCapabilities(snapshot, [...capabilities, { use: entry.use }], capabilities)
   return { changed: true, addedModules: [id], capabilityIds: [id] }
 }
 
