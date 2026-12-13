@@ -101,6 +101,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
           registeredTools.set(report, capability.tools)
           toolsChanged = true
           return () => {
+            if (slot) slot.ready = false
             registeredTools.delete(report)
             if (registeredTools.size) return
             stopWatching?.()

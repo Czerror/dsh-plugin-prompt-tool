@@ -15,6 +15,8 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 const { moduleRoot } = isolatedHome('pt-module-rule-tools-')
 const { resolveModuleToolTarget } = await import('../../src/host/module-tool-target.ts')
 const { restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
+const { resolveModuleFacts } = await import('../../src/host/module-params.ts')
+const { prepareCapabilities, selectCapabilities } = await import('../../src/runtime/capabilities/prepare-providers.ts')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const leaf = (id, text) => ({ id, kind: 'inject-text', config: { text } })
 const original = {
@@ -37,7 +39,8 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   writeFileSync(file, doc.toString())
   restoreModuleRules(dir)
   const { registerModuleRuleTools } = await import('../../src/runtime/module-rule-tools.ts')
-  const shell = await import('../../engine/module-rule-tools.mjs')
+  const spec = { id, capabilities: [{ use: 'plugin.module-rules' }] }
+  const [driver] = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), moduleRoot)
   const root = new Context()
   await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjections)
@@ -51,7 +54,13 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   const targets = { ids: [id] }
   const host = { root: moduleRoot, target: (exec, moduleId) => resolveModuleToolTarget(exec, moduleRoot, () => targets.ids, moduleId), rebuild }
   const install = () => root.plugin(ctx => { ctx.provide('pt-module-rule-tools', { mount: context => registerModuleRuleTools(context, host) }) })
-  const wrapper = await scope.ctx.plugin(shell)
+  const wrapper = scope.ctx.plugin({
+    inject: driver.services,
+    apply(ctx) {
+      const dispose = driver.apply(ctx, driver.config, { agent })
+      if (typeof dispose === 'function') ctx.effect(() => dispose)
+    },
+  })
   if (!late) { await install(); await tick() }
   let calls = 0
   const call = async (name, args = {}, signal = new AbortController().signal) => (await root.tools.execute({

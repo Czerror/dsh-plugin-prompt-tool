@@ -10,10 +10,10 @@ import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { inspectCustomTools } from '../../host/custom-tools.ts'
 import { packageEngineDir } from '../../host/module-dirs.ts'
-import { OFFICIAL_RECIPE_ROWS, enabledRowIds } from '../../shared/capabilities/module-configuration.ts'
+import { runtimeDeclarations } from '../../host/module-capability-compat.ts'
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
-import { byLegacy, capabilityDefinition, parseCapabilities } from '../../shared/capabilities/catalog.ts'
-import type { CapabilityDeclaration, CapabilityMode } from '../../shared/capabilities/catalog.ts'
+import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
+import type { CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import { prepareOfficial } from './official-provider.ts'
 
 export type CapabilityState = import('../../shared/bridge-contract.ts').CapabilityStatus['state']
@@ -67,13 +67,7 @@ interface EngineModule {
 }
 
 export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
-  const declarations: CapabilityDeclaration[] = parseCapabilities(spec.capabilities, spec.modules)
-  const explicit = new Set(declarations.map(row => row.use))
-  for (const id of [...(facts.disabledRows ?? []), ...enabledRowIds(facts)]) {
-    if (OFFICIAL_RECIPE_ROWS.includes(id)) warnings.push('模块 ' + spec.id + ' 声明了旧版官方组合 ' + id + '，沿用会话预设。如需补齐工具请显式声明 capabilities。')
-    const definition = byLegacy.get(id)
-    if (definition && !explicit.has(definition.use)) declarations.push({ use: definition.use })
-  }
+  const declarations = runtimeDeclarations(spec, facts, warnings)
   const requests: (CapabilityRequest | PreparedCapability)[] = []
   const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {
@@ -106,15 +100,19 @@ export async function prepareCapabilities(selection: ReturnType<typeof selectCap
     if (isCapabilityDisabled(request)) { prepared.push(disabledCapability(request)); continue }
     if ('apply' in request) { prepared.push(request); continue }
     const { id, use } = request
+    if (capabilityDefinition(use).moduleService) {
+      const service = toolServiceName(id)
+      prepared.push({
+        ...request, services: ['tools', service],
+        config: pluginContracts[id]?.parse(request.config, id) ?? request.config,
+        apply: (ctx, config, options) => ctx.get(service).mount(ctx, config, options),
+      })
+      continue
+    }
     const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
     const driver: EngineModule = await import(pathToFileURL(join(packageEngineDir(), id + '.mjs')).href)
     driver.configContract?.parse(config, id)
-    const services = new Set(driver.inject)
-    if (capabilityDefinition(use).moduleService) {
-      services.add('tools')
-      services.add(toolServiceName(id))
-    }
-    prepared.push({ ...request, config, services: [...services], apply: driver.apply })
+    prepared.push({ ...request, config, services: [...(driver.inject ?? [])], apply: driver.apply })
   }
   return prepared
 }

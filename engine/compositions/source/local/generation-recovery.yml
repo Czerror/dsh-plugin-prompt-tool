@@ -1,8 +1,0 @@
-- id: generation-recovery
-  name: ./engine/generation-recovery.mjs
-  config:
-    enabled: true
-    audience: all
-    textRepeatChars: 4096
-    reasoningRepeatChars: 8192
-    maxCycleChars: 256

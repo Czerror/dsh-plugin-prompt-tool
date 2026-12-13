@@ -128,18 +128,6 @@ export function apply(ctx: Context, configIn: Config): void {
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
 
-  void import(new URL('../engine/skill-search.mjs', import.meta.url).href)
-    .then((mod: { apply?: (ctx: Context) => unknown, inject?: readonly string[] }) => {
-      if (typeof mod.apply !== 'function') return
-      ctx.inject(mod.inject ?? ['tools'], (skillCtx: Context) => {
-        const dispose = (mod as { apply?: (ctx: Context, config?: unknown, options?: { agent?: unknown }) => unknown }).apply?.(skillCtx)
-        if (typeof dispose === 'function') skillCtx.effect(() => dispose as () => void, 'skill-search')
-      })
-    })
-    .catch((error: unknown) => {
-      warn(ctx, `prompt-tool: skill-search 未挂载（skill_search/skill_load 不可用）：${error instanceof Error ? error.message : String(error)}`)
-    })
-
   installPreStepCoordinator(ctx)
 
   const personaCapture = installPersonaCapture(ctx)

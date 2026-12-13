@@ -1,8 +1,8 @@
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
 
 import type { RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
-import { CAPABILITY_CATALOG } from './catalog.ts'
-export { MODULE_TOOL_NAMES } from './catalog.ts'
+import { CAPABILITY_CATALOG, type CapabilityDeclaration } from './catalog.ts'
+export { MODULE_TOOL_NAMES, OFFICIAL_RECIPE_ROWS } from './catalog.ts'
 
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
@@ -17,6 +17,7 @@ export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object
 export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
 
 export interface ModuleFacts {
+  declarations?: CapabilityDeclaration[]
   declaredModules: string[] | null
   declaredCapabilities?: readonly string[]
   effectiveModules: string[] | null
@@ -27,8 +28,6 @@ export interface ModuleFacts {
   effectiveConfigs?: Record<string, Record<string, unknown>>
   subagentConfigs?: Record<string, Record<string, unknown>>
 }
-
-export const OFFICIAL_RECIPE_ROWS = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled']) as readonly string[];
 
 interface ModuleCapability {
   id: string

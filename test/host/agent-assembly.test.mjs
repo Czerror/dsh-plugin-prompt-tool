@@ -14,6 +14,7 @@ import { bindScopeParent, createScope, scopeTarget } from '@deepseek-ai/dsh-scop
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { lastContextActivationDiagnostics } from '../../engine/context-activation.mjs'
 import { createPreStepSource } from '../../engine/pre-step-source.mjs'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -80,6 +81,55 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   }
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
+
+test('技能工具兼容旧规则和白名单，按显式受众装配，最后一个来源撤销时释放', async t => {
+  const notice = 'notice-source', allow = 'allow-source'
+  const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
+  const useRules = { use: 'plugin.rules' }
+  const useSkills = { use: 'plugin.skill-search' }
+  installFixture(notice, { id: notice, modules: ['rule-engine', 'tool-search'], rules })
+  installFixture(allow, { id: allow, capabilities: [useRules], rules: [
+    { id: 'whitelist', then: [{ id: 'visible', kind: 'tool-visibility', allow: ['skill_load'] }] },
+  ] })
+  const enabled = [notice]
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
+  const main = await makeAgent('skills-main'), child = await makeAgent('skills-child', 1)
+  const names = agent => root.tools.getAll(agent).map(tool => tool.name).filter(name => name.startsWith('skill_')).sort()
+  const pair = ['skill_load', 'skill_search']
+  const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
+  assert.equal(state(), 'waiting')
+  assert.ok(root.tools.get('tool_search', main))
+  const service = await root.plugin(SkillRegistry)
+  root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
+  await runtime.settled()
+  assert.deepEqual(names(main), pair)
+  const result = await root.tools.get('skill_search', main).execute({ query: 'probe' }, { agent: main })
+  assert.match(result.text, /search-probe/)
+  await service.dispose()
+  await runtime.settled()
+  assert.equal(state(), 'waiting')
+  assert.deepEqual(names(main), [])
+  await root.plugin(SkillRegistry)
+  await runtime.settled()
+  assert.equal(state(), 'mounted')
+  enabled.push(allow)
+  await runtime.refresh()
+  assert.deepEqual(names(main), pair)
+  enabled.shift()
+  await runtime.refresh()
+  assert.deepEqual(names(child), pair)
+  enabled[0] = notice
+  installFixture(notice, { id: notice, rules, capabilities: [useRules, { ...useSkills, audience: 'subagent' }] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), pair)
+  installFixture(notice, { id: notice, rules, capabilities: [useRules, { ...useSkills, mode: 'disable' }] })
+  await runtime.refresh()
+  assert.deepEqual(names(child), [])
+  installFixture(notice, { id: notice, capabilities: [useRules], rules: [fixtureRule({ id: 'unrelated', text: 'plain' })] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+})
 
 test('生成恢复按旧配置与声明受众的交集生效，状态与实际流一致', async t => {
   const id = 'recovery-audience'

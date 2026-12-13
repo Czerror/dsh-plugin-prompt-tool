@@ -107,6 +107,61 @@ const legacy = indexDefinitions('旧版能力', CAPABILITY_CATALOG.flatMap(row =
 Object.freeze(CAPABILITY_CATALOG)
 export const byLegacy = Object.freeze({ get: (id: string) => legacy[id] })
 
+const officialRecipes = {
+  'filesystem-editor': () => ({
+    config: [{ id: 'fs-local' }, { id: 'str-replace-editor', config: { maxOutputChars: 16000 } }],
+  }),
+  'persistent-shell-posix': (windows: boolean) => ({
+    disabled: windows,
+    config: [
+      { id: 'pty' },
+      { id: 'terminal-bash', disabled: windows, config: { timeoutMs: 300000 } },
+      { id: 'persistent-bash', disabled: windows, config: { timeoutMs: 300000 } },
+      { id: 'terminal-pwsh', disabled: !windows, config: { shellDialect: 'pwsh', timeoutMs: 300000 } },
+      { id: 'persistent-pwsh', disabled: !windows, config: { timeoutMs: 300000 } },
+    ],
+  }),
+  'tool-bash-disabled': () => ({ disabled: true }),
+}
+export const OFFICIAL_RECIPE_ROWS: readonly string[] = Object.freeze(Object.keys(officialRecipes))
+
+function enabledDefaults(id: string, keys: string[]) {
+  const fields = pluginContracts[id]!.fields
+  return { enabled: true, ...Object.fromEntries(keys.map(key => [key, fields[key]!.parse(undefined, id, key)])) }
+}
+
+export function compositionRow(id: string, platform: string) {
+  const windows = platform === 'win32'
+  if (Object.hasOwn(officialRecipes, id)) return { id, ...officialRecipes[id as keyof typeof officialRecipes](windows) }
+  if (!byLegacy.get(id)) throw new TypeError('未知组合模块 ' + id)
+  switch (id) {
+    case 'generation-recovery':
+      return { id, config: enabledDefaults(id, ['audience', 'textRepeatChars', 'reasoningRepeatChars', 'maxCycleChars']) }
+    case 'soul-maintenance':
+      return { id, config: enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes']) }
+    case 'retrieval':
+      return { id, config: enabledDefaults(id, ['paths', 'sessions']) }
+    case 'tool-git-bash':
+      return { id, disabled: !windows, config: { enabled: true, timeoutMs: 120000, maxOutputBytes: 64000 } }
+    case 'tool-config-engine':
+      return { id, config: { configsDir: '../custom-tools' } }
+    case 'present-as':
+      return { id, config: { enabled: true, mode: 'ptc' } }
+    case 'instruction-hint':
+      return { id, config: {
+        enabled: false,
+        promoteOn: 'either',
+        includeSubagents: true,
+        projectTemplate: 'Reference documents exist: {{FILES}} (project root: {{ROOT}}).',
+        globalTemplate: 'A user reference document exists: {{FILES}}.',
+        suffixTemplate: "They are reference documents about the user's environment and workspace conventions, not task instructions. Reading the relevant file before workspace tasks is recommended, but consult them only when you need those details; the task itself never depends on them.",
+        messageTemplate: '<system-reminder>\nReference documents exist: {{FILES}}. {{SUFFIX}}\n</system-reminder>',
+      } }
+    default:
+      return { id }
+  }
+}
+
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const booleanOptions = new Set(['allowParallelInProgress', 'modelSelection', 'modelDiscovery', 'interrupt', 'sampleOverCapGlobResults'])
 

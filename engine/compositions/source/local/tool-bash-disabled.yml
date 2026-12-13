@@ -1,4 +1,0 @@
-
-- id: tool-bash-disabled
-  name: '@deepseek-ai/dsh-tool-bash'
-  disabled: true

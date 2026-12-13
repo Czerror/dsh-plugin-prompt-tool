@@ -1,8 +1,6 @@
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseDocument } from 'yaml'
-import { enabledRowIds, engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
-import { isModuleId } from '../shared/module-ids.ts'
+import { engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
@@ -14,25 +12,13 @@ import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { renderComposition, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { moduleSpecFromSnapshot, type ModuleSpec } from './module-spec.ts'
-import { modelRequestRules } from './prompt-configs.ts'
+import { editableDeclarations } from './module-capability-compat.ts'
 
 function declarations(snapshot: ModuleDefinitionSnapshot) {
-  const { modules, capabilities } = snapshot.source
-  const legacy = Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : []
-  const entries = parseCapabilities(capabilities, modules)
-  if (capabilities === undefined && Array.isArray(modules)) {
-    const spec = moduleSpecFromSnapshot(snapshot)
-    const params = resolveModuleParams(spec, {})
-    const facts = resolveModuleFacts(spec, params, snapshot.dir)
-    const inferred = new Set(enabledRowIds(facts))
-    if (modelRequestRules(params).length) inferred.add('rule-engine')
-    for (const row of inferred) {
-      if (facts.declaredModules?.includes(row) || facts.effectiveConfigs?.[row]?.enabled === false) continue
-      const definition = byLegacy.get(row)
-      if (definition) entries.push({ use: definition.use })
-    }
-  }
-  return { revision: snapshot.revision, capabilities: entries, modules: legacy }
+  const spec = moduleSpecFromSnapshot(snapshot)
+  const params = resolveModuleParams(spec, {})
+  const facts = resolveModuleFacts(spec, params, snapshot.dir)
+  return { revision: snapshot.revision, ...editableDeclarations(spec, facts, params) }
 }
 
 function checkedDefinition(dir: string, expectedRevision: string | undefined) {
@@ -52,25 +38,11 @@ export function replaceModuleCapabilities(dir: string, value: unknown, expectedR
   const snapshot = checkedDefinition(dir, expectedRevision)
   const { doc, source } = snapshot
   if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
-  doc.set('capabilities', parseCapabilities(value, source.modules))
-  assertUnownedUnchanged(source, doc, ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
+  const { modules } = declarations(snapshot)
+  if (Array.isArray(source.modules) && modules.length !== source.modules.length) doc.set('modules', modules)
+  doc.set('capabilities', parseCapabilities(value, modules))
+  assertUnownedUnchanged(source, doc, ['capabilities', 'modules'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   return declarations(commitModuleDefinition(snapshot, doc))
-}
-
-export function appendLegacyToolModules(
-  doc: ReturnType<typeof parseDocument>,
-  additions: readonly string[],
-): void {
-  if (additions.length === 0) return
-  const source = doc.toJS() as { modules?: unknown }
-  if (!Array.isArray(source.modules)) throw new Error('当前预设缺少 modules 数组，不能自动装配工具模块')
-  const current = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
-  const modules = [...current]
-  for (const module of additions) {
-    if (!isModuleId(module)) throw new Error('非法模块名：' + module)
-    if (!modules.includes(module)) modules.push(module)
-  }
-  doc.set('modules', modules)
 }
 
 // shortcut: 清理失败只返回残留路径，部分删除后的 stage 不能用作完整备份。
@@ -140,7 +112,7 @@ export function createModuleCapability(
   const doc = snapshot.doc
   const source = doc.toJS() as ModuleSpec
   const sourceParams = readModuleLayerSettings(source)
-  if (!Array.isArray(source.modules)) throw new Error('当前预设没有可编辑的 modules 数组；请先复制为插件用户预设')
+  if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new Error('当前组合没有可编辑的能力清单')
   const capabilityIds = request.action === 'create'
     ? [request.capabilityId]
     : (engineRecipe(request.recipeId)?.capabilities ? [...engineRecipe(request.recipeId)!.capabilities] : [])
@@ -151,15 +123,16 @@ export function createModuleCapability(
   const additions = capabilityIds
     .filter((id) => !isModuleCapabilityDeclared(id, currentFacts))
     .flatMap((id) => moduleCapability(id)?.moduleKeys.slice(0, 1) ?? [])
-  const modules = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
+  const { capabilities, modules } = declarations(snapshot)
   const addedModules: string[] = []
-  for (const module of additions) {
-    if (!modules.includes(module)) {
-      modules.push(module)
-      addedModules.push(module)
-    }
+  for (const id of additions) {
+    const entry = byLegacy.get(id)
+    if (!entry || capabilities.some(item => item.use === entry.use)) continue
+    capabilities.push({ use: entry.use })
+    addedModules.push(id)
   }
-  doc.set('modules', modules)
+  if (source.modules && modules.length !== source.modules.length) doc.set('modules', modules)
+  doc.set('capabilities', parseCapabilities(capabilities, modules))
   const recipe = request.action === 'create-recipe' ? engineRecipe(request.recipeId) : undefined
   for (const [key, value] of Object.entries(recipe?.initialParams ?? {})) {
     if (!Object.prototype.hasOwnProperty.call(sourceParams, key)) doc.setIn(engineParamPath(key), value)
@@ -202,7 +175,7 @@ export function createModuleCapability(
   if (addedModules.length === 0 && recipe !== undefined && Object.entries(recipe.initialParams ?? {}).every(([key]) => Object.prototype.hasOwnProperty.call(sourceParams, key))) {
     return { changed: false, addedModules, capabilityIds }
   }
-  assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', ...sectionKeysOf(capabilityIds)], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
+  assertUnownedUnchanged(source, doc, ['modules', 'capabilities', 'layerSettings', ...sectionKeysOf(capabilityIds)], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
   return { changed: true, addedModules, capabilityIds }
 }

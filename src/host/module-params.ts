@@ -1,13 +1,13 @@
 import { isAbsolute } from 'node:path'
-import { parse as parseYaml } from 'yaml'
-import { capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import { capabilityDefinition, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleFacts, ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
 import { buildEngineModuleParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { applyModuleConfigs, legacyParamModules, loadCompositionText } from './module-composition.ts'
+import { applyModuleConfigs, loadComposition, type CompositionReader } from './module-composition.ts'
+import { userDeclarations } from './module-capability-compat.ts'
 
 function normalizeParam(value: unknown): unknown {
   if (value === 'on') return true
@@ -55,9 +55,9 @@ export function resolveModuleFacts(
   params: Record<string, unknown>,
   templateDir?: string,
   editable = false,
-  readComposition?: Parameters<typeof loadCompositionText>[3],
+  readComposition?: CompositionReader,
 ): ModuleFacts {
-  const declarations = parseCapabilities(spec.capabilities, spec.modules)
+  const declarations = userDeclarations(spec)
   const declaredModules = Array.isArray(spec.modules)
     ? [...new Set(spec.modules.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim()))]
     : spec.capabilities === undefined ? null : []
@@ -73,12 +73,12 @@ export function resolveModuleFacts(
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode, editable: false }
   }
 
-  let raw: string
+  let composition
   try {
     const factsSpec = sourceMode === 'explicit' && declaredModules !== null
       ? { ...spec, modules: declaredModules }
       : spec
-    raw = loadCompositionText(factsSpec, params, templateDir, readComposition)
+    composition = loadComposition(factsSpec, params, declarations, templateDir, readComposition)
   } catch {
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
   }
@@ -109,19 +109,13 @@ export function resolveModuleFacts(
     }
     for (const child of Object.values(record)) visit(child)
   }
-  let parsed: unknown
-  try {
-    parsed = parseYaml(raw, { logLevel: 'silent' })
-  } catch {
-    return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
-  }
-  visit(parsed)
+  visit(composition.rows)
   if (effectiveModules !== null) {
     for (const declaration of declarations) {
       const id = capabilityDefinition(declaration.use).legacy ?? declaration.use
       if (declaration.mode !== 'disable' && !effectiveModules.includes(id)) effectiveModules.push(id)
     }
-    for (const module of legacyParamModules(spec, params)) {
+    for (const module of composition.implied) {
       if (!effectiveModules.includes(module)) effectiveModules.push(module)
     }
     if (rowIds.includes('rule-engine') && !effectiveModules.includes('rule-engine')) {
@@ -162,7 +156,7 @@ export function resolveModuleFacts(
       subagentConfigs[id] = declaredConfig(base, group.find(row => row.audience === 'subagent'))
     }
   }
-  return { declaredModules, declaredCapabilities: [...byModule.keys()], effectiveModules, rowIds, disabledRows,
+  return { declarations, declaredModules, declaredCapabilities: [...byModule.keys()], effectiveModules, rowIds, disabledRows,
     sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
 }
 
@@ -185,13 +179,13 @@ export function readModuleFacts(target: string, moduleRoot?: string): ModuleFact
   return resolveModuleFacts(spec, resolveModuleParams(spec, {}), dir, isEditableModuleDir(dir))
 }
 
-export function renderComposition(spec: ModuleSpec, runtime: Record<string, unknown>, templateDir?: string,
-  read?: (file: string, encoding: 'utf8') => string): string {
+export function renderComposition(spec: ModuleSpec, runtime: Record<string, unknown>, templateDir?: string, read?: CompositionReader) {
   const params = resolveModuleParams(spec, runtime)
   const merged = buildEngineModuleParams(params)
   for (const [id, cfg] of Object.entries(spec.moduleConfigs ?? {})) {
     merged[id] = { ...cfg, ...merged[id] }
   }
-  const raw = loadCompositionText(spec, resolveModuleParams(spec, {}), templateDir, read)
-  return applyModuleConfigs(raw, merged)
+  const { rows } = loadComposition(spec, resolveModuleParams(spec, {}), userDeclarations(spec), templateDir, read)
+  applyModuleConfigs(rows, merged)
+  return rows
 }

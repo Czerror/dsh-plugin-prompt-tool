@@ -7,10 +7,9 @@ meta:
   source: manual
 capabilities:
   - use: plugin.rules
+  - use: plugin.skill-search
 order: 6
 rules:
-  # 启用前置条件已满足：`skill_search` / `skill_load` 由本插件的宿主侧挂载
-  # （src/index.ts 动态导入 engine/skill-search.mjs，失败只告警降级）。
   - id: skill-surface-narrowing
     name: 技能面收窄（拦截全量技能目录）
     enabled: true

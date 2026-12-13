@@ -1,6 +1,0 @@
-# 模块内 approvalGate 与 withinCwd 是安全边界，改装配方式时不得放宽。
-
-- id: tool-config-engine
-  name: ./engine/tool-config-engine.mjs
-  config:
-    configsDir: ../custom-tools
