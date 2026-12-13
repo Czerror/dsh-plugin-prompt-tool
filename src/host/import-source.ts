@@ -175,7 +175,7 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         if (kind === 'native-character' && target === 'character') validateCharacterSpec(spec)
         if (kind === 'native-character' && spec.modules === undefined && spec.capabilities === undefined && spec.composition === undefined) {
           const hasActivation = ruleInjections(spec.rules).some(({ config }) => config.strategy === 'context-activation')
-          doc.set('capabilities', [{ use: 'plugin.rules' }, ...(hasActivation ? [{ use: 'plugin.module-rules' }, { use: 'plugin.module-files' }] : [])])
+          doc.set('modules', hasActivation ? ['module-rule-tools', 'module-file-tools'] : [])
         }
         if (['characterMemories', 'importedCharacters', 'characterModules'].some(key => doc.hasIn(['meta', key]))) throw new Error('旧私有记忆或角色来源标记需要先显式转换；拒绝丢弃标记后继续导入')
         spec = doc.toJS() as ModuleSpec

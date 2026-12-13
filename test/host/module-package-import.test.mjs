@@ -209,6 +209,20 @@ test('预设、角色与世界书合并后按声明装配，报告引用最终�
   assert.equal(rules.find(rule => rule.id === lore.targetId).then[0].config.text, 'second')
 })
 
+test('旧原生角色片段按已保存的层设置装配能力', async () => {
+  const { moduleImportPreview } = await import('../../src/host/module-package.ts')
+  const { prepareDefinition } = await import('../../src/runtime/capabilities/prepare-module.ts')
+  const content = JSON.stringify({ id: 'native-fragment', rules: [], layerSettings: {
+    'tool-pipeline': { mainToolMode: 'native' }, 'pre-step': { instructionHint: true },
+  } })
+  const preview = moduleImportPreview(PRESETS, [{ path: 'converted.yml', content }], { sourceKind: 'native-character' })
+  assert.ok('prepared' in preview)
+  const spec = preview.prepared.spec
+  const { modules } = await prepareDefinition(PRESETS, spec.id, join(PRESETS, spec.id), spec)
+  assert.equal(modules.find(row => row.use === 'plugin.presentation')?.config.mainMode, 'native')
+  assert.equal(modules.find(row => row.use === 'plugin.instruction-hint')?.config.enabled, true)
+})
+
 test.after(() => {
   for (const dispose of bridgeDisposers) dispose()
   rmSync(home, { recursive: true, force: true })
