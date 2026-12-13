@@ -42,8 +42,9 @@ function claimRetryText(scope, label, text, plugin, warnOnce) {
   owners.add(owner)
   byText.set(text, owners)
   retryTexts.set(scope, current)
-  const active = () => byText.values().next().value === owners && owners.has(owner)
-  const first = byText.values().next().value.values().next().value
+  const firstOwners = () => byText.values().next().value
+  const active = () => firstOwners() === owners && owners.has(owner)
+  const [first] = firstOwners()
   if (first && !active()) {
     warnOnce(`${plugin}: request-retry ${label} conflicts with ${first.label} — 保留先到的重试正文，等待冲突来源撤回`)
   }

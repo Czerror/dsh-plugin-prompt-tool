@@ -122,17 +122,22 @@ export function compileRulePlan(specs, options = {}, previous) {
 const programs = new WeakMap()
 
 export function instantiateCompiledRules(rules, promptConfigOptions, previousInstances) {
-  const previous = previousInstances && new Map(previousInstances.map(instance => [programs.get(instance), instance]))
+  const previous = previousInstances && new Map(previousInstances.map(instance => [programs.get(instance)?.actions, instance]))
   return rules.map(rule => {
     const program = programs.get(rule) ?? rule
-    const retained = previous?.get(program)
-    if (retained && (promptConfigOptions === undefined || retained.promptConfigOptions === promptConfigOptions)) return retained
+    const previousInstance = previous?.get(program.actions)
+    const retained = promptConfigOptions === undefined || previousInstance?.promptConfigOptions === promptConfigOptions
+      ? previousInstance : undefined
+    if (retained && programs.get(retained) === program) return retained
     const instance = { ...program, actions: program.actions.map(action => ({ ...action })) }
     instance.promptConfigOptions = promptConfigOptions ?? rule.promptConfigOptions ?? { strategyDir: program.strategyDir }
     for (const action of instance.actions) {
       if (action.kind === 'request-retry') delete action.templateFile
       if (action.compiledConfig !== undefined) {
         const config = { ...action.compiledConfig }
+        if (config.layer === 'system-section' || config.layer === 'runtime-context') {
+          config.runtimeRegistration = retained?.actions[action.actionIndex].compiledConfig.runtimeRegistration ?? Symbol('text registration')
+        }
         config.resolve = bindResolver(config, instance.promptConfigOptions.strategyDir)
         action.compiledConfig = config
       }

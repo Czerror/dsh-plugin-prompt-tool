@@ -81,6 +81,51 @@ test('请求只改有效控制项，保留已选模型和推理强度并报告�
   assert.ok(reports.some(item => item.actionId === 'change' && item.outcome === 'unavailable'))
 })
 
+test('切换同模块的其他规则保留系统段的注册顺位，诊断仍使用装配时的设置版本', async t => {
+  const { moduleRoot } = isolatedHome('rule-order-')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
+  const { ctx, agent } = await startRuleAgent(t)
+  const id = 'order'
+  const dir = join(moduleRoot, id)
+  const section = { id: 'section', then: [
+    { id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'initial' } },
+    { id: 'limit', kind: 'request-params', patch: { maxTokens: 128 } },
+  ] }
+  const extra = { id: 'other', then: [{ id: 'pass', kind: 'stream-output' }] }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, capabilities: [{ use: 'plugin.rules' }], rules: [extra, section] }))
+  materializeModuleDefinition(dir)
+  const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => [id] })
+  t.after(() => assembly.dispose())
+  await assembly.settled()
+  const sections = async () => (await agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection: agent.model.current() })).sections
+  const registered = (await sections()).find(entry => entry.text === 'initial')
+  assert.ok(registered)
+  const release = agent.ctx.systemPrompt.section({ name: registered.name, order: registered.order, text: 'later' })
+  const visible = async () => (await sections()).find(entry => entry.name === registered.name)?.text
+  assert.equal(await visible(), 'later')
+  const before = readModuleRules(dir)
+  const request = next => ctx.waterfall(scopeTarget(agent, agent), 'agent/request', { agent }, next)
+  const pending = request(async () => {
+    const saved = editModuleRules(dir, { expectedRevisions: before.revisions,
+      edits: [{ previousId: extra.id, settingsChanged: true, rule: { ...extra, enabled: false } }] })
+    assert.notEqual(saved.revisions.settings, before.revisions.settings)
+    await assembly.refresh(id)
+    return {}
+  })
+  assert.equal((await pending).maxTokens, 128)
+  const revision = () => assembly.ruleDiagnostics().records.find(item => item.channel === 'request:controls')?.definitionRevision
+  assert.equal(revision(), before.revisions.rules.section + ':' + before.revisions.settings)
+  await request(async () => ({}))
+  const after = readModuleRules(dir)
+  assert.equal(revision(), after.revisions.rules.section + ':' + after.revisions.settings)
+  assert.equal(await visible(), 'later')
+  release()
+  assert.equal(await visible(), 'initial')
+})
+
 test('模块共享搜索工具并独立撤回，停用工具只影响指定受众的后续声明', async t => {
   const { moduleRoot } = isolatedHome('registered-tools-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')

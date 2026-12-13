@@ -27,14 +27,17 @@ export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePla
   const variablesChanged = prior && (inputs.variablesEnabled !== prior.variablesEnabled ||
     !isDeepStrictEqual(inputs.variables, prior.variables))
 
+  const withRevision = (rule: CompiledRule, revision: string | undefined): CompiledRule =>
+    rule.definitionRevision === revision ? rule : Object.freeze({ ...rule, definitionRevision: revision })
+
   function lookup(spec: { id: string }, sequence: number, revision: string | undefined): CompiledRule | undefined {
     const rule = reuse?.get(spec.id)
-    if (rule === undefined || externalContent.has(rule) || rule.definitionRevision !== revision
+    if (rule === undefined || externalContent.has(rule)
       || rule.sequence !== sequence || !isDeepStrictEqual(rule.definition, spec)) return undefined
     if (variablesChanged && Object.hasOwn(rule, 'variables')) return undefined
     if (inputs.strategyDir !== prior?.strategyDir && rule.actions.some(action => action.compiledConfig)) return undefined
     if (inputs.recursive !== prior?.recursive && rule.actions.some(action => action.compiledConfig?.strategy === 'context-activation')) return undefined
-    return rule
+    return withRevision(rule, revision)
   }
 
   function finish(rules: CompiledRule[]): RulePlan {
@@ -48,9 +51,14 @@ export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePla
       }
       if (Object.isFrozen(rule)) continue
       if (rule.actions.some(action => action.templateFile !== undefined || action.compiledConfig && (action.config as Record<string, unknown>).templateFile !== undefined)) {
-        externalContent.add(rule)
         const old = reuse?.get(rule.id)
-        if (old && isDeepStrictEqual(old, rule)) { rules[index] = old; continue }
+        const candidate = old && withRevision(old, rule.definitionRevision)
+        if (candidate && isDeepStrictEqual(candidate, rule)) {
+          rules[index] = candidate
+          externalContent.add(candidate)
+          continue
+        }
+        externalContent.add(rule)
       }
       freezeDefinition(rule)
     }
