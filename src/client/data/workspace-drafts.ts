@@ -1,6 +1,6 @@
 import { rulesDirty, type RulesDraft } from './rule-drafts.ts'
 import { variablesDirty, type VariablesDraft } from './module-variables.ts'
-import type { CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
+import { CapabilityEditor } from './capability-editor.ts'
 
 export interface FieldDraft {
   source: string
@@ -27,14 +27,17 @@ export interface ToolsEditorDraft {
   latest: number
 }
 
-export type CapabilityRow = Omit<CapabilityDeclaration, 'with'> & { options: Record<string, string> }
-export interface CapabilityDraft {
-  revision: string
-  entries: CapabilityRow[]
+export function capabilityEditor(drafts: WorkspaceDrafts, moduleId: string): CapabilityEditor {
+  let editor = drafts.capabilities.get(moduleId)
+  if (!editor) {
+    editor = new CapabilityEditor()
+    drafts.capabilities.set(moduleId, editor)
+  }
+  return editor
 }
 
 export interface WorkspaceDrafts {
-  capabilities: Map<string, CapabilityDraft>
+  capabilities: Map<string, CapabilityEditor>
   rules: Map<string, RulesDraft>
   tools: Map<string, ToolsEditorDraft>
   variables: Map<string, VariablesDraft>
@@ -51,7 +54,8 @@ export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const owner = (key: string): boolean => key.startsWith(`${moduleId}:`)
   const rules = drafts.rules.get(moduleId)
   const tools = drafts.tools.get(moduleId)
-  return drafts.capabilities.has(moduleId)
+  const capabilities = drafts.capabilities.get(moduleId)
+  return capabilities?.draft !== undefined || capabilities?.writing !== undefined
     || (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
     || (tools !== undefined && (tools.saving || JSON.stringify(tools.tools) !== JSON.stringify(tools.saved)
     || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)))

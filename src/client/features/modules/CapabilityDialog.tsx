@@ -1,37 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CAPABILITY_CATALOG, capabilityDefinition, capabilityOptionKind, parseCapabilities } from '../../../shared/capabilities/catalog.ts'
-import type { CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
-import type { ModuleCapabilitySnapshot } from '../../../shared/bridge-contract.ts'
-import type { CapabilityRow } from '../../data/workspace-drafts.ts'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { CAPABILITY_CATALOG, capabilityDefinition, capabilityOptionKind } from '../../../shared/capabilities/catalog.ts'
+import type { CapabilityRow } from '../../data/capability-editor.ts'
+import { capabilityEditor } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort } from '../../data/store-ports.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
-import { PublicationNotice, type PublicationView } from '../../ui/PublicationNotice.tsx'
+import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { Button } from '../../ui/Button.tsx'
 import css from './capabilities.module.css'
-
-function rowOf({ with: values, ...entry }: CapabilityDeclaration): CapabilityRow {
-  const definition = capabilityDefinition(entry.use)
-  const options = Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => {
-    const kind = capabilityOptionKind(definition, key)
-    return [key, kind === 'presentation' || kind === 'string' ? String(value) : JSON.stringify(value)]
-  }))
-  return { ...entry, options }
-}
-
-function declarationOf({ options, ...entry }: CapabilityRow): CapabilityDeclaration {
-  if (entry.mode === 'inherit' || entry.mode === 'disable') return entry
-  const definition = capabilityDefinition(entry.use)
-  const values: Record<string, unknown> = {}
-  for (const [key, text] of Object.entries(options)) {
-    const kind = capabilityOptionKind(definition, key)
-    if (kind !== 'string' && !text.trim()) continue
-    try { values[key] = kind === 'presentation' || kind === 'string' ? text : JSON.parse(text) }
-    catch { throw new TypeError(entry.use + '.' + key + ' 需要有效的 JSON 值') }
-  }
-  return Object.keys(values).length ? { ...entry, with: values } : entry
-}
 
 function changes(before: CapabilityRow[], after: CapabilityRow[], t: PromptToolTranslate) {
   const names = new Set([...before, ...after].map(row => row.use))
@@ -83,7 +60,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
           update({ tools: selected })
         }} />{tool}</label>) : definition.tools.join(' · ')}
     </div>}
-    {!configurable && Object.values(row.options).some(Boolean) && <p>{t('capability.omitOptions')}</p>}
+    {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
     {configurable && definition.options.length > 0 && <details open={Object.keys(row.options).length > 0 || undefined}>
       <summary>{t('capability.options')}</summary>
       <div className={css.fields}>
@@ -119,87 +96,73 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   enabled: boolean
   onClose: () => void
 }): ReactNode {
-  const actions = store.moduleActions
-  const drafts = store.editorDrafts.capabilities
-  const [draft, setDraft] = useState(() => drafts.get(moduleId))
-  const [snapshot, setSnapshot] = useState<ModuleCapabilitySnapshot>()
+  const { moduleActions, editorDrafts, subscribeDrafts, publishDrafts, getDraftRevision } = store
+  const editor = capabilityEditor(editorDrafts, moduleId)
+  const subscribe = useCallback((listener: () => void) => subscribeDrafts(listener, moduleId), [subscribeDrafts, moduleId])
+  const revision = () => getDraftRevision(moduleId)
+  useSyncExternalStore(subscribe, revision, revision)
+  const { snapshot, draft, conflict, baseline, reading, writing, error, saved, publication } = editor
   const [selection, setSelection] = useState('')
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const [publication, setPublication] = useState<PublicationView>()
-  const [reload, setReload] = useState(0)
+  const body = useRef<HTMLDivElement>(null)
   const catalog = useRef<HTMLSelectElement>(null)
   const feedback = useRef<HTMLParagraphElement>(null)
+  const busy = reading || !!writing
   useEffect(() => {
-    if (!busy && (error || saved)) feedback.current?.focus()
+    if (busy) body.current?.focus({ preventScroll: true })
+    else if (error || saved) feedback.current?.focus()
   }, [busy, error, saved])
-  useEffect(() => {
-    let active = true
-    setBusy(true)
-    setError('')
-    void actions.readCapabilities(moduleId).then(result => {
-      if (!active) return
-      if (result.ok && result.value.snapshot) setSnapshot(result.value.snapshot)
-      else setError(result.ok ? t('card.operationFailed') : result.message ?? t('card.operationFailed'))
-      setBusy(false)
-    })
-    return () => { active = false }
-  }, [actions, moduleId, reload, t])
 
-  const baseline = snapshot?.capabilities.map(rowOf) ?? []
+  const load = useCallback(async (discard = false) => {
+    const finish = editor.beginRead(discard)
+    publishDrafts(moduleId)
+    const result = await moduleActions.readCapabilities(moduleId)
+    if (result.ok && result.value.snapshot) finish(result.value.snapshot)
+    else finish(undefined, result.ok ? t('card.operationFailed') : result.message ?? t('card.operationFailed'))
+    publishDrafts(moduleId)
+  }, [editor, moduleActions, moduleId, publishDrafts, t])
+  useEffect(() => { void load() }, [load])
+
   const rows = draft?.entries ?? baseline
-  const conflict = snapshot && draft && draft.revision !== snapshot.revision
   const preview = draft && snapshot ? changes(baseline, rows, t) : []
-  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.includes(item.legacy))
+  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
   const selected = choices.find(item => item.use === selection) ?? choices[0]
-  const disabled = busy || !editable || !snapshot
-  const edit = (entries: CapabilityRow[], revision = draft?.revision ?? snapshot?.revision) => {
-    if (!revision) return
-    const next = deepEqual(entries, baseline) ? undefined : { entries, revision }
-    if (next) drafts.set(moduleId, next)
-    else drafts.delete(moduleId)
-    setDraft(next)
-    setError('')
-    setSaved(false)
-    store.publishDrafts(moduleId)
+  const disabled = reading || !editable || !snapshot
+  const edit = (entries: CapabilityRow[], rebase = false) => {
+    editor.edit(entries, rebase)
+    publishDrafts(moduleId)
   }
   const submit = async (retry = false) => {
-    if (disabled || !snapshot || conflict) return
-    setBusy(true)
-    setError('')
-    setSaved(false)
+    if (disabled) return
+    let write: typeof editor.writing
     try {
-      const result = retry ? await actions.publishCapabilities(moduleId, snapshot.revision)
-        : await actions.replaceCapabilities(moduleId, parseCapabilities(rows.map(declarationOf), snapshot.modules), snapshot.revision)
+      write = editor.beginWrite(retry)
+      if (!write) return
+      publishDrafts(moduleId)
+      const result = write.capabilities
+        ? await moduleActions.replaceCapabilities(moduleId, write.capabilities, write.revision)
+        : await moduleActions.publishCapabilities(moduleId, write.revision)
       if (!result.ok) {
-        if (result.code === 'module-capability-conflict' || result.code === 'rules-conflict') setReload(n => n + 1)
-        setError(result.message || t('card.operationFailed'))
+        editor.reject(write, result.message ?? t('card.operationFailed'))
+        if (result.code === 'module-capability-conflict' || result.code === 'rules-conflict') await load()
         return
       }
-      setPublication(result.publication)
-      if (!retry) {
-        drafts.delete(moduleId)
-        setDraft(undefined)
-        store.publishDrafts(moduleId)
-      }
-      if (result.value.snapshot) setSnapshot(result.value.snapshot)
-      else setReload(n => n + 1)
-      if (result.refreshError) setError(t('moduleSwitcher.notice.refreshFailed'))
-      else setSaved(!result.publication?.pending)
+      editor.commit(write, result.value.snapshot, result.publication, result.refreshError ? t('moduleSwitcher.notice.refreshFailed') : '')
+      if (!result.value.snapshot) await load()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally { setBusy(false) }
+      const message = cause instanceof Error ? cause.message : String(cause)
+      if (write) editor.reject(write, message)
+      else editor.error = message
+    } finally { publishDrafts(moduleId) }
   }
-  return <DialogSurface title={t('capability.edit') + ' · ' + moduleId} size="wide" onClose={() => { if (!busy || !snapshot) onClose() }}
+  return <DialogSurface title={t('capability.edit') + ' · ' + moduleId} size="wide" onClose={onClose}
     footer={<>
-      <Button variant="outline" disabled={busy} onClick={() => { setSaved(false); setReload(n => n + 1) }}>{t('moduleSwitcher.name.reload')}</Button>
-      <Button variant="primary" disabled={disabled || !!conflict || !draft} onClick={() => void submit()}>{t('configs.save')}</Button>
+      <Button variant="outline" disabled={busy} onClick={() => void load()}>{t('moduleSwitcher.name.reload')}</Button>
+      <Button variant="primary" disabled={disabled || !!writing || conflict || !draft} onClick={() => void submit()}>{t('configs.save')}</Button>
     </>}>
-    <div className={css.body} aria-busy={busy}>
+    <div ref={body} tabIndex={-1} className={css.body} aria-busy={busy}>
       {error && <p ref={feedback} tabIndex={-1} role="alert">{error}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
-        disabled={disabled || !!conflict} onRetry={() => void submit(true)} />
+        disabled={disabled || !!writing} onRetry={() => void submit(true)} />
       {saved && <p ref={feedback} tabIndex={-1} role="status">{t('capability.saved')}</p>}
       {!enabled && <p>{t('capability.inactive')}</p>}
       {snapshot && <>
@@ -207,8 +170,8 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
         {draft && <div className={css.bar}>
           {conflict && <div role="alert">{t('capability.conflict')}<pre>{JSON.stringify(snapshot.capabilities, null, 2)}</pre></div>}
           <span aria-live="polite">{[t('card.unsaved'), ...preview].join(' · ')}</span>
-          <Button variant="outline" disabled={busy} onClick={() => edit(baseline)}>{t('capability.discard')}</Button>
-          {conflict && <Button disabled={disabled} onClick={() => edit(rows, snapshot.revision)}>{t('capability.rebase')}</Button>}
+          <Button variant="outline" disabled={busy} onClick={() => void load(true)}>{t('capability.discard')}</Button>
+          {conflict && <Button disabled={disabled || !!writing} onClick={() => edit(rows, true)}>{t('capability.rebase')}</Button>}
         </div>}
         <div className={css.bar}>
           <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
