@@ -161,7 +161,7 @@ export function LayerSettingsContent(props: {
       ))}
       {capabilities.some(card => matches(card.id)) && (
         <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
-          <h4 className={css.groupTitle}>{t('modules.layer.assembled')}</h4>
+          <h4 className={css.groupTitle}>{t(toolPipeline ? 'modules.layer.declaredTools' : 'modules.layer.assembled')}</h4>
           <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
             if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
             const use = byLegacy.get(id)?.use ?? id
