@@ -18,7 +18,7 @@ import { isDelegated } from '../../engine/shared.mjs'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 import { createAgentMounts, type MountedAgent } from './publication/agent-mounts.ts'
 import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp, failureReason } from './publication/module-snapshots.ts'
-import { forAudience, requireServices, restrictRecovery, RulePreparationError, type PreparedAssembly } from './capabilities/prepare-module.ts'
+import { forAudience, requireServices, restrictRecovery, ModulePreparationError, type ModuleSelection, type PreparedAssembly } from './capabilities/prepare-module.ts'
 import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
 export { prepareAssembly, type PreparedAssembly } from './capabilities/prepare-module.ts'
 
@@ -189,24 +189,27 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
     }
     const processCandidates = new Map<string, PreparedAssembly | null>()
+    const enabledProcessRules = new Map<string, ReadonlySet<string>>()
     for (const [id, source] of definitions) {
       try {
         if ('error' in source) {
           for (const [file, version] of source.dependencies ?? []) if (!observed.has(file)) observed.set(file, version)
           throw source.error
         }
-        if (!source.spec.rules?.some(rule => rule.executionScope === 'process')) { processCandidates.set(id, null); continue }
+        const processRules = source.spec.rules?.filter(rule => rule.executionScope === 'process' && rule.enabled !== false)
+        if (!processRules?.length) { processCandidates.set(id, null); continue }
         const old = processSources.get(id)
         if (old !== undefined && sourceInputs.get(old)?.signature === source.signature && currentDependencies(old)) {
           rememberDependencies(old)
           processCandidates.set(id, old)
         } else {
+          if (old) enabledProcessRules.set(id, new Set(processRules.map(rule => rule.id)))
           const { item, dependencies, version } = await prepare(id, source)
           sourceInputs.set(item, { signature: source.signature, generation: source.generation, version, dependencies })
-          processCandidates.set(id, item)
+          processCandidates.set(id, item.rules.some(rule => rule.executionScope === 'process' && rule.enabled) ? item : null)
         }
       } catch (error) {
-        if (isBroken(error) || (error instanceof RulePreparationError && !error.selection.ruleAudiences.size)) processCandidates.set(id, null)
+        if (isBroken(error) || (error instanceof ModulePreparationError && !error.selection.ruleAudiences.size)) processCandidates.set(id, null)
         failures.push(new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }))
       }
     }
@@ -215,9 +218,9 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const source = definitions.get(id)!
       return !('error' in source && isBroken(source.error))
     }))
-    if ([...processSources.keys()].some(id => !retained.has(id) || processCandidates.get(id) === null)) {
+    if (enabledProcessRules.size || [...processSources.keys()].some(id => !retained.has(id) || processCandidates.get(id) === null)) {
       const keep = new Set([...retained].filter(id => processCandidates.get(id) !== null))
-      await processControls.retain([...keep])
+      await processControls.retain([...keep], enabledProcessRules)
       for (const id of processSources.keys()) if (!keep.has(id)) processSources.delete(id)
       if (!batchCurrent()) return retryChanged()
     }
@@ -246,7 +249,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const previousSources = new Map(previous?.prepared.map(item => [item.moduleId, item]))
       for (const [id, source] of definitions) {
         const old = previousSources.get(id)
-        let selection: RulePreparationError['selection'] | undefined
+        let selection: ModuleSelection | undefined
         try {
           if ('error' in source) throw source.error
           const oldInputs = old === undefined ? undefined : sourceInputs.get(old)
@@ -279,7 +282,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
           }
         }
         catch (error) {
-          if (error instanceof RulePreparationError) selection = error.selection
+          if (error instanceof ModulePreparationError) selection = error.selection
           failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
           const fallback = isBroken(error) ? undefined : good?.get(id)
           if (fallback !== undefined) prepared.push(fallback)

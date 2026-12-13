@@ -7,7 +7,8 @@ import type { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
 import type { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
 import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
-import { compileCustomTool } from '../../host/custom-tools.ts'
+import { inspectCustomTools } from '../../host/custom-tools.ts'
+import { packageEngineDir } from '../../host/module-dirs.ts'
 import { OFFICIAL_RECIPE_ROWS, enabledRowIds } from '../../shared/capabilities/module-configuration.ts'
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import { byLegacy, capabilityDefinition, parseCapabilities } from '../../shared/capabilities/catalog.ts'
@@ -26,26 +27,27 @@ export interface CapabilityMount {
   report(state: CapabilityState, reason?: string): void
 }
 
-export interface PreparedCapability {
+export interface CapabilityRequest {
   id: string
   use: string
   mode: CapabilityMode
   tools: string[]
   audience?: 'main' | 'subagent'
-  services: string[]
   shared: boolean
   config: Record<string, unknown>
+}
+
+export interface PreparedCapability extends CapabilityRequest {
+  services: string[]
   apply(ctx: Context, config: Record<string, unknown>, options: CapabilityMount): unknown
 }
 
-export interface PrepareCapabilitiesOptions {
-  spec: ModuleSpec
-  params: Record<string, unknown>
-  facts: ModuleFacts
-  moduleRoot: string
-  moduleDir: string
-  engineDir: string
-  warnings: string[]
+export function isCapabilityDisabled(row: CapabilityRequest): boolean {
+  return row.mode === 'disable' || row.config.enabled === false
+}
+
+export function disabledCapability(row: CapabilityRequest): PreparedCapability {
+  return { ...row, services: [], apply: (_ctx, _config, options) => options.report('disabled') }
 }
 
 interface EngineModule {
@@ -54,7 +56,7 @@ interface EngineModule {
   configContract?: { parse(value: unknown, name: string): unknown }
 }
 
-export async function prepareCapabilities({ spec, facts, moduleRoot, engineDir, warnings }: PrepareCapabilitiesOptions): Promise<PreparedCapability[]> {
+export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
   const declarations: CapabilityDeclaration[] = parseCapabilities(spec.capabilities, spec.modules)
   const explicit = new Set(declarations.map(row => row.use))
   for (const id of [...(facts.disabledRows ?? []), ...enabledRowIds(facts)]) {
@@ -64,12 +66,13 @@ export async function prepareCapabilities({ spec, facts, moduleRoot, engineDir, 
     const definition = byLegacy.get(id)
     if (definition && !explicit.has(definition.use)) declarations.push({ use: definition.use })
   }
-  const prepared: PreparedCapability[] = []
+  const requests: (CapabilityRequest | PreparedCapability)[] = []
+  const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {
     const { use, mode = 'ensure', audience } = declaration
     const definition = capabilityDefinition(use)
     if (definition.package) {
-      prepared.push(...prepareOfficial(definition, declaration))
+      requests.push(...prepareOfficial(definition, declaration))
       continue
     }
     const id = definition.legacy!
@@ -77,25 +80,31 @@ export async function prepareCapabilities({ spec, facts, moduleRoot, engineDir, 
     const config = { ...(audience === 'subagent' ? facts.subagentConfigs?.[id] : facts.effectiveConfigs?.[id]) }
     let tools = [...definition.tools]
     if (id === 'tool-config-engine') {
-      const compiled = (spec.customTools ?? []).map(tool => compileCustomTool(tool as Record<string, unknown>))
       tools = compiled.filter(tool => tool.enabled !== false).map(tool => String(tool.name))
       config.tools = compiled
-      config.resourceRoot = pathToFileURL(moduleRoot + sep).href
       delete config.presetRoot
     }
-    const base = { id, use, tools, mode, audience, shared: definition.shared, config }
-    if (mode === 'disable' || config.enabled === false) {
-      prepared.push({ ...base, services: [], apply: (_ctx, _config, options) => options.report('disabled') })
-      continue
-    }
-    const driver: EngineModule = await import(pathToFileURL(join(engineDir, id + '.mjs')).href)
+    requests.push({ id, use, tools, mode, audience, shared: definition.shared, config })
+  }
+  return { requests, errors }
+}
+
+export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {
+  if (selection.errors.length) throw new TypeError('invalid customTools: ' + selection.errors.join('; '))
+  const prepared: PreparedCapability[] = []
+  for (const request of selection.requests) {
+    if (isCapabilityDisabled(request)) { prepared.push(disabledCapability(request)); continue }
+    if ('apply' in request) { prepared.push(request); continue }
+    const { id, use } = request
+    const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
+    const driver: EngineModule = await import(pathToFileURL(join(packageEngineDir(), id + '.mjs')).href)
     driver.configContract?.parse(config, id)
     const services = new Set(driver.inject)
-    if (definition.moduleService) {
+    if (capabilityDefinition(use).moduleService) {
       services.add('tools')
       services.add(toolServiceName(id))
     }
-    prepared.push({ ...base, services: [...services], apply: driver.apply })
+    prepared.push({ ...request, config, services: [...services], apply: driver.apply })
   }
   return prepared
 }

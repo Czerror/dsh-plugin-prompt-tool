@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PreparedAssembly } from './prepare-module.ts'
-import type { PreparedCapability } from './prepare-providers.ts'
+import { isCapabilityDisabled, type PreparedCapability } from './prepare-providers.ts'
 
 export interface Registration {
   capability: PreparedCapability
@@ -19,7 +19,7 @@ function delegateTargets(capability: PreparedCapability) {
 
 function* registrationUnits(capabilities: PreparedCapability[]) {
   for (const capability of capabilities) {
-    if (capability.mode === 'disable' || capability.config.enabled === false) continue
+    if (isCapabilityDisabled(capability)) continue
     if (capability.use !== 'plugin.custom-tools') {
       yield capability
       continue

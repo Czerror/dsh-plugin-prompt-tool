@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
+import { parseDocument } from 'yaml'
 import { registerAction } from '../../engine/actions/index.mjs'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 import { compileRules } from '../../engine/rule-spec.mjs'
@@ -173,16 +174,17 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
-  const setup = (id, capabilities) => {
+  const setup = (id, capabilities, initialRules = []) => {
     const dir = join(moduleRoot, id)
     mkdirSync(dir, { recursive: true })
     const content = (rows, rules = []) => JSON.stringify({ id, capabilities: rows, rules })
-    writeFileSync(join(dir, 'module.yml'), content(capabilities))
+    writeFileSync(join(dir, 'module.yml'), content(capabilities, initialRules))
     materializeModuleDefinition(dir)
     return (rows, rules) => commitModuleDefinition(loadModuleDefinition(dir), content(rows, rules))
   }
   const todo = { use: 'official.todo' }
-  const edit = setup('primary', [todo, { use: 'plugin.tool-search' }])
+  const section = { id: 'section', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'WITHDRAWN' } }] }
+  const edit = setup('primary', [todo, { use: 'plugin.tool-search' }], [section])
   setup('other', [presentation('native')])
   setup('pending', [{ use: 'official.present', mode: 'inherit' }])
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ['primary', 'other', 'pending'] })
@@ -191,10 +193,14 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   const lookup = name => ctx.tools.get(name, agent)
   const unchanged = lookup('tool_search')
   assert.ok(lookup('todo_write') && unchanged)
+  const hasSection = async () => (await agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection: agent.model.current() }))
+    .sections.some(entry => entry.text === 'WITHDRAWN')
+  assert.ok(await hasSection())
   const disabled = { ...todo, mode: 'disable' }
-  edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')])
+  edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')], [{ ...section, enabled: false }])
   await assert.rejects(assembly.refresh())
   assert.equal(lookup('todo_write'), undefined)
+  assert.equal(await hasSection(), false)
   assert.equal(lookup('tool_search'), unchanged)
   await assert.rejects(assembly.refresh())
   assert.equal(lookup('todo_write'), undefined)
@@ -211,6 +217,19 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), 'id: fallback\nthen: [{id: bad, kind: unknown-action}]\n')
   await assert.rejects(assembly.refresh(), /unknown-action/)
   assert.equal(!!lookup('todo_write'), false, '规则编译失败不能恢复明确撤回的能力')
+  assert.equal(lookup('tool_search'), unchanged)
+  assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
+  writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), JSON.stringify(fallback))
+  edit([todo, { use: 'plugin.tool-search' }])
+  await assembly.refresh()
+  assert.ok(lookup('todo_write'))
+  const settings = join(moduleRoot, 'primary', 'rules', '_settings.yml')
+  const doc = parseDocument(readFileSync(settings, 'utf8'))
+  doc.setIn(['module', 'capabilities', 0, 'mode'], 'disable')
+  doc.setIn(['module', 'customTools'], [{}])
+  writeFileSync(settings, doc.toString())
+  await assert.rejects(assembly.refresh(), /customTools/)
+  assert.equal(!!lookup('todo_write'), false, '无效自定义工具不能恢复已停用的官方能力')
   assert.equal(lookup('tool_search'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
 })

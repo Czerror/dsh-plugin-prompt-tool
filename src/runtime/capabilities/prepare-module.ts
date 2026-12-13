@@ -1,16 +1,21 @@
 import { readFileSync } from 'node:fs'
 import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../../engine/rule-spec.mjs'
 import { assertDiscoveryRows } from '../../../engine/discovery.mjs'
-import { validateCustomTools } from '../../host/custom-tools.ts'
-import { packageEngineDir, resolveModuleDir } from '../../host/module-dirs.ts'
+import { resolveModuleDir } from '../../host/module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from '../../host/module-params.ts'
 import { loadModuleSpec, type ModuleSpec } from '../../host/module-spec.ts'
 import { modelRequestRules } from '../../host/prompt-configs.ts'
 import { restoreModuleRules, rulePromptConfigOptions } from '../../host/module-slices.ts'
 import { readConfigOrder } from '../../host/module-config-order.ts'
-import { prepareCapabilities, type PreparedCapability } from './prepare-providers.ts'
+import { disabledCapability, isCapabilityDisabled, prepareCapabilities, selectCapabilities, type CapabilityRequest, type PreparedCapability } from './prepare-providers.ts'
 
-export interface PreparedAssembly {
+export interface ModuleSelection {
+  modules: CapabilityRequest[]
+  ruleAudiences: Set<RuleAudience>
+  disabledRules: ReadonlySet<string>
+}
+
+export interface PreparedAssembly extends ModuleSelection {
   moduleId: string
   directory: string
   variablesEnabled?: boolean
@@ -18,16 +23,13 @@ export interface PreparedAssembly {
   rules: RulePlan
   modules: PreparedCapability[]
   services: Set<string>
-  ruleAudiences: Set<RuleAudience>
   warnings: string[]
 }
 
-type CapabilitySelection = Pick<PreparedAssembly, 'modules' | 'ruleAudiences'>
+export class ModulePreparationError extends Error {
+  readonly selection: ModuleSelection
 
-export class RulePreparationError extends Error {
-  readonly selection: CapabilitySelection
-
-  constructor(cause: unknown, selection: CapabilitySelection) {
+  constructor(cause: unknown, selection: ModuleSelection) {
     super(cause instanceof Error ? cause.message : String(cause), { cause })
     this.selection = selection
   }
@@ -38,7 +40,7 @@ export function requireServices(services: Set<string>, hasService: (name: string
 }
 
 function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
-  const services = new Set(modules.flatMap(module => module.config.enabled === false ? [] : module.services))
+  const services = new Set(modules.flatMap(module => module.services))
   if (rules.some(rule => rule.enabled && rule.executionScope !== 'process')) {
     for (const service of ['systemPrompt', 'tools', 'llm']) services.add(service)
   }
@@ -49,9 +51,6 @@ function enabledAudiences(spec: ModuleSpec): Set<RuleAudience> {
   const definitions = spec.capabilities?.filter(row => row.use === 'plugin.rules') ?? []
   const audiences = new Set<RuleAudience>(['main', 'subagent'])
   if (definitions.length === 0) return audiences
-  if (definitions.some(row => row.audience) && spec.rules?.some(rule => rule.executionScope === 'process')) {
-    throw new TypeError('进程级规则不能限定 Agent 受众')
-  }
   for (const audience of audiences) {
     const row = definitions.find(item => !item.audience || item.audience === audience)
     if (row?.mode === 'disable' || (!row && definitions.some(item => item.mode !== 'disable'))) audiences.delete(audience)
@@ -63,9 +62,6 @@ export async function prepareDefinition(
   moduleRoot: string, moduleId: string, moduleDir: string, spec: ModuleSpec,
   dependOn?: (file: string) => void, previousPlan?: RulePlan,
 ): Promise<PreparedAssembly> {
-  if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
-  const toolErrors = validateCustomTools(spec.customTools ?? [])
-  if (toolErrors.length) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
   const params = resolveModuleParams(spec, {})
   const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
     dependOn?.(file)
@@ -82,8 +78,12 @@ export async function prepareDefinition(
     return false
   })
   const ruleAudiences = enabledAudiences(spec)
-  const modules = await prepareCapabilities({ spec, params, facts, moduleRoot, moduleDir, engineDir: packageEngineDir(), warnings })
+  const disabledRules = new Set(declaredRules.filter(rule => rule.enabled === false).map(rule => rule.id))
+  const selection = selectCapabilities(spec, facts, warnings)
   try {
+    if (spec.capabilities?.some(row => row.use === 'plugin.rules' && row.audience)
+      && declaredRules.some(rule => rule.executionScope === 'process')) throw new TypeError('进程级规则不能限定 Agent 受众')
+    const modules = await prepareCapabilities(selection, moduleRoot)
     const plan = compileRulePlan([...declaredRules, ...generated], {
       moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
       variables: spec.variables, variablesEnabled: spec.variablesEnabled,
@@ -93,9 +93,9 @@ export async function prepareDefinition(
     const rules = ruleAudiences.size ? plan : []
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
     return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
-      plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
+      plan, rules, ruleAudiences, disabledRules, modules, services: requiredServices(modules, rules), warnings }
   } catch (error) {
-    throw new RulePreparationError(error, { modules, ruleAudiences })
+    throw new ModulePreparationError(error, { modules: selection.requests, ruleAudiences, disabledRules })
   }
 }
 
@@ -116,19 +116,18 @@ export function forAudience(definition: PreparedAssembly, audience: RuleAudience
   return { ...definition, modules, rules, services: requiredServices(modules, rules) }
 }
 
-export function restrictRecovery(previous: PreparedAssembly, requested: CapabilitySelection, audience: RuleAudience): PreparedAssembly {
-  const disabled = (row: PreparedCapability) => row.mode === 'disable' || row.config.enabled === false
+export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSelection, audience: RuleAudience): PreparedAssembly {
   const desired = new Map(requested.modules.filter(row => !row.audience || row.audience === audience).map(row => [row.id, row]))
   const retained: PreparedCapability[] = []
   let changed = false
   for (const row of previous.modules) {
     const next = desired.get(row.id)
-    if (disabled(row)) {
+    if (isCapabilityDisabled(row)) {
       retained.push(row)
-      if (next && disabled(next)) desired.delete(row.id)
+      if (next && isCapabilityDisabled(next)) desired.delete(row.id)
       continue
     }
-    if (!next || disabled(next) || (next.mode === 'inherit' && row.mode !== 'inherit')) {
+    if (!next || isCapabilityDisabled(next) || (next.mode === 'inherit' && row.mode !== 'inherit')) {
       changed = true
       continue
     }
@@ -143,14 +142,15 @@ export function restrictRecovery(previous: PreparedAssembly, requested: Capabili
     }
     retained.push(row)
   }
-  for (const entry of desired.values()) if (disabled(entry)) {
+  for (const entry of desired.values()) if (isCapabilityDisabled(entry)) {
     changed = true
-    retained.push(entry)
+    retained.push(disabledCapability(entry))
   }
   const ruleAudiences = new Set(previous.ruleAudiences)
   if (!requested.ruleAudiences.has(audience) && ruleAudiences.delete(audience)) changed = true
-  if (!changed) return previous
-  const existing = ruleAudiences.has(audience) ? previous.rules.filter(rule => rule.id !== DISABLED_TOOLS_RULE) : []
+  const { disabledRules } = requested
+  if (!changed && (!disabledRules.size || !previous.rules.some(rule => rule.enabled && disabledRules.has(rule.id)))) return previous
+  const existing = ruleAudiences.has(audience) ? previous.rules.filter(rule => rule.id !== DISABLED_TOOLS_RULE && !disabledRules.has(rule.id)) : []
   const rules = [...existing, ...instantiateCompiledRules(disabledToolPolicy(previous.moduleId, retained))]
   return { ...previous, modules: retained, rules, ruleAudiences, services: requiredServices(retained, rules) }
 }

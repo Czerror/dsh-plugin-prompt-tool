@@ -17,9 +17,8 @@ import * as Native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
 import { buildModuleConfigsFromParams, effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
 import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../../src/client/data/param-overrides.ts'
-import { packageEngineDir } from '../../src/host/module-dirs.ts'
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
-import { prepareCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
+import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
 
 const resolvePeer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(resolvePeer.resolve('@deepseek-ai/dsh-' + name)).href)
@@ -71,7 +70,7 @@ test('显式能力遵守模块和全局开关，按受众使用各自的工具�
   }
   const params = resolveModuleParams(spec, {})
   const facts = resolveModuleFacts(spec, params)
-  const providers = await prepareCapabilities({ spec, params, facts, engineDir: packageEngineDir(), warnings: [] })
+  const providers = await prepareCapabilities(selectCapabilities(spec, facts, []), tmpdir())
   assert.deepEqual(providers.map(row => row.config.enabled), [false, false, false])
   assert.deepEqual(providers.slice(1).map(row => row.config.mode), ['native', 'ptc'])
   assert.equal(facts.effectiveConfigs['present-as'].mode, 'native')
@@ -100,7 +99,7 @@ test('工作台只保存用户修改的参数，清空值时保留其他字段�
 
 async function prepare(declaration) {
   const spec = { id: 'fixture', capabilities: [declaration] }
-  return prepareCapabilities({ spec, params: {}, facts: resolveModuleFacts(spec, {}), engineDir: packageEngineDir(), warnings: [] })
+  return prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), tmpdir())
 }
 
 test('官方工具在缺失的作用域补齐，释放后还原，继承时保持定义身份且不绕过限制', async t => {

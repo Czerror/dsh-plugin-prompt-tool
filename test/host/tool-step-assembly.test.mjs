@@ -711,6 +711,26 @@ test('ptc-disable-node-api 进程级控制切换、tool-visibility 协同与释�
   await h.runtime.refresh()
   assert.equal(ptcDisableNodeApiState.status().available, true)
   assert.notEqual(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+
+  const control = { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] }
+  const ptc = { use: 'plugin.presentation', with: { mode: 'ptc' } }
+  for (const mode of ['disable', 'ensure']) {
+    h.writeModule('ptc-node-ctl', { capabilities: [ptc], rules: [control] })
+    await h.runtime.refresh()
+    assert.notEqual(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
+    h.writeModule('ptc-node-ctl', {
+      capabilities: [ptc, { use: 'plugin.rules', mode }],
+      rules: mode === 'disable' ? [control] : [{ ...control, enabled: false }, { ...control, id: 'pending' }],
+    })
+    const conflictId = 'conflict-' + mode
+    h.writeModule(conflictId, { capabilities: [{ use: 'plugin.presentation', with: { mode: 'native' } }] })
+    await assert.rejects(h.runtime.refresh(), /plugin.presentation/)
+    await ptcDisableNodeApiState.settled()
+    assert.ok((h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime')) === h.officialInstance,
+      '发布冲突时须撤回已停用的进程规则，且不能提前应用新规则')
+    assert.equal(h.root.reflect.get, h.originalGet)
+    h.disableModule(conflictId)
+  }
 })
 
 test('executionMode: per-call 下请求 ptc-disable-node-api: true 报不可用且保留原运行态', async t => {
