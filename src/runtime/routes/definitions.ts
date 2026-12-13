@@ -45,7 +45,8 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
   return [
     runtime.register(BRIDGE_ENDPOINTS.customTools, { handle: async (tx) => {
       const record = tx.record
-      const dir = runtime.gate(tx, 'customTools').inspect(record.customTools !== undefined)
+      const writing = record.customTools !== undefined || record.refreshOnly === true
+      const dir = runtime.gate(tx, 'customTools').inspect(writing)
       if (dir === undefined) return
       if (record.refreshOnly === true) {
         if (record.customTools !== undefined) {
