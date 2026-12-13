@@ -391,6 +391,43 @@ async function startActivityWeb(t) {
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
 }
 
+test('能力替换要求完整版本，不能混用旧指令或重试发布', async t => {
+  const { host, baseUrl } = await startActivityWeb(t)
+  const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+  const { registerDefinitions } = await import('../../src/runtime/routes/definitions.ts')
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
+  const id = 'capability-subject'
+  const dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [] }))
+  materializeModuleDefinition(dir)
+  const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
+  t.after(runtime.attachSettingsScope(host))
+  for (const dispose of registerDefinitions(runtime)) t.after(dispose)
+  const request = async (body, status = 200) => {
+    const result = await fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleCapability, {
+      method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
+    })
+    const response = await result.json()
+    assert.equal(result.status, status, response.message)
+    return response.value?.snapshot
+  }
+  const initial = await request({})
+  const capabilities = [{ use: 'official.filesystem', tools: ['read'], audience: 'main' }]
+  const update = { action: 'replace', capabilities, expectedRevision: initial.revision }
+  for (const invalid of [{ expectedModuleId: 'other' }, { expectedRevision: undefined }, { capabilities: null },
+    { capabilityId: 'other' }, { action: 'create' }, { refreshOnly: true }, { capabilities: [{ use: './invalid' }] }]) {
+    await request({ ...update, ...invalid }, 400)
+  }
+  const saved = await request(update)
+  assert.deepEqual(saved.capabilities, capabilities)
+  await request({ ...update, capabilities: [] }, 409)
+  await request({ refreshOnly: true, expectedRevision: initial.revision }, 409)
+  assert.deepEqual(await request({ refreshOnly: true, expectedRevision: saved.revision }), saved)
+})
+
 async function mountActivityClient(t, baseUrl) {
   const { Context } = await import('@deepseek-ai/cordis')
   const { createRequire, registerHooks } = await import('node:module')

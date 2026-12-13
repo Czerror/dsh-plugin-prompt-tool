@@ -78,6 +78,7 @@ export function apply(ctx: Context, configIn: Config): void {
     rulesChanged: refreshModuleRuntime,
     scheduleRuleAdoption: (id, generation) => assembly?.adoptAtNextRequest(id, generation) ?? false,
     moduleGenerations: id => assembly?.moduleGenerations(id) ?? [],
+    capabilityStatus: id => assembly?.capabilityStatus(id) ?? [],
     moduleInstalled: refreshModuleRuntime,
     capabilityChanged: refreshModuleRuntime,
     moduleListChanged: refreshModuleRuntime,

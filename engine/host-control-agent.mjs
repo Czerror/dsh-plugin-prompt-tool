@@ -2,6 +2,8 @@ import { agentHostControls, hostControlDescriptor } from './host-control-catalog
 
 export function createHostControlAgent(records, onOutcome, agent, ctx, eventFrame) {
   const controls = agentHostControls()
+  const dependencies = [...controls].sort((a, b) => a.dependencyOrder - b.dependencyOrder)
+  const preparation = controls.filter(control => control.prepareOrder !== undefined).sort((a, b) => a.prepareOrder - b.prepareOrder)
   const entries = key => [...records()].flatMap(record => record.hostControls.get(key) ?? [])
   const owners = new Map(controls.filter(control => control.create !== undefined).map(control => {
     const owner = agent === undefined && !control.contextOwner ? undefined : control.create(agent, ctx, onOutcome, () => entries(control.key), eventFrame)
@@ -9,16 +11,16 @@ export function createHostControlAgent(records, onOutcome, agent, ctx, eventFram
     return [control.key, owner]
   }))
   return {
-    source() { return new Map(controls.map(({ key }) => [key, []])) },
     collect(record, entry) {
       const descriptor = hostControlDescriptor(entry.action)?.agent
       if (descriptor === undefined) return false
+      if (!record.hostControls.has(descriptor.key)) record.hostControls.set(descriptor.key, [])
       record.hostControls.get(descriptor.key).push(entry)
       return true
     },
-    has(record) { return controls.some(control => control.needsAssembly && record.hostControls.get(control.key).length > 0) },
+    has(record) { return controls.some(control => control.needsAssembly && record.hostControls.has(control.key)) },
     bind(rule, moduleId) {
-      for (const descriptor of [...controls].sort((a, b) => a.dependencyOrder - b.dependencyOrder)) descriptor.bind?.(rule, moduleId, () => entries(descriptor.key), onOutcome, owners.get(descriptor.key))
+      for (const descriptor of dependencies) descriptor.bind?.(rule, moduleId, () => entries(descriptor.key), onOutcome, owners.get(descriptor.key))
     },
     preflight(frame, position) {
       for (const control of controls) if (control.preflight === position) {
@@ -27,7 +29,7 @@ export function createHostControlAgent(records, onOutcome, agent, ctx, eventFram
     },
     prepare(frame, step, context) {
       const policyFrame = frame()
-      for (const { key, prepare, requiresStep, sharedFrame } of controls.filter(control => control.prepareOrder !== undefined).sort((a, b) => a.prepareOrder - b.prepareOrder)) {
+      for (const { key, prepare, requiresStep, sharedFrame } of preparation) {
         if (requiresStep && step == null) continue
         const plan = prepare(entries(key), sharedFrame ? policyFrame : frame(), false, owners.get(key), context)
         if (plan === undefined) continue

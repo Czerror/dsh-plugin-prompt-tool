@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs'
+import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../../engine/rule-spec.mjs'
+import { assertDiscoveryRows } from '../../../engine/discovery.mjs'
+import { validateCustomTools } from '../../host/custom-tools.ts'
+import { packageEngineDir, resolveModuleDir } from '../../host/module-dirs.ts'
+import { resolveModuleFacts, resolveModuleParams } from '../../host/module-params.ts'
+import { loadModuleSpec, type ModuleSpec } from '../../host/module-spec.ts'
+import { modelRequestRules } from '../../host/prompt-configs.ts'
+import { restoreModuleRules, rulePromptConfigOptions } from '../../host/module-slices.ts'
+import { readConfigOrder } from '../../host/module-config-order.ts'
+import { prepareCapabilities, type PreparedCapability } from './assemble.ts'
+
+export interface PreparedAssembly {
+  moduleId: string
+  directory: string
+  plan: RulePlan
+  rules: RulePlan
+  modules: PreparedCapability[]
+  services: Set<string>
+  ruleAudiences: Set<RuleAudience>
+  warnings: string[]
+}
+
+export function requireServices(services: Set<string>, hasService: (name: string) => boolean): void {
+  for (const name of services) if (!hasService(name)) throw new Error(`配装所需宿主能力不可用：${name}`)
+}
+
+function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
+  const services = new Set(modules.flatMap(module => module.services))
+  if (rules.some(rule => rule.enabled && rule.executionScope !== 'process')) {
+    for (const service of ['systemPrompt', 'tools', 'llm']) services.add(service)
+  }
+  return services
+}
+
+function enabledAudiences(spec: ModuleSpec): Set<RuleAudience> {
+  const definitions = spec.capabilities?.filter(row => row.use === 'plugin.rules') ?? []
+  const audiences = new Set<RuleAudience>(['main', 'subagent'])
+  if (definitions.length === 0) return audiences
+  if (definitions.some(row => row.audience) && spec.rules?.some(rule => rule.executionScope === 'process')) {
+    throw new TypeError('进程级规则不能限定 Agent 受众')
+  }
+  for (const audience of audiences) {
+    const row = definitions.find(item => !item.audience || item.audience === audience)
+    if (row?.mode === 'disable' || (!row && definitions.some(item => item.mode !== 'disable'))) audiences.delete(audience)
+  }
+  return audiences
+}
+
+export async function prepareDefinition(
+  moduleRoot: string, moduleId: string, moduleDir: string, spec: ModuleSpec,
+  dependOn?: (file: string) => void, previousPlan?: RulePlan,
+): Promise<PreparedAssembly> {
+  if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
+  const toolErrors = validateCustomTools(spec.customTools ?? [])
+  if (toolErrors.length) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
+  const params = resolveModuleParams(spec, {})
+  const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
+    dependOn?.(file)
+    return readFileSync(file, 'utf8')
+  })
+  if (facts.effectiveModules === null) throw new Error(`模块 ${moduleId} 的模块声明无效，无法配装`)
+  const declaredRules = spec.rules ?? []
+  const warnings: string[] = []
+  const generated = modelRequestRules(params, warnings).filter(rule => {
+    const override = declaredRules.find(declared => declared.id === rule.id)
+    if (!override) return true
+    const state = override.enabled === false ? '已停用' : '已启用'
+    warnings.push(`模块 ${moduleId} 的规则 ${rule.id}（${state}）与${rule.name}同名，该组参数未生成请求规则。请重命名显式规则以使用参数。`)
+    return false
+  })
+  const ruleAudiences = enabledAudiences(spec)
+  const plan = compileRulePlan([...declaredRules, ...generated], {
+    moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
+    variables: spec.variables, variablesEnabled: spec.variablesEnabled,
+    contextActivationRecursive: spec.contextActivationRecursive,
+    promptConfigOptions: rulePromptConfigOptions(moduleDir, undefined, dependOn),
+  }, previousPlan)
+  const rules = ruleAudiences.size ? plan : []
+  assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
+  const modules = await prepareCapabilities({ spec, params, facts, moduleRoot, moduleDir, engineDir: packageEngineDir(), warnings })
+  return { moduleId, directory: moduleDir, plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
+}
+
+export function forAudience(definition: PreparedAssembly, audience: RuleAudience, previous?: PreparedAssembly): PreparedAssembly {
+  const modules = definition.modules.filter(item => !item.audience || item.audience === audience)
+  const selected = definition.ruleAudiences.has(audience) ? definition.plan : []
+  const denied = [...new Set(modules.filter(row => row.mode === 'disable').flatMap(row => row.tools))].sort()
+  const policy = denied.length ? compileRulePlan([{
+    id: '_disabled-tools', then: [{ id: 'deny', kind: 'tool-visibility', deny: denied }],
+  }], { moduleId: definition.moduleId }) : []
+  const rules = instantiateCompiledRules([...selected, ...policy], undefined, previous?.rules)
+  return { ...definition, modules, rules, services: requiredServices(modules, rules) }
+}
+
+export async function prepareAssembly(
+  moduleRoot: string, moduleId: string, hasService: (name: string) => boolean,
+): Promise<PreparedAssembly> {
+  const moduleDir = resolveModuleDir(moduleId, moduleRoot)
+  restoreModuleRules(moduleDir)
+  const item = await prepareDefinition(moduleRoot, moduleId, moduleDir, loadModuleSpec(moduleDir))
+  requireServices(item.services, hasService)
+  return { ...item, rules: instantiateCompiledRules(item.rules) }
+}

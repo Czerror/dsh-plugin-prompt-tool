@@ -50,6 +50,7 @@ import {
   SETTINGS_BRIDGE_PREFIX,
   readSubjectHeader,
   type BridgeEndpointKey,
+  type CapabilityStatus,
   type BridgeSessionExtras,
   type EngineMetaLayerContract,
 } from '../shared/bridge-contract.ts'
@@ -64,6 +65,7 @@ export interface BridgeDeps {
   moduleGenerations?: (moduleId: string) => Array<{ agentId: string; generation?: string }>
   moduleInstalled?: (id: string) => void | Promise<void>
   capabilityChanged?: (moduleId?: string) => void | Promise<void>
+  capabilityStatus?: (moduleId: string) => readonly CapabilityStatus[]
   moduleListChanged?: () => void | Promise<void>
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
   publicationFailures?: () => readonly PublicationFailure[]

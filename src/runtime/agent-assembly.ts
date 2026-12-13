@@ -1,6 +1,5 @@
-import { existsSync, lstatSync, readFileSync, statSync, unwatchFile, watchFile } from 'node:fs'
-import { basename, dirname, join, resolve, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { lstatSync, statSync, unwatchFile, watchFile } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-data'
@@ -8,19 +7,13 @@ import SystemPrompt, { PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-pr
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import { MANIFEST_CHECK_SERVICE, SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
-import { packageEngineDir, resolveModuleDir, userModulesDir } from '../host/module-dirs.ts'
-import { resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
-import { loadModuleSpec, readModulesRevision, readRuntimeModuleSpec } from '../host/module-spec.ts'
+import { resolveModuleDir, userModulesDir } from '../host/module-dirs.ts'
+import { readModulesRevision, readRuntimeModuleSpec } from '../host/module-spec.ts'
 import { createProcessHostControls } from '../../engine/host-control-process.mjs'
-import type { ModuleSpec } from '../host/module-spec.ts'
-import { modelRequestRules } from '../host/prompt-configs.ts'
-import { pluginKind, pluginOwner } from '../../engine/source-kind.mjs'
 import { assertModuleId } from '../host/module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../host/paths.ts'
 import { ModuleWriteError, withModuleLock } from '../host/module-write.ts'
-import { readConfigOrder } from '../host/module-config-order.ts'
-import { restoreModuleRules, rulePromptConfigOptions } from '../host/module-slices.ts'
-import { compileCustomTool, validateCustomTools } from '../host/custom-tools.ts'
+import { restoreModuleRules } from '../host/module-slices.ts'
 import { createRuleDiagnosticsLedger, emptyRuleDiagnostics, type RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { createModuleVariableAdapter } from './module-variable-adapter.ts'
@@ -30,30 +23,26 @@ import { createModuleInitialization } from './module-initialization.ts'
 import { createPublicationQueue } from './publication-queue.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
 import type { PersonaCapture } from './persona-registration.ts'
-import { MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, enabledRowIds } from '../shared/engine-capabilities.ts'
 import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '../host/config-store.ts'
 import { readLayerSettings } from '../host/module-layer-settings.ts'
 import { createGenerationRecoveryState } from '../host/generation-recovery-state.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.mjs'
 import { ensureProgramRoot } from '../../engine/tool-registry-root.mjs'
-
-import { actionAudiences, compileRules, completeRuleSections, instantiateCompiledRules } from '../../engine/rule-spec.mjs'
-import type { RuleAudience } from '../../engine/rule-spec.mjs'
 import { isDelegated } from '../../engine/shared.mjs'
 import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 import { soulReminderOf, soulRuntimeValueOf } from './soul-runtime.ts'
-import { identityOf } from '../../engine/delivery.mjs'
 import { loadStandingMountFor } from '../../engine/conditions/index.mjs'
-import { toolServiceName } from '../../engine/service-names.mjs'
-import { assertDiscoveryRows } from '../../engine/discovery.mjs'
-
-const MANAGED_FIELDS = ['configsDir', 'strategyDir', 'policyFile', 'rulesFile'] as const
-
-const PRIVATE_SERVICES: Record<string, string> = Object.fromEntries(Object.values(MODULE_TOOL_CAPABILITIES).map(id => [id, toolServiceName(id)]))
+import type { CapabilityStatus } from '../shared/bridge-contract.ts'
+import type { RulePlan } from '../../engine/rule-spec.mjs'
+import { createAgentRegistrations } from './capabilities/agent-registrations.ts'
+import { forAudience, prepareDefinition, requireServices, type PreparedAssembly } from './capabilities/prepare-module.ts'
+import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared, type DuplicateIdentity } from './capabilities/check-composition.ts'
+export { prepareAssembly, type PreparedAssembly } from './capabilities/prepare-module.ts'
 
 export interface AgentAssemblyRuntime {
   settled(): Promise<void>
   moduleIds(sessionId: string): readonly string[]
+  capabilityStatus(moduleId: string): CapabilityStatus[]
   ruleDiagnostics(): RuleDiagnosticsSnapshot
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
   schedule(moduleId?: string): void
@@ -69,130 +58,6 @@ export interface AgentAssemblyOptions {
   enabledModules: (source?: StorageConfigSnapshot['source']) => readonly string[]
   personaCapture?: PersonaCapture
   warn?: (message: string) => void
-}
-
-function absolutizeManagedFields(
-  config: Record<string, unknown>, moduleDir: string,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...config }
-  for (const field of MANAGED_FIELDS) {
-    const value = out[field]
-    if (typeof value !== 'string' || value.length === 0) continue
-    if (value.startsWith('file:')) continue
-    const base = value.startsWith('../') && !value.startsWith(`../${basename(moduleDir)}/`)
-      ? join(moduleDir, '.engine') : moduleDir
-    out[field] = pathToFileURL(resolve(base, value)).href
-  }
-  return out
-}
-
-function engineModuleFile(engineDir: string, id: string): string | undefined {
-  const file = join(engineDir, `${id}.mjs`)
-  return existsSync(file) ? file : undefined
-}
-
-export interface PreparedAssembly {
-  rules: ReturnType<typeof compileRules>
-  modules: Array<{ id: string; apply: (ctx: Context, config: Record<string, unknown>, options?: { agent: Agent; sourceModuleId: string; sourceModuleDir: string; recoveryState: ReturnType<typeof createGenerationRecoveryState> }) => unknown; config: Record<string, unknown> }>
-  services: Set<string>
-  moduleId: string
-  variablesEnabled?: boolean
-  warnings: string[]
-}
-
-export async function prepareAssembly(
-  moduleRoot: string, moduleId: string, hasService: (name: string) => boolean,
-): Promise<PreparedAssembly> {
-  const moduleDir = resolveModuleDir(moduleId, moduleRoot)
-  restoreModuleRules(moduleDir)
-  return prepareDefinition(moduleRoot, moduleId, moduleDir, loadModuleSpec(moduleDir), hasService)
-}
-
-async function prepareDefinition(
-  moduleRoot: string, moduleId: string, moduleDir: string, spec: ModuleSpec,
-  hasService?: (name: string) => boolean,
-  dependOn?: (file: string) => void,
-): Promise<PreparedAssembly> {
-  if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
-  const toolErrors = validateCustomTools(spec.customTools ?? [])
-  if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
-  const params = resolveModuleParams(spec, {})
-  const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
-    dependOn?.(file)
-    return readFileSync(file, 'utf8')
-  })
-  if (facts.effectiveModules === null) throw new Error(`模块 ${moduleId} 的模块声明无效，无法配装`)
-  const configsByModule = facts.effectiveConfigs ?? {}
-  const ruleConfig = absolutizeManagedFields(configsByModule['rule-engine'] ?? {}, moduleDir)
-  const declaredRules = spec.rules ?? []
-  const warnings: string[] = []
-  const syntheticRules = modelRequestRules(params).filter(rule => {
-    const override = declaredRules.find(declared => declared.id === rule.id)
-    if (!override) return true
-    const state = override.enabled === false ? '已停用' : '已启用'
-    warnings.push(`模块 ${moduleId} 的规则 ${rule.id}（${state}）与${rule.name}同名，该组参数未生成请求规则。请重命名显式规则以使用参数。`)
-    return false
-  })
-  const promptConfigOptions = rulePromptConfigOptions(moduleDir, ruleConfig.strategyDir, dependOn)
-  const runtimePromptConfigOptions = dependOn === undefined ? promptConfigOptions : rulePromptConfigOptions(moduleDir, ruleConfig.strategyDir)
-  const rules = compileRules([...declaredRules, ...syntheticRules], {
-    moduleId,
-    ruleRevisions: spec.ruleRevisions,
-    configOrder: readConfigOrder(spec.configOrder),
-    variables: spec.variables, variablesEnabled: spec.variablesEnabled,
-    contextActivationRecursive: spec.contextActivationRecursive,
-    promptConfigOptions,
-  })
-  for (const rule of rules) rule.promptConfigOptions = runtimePromptConfigOptions
-  assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
-  const engineDir = packageEngineDir()
-  const services = new Set<string>()
-  const modules: PreparedAssembly['modules'] = []
-  const warnOfficial = (id: string): void => {
-    if (OFFICIAL_RECIPE_ROWS.includes(id)) warnings.push(`模块 ${moduleId} 声明官方 recipe 行 ${id}；该行只能由会话原有预设提供，本插件不挂载官方包`)
-  }
-  const disabledRows = new Set(facts.disabledRows ?? [])
-  for (const id of disabledRows) warnOfficial(id)
-  for (const id of enabledRowIds(facts)) {
-    if (id === 'rule-engine') continue
-    if (id === 'prompt-config-engine' || id === 'declared-triggers') continue
-    const privateService = PRIVATE_SERVICES[id]
-    if (privateService !== undefined) {
-      if (hasService?.(privateService) === false) throw new Error(`配装所需能力不可用：${privateService}`)
-      services.add(privateService)
-    }
-    const file = engineModuleFile(engineDir, id)
-    if (file === undefined) {
-      warnOfficial(id)
-      continue
-    }
-    const module = await import(pathToFileURL(file).href) as {
-      apply?: PreparedAssembly['modules'][number]['apply']
-      inject?: readonly string[]
-    }
-    if (typeof module.apply !== 'function') throw new Error(`引擎能力缺少 apply：${id}`)
-    for (const dependency of module.inject ?? []) services.add(dependency)
-    const config = absolutizeManagedFields(configsByModule[id] ?? {}, moduleDir)
-    if (id === 'tool-config-engine') {
-      config.tools = (spec.customTools ?? []).map(tool => compileCustomTool(tool as Record<string, unknown>))
-      config.resourceRoot = pathToFileURL(moduleRoot + sep).href
-      delete config.presetRoot
-    }
-    const contract = (module as { configContract?: { parse?: (value: unknown, name: string) => unknown } }).configContract
-    contract?.parse?.(config, id)
-    modules.push({ id, apply: module.apply, config })
-  }
-  if (rules.length > 0) {
-    services.add('systemPrompt')
-    services.add('tools')
-    services.add('llm')
-  }
-  if (hasService !== undefined) requireServices(services, hasService)
-  return { rules, modules, services, moduleId, variablesEnabled: spec.variablesEnabled, warnings }
-}
-
-function requireServices(services: Set<string>, hasService: (name: string) => boolean): void {
-  for (const name of services) if (!hasService(name)) throw new Error(`配装所需宿主能力不可用：${name}`)
 }
 
 function fileStamp(file: string, read = lstatSync): string {
@@ -215,80 +80,6 @@ function dependenciesCurrent(files: ReadonlyMap<string, string>, stamp = depende
 
 const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-function ruleKeyOf(config: Record<string, unknown>): string {
-  return `${String(config.ruleId)}\u0000${String(config.ruleActionIndex)}`
-}
-
-interface DuplicateIdentity { channel: 'plugin' | 'kind'; identity: string; suspectedCopy: boolean; moduleIds: string[] }
-
-function completeSectionsOf(prepared: PreparedAssembly[], audience: RuleAudience): string[] {
-  return prepared.flatMap(item => completeRuleSections(item.rules, audience).map((id: string) => `${item.moduleId}/${id}`))
-}
-
-function hasSectionAppend(rules: readonly unknown[], audience: RuleAudience): boolean {
-  return rules.some((rule) => {
-    const candidate = rule as {
-      enabled?: boolean
-      actions?: Array<{ id: string; kind?: string; target?: { sections?: { append?: unknown } } }>
-    }
-    if (candidate.enabled === false) return false
-    return (candidate.actions ?? []).some(action => action.kind === 'assembly'
-      && Array.isArray(action.target?.sections?.append) && action.target.sections.append.length > 0
-      && actionAudiences(candidate, action.id).has(audience))
-  })
-}
-
-function validateCrossModuleGroups(prepared: PreparedAssembly[]): void {
-  const groups = new Map<string, Array<{ moduleId: string; rule: { id?: string; enabled?: boolean; exclusive?: boolean; groupScope?: string } }>>()
-  for (const source of prepared) for (const rule of source.rules as Array<{ id?: string; group?: string; groupScope?: string; enabled?: boolean; exclusive?: boolean }>) {
-    if (typeof rule.group !== 'string' || rule.group.trim().length === 0 || rule.groupScope !== 'cross-module') continue
-    const members = groups.get(rule.group) ?? []
-    members.push({ moduleId: source.moduleId, rule })
-    groups.set(rule.group, members)
-  }
-  for (const [name, members] of groups) {
-    if (!members.some(member => member.rule.exclusive === true)) continue
-    const enabled = members.filter(member => member.rule.enabled !== false)
-    if (enabled.length > 1) throw new Error(`跨模块互斥组 ${JSON.stringify(name)} 有多个生效规则：${enabled.map(member => `${member.moduleId}/${member.rule.id ?? ''}`).join('、')}`)
-  }
-}
-
-function dedupeConfigsOf(prepared: PreparedAssembly[]): Array<{ moduleId: string; config: Record<string, unknown> }> {
-  const found: Array<{ moduleId: string; config: Record<string, unknown> }> = []
-  for (const item of prepared) {
-    for (const rule of item.rules as Array<{ enabled?: boolean; actions?: Array<{ kind?: string; compiledConfig?: Record<string, unknown> }> }>) {
-      if (rule.enabled === false) continue
-      for (const action of rule.actions ?? []) {
-        if (action.kind !== 'inject-text') continue
-        const config = action.compiledConfig
-        if (config === undefined || (config.dedupe !== 'session' && config.dedupe !== 'batch')) continue
-        found.push({ moduleId: item.moduleId, config })
-      }
-    }
-  }
-  return found
-}
-
-function duplicateDedupeIdentities(prepared: PreparedAssembly[]): DuplicateIdentity[] {
-  const declarations = dedupeConfigsOf(prepared).flatMap(({ moduleId, config }) => {
-    const pluginIdentity = identityOf(config)
-    const declaredKind = pluginOwner(config.sourceKind) !== String(config.id) ? config.sourceKind : undefined
-    return [
-      { key: pluginKind(pluginIdentity), channel: 'plugin' as const, identity: pluginIdentity, copyKey: ruleKeyOf(config), moduleId },
-      ...(typeof declaredKind === 'string' && declaredKind.length > 0 ? [{ key: `kind:${declaredKind}`, channel: 'kind' as const, identity: declaredKind, copyKey: ruleKeyOf(config), moduleId }] : []),
-    ]
-  })
-  const byKey = new Map<string, { channel: 'plugin' | 'kind'; identity: string; copyKeys: Set<string>; moduleIds: Set<string> }>()
-  for (const { key, channel, identity, copyKey, moduleId } of declarations) {
-    const entry = byKey.get(key) ?? { channel, identity, copyKeys: new Set<string>(), moduleIds: new Set<string>() }
-    entry.copyKeys.add(copyKey)
-    entry.moduleIds.add(moduleId)
-    byKey.set(key, entry)
-  }
-  return [...byKey.values()].filter((entry) => entry.moduleIds.size > 1)
-    .map((entry) => ({ channel: entry.channel, identity: entry.identity, suspectedCopy: entry.copyKeys.size === 1, moduleIds: [...entry.moduleIds].sort() }))
-}
-
 export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions): AgentAssemblyRuntime {
   const deferredRules = new Set<string>()
   let adoptingDeferred = false
@@ -308,10 +99,10 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const sourceInputs = new WeakMap<PreparedAssembly, { dir: string; signature: string; generation: string; version: string; dependencies: ReadonlyMap<string, string> }>()
   const isBroken = (error: unknown): boolean => error instanceof ModuleWriteError && error.code === 'module-broken'
   const rejectedVersions = new WeakMap<Agent, Map<string, Map<string, string>>>()
-  type Slot = { fiber: Fiber; owners: PreparedAssembly[]; ready: boolean; failed?: unknown; live: boolean; off(): void; signature?: string }
+  const plans = new Map<string, RulePlan>()
   type Mounted = {
     agent: Agent; scope: Context; fiber: { dispose(): Promise<void> | void }; rules: ReturnType<typeof createRuleRuntime>
-    modules: Map<string, Slot>; shared: Map<string, Slot>
+    registrations: ReturnType<typeof createAgentRegistrations>
     prepared: PreparedAssembly[]; moduleIds: readonly string[]; stamp: string
     content: ReadonlyMap<string, string>
     dependencies: ReadonlyMap<string, string>
@@ -417,6 +208,15 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     if (lastGood.get(agent)?.get(item.moduleId) === item) lastGood.get(agent)?.delete(item.moduleId)
   }
 
+  const promote = (record: Mounted): void => {
+    const { agent } = record
+    if (!record.live || !record.committed || record.mutating || !active || disposed.has(agent)) return
+    let good = lastGood.get(agent)
+    if (good === undefined) { good = new Map(); lastGood.set(agent, good) }
+    for (const item of record.prepared) {
+      if (record.registrations.ready(item)) good.set(item.moduleId, item)
+    }
+  }
   const mount = async (agent: Agent, prepared: PreparedAssembly[], duplicateIdentities: DuplicateIdentity[], stamp: string, content: ReadonlyMap<string, string>,
     dependencies: ReadonlyMap<string, string>, assertCurrent?: () => void): Promise<void> => withAgent(agent, async () => {
     assertCurrent?.()
@@ -435,84 +235,34 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         suspend: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : options.personaCapture?.records(key).find(record => record.name === name)?.suspend() },
       } }) }
       catch (error) { await root.dispose(); throw error }
-      const record: Mounted = { agent, scope, rules, modules: new Map(), shared: new Map(), prepared: [], moduleIds: [],
+      const registrations = createAgentRegistrations({
+        agent, scope, initialization, recoveryState,
+        onReady: () => promote(record),
+        onFailure(owners, error) {
+          if (!record.live || !active || disposed.has(agent) || record.mutating || !record.committed) return
+          for (const item of owners) { reject(agent, item, error); publication.schedule(item.moduleId) }
+          warn(new Error(`模块 ${owners.map(item => item.moduleId).join('、')} 初始化失败：${failureReason(error)}`, { cause: error }))
+        },
+      })
+      const record: Mounted = { agent, scope, rules, registrations, prepared: [], moduleIds: [],
         stamp: '', content: new Map(), dependencies: new Map(), live: true, committed: false, mutating: false,
         fiber: { dispose: () => {} } }
       const disposeFiber = ctx.effect(() => async () => {
         record.live = false
-        for (const slot of [...record.modules.values(), ...record.shared.values()]) { slot.live = false; slot.off() }
-        try { rules.dispose() } finally { await root.dispose() }
+        try {
+          rules.dispose()
+          await registrations.dispose()
+        } finally { await root.dispose() }
       }, `prompt-tool assembly ${agent.id}`)
       record.fiber = { dispose: async () => { await disposeFiber() } }
       mounts.set(agent.id, record)
       current = record
     }
     const record = current
-    const promote = (): void => {
-      if (!record.live || !record.committed || record.mutating || !active || disposed.has(agent)) return
-      let good = lastGood.get(agent)
-      if (good === undefined) { good = new Map(); lastGood.set(agent, good) }
-      for (const item of record.prepared) {
-        const slots = [...record.modules.values(), ...record.shared.values()].filter(slot => slot.owners.includes(item))
-        if (slots.every(slot => slot.ready && slot.failed === undefined)) good.set(item.moduleId, item)
-      }
-    }
-    const disposeSlot = async (slot: Slot): Promise<void> => { slot.live = false; slot.off(); await slot.fiber.dispose() }
-    const applyCapability = async (scopeCtx: Context, item: PreparedAssembly, module: PreparedAssembly['modules'][number]): Promise<void> => {
-      const result = await module.apply(scopeCtx, module.config, { agent, sourceModuleId: item.moduleId,
-        sourceModuleDir: sourceInputs.get(item)!.dir, recoveryState })
-      if (typeof result === 'function') scopeCtx.effect(() => result as () => void, module.id)
-    }
-    const createSlot = async (map: Map<string, Slot>, key: string, owners: PreparedAssembly[], apply: (scopeCtx: Context) => Promise<void>, signature?: string): Promise<void> => {
-      const fiber = record.scope.plugin({ name: `prompt-tool-${map === record.modules ? 'module' : 'shared'}:${key}`,
-        inject: [...new Set(owners.flatMap(item => [...item.services]))], apply })
-      const slot: Slot = { fiber, owners, ready: false, live: true, off: () => {}, ...(signature === undefined ? {} : { signature }) }
-      map.set(key, slot)
-      slot.off = initialization.observe(fiber, {
-        ready: () => { if (slot.live) { slot.ready = true; promote() } },
-        failed: error => {
-          if (!slot.live || !record.live || !active || disposed.has(agent) || map.get(key) !== slot) return
-          slot.failed = error
-          if (record.mutating || !record.committed) return
-          for (const item of slot.owners) { reject(agent, item, error); publication.schedule(item.moduleId) }
-          warn(new Error(`模块 ${slot.owners.map(item => item.moduleId).join('、')} 初始化失败：${failureReason(error)}`, { cause: error }))
-        },
-      })
-      try {
-        await fiber
-        await initialization.settled([fiber])
-        if (slot.failed !== undefined) throw slot.failed
-      } catch (error) {
-        await disposeSlot(slot)
-        map.delete(key)
-        throw Object.assign(new Error(`模块 ${owners.map(item => item.moduleId).join('、')} 挂载失败：${failureReason(error)}`, { cause: error }), { sourceModuleIds: owners.map(item => item.moduleId) })
-      }
-    }
     const previousModuleIds = record.moduleIds
     record.mutating = true
     try {
-      const desired = new Set(prepared.map(item => item.moduleId))
-      for (const [id, slot] of record.modules) if (!desired.has(id) || !prepared.includes(slot.owners[0]!) || !slot.live || slot.failed !== undefined) {
-        await disposeSlot(slot); record.modules.delete(id)
-      }
-      for (const item of prepared) {
-        const capabilities = item.modules.filter(module => PRIVATE_SERVICES[module.id] === undefined || module.id === 'retrieval')
-        if (capabilities.length > 0 && !record.modules.has(item.moduleId)) await createSlot(record.modules, item.moduleId, [item], async scopeCtx => {
-          for (const module of capabilities) await applyCapability(scopeCtx, item, module)
-        })
-      }
-      const shared = new Map<string, { owners: PreparedAssembly[]; item: PreparedAssembly; module: PreparedAssembly['modules'][number]; signature: string }>()
-      for (const item of prepared) for (const module of item.modules) {
-        if (PRIVATE_SERVICES[module.id] === undefined || module.id === 'retrieval' || shared.has(module.id)) continue
-        const owners = prepared.filter(source => source.modules.some(candidate => candidate.id === module.id))
-        shared.set(module.id, { owners, item, module, signature: JSON.stringify([owners.map(owner => owner.moduleId), item.moduleId, module.config]) })
-      }
-      for (const [id, slot] of record.shared) if (shared.get(id)?.signature !== slot.signature || !slot.live || slot.failed !== undefined) { await disposeSlot(slot); record.shared.delete(id) }
-      for (const [id, entry] of shared) {
-        const old = record.shared.get(id)
-        if (old !== undefined) old.owners = entry.owners
-        else await createSlot(record.shared, id, entry.owners, scopeCtx => applyCapability(scopeCtx, entry.item, entry.module), entry.signature)
-      }
+      await record.registrations.replace(prepared)
       if (!active || disposed.has(agent)) { await releaseNow(agent.id, agent); return }
       assertCurrent?.()
       // 来源授权与规则提交同栈完成；求值失败先恢复授权，再进入异步回滚。
@@ -543,7 +293,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
       throw error
     } finally { record.mutating = false }
-    promote()
+    promote(record)
   })
 
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
@@ -660,10 +410,10 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (result === undefined) {
         const dependencies = new Map<string, string>()
         try {
-          const item = await prepareDefinition(options.moduleRoot, id, source.dir, source.spec, undefined, file => {
+          const item = await prepareDefinition(options.moduleRoot, id, source.dir, source.spec, file => {
             if (!dependencies.has(file)) dependencies.set(file, dependencyStamp(file))
             if (!observed.has(file)) observed.set(file, dependencies.get(file)!)
-          })
+          }, plans.get(id))
           result = { item, dependencies, version: source.signature + JSON.stringify([...dependencies]) }
         } catch (error) { result = { error, dependencies } }
         preparedDefinitions.set(id, result)
@@ -686,12 +436,10 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         if (!source.spec.rules?.some(rule => rule.executionScope === 'process')) { processCandidates.set(id, null); continue }
         const old = processSources.get(id)
         if (old !== undefined && sourceInputs.get(old)?.signature === source.signature && currentDependencies(old)) {
-          requireServices(old.services, name => ctx.get(name) !== undefined)
           rememberDependencies(old)
           processCandidates.set(id, old)
         } else {
           const { item, dependencies, version } = await prepare(id, source)
-          requireServices(item.services, name => ctx.get(name) !== undefined)
           sourceInputs.set(item, { dir: source.dir, signature: source.signature, generation: source.generation, version, dependencies })
           processCandidates.set(id, item)
         }
@@ -725,7 +473,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
             const definition = await prepare(id, source)
             dependencies = definition.dependencies
             version = definition.version
-            item = definition.item
+            item = forAudience(definition.item, isDelegated(agent.session) ? 'subagent' : 'main', old)
           }
           requireServices(item.services, name => agent.ctx.get(name) !== undefined)
           if (rejectedVersions.get(agent)?.get(id)?.has(version)) {
@@ -735,12 +483,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
           } else {
             rejectedVersions.get(agent)?.delete(id)
             if (item !== old) {
-              const definition = item
-              item = {
-                ...definition,
-                rules: instantiateCompiledRules(definition.rules),
-                modules: definition.modules.map(module => ({ ...module, config: structuredClone(module.config) })),
-              }
               sourceInputs.set(item, { dir: source.dir, signature: source.signature, generation: source.generation, version, dependencies })
             }
             prepared.push(item)
@@ -762,21 +504,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     if (!active) return false
     await readPersonaKnowledge()
     if (!batchCurrent()) return retryChanged()
-    const validatePrepared = (agent: Agent, prepared: PreparedAssembly[]): void => {
-      validateCrossModuleGroups(prepared)
-      const sections = { main: completeSectionsOf(prepared, 'main'), subagent: completeSectionsOf(prepared, 'subagent') }
-      for (const [audience, complete] of Object.entries(sections)) {
-        if (complete.length > 1) throw new Error(`${audience} 有多个生效 complete 段：${complete.join('、')}`)
-      }
-      const appendModules = {
-        main: prepared.filter(item => hasSectionAppend(item.rules, 'main')).map(item => item.moduleId),
-        subagent: prepared.filter(item => hasSectionAppend(item.rules, 'subagent')).map(item => item.moduleId),
-      }
-      const audience = isDelegated(agent.session) ? 'subagent' : 'main'
-      if (appendModules[audience].length > 0 && sections[audience].length > 0) {
-        throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules[audience].join('、')}）与 complete；请在同一受众二选一`)
-      }
-    }
     for (const { agent, prepared } of candidates) validatePrepared(agent, prepared)
     validateCrossModuleGroups([...processCandidates.values()].filter((source): source is PreparedAssembly => source !== null))
     const changed: typeof candidates = []
@@ -852,6 +579,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     for (const id of processSources.keys()) if (!definitions.has(id)) processSources.delete(id)
     processStamp = stamp
     readSources.clear()
+    for (const id of plans.keys()) if (!definitions.has(id)) plans.delete(id)
+    for (const [id, result] of preparedDefinitions) if ('item' in result) plans.set(id, result.item.plan)
     for (const [id, source] of definitions) {
       const prepared = preparedDefinitions.get(id)
       readSources.set(id, prepared && 'error' in prepared ? { ...prepared, stamp: source.stamp } : source)
@@ -972,6 +701,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     for (const [file, listener] of watched) unwatchFile(file, listener)
     watched.clear()
     readSources.clear()
+    plans.clear()
     knownAgents.clear()
     deferredRules.clear()
     processControls.withdraw()
@@ -1002,6 +732,17 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       } while (previous !== pending)
     },
     moduleIds: (sessionId) => mounts.get(sessionId)?.moduleIds ?? [],
+    capabilityStatus: moduleId => activeAgents().flatMap(agent => {
+      const current = mounts.get(agent.id)
+      const source = current?.prepared.find(item => item.moduleId === moduleId)
+      if (!current || !source) return []
+      const statuses = current.registrations.describe(source)
+      if (source.plan.length || source.ruleAudiences.size < 2) statuses.push({
+        use: 'plugin.rules', source: moduleId, agentId: agent.id,
+        state: source.ruleAudiences.has(isDelegated(agent.session) ? 'subagent' : 'main') ? 'mounted' : 'disabled',
+      })
+      return statuses
+    }),
     ruleDiagnostics: () => active ? ruleDiagnostics.snapshot() : emptyRuleDiagnostics(),
     schedule: moduleId => {
       if (!active) return

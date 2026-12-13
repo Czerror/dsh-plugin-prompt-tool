@@ -1,9 +1,11 @@
-import { prepareAction } from './actions/index.mjs'
+import { scheduleActions, compareEntries } from '#rule-engine/execution/schedule'
+import { createRuleBindings } from './runtime/rule-bindings.mjs'
+import { sourceError } from './runtime/bind-rule.mjs'
+import { dispatchEvent } from './runtime/dispatch-event.mjs'
 import { confirmDelivered, runPreStepBatch } from './executor.mjs'
 import { createPreStepSource, moduleSourceId } from './pre-step-source.mjs'
 import { createLayerRuntime } from './layers.mjs'
-import { actionAudiences, completeRuleSections, rebindConditions, validateDeliverySources } from './rule-spec.mjs'
-import { wireTriggerObservers } from './trigger.mjs'
+import { actionAudiences, completeRuleSections, validateDeliverySources } from './rule-spec.mjs'
 import { ruleFrame, actionMatches } from './conditions/evaluation.mjs'
 import { createPromotionPool } from './promotion-pool.mjs'
 import { PROMOTE_EVENTS, createWarnOnce, getService, isDelegated, matchesAudience } from './shared.mjs'
@@ -17,175 +19,6 @@ import { createHostControlAgent } from './host-control-agent.mjs'
 import { applyToolDescriptions } from './actions/assembly.mjs'
 import { createSectionPresentation } from './sections.mjs'
 import { applyTransportDescriptions, toolDescriptionObservation, settleSkillDescriptions, skillDescriptionObservation } from './tool-metadata.mjs'
-import { resultTextOwners } from './result-text-owners.mjs'
-import { bindResultTextDependencies } from './result-text.mjs'
-
-const noNext = new Set(['agent/inbox/inserted', 'agent/turn-stopping', 'subagent/start', 'subagent/end'])
-const compare = (a, b) => a.action.channelOrder - b.action.channelOrder
-  || a.moduleId.localeCompare(b.moduleId) || a.ruleIndex - b.ruleIndex || a.action.actionIndex - b.action.actionIndex
-
-const sourceError = (error, moduleId) => Object.assign(new Error(String(error?.message ?? error), { cause: error }), { sourceModuleId: moduleId })
-
-const pointKey = point => `${point.channel}:${point.phase}:${point.waterfallPosition}`
-const compareEntries = (a, b) => a.sequence - b.sequence || a.sourceModuleId.localeCompare(b.sourceModuleId)
-  || a.ruleIndex - b.ruleIndex || a.ruleActionIndex - b.ruleActionIndex
-
-function pointHandler(ctx, point, snapshot, warnOnce, report, isActive, assemblyFrame) {
-  return (...args) => {
-    const handlers = snapshot()
-    const free = noNext.has(point.channel)
-    const next = free ? () => undefined : args.at(-1)
-    if (!isActive() || handlers.length === 0) return next()
-    const payload = free ? args : args.slice(0, -1)
-    const replacements = point.channel === 'system-prompt/assemble' ? { sections: new WeakMap(), contexts: new WeakMap() } : undefined
-    let frame
-    try { frame = assemblyFrame !== undefined && point.channel === 'system-prompt/assemble'
-      ? assemblyFrame(payload[1], payload[0]) : ruleFrame(point.channel, payload, warnOnce, ctx, report) }
-    catch (error) {
-      warnOnce(`rule engine: frame construction failed on ${point.channel}: ${String(error?.message ?? error)}`)
-      return next()
-    }
-    if (free) {
-      let pending
-      for (const entry of handlers) {
-        const invoke = () => {
-          if (!isActive()) return undefined
-          if (!actionMatches(entry, frame)) { entry.miss?.(frame); return undefined }
-          return entry.handler(...payload, undefined, frame)
-        }
-        pending = pending?.then ? pending.then(invoke) : invoke()
-      }
-      return pending
-    }
-    if (point.phase === 'after-next') return Promise.resolve(next()).then(async initial => {
-      let result = initial
-      for (const entry of handlers) {
-        if (!isActive()) continue
-        if (!actionMatches(entry, frame)) { entry.miss?.(frame); continue }
-        result = await entry.handler(...payload, () => result, frame, replacements)
-      }
-      return result
-    })
-    const invoke = index => {
-      if (!isActive() || index === handlers.length) return next()
-      const entry = handlers[index]
-      if (entry.handler.resultTextPlan !== undefined && resultTextOwners.handled.has(payload[0])) return invoke(index + 1)
-      if (!actionMatches(entry, frame)) { entry.miss?.(frame); return invoke(index + 1) }
-      return entry.handler(...payload, () => invoke(index + 1), frame)
-    }
-    return invoke(0)
-  }
-}
-
-function mountSources(ctx, sources, options = {}) {
-  validateDeliverySources(sources)
-  const pool = options.promotionPool
-  const warnOnce = options.warnOnce ?? createWarnOnce(ctx, options.plugin ?? 'rule-engine')
-  const releases = []
-  const points = new Map()
-  const injections = new Map(sources.map(source => [source.moduleId, { moduleId: source.moduleId, sourceId: moduleSourceId(source.moduleId), configs: [], ruleActions: [] }]))
-  const bind = (item, on) => prepareAction(item.action, { plugin: options.plugin, warnOnce, promptConfigOptions: item.rule.promptConfigOptions, on,
-    sectionOwner: [item.moduleId, item.rule.id, item.action.id] })(ctx)
-  try {
-    for (const source of sources) {
-      try { rebindConditions([source], { ctx, standingMountFor: options.standingMountFor, promotionPool: pool, variableStore: options.variableStore, manifestCheck: options.manifestCheck, soulReminder: options.soulReminder }) }
-      catch (error) { throw sourceError(error, source.moduleId) }
-    }
-    const rules = sources.flatMap(source => source.rules.filter(rule => rule.enabled !== false && rule.executionScope !== 'process'))
-    const observer = wireTriggerObservers(ctx, [
-      ...rules,
-      ...rules.flatMap(rule => (rule.actions ?? [])
-        .filter(action => typeof action.actionWhen?.observe === 'function')
-        .map(action => ({ id: action.id, when: action.actionWhen }))),
-    ], { plugin: options.plugin ?? 'rule-engine', warnOnce })
-    if (observer) releases.push(observer)
-    for (const source of sources) for (const [ruleIndex, rule] of source.rules.entries()) {
-      if (rule.executionScope === 'process') continue
-      if (rule.enabled === false) continue
-      for (const action of rule.actions) {
-        const item = { moduleId: source.moduleId, ruleIndex, rule, action }
-        const point = action.execution
-        const key = `${point.channel}:${point.phase}:${action.waterfallPosition}`
-        const bucket = points.get(key) ?? { ...point, waterfallPosition: action.waterfallPosition, items: [] }
-        bucket.items.push(item); points.set(key, bucket)
-      }
-    }
-    for (const point of points.values()) {
-      point.items.sort(compare)
-      const handlers = []
-      let textConfigs = []
-      const flushLayers = () => {
-        if (!textConfigs.length) return
-        options.collectText(point, textConfigs)
-        textConfigs = []
-      }
-      for (const item of point.items) {
-        const { action, rule, moduleId } = item
-        if (options.collectHostControl?.({ action, rule, id: action.id, sequence: action.channelOrder, sourceModuleId: moduleId,
-          ruleIndex: item.ruleIndex, ruleActionIndex: action.actionIndex, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen })) continue
-        if (action.kind === 'persona' || action.kind === 'subagent-params') {
-          const collect = action.kind === 'persona' ? options.collectPersona : options.collectSubagentParams
-          collect({ action, rule, id: action.id, sequence: action.channelOrder, sourceModuleId: moduleId,
-            ruleIndex: item.ruleIndex, ruleActionIndex: action.actionIndex, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen })
-          continue
-        }
-        if (action.kind === 'inject-text') {
-          const config = { ...action.compiledConfig, rule, sourceModuleId: moduleId, variableStore: options.variableStore,
-            group: undefined, exclusive: false, enabled: true, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen, runtimeOrder: action.channelOrder, runtimeRuleIndex: item.ruleIndex }
-          if (config.layer === 'pre-step') injections.get(moduleId).configs.push(config)
-          else textConfigs.push(config)
-          continue
-        }
-        flushLayers()
-        const created = []
-        const on = (channel, handler) => {
-          if (channel !== point.channel) throw new TypeError(`rule action registered outside ${point.channel}: ${channel}`)
-          const entry = { rule, action, kind: action.kind, handler, toolSurface: action.kind === 'tool-visibility', toolDescription: action.kind === 'assembly' && (action.target?.toolDescriptions?.length > 0 || action.target?.skillDescriptions?.length > 0), contextReplacement: action.kind === 'assembly' && action.target?.contexts?.replace?.length > 0, sequence: action.channelOrder, sourceModuleId: moduleId, ruleId: rule.id, ruleIndex: item.ruleIndex, ruleActionIndex: action.actionIndex, id: action.id, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }
-          if (channel === 'agent/pre-step' && point.waterfallPosition === 'default') injections.get(moduleId).ruleActions.push(entry)
-          else handlers.push(entry)
-          if (handler.resultTextPlan !== undefined) {
-            const observe = (exec, reason) => options.onOutcome?.({ moduleId, ruleId: rule.id, actionId: action.id,
-              channel: 'tool:results', definitionRevision: rule.definitionRevision, agentId: exec?.agent?.id ?? options.agent?.id,
-              outcome: reason === undefined ? 'hit' : 'unavailable', identityOutcome: reason === undefined ? 'matched' : 'target-mismatch',
-              ...(reason === undefined ? {} : { reason }) })
-            handler.resultTextPlan.onUnavailable = (reason, exec) => observe(exec, reason)
-            handler.resultTextPlan.onApplied = exec => observe(exec)
-          }
-          created.push(entry)
-          return () => {}
-        }
-        let dispose
-        try { dispose = bind(item, on) }
-        catch (error) { throw sourceError(error, moduleId) }
-        if (typeof dispose?.miss === 'function') {
-          for (const entry of created) entry.miss = dispose.miss
-        }
-        releases.push(dispose)
-      }
-      flushLayers()
-      if (!handlers.length) continue
-      options.collectPoint(point, handlers)
-    }
-    const promotion = options.promotion
-    const preStep = [...injections.values()]
-      .filter(source => source.configs.length || source.ruleActions.length)
-      .map(source => createPreStepSource({
-        sourceId: source.sourceId,
-        ctx,
-        configs: source.configs,
-        ruleActions: source.ruleActions,
-        onOutcome: options.onOutcome === undefined ? undefined : report => options.onOutcome({ moduleId: source.moduleId, ...report }),
-        promotion,
-      }))
-    if (preStep.length) releases.push(options.registerPreStep(preStep))
-  } catch (error) {
-    for (const dispose of releases.reverse()) { try { dispose?.() } catch {} }
-    throw error
-  }
-  return () => {
-    for (const dispose of releases.splice(0).reverse()) { try { dispose?.() } catch {} }
-  }
-}
 
 export function createRuleRuntime(ctx, options = {}) {
   const warnOnce = options.warnOnce ?? createWarnOnce(ctx, options.plugin ?? 'rule-engine')
@@ -205,7 +38,7 @@ export function createRuleRuntime(ctx, options = {}) {
   let registeredCoordinator = initialCoordinator
   let active = true
   let records = new Map()
-  let points = new Map()
+  let schedule = scheduleActions([], [])
   const sectionPresentation = createSectionPresentation(ctx, () => layers?.sectionNames() ?? [])
   const listeners = new Map()
   const ruleOwners = new WeakMap()
@@ -250,83 +83,51 @@ export function createRuleRuntime(ctx, options = {}) {
       }, { prepend: true })
     } catch (error) { releaseMemo(); releaseMemo = undefined; throw error }
   }
-  const mount = source => {
-    const record = { source, points: [], text: [], personas: [], subagentParams: [], hostControls: hostControls.source(), dispose: undefined }
-    for (const rule of source.rules) hostControls.bind(rule, source.moduleId)
-    for (const rule of source.rules) bindResultTextDependencies(rule, source.moduleId, options.onOutcome)
-    for (const rule of source.rules) {
-      const params = rule.actions.filter(action => action.kind === 'subagent-params').map(action => ({ action,
-        dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)) }))
-      if (params.length === 0) continue
-      rule.subagentAvailable = (entry, frame) => params.every(({ action, dependent }) => !dependent.has(entry.ruleActionId ?? entry.id)
-        || !frame.subagentConflicts?.has(`${action.tool}/${action.provider}`) && subagentParamsStatus(ctx, action,
-          frame.args[frame.channel === 'system-prompt/assemble' ? 1 : 0], options.agent).available)
-    }
-    for (const rule of source.rules) ruleOwners.set(rule, source.moduleId)
-    record.dispose = mountSources(ctx, [source], {
-      ...options, warnOnce, promotionPool: pool, promotion,
-      registerPreStep(sources) {
-        const installed = []
-        const dispose = () => {
-          for (const item of installed) if (standalone.get(item.sourceId) === item) {
-            standalone.delete(item.sourceId)
-            registrations.get(item.sourceId)?.()
-            registrations.delete(item.sourceId)
-          }
-        }
-        try {
-          ensureFallback()
-          for (const item of sources) {
-            if (standalone.has(item.sourceId)) throw new TypeError(`prompt-tool: duplicate pre-step source ${item.sourceId}`)
-            standalone.set(item.sourceId, item)
-            installed.push(item)
-            const coordinator = coordinatorOf()
-            if (coordinator !== undefined) {
-              try { registrations.set(item.sourceId, register(coordinator, item)) }
-              catch (error) { throw sourceError(error, source.moduleId) }
-            }
-          }
-          return dispose
-        } catch (error) { dispose(); throw error }
-      },
-      collectPoint(point, handlers) { record.points.push({ point, handlers }) },
-      collectPersona(entry) { record.personas.push(entry) },
-      collectSubagentParams(entry) { record.subagentParams.push(entry) },
-      collectHostControl(entry) { return hostControls.collect(record, entry) },
-      collectText(point, configs) {
-        for (const config of configs) { config.runtimePoint = point; record.text.push(config) }
-      },
-    })
-    return record
-  }
-  const publishPoints = () => {
-    const next = new Map()
-    let rebindSections = false
-    const add = (point, entry) => {
-      const key = pointKey(point)
-      const value = next.get(key) ?? { point, handlers: [] }
-      value.handlers.push(entry)
-      next.set(key, value)
-    }
-    for (const record of records.values()) for (const { point, handlers } of record.points) for (const entry of handlers) add(point, entry)
-    for (const { channel, handler, config } of layers?.entries() ?? []) {
-      const point = { ...config.runtimePoint, channel }
-      add(point, { handler, sequence: config.runtimeOrder, sourceModuleId: config.sourceModuleId, ruleIndex: config.runtimeRuleIndex, ruleActionIndex: config.ruleActionIndex ?? 0 })
-    }
-    for (const [key, value] of next) {
-      value.handlers.sort(compareEntries)
-      if (value.handlers.some(entry => !entry.toolSurface) && !listeners.has(key)) {
-        if (value.point.channel === 'system-prompt/assemble' && value.point.waterfallPosition === 'outermost') rebindSections = true
-        listeners.set(key, ctx.on(value.point.channel,
-          pointHandler(ctx, value.point, () => (points.get(key)?.handlers ?? []).filter(entry => !entry.toolSurface), warnOnce, report, () => active,
-            (context, assembly) => options.externalAssembly === true || releaseAssembly !== undefined
-              ? assemblyFrame(context, assembly) : ruleFrame('system-prompt/assemble', [assembly, context], warnOnce, ctx, report)),
-          value.point.waterfallPosition === 'outermost' ? { prepend: true } : undefined))
+  const bindings = createRuleBindings(ctx, {
+    ...options, plugin: options.plugin ?? 'rule-engine', warnOnce, promotionPool: pool,
+    hostControls, owners: ruleOwners,
+    registerPreStep(moduleId, configs, ruleActions) {
+      ensureFallback()
+      const sourceId = moduleSourceId(moduleId)
+      const source = createPreStepSource({
+        sourceId, ctx, configs, ruleActions, promotion,
+        onOutcome: options.onOutcome && (event => options.onOutcome({ moduleId, ...event })),
+      })
+      const coordinator = coordinatorOf()
+      if (coordinator !== undefined) {
+        try { registrations.set(sourceId, register(coordinator, source)) }
+        catch (error) { throw sourceError(error, moduleId) }
       }
+      standalone.set(sourceId, source)
+      return () => {
+        if (standalone.get(sourceId) !== source) return
+        standalone.delete(sourceId)
+        registrations.get(sourceId)?.()
+        registrations.delete(sourceId)
+      }
+    },
+  })
+
+  const publishPoints = () => {
+    let rebindSections = false
+    for (const [key, { point }] of schedule.points) {
+      if (listeners.has(key)) continue
+      const prepend = point.waterfallPosition === 'outermost'
+      if (point.channel === 'system-prompt/assemble' && prepend) rebindSections = true
+      listeners.set(key, ctx.on(point.channel,
+        dispatchEvent(ctx, point, () => schedule.points.get(key)?.handlers ?? [], warnOnce, report, () => active,
+          (context, assembly) => options.externalAssembly === true || releaseAssembly !== undefined
+            ? assemblyFrame(context, assembly) : ruleFrame('system-prompt/assemble', [assembly, context], warnOnce, ctx, report)),
+        prepend ? { prepend: true } : undefined))
+    }
+    for (const [key, off] of listeners) {
+      if (schedule.points.has(key)) continue
+      off()
+      listeners.delete(key)
     }
     if (rebindSections) sectionPresentation.bind()
-    points = next
   }
+
   let persona
   const releasePersona = current => {
     if (current === undefined) return
@@ -371,7 +172,7 @@ export function createRuleRuntime(ctx, options = {}) {
     }
   }
   const preparePersona = (context = {}, preview = false) => {
-    const entries = [...records.values()].flatMap(record => record.personas).sort(compareEntries)
+    const entries = schedule.personas
     if (entries.length === 0 && persona === undefined && options.persona === undefined) return undefined
     context = context.agent === undefined ? { agent: options.agent, ...context } : context
     context.signal?.throwIfAborted()
@@ -416,7 +217,7 @@ export function createRuleRuntime(ctx, options = {}) {
     context = context.agent === undefined ? { agent: options.agent, ...context } : context
     const frame = assemblyFrame(context)
     frame.ignoreSubagentDependency = preview
-    const entries = [...records.values()].flatMap(record => record.subagentParams).sort(compareEntries)
+    const entries = schedule.subagentParams
     const selected = entries.filter(entry => actionMatches(entry, frame))
     frame.ignoreSubagentDependency = false
     const plan = []
@@ -440,63 +241,53 @@ export function createRuleRuntime(ctx, options = {}) {
         ...(outcome === 'unavailable' ? { reason: conflict ? `委派深度 maxDepth conflict: ${entry.action.tool}/${entry.action.provider}` : status.reason } : {}) }
     }) }
   }
+  const needsAssembly = () => runtime.needsProgramRoot() || schedule.replacesContexts || schedule.personas.length > 0
+
+  const activate = sources => {
+    records = bindings.synchronize(sources)
+    hostControls.reset()
+    const text = [...records.values()].flatMap(record => record.text)
+    if (text.length > 0) layers ??= createLayerRuntime(ctx, warnOnce, { agent: options.agent, turnStopBudgets: new Map(), sourceError })
+    layers?.replace(text)
+    schedule = scheduleActions(records.values(), layers?.entries() ?? [])
+    const preflight = () => ruleFrame('system-prompt/assemble', [{}, { agent: options.agent }], warnOnce, ctx)
+    hostControls.preflight(preflight, 'before')
+    prepareSubagentParams({}, true)
+    hostControls.preflight(preflight, 'after')
+    const personaPlan = preparePersona({}, true)
+    publishPoints()
+    if (options.externalAssembly !== true && releaseAssembly === undefined && needsAssembly()) {
+      const scope = scopeOf(ctx)
+      releaseAssembly = installToolStepAssembly(ctx, {
+        knows: agent => active && needsAssembly()
+          && (options.agent === undefined ? scope === undefined || scopeChainOf(agent).includes(scope) : agent === options.agent),
+        ensureFresh: async () => {},
+        assemble: (context, invoke) => { runtime.prepareAssembly(context); return invoke() },
+        prepareToolSurface: context => runtime.prepareToolSurface(context),
+        settlePresentation: (assembly, context) => runtime.settlePresentation(assembly, context),
+        settle: (assembly, context) => runtime.settleToolSurface(assembly, context),
+      })
+    }
+    if (personaPlan !== undefined) commitPersona(personaPlan)
+    bindings.commit()
+  }
+
+  let accepted = []
   const runtime = {
     replace(sources) {
       if (!active) throw new Error('rule runtime disposed')
+      if (sources.length === accepted.length && sources.every((source, i) =>
+        source.moduleId === accepted[i].moduleId && source.rules === accepted[i].rules)) return
       validateDeliverySources(sources)
-      const desired = new Map()
-      for (const source of sources) {
-        if (desired.has(source.moduleId)) throw sourceError(new TypeError(`duplicate rule source ${source.moduleId}`), source.moduleId)
-        desired.set(source.moduleId, source)
-      }
-      const old = records
-      const changed = [...old.values()].filter(record => desired.get(record.source.moduleId)?.rules !== record.source.rules)
-      if (changed.length === 0 && sources.length === old.size && [...old.keys()].every((id, index) => id === sources[index].moduleId)) return
-      for (const record of changed) record.dispose()
-      const created = []
       try {
-        const next = new Map()
-        for (const source of sources) {
-          let record = old.get(source.moduleId)
-          if (record?.source.rules !== source.rules) {
-            record = mount(source)
-            created.push(record)
-          }
-          next.set(source.moduleId, record)
-        }
-        records = next
-        hostControls.reset()
-        hostControls.preflight(() => ruleFrame('system-prompt/assemble', [{}, { agent: options.agent }], warnOnce, ctx), 'before')
-        prepareSubagentParams({}, true)
-        hostControls.preflight(() => ruleFrame('system-prompt/assemble', [{}, { agent: options.agent }], warnOnce, ctx), 'after')
-        const personaPlan = preparePersona({}, true)
-        const text = [...records.values()].flatMap(record => record.text)
-        if (text.length > 0) layers ??= createLayerRuntime(ctx, warnOnce, { agent: options.agent, turnStopBudgets: new Map(), sourceError })
-        layers?.replace(text)
-        publishPoints()
-        if (options.externalAssembly !== true && releaseAssembly === undefined
-          && ([...points.values()].some(point => point.handlers.some(entry => entry.toolSurface || entry.toolDescription || entry.contextReplacement || entry.handler.resultTextPlan !== undefined)) || [...records.values()].some(record => record.personas.length > 0 || record.subagentParams.length > 0 || hostControls.has(record)))) {
-          const scope = scopeOf(ctx)
-          releaseAssembly = installToolStepAssembly(ctx, {
-            knows: agent => active && ([...points.values()].some(point => point.handlers.some(entry => entry.toolSurface || entry.toolDescription || entry.contextReplacement || entry.handler.resultTextPlan !== undefined)) || [...records.values()].some(record => record.personas.length > 0 || record.subagentParams.length > 0 || hostControls.has(record)))
-              && (options.agent === undefined ? scope === undefined || scopeChainOf(agent).includes(scope) : agent === options.agent),
-            ensureFresh: async () => {},
-            assemble: (context, invoke) => { runtime.prepareAssembly(context); return invoke() },
-            prepareToolSurface: context => runtime.prepareToolSurface(context),
-            settlePresentation: (assembly, context) => runtime.settlePresentation(assembly, context),
-            settle: (assembly, context) => runtime.settleToolSurface(assembly, context),
-          })
-        }
-        if (personaPlan !== undefined) commitPersona(personaPlan)
+        activate(sources)
+        accepted = sources.map(({ moduleId, rules }) => ({ moduleId, rules }))
       } catch (error) {
-        for (const record of created.reverse()) record.dispose()
-        records = new Map(old)
-        try {
-          for (const record of changed) records.set(record.source.moduleId, mount(record.source))
-          layers?.replace([...records.values()].flatMap(record => record.text))
-          publishPoints()
-        } catch (restoreError) {
-          throw Object.assign(new AggregateError([error, restoreError], `rule source replacement and recovery failed: ${String(error.message)}; ${String(restoreError.message)}`), { sourceModuleId: error.sourceModuleId })
+        try { activate(accepted) }
+        catch (restoreError) {
+          throw Object.assign(new AggregateError([error, restoreError],
+            `rule source replacement and recovery failed: ${error.message}; ${restoreError.message}`),
+          { sourceModuleId: error.sourceModuleId, recoveryFailed: true })
         }
         throw error
       }
@@ -509,7 +300,7 @@ export function createRuleRuntime(ctx, options = {}) {
       const delegation = prepareSubagentParams(context)
       if (step != null) { step.subagentParams = delegation.values; step.subagentObservations = delegation.observations }
       if (step != null) {
-        const entries = [...points.values()].flatMap(point => point.handlers.filter(entry => entry.handler.resultTextPlan !== undefined)).sort(compareEntries)
+        const entries = schedule.resultEdits
         const frames = new WeakMap()
         const plans = entries.map(entry => Object.freeze({
           ...entry.handler.resultTextPlan, owner: resultTextOwner, entry,
@@ -518,7 +309,7 @@ export function createRuleRuntime(ctx, options = {}) {
             let frame = frames.get(exec)
             if (frame === undefined) {
               frame = ruleFrame('tools/post-execute', [exec, result], warnOnce, ctx, report)
-              frame.subject = { ...frame.subject, model: step.modelSelection?.model }
+              frame.subject.model = step.modelSelection?.model
               frames.set(exec, frame)
             }
             return actionMatches(entry, frame)
@@ -527,7 +318,7 @@ export function createRuleRuntime(ctx, options = {}) {
         step.resultTextPlans = Object.freeze([...(step.resultTextPlans ?? []).filter(plan => plan.owner !== resultTextOwner), ...plans]
           .sort((a, b) => compareEntries(a.entry, b.entry)))
       }
-      const descriptions = [...points.values()].flatMap(point => point.handlers.filter(entry => entry.toolDescription)).sort(compareEntries)
+      const descriptions = schedule.descriptions
       if (descriptions.length > 0) {
         const frame = assemblyFrame(context)
         if (step != null) step.toolDescriptionSource ??= step.toolSet.view(context.agent)
@@ -570,11 +361,11 @@ export function createRuleRuntime(ctx, options = {}) {
       }
     },
     needsProgramRoot() {
-      return [...points.values()].some(point => point.handlers.some(entry => entry.toolSurface || entry.toolDescription || entry.handler.resultTextPlan !== undefined))
+      return schedule.toolSurfaces.length > 0 || schedule.descriptions.length > 0 || schedule.resultEdits.length > 0
         || [...records.values()].some(record => record.subagentParams.length > 0 || hostControls.has(record))
     },
     prepareToolSurface(context) {
-      const handlers = [...points.values()].flatMap(point => point.handlers.filter(entry => entry.toolSurface)).sort(compareEntries)
+      const handlers = schedule.toolSurfaces
       if (handlers.length === 0) return
       const frame = assemblyFrame(context)
       const step = toolStepFor(context)
@@ -588,7 +379,7 @@ export function createRuleRuntime(ctx, options = {}) {
     async settlePresentation(assembly, context) {
       const frame = assemblyFrame(context, assembly)
       let result = assembly
-      const handlers = [...points.values()].flatMap(point => point.handlers.filter(entry => entry.toolSurface)).sort(compareEntries)
+      const handlers = schedule.toolSurfaces
       for (const entry of handlers) {
         if (!active) break
         if (!actionMatches(entry, frame)) { entry.miss?.(frame); continue }
@@ -621,12 +412,13 @@ export function createRuleRuntime(ctx, options = {}) {
       releaseAssembly?.()
       releasePersona(persona)
       persona = undefined
-      for (const record of records.values()) record.dispose()
+      bindings.dispose()
       records.clear()
       layers?.dispose()
       for (const release of listeners.values()) release()
       listeners.clear()
-      points.clear()
+      schedule = scheduleActions([], [])
+      accepted = []
       releaseFallback?.()
       releaseMemo?.()
       hostControls.dispose()

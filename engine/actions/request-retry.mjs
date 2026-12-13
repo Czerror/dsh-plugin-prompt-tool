@@ -3,7 +3,7 @@ import { subjectOf } from '../conditions/subject.mjs'
 import { loadTemplate } from '../schema.mjs'
 import { claimRequest, refusalRetryStream } from '../refusal-retry.mjs'
 
-function retryTextOf(action, plugin, promptConfigOptions) {
+export function retryTextOf(action, plugin, promptConfigOptions) {
   const label = labelOf(action)
   if (action.text !== undefined && typeof action.text !== 'string') throw new TypeError(`${plugin}: ${label}.text must be a string`)
   if (action.templateFile !== undefined && typeof action.templateFile !== 'string') throw new TypeError(`${plugin}: ${label}.templateFile must be a string`)
@@ -24,17 +24,22 @@ const retryTexts = new WeakMap()
 
 function claimRetryText(scope, label, text, plugin, warnOnce) {
   const current = retryTexts.get(scope) ?? new Map()
-  for (const [other, existing] of current) {
-    if (existing === text) continue
-    warnOnce(`${plugin}: request-retry ${label} conflicts with ${other} — 保留先到的重试正文，异值候选不注册`)
-    return undefined
-  }
-  current.set(label, text)
+  const owners = current.get(text) ?? new Set()
+  const owner = { label }
+  owners.add(owner)
+  current.set(text, owners)
   retryTexts.set(scope, current)
-  return () => {
-    current.delete(label)
+  const active = () => current.values().next().value === owners && owners.has(owner)
+  if (!active()) {
+    const first = current.values().next().value.values().next().value
+    warnOnce(`${plugin}: request-retry ${label} conflicts with ${first.label} — 保留先到的重试正文，等待冲突来源撤回`)
+  }
+  const release = () => {
+    if (!owners.delete(owner) || owners.size !== 0) return
+    current.delete(text)
     if (current.size === 0) retryTexts.delete(scope)
   }
+  return { active, release }
 }
 
 export function prepareRequestRetry(action, plugin, promptConfigOptions) {
@@ -44,22 +49,23 @@ export function prepareRequestRetry(action, plugin, promptConfigOptions) {
     throw new TypeError(`${plugin}: ${label} needs text or a non-empty templateFile — 空重试正文等于没有重试`)
   }
   return (ctx, { on, collect, take, warnOnce }) => {
-    const release = claimRetryText(ctx, label, retryText, plugin, warnOnce)
-    if (release === undefined) return
-    collect(release)
-    collect(on('llm/stream', (options, next) => {
+    const claim = claimRetryText(ctx, label, retryText, plugin, warnOnce)
+    collect(claim.release)
+    const retry = (options, next) => {
+      if (!claim.active() || options?.purpose !== undefined || options?.signal?.aborted) return next()
+      let llm, admitted
       try {
-        if (options?.purpose !== undefined || options?.signal?.aborted) return next()
         const agent = subjectOf('llm/stream', [options], warnOnce, ctx).agent
-        if (!take({ agent })) return next()
-        const llm = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm
-        if (typeof llm?.stream !== 'function' || !claimRequest(options)) return next()
-        return refusalRetryStream({ options, first: next(), warnOnce,
-          retryStream: () => retryThrough(llm, options, retryText) })
+        llm = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm
+        admitted = typeof llm?.stream === 'function' && take({ agent }) && claimRequest(options)
       } catch (error) {
         warnOnce(`${plugin}: request-retry action ${label} failed: ${String(error?.message ?? error)}`)
-        return next()
       }
-    }))
+      const first = next()
+      return admitted ? refusalRetryStream({ options, first, warnOnce,
+        retryStream: () => retryThrough(llm, options, retryText) }) : first
+    }
+    retry.available = claim.active
+    collect(on('llm/stream', retry))
   }
 }

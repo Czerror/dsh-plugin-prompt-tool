@@ -1,0 +1,66 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { PreparedAssembly } from './prepare-module.ts'
+import type { PreparedCapability } from './assemble.ts'
+
+export interface Registration {
+  capability: PreparedCapability
+  owners: PreparedAssembly[]
+}
+
+export function sameProvider(a: PreparedCapability, b: PreparedCapability): boolean {
+  return a.id === b.id && a.mode === b.mode && isDeepStrictEqual(a.config, b.config) && isDeepStrictEqual(a.tools, b.tools)
+}
+
+function delegateTargets(capability: PreparedCapability) {
+  if (capability.use !== 'plugin.custom-tools' || !Array.isArray(capability.config.tools)) return []
+  return capability.config.tools.flatMap(tool =>
+    tool.enabled !== false && tool.execute.kind === 'delegate' ? [String(tool.execute.tool)] : [])
+}
+
+export function planRegistrations(sources: PreparedAssembly[]): Map<string, Registration> {
+  const requests = new Map<string, Registration>()
+  const provides = new Map<string, string>()
+  for (const source of sources) {
+    for (const capability of source.modules) {
+      if (capability.mode === 'disable') continue
+      const owner = capability.shared ? null : source.moduleId
+      const key = JSON.stringify([owner, capability.id, capability.mode === 'inherit'])
+      const current = requests.get(key)
+      if (current) {
+        if (!sameProvider(current.capability, capability)) {
+          throw new Error(`能力 ${capability.use} 配置冲突，来源模块 ${current.owners.map(item => item.moduleId).join('、')}、${source.moduleId}`)
+        }
+        current.owners.push(source)
+        continue
+      }
+      if (capability.mode !== 'inherit') {
+        for (const name of capability.tools) {
+          const provider = provides.get(name)
+          if (provider && (capability.use !== 'plugin.retrieval' || requests.get(provider)!.capability.use !== 'plugin.retrieval')) {
+            const other = requests.get(provider)!
+            throw new Error(`工具 ${name} 重复，来源模块 ${other.owners[0]!.moduleId}、${source.moduleId}`)
+          }
+          provides.set(name, key)
+        }
+      }
+      requests.set(key, { capability, owners: [source] })
+    }
+  }
+  const ordered = new Map<string, Registration>()
+  const visiting = new Set<string>()
+  const visit = (key: string): void => {
+    if (ordered.has(key)) return
+    const entry = requests.get(key)!
+    if (visiting.has(key)) throw new Error(`模块工具委派存在循环依赖，涉及 ${entry.owners[0]!.moduleId}`)
+    visiting.add(key)
+    for (const target of delegateTargets(entry.capability)) {
+      const provider = provides.get(target)
+      if (provider && provider !== key) visit(provider)
+    }
+    visiting.delete(key)
+    ordered.set(key, entry)
+  }
+  for (const [key, entry] of requests) if (entry.capability.use === 'plugin.presentation') visit(key)
+  for (const key of requests.keys()) visit(key)
+  return ordered
+}
