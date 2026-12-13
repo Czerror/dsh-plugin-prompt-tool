@@ -11,7 +11,10 @@ const mentionsSkill = (text: unknown) => typeof text === 'string' && /\bskill_(?
 const skillTool = (name: unknown) => name === 'skill_search' || name === 'skill_load'
 
 function referencesSkills(action: CompiledRuleAction): boolean {
-  if (action.kind === 'tool-visibility') return Array.isArray(action.allow) && action.allow.some(skillTool)
+  if (action.kind === 'tool-visibility') {
+    const deny = Array.isArray(action.deny) ? action.deny : []
+    return Array.isArray(action.allow) && action.allow.some(name => skillTool(name) && !deny.includes(name))
+  }
   if (action.kind === 'persona') return mentionsSkill(action.prefix) || mentionsSkill(action.suffix)
   if (action.kind === 'assembly' && record(action.target)) {
     const { toolDescriptions, skillDescriptions, sections, contexts } = action.target
@@ -32,11 +35,21 @@ function referencesSkills(action: CompiledRuleAction): boolean {
   if (['append-context', 'request-retry', 'inbox-prepend'].includes(action.kind)) return mentionsSkill(action.text)
   const config = action.compiledConfig
   if (!config || config.enabled === false) return false
-  if (Array.isArray(config.texts) && config.texts.some(mentionsSkill)) return true
-  if (config.strategy !== 'placeholder' || !record(config.params)) return false
-  const params = config.params
-  if (config.fill === 'instruction-hint') return [params.text, params.messageTemplate, params.globalTemplate, params.projectTemplate, params.suffixTemplate].some(mentionsSkill)
-  return (!Array.isArray(config.texts) || !config.texts.length) && mentionsSkill(params.text)
+  const texts = Array.isArray(config.texts) ? config.texts : []
+  if (config.strategy !== 'placeholder') return texts.some(mentionsSkill)
+  const params = record(config.params) ? config.params : {}
+  if (config.fill === 'instruction-hint') {
+    const override = typeof params.text === 'string' ? params.text.trim() : texts.join('\n').trim()
+    if (texts.length && config.layer === 'pre-step') return texts.some(mentionsSkill)
+    if (override) return mentionsSkill(override)
+    if (typeof params.file === 'string' && params.file.trim()) return false
+    const templates = [params.scope !== 'global' && params.projectTemplate, params.scope !== 'project' && params.globalTemplate]
+    return templates.some(mentionsSkill) || (templates.some(value => typeof value === 'string' && value.trim()) && mentionsSkill(params.suffixTemplate))
+  }
+  if (!['skill-catalog', 'tool-catalog', 'env-facts'].includes(String(config.fill))) return false
+  if (texts.length) return texts.some(mentionsSkill)
+  if (typeof params.text !== 'string' || !params.text.trim()) return false
+  return mentionsSkill(params.text) || (config.fill === 'skill-catalog' && params.emptyBehavior === 'text' && mentionsSkill(params.emptyText))
 }
 
 export function enabledRuleAudiences(spec: ModuleSpec) {
