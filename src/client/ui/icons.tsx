@@ -22,6 +22,14 @@ import type { SVGProps } from 'react'
  * SOFTWARE.
  */
 type IconProps = SVGProps<SVGSVGElement>
+export const IconTerminalOutlineRegular = (props: IconProps) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+  <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+  <path d="m4.5 6 2 2-2 2M8.5 10h3" />
+</svg>
+export const IconToolsOutlineRegular = (props: IconProps) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+  <path d="M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M1.5 8.5h13M5 8v2m6-2v2" />
+  <rect x="1.5" y="5" width="13" height="8.5" rx="1.5" />
+</svg>
 export const IconAddOutlineRegular = (props: IconProps) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
   <path d="M8 2v12M2 8h12" stroke="currentColor" strokeLinecap="round" />
 </svg>

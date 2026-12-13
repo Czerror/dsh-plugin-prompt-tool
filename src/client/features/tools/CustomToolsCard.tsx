@@ -3,7 +3,7 @@ import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
-import { IconAddOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { ToolsEditorDraft, WorkspaceDrafts } from '../../data/workspace-drafts.ts'
@@ -133,14 +133,14 @@ export function useCustomToolsEditor(props: {
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
       <div className={styles.customToolActions}>
-        <h4>{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
-        {props.onChooseTemplate !== undefined && <Button variant="outline" disabled={disabled || saving}
-          aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
-          onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
+        <h4><IconToolsOutlineRegular />{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
         <Button ref={createButton} disabled={disabled || saving} data-action-hint=""
           aria-label={t('main.newBlankTool')} onClick={createTool}>
           <IconAddOutlineRegular />{t('main.newBlankToolButton')}
         </Button>
+        {props.onChooseTemplate !== undefined && <Button variant="outline" disabled={disabled || saving}
+          aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
+          onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
       </div>
       {!props.disabled && !loading && !loadError && <p className={styles.toolHint}>
         {t(undeclared ? 'customTools.firstSave' : 'customTools.hint')}

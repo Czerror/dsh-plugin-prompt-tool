@@ -1,4 +1,16 @@
-.toolPanel { min-inline-size: 0; }
+.toolPanel {
+  min-inline-size: 0;
+  border: 1px solid var(--pt-border);
+  border-radius: var(--dsw-radius-sm, 8px);
+  padding: 0 8px 8px;
+}
+.toolPanel > .customToolActions {
+  padding: 2px 4px 2px 8px;
+  margin: 0 -8px 6px;
+  border-block-end: 1px solid var(--pt-border);
+  border-radius: 7px 7px 0 0;
+  background: var(--pt-fill);
+}
 .toolPanel .customToolActions h4 {
   display: flex;
   gap: 7px;
@@ -6,13 +18,14 @@
   margin-block: 0;
   font: var(--pt-section-heading);
 }
+.toolPanel h4 svg { color: var(--pt-muted); }
 .toolPanel > .customToolActions button { gap: 4px; padding-inline: 7px; }
 .toolPanel > .customToolActions button[aria-haspopup=dialog] {
   background: var(--pt-floating-panel);
   border-color: var(--pt-border);
   font: inherit;
 }
-.toolHint { margin: 2px 0 0; color: var(--pt-muted); font: inherit; overflow-wrap: anywhere; }
+.toolHint { margin: 0; color: var(--pt-muted); font: inherit; overflow-wrap: anywhere; }
 .customToolsFields,
 .customToolForm {
   display: flex;
@@ -34,43 +47,36 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
-.customToolChoice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
-.customToolChoice small { color: var(--pt-muted); font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
-.customToolChoice > small { flex: none; max-width: 45%; padding: 0 6px; border-radius: 5px; background: var(--pt-selected); }
-.customToolChoice > span::before {
+.customToolChoice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
+.customToolChoice small { color: var(--pt-muted); font-size: 12px; }
+.customToolChoice > small { flex: none; max-width: 50%; }
+.customToolChoice > small::before {
   content: "";
   display: inline-block;
   width: 6px;
   height: 6px;
-  margin-inline-end: 6px;
+  margin-inline-end: 5px;
   vertical-align: 1px;
   border: 1px solid currentColor;
   border-radius: 50%;
 }
-.customToolChoice[data-enabled=true] > span::before { border-color: var(--pt-success); background: var(--pt-success); }
-.customToolList .customToolChoice[aria-pressed=true] { background: var(--pt-fill); }
-.customToolList:has(> li:only-child) .customToolChoice[aria-pressed=true] { border-end-start-radius: 0; border-end-end-radius: 0; }
+.customToolChoice[data-enabled=true] > small::before { border-color: var(--pt-success); background: var(--pt-success); }
+.customToolList .customToolChoice[aria-pressed=true] {
+  background: var(--pt-selected);
+  outline: 1px solid var(--pt-border-strong);
+  outline-offset: -1px;
+  small { color: color-mix(in srgb, var(--pt-text) 82%, var(--pt-selected)); }
+}
 .toolPanel .customToolList .customToolChoice:focus-visible,
-.jsonField summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
+.jsonField summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .customToolActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .customToolActions > :first-child { margin-inline-end: auto; overflow-wrap: anywhere; }
 .toolCount { color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.customToolForm > .customToolActions { gap: 2px; padding: 3px 6px; background: var(--pt-fill); border-radius: 8px; }
-.customToolList:has(> li:only-child) + .customToolForm > .customToolActions { margin-top: -6px; border-start-start-radius: 0; border-start-end-radius: 0; }
+.customToolForm > .customToolActions { gap: 2px; }
 .customToolForm > .customToolActions button:not([role=switch], [data-danger]) { color: var(--pt-muted); }
 .customToolToggle { display: flex; align-items: center; gap: 6px; font: 12px/18px system-ui, sans-serif; }
 .up { rotate: 180deg; }
 .customToolForm button[data-danger] { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--pt-text)); }
-@media (pointer: fine) {
-  @container (min-width: 350px) {
-    .customToolsFields:has(> .customToolList > li:only-child) {
-      position: relative;
-      .customToolChoice[aria-pressed=true] { padding-inline-end: 176px; min-height: 36px; border-radius: 8px; }
-      .customToolForm > .customToolActions { position: absolute; inset: 4px 4px auto auto; padding: 0; margin: 0; background: transparent; }
-      .customToolToggle > span:first-child { display: none; }
-    }
-  }
-}
 .customToolForm .inlineField {
   display: grid;
   grid-template-columns: var(--pt-label-width) minmax(0, 1fr);
@@ -82,87 +88,37 @@
   p[role=alert] { grid-column: 1 / -1; }
   textarea { display: block; font: inherit; }
 }
-.customToolForm :is(.inlineField, .parameterRow) :is(input, button[aria-haspopup]) {
+.customToolForm :is(.inlineField, .parameterRow) :is(input, button[aria-haspopup=menu]) {
   width: 100%;
   min-width: 0;
   max-width: none;
   padding-inline: 8px;
   background: var(--pt-fill);
   border-color: var(--pt-border);
-  border-radius: 5px;
+  border-radius: var(--dsw-radius-sm, 8px);
   &:hover:not(:disabled) { border-color: var(--pt-border-strong); }
   &[aria-invalid=true] { border-color: var(--pt-danger); }
 }
 .customToolForm textarea { min-height: 48px; padding: 5px 8px; }
-.parameters { padding-block-start: 4px; border-block-start: 1px solid var(--pt-border); }
+.parameters { padding-top: 4px; border-top: 1px solid var(--pt-border); }
 .parameterRow {
-  --control-height: 28px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px auto var(--control-height);
-  align-items: center;
-  gap: 6px 8px;
-  .parameterName { font-family: ui-monospace, monospace; }
-  .customToolToggle { grid-column: 3 / -1; justify-self: end; min-block-size: var(--control-height); white-space: nowrap; }
-  .parameterDescription { grid-column: 1 / -2; }
-  > button[data-danger] { justify-self: end; }
-  > [role=alert] { grid-column: 1 / -1; }
-}
-.parameters .parameterRow :is(input, button[aria-haspopup]) {
-  min-block-size: var(--control-height);
-  block-size: var(--control-height);
-}
-.parameters .parameterRow button[aria-haspopup] { gap: 4px; padding-inline: 8px 5px; font: inherit; }
-.parameterRow + .parameterRow { border-block-start: 1px solid var(--pt-border); padding-block-start: 6px; }
-@container (max-width: 280px) {
-  .parameterRow {
-    grid-template-columns: minmax(0, 1fr) 88px;
-    .parameterDescription { grid-area: 2 / 1 / 3 / -1; }
-    .customToolToggle { grid-area: 3 / 1; justify-self: start; }
-    > button[data-danger] { grid-area: 3 / 2; }
-  }
-}
-.jsonRow { border-block-start: 1px solid var(--pt-border); padding-block-start: 4px; }
-.jsonRow + .jsonRow { border-block-start: 0; padding-block-start: 0; }
-.jsonField summary {
-  display: flex;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding-inline: 4px 8px;
-  border-radius: 5px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-  list-style: none;
-  &::-webkit-details-marker { display: none; }
-  svg { flex: none; color: var(--pt-muted); rotate: -90deg; }
-  &:hover { background: var(--pt-hover); }
 }
-.jsonBadge { flex: none; margin-inline-start: auto; color: var(--pt-muted); }
-.jsonField summary[aria-describedby] .jsonBadge {
-  color: var(--pt-danger);
-  &::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-inline-end: 5px;
-    vertical-align: 1px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-}
-.jsonField[open] summary svg { rotate: none; }
-.jsonField[open] textarea { display: block; min-height: 88px; margin-block: 4px; font-family: ui-monospace, monospace; }
-.jsonRow + [data-control=number] { border-block-start: 1px solid var(--pt-border); padding-block-start: 6px; }
+.parameterRow > input { grid-column: span 2; }
+.parameterRow > input:first-child + * { grid-column: span 2; justify-self: end; }
+.parameterRow + .parameterRow { border-top: 1px solid var(--pt-border); padding-top: 6px; }
+.jsonField summary { min-height: 28px; align-content: center; cursor: pointer; font: 500 12px/18px system-ui, sans-serif; }
+.jsonField summary:hover { color: var(--pt-accent); }
 @media (pointer: fine) {
-  .toolPanel .customToolForm :is(input, button[aria-haspopup]) { min-block-size: 28px; }
+  .toolPanel .customToolForm :is(input, button[aria-haspopup=menu]) { min-block-size: 28px; }
 }
 @media (pointer: coarse) {
-  .parameterRow { --control-height: 44px; }
   .toolPanel :is(input, button), .jsonField summary { min-block-size: 44px; }
   .toolPanel .customToolActions button, .toolPanel .parameterRow button { min-inline-size: 44px; }
 }
 @media (forced-colors: active) {
-  .customToolList .customToolChoice[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
-  .customToolList .customToolChoice[aria-pressed=true] > span { font-weight: 600; }
+  .customToolList .customToolChoice[aria-pressed=true] { outline-color: Highlight; font-weight: 600; }
 }
