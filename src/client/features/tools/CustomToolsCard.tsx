@@ -133,7 +133,7 @@ export function useCustomToolsEditor(props: {
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
       <div className={styles.customToolActions}>
-        <h4>{t('customTools.aria')}</h4>
+        <h4>{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
         <Button ref={createButton} disabled={disabled || saving} data-action-hint=""
           aria-label={t('main.newBlankTool')} onClick={createTool}>
           <IconAddOutlineRegular />{t('main.newBlankToolButton')}
@@ -142,8 +142,9 @@ export function useCustomToolsEditor(props: {
           aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
           onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
       </div>
-      {!props.disabled && <p className={styles.configFieldHint}>{t('customTools.hint')}</p>}
-      {undeclared && !props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.firstSave')}</p>}
+      {!props.disabled && !loading && !loadError && <p className={styles.configFieldHint}>
+        {t(undeclared ? 'customTools.firstSave' : 'customTools.hint')}
+      </p>}
       {props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.readonly')}</p>}
       {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
       {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button variant="outline"

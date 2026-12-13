@@ -6,6 +6,7 @@ import styles from './controls.module.css'
 type TagInputBaseProps = {
   id?: string
   label: string
+  inlineLabel?: string
   hint?: string
   error?: string
   placeholder?: string
@@ -73,7 +74,7 @@ export function TagInput(props: TagInputProps): ReactNode {
           aria-label={label}
           aria-invalid={props.error ? true : undefined}
           aria-describedby={props.error ? `${id}-error` : undefined}
-          placeholder={tags.length === 0 ? (placeholder ?? '输入后回车添加') : undefined}
+          placeholder={tags.length === 0 || props.inlineLabel ? (placeholder ?? '输入后回车添加') : undefined}
           disabled={disabled}
           spellCheck={false}
           onCompositionStart={() => { composing.current = true }}
@@ -93,8 +94,8 @@ export function TagInput(props: TagInputProps): ReactNode {
     </div>
   )
   const field = (
-    <div className={styles.settingRowStack}>
-      <span className={styles.settingCopy}><label htmlFor={id}><strong>{label}</strong></label>{hint && hintMode !== 'tooltip' && <small>{hint}</small>}</span>
+    <div className={props.inlineLabel ? styles.inlineTags : styles.settingRowStack}>
+      <span className={styles.settingCopy}><label htmlFor={id}><strong>{props.inlineLabel ?? label}</strong></label>{hint && hintMode !== 'tooltip' && <small>{hint}</small>}</span>
       {hint && hintMode === 'tooltip' ? <HintTooltip label={hint}>{control}</HintTooltip> : control}
       {props.error && <small id={`${id}-error`} className={styles.configFieldError} role="alert">{props.error}</small>}
     </div>

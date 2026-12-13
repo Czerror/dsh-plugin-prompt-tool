@@ -123,7 +123,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   if (definition.kind === 'string-list') {
     const kinds = definition.options?.join(', ')
     return <div data-param-key={param} data-param-kind={definition.kind} data-control="list">
-      <TagInput id={id} label={label} hintMode="tooltip" hint={kinds ? t('param.kindHint', { kinds }) : hint}
+      <TagInput id={id} label={label} inlineLabel={t('param.approval')} hintMode="tooltip" hint={kinds ? t('param.kindHint', { kinds }) : hint}
         placeholder={t('param.addKind')} removeLabel={tag => t('param.removeKind', { tag })}
         error={error && kinds ? t('param.invalidKind', { kinds }) : error}
         value={String(value ?? '')} disabled={disabled}

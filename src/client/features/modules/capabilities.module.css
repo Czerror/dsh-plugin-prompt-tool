@@ -65,5 +65,5 @@
 .state[data-state=saved] { justify-self: start; }
 .state:is([data-state=waiting], [data-state=conflict], [data-state=unavailable]) { color: var(--pt-warn); }
 @media (pointer: coarse) {
-  .body select, .fields input, .tools label, .entry summary, .draftBar button { min-block-size: 44px; }
+  .body select, .fields input, .tools label, .entry summary, .body .draftBar button { min-block-size: 44px; }
 }

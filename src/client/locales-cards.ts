@@ -6,10 +6,10 @@ export const CARDS_ZH = {
   'modelRoute.idle.host': '未设置：选择模型（当前继承宿主默认 {model}）',
 
 
-  'customTools.aria': '自定义工具编辑',
+  'customTools.aria': '自定义工具',
   'customTools.fieldsAria': '自定义工具配置',
   'customTools.hint': '离开时保存有效修改。在「配置能力」核对范围和审批要求。',
-  'customTools.firstSave': '首次保存将写入工具定义。',
+  'customTools.firstSave': '离开时保存有效修改，首次保存会创建工具定义。',
   'customTools.disabled': '已停用',
   'customTools.readonly': '该模块工具只读：system 模块，或模块写入关闭／该模块不可编辑时不能编辑或保存。',
   'customTools.loading': '正在读取自定义工具…',
@@ -180,10 +180,10 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'modelRoute.idle.subagent': 'Not set: choose a model (blank inherits the current subagent request)',
   'modelRoute.idle.host': 'Not set: choose a model (currently inheriting host default {model})',
 
-  'customTools.aria': 'Custom tool editor',
+  'customTools.aria': 'Custom tools',
   'customTools.fieldsAria': 'Custom tool configuration',
   'customTools.hint': 'Valid changes save when you leave the editor. For catalog modules, check scope and approvals in Configure capabilities.',
-  'customTools.firstSave': 'The first save writes the tool definitions.',
+  'customTools.firstSave': 'Valid edits save on exit. The first save creates the tool definitions.',
   'customTools.disabled': 'Disabled',
   'customTools.readonly': 'The tools of this module are read-only for system modules, or when module writing is off or the module is not editable.',
   'customTools.loading': 'Reading custom tools…',
