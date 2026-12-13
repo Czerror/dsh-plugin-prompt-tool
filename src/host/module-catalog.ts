@@ -13,7 +13,7 @@ import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
-import { loadModuleDefinition, readModuleDefinitionExport, restoreModuleRules } from './module-slices.ts'
+import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
 import { withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
@@ -95,14 +95,14 @@ function restoreModuleDefinition(root: string, id: string): void {
     const file = join(dir, MODULE_DEFINITION_FILE)
     if (modulePathExists(file)) return
     const identity = moduleDirectoryIdentity(dir)
-    const definition = readModuleDefinitionExport(dir)
+    const snapshot = loadValidatedModuleDefinition(dir)
+    const definition = serializeModuleDefinition(snapshot)
     const stage = mkdtempSync(join(dir, '.module-definition-'))
     try {
       const candidate = join(stage, MODULE_DEFINITION_FILE)
       writeFileSync(candidate, definition.text, 'utf8')
-      if (moduleDirectoryIdentity(dir) !== identity || readModuleDefinitionExport(dir).revision !== definition.revision) {
-        throw new Error('补齐期间模块目录或规则已变化')
-      }
+      if (moduleDirectoryIdentity(dir) !== identity) throw new Error('补齐期间模块目录已变化')
+      assertModuleDefinitionCurrent(snapshot)
       linkSync(candidate, file)
     } finally {
       rmSync(stage, { recursive: true, force: true })
@@ -119,11 +119,11 @@ export function ensureModuleSeed(root = userModulesDir(), warn?: (message: strin
       if (blocked.has(entry.id)) continue
       try {
         if ('broken' in entry) throw new Error(entry.broken)
-        const hasDefinition = modulePathExists(join(entry.dir, MODULE_DEFINITION_FILE))
         if (!modulePathExists(join(entry.dir, RULES_DIR))) {
-          if (!hasDefinition) throw new Error('缺少 module.yml 和 rules/')
           restoreModuleRules(entry.dir)
-        } else if (!hasDefinition) restoreModuleDefinition(root, entry.id)
+          if (!modulePathExists(join(entry.dir, RULES_DIR))) throw new Error('缺少 module.yml 和 rules/')
+        }
+        if (!modulePathExists(join(entry.dir, MODULE_DEFINITION_FILE))) restoreModuleDefinition(root, entry.id)
       } catch (error) {
         warn?.(`prompt-tool: 模块 ${entry.id} 补齐失败：${String((error as Error).message ?? error)}`)
       }

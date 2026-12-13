@@ -1,21 +1,27 @@
 import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
-import { MODULE_DEFINITION_FILE, modulesDir } from './paths.ts'
+import { MODULE_DEFINITION_FILE, RULES_DIR, isRulesSwapStage, modulesDir } from './paths.ts'
 import { assertModuleDirectory, assertModuleId, assertModuleTree, setModuleDefinitionId } from './module-install.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir } from './module-dirs.ts'
 import { renderComposition } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, readModuleDefinitionExport } from './module-slices.ts'
+import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, serializeModuleDefinition } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { installModuleDirectory, leftoverStageWarning } from './module-install-transaction.ts'
 
-export const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
+const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
+
+export function isModuleRuntimeArtifact(path: string): boolean {
+  const root = path.split('/')[0]!
+  const lower = root.toLowerCase()
+  return lower === RULES_DIR || LEGACY_ARTIFACTS.includes(lower) || isRulesSwapStage(root)
+}
 
 interface WriteModuleOptions {
   modulesRoot: string
@@ -59,10 +65,7 @@ export function buildModuleCandidate(
   const builtin = findModuleDir(packageModulesDir(), basename(source))
   const isBuiltin = builtin !== undefined && resolve(source) === resolve(builtin)
   const renamed = targetId !== basename(source)
-  const includesAsset = (name: string): boolean => {
-    const root = name.toLowerCase()
-    return root !== MODULE_DEFINITION_FILE && root !== 'rules' && !LEGACY_ARTIFACTS.includes(root)
-  }
+  const includesAsset = (name: string): boolean => name.toLowerCase() !== MODULE_DEFINITION_FILE && !isModuleRuntimeArtifact(name)
   const copyAssets = (): void => {
     if (renamed) copyBuiltinModuleAssets(candidate, basename(source))
     for (const entry of readdirSync(source, { withFileTypes: true })) {
@@ -87,14 +90,14 @@ export function buildModuleCandidate(
         || before.mtimeNs !== after.mtimeNs || after.isSymbolicLink()) throw new Error('复制期间模块定义或附件发生变化')
     }
   } else doc = withModuleLock(dirname(source), basename(source), () => {
-    options.checkSource?.(loadModuleDefinition(source))
     const before = directoryVersionOf(source, includesAsset)
     if (before === null) throw new Error('复制来源模块不存在')
-    const definition = readModuleDefinitionExport(source)
+    const snapshot = loadValidatedModuleDefinition(source)
+    options.checkSource?.(snapshot)
+    const definition = serializeModuleDefinition(snapshot)
     copyAssets()
-    if (directoryVersionOf(source, includesAsset) !== before || readModuleDefinitionExport(source).revision !== definition.revision) {
-      throw new Error('复制期间模块定义或附件发生变化')
-    }
+    if (directoryVersionOf(source, includesAsset) !== before) throw new Error('复制期间模块定义或附件发生变化')
+    assertModuleDefinitionCurrent(snapshot)
     return parseDocument(definition.text, { logLevel: 'silent' })
   })
   finalizeModuleCandidate(candidate, targetId, doc, agentsText, { ...options, builtinSource: isBuiltin ? builtin : undefined })

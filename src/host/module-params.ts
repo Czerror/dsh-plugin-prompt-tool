@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleFacts, ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
-import { buildEngineModuleParams as buildModuleConfigsFromParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
+import { buildEngineModuleParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec } from './module-spec.ts'
@@ -30,7 +30,7 @@ export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, un
   }
   return params
 }
-export { buildModuleConfigsFromParams }
+
 function rowDisabled(value: unknown): boolean {
   if (value === undefined || value === null || value === false) return false
   if (value === true) return true
@@ -149,7 +149,7 @@ export function resolveModuleFacts(
   for (const [id, config] of Object.entries(spec.moduleConfigs ?? {})) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
-  const generated = buildModuleConfigsFromParams(params)
+  const generated = buildEngineModuleParams(params)
   for (const [id, config] of Object.entries(generated)) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
@@ -188,7 +188,7 @@ export function readModuleFacts(target: string, moduleRoot?: string): ModuleFact
 export function renderComposition(spec: ModuleSpec, runtime: Record<string, unknown>, templateDir?: string,
   read?: (file: string, encoding: 'utf8') => string): string {
   const params = resolveModuleParams(spec, runtime)
-  const merged: Record<string, Record<string, unknown>> = buildModuleConfigsFromParams(params)
+  const merged = buildEngineModuleParams(params)
   for (const [id, cfg] of Object.entries(spec.moduleConfigs ?? {})) {
     merged[id] = { ...cfg, ...merged[id] }
   }

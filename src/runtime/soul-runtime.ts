@@ -1,5 +1,5 @@
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText, digest } from './soul-delivery.ts'
-import { namedRuleFileStamp } from '../host/module-local-state.ts'
+import { namedRuleFileStamp } from '../host/module-write.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'

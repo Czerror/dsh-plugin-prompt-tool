@@ -84,7 +84,7 @@ test('请求只改有效控制项，保留已选模型和推理强度并报告�
 test('切换同模块的其他规则保留系统段的注册顺位，诊断仍使用装配时的设置版本', async t => {
   const { moduleRoot } = isolatedHome('rule-order-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
   const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const id = 'order'
@@ -96,7 +96,7 @@ test('切换同模块的其他规则保留系统段的注册顺位，诊断仍�
   const extra = { id: 'other', then: [{ id: 'pass', kind: 'stream-output' }] }
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, capabilities: [{ use: 'plugin.rules' }], rules: [extra, section] }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => [id] })
   t.after(() => assembly.dispose())
   await assembly.settled()
@@ -129,7 +129,7 @@ test('切换同模块的其他规则保留系统段的注册顺位，诊断仍�
 test('模块与动作按同一 Agent 判定独占系统段，仅拒绝同一受众的多段声明', async t => {
   const { moduleRoot } = isolatedHome('section-owners-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const install = (id, moduleAudience, sectionAudience) => {
     const dir = join(moduleRoot, id)
@@ -139,7 +139,7 @@ test('模块与动作按同一 Agent 判定独占系统段，仅拒绝同一受�
       id, capabilities: [{ use: 'plugin.rules', audience: moduleAudience }],
       rules: [{ id: 'section', then: [{ id: 'insert', kind: 'inject-text', config }] }],
     }))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
   }
   install('leader', 'main')
   install('worker', undefined, 'subagent')
@@ -164,7 +164,7 @@ test('模块与动作按同一 Agent 判定独占系统段，仅拒绝同一受�
 test('模块共享搜索工具并独立撤回，停用工具只影响指定受众的后续声明', async t => {
   const { moduleRoot } = isolatedHome('registered-tools-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const child = (await ctx.agents.create({ sessionId: 'worker', meta: { delegationDepth: 1 },
     agentOptions: { provider: 'local', model: 'baseline', subagentDepth: 1 } })).agent
@@ -176,7 +176,7 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
       ? { use: 'plugin.tool-search', mode: 'disable', audience: 'subagent' }
       : { use: 'plugin.tool-search' }
     writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, name: id, capabilities: [declaration], rules: [] }))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
   }
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => enabled })
   t.after(() => assembly.dispose())
@@ -229,7 +229,7 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
 test('候选冲突不能恢复已停用的来源，局部编辑保留其余工具定义并拒绝循环委派', async t => {
   const { moduleRoot } = isolatedHome('tool-owners-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const tool = (id, target) => ({
     id, name: id, description: id, parameters: {},
@@ -241,7 +241,7 @@ test('候选冲突不能恢复已停用的来源，局部编辑保留其余工�
     mkdirSync(dir, { recursive: true })
     const definition = { id, name: id, modules: [], customTools }
     writeFileSync(join(dir, 'module.yml'), JSON.stringify(definition))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
     return tools => commitModuleDefinition(loadModuleDefinition(dir), JSON.stringify({ ...definition, customTools: tools }))
   }
   install('disabled', [tool('retired')])
@@ -270,7 +270,7 @@ test('候选冲突不能恢复已停用的来源，局部编辑保留其余工�
 test('单项撤权先于其他能力的冲突检测，回退和重试均不恢复已撤工具', async t => {
   const { moduleRoot } = isolatedHome('revoke-capability-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
   const setup = (id, capabilities, initialRules = []) => {
@@ -278,7 +278,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
     mkdirSync(dir, { recursive: true })
     const content = (rows, rules = []) => JSON.stringify({ id, capabilities: [...rows, { use: 'plugin.rules' }], rules })
     writeFileSync(join(dir, 'module.yml'), content(capabilities, initialRules))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
     return (rows, rules) => commitModuleDefinition(loadModuleDefinition(dir), content(rows, rules))
   }
   const todo = { use: 'official.todo' }
@@ -363,7 +363,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
 test('目录移除已限定受众和审批的工具后，保留的工具定义及参数不能自行重新授权', async t => {
   const { moduleRoot } = isolatedHome('remove-custom-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition, loadModuleDefinition, commitModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules, loadModuleDefinition, commitModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
   const { ctx, agent } = await startRuleAgent(t, moduleRoot)
   const dir = join(moduleRoot, 'custom')
@@ -375,7 +375,7 @@ test('目录移除已限定受众和审批的工具后，保留的工具定义�
   const section = { id: 'scoped', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'SCOPED' } }] }
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'custom', capabilities: [mainOnly, mainRules], rules: [section],
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['shell'] } } }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const child = (await ctx.agents.create({ sessionId: 'other', meta: { delegationDepth: 1 },
     agentOptions: { provider: 'local', model: 'fixture', subagentDepth: 1 } })).agent
   const enabled = ['custom']
@@ -421,7 +421,7 @@ test('目录移除已限定受众和审批的工具后，保留的工具定义�
   mkdirSync(preset)
   const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
   writeFileSync(join(preset, 'module.yml'), JSON.stringify({ id: 'native', capabilities: [presentation('native')] }))
-  materializeModuleDefinition(preset)
+  restoreModuleRules(preset)
   enabled.push('native')
   writeFileSync(join(moduleRoot, 'local.md'), 'fixture')
   const execute = async () => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [

@@ -51,24 +51,22 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         tx.write(200, { ok: true, value: { overrides: global ? readGlobalLayerSettingsSafe(userModulesDir()).params : runtime.readParamOverrides(dir), ...(global ? {} : { effective: runtime.readParamEffective(dir) }) } })
         return
       }
-      if (record.overrides !== undefined && !isRecord(record.overrides)) {
+      const rawOverrides = record.overrides
+      if (!isRecord(rawOverrides)) {
         tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'overrides must be an object' })
         return
       }
       if (!global && runtime.gate(tx, 'paramOverrides').authorize() === undefined) return
-      const rawOverrides = record.overrides as Record<string, unknown> | undefined
-      if (rawOverrides !== undefined) {
-        const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
-        if (unknownKeys.length > 0) {
-          tx.write(400, {
-            ok: false,
-            code: 'overrides-unknown-key',
-            message: `未知引擎参数键：${unknownKeys.join(', ')}`,
-          })
-          return
-        }
+      const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
+      if (unknownKeys.length > 0) {
+        tx.write(400, {
+          ok: false,
+          code: 'overrides-unknown-key',
+          message: `未知引擎参数键：${unknownKeys.join(', ')}`,
+        })
+        return
       }
-      const valueErrors = rawOverrides !== undefined ? validateEngineParamValues(rawOverrides) : []
+      const valueErrors = validateEngineParamValues(rawOverrides)
       if (valueErrors.length > 0) {
         tx.write(400, {
           ok: false,
@@ -78,13 +76,8 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         return
       }
       try {
-        if (global) writeGlobalLayerSettings(userModulesDir(), rawOverrides ?? {})
-        else saveModuleParams(
-          moduleRoot,
-          templateName,
-          rawOverrides,
-          undefined,
-        )
+        if (global) writeGlobalLayerSettings(userModulesDir(), rawOverrides)
+        else saveModuleParams(moduleRoot, templateName, rawOverrides)
         const publication = record.rebuild === false
           ? published()
           : await runtime.schedulePublication(global ? undefined : basename(dir))

@@ -11,7 +11,7 @@ const {
 } = await import('../../src/shared/bridge-contract.ts')
 const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
 const { bridgeTransaction } = await import('../../src/runtime/bridge-transaction.ts')
-const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
 const bridgeDisposers = []
 test.after(() => {
   for (const dispose of bridgeDisposers) dispose()
@@ -149,7 +149,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const subjectDir = join(userModulesDir(), 'module-name-subject')
   mkdirSync(subjectDir, { recursive: true })
   writeFileSync(join(subjectDir, 'module.yml'), 'id: module-name-subject\nname: 原名\nmodules: []\nrules: []\n', 'utf8')
-  materializeModuleDefinition(subjectDir)
+  restoreModuleRules(subjectDir)
   const handlers = register({
     moduleDirectory: (id) => id === 'module-name-subject' ? subjectDir : '',
     overridesChanged: async () => { throw new Error('refresh unavailable') },
@@ -197,7 +197,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const rulesFile = join(rulesDir, 'module.yml')
   const rules = ['keep', 'other'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id.toUpperCase() } }] }))
   writeFileSync(rulesFile, JSON.stringify({ id: 'compact-rejection', modules: [], rules }))
-  materializeModuleDefinition(rulesDir)
+  restoreModuleRules(rulesDir)
   writeFileSync(rulesFile, 'id: compact-rejection\nmodules: []\n')
   let publications = 0
   let effectiveGeneration, publicationFailure, failScheduling = true
@@ -401,7 +401,7 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
   const dir = join(userModulesDir(), id)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [] }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
   t.after(runtime.attachSettingsScope(host))
   for (const dispose of registerDefinitions(runtime)) t.after(dispose)

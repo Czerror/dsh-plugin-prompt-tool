@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import { withModuleDefinition } from '../../host/module-definition-edit.ts'
+import { withModuleDefinition } from '../../host/module-slices.ts'
 import { loadModuleSpec } from '../../host/module-spec.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
 import { appendLegacyToolModules, createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'

@@ -19,3 +19,4 @@ export const MODULE_DEFINITION_FILE = 'module.yml'
 export const RULES_DIR = 'rules'
 export const RULES_SETTINGS_FILE = '_settings.yml'
 export const RULES_VARIABLES_FILE = 'variables.yml'
+export const isRulesSwapStage = (name: string): boolean => /^\.rules-swap-[A-Za-z0-9]{6}$/.test(name)

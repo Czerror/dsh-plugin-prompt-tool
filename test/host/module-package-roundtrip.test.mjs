@@ -10,7 +10,7 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
-const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir } = await import('../../src/host/module-slices.ts')
+const { restoreModuleRules, assertModuleDefinitionFormat, loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
@@ -34,7 +34,7 @@ test('旧模块首次在目录添加能力时展示原有隐式声明，读取�
   const options = fixture('legacy-params', source('legacy-params', {
     rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' } },
   }))
-  materializeModuleDefinition(options)
+  restoreModuleRules(options)
   const optionsBefore = readModuleCapabilities(options)
   assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.rules'))
   assert.ok(!optionsBefore.capabilities.some(entry => entry.use === 'plugin.instruction-hint' && entry.mode !== 'disable'))
@@ -44,7 +44,7 @@ test('旧模块首次在目录添加能力时展示原有隐式声明，读取�
     customTools: [{ id: 'lookup', description: 'local', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
       execute: { kind: 'fs', action: 'read', path: 'local.md' } }],
   }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const before = loadValidatedModuleDefinition(dir)
   const current = readModuleCapabilities(dir)
   assert.equal(loadValidatedModuleDefinition(dir).revision, before.revision)
@@ -99,7 +99,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const rootOnly = fixture('root-only')
   const rootSource = readFileSync(join(rootOnly, 'module.yml'), 'utf8')
   const slicesOnly = fixture('slices-only', source('slices-only', { rules: [rule('hello', 'USER EDIT')] }))
-  materializeModuleDefinition(slicesOnly)
+  restoreModuleRules(slicesOnly)
   unlinkSync(join(slicesOnly, 'module.yml'))
   const rulePath = join(slicesOnly, 'rules', 'hello.yml')
   const originalRule = readFileSync(rulePath, 'utf8')
@@ -134,7 +134,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.equal(readFileSync(damagedStage, 'utf8'), 'BROKEN STAGE')
   assert.deepEqual(seeded.created, [healthy], '健康模块继续播种')
   assert.deepEqual(parse(readFileSync(join(moduleRoot, healthy, 'module.yml'), 'utf8')), source(healthy))
-  assert.equal(readRulesDir(rootOnly).contents[0].then[0].config.text, 'SOURCE')
+  assert.equal(loadValidatedModuleDefinition(rootOnly).rules[0].then[0].config.text, 'SOURCE')
   assert.equal(readFileSync(join(rootOnly, 'module.yml'), 'utf8'), rootSource)
   assert.match(readFileSync(join(slicesOnly, 'module.yml'), 'utf8'), /USER EDIT/)
   assert.equal(readFileSync(rulePath, 'utf8'), originalRule)
@@ -155,7 +155,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
       else: [{ id: 'fallback', kind: 'request-retry', templateFile: './assets/notice.txt' }] }],
   }] })
   writeFileSync(join(dir, 'module.yml'), '# owner comment\n' + JSON.stringify(spec))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const rootDefinition = readFileSync(join(dir, 'module.yml'), 'utf8')
   const read = readModuleRules(dir)
   spec.rules[0].then[0].config.text = 'COMMITTED'
@@ -221,12 +221,12 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     const installedRoot = readFileSync(join(copied, 'module.yml'), 'utf8')
     assert.equal(parse(installedRoot).id, id)
     assert.match(installedRoot, /EXTERNAL/)
-    const restored = readRulesDir(copied)
-    assert.equal(restored.contents[0].id, 'hello')
-    assert.deepEqual(restored.contents[0].then, spec.rules[0].then)
-    assert.deepEqual(restored.contents[0].else, spec.rules[0].else)
-    assert.equal(restored.settings.hello.enabled, false)
-    assert.equal(restored.settings.hello.order, 40)
+    const restored = loadValidatedModuleDefinition(copied)
+    assert.equal(restored.rules[0].id, 'hello')
+    assert.deepEqual(restored.rules[0].then, spec.rules[0].then)
+    assert.deepEqual(restored.rules[0].else, spec.rules[0].else)
+    assert.equal(restored.rules[0].enabled, false)
+    assert.equal(restored.configOrder.hello, 40)
     assert.deepEqual(restored.variables, { owner: 'Mia' })
     assert.equal(restored.variablesEnabled, false)
     assert.equal(readFileSync(join(copied, 'assets', 'notice.txt'), 'utf8'), 'NEW TEMPLATE')
@@ -238,6 +238,50 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const withManifest = [...files, { path: 'prompt-tool-package.json', content: JSON.stringify(manifest) }]
   await assert.rejects(expandModuleSource([...withManifest, { path: 'extra.txt', content: 'undeclared' }]), /集合/)
   await assert.rejects(expandModuleSource(withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file)), /摘要/)
+})
+
+test('中断交换先恢复原规则，保留已提交目录，备份有歧义或越界时拒绝回退旧根', () => {
+  const root = join(home, 'swap-recovery')
+  const dir = join(root, 'interrupted')
+  const rules = join(dir, 'rules')
+  const stage = join(dir, '.rules-swap-ABC123')
+  const backup = join(stage, 'previous')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify(source('interrupted')))
+  restoreModuleRules(dir)
+  mkdirSync(stage)
+  fs.cpSync(rules, join(stage, 'rules'), { recursive: true })
+  const file = join(rules, 'hello.yml')
+  const latest = readFileSync(file, 'utf8').replace('SOURCE', 'LATEST')
+  writeFileSync(file, latest)
+  fs.renameSync(rules, backup)
+  ensureModuleSeed(root)
+  assert.equal(readFileSync(file, 'utf8'), latest)
+
+  const stale = join(dir, '.rules-swap-DEF456')
+  mkdirSync(stale)
+  fs.cpSync(rules, join(stale, 'previous'), { recursive: true })
+  writeFileSync(file, latest.replace('LATEST', 'COMMITTED'))
+  restoreModuleRules(dir)
+  assert.equal(readModuleRules(dir).rules[0].then[0].config.text, 'COMMITTED')
+
+  const outside = join(home, 'outside-rules')
+  fs.renameSync(rules, outside)
+  if (existsSync(stale)) fs.renameSync(stale, join(home, 'previous-swap'))
+  const linked = join(dir, '.rules-swap-GHI789')
+  fs.cpSync(outside, join(linked, 'rules'), { recursive: true })
+  symlinkSync(outside, join(linked, 'previous'), 'junction')
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
+  assert.match(readFileSync(join(outside, 'hello.yml'), 'utf8'), /COMMITTED/)
+
+  fs.renameSync(linked, join(home, 'linked-swap'))
+  for (const name of ['.rules-swap-JKL012', '.rules-swap-MNO345']) {
+    fs.cpSync(outside, join(dir, name, 'rules'), { recursive: true })
+    fs.cpSync(outside, join(dir, name, 'previous'), { recursive: true })
+  }
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
 })
 
 test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引用按值展开', async () => {
@@ -378,9 +422,9 @@ test('同名包内模板回退只接受缺失资产，用户覆盖和包内变�
   syncBuiltinESMExports()
   try {
     writeFileSync(packageDefinition, JSON.stringify({ id: 'other-module' }))
-    assert.throws(() => materializeModuleDefinition(dir), /身份不匹配/)
+    assert.throws(() => restoreModuleRules(dir), /身份不匹配/)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
     loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     mkdirSync(join(dir, 'assets'))
@@ -412,7 +456,7 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   const id = 'data-keep', dir = fixture(id)
   mkdirSync(join(dir, 'data'))
   writeFileSync(join(dir, 'data', 'ledger.jsonl'), 'OLD LEDGER\n')
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   writeFileSync(join(dir, 'module.yml'), 'BROKEN EXCHANGE SOURCE')
 
   const preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })

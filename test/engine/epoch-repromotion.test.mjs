@@ -119,8 +119,8 @@ async function world(t) {
   mkdirSync(moduleRoot, { recursive: true })
   writeModuleDefinition(moduleDir)
   patchModule(moduleDir)
-  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
-  materializeModuleDefinition(moduleDir)
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  restoreModuleRules(moduleDir)
 
   const calls = []
   let refusals = 0

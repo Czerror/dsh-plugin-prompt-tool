@@ -3,8 +3,7 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { Document, parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -15,7 +14,7 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { moduleRoot } = isolatedHome('pt-module-rule-tools-')
 const { resolveModuleToolTarget } = await import('../../src/host/module-tool-target.ts')
-const { materializeModuleDefinition, exportModuleDefinitionText } = await import('../../src/host/module-slices.ts')
+const { restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const leaf = (id, text) => ({ id, kind: 'inject-text', config: { text } })
 const original = {
@@ -36,7 +35,7 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   doc.commentBefore = 'module comment'
   doc.getIn(['rules', 0, 'then', 0, 'then', 0, 'config', 'text'], true).comment = 'leaf comment'
   writeFileSync(file, doc.toString())
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const { registerModuleRuleTools } = await import('../../src/runtime/module-rule-tools.ts')
   const shell = await import('../../engine/module-rule-tools.mjs')
   const root = new Context()
@@ -81,7 +80,7 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   editModuleRuleContent(dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
   assert.equal(parse(readFileSync(file, 'utf8')).name, '工作台修改')
   assert.match(readFileSync(file, 'utf8'), /保留作者注释/)
-  assert.equal(parse(exportModuleDefinitionText(dir)).rules[0].name, '工作台修改')
+  assert.equal(parse(readModuleDefinitionExport(dir).text).rules[0].name, '工作台修改')
   assert.equal(fs.existsSync(join(dir, 'module.yml')), false)
   const settingsPath = join(rules, '_settings.yml')
   const settings = parse(readFileSync(settingsPath, 'utf8'))
@@ -107,7 +106,7 @@ test('模块声明的策略目录不能让外部策略通过导入和具名规�
   assert.throws(() => moduleImportPreview(moduleRoot, [{ path: 'module.yml', content }], {}), { code: 'rules-invalid' })
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ ...source, rules: [original] }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const before = readModuleRules(dir)
   assert.throws(() => editModuleRuleContent(dir, { previousId: rule.id, rule }, before.revisions), { code: 'rules-invalid' })
   assert.deepEqual(readModuleRules(dir), before)
@@ -121,28 +120,26 @@ test('改名保留原正文注释，多文件提交失败不改动模块', async
   const authorText = readFileSync(originalPath, 'utf8') + '# 自写注释\n'
   writeFileSync(originalPath, authorText)
   mkdirSync(join(f.dir, 'data'))
-  const privateFile = join(f.dir, 'data', 'private.txt')
+  const privateFile = join(f.dir, 'data', 'private.bin')
   const unownedFile = join(rules, 'unowned.yml')
-  writeFileSync(privateFile, 'PRIVATE')
+  const privateBytes = Buffer.alloc(20 * 1024 * 1024, 0x5a)
+  writeFileSync(privateFile, privateBytes)
+  const identity = statSync(privateFile, { bigint: true }).ino
   writeFileSync(unownedFile, 'unknown: keep\n')
   const request = { expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: { ...before.rules[0], id: 'renamed' } }] }
-  const rename = fs.renameSync
-  const mock = t.mock.method(fs, 'renameSync', (from, to) => {
-    if (to === f.dir && basename(from) === basename(f.dir)) throw new Error('模拟模块目录交换失败')
-    return rename(from, to)
-  })
-  syncBuiltinESMExports()
-  try { assert.throws(() => editModuleRules(f.dir, request), /模拟模块目录交换失败/) }
-  finally { mock.mock.restore(); syncBuiltinESMExports() }
   const target = join(rules, 'renamed.yml')
-  assert.equal(fs.existsSync(target), false)
+  writeFileSync(target, 'reserved: true\n')
+  assert.throws(() => editModuleRules(f.dir, request), { code: 'rules-conflict' })
+  assert.equal(readFileSync(target, 'utf8'), 'reserved: true\n')
   assert.equal(readFileSync(originalPath, 'utf8'), authorText)
-  assert.equal(readFileSync(privateFile, 'utf8'), 'PRIVATE')
+  assert.ok(readFileSync(privateFile).equals(privateBytes))
   assert.equal(readFileSync(unownedFile, 'utf8'), 'unknown: keep\n')
+  fs.unlinkSync(target)
   editModuleRules(f.dir, request)
   assert.match(readFileSync(target, 'utf8'), /自写注释/)
   assert.equal(fs.existsSync(originalPath), false)
-  assert.equal(readFileSync(privateFile, 'utf8'), 'PRIVATE')
+  assert.equal(statSync(privateFile, { bigint: true }).ino, identity)
+  assert.ok(readFileSync(privateFile).equals(privateBytes))
   assert.equal(readFileSync(unownedFile, 'utf8'), 'unknown: keep\n')
 })
 
@@ -161,7 +158,7 @@ test('规则工具完整往返：嵌套/else/来源参数和注释保留，开�
   assert.equal(readFileSync(f.file, 'utf8'), exchange, '保存不能改写交换定义')
   const after = await f.success('module_rules_read', { moduleId: before.moduleId })
   assert.deepEqual(after.rules, [changed], '读取原始声明，不写回编译默认值或投影身份')
-  const text = exportModuleDefinitionText(f.dir)
+  const text = readModuleDefinitionExport(f.dir).text
   for (const comment of ['module comment', 'leaf comment']) assert.ok(text.includes(comment))
   assert.deepEqual(parse(text).configOrder, { mixed: 40 })
   assert.deepEqual(parse(text).variables, { owner: 'KEEP', empty: '' }, '规则保存不覆盖已有变量和空占位')
@@ -172,7 +169,7 @@ test('规则工具完整往返：嵌套/else/来源参数和注释保留，开�
   assert.equal(activated.rules[0].enabled, true)
   const deleted = await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: activated.revisions, edits: [{ previousId: 'mixed', rule: null }] })
   assert.deepEqual(deleted.rules, [])
-  assert.equal(parse(exportModuleDefinitionText(f.dir)).configOrder, undefined)
+  assert.equal(parse(readModuleDefinitionExport(f.dir).text).configOrder, undefined)
   assert.deepEqual(rebuilt, ['roundtrip', 'roundtrip', 'roundtrip', 'roundtrip'])
   const legacy = new Document({ id: 'roundtrip', modules: [], rules: [original], configOrder: { mixed: 40 } }, { version: '1.1' })
   legacy.directives.yaml.explicit = true
@@ -180,11 +177,11 @@ test('规则工具完整往返：嵌套/else/来源参数和注释保留，开�
   mkdirSync(legacyDir)
   legacy.set('id', 'legacy-copy')
   writeFileSync(join(legacyDir, 'module.yml'), legacy.toString())
-  materializeModuleDefinition(legacyDir)
+  restoreModuleRules(legacyDir)
   const versioned = await f.success('module_rules_read', { moduleId: 'legacy-copy' })
   const renamed = { ...versioned.rules[0], name: 'yes' }
   await f.success('module_rules_edit', { moduleId: 'legacy-copy', expectedRevisions: versioned.revisions, edits: [{ previousId: 'mixed', rule: renamed }] })
-  assert.deepEqual(parse(exportModuleDefinitionText(legacyDir)).rules[0], renamed)
+  assert.deepEqual(parse(readModuleDefinitionExport(legacyDir).text).rules[0], renamed)
 })
 
 test('规则工具主语来自参数：不声明拒绝且候选只作提示，声明谁就读写谁、不动别的模块', async t => {
@@ -192,7 +189,7 @@ test('规则工具主语来自参数：不声明拒绝且候选只作提示，�
   const otherDir = join(moduleRoot, 'subject-other'), otherFile = join(otherDir, 'module.yml')
   mkdirSync(otherDir, { recursive: true })
   writeFileSync(otherFile, 'id: subject-other\nmodules: []\nrules: [{ id: body, then: [{ id: text, kind: inject-text, config: { text: OTHER } }] }]\n')
-  materializeModuleDefinition(otherDir)
+  restoreModuleRules(otherDir)
   const primaryBytes = readFileSync(f.file, 'utf8')
   f.targets.ids = ['subject', 'subject-other']
 
@@ -209,7 +206,7 @@ test('规则工具主语来自参数：不声明拒绝且候选只作提示，�
     moduleId: 'subject-other', expectedRevisions: declared.revisions,
     edits: [{ previousId: 'body', rule: { ...declared.rules[0], then: [{ id: 'text', kind: 'inject-text', config: { text: 'OTHER-2' } }] } }],
   })
-  assert.match(exportModuleDefinitionText(otherDir), /OTHER-2/)
+  assert.match(readModuleDefinitionExport(otherDir).text, /OTHER-2/)
   assert.equal(readFileSync(f.file, 'utf8'), primaryBytes, '声明了别的模块就不写本模块')
   assert.equal((await f.call('module_rules_read', { moduleId: 'no-such-module' })).isError, true, '不存在的 id 按存在性校验拒绝')
 })
@@ -249,7 +246,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   const unrelated = readFileSync(untouched, 'utf8')
   writeFileSync(untouched, 'then: [')
   assert.throws(() => readModuleRules(f.dir), /mixed\.yml/)
-  assert.throws(() => exportModuleDefinitionText(f.dir), /mixed\.yml/)
+  assert.throws(() => readModuleDefinitionExport(f.dir), /mixed\.yml/)
   let broken
   try {
     broken = editModuleRuleContent(f.dir, { previousId: second.id, rule: changedSecond }, secondGeneration.revisions)
@@ -278,7 +275,7 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   const pending = await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: changed }] })
   assert.equal(pending.persisted, true)
   assert.equal(pending.publicationPending, true)
-  assert.equal(parse(exportModuleDefinitionText(f.dir)).rules[0].name, 'COMMITTED')
+  assert.equal(parse(readModuleDefinitionExport(f.dir).text).rules[0].name, 'COMMITTED')
   failures = false
   const bytes = readFileSync(f.file, 'utf8')
   const published = await f.success('module_rules_edit', { moduleId: before.moduleId, expectedRevisions: pending.revisions, refreshOnly: true })

@@ -15,7 +15,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as Native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
-import { buildModuleConfigsFromParams, effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
+import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
 import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../../src/client/data/param-overrides.ts'
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
 import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
@@ -138,7 +138,9 @@ test('旧模型字段不能在请求阶段改变已选路由，保留采样参�
   }
   const rules = modelRequestRules(params, warnings)
   assert.deepEqual(rules.map(rule => rule.then[0].patch), [{ temperature: 0.3 }, { maxTokens: 200 }])
-  assert.equal(buildModuleConfigsFromParams(params)['tool-subagent'], undefined)
+  const facts = resolveModuleFacts({ id: 'fixture', capabilities: [] }, params)
+  assert.ok(facts.effectiveConfigs)
+  assert.equal(facts.effectiveConfigs['tool-subagent'], undefined)
   assert.equal(warnings.length, 2)
 })
 

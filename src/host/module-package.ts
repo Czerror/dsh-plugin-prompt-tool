@@ -14,7 +14,7 @@ import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
-import { LEGACY_ARTIFACTS, finalizeModuleCandidate } from './write-module.ts'
+import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity } from './module-install.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
@@ -48,11 +48,6 @@ function ownedFile(path: string): boolean {
 function shareableFile(path: string): boolean {
   const root = path.split('/')[0]!.toLowerCase()
   return !['rules', 'rules.yml', 'agent.cordis.yml', 'triggers.yml', 'memory.md', 'data'].includes(root) && ownedFile(path)
-}
-
-function isRuntimeArtifact(path: string): boolean {
-  const root = path.split('/')[0]!.toLowerCase()
-  return root === 'rules' || LEGACY_ARTIFACTS.includes(root)
 }
 
 type PackageFile = { path: string; bytes: Buffer }
@@ -147,7 +142,7 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
 
 export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
   const normalized = normalizeAssetFiles(files)
-  const prepared = prepareImport(normalized.filter(file => !isRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
+  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
@@ -198,7 +193,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         if (exists) {
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
           for (const entry of readdirSync(target)) {
-            if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isRuntimeArtifact(entry)) continue
+            if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isModuleRuntimeArtifact(entry)) continue
             if (!preserveTree && entry !== 'data') continue
             const path = join(target, entry)
             assertModuleTree(path)

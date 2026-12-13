@@ -101,7 +101,7 @@ export function apply(ctx: Context, configIn: Config): void {
     () => listAdvertisedModels(ctx),
     moduleId => resolveRequestedModuleDir(modulesDir(), moduleId),
     async (moduleId, key, value) => {
-      saveModuleParams(modulesDir(), moduleId, { [key]: value }, undefined)
+      saveModuleParams(modulesDir(), moduleId, { [key]: value })
       await refreshModuleRuntime(moduleId)
     },
     refreshModuleRuntime,

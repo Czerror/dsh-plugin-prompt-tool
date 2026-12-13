@@ -1,9 +1,10 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { isModuleId } from '../shared/module-ids.ts'
 import { assertModuleId, assertModuleTree, canonicalModulesRoot, modulePathExists } from './module-install.ts'
 import { directoryVersionOf } from './preview-revision.ts'
-import { assertPlain, withModuleLock } from './module-write.ts'
+import { assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { isRulesSwapStage, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 
 const installStageName = /^\.(.+)\.install-[A-Za-z0-9]{6}$/
 
@@ -89,6 +90,67 @@ function cleanupStage(stage: string): string | undefined {
   }
 }
 
+export function recoverMissingRules(dir: string): boolean {
+  const rules = join(dir, RULES_DIR)
+  if (modulePathExists(rules)) return false
+  const backups: string[] = []
+  for (const name of readdirSync(dir).filter(isRulesSwapStage)) {
+    const stage = join(dir, name)
+    assertPlain(stage, true)
+    const previous = join(stage, 'previous')
+    if (!modulePathExists(previous)) continue
+    assertPlain(join(stage, RULES_DIR), true)
+    backups.push(previous)
+  }
+  if (!backups.length) return false
+  if (backups.length !== 1) throw new ModuleWriteError('存在多个规则交换备份，无法确定恢复来源', 500)
+  const previous = backups[0]!
+  const stage = dirname(previous)
+  assertPlain(previous, true)
+  assertPlain(join(previous, RULES_SETTINGS_FILE))
+  assertModuleTree(stage)
+  if (modulePathExists(rules)) return false
+  renameSync(previous, rules)
+  if (readdirSync(stage).every(name => name === RULES_DIR)) cleanupStage(stage)
+  return true
+}
+
+function replaceDirectory(target: string, candidate: string, backup: string) {
+  renameSync(target, backup)
+  try {
+    renameSync(candidate, target)
+  } catch (error) {
+    try {
+      renameSync(backup, target)
+    } catch (cause) {
+      return { state: 'recovery-required', backupPath: backup, cause } as const
+    }
+    throw error
+  }
+}
+
+export function swapModuleRules(dir: string, apply: (stage: string) => void, verify: () => void): void {
+  const rules = join(dir, RULES_DIR)
+  assertPlain(rules, true)
+  const rulesVersion = () => directoryVersionOf(dir, name => name === RULES_DIR)
+  const version = rulesVersion()
+  const stage = mkdtempSync(join(dir, '.rules-swap-'))
+  const candidate = join(stage, RULES_DIR)
+  const backup = join(stage, 'previous')
+  let recovery
+  try {
+    cpSync(rules, candidate, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
+    assertModuleTree(candidate)
+    apply(stage)
+    if (rulesVersion() !== version) throw new ModuleWriteError('规则目录已变化，请重新读取', 409, 'rules-conflict')
+    verify()
+    recovery = replaceDirectory(rules, candidate, backup)
+    if (recovery) throw new ModuleWriteError('规则恢复失败，原目录保留在 ' + recovery.backupPath, 500)
+  } finally {
+    if (!recovery) cleanupStage(stage)
+  }
+}
+
 export function installModuleDirectory(options: ModuleInstallCommitOptions): Promise<ModuleInstallOutcome>
 export function installModuleDirectory(options: ModuleInstallOptions): ModuleInstallOutcome
 export function installModuleDirectory(options: ModuleInstallOptions | ModuleInstallCommitOptions): ModuleInstallOutcome | Promise<ModuleInstallOutcome> {
@@ -117,17 +179,8 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
         return { state: 'installed' } as const
       }
       const backup = join(stage, 'previous')
-      renameSync(target, backup)
-      try {
-        renameSync(candidate, target)
-      } catch (error) {
-        try {
-          renameSync(backup, target)
-        } catch (restoreError) {
-          return { state: 'recovery-required', backupPath: backup, cause: restoreError } as const
-        }
-        throw error
-      }
+      const recovery = replaceDirectory(target, candidate, backup)
+      if (recovery) return recovery
       if ('commit' in options) return Promise.resolve().then(options.commit).then(() => ({ state: 'installed' as const }), error => {
         if (error instanceof Error && 'code' in error && error.code === 'unknown-state') return { state: 'recovery-required' as const, backupPath: backup, cause: error }
         try {

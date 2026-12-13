@@ -30,7 +30,7 @@ const { moduleRoot } = isolatedHome('pt-assembly-')
 const { prepareAssembly, createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
 const { mountRuleSources } = await import('../../engine/rule-runtime.mjs')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
+const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
 const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
 const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
@@ -697,7 +697,7 @@ function installFixture(id, definition, files = {}) {
   if (snapshot) commitModuleDefinition(snapshot, text)
   else {
     writeFileSync(join(dir, 'module.yml'), text)
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
   }
   return dir
 }

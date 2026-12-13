@@ -5,11 +5,11 @@ import { resolveRealWithin } from '../../engine/path-safety.mjs'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 
-import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
+import { MODULE_DEFINITION_FILE, RULES_DIR, isRulesSwapStage } from './paths.ts'
 
 export function assertModuleAssetReference(path: string, field: 'composition' | 'templateFile'): void {
   const root = posix.normalize(path.replaceAll('\\', '/')).split('/')[0]!.split(':')[0]!.replace(/[. ]+$/, '').toLowerCase()
-  if (root === MODULE_DEFINITION_FILE || root === RULES_DIR) {
+  if (root === MODULE_DEFINITION_FILE || root === RULES_DIR || isRulesSwapStage(root)) {
     throw new Error(field + ' 不能引用模块交换定义或本地提交文件，请使用独立资产')
   }
 }

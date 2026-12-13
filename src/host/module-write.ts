@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { parseDocument } from 'yaml'
 import type { RuleRevisions } from '../shared/rules.ts'
 import { assertModuleId, canonicalModulesRoot } from './module-install.ts'
+import { RULES_DIR } from './paths.ts'
+import { atomicWriteTextFile } from './text-file.ts'
 
 export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 export const revisionOf = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
@@ -132,4 +134,42 @@ export function withModuleLock<T>(root: string, id: string, action: () => T): T 
     release()
     throw error
   }
+}
+
+export function namedRulesDirectory(directory: string): string {
+  const rules = join(directory, RULES_DIR)
+  assertPlain(rules, true)
+  return rules
+}
+
+export function readNamedRuleBytes(rules: string, name: string): Buffer {
+  const file = join(rules, name)
+  assertPlain(file)
+  return readFileSync(file)
+}
+
+export function namedRuleFileStamp(directory: string, name: string): string {
+  const stat = lstatSync(join(namedRulesDirectory(directory), name), { bigint: true })
+  if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
+}
+
+export function writeNamedRuleFile(directory: string, name: string, text: string): void {
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (stat && !stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  atomicWriteTextFile(file, text)
+}
+
+export function removeNamedRuleFile(directory: string, name: string): void {
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return
+  if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  unlinkSync(file)
+}
+
+export function initializeNamedModuleFiles(directory: string, files: Record<string, string>): void {
+  mkdirSync(join(directory, RULES_DIR))
+  for (const [name, text] of Object.entries(files)) writeNamedRuleFile(directory, name, text)
 }

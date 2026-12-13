@@ -31,7 +31,7 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 const { home, moduleRoot } = isolatedHome('pt-tool-step-')
 const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules } = await import('../../src/host/module-slices.ts')
 
 async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'] }] }], modules = ['rule-engine']) {
   const modulesDirectory = mkdtempSync(join(home, 'step-modules-'))
@@ -52,7 +52,7 @@ async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: '
   mkdirSync(dir)
   const definition = rows => JSON.stringify({ id, name: id, modules: rows, rules })
   writeFileSync(join(dir, 'module.yml'), definition(modules))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const write = (rows = modules) => commitModuleDefinition(loadModuleDefinition(dir), definition(rows))
   const warnings = []
   const runtime = createAgentAssembly(root, { moduleRoot: modulesDirectory, enabledModules: () => [id], warn: error => warnings.push(String(error)) })
@@ -142,7 +142,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
         fill: 'tool-catalog', params: { action: 'narrow' }, text: 'CATALOG {{RESIDENT_TOOLS}}' } },
     ] },
   ] }))
-  materializeModuleDefinition(join(moduleRoot, id))
+  restoreModuleRules(join(moduleRoot, id))
   const root = new Context()
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
@@ -347,7 +347,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     const raw = JSON.stringify({ id, name: id, ...spec })
     if (!enabledIds.includes(id)) {
       writeFileSync(join(dir, 'module.yml'), raw)
-      materializeModuleDefinition(dir)
+      restoreModuleRules(dir)
       enabledIds.push(id)
     } else {
       commitModuleDefinition(loadModuleDefinition(dir), raw)
