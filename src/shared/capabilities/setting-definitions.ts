@@ -32,14 +32,35 @@ export interface EngineParams {
 
 export type EngineParamKey = keyof EngineParams
 
-type AssertKeysEqual<A extends string, B extends string> =
-  Exclude<A, B> extends never
-    ? Exclude<B, A> extends never ? true : false
-    : false
+export const ENGINE_PARAM_LABELS_ZH = {
+  'param.modelProvider': '模型服务商',
+  'param.modelName': '模型',
+  'param.subagentModelProvider': '本地子代理请求服务商',
+  'param.subagentModelName': '本地子代理请求模型',
+  'param.modelReasoningEffort': '思维程度',
+  'param.modelTemperature': '采样温度',
+  'param.modelMaxTokens': '输出上限',
+  'param.subagentReasoningEffort': '子代理思维程度',
+  'param.subagentTemperature': '子代理采样温度',
+  'param.subagentMaxTokens': '子代理输出上限',
+  'param.instructionHint': '指令路径提示',
+  'param.gitBashEnabled': '启用 Git Bash 工具',
+  'param.customToolApprovalKinds': '执行前需用户批准的工具类型',
+  'param.toolPresentationEnabled': '启用工具呈现配置（主/子共用）',
+  'param.mainToolMode': '主会话工具呈现模式',
+  'param.subagentToolMode': '子代理工具呈现模式',
+  'param.gitBashExecutable': 'Git Bash 可执行文件路径',
+  'param.gitBashTimeoutMs': 'Git Bash 超时毫秒数',
+  'param.gitBashMaxOutputBytes': 'Git Bash 最大输出字节数',
+  'param.instructionHintPromoteOn': '指令提示晋升触发',
+  'param.instructionHintIncludeSubagents': '指令提示包含子代理',
+  'param.instructionHintProjectTemplate': '项目文件提示模板',
+  'param.instructionHintGlobalTemplate': '全局文件提示模板',
+  'param.instructionHintSuffixTemplate': '附加提示模板',
+  'param.instructionHintMessageTemplate': '消息提示模板',
+} satisfies Record<`param.${EngineParamKey}`, string>
 
-export type ModuleWriterParams = Partial<EngineParams>
-
-export interface EngineParamValueError {
+interface EngineParamValueError {
   key: string
   message: string
 }
@@ -55,7 +76,7 @@ const FINITE_NUMBER: (value: number) => string | undefined = (value) =>
 const POSITIVE_INTEGER: (value: number) => string | undefined = (value) =>
   Number.isSafeInteger(value) && value > 0 ? undefined : '必须是正整数'
 
-export type EngineParamDefinition = ParamRule & {
+type EngineParamDefinition = ParamRule & {
   card: string
   storageLayer: InjectionPoint
   defaultValue: string | number | boolean | undefined
@@ -108,10 +129,6 @@ export const LEGACY_PARAMETER_NAMES = new Map<string, EngineParamKey>([
 export function parameterName(key: string): EngineParamKey | undefined {
   return Object.hasOwn(ENGINE_PARAM_DEFINITIONS, key) ? key as EngineParamKey : LEGACY_PARAMETER_NAMES.get(key)
 }
-
-export const WRITER_PARAM_KEYS = [...ENGINE_PARAM_KEYS]
-
-const _assertWriterParamsKeys: AssertKeysEqual<typeof WRITER_PARAM_KEYS[number], keyof ModuleWriterParams> = true
 
 export function engineParamList(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String).filter((item) => item.length > 0)

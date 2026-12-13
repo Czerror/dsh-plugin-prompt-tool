@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { pnpmInvocation } from './pnpm.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const REQUIRED_DIRS = ['lib', 'engine', ...['modules', 'skills', 'templates'].filter(name => statSync(join(root, name), { throwIfNoEntry: false })?.isDirectory())]
@@ -77,19 +78,6 @@ const listFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((en
 const quote = (value) => `"${value}"`
 const run = (command, options = {}) => execFileSync(command, { stdio: 'pipe', windowsHide: true, shell: true, ...options })
 
-function isNativeBinary(path) {
-  const fd = openSync(path, 'r')
-  try {
-    const head = Buffer.alloc(4)
-    if (readSync(fd, head, 0, 4, 0) < 4) return false
-    const magic = head.readUInt32BE(0)
-    return magic === 0x7f454c46 || magic === 0xfeedface || magic === 0xfeedfacf
-      || magic === 0xcafebabe || magic === 0xcffaedfe || (head[0] === 0x4d && head[1] === 0x5a)
-  } finally {
-    closeSync(fd)
-  }
-}
-
 const work = mkdtempSync(join(tmpdir(), 'dsh-verify-pack-'))
 try {
   const packDir = join(work, 'pack')
@@ -106,9 +94,8 @@ try {
   const overrides = { ...workspace.overrides, ...Object.fromEntries(Object.entries(devDependencies).filter(([name]) => name.startsWith('@deepseek-ai/'))) }
   writeFileSync(join(project, 'pnpm-workspace.yaml'), JSON.stringify({ overrides }))
   if (!process.env.npm_execpath) throw new Error('请通过 pnpm run verify:pack 使用仓库固定的 pnpm 版本')
-  const pnpm = process.env.npm_execpath
-  const native = /\.exe$/i.test(pnpm) || isNativeBinary(pnpm)
-  execFileSync(native ? pnpm : process.execPath, [...(native ? [] : [pnpm]), 'add', '--allow-build=koffi', join(packDir, tarball)], { cwd: project, stdio: 'pipe', windowsHide: true })
+  const { command, args } = pnpmInvocation(process.env.npm_execpath, ['add', '--allow-build=koffi', join(packDir, tarball)])
+  execFileSync(command, args, { cwd: project, stdio: 'pipe', windowsHide: true })
   const pkg = join(project, 'node_modules/dsh-plugin-prompt-tool')
 
   for (const name of REQUIRED_DIRS) {

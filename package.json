@@ -165,7 +165,7 @@
     "test": "node scripts/run-tests.mjs",
     "rebuild:module-template": "node --conditions=source scripts/rebuild-module-template.mjs",
     "repair:profile": "node scripts/repair-profile.mjs",
-    "verify:ci": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run verify:host && pnpm run verify:pack",
+    "verify:ci": "pnpm run rebuild:module-template --check && pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run verify:host && pnpm run verify:pack",
     "verify:host": "node scripts/verify-host-contracts.mjs",
     "verify:pack": "node scripts/verify-package.mjs"
   },
