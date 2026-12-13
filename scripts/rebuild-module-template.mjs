@@ -39,7 +39,7 @@ const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsW
     if (action.kind === 'request-params') action.patch = { temperature: 0.3, maxTokens: 4096, stop: ['END'] }
   }
   const node = doc.createNode(spec)
-  node.commentBefore = ` ${file} · ${LAYER_LABELS[layer]?.title ?? layer}`
+  node.commentBefore = layer ? ` ${file} · ${LAYER_LABELS[layer]?.title ?? layer}` : ` ${file}`
   return node
 })
 specs.push(doc.createNode({ id: 'example-context-activation', name: '上下文激活条目', enabled: false, layer: 'pre-step',

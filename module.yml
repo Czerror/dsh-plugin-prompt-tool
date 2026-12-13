@@ -397,7 +397,7 @@ rules:
           order: 0
           params:
             action: observe
-  # 80-tool-surface.yml · undefined
+  # 80-tool-surface.yml
   - id: tool-surface-resident
     name: 工具面收窄（核心文件与任务集）
     enabled: false
