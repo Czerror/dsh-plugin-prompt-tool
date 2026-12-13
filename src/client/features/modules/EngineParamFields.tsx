@@ -29,6 +29,10 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
   instructionHintPromoteOn: 'param.promotionTrigger',
   instructionHintIncludeSubagents: 'promotion.subagents',
   toolPresentationEnabled: 'param.enablePresentation',
+  gitBashEnabled: 'modules.group.tool-git-bash',
+  gitBashExecutable: 'param.executable',
+  gitBashTimeoutMs: 'param.timeoutMs',
+  gitBashMaxOutputBytes: 'param.maxOutputBytes',
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {
@@ -78,6 +82,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     const current = (isGlobal ? store.globalParams : store.moduleParamsOf(moduleId ?? ''))[param]
     const reason = validateEngineParamValues({ [param]: current })[0]?.message
     if (reason !== undefined) { writeDraft({ source: String(current ?? ''), text: String(current ?? ''), error: reason }); return }
+    if (definition.kind === 'string-list' && error !== undefined) writeDraft(undefined)
     void (isGlobal ? store.persistGlobalParams() : store.persistParamOverrides(moduleId ?? ''))
   }
   const patch = (next: unknown): void => {
@@ -116,8 +121,12 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   }
   const menuField = definition.kind === 'string' && definition.options !== undefined
   if (definition.kind === 'string-list') {
+    const kinds = definition.options?.join(', ')
     return <div data-param-key={param} data-param-kind={definition.kind} data-control="list">
-      <TagInput id={id} label={label} hint={hint} value={String(value ?? '')} disabled={disabled}
+      <TagInput id={id} label={label} hintMode="tooltip" hint={kinds ? t('param.kindHint', { kinds }) : hint}
+        placeholder={t('param.addKind')} removeLabel={tag => t('param.removeKind', { tag })}
+        error={error && kinds ? t('param.invalidKind', { kinds }) : error}
+        value={String(value ?? '')} disabled={disabled}
         onChange={patch} onCommit={save} />
     </div>
   }
@@ -137,17 +146,21 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
       onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
       onChange={(event) => { writeDraft({ source: String(value ?? ''), text: event.target.value, error: '' }) }}
       onBlur={composition.onBlur} />
+  } else if (param === 'gitBashExecutable') {
+    control = <TextInput id={id} aria-label={label} spellCheck={false} readOnly={disabled} value={String(value ?? '')}
+      onFocus={composition.onFocus} onBlur={composition.onBlur}
+      onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
+      onChange={event => patch(event.target.value)} />
   } else {
     control = <textarea id={id} className={styles.configTextarea} rows={2} aria-label={label} value={String(value ?? '')}
       onFocus={composition.onFocus} onBlur={composition.onBlur}
       onCompositionStart={composition.onCompositionStart} onCompositionEnd={composition.onCompositionEnd}
       readOnly={disabled} onChange={(event) => patch(event.target.value)} />
   }
+  const copy = <span className={styles.settingCopy}>{shortLabel === undefined ? label : t(shortLabel)}</span>
   return <div className={styles.settingRowStack} data-param-key={param} data-param-kind={definition.kind}
     data-control={menuField ? 'select' : definition.kind === 'boolean' ? 'switch' : definition.kind === 'number' ? 'number' : 'text'}>
-    <HintTooltip label={hint}><span className={styles.settingCopy}>
-      <span>{shortLabel === undefined ? label : t(shortLabel)}</span>
-    </span></HintTooltip>
+    {definition.card === 'tool-git-bash' ? copy : <HintTooltip label={hint}>{copy}</HintTooltip>}
     {control}
     {error !== undefined && <small id={`${id}-error`} role="alert">{error}</small>}
     {isGlobal && <PublicationNotice publication={store.publicationOf('global')}

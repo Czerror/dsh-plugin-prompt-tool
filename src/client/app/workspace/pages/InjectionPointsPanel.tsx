@@ -7,6 +7,7 @@ import { canEditModule, moduleDeclares } from '../../../data/module-subject.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../../locales.ts'
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
 import { Button } from '../../../ui/Button.tsx'
+import { IconTrashOutlineRegular } from '../../../ui/icons.tsx'
 import { PublicationNotice } from '../../../ui/PublicationNotice.tsx'
 import { EngineParamField, EngineParamFields, editorGroupSearchText } from '../../../features/modules/EngineParamFields.tsx'
 import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModuleList.tsx'
@@ -36,20 +37,23 @@ type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
   & ModuleActionsPort & NoticePort & ModelsPort & HostApiPort
 
 
-function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
-  const { store, t, moduleId, capabilityId } = props
+function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string; compact: boolean }): ReactNode {
+  const { store, t, moduleId, capabilityId, compact } = props
   const [confirming, setConfirming] = useState(false)
   const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const editable = canEditModule(store.fields, store.meta.modules, moduleId)
+  const remove = {
+    ref: buttonRef,
+    'aria-label': t('modules.layer.removeTitle', { id: capabilityId }),
+    onClick: () => setConfirming(true),
+  }
   return (
     <li className={css.capabilityRow} data-layer-capability={capabilityId}>
-      <span>{t('modules.layer.capability', { id: capabilityId })}</span>
-      {editable && (
-        <Button ref={buttonRef} shape="pill" variant="outline" size="md" data-danger aria-label={t('modules.layer.removeTitle', { id: capabilityId })} onClick={() => setConfirming(true)}>
-          {t('modules.layer.remove')}
-        </Button>
-      )}
+      <span>{compact ? capabilityId : t('modules.layer.capability', { id: capabilityId })}</span>
+      {editable && (compact
+        ? <Button {...remove} icon data-danger data-action-hint=""><IconTrashOutlineRegular /></Button>
+        : <Button {...remove} shape="pill" variant="outline" size="md" data-danger>{t('modules.layer.remove')}</Button>)}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         onRetry={() => { void store.retryModuleCapability(moduleId).then((result) => setPublication(result.publication)) }} />
       {confirming && (
@@ -93,6 +97,7 @@ export function LayerSettingsContent(props: {
   moduleSettings?: { toolsDeclared: boolean }
 }): ReactNode {
   const { store, t, layer } = props
+  const toolPipeline = layer === 'tool-pipeline'
   const moduleId = props.moduleId
   const excluded = props.excludeCapabilities ?? []
   const [creating, setCreating] = useState<readonly string[]>(() => (props.creatingSections ?? []).map(id => `${String(moduleId)}:${id}`))
@@ -147,7 +152,8 @@ export function LayerSettingsContent(props: {
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>
-          <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}</h4>
+          {card !== 'tool-git-bash' && card !== 'tool-config-engine' &&
+            <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}</h4>}
           <div className={css.paramFields} data-layer-param-fields={card}>
             <EngineParamFields store={store} moduleId={moduleId} card={card} t={t} audience={props.audience} instanceId={`${instanceId}-${props.audience ?? 'shared'}-${card}`} />
           </div>
@@ -156,9 +162,13 @@ export function LayerSettingsContent(props: {
       {capabilities.some(card => matches(card.id)) && (
         <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
           <h4 className={css.groupTitle}>{t('modules.layer.assembled')}</h4>
-          <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => kind === 'catalogCapability'
-            ? <li key={id} className={css.capabilityRow} data-layer-capability={id}>{t('modules.layer.capability', { id: byLegacy.get(id)?.use ?? id })}</li>
-            : <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} />)}</ul>
+          <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
+            if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
+            const use = byLegacy.get(id)?.use ?? id
+            return <li key={id} className={css.capabilityRow} data-layer-capability={id}>
+              {toolPipeline ? use : t('modules.layer.capability', { id: use })}
+            </li>
+          })}</ul>
         </section>
       )}
       {assets.map((id) => (
@@ -187,7 +197,6 @@ export function LayerSettingsContent(props: {
             />
           )}
           {id === 'main-model' && <CurrentSessionModel store={store} t={t} />}
-          {id === 'custom-tools' && <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}</h4>}
           {id === 'custom-tools' && (props.toolEditor ?? (
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
               drafts={store.editorDrafts} disabled={!canEdit}

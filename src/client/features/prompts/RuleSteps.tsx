@@ -203,7 +203,8 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        <FormField label={t('triggers.actionType')}><MenuSelect ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
+        <FormField className={action.kind === 'inject-text' ? css.injectionRow : undefined} label={t('triggers.actionType')}>
+          <MenuSelect compact={action.kind === 'inject-text'} ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
           options={props.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
           onChange={kind => {
             const next = props.choices.find(item => item.kind === kind)

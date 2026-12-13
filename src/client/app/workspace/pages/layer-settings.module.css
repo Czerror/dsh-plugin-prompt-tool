@@ -95,3 +95,32 @@
 .capabilityRow > span { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .capabilityRow > button { justify-self: end; }
 .asset { min-width: 0; }
+
+.settings[data-layer-settings-content='tool-pipeline'] {
+  gap: 8px;
+  > :not([hidden], :empty) ~ :is(.group, .asset) { padding-top: 8px; }
+  .paramFields { gap: 6px 8px; }
+  [data-control='list'] input:not(:placeholder-shown) { min-width: min(6ch, 100%); }
+  [data-control='switch'] {
+    flex: 1 0 100%;
+    flex-direction: row;
+    align-items: center;
+    font: 500 13px/20px var(--dsw-font-family, system-ui, sans-serif);
+  }
+  [data-param-key='gitBashExecutable'] input,
+  [data-control='number'] > input {
+    width: 100%;
+    max-width: 100%;
+  }
+  [data-control='number'] { flex: 1 1 7rem; }
+  .capabilities { flex-flow: row wrap; gap: 4px 6px; }
+  .capabilityRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--pt-fill);
+    overflow-wrap: anywhere;
+  }
+}

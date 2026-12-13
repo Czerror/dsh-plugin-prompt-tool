@@ -2,30 +2,64 @@
 .customToolForm {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 .customToolsFields { margin-top: 8px; }
-.customToolList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.customToolList { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .customToolList .customToolChoice {
   justify-content: space-between;
   width: 100%;
   height: auto;
-  padding: 6px 10px;
+  padding: 5px 8px;
+  gap: 8px;
   text-align: start;
-  white-space: normal;
   overflow-wrap: anywhere;
 }
-.customToolChoice[aria-pressed=true] {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-bg-layer-2);
+.customToolChoice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customToolChoice > small { flex: none; max-width: 50%; }
+.customToolList .customToolChoice[aria-pressed=true] {
+  background: var(--pt-selected);
+  outline: 1px solid var(--pt-border-strong);
+  outline-offset: -1px;
 }
+.customToolList .customToolChoice:focus-visible,
+.jsonField summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .customToolForm {
   border-top: 1px solid var(--dsw-alias-border-l2);
-  padding-top: 12px;
+  padding-top: 6px;
 }
-.customToolActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.customToolToggle { display: flex; align-items: center; gap: 8px; }
+.customToolActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.customToolActions > :first-child { margin-inline-end: auto; overflow-wrap: anywhere; }
+.customToolActions h4 { margin-block: 0; color: var(--pt-text); font: 500 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
+.customToolActions:has(h4) { margin-block-end: 4px; }
+.customToolToggle { display: flex; align-items: center; gap: 6px; font: 12px/18px system-ui, sans-serif; }
+.up { rotate: 180deg; }
+.customToolForm button[data-danger] { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--pt-text)); }
+.identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); align-items: end; gap: 8px; }
+.customToolForm input[type=text],
+.customToolForm input:not([type]) { width: 100%; min-width: 0; max-width: none; }
+.customToolForm textarea { min-height: 52px; padding: 6px 8px; }
+.customToolForm .inlineField { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.inlineField [role=alert] { flex-basis: 100%; }
+.customToolForm .inlineField input { width: 12ch; }
+.parameterRow {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 6px;
+}
+.parameterRow > input { grid-column: span 2; }
+.parameterRow > input:first-child + * { grid-column: span 2; justify-self: end; }
+.parameterRow + .parameterRow { border-top: 1px solid var(--pt-border); padding-top: 6px; }
+.jsonField summary { min-height: 28px; align-content: center; cursor: pointer; font: 500 12px/18px system-ui, sans-serif; }
+.jsonField summary:hover { color: var(--pt-accent); }
+@media (pointer: coarse) {
+  .jsonField summary { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .customToolList .customToolChoice[aria-pressed=true] { outline-color: Highlight; font-weight: 600; }
+}

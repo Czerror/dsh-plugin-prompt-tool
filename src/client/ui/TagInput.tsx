@@ -7,6 +7,7 @@ type TagInputBaseProps = {
   id?: string
   label: string
   hint?: string
+  error?: string
   placeholder?: string
   removeLabel?: (tag: string) => string
   disabled?: boolean
@@ -70,6 +71,8 @@ export function TagInput(props: TagInputProps): ReactNode {
           className={styles.tagInputField}
           value={draft}
           aria-label={label}
+          aria-invalid={props.error ? true : undefined}
+          aria-describedby={props.error ? `${id}-error` : undefined}
           placeholder={tags.length === 0 ? (placeholder ?? '输入后回车添加') : undefined}
           disabled={disabled}
           spellCheck={false}
@@ -93,6 +96,7 @@ export function TagInput(props: TagInputProps): ReactNode {
     <div className={styles.settingRowStack}>
       <span className={styles.settingCopy}><label htmlFor={id}><strong>{label}</strong></label>{hint && hintMode !== 'tooltip' && <small>{hint}</small>}</span>
       {hint && hintMode === 'tooltip' ? <HintTooltip label={hint}>{control}</HintTooltip> : control}
+      {props.error && <small id={`${id}-error`} className={styles.configFieldError} role="alert">{props.error}</small>}
     </div>
   )
   return (

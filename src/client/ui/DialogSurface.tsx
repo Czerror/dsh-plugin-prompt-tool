@@ -1,6 +1,7 @@
 import { useId, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from './Button.tsx'
+import { IconCloseFillRegular } from './icons.tsx'
 import { useDismissOnOutsidePointer } from './outside-pointer.ts'
 import { useAnchoredPopoverStyle } from './anchored-popover.ts'
 import { useDialogFocus } from './dialog-focus.ts'
@@ -16,6 +17,7 @@ export function DialogSurface(props: {
   returnFocusRef?: RefObject<HTMLElement | null>
   anchorRef?: RefObject<HTMLElement | null>
   size?: 'wide'
+  compact?: boolean
   footer?: ReactNode
   onClose: () => void
   onEscape?: () => void
@@ -40,6 +42,7 @@ export function DialogSurface(props: {
   const panel = (
     <div
       ref={dialogRef}
+      data-compact={props.compact || undefined}
       className={`${anchored ? styles.templatePopover : styles.templateModal}${props.size === 'wide' ? ` ${styles.templateModalWide}` : ''}`}
       style={anchored ? position ?? { visibility: 'hidden' } : undefined}
       role={props.role ?? 'dialog'}
@@ -60,7 +63,7 @@ export function DialogSurface(props: {
           aria-label={props.closeLabel ?? '关闭'}
           onClick={props.onClose}
         >
-          ×
+          {props.compact ? <IconCloseFillRegular /> : '×'}
         </Button>
       </div>
       {props.description !== undefined && <p id={descriptionId} className={styles.confirmDescription}>{props.description}</p>}
