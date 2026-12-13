@@ -2,7 +2,7 @@ import { RULE_LAYERS, RULE_LAYER_ORDER } from '#rule-engine/registry/injection-l
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { sep } from 'node:path'
-import { parse as parseYaml } from './vendor/yaml/index.js'
+import { parse as parseYaml } from 'yaml'
 import { bindResolver } from './strategies.mjs'
 import { compareConfigSequence } from './order.mjs'
 import { SUBJECT_FIELDS } from './condition-facts.mjs'

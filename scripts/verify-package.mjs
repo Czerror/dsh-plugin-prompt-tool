@@ -11,10 +11,8 @@ const REQUIRED_DIRS = ['lib', 'engine', ...['modules', 'skills', 'templates'].fi
 const REQUIRED_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE']
 
 const SMOKE = `import assert from 'node:assert/strict'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { writeFileSync } from 'node:fs'
 
-const pluginRoot = 'node_modules/dsh-plugin-prompt-tool'
 const retiredPaths = [
   './early',
   './engine/approval-decisions-early.mjs',
@@ -57,11 +55,16 @@ if (inject.join(',') !== [...REQUIRED_INJECT].sort().join(',')) {
 for (const symbol of ['loadPromptTemplates', 'writeModule', 'userModulesDir']) {
   if (typeof plugin[symbol] !== 'function') throw new Error('主入口缺少 ' + symbol)
 }
-const { compileRules, compileRulePlan } = await import(pathToFileURL(join(pluginRoot, 'engine/rule-spec.mjs')).href)
+const { compileRules, compileRulePlan } = await import('dsh-plugin-prompt-tool/engine/rule-spec.mjs')
 const rules = [{ id: 'smoke', then: [{ id: 's', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'context-activation', text: '{{module.get::greeting}}', params: { activation: { scan: 'batch' }, keys: ['hello'], templateEvaluation: true } } }] }]
 const compiled = compileRules(rules)
 assert.equal(structuredClone(compileRulePlan(rules))[0].id, 'smoke')
 if (compiled.length !== 1 || compiled[0].actions.length !== 1) throw new Error('包内引擎编译规则失败')
+writeFileSync(new URL('./notice.yml', import.meta.url), 'text: "pack smoke"')
+const [notice] = compileRules([{ id: 'notice', then: [
+  { id: 'body', kind: 'inject-text', config: { layer: 'pre-step', templateFile: './notice.yml' } },
+] }], { promptConfigOptions: { templateBaseUrl: import.meta.url, templateModuleRoot: new URL('./', import.meta.url) } })
+assert.deepEqual(notice.actions[0].compiledConfig.texts, ['pack smoke'])
 console.log('smoke: 主入口、退役路径与原生规则编译均通过')
 `
 

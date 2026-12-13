@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, writeFileSync, appendFileSync, rmSync, statS
 import { execFile, execFileSync } from 'node:child_process'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parse as parseYaml } from './vendor/yaml/index.js'
+import { parse as parseYaml } from 'yaml'
 import { importHostPackage } from './host-package.mjs'
 import { resolveRealWithin } from './path-safety.mjs'
 import { validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.mjs'
