@@ -1,29 +1,8 @@
 import type { RuleEditorMeta as RuntimeRuleEditorMeta, RuleParameterMeta } from '../../engine/rule-spec.mjs'
-import type { InjectionPoint } from './engine-capabilities.ts'
+import type { RuleDefinition } from '../rule-engine/compile/rule-definition.ts'
 import type { PublicationFields } from './publication.ts'
 
-export type RuleCondition = Record<string, unknown>
-
-export interface RuleAction extends Record<string, unknown> {
-  id: string
-  kind: string
-  channelOrder?: number
-  waterfallPosition?: 'default' | 'outermost'
-}
-
-export interface RuleDefinition {
-  id: string
-  name?: string
-  enabled?: boolean
-  executionScope?: 'agent' | 'process'
-  layer?: InjectionPoint
-  group?: string
-  groupScope?: 'module' | 'cross-module'
-  exclusive?: boolean
-  if?: RuleCondition
-  then: RuleAction[]
-  else?: RuleAction[]
-}
+export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../rule-engine/compile/rule-definition.ts'
 
 export interface RuleEdit {
   previousId: string | null

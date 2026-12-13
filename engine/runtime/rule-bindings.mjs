@@ -5,7 +5,7 @@ import { bindRule, sourceError } from './bind-rule.mjs'
 function retireBindings(module, replacement) {
   if (module.record?.source.rules === replacement?.rules && replacement) return
   for (const [index, binding] of module.resources) {
-    if (replacement?.rules[index] === binding.rule) continue
+    if (replacement?.rules[index] === binding.input) continue
     binding.dispose()
     module.resources.delete(index)
     module.bindings[index] = undefined
@@ -26,8 +26,7 @@ function bindSource(ctx, source, module, dependencies) {
     if (ids.has(rule.id)) throw sourceError(new TypeError(`duplicate rule ${rule.id}`), moduleId)
     ids.add(rule.id)
     let binding = module.bindings[ruleIndex]
-    if (binding?.rule !== rule) {
-      dependencies.owners.set(rule, moduleId)
+    if (binding?.input !== rule) {
       binding = bindRule(ctx, { moduleId, ruleIndex, rule }, dependencies)
       module.bindings[ruleIndex] = binding
       if (binding.dispose) module.resources.set(ruleIndex, binding)

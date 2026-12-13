@@ -10,6 +10,7 @@ import { loadStandingMountFor } from './predicates.mjs'
 export const name = 'rule-engine'
 export const inject = ['systemPrompt', 'tools', 'llm']
 export { compileRules, mountRuleSources, getRuleEditorMeta }
+export { compileRulePlan, instantiateCompiledRules } from './rule-spec.mjs'
 const fields = defineConfig({
   rulesFile: passthrough(value => typeof value === 'string' && value.length ? value : '../rules.yml'),
   moduleRoot: passthrough(value => typeof value === 'string' && value.length ? value : undefined),

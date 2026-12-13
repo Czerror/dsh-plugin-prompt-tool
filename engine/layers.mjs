@@ -728,8 +728,6 @@ export function createLayerRuntime(ctx, warnOnce, options = {}) {
           return record
         })
         sectionNames = orderedNamesOf(records.flatMap(record => record.ordered.sections))
-        const owners = new Set(configs.map(config => config.sourceModuleId ?? ''))
-        for (const owner of options.turnStopBudgets?.keys() ?? []) if (!owners.has(owner)) options.turnStopBudgets.delete(owner)
       } catch (error) {
         for (const record of created.reverse()) record.dispose()
         const old = records
@@ -737,6 +735,11 @@ export function createLayerRuntime(ctx, warnOnce, options = {}) {
         for (const record of removed) records.push(mount(record.configs))
         throw error
       }
+    },
+    commit(configs) {
+      if (!options.turnStopBudgets?.size) return
+      const owners = new Set(configs.map(config => config.sourceModuleId ?? ''))
+      for (const owner of options.turnStopBudgets.keys()) if (!owners.has(owner)) options.turnStopBudgets.delete(owner)
     },
     entries: () => records.flatMap(record => record.handlers),
     sectionNames: () => sectionNames,

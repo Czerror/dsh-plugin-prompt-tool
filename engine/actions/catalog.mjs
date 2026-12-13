@@ -1,3 +1,4 @@
+import { indexDefinitions } from '#rule-engine/registry/definitions'
 import { INJECTION_DEFAULTS } from '../schema.mjs'
 import { prepareInjectText } from './inject-text.mjs'
 import { prepareAssembly } from './assembly.mjs'
@@ -24,7 +25,7 @@ export const ACTION_DEGRADE = Object.freeze({
   silent: 'silent',
 })
 
-export const ACTIONS = Object.freeze({
+export const ACTIONS = indexDefinitions('规则动作', Object.entries({
   'host-control': {
     example: { capability: initialControl.capability, value: initialControl.value },
     validate: validateHostControl, stages: ['host-control'],
@@ -202,7 +203,7 @@ export const ACTIONS = Object.freeze({
     timing: '仅在当前真实 Agent 的官方指令消息中关闭声明的既有 fileId；持久策略与原文件不变。',
     note: '只叠加关闭贡献或转换准确导语，不提供强制开启或正文复制；身份与分段无法确认时原样放行。',
   },
-})
+}))
 
 export const ACTION_KINDS = Object.freeze(Object.fromEntries(
   Object.entries(ACTIONS).map(([kind, { prepare: _prepare, validate: _validate, ...fields }]) =>

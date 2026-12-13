@@ -1,6 +1,8 @@
 import type { RuleAudience } from './audience.mjs'
 import type { RuleExecutionPoint, ActionStage } from '#rule-engine/compile/execution-point'
+import type { RuleDefinition } from '#rule-engine/compile/rule-definition'
 export type { RuleAudience, RuleExecutionPoint, ActionStage }
+export type { RuleAction, RuleBranch, RuleCondition, RuleDefinition, RuleNode } from '#rule-engine/compile/rule-definition'
 
 export interface CompiledRuleAction {
   id: string
@@ -16,6 +18,9 @@ export interface CompiledRuleAction {
 
 export interface CompiledRule {
   id: string
+  readonly definition: Readonly<RuleDefinition>
+  readonly definitionRevision?: string
+  readonly executionScope: 'agent' | 'process'
   name?: string
   layer?: string
   enabled: boolean
@@ -72,6 +77,7 @@ export interface RuleEditorMeta {
   hostControls: Array<{ capability: string; scope: 'agent' | 'process'; channel: string; value: unknown; default: boolean }>
   injectionPoints: Record<string, { channel: string; phase: string }>
   predicates: RuleParameterMeta[]
+  composites: string[]
   actions: Array<RuleParameterMeta & RuleExecutionPoint & {
     supportsWhen: boolean
     degrade: string

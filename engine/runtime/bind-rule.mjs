@@ -1,5 +1,5 @@
 import { prepareAction } from '../actions/index.mjs'
-import { rebindConditions } from '../rule-spec.mjs'
+import { instantiateCompiledRules, rebindConditions } from '../rule-spec.mjs'
 import { bindResultTextDependencies } from '../result-text.mjs'
 import { subagentParamsStatus } from '../subagent-params.mjs'
 
@@ -33,19 +33,21 @@ function observation(options, entry, channel) {
   }
 }
 
-export function bindRule(ctx, { moduleId, ruleIndex, rule }, options) {
+export function bindRule(ctx, { moduleId, ruleIndex, rule: input }, options) {
   const { hostControls, variableStore, warnOnce, plugin, limits } = options
   const releases = []
   const binding = {
-    rule, ruleIndex, handlers: [], text: [], personas: [], subagentParams: [],
+    input, ruleIndex, handlers: [], text: [], personas: [], subagentParams: [],
     configs: [], ruleActions: [], hostControls: new Map(), budgetKeys: [],
     dispose() {
       for (const release of releases.splice(0).reverse()) {
-        try { release() } catch (error) { warnOnce(`rule ${rule.id} release failed: ${String(error?.message ?? error)}`) }
+        try { release() } catch (error) { warnOnce(`rule ${input.id} release failed: ${String(error?.message ?? error)}`) }
       }
     },
   }
   try {
+    const rule = input.conditionPlan && !Object.hasOwn(input, 'when') ? instantiateCompiledRules([input])[0] : input
+    options.owners.set(rule, moduleId)
     if (rule.conditionPlan?.dependencies.length) rebindConditions([{ moduleId, rules: [rule] }], options)
     const observers = []
     if (typeof rule.when?.observe === 'function') observers.push(rule)

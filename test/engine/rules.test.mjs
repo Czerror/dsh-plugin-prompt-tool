@@ -8,6 +8,7 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { compileRulePlan, compileRules, getRuleEditorMeta, instantiateCompiledRules } from '../../engine/rule-spec.mjs'
 import { compileWhen } from '../../engine/conditions/index.mjs'
 import { registerAction } from '../../engine/actions/index.mjs'
@@ -117,6 +118,8 @@ test('共享规则计划独立绑定同名会话，增量编译仍检查跨规�
   t.after(() => root.fiber.dispose())
   const source = { id: 'greet', if: { count: { of: 'turn', min: 1 } }, then: [textAction('notice', 'hello')] }
   const plan = compileRulePlan([source])
+  assert.deepEqual(structuredClone(plan)[0].definition, source)
+  assert.ok(Object.isFrozen(plan[0].definition.then))
   assert.doesNotThrow(() => structuredClone(compileRulePlan([{ ...source, id: 'constructor' }], { ruleRevisions: {}, configOrder: {} })))
   const [first] = instantiateCompiledRules(plan)
   const expanded = compileRulePlan([source, { id: 'sibling', then: [textAction('extra', 'extra')] }], {}, plan)
@@ -140,6 +143,56 @@ test('共享规则计划独立绑定同名会话，增量编译仍检查跨规�
   empty.append('turn/start', { turn: 1 })
   assert.equal(actionMatches(no, initial), true, '同一帧的另一分支沿用已判定的条件')
   assert.equal(actionMatches(yes, frame()), true, '新帧重新读取会话')
+})
+
+test('独立挂载只读计划及其结构化副本时按实际模型选择分支', async t => {
+  const { agent, run } = await startRuleAgent(t)
+  const reply = text => ({ id: text, kind: 'stream-output', mode: 'replace', text })
+  const plan = compileRulePlan([{ id: 'choose', if: { scope: { modelScope: 'pro' } },
+    then: [reply('pro')], else: [reply('other')] }])
+  for (const rules of [plan, structuredClone(plan)]) {
+    const off = mountRuleSources(agent.ctx, [{ moduleId: 'choose', rules }], { agent })
+    assert.equal((await run()).at(-1), 'other')
+    off()
+  }
+})
+
+const conflictingPersona = { id: 'conflict', then: [true, false].map(complete =>
+  ({ id: String(complete), kind: 'persona', complete })) }
+
+test('跨运行时更新及恢复保留重试正文顺位，撤回时才切换候选', async t => {
+  const { agent, runtime, reports, run } = await startRuleAgent(t)
+  const policy = text => ({ id: 'retry', then: [{ id: 'retry', kind: 'request-retry', text }] })
+  const publish = () => runtime.replace([{ moduleId: 'first', rules: compileRules([policy('first')]) }])
+  publish()
+  const off = mountRuleSources(agent.ctx, [{ moduleId: 'second', rules: compileRules([policy('second'),
+    { id: 'fallback', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] },
+  ]) }], { agent, onOutcome: report => reports.push(report) })
+  t.after(off)
+  const winner = async () => {
+    await run()
+    return reports.filter(item => item.ruleId === 'retry' && item.outcome === 'hit').map(item => item.moduleId)
+  }
+  assert.deepEqual(await winner(), ['first'])
+  assert.throws(() => runtime.replace([{ moduleId: 'first', rules: compileRules([conflictingPersona]) }]), /conflict/)
+  assert.deepEqual(await winner(), ['first'])
+  publish()
+  assert.deepEqual(await winner(), ['first'])
+  runtime.replace([])
+  assert.deepEqual(await winner(), ['second'])
+})
+
+test('候选预检失败后同轮的 turn-stop 不重复投递', async t => {
+  const { agent, runtime, run } = await startRuleAgent(t)
+  runtime.replace([{ moduleId: 'resume', rules: compileRules([
+    { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] },
+    { id: 'resume', then: [textAction('resume', 'continue', { layer: 'turn-stop', dedupe: 'none' })] },
+  ]) }])
+  const off = agent.ctx.on('agent/turn-stopping', () => {
+    off()
+    assert.throws(() => runtime.replace([{ moduleId: 'resume', rules: compileRules([conflictingPersona]) }]), /conflict/)
+  })
+  assert.deepEqual(await run(), ['local', 'local'])
 })
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {

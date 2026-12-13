@@ -1,3 +1,4 @@
+import { intercept } from '#rule-engine/execution/waterfall'
 import { labelOf } from './shared.mjs'
 import { subjectOf } from '../conditions/subject.mjs'
 import { loadTemplate } from '../schema.mjs'
@@ -22,22 +23,34 @@ async function* retryThrough(llm, options, retryText) {
 
 const retryTexts = new WeakMap()
 
+export function preserveRetryOrder(scope) {
+  const current = retryTexts.get(scope)
+  if (!current || current.publishing) return
+  current.publishing = true
+  return () => {
+    current.publishing = false
+    for (const [text, owners] of current.byText) if (!owners.size) current.byText.delete(text)
+    if (!current.byText.size) retryTexts.delete(scope)
+  }
+}
+
 function claimRetryText(scope, label, text, plugin, warnOnce) {
-  const current = retryTexts.get(scope) ?? new Map()
-  const owners = current.get(text) ?? new Set()
+  const current = retryTexts.get(scope) ?? { byText: new Map(), publishing: false }
+  const { byText } = current
+  const owners = byText.get(text) ?? new Set()
   const owner = { label }
   owners.add(owner)
-  current.set(text, owners)
+  byText.set(text, owners)
   retryTexts.set(scope, current)
-  const active = () => current.values().next().value === owners && owners.has(owner)
-  if (!active()) {
-    const first = current.values().next().value.values().next().value
+  const active = () => byText.values().next().value === owners && owners.has(owner)
+  const first = byText.values().next().value.values().next().value
+  if (first && !active()) {
     warnOnce(`${plugin}: request-retry ${label} conflicts with ${first.label} — 保留先到的重试正文，等待冲突来源撤回`)
   }
   const release = () => {
-    if (!owners.delete(owner) || owners.size !== 0) return
-    current.delete(text)
-    if (current.size === 0) retryTexts.delete(scope)
+    if (!owners.delete(owner) || owners.size !== 0 || current.publishing) return
+    byText.delete(text)
+    if (!byText.size) retryTexts.delete(scope)
   }
   return { active, release }
 }
@@ -51,8 +64,8 @@ export function prepareRequestRetry(action, plugin, promptConfigOptions) {
   return (ctx, { on, collect, take, warnOnce }) => {
     const claim = claimRetryText(ctx, label, retryText, plugin, warnOnce)
     collect(claim.release)
-    const retry = (options, next) => {
-      if (!claim.active() || options?.purpose !== undefined || options?.signal?.aborted) return next()
+    const retry = intercept(options => {
+      if (!claim.active() || options?.purpose !== undefined || options?.signal?.aborted) return
       let llm, admitted
       try {
         const agent = subjectOf('llm/stream', [options], warnOnce, ctx).agent
@@ -61,10 +74,9 @@ export function prepareRequestRetry(action, plugin, promptConfigOptions) {
       } catch (error) {
         warnOnce(`${plugin}: request-retry action ${label} failed: ${String(error?.message ?? error)}`)
       }
-      const first = next()
-      return admitted ? refusalRetryStream({ options, first, warnOnce,
-        retryStream: () => retryThrough(llm, options, retryText) }) : first
-    }
+      if (admitted) return { after: first => refusalRetryStream({ options, first, warnOnce,
+        retryStream: () => retryThrough(llm, options, retryText) }) }
+    })
     retry.available = claim.active
     collect(on('llm/stream', retry))
   }

@@ -1,3 +1,4 @@
+import { indexDefinitions } from '#rule-engine/registry/definitions'
 import { conditionTree, bindConditionTree } from '#rule-engine/compile/condition-tree'
 import { createTextPredicate, MATCH_OPTIONS, TEXT_DEFAULTS } from './text.mjs'
 import { createPhasePredicate } from './phase.mjs'
@@ -30,7 +31,7 @@ export * from './soul.mjs'
 export { subjectOf, channelTextSubjects, channelFactSubjects, FACT_PREDICATE_SUBJECTS } from './subject.mjs'
 export { composite } from './composite.mjs'
 const matchFields = ['subject', 'keys', 'secondaryKeys', 'mode', 'logic', 'caseSensitive', 'wholeWords', 'wordBoundary', 'useRegex']
-export const CONDITIONS = Object.freeze({
+export const CONDITIONS = indexDefinitions('规则条件', Object.entries({
   text: { factory: createTextPredicate, fields: [...matchFields, 'minChars', 'maxChars'], example: { subject: 'userMessage', keys: ['keyword'] }, options: MATCH_OPTIONS, defaults: TEXT_DEFAULTS },
   phase: { requireInput: true, factory: createPhasePredicate, fields: ['promoted', 'compacted', 'subscribe', 'promoteOn', 'promoteEvents', 'includeSubagents', 'promoteGate', 'promoteAfterFirstResponse', 'promoteAfterFirstTool', 'maxPromoteSteps', 'reasoningPattern', 'reasoningNegativePattern', 'reasoningFlags'],
     example: { promoted: false }, defaults: { promoted: true }, options: { promoteOn: ['tool-call', 'assistant-message', 'either'] },
@@ -51,7 +52,7 @@ export const CONDITIONS = Object.freeze({
   manifest: { factory: createManifestPredicate, fields: ['ok'], example: { ok: true }, dependencies: ['manifestCheck', 'moduleId'] },
   soul: { factory: createSoulPredicate, fields: ['pending'], example: { pending: true }, dependencies: ['soulReminder', 'moduleId'] },
   tool: { factory: createToolPredicate, fields: ['name'], example: { name: 'tool_name' }, dependencies: ['ctx'] },
-})
+}))
 export const PREDICATE_FACTORIES = Object.freeze(Object.fromEntries(Object.entries(CONDITIONS).map(([id, entry]) => [id, entry.factory])))
 export const PREDICATE_EXAMPLES = Object.fromEntries(Object.entries(CONDITIONS).map(([id, entry]) => [id, entry.example]))
 export { COMPOSITE_OPERATORS }

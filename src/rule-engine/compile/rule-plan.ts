@@ -1,3 +1,4 @@
+import { freezeDefinition } from '../registry/definitions.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { CompiledRule, CompileRulesOptions, RulePlan } from '../../../engine/rule-spec.mjs'
 
@@ -9,14 +10,9 @@ interface Inputs {
   variablesEnabled?: boolean
 }
 
-const plans = new WeakMap<RulePlan, { inputs: Inputs; sources: Map<string, unknown> }>()
+const plans = new WeakMap<RulePlan, Inputs>()
+const externalContent = new WeakSet<CompiledRule>()
 
-function freeze(value: unknown): void {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return
-  Object.freeze(value)
-  const fields = value as Record<string, unknown>
-  for (const key in fields) if (Object.hasOwn(fields, key)) freeze(fields[key])
-}
 
 export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePlan) {
   const inputs: Inputs = {
@@ -27,28 +23,19 @@ export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePla
     variablesEnabled: options.variablesEnabled,
   }
   const prior = previous && plans.get(previous)
-  const reuse = previous && prior && inputs.moduleId === prior.inputs.moduleId
+  const reuse = previous && prior && inputs.moduleId === prior.moduleId
     ? new Map(previous.map(rule => [rule.id, rule])) : undefined
-  const variablesChanged = prior && (inputs.variablesEnabled !== prior.inputs.variablesEnabled ||
-    !isDeepStrictEqual(inputs.variables, prior.inputs.variables))
-  const sources = new Map<string, unknown>()
+  const variablesChanged = prior && (inputs.variablesEnabled !== prior.variablesEnabled ||
+    !isDeepStrictEqual(inputs.variables, prior.variables))
 
   function lookup(spec: { id: string }, sequence: number, revision: string | undefined): CompiledRule | undefined {
     const rule = reuse?.get(spec.id)
-    const source = prior?.sources.get(spec.id)
-    if (rule === undefined || rule.definitionRevision !== revision
-      || rule.sequence !== sequence || !isDeepStrictEqual(source, spec)) return undefined
+    if (rule === undefined || externalContent.has(rule) || rule.definitionRevision !== revision
+      || rule.sequence !== sequence || !isDeepStrictEqual(rule.definition, spec)) return undefined
     if (variablesChanged && Object.hasOwn(rule, 'variables')) return undefined
-    if (inputs.strategyDir !== prior?.inputs.strategyDir && rule.actions.some(action => action.compiledConfig)) return undefined
-    if (inputs.recursive !== prior?.inputs.recursive && rule.actions.some(action => action.compiledConfig?.strategy === 'context-activation')) return undefined
-    sources.set(spec.id, source)
+    if (inputs.strategyDir !== prior?.strategyDir && rule.actions.some(action => action.compiledConfig)) return undefined
+    if (inputs.recursive !== prior?.recursive && rule.actions.some(action => action.compiledConfig?.strategy === 'context-activation')) return undefined
     return rule
-  }
-
-  function snapshot<T extends { id: string }>(source: T): T {
-    const copy = structuredClone(source)
-    sources.set(source.id, copy)
-    return copy
   }
 
   function finish(rules: CompiledRule[]): RulePlan {
@@ -62,15 +49,15 @@ export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePla
       }
       if (Object.isFrozen(rule)) continue
       if (rule.actions.some(action => action.templateFile !== undefined || action.compiledConfig && (action.config as Record<string, unknown>).templateFile !== undefined)) {
-        sources.delete(rule.id)
+        externalContent.add(rule)
         const old = reuse?.get(rule.id)
         if (old && isDeepStrictEqual(old, rule)) { rules[index] = old; continue }
       }
-      freeze(rule)
+      freezeDefinition(rule)
     }
-    plans.set(rules, { inputs: structuredClone(inputs), sources })
+    plans.set(rules, structuredClone(inputs))
     return Object.freeze(rules)
   }
 
-  return { lookup, snapshot, finish }
+  return { lookup, finish }
 }
