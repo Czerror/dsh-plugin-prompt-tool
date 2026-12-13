@@ -39,8 +39,8 @@ function referencesSkills(action: CompiledRuleAction): boolean {
   if (config.strategy !== 'placeholder') return texts.some(mentionsSkill)
   const params = record(config.params) ? config.params : {}
   if (config.fill === 'instruction-hint') {
-    const override = typeof params.text === 'string' ? params.text.trim() : texts.join('\n').trim()
-    if (texts.length && config.layer === 'pre-step') return texts.some(mentionsSkill)
+    if (texts.length) return texts.some(mentionsSkill)
+    const override = typeof params.text === 'string' ? params.text.trim() : ''
     if (override) return mentionsSkill(override)
     if (typeof params.file === 'string' && params.file.trim()) return false
     const templates = [params.scope !== 'global' && params.projectTemplate, params.scope !== 'project' && params.globalTemplate]
