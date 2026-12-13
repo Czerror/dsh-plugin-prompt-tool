@@ -8,6 +8,8 @@ import { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
 import type { CapabilityDeclaration, CapabilityDefinition, CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import type { CapabilityMount, CapabilityState, PreparedCapability } from './prepare-providers.ts'
 
+export const MODEL_DISCOVERY_TOOL = 'list_subagent_models'
+
 const switches = new Map([
   ['official.filesystem', { read: 'read', read_image: 'readImage', write: 'write', edit: 'edit', apply_patch: 'applyPatch' }],
   ['official.web', { web_search: 'search', web_fetch: 'fetch' }],
@@ -23,11 +25,10 @@ function driverConfig(use: string, names: string[], options: Record<string, unkn
   return { ...options }
 }
 
-function resolveOfficial(name: string): string {
-  try { return resolveHostPackage(name) }
-  catch {
-    const require = createRequire(import.meta.url)
-    return createRequire(require.resolve('@deepseek-ai/dsh-agent-loop')).resolve(name)
+function resolveOfficial(name: string): string | undefined {
+  try { return resolveHostPackage(name) } catch {}
+  for (const owner of ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-workspace-changes', '@deepseek-ai/dsh-agent-loop']) {
+    try { return createRequire(resolveHostPackage(owner)).resolve(name) } catch {}
   }
 }
 
@@ -61,7 +62,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
   }
   if (mode === 'disable') return report('disabled')
   const dynamic = ['official.web', 'official.document', 'official.agent-team'].includes(definition.use)
-  const checkVisibility = (mounted: boolean, snapshot: ReturnType<typeof visibleTools>): boolean => {
+  const checkVisibility = (mounted: boolean, snapshot: ReturnType<typeof visibleTools>, sharingDiscovery = false): boolean => {
     if (!names.length) return !mounted
     if (!snapshot) {
       report('waiting', '等待宿主选择 Native 或 PTC 工具根')
@@ -90,6 +91,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       report('waiting', '当前预设尚未提供所需工具')
       return false
     }
+    if (sharingDiscovery && present.length === 1 && present[0]!.name === MODEL_DISCOVERY_TOOL) return true
     if (present.length) {
       report('conflict', '当前预设仅提供部分工具，不能重复装配同名工具')
       return false
@@ -106,15 +108,15 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     refresh(names.length ? visibleTools(ctx.tools, agent) : undefined)
   }
   if (mode === 'inherit' && names.length) return observeOnly()
-  const needed = () => checkVisibility(false, names.length ? visibleTools(ctx.tools, agent) : undefined)
-  const parentProvides = () => [...scopeChainOf(agent).slice(1), undefined].some(parent => {
+  const needed = (sharingDiscovery = false) => checkVisibility(false, names.length ? visibleTools(ctx.tools, agent) : undefined, sharingDiscovery)
+  const parentProvides = (sharingDiscovery: boolean) => [...scopeChainOf(agent).slice(1), undefined].some(parent => {
     const inherited = visibleTools(ctx.tools, parent)
-    return inherited && (!inherited.complete || inherited.visible.some(tool => names.includes(tool.name)))
+    return inherited && (!inherited.complete || inherited.visible.some(tool =>
+      names.includes(tool.name) && (!sharingDiscovery || tool.name !== MODEL_DISCOVERY_TOOL)))
   })
 
-  let file: string
-  try { file = resolveOfficial(pkg) }
-  catch { return observeOnly() }
+  const file = resolveOfficial(pkg)
+  if (!file) return observeOnly()
   const driver = await import(pathToFileURL(file).href) as Plugin & { inject: string[]; apply: unknown }
   const required = [...driver.inject]
   const missing = required.filter(name => ctx.get(name) === undefined)
@@ -127,19 +129,23 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
   })
   const ready = ctx.inject(required, async scope => {
     let active = true, installing = false
+    let usingSharedDiscovery = false
     const install = async (): Promise<void> => {
       if (!active || installing) return
       const scopes = [...scopeChainOf(agent), undefined]
-      const loaded = [...(ctx.registry.get(driver)?.fibers ?? [])].find(fiber => {
-        if (fiber === mounted || fiber.uid === null || !scopes.includes(scopeOf(fiber.ctx))) return false
+      const peers = [...(ctx.registry.get(driver)?.fibers ?? [])].filter(fiber =>
+        fiber !== mounted && fiber.uid !== null && scopes.includes(scopeOf(fiber.ctx)))
+      const sharingDiscovery = config.modelDiscovery === true && peers.some(fiber =>
+        (fiber.effectiveConfig ?? fiber.config)?.modelDiscovery === true)
+      const loaded = peers.find(fiber => {
         const current = (fiber.effectiveConfig ?? fiber.config) as Record<string, unknown>
-        if (config.toolName) return current.toolName === config.toolName
+        if (config.toolName) return (current.toolName ?? 'subagent') === config.toolName
         const keys = switches.get(definition.use)
         if (keys) return Object.entries(keys).some(([name, key]) => names.includes(name) && current[key] === true)
         return true
       })
       if (mounted) {
-        if (!loaded && (!names.length || !parentProvides())) {
+        if (!loaded && sharingDiscovery === usingSharedDiscovery && (!names.length || !parentProvides(sharingDiscovery))) {
           if (names.length) checkVisibility(true, visibleTools(ctx.tools, agent))
           else report('mounted')
           return
@@ -148,8 +154,8 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
         try { await mounted.dispose() } finally { mounted = undefined; installing = false }
         return install()
       }
-      if (!needed()) return
-      if (names.length && !(dynamic && loaded) && parentProvides()) {
+      if (!needed(sharingDiscovery)) return
+      if (names.length && !(dynamic && loaded) && parentProvides(sharingDiscovery)) {
         return report('conflict', '上级工具目录不完整或已有当前作用域不可见的同名工具')
       }
       if (loaded) {
@@ -161,9 +167,10 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       if (mode === 'inherit') return report('waiting', '当前预设尚未提供所需能力')
       installing = true
       try {
-        const owner = await scope.plugin(driver, config)
+        const owner = await scope.plugin(driver, sharingDiscovery ? { ...config, modelDiscovery: false } : config)
         if (!active) return
         mounted = owner
+        usingSharedDiscovery = sharingDiscovery
       } finally { installing = false }
       return install()
     }
@@ -193,7 +200,7 @@ export function prepareOfficial(definition: CapabilityDefinition, declaration: C
   const options = declaration.with ?? {}
   const optionsProvided = Object.keys(options).length > 0
   const names = [...(declaration.tools ?? definition.tools)]
-  if (options.modelDiscovery === true) names.push('list_subagent_models')
+  if (options.modelDiscovery === true) names.push(MODEL_DISCOVERY_TOOL)
   if (options.interrupt === false) names.splice(names.indexOf('interrupt_agent'), 1)
   const groups = definition.selectable ? names.map(name => [name]) : [names]
   return groups.map(tools => ({

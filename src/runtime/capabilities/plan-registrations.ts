@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { isCapabilityDisabled, type PreparedCapability } from './prepare-providers.ts'
+import { MODEL_DISCOVERY_TOOL } from './official-provider.ts'
 
 export interface Registration {
   capability: PreparedCapability
@@ -9,6 +10,12 @@ export interface Registration {
 
 export function sameProvider(a: PreparedCapability, b: PreparedCapability): boolean {
   return a.id === b.id && a.mode === b.mode && isDeepStrictEqual(a.config, b.config) && isDeepStrictEqual(a.tools, b.tools)
+}
+
+function canShareTool(name: string, first: PreparedCapability, second: PreparedCapability) {
+  if (first.use === 'plugin.retrieval' && second.use === first.use) return true
+  return name === MODEL_DISCOVERY_TOOL && [first, second].every(row =>
+    (row.use === 'official.subagent' || row.use === 'official.subagent-fork') && row.config.modelDiscovery === true)
 }
 
 function delegateTargets(capability: PreparedCapability) {
@@ -53,7 +60,7 @@ export function planRegistrations(sources: PreparedAssembly[]): Map<string, Regi
       if (capability.mode !== 'inherit') {
         for (const name of capability.tools) {
           const provider = provides.get(name)
-          if (provider && (capability.use !== 'plugin.retrieval' || requests.get(provider)!.capability.use !== 'plugin.retrieval')) {
+          if (provider && !canShareTool(name, requests.get(provider)!.capability, capability)) {
             const other = requests.get(provider)!
             throw new Error(`工具 ${name} 重复，来源模块 ${other.owners[0]!.moduleId}、${source.moduleId}`)
           }

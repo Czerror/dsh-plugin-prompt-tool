@@ -217,6 +217,28 @@ test('工具根晚到时补挂，根卸载期间暂停，重选后不重复注�
   assert.equal(states.at(-1), 'mounted')
 })
 
+test('委派工具共用预设提供的模型发现，原提供者卸载后接管并释放', async t => {
+  const { root, key, states, mount } = await harness(t)
+  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await peer(name)).default)
+  await root.plugin(Spawn, { providerName: 'spawn' })
+  const preset = await root.plugin(await peer('tool-subagent'), {
+    provider: 'spawn', toolName: 'preset_delegate', modelDiscovery: true,
+  })
+  const discovery = () => root.tools.get('list_subagent_models', key)
+  const original = discovery()
+  assert.ok(original)
+  const [driver] = await prepare({ use: 'official.subagent', with: { modelSelection: true, modelDiscovery: true } })
+  const owner = await mount(driver)
+  assert.equal(states.at(-1), 'mounted')
+  assert.ok(root.tools.get('subagent', key)?.parameters.properties.model)
+  assert.equal(discovery(), original)
+  await preset.dispose()
+  await t.waitFor(() => assert.ok(discovery() && discovery() !== original && root.tools.get('subagent', key)))
+  assert.equal(states.at(-1), 'mounted')
+  await owner.dispose()
+  assert.equal(discovery(), undefined)
+})
+
 test('延迟激活的预设沿用官方默认工具名，不能用同名委派工具覆盖选模限制', async t => {
   const { root, key, states, mount } = await harness(t)
   for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await peer(name)).default)
