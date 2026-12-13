@@ -50,7 +50,9 @@ export function delegateDependencyLookup(visible) {
   const cache = new Map()
   return name => {
     const definition = resolve(name)
-    return definition === undefined ? name : missingDependency(definition, resolve, new Set(), cache)
+    if (definition === undefined) return name
+    if (definition[DELEGATE_TARGET] === undefined) return undefined
+    return missingDependency(definition, resolve, new Set(), cache)
   }
 }
 

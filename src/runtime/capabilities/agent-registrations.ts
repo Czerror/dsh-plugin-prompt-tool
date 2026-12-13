@@ -3,8 +3,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
 import { registrationChanges } from '../../rule-engine/execution/registration-changes.ts'
 import type { CapabilityStatus } from '../../shared/bridge-contract.ts'
+import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
 import type { createModuleInitialization } from '../publication/observe-initialization.ts'
-import type { CapabilityMount, CapabilityState, VisibilityObserver } from './prepare-providers.ts'
+import { isCapabilityDisabled, type CapabilityMount, type CapabilityState, type VisibilityObserver } from './prepare-providers.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations, sameProvider, type Registration } from './plan-registrations.ts'
 import { visibleTools } from './official-provider.ts'
@@ -31,18 +32,32 @@ export function createAgentRegistrations(options: RegistrationOptions) {
   const { agent, scope, initialization, recoveryState } = options
   const active = new Map<string, ActiveRegistration>()
   const observers = new Set<VisibilityObserver>()
+  const registeredTools = new Map<CapabilityMount['report'], readonly string[]>()
+  let toolsChanged = false
+  let stopWatching: (() => void) | undefined
   let refreshing = false
   let visibilityChanged = false
   const refreshVisibility = () => {
-    if (!observers.size) return
+    if (!observers.size && !toolsChanged) return
     const tools = scope.get('tools')
     const snapshot = tools && visibleTools(tools, agent)
     let lookup: ReturnType<typeof delegateDependencyLookup> | undefined
     const missing = (name: string) => (lookup ??= delegateDependencyLookup(snapshot?.visible ?? []))(name)
     refreshing = true
     visibilityChanged = false
-    try { for (const refresh of observers) refresh(snapshot, missing) }
-    finally { refreshing = false }
+    try {
+      for (const refresh of observers) refresh(snapshot, missing)
+      if (toolsChanged) {
+        for (const [report, names] of registeredTools) {
+          if (!snapshot) { report('waiting', '等待宿主选择 Native 或 PTC 工具根'); continue }
+          if (!snapshot.complete) { report('unavailable', '宿主未公开当前 PTC 绑定，无法核对已注册工具'); continue }
+          const absent = names.find(name => missing(name) !== undefined)
+          if (absent) report('waiting', '当前 Agent 无法访问工具 ' + absent)
+          else report('mounted')
+        }
+        toolsChanged = false
+      }
+    } finally { refreshing = false }
     if (visibilityChanged) options.onReady()
   }
   const release = async (key: string, registration: ActiveRegistration) => {
@@ -68,9 +83,11 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       name: 'prompt-tool:' + capability.use,
       inject: capability.services,
       async apply(child) {
+        let observesVisibility = false
         const disposer = await capability.apply(child, structuredClone(capability.config), {
           agent, sourceModuleId: source.moduleId, sourceModuleDir: source.directory, recoveryState, report,
           observeVisibility(refresh) {
+            observesVisibility = true
             child.effect(() => {
               observers.add(refresh)
               return () => { observers.delete(refresh) }
@@ -78,6 +95,19 @@ export function createAgentRegistrations(options: RegistrationOptions) {
           },
         })
         if (typeof disposer === 'function') child.effect(() => disposer as () => void, capability.use)
+        if (observesVisibility || !capability.tools.length || capabilityDefinition(capability.use).package) return
+        child.effect(() => {
+          stopWatching ??= scope.on('tools/change', () => { toolsChanged = true }, { global: true })
+          registeredTools.set(report, capability.tools)
+          toolsChanged = true
+          return () => {
+            registeredTools.delete(report)
+            if (registeredTools.size) return
+            stopWatching?.()
+            stopWatching = undefined
+            toolsChanged = false
+          }
+        })
       },
     })
     const current: ActiveRegistration = {
@@ -138,7 +168,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
         result.push({ ...common, use: slot.capability.use, state: slot.ready ? slot.state : 'waiting',
           tools: slot.capability.tools, detail: slot.detail })
       }
-      for (const row of source.modules) if (row.mode === 'disable' || row.config.enabled === false) {
+      for (const row of source.modules) if (isCapabilityDisabled(row)) {
         result.push({ ...common, use: row.use, state: 'disabled', tools: row.tools })
       }
       return result

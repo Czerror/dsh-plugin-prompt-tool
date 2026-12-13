@@ -110,6 +110,35 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   assert.deepEqual(states(), ['inherited', 'conflict'])
 })
 
+test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
+  const id = 'tool-root-availability'
+  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }], customTools: [{
+    id: 'simple', description: 'simple', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'fs', action: 'read', path: 'note.md' },
+  }] })
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
+  const agent = await makeAgent('tool-root')
+  const check = state => {
+    assert.equal(runtime.moduleGenerations(id)[0].generation !== undefined, state === 'mounted')
+    assert.deepEqual(runtime.capabilityStatus(id).map(row => row.state), [state, state])
+  }
+  const native = await agent.ctx.plugin(nativeRegistry)
+  const tool = root.tools.get('simple', agent)
+  assert.ok(tool)
+  check('mounted')
+  await native.dispose()
+  assert.throws(() => root.tools.getAll(agent), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+  check('waiting')
+  await installPtcRuntime(root)
+  const ptc = await agent.ctx.plugin(ptcRegistry)
+  check('mounted')
+  await ptc.dispose()
+  check('waiting')
+  await agent.ctx.plugin(nativeRegistry)
+  assert.equal(root.tools.get('simple', agent), tool)
+  check('mounted')
+})
+
 test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {
   const id = 'agent-visibility'
   installFixture(id, { id, capabilities: [{ use: 'official.web', tools: ['web_search'], mode: 'inherit' }] })
