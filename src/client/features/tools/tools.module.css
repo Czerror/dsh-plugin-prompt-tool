@@ -100,22 +100,76 @@
   &[aria-invalid=true] { border-color: var(--pt-danger); }
 }
 .customToolForm textarea { min-height: 48px; padding: 5px 8px; }
-.parameters { padding-top: 4px; border-top: 1px solid var(--pt-border); }
+.parameters { container-type: inline-size; padding-block-start: 4px; border-block-start: 1px solid var(--pt-border); }
 .parameterRow {
+  --control-height: 28px;
   display: grid;
-  grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 1fr) 88px auto var(--control-height);
+  align-items: center;
+  gap: 6px 8px;
+  .parameterName { font-family: ui-monospace, monospace; }
+  .customToolToggle { grid-column: 3 / -1; justify-self: end; min-block-size: var(--control-height); white-space: nowrap; }
+  .parameterDescription { grid-column: 1 / -2; }
+  &[data-single] {
+    grid-template-columns: minmax(0, 1fr) 88px auto;
+    .parameterDescription { grid-column-end: -1; }
+  }
+  > button[data-danger] { justify-self: end; }
+  > [role=alert] { grid-column: 1 / -1; }
+}
+.parameters .parameterRow :is(input, button[aria-haspopup]) {
+  min-block-size: var(--control-height);
+  block-size: var(--control-height);
+  border-radius: 5px;
+}
+.parameters .parameterRow button[aria-haspopup] { gap: 4px; padding-inline: 8px 5px; font: inherit; }
+.parameterRow + .parameterRow { border-block-start: 1px solid var(--pt-border); padding-block-start: 6px; }
+@container (max-width: 280px) {
+  .parameterRow, .parameterRow[data-single] {
+    grid-template-columns: minmax(0, 1fr) 88px;
+    .parameterDescription { grid-area: 2 / 1 / 3 / -1; }
+    .customToolToggle { grid-area: 3 / 1; justify-self: start; }
+    > button[data-danger] { grid-area: 3 / 2; }
+  }
+}
+.jsonRow { border-block-start: 1px solid var(--pt-border); padding-block-start: 4px; }
+.jsonRow + .jsonRow { border-block-start: 0; padding-block-start: 0; }
+.jsonField summary {
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 28px;
+  padding-inline: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  list-style: none;
+  &::-webkit-details-marker { display: none; }
+  svg { flex: none; color: var(--pt-muted); rotate: -90deg; }
+  &:hover { background: var(--pt-hover); }
 }
-.parameterRow > input { grid-column: span 2; }
-.parameterRow > input:first-child + * { grid-column: span 2; justify-self: end; }
-.parameterRow + .parameterRow { border-top: 1px solid var(--pt-border); padding-top: 6px; }
-.jsonField summary { min-height: 28px; align-content: center; cursor: pointer; font: 500 12px/18px system-ui, sans-serif; }
-.jsonField summary:hover { color: var(--pt-accent); }
+.jsonBadge { flex: none; margin-inline-start: auto; color: var(--pt-muted); }
+.jsonField summary[aria-describedby] .jsonBadge {
+  color: var(--pt-danger);
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 5px;
+    vertical-align: 1px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+.jsonField[open] summary svg { rotate: none; }
+.jsonField[open] textarea { display: block; min-height: 88px; margin-block: 4px; font-family: ui-monospace, monospace; }
+.parameters + [data-control=number] { border-block-start: 1px solid var(--pt-border); padding-block-start: 6px; }
 @media (pointer: fine) {
   .toolPanel .customToolForm :is(input, button[aria-haspopup=menu]) { min-block-size: 28px; }
 }
 @media (pointer: coarse) {
+  .parameterRow { --control-height: 44px; }
   .toolPanel :is(input, button), .jsonField summary { min-block-size: 44px; }
   .toolPanel .customToolActions button, .toolPanel .parameterRow button { min-inline-size: 44px; }
 }
