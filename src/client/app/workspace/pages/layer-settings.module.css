@@ -102,7 +102,7 @@
   gap: 6px;
   > :not([hidden], :empty) ~ :is(.group, .asset) { padding-top: 0; border-top: 0; }
   :is(input, textarea)::placeholder { opacity: 1; color: var(--pt-muted); }
-  [data-layer-capabilities]:not([hidden]),
+  [data-layer-capabilities] { padding-inline-start: 9px; }
   [data-layer-param-group='tool-config-engine'] { padding-inline: 9px; }
   [data-layer-capabilities]:not([hidden]),
   .paramFields > [data-param-key]:not([data-control='list']) {
@@ -114,13 +114,15 @@
     min-block-size: 28px;
   }
   [data-layer-capabilities] .groupTitle { margin: 0; font-size: 12px; line-height: 18px; }
-  .capabilities { flex-flow: row wrap; gap: 2px 10px; }
+  .capabilities { flex-flow: row wrap; gap: 4px; }
   .capabilityRow {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    color: var(--pt-muted);
+    padding: 1px 4px;
+    border-radius: 5px;
+    background: var(--pt-fill);
     overflow-wrap: anywhere;
   }
   .capabilityRow button { color: var(--pt-danger); }
