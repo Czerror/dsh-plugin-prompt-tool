@@ -25,13 +25,21 @@ import { readSoulPressure } from './soul-pressure.ts'
 import type { SoulPressure } from './soul-pressure.ts'
 import { createSoulReminder } from './soul-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.mjs'
-import type { ModuleRuntimeHooks } from './capabilities/module-runtime.ts'
+import type { RuleSoulReminder } from '../engine/rule-runtime.mjs'
 import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.mjs'
+
+export interface SoulRuntimeHooks {
+  reminder: RuleSoulReminder
+  readValue(id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined
+  attached(id: string, agent: Agent, boundary: number): Promise<void>
+  detached(id: string, agent: Agent): void
+  withEvidence<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
+}
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
   let active = true
@@ -203,7 +211,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     }
     return undefined
   }
-  const hooks: ModuleRuntimeHooks = {
+  const hooks: SoulRuntimeHooks = {
     withEvidence,
     detached: assisted.detached,
     attached: (id: string, agent: Agent, boundary: number) => admit(id, agent, boundary + 1, true),

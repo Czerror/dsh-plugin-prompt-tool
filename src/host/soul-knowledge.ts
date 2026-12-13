@@ -1,3 +1,4 @@
+import { isTimelineSource } from './capability-resources.ts'
 import type { KnowledgeDocument } from './module-retrieval.ts'
 import { constants, lstatSync, mkdirSync, realpath, realpathSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
@@ -57,7 +58,7 @@ export interface SoulKnowledgeOwner {
   dispose(): Promise<void>
 }
 export interface ContinuitySource { sourceId: string; sessionId: string; seq: number; time: number; version: string; scope: string; operation: string; rootSessionId: string; rootMessageId?: string }
-const protectedPath = (path: string) => path.split('/').some(part => /^(?:\.soul|\.runtime|02-(?:soul|墨)\.jsonl|SELF(?:\..*)?|AGENTS\.md|CLAUDE\.md|ledger(?:\..*)?|state(?:-.*)?\.json)$/i.test(part))
+const protectedPath = (path: string) => path.split('/').some(part => isTimelineSource(part.toLowerCase()) || /^(?:\.soul|\.runtime|SELF(?:\..*)?|AGENTS\.md|CLAUDE\.md|ledger(?:\..*)?|state(?:-.*)?\.json)$/i.test(part))
 function safePath(path: unknown): asserts path is string {
   if (typeof path !== 'string' || !path || path.includes('\\') || path.includes(':') || path.includes('\0') || isAbsolute(path) || path.split('/').some(p => !p || p === '.' || p === '..') || protectedPath(path)) throw new Error('知识库资料范围非法或属于保护区域')
 }

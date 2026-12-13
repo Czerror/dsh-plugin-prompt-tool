@@ -415,6 +415,8 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
     return response.value?.snapshot
   }
   const initial = await request({})
+  await request({ action: 'create-recipe', recipeId: 'old' }, 400)
+  await request({ action: 'create-recipe', refreshOnly: true }, 400)
   const capabilities = [{ use: 'official.filesystem', tools: ['read'], audience: 'main' }]
   const update = { action: 'replace', capabilities, expectedRevision: initial.revision }
   for (const invalid of [{ expectedModuleId: 'other' }, { expectedRevision: undefined }, { capabilities: null },
@@ -504,11 +506,13 @@ test('集成：官方 WebServer 校验会话活动读取与停止请求', async 
     [stream + '?sessionId=session-1', { headers: { host: 'invalid.example' } }, 403, 'settings-not-exposed'],
     [stream + '?sessionId=session-1', { headers: { origin: 'http://127.0.0.1:1' } }, 403, 'settings-not-exposed'],
     [stream + '?sessionId=session-1', { method: 'POST' }, 405, 'settings-not-exposed'],
+    [stream + '?sessionId=session-1', { headers: { 'x-module-id': '../invalid' } }, 400, 'module-identity-invalid'],
     [stream, {}, 400, 'bridge-request-invalid'],
     [stream + '?sessionId=session-1&sessionId=session-2', {}, 400, 'bridge-request-invalid'],
     [stop, {}, 405, 'settings-not-exposed'],
     [stop, { ...post, headers: { host: 'invalid.example' } }, 403, 'settings-not-exposed'],
     [stop, { ...post, headers: { origin: 'http://127.0.0.1:1' } }, 403, 'settings-not-exposed'],
+    [stop, { ...post, headers: { 'x-module-id': '../invalid' } }, 400, 'module-identity-invalid'],
     [stop, { method: 'POST', body: JSON.stringify({ ...item, sessionId: ' session-1' }) }, 400, 'bridge-request-invalid'],
     [stop, { method: 'POST', body: JSON.stringify({ ...item, itemId: 'jobs:task\u0000' }) }, 400, 'bridge-request-invalid'],
     [stop, { method: 'POST', body: JSON.stringify({ ...item, unexpected: true }) }, 400, 'bridge-request-invalid'],

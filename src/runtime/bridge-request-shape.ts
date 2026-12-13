@@ -4,6 +4,7 @@ import {
   type BridgeRequestMap,
 } from '../shared/bridge-contract.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
+import { SESSION_ACTIVITIES_STREAM_PATH } from '../shared/session-activities.ts'
 
 type RequestFieldRule =
   | { body: 'none' }
@@ -12,16 +13,13 @@ type RequestFieldRule =
 const BRIDGE_REQUEST_FIELDS = {
   meta: { body: 'none' },
   bootstrap: { fields: ['sessionId'] },
-  describe: { body: 'none' },
   models: { fields: ['refresh'] },
   modelReasoning: { fields: ['provider', 'model'] },
-  mutate: { fields: ['ops', 'expectedRevision'] },
   templates: { body: 'none' },
-  promptConfigs: { fields: ['sessionId'] },
+  instructions: { fields: ['sessionId'] },
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  triggers: { body: 'none' },
   rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
   customTools: { fields: ['customTools', 'expectedModuleId', 'refreshOnly'] },
@@ -36,7 +34,7 @@ const BRIDGE_REQUEST_FIELDS = {
   moduleName: { fields: ['name', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   moduleEnable: { fields: ['id', 'enabled', 'refreshOnly'] },
   moduleConfigOrder: { fields: ['moduleId', 'entries', 'expectedRevision', 'refreshOnly'] },
-  moduleCapability: { fields: ['action', 'capabilityId', 'recipeId', 'capabilities', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
+  moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },
   ruleDiagnostics: { fields: [] },
   sessionActivityStop: { fields: ['sessionId', 'itemId'] },
@@ -66,6 +64,7 @@ const RULES_BY_PATH = new Map<string, RequestFieldRule>(
   (Object.entries(BRIDGE_REQUEST_FIELDS) as Array<[BridgeEndpointKey, RequestFieldRule]>)
     .map(([key, rule]) => [BRIDGE_ENDPOINTS[key], rule]),
 )
+RULES_BY_PATH.set(SESSION_ACTIVITIES_STREAM_PATH, { body: 'none' })
 
 export function assertBridgeRequest(endpoint: string, record: Record<string, unknown>): void {
   const rule = RULES_BY_PATH.get(endpoint)
@@ -74,11 +73,10 @@ export function assertBridgeRequest(endpoint: string, record: Record<string, unk
   const unknown = Object.keys(record).filter((key) => !rule.fields.includes(key))
   if (unknown.length > 0) throw new TypeError('未知请求字段：' + unknown.join(', '))
   if (endpoint !== BRIDGE_ENDPOINTS.moduleCapability) return
-  const { action, capabilities, capabilityId, recipeId, expectedRevision, refreshOnly } = record
+  const { action, capabilities, capabilityId, expectedRevision, refreshOnly } = record
   if (refreshOnly !== undefined && typeof refreshOnly !== 'boolean') throw new TypeError('refreshOnly 必须是布尔值')
   if (refreshOnly && action !== undefined) throw new TypeError('仅重试发布时不能修改能力')
   if (action !== 'create' && action !== 'remove' && capabilityId !== undefined
-    || action !== 'create-recipe' && recipeId !== undefined
     || action !== 'replace' && capabilities !== undefined) throw new TypeError('能力操作与字段不匹配')
   if (action === 'replace' && !Array.isArray(capabilities)) throw new TypeError('capabilities 必须是数组')
   if (action === 'replace' || expectedRevision !== undefined) {

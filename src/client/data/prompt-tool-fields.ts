@@ -31,7 +31,7 @@ export const EMPTY_META: EngineMeta = {
   injectionLayers: [],
   ...emptyLists(META_LIST_KEYS),
   editorGroups: [],
-  layerContracts: {} as EngineMeta['layerContracts'],
+  layerContracts: {},
   layerFieldPolicies: {},
   layerLabels: {},
 }

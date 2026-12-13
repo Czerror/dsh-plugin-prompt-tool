@@ -21,7 +21,7 @@ import { invalidateRules } from './rule-drafts.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { capabilityRefreshBody, createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
-import type { ModuleVariableRevisions, ModuleVariableScope } from '../../shared/module-variables.ts'
+import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
@@ -225,7 +225,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     const draft = variablesDraftFor(moduleId, scope)
     if (draft === undefined) return
     if (!sectionDeclared(moduleId, 'variables', 'variablesEnabled') && scope === 'module') {
-      draft.baseline ??= { scope, variables: {}, enabled: true, revisions: {} as unknown as ModuleVariableRevisions }
+      draft.baseline ??= { scope, variables: {}, enabled: true, revisions: {} }
       publishSubject(version => version + 1)
       return
     }
@@ -285,7 +285,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
         showNotice('error', '读取配置失败：' + (boot.message ?? 'bootstrap unavailable'))
         return EMPTY_FIELDS
       }
-      if (boot.meta !== undefined && metaSeq === metaSeqRef.current) publishMeta(boot.meta.meta as unknown as EngineMeta)
+      if (boot.meta !== undefined && metaSeq === metaSeqRef.current) publishMeta(boot.meta.meta)
       if (instructionEditor && policySnapshot && consumers.has(sessionId) && contexts.get(sessionId)?.editor === instructionEditor) {
         const policyRes = await bridgeCall('instructionsPolicy')
         if (seq !== loadSeqRef.current) return EMPTY_FIELDS
@@ -488,14 +488,13 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     })
   }, [load, publishFields, refreshRevision, settings, showNotice])
 
-  const changeModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
+  const changeModuleCapability = useCallback((moduleId: string, action: 'create' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
     if (!editableSubject(moduleId)) {
       showNotice('error', NO_SUBJECT_MESSAGE)
       return Promise.resolve({ ok: false })
     }
     return moduleSaveQueueRef.current.enqueue(async () => {
-      const request = action === 'create-recipe' ? { action, recipeId: id } : { action, capabilityId: id }
-      const result = await bridgeCall('moduleCapability', { ...request, expectedModuleId: moduleId }, moduleId)
+      const result = await bridgeCall('moduleCapability', { action, capabilityId: id, expectedModuleId: moduleId }, moduleId)
       if (!result.ok) {
         showNotice('error', '引擎能力变更失败：' + (result.message ?? 'settings bridge unavailable'))
         return { ok: false }
@@ -523,7 +522,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       return { ok: true, publication }
     })
   }, [editableSubject, load, showNotice])
-  const createModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe', id: string) => changeModuleCapability(moduleId, action, id), [changeModuleCapability])
+  const createModuleCapability = useCallback((moduleId: string, id: string) => changeModuleCapability(moduleId, 'create', id), [changeModuleCapability])
   const removeModuleCapability = useCallback((moduleId: string, id: string) => changeModuleCapability(moduleId, 'remove', id), [changeModuleCapability])
 
   const refreshModules = useCallback(async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
@@ -535,10 +534,10 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     const result = await bridgeCall('meta')
     if (seq !== metaSeqRef.current || !result.ok) return false
     if (nameChange !== undefined) {
-      publishMeta({ ...metaRef.current, modules: (result.value.meta as unknown as EngineMeta).modules }, false)
+      publishMeta({ ...metaRef.current, modules: result.value.meta.modules }, false)
       return true
     }
-    publishMeta(result.value.meta as unknown as EngineMeta)
+    publishMeta(result.value.meta)
     paramEditor.refreshModules()
     for (const draft of editorDrafts.rules.values()) if (draft.busy === undefined) invalidateRules(draft, 'all')
     publishDrafts()

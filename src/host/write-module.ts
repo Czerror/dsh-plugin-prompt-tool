@@ -5,13 +5,13 @@ import { MODULE_DEFINITION_FILE, RULES_DIR, isRulesSwapStage, modulesDir } from 
 import { assertModuleDirectory, assertModuleId, assertModuleTree, setModuleDefinitionId } from './module-install.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { conversionWarnings } from './sillytavern.ts'
-import { assertCompositionArray } from './module-composition.ts'
+import { validateModuleSource } from './module-composition.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir } from './module-dirs.ts'
-import { renderComposition } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, serializeModuleDefinition } from './module-slices.ts'
+import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, serializeModuleDefinition, withModuleDefinition } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { rulesConflict, withModuleLock } from './module-write.ts'
+import { assertUniqueSettings, engineParamPath } from './module-layer-settings.ts'
+import { deleteYamlPath, rulesConflict, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { installModuleDirectory, leftoverStageWarning } from './module-install-transaction.ts'
@@ -36,7 +36,7 @@ interface WriteModuleOptions {
 function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void, read?: (file: string, encoding: 'utf8') => string): void {
   const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir),
     rules: snapshot.rules, configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-  assertCompositionArray(renderComposition(spec, {}, snapshot.dir, read), spec)
+  validateModuleSource(spec, snapshot.dir, read)
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
@@ -159,4 +159,21 @@ export function writeModule(options: WriteModuleOptions): string {
     options.warn?.(leftoverStageWarning(result.leftoverStage))
   }
   return target
+}
+
+export function saveModuleParams(
+  moduleRoot: string,
+  templateName: string,
+  params: Record<string, unknown>,
+): void {
+  withModuleDefinition(assertModuleDirectory(moduleRoot, templateName), (doc, source) => {
+    assertUniqueSettings(params)
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || key.trim().length === 0) continue
+      const isEmpty = value === '' || (Array.isArray(value) && value.length === 0)
+      const path = engineParamPath(key, source.layerSettings)
+      if (isEmpty) deleteYamlPath(doc, path)
+      else doc.setIn(path, value)
+    }
+  }, { owns: ['layerSettings'] })
 }

@@ -1,5 +1,6 @@
 import type { CompactRulesSnapshot, RuleDefinition, RuleEdit, RuleRevisions, RulesRequest, RulesSnapshot } from '../../shared/rules.ts'
 import type { BridgeResult } from './bridge-client.ts'
+import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
 import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest } from './resource-track.ts'
@@ -7,8 +8,8 @@ import { readPublication } from '../../shared/publication.ts'
 
 const READ_FIRST_CODES: readonly string[] = ['rules-conflict', 'module-changed', 'shared-alias']
 
-function validSnapshot(value: RulesSnapshot | undefined): value is RulesSnapshot {
-  return !!value && Array.isArray(value.rules) && value.rules.every(rule => rule && typeof rule.id === 'string' && Array.isArray(rule.then))
+function validSnapshot(value: BridgeValueMap['rules'] | undefined): value is RulesSnapshot {
+  return !!value && typeof value === 'object' && 'rules' in value && Array.isArray(value.rules) && value.rules.every(rule => rule && typeof rule.id === 'string' && Array.isArray(rule.then))
     && typeof value.revisions?.rules === 'object' && value.revisions.rules !== null
     && typeof value.revisions.settings === 'string' && typeof value.revisions.variables === 'string'
     && Array.isArray(value.meta?.actions) && Array.isArray(value.meta.predicates)
@@ -101,7 +102,7 @@ function acceptRules(draft: RulesDraft, snapshot: RulesSnapshot): void {
 interface RuleEditorDependencies {
   onUnconfirmed?: () => void
   onRetriedCreate?: (snapshot: RulesSnapshot) => Promise<void>
-  request: (body: RulesRequest) => Promise<BridgeResult<RulesSnapshot>>
+  request: (body: RulesRequest) => Promise<BridgeResponse<'rules'>>
   enqueue: <T>(moduleId: string, task: () => Promise<T>) => Promise<T>
   isCurrent: () => boolean
   changed: () => void
@@ -248,22 +249,28 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     draft.busy = 'save'; deps.changed()
     try {
       const result = await deps.enqueue(moduleId, () => deps.request(request))
-      if (!isLatest(draft, sequence)) return result
-      if ((!result.ok && result.code === 'bridge-response-unknown') || (result.ok && (!validSnapshot(result.value)
-        || !result.value.rules.some(item => item.id === result.value.createdRuleId)))) {
-        unknown(operation)
-        return { ok: false, message: draft.error }
-      }
-      if (result.ok) {
-        receive(result.value)
-        draft.rulesDeclared = true
-        publication(result.value)
-      } else {
+      if (!result.ok) {
+        if (!isLatest(draft, sequence)) return result
+        if (result.code === 'bridge-response-unknown') {
+          unknown(operation)
+          return { ok: false, message: draft.error }
+        }
         draft.errorCode = result.code
         if (READ_FIRST_CODES.includes(result.code ?? '')) draft.retry = 'read'
         draft.error = result.message ?? result.code ?? 'rules-create-failed'
+        return result
       }
-      return result
+      const value = result.value
+      if (!validSnapshot(value) || !value.rules.some(item => item.id === value.createdRuleId)) {
+        if (isLatest(draft, sequence)) unknown(operation)
+        return { ok: false, message: draft.error }
+      }
+      if (isLatest(draft, sequence)) {
+        receive(value)
+        draft.rulesDeclared = true
+        publication(value)
+      }
+      return { ok: true, value }
     } catch (error) {
       if (isLatest(draft, sequence)) unknown(operation)
       return { ok: false, message: String(error) }
@@ -376,14 +383,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
         ? deps.request(request) : undefined)
       if (!isLatest(draft, sequence) || result === undefined) return false
-      const compactValue = result?.ok && compactEdit ? result.value : undefined
-      const compactResult = compactValue && 'rule' in compactValue
-        && 'definitionRevision' in compactValue && 'ruleRevision' in compactValue
-        && 'settingsRevision' in compactValue && 'variablesRevision' in compactValue
-        ? compactValue as CompactRulesSnapshot : undefined
-      if ((!result.ok && result.code === 'bridge-response-unknown')
-        || (result.ok && !(compactResult ? compactResult.rule?.id === edits[0]!.rule!.id : validSnapshot(result.value as RulesSnapshot)))) return unknown({ request, entries, target })
       if (!result.ok) {
+        if (result.code === 'bridge-response-unknown') return unknown({ request, entries, target })
         clearFailure()
         draft.retry = READ_FIRST_CODES.includes(result.code ?? '') ? 'read' : 'save'
         draft.errorCode = result.code
@@ -392,9 +393,14 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         clearRevertedSave()
         return false
       }
-      if (compactResult) acceptCompactSent(entries, compactResult)
-      else acceptSent(entries, result.value as RulesSnapshot)
-      publication(compactResult ?? result.value as RulesSnapshot)
+      const value = result.value
+      if (compactEdit && value && 'rule' in value && value.rule?.id === edits[0]!.rule!.id
+        && typeof value.definitionRevision === 'string' && typeof value.ruleRevision === 'string'
+        && typeof value.settingsRevision === 'string' && typeof value.variablesRevision === 'string') {
+        acceptCompactSent(entries, value)
+      } else if (validSnapshot(value)) acceptSent(entries, value)
+      else return unknown({ request, entries, target })
+      publication(value)
       return !draft.publicationPending
     } catch {
       return isLatest(draft, sequence) ? unknown({ request, entries, target }) : false

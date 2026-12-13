@@ -1,10 +1,10 @@
 import { lstatSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { capabilityDefinition } from '../shared/capabilities/catalog.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { assertNoModuleLinks } from './module-install.ts'
 
-const ledger = capabilityDefinition('plugin.soul-ledger').ledger!
-const paths = [ledger.path, ...ledger.aliases]
+const ledgerPath = 'data/02-soul.jsonl'
+const paths = [ledgerPath, 'data/02-墨.jsonl']
 const timelineFiles = new Set(paths.map(path => basename(path)))
 
 export function isProtectedDataPath(path: string): boolean {
@@ -18,7 +18,7 @@ function assertResourceParent(path: string): void {
 
 export function assertWritableModulePath(path: string): void {
   assertResourceParent(path)
-  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${ledger.writer} 追加，不能使用通用文件接口`)
+  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.soulLedger} 追加，不能使用通用文件接口`)
 }
 
 export function isTimelineSource(path: string): boolean {
@@ -33,7 +33,7 @@ export function resolveLedgerPath(dir: string): string {
     return stat !== undefined
   })
   if (existing.length > 1) throw new Error('新旧账本同时存在，请先核对并迁移')
-  return existing[0] ?? ledger.path
+  return existing[0] ?? ledgerPath
 }
 
 export function declaredResourcePath(dir: string, path: string): string {
@@ -45,6 +45,6 @@ export function importResourcePath(dir: string, path: string): string {
   assertResourceParent(path)
   if (!isProtectedDataPath(path)) return path
   const current = resolveLedgerPath(dir)
-  if (current !== ledger.path) throw new Error(`目标已有旧账本 ${current}，请先显式核对并迁移，拒绝创建第二账本`)
-  return ledger.path
+  if (current !== ledgerPath) throw new Error(`目标已有旧账本 ${current}，请先显式核对并迁移，拒绝创建第二账本`)
+  return ledgerPath
 }

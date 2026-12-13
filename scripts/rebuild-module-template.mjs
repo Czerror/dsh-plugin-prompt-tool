@@ -3,7 +3,8 @@ import { readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync,
 import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
 import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, ENGINE_PARAM_LABELS_ZH } from '../src/shared/capabilities/setting-definitions.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/capabilities/setting-definitions.ts'
+import { PARAM_LABELS_ZH } from '../src/shared/capabilities/param-labels.ts'
 import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../src/engine/schema.ts'
 import { compileRules } from '../src/engine/rule-spec.ts'
 
@@ -60,7 +61,7 @@ for (const key of ENGINE_PARAM_KEYS) {
   const rule = ENGINE_PARAM_DEFINITIONS[key]
   const path = ['layerSettings', rule.storageLayer, key]
   reference.setIn(path, reference.createNode(rule.defaultValue ?? false))
-  reference.getIn(path, true).comment = ` ${ENGINE_PARAM_LABELS_ZH[`param.${key}`]}；${rule.kind}${rule.options ? `；${rule.options.join(' | ')}` : ''}${notes[key] ? `；${notes[key]}` : ''}`
+  reference.getIn(path, true).comment = ` ${PARAM_LABELS_ZH[`param.${key}`]}；${rule.kind}${rule.options ? `；${rule.options.join(' | ')}` : ''}${notes[key] ? `；${notes[key]}` : ''}`
 }
 const assets = new Document({
   variablesEnabled: true,

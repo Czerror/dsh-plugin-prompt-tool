@@ -126,9 +126,9 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
         })
         return
       }
-      const id = action === 'create' || action === 'remove' ? body.capabilityId : action === 'create-recipe' ? body.recipeId : undefined
-      if ((action !== 'create' && action !== 'remove' && action !== 'create-recipe') || typeof id !== 'string' || id.trim().length === 0 || id.length > 128) {
-        tx.write(400, { ok: false, code: 'engine-capability-invalid', message: '能力或 recipe 请求格式无效' })
+      const id = body.capabilityId
+      if ((action !== 'create' && action !== 'remove') || typeof id !== 'string' || id.trim().length === 0 || id.length > 128) {
+        tx.write(400, { ok: false, code: 'engine-capability-invalid', message: '能力请求格式无效' })
         return
       }
       const run = runtime.capabilityQueue.run(async () => {
@@ -136,9 +136,7 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
         try {
           const result = action === 'remove'
             ? removeModuleCapability(dir, id.trim())
-            : createModuleCapability(dir, action === 'create'
-              ? { action: 'create', capabilityId: id.trim() }
-              : { action: 'create-recipe', recipeId: id.trim() })
+            : createModuleCapability(dir, { action, capabilityId: id.trim() })
           const publication = result.changed
             ? await runtime.schedulePublication(basename(dir), 'capability')
             : published()

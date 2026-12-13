@@ -1,7 +1,7 @@
-import { ENGINE_PARAM_LABELS_ZH } from '../shared/capabilities/setting-definitions.ts'
+import { PARAM_LABELS_EN, PARAM_LABELS_ZH } from '../shared/capabilities/param-labels.ts'
 
 export const PARAMS_ZH = {
-  ...ENGINE_PARAM_LABELS_ZH,
+  ...PARAM_LABELS_ZH,
   'param.pathHint': '路径提示',
   'param.instructionHint.hint': '关闭时保留官方全文注入；开启后将晋升后待注入的指令转为路径阅读提示，已有历史正文不变。默认主会话与子代理首轮均保留全文，成功压缩后重新开始。其他启用模块的设置独立生效。',
   'param.kindHint': '自定义工具类型可填 {kinds}。按回车添加。',
@@ -34,7 +34,6 @@ export const PARAMS_ZH = {
   'modules.addTemplatesButton': '模板',
   'modules.addCapability': '添加能力',
   'modules.addCapabilityItem': '添加模块 · {id}',
-  'modules.createRecipeItem': '连锁创建 · {id}',
   'modules.group.str-replace-editor': '编辑器',
   'modules.group.tool-config-engine': '工具配置',
   'modules.group.prompt-defaults': '提示词默认值',
@@ -54,21 +53,9 @@ export const PARAMS_ZH = {
 }
 
 export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
-  'param.modelProvider': 'Model provider',
-  'param.modelName': 'Model',
-  'param.subagentModelProvider': 'Local subagent request provider',
-  'param.subagentModelName': 'Local subagent request model',
-  'param.modelReasoningEffort': 'Reasoning effort',
-  'param.modelTemperature': 'Sampling temperature',
-  'param.modelMaxTokens': 'Output limit',
-  'param.subagentReasoningEffort': 'Subagent reasoning effort',
-  'param.subagentTemperature': 'Subagent sampling temperature',
-  'param.subagentMaxTokens': 'Subagent output limit',
-  'param.instructionHint': 'Instruction path hint',
+  ...PARAM_LABELS_EN,
   'param.pathHint': 'Path hint',
   'param.instructionHint.hint': 'Off preserves full official instruction injection. On converts pending instructions to path hints after promotion, without rewriting history. By default, both main sessions and subagents retain full text on the first request and restart after successful compaction. Other enabled modules apply their own settings independently.',
-  'param.gitBashEnabled': 'Enable Git Bash tool',
-  'param.customToolApprovalKinds': 'Tool types requiring approval before execution',
   'param.kindHint': 'Custom tool types include {kinds}. Press Enter to add.',
   'param.approval': 'Approval',
   'param.addKind': 'Add',
@@ -82,19 +69,7 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'param.maxOutputBytes': 'Output limit',
   'param.milliseconds': 'ms',
   'param.bytes': 'bytes',
-  'param.toolPresentationEnabled': 'Enable tool presentation (shared by main and subagents)',
-  'param.mainToolMode': 'Main session tool presentation mode',
-  'param.subagentToolMode': 'Subagent tool presentation mode',
-  'param.gitBashExecutable': 'Git Bash executable path',
-  'param.gitBashTimeoutMs': 'Git Bash timeout in milliseconds',
-  'param.gitBashMaxOutputBytes': 'Git Bash maximum output bytes',
-  'param.instructionHintPromoteOn': 'Instruction hint promotion trigger',
   'param.promotionTrigger': 'Promotion trigger',
-  'param.instructionHintIncludeSubagents': 'Include subagents in instruction hints',
-  'param.instructionHintProjectTemplate': 'Project file hint template',
-  'param.instructionHintGlobalTemplate': 'Global file hint template',
-  'param.instructionHintSuffixTemplate': 'Appended hint template',
-  'param.instructionHintMessageTemplate': 'Message hint template',
 
   'param.hint': '{param}: {label}. Empty text or list falls back to the module default; used for later generations once saved.',
   'param.inheritPresetDefault': 'Inherit module default',
@@ -111,7 +86,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.addTemplatesButton': 'Template',
   'modules.addCapability': 'Add capability / tool module',
   'modules.addCapabilityItem': 'Add module · {id}',
-  'modules.createRecipeItem': 'Create chained modules · {id}',
   'modules.group.str-replace-editor': 'Editor',
   'modules.group.tool-config-engine': 'Tool config',
   'modules.group.prompt-defaults': 'Prompt generation defaults',

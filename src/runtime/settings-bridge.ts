@@ -8,8 +8,6 @@ import { registerLifecycle } from './routes/lifecycle.ts'
 import { registerMeta } from './routes/meta.ts'
 import { registerParams } from './routes/params.ts'
 import { registerSessionActivityRoutes } from './routes/session-activities.ts'
-import { registerSettingsDomain } from './routes/settings.ts'
-import { registerTemplates } from './routes/templates.ts'
 import { registerTransfer } from './routes/transfer.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 
@@ -24,8 +22,6 @@ export function registerSettingsBridge(
       const disposers = [
         runtime.attachSettingsScope(sctx),
         ...registerMeta(runtime),
-        ...registerSettingsDomain(runtime),
-        ...registerTemplates(runtime),
         ...registerInstructions(runtime),
         ...registerParams(runtime),
         ...registerDefinitions(runtime),
@@ -50,7 +46,7 @@ export function registerSettingsBridge(
 
   ctx.inject(['webServer'], (wctx: Context) => {
     wctx.effect(() => {
-      const disposers = registerSessionActivityRoutes(wctx, {
+      const disposers = registerSessionActivityRoutes(runtime, wctx, {
         sessionActivities: () =>
           ((wctx as { get?: (name: string) => unknown }).get?.(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService | undefined)
           ?? ((ctx as { get?: (name: string) => unknown }).get?.(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService | undefined),

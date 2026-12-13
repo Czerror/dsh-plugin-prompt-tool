@@ -2,13 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
 import { failureReason, record as isRecord } from '../host/module-write.ts'
 
-export function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
+function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body)
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'referrer-policy': 'no-referrer' })
   res.end(payload)
 }
 
-export function isLoopbackRequest(req: IncomingMessage): boolean {
+function isLoopbackRequest(req: IncomingMessage): boolean {
   const address = req.socket.remoteAddress
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
   const host = req.headers.host
@@ -91,12 +91,13 @@ async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerRespons
   return { body: result.body }
 }
 
-type BridgeBodyMode = 'json' | 'none'
+type BridgeBodyMode = 'json' | 'none' | 'event-stream'
 
 export interface BridgeTransaction {
   req: IncomingMessage
   record: Record<string, unknown>
   write(status: number, body: unknown): void
+  openEventStream(): ServerResponse
   editDir(): string
 }
 
@@ -119,12 +120,12 @@ export function bridgeTransaction(
       writeBridgeJson(res, 403, { ok: false, code: 'settings-not-exposed', message: 'loopback requests only' })
       return
     }
-    if (req.method !== 'POST') {
+    if (req.method !== (mode === 'event-stream' ? 'GET' : 'POST')) {
       writeBridgeJson(res, 405, { ok: false, code: 'settings-not-exposed', message: 'method not allowed: ' + (req.method ?? '') })
       return
     }
     let record: Record<string, unknown> = {}
-    if (mode !== 'none') {
+    if (mode === 'json') {
       const parsed = await readBridgeBodyForHandler(req, res)
       if (parsed === undefined) return
       record = isRecord(parsed.body) ? parsed.body : {}
@@ -134,6 +135,17 @@ export function bridgeTransaction(
       req,
       record,
       write: (status, body) => { handled = true; writeBridgeJson(res, status, body) },
+      openEventStream() {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no',
+          'referrer-policy': 'no-referrer',
+        })
+        handled = true
+        return res
+      },
       editDir: () => deps.editDir(req),
     }
     try {

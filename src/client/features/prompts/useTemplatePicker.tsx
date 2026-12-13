@@ -3,6 +3,7 @@ import { bridgeCall, errorMessage } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { PromptConfigTemplateEntry } from '../../prompt-tool-types.ts'
 import type { RuleDefinition } from '../../../shared/rules.ts'
+import type { TemplateEntry } from '../../../shared/bridge-contract.ts'
 import { readPublication } from '../../../shared/publication.ts'
 import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
@@ -13,7 +14,7 @@ import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from '../../ui/TemplatePicker.tsx'
 
-type ToolTemplateEntry = { file: string; spec: Record<string, unknown> }
+type ToolTemplateEntry = TemplateEntry<Record<string, unknown>>
 
 type PendingTemplate = { intentId: number; entry: PromptConfigTemplateEntry }
 
@@ -68,8 +69,8 @@ function useTemplatePicker(
         onNotice('error', t('templates.emptyList'))
         return
       }
-      setTemplates(res.value.templates as PromptConfigTemplateEntry[])
-      setToolTemplates((res.value.toolTemplates ?? []) as ToolTemplateEntry[])
+      setTemplates(res.value.templates)
+      setToolTemplates(res.value.toolTemplates ?? [])
     } catch (error) {
       onNotice('error', t('templates.loadFailed', { reason: errorMessage(error) }))
     }

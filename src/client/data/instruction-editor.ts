@@ -225,7 +225,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
       const snapshot = pool
       const draft = snapshot.drafts.find((entry) => entry.fileId === fileId)
       if (snapshot.contextId === null || draft?.contextId !== snapshot.contextId || sessionId !== session) return
-      const res = await deps.request('promptConfigs', sessionId === undefined ? {} : { sessionId })
+      const res = await deps.request('instructions', sessionId === undefined ? {} : { sessionId })
       if (sessionId !== deps.sessionId() || !isCurrentInstructionSeq(pool, snapshot.latest)
         || pool.contextId !== snapshot.contextId) return
       if (pool.drafts.find((entry) => entry.fileId === fileId) !== draft) {

@@ -83,7 +83,7 @@ export async function prepareDefinition(
       promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
-    selection = selectCapabilities(spec, facts, warnings, rules)
+    selection = selectCapabilities(spec, facts, warnings)
     const modules = await prepareCapabilities(selection, moduleRoot)
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
     return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,

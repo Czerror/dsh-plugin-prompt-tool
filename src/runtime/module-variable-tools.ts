@@ -8,12 +8,11 @@ import { ModuleWriteError } from '../host/module-write.ts'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
-import { sessionVariablePolicy } from '../host/session-variable-policies.ts'
 
 export function registerModuleVariableTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, sessions?: () => SessionVariableOwner | undefined): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.variables,
-    description: '读写持久变量：scope=session 按来源模块和真实当前会话隔离，读取按会话→模块→全局回落；scope=module 按模块→全局；scope=global 仅全局。list/get 返回来源与版本；set 必须显式 value，空串保留，delete 删除后回落。写入携 expectedRevisions。session 需要宿主 storageDomain，不接受指定其他会话；' + sessionVariablePolicy.description,
+    description: '读写持久变量：scope=session 按来源模块和真实当前会话隔离，读取按会话→模块→全局回落；scope=module 按模块→全局；scope=global 仅全局。list/get 返回来源与版本；set 必须显式 value，空串保留，delete 删除后回落。写入携 expectedRevisions。session 需要宿主 storageDomain，不接受指定其他会话；soul.mark 是限长短状态，更新时间由宿主记录。',
     parameters: {
       moduleId: MODULE_ID_PARAM,
       scope: { type: 'string', enum: ['global', 'module', 'session'], required: true },
