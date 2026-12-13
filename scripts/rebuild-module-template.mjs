@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
 import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, ENGINE_PARAM_LABELS_ZH } from '../src/shared/capabilities/setting-definitions.ts'
-import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../engine/schema.mjs'
-import { compileRules } from '../engine/rule-spec.mjs'
+import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../src/engine/schema.ts'
+import { compileRules } from '../src/engine/rule-spec.ts'
 
 const root = new URL('../', import.meta.url)
 const output = new URL('module.yml', root)

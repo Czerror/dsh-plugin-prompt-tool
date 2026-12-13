@@ -10,7 +10,7 @@ import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
-import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
+import { createRuleRuntime } from '../../src/engine/rule-runtime.mjs'
 
 const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session-store')).href)
@@ -22,7 +22,7 @@ export async function startRuleAgent(t, cwd) {
   for (const service of [Llm, Sessions, MemorySessionDataService, Projections, SystemPrompt, Tools, native, Agents, Loop]) await ctx.plugin(service)
   const sessionId = /** @type {Parameters<typeof ctx.agents.create>[0]['sessionId']} */ ('reload')
   const { agent } = await ctx.agents.create({ sessionId, meta: { cwd }, agentOptions: { provider: 'local', model: 'selected-flash' } })
-  /** @type {import('../../engine/rule-runtime.mjs').RuleOutcomeReport[]} */
+  /** @type {import('../../src/engine/rule-runtime.mjs').RuleOutcomeReport[]} */
   const reports = []
   const runtime = createRuleRuntime(agent.ctx, { agent, onOutcome: report => reports.push(report) })
   t.after(() => runtime.dispose())

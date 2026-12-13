@@ -1,6 +1,6 @@
 import { lstatSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { RulePlan } from '../../../engine/rule-spec.mjs'
+import type { RulePlan } from '../../engine/rule-spec.ts'
 import { resolveModuleDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
 import { readRuntimeModuleSpec } from '../../host/module-spec.ts'

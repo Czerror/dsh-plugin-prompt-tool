@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
+import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
 import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'

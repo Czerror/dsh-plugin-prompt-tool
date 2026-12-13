@@ -6,6 +6,7 @@
     "customConditions": ["source"],
     "lib": ["ES2024"],
     "strict": true,
+    "allowJs": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,

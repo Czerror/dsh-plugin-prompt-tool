@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { basename, join, posix } from 'node:path'
 import { assertSafeRelativePath } from './asset-path.ts'
-import { resolveRealWithin } from '../../engine/path-safety.mjs'
+import { resolveRealWithin } from '../engine/path-safety.mjs'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 

@@ -95,7 +95,7 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
-          eventAllowed: projection ? (id: string, event: import('../../engine/retrieval-reference.mjs').RetrievalEvent) => {
+          eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.mjs').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))
           } : undefined,

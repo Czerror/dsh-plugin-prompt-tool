@@ -23,8 +23,8 @@ export function packageModulesDir(): string {
 }
 export function packageEngineDir(): string {
   const candidates = [
-    new URL('../engine/', import.meta.url),
-    new URL('../../engine/', import.meta.url),
+    new URL('../engine', import.meta.url),
+    new URL('../engine', import.meta.url),
   ]
   for (const candidate of candidates) {
     const dir = fileURLToPath(candidate)

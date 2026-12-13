@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { apply } from '../../engine/tool-config-engine.mjs'
+import { apply } from '../../src/engine/tool-config-engine.mjs'
 
 function tempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'pt-custom-tools-'))

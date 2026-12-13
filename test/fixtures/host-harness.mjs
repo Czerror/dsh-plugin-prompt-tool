@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { SETTINGS_BRIDGE_PREFIX } from '../../src/shared/bridge-contract.ts'
-import { isFixedRegistration } from '../../src/rule-engine/compile/execution-point.ts'
+import { isFixedRegistration } from '../../src/engine/compile/execution-point.ts'
 
 /** @typedef {import('../../src/shared/rules.ts').RuleDefinition} RuleDefinition */
 

@@ -1,0 +1,158 @@
+import type { ConditionInput, Reminder } from '../compile/condition-tree.ts'
+import type { WarnOnce } from '../shared.ts'
+import type { HostDependency } from './host-dependencies.ts'
+import { subjectOf } from './subject.ts'
+import { UNAVAILABLE } from './availability.ts'
+import { hostDependenciesAvailable } from './host-dependencies.ts'
+
+type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
+type Test = ((input: ConditionInput) => unknown) & { soulReminders?: Reminder[] }
+export interface Rule {
+  id: string
+  enabled?: boolean
+  when?: Test
+  subagentAvailable?(entry: Entry, frame: RuleFrame): boolean
+  resultTextAvailable?(entry: Entry, frame: RuleFrame): boolean
+  hostDependencies?: Map<string, HostDependency[]>
+}
+export interface Entry {
+  id?: string
+  rule?: Rule
+  action?: object
+  ruleActionId?: string
+  actionWhen?: Test
+  bypassRuleWhen?: boolean
+}
+type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
+export interface RuleFrame {
+  channel: string
+  args: readonly unknown[]
+  subject: ConditionInput
+  decisions: Map<Rule, Decision>
+  actionDecisions: Set<object>
+  actionOutcomes: Map<object, Outcome>
+  reminders: Map<object, Reminder[]>
+  frozenActionMatches?: Map<object, boolean>
+  ignoreDelegationLimitsDependency?: boolean
+  ignoreMessageShapeGuardsDependency?: boolean
+  ignoreReadLimitsDependency?: boolean
+  ignoreRepeatCompactionDependency?: boolean
+  ignoreSubagentDependency?: boolean
+  warnOnce: WarnOnce
+  onOutcome?: (rule: Rule | undefined, channel: string, outcome: Outcome) => void
+}
+
+export function ruleFrame(channel: string, args: readonly unknown[], warnOnce: WarnOnce = () => {}, ctx?: unknown, onOutcome?: RuleFrame['onOutcome']): RuleFrame {
+  return { channel, args, subject: subjectOf(channel, args, warnOnce, ctx), decisions: new Map(), actionDecisions: new Set(), actionOutcomes: new Map(), reminders: new Map(), warnOnce, onOutcome }
+}
+
+function classifyOutcome(decided: unknown): Outcome {
+  return decided === true ? 'hit' : decided === UNAVAILABLE ? 'unavailable' : 'miss'
+}
+
+function report(frame: RuleFrame, rule: Rule | undefined, outcome: Outcome) {
+  try { frame.onOutcome?.(rule, frame.channel, outcome) } catch {}
+}
+
+function decideRule(rule: Rule | undefined, frame: RuleFrame): Decision {
+  if (rule === undefined) return { hit: true, outcome: 'hit' }
+  const cached = frame.decisions.get(rule)
+  if (cached !== undefined) return cached
+  let hit = rule.enabled !== false
+  let outcome: Outcome = hit ? 'hit' : 'disabled'
+  if (hit && typeof rule.when === 'function') {
+    try {
+      const decided = rule.when(frame.subject)
+      hit = decided === true
+      outcome = classifyOutcome(decided)
+    } catch (error) {
+      hit = false
+      outcome = 'error'
+      frame.warnOnce(`rule ${rule.id} condition failed: ${String((error as { message?: unknown } | null)?.message ?? error)}`)
+    }
+  }
+  const decided = { hit, outcome, reminders: hit ? rule.when?.soulReminders ?? [] : [] }
+  frame.decisions.set(rule, decided)
+  return decided
+}
+
+export function ruleMatches(rule: Rule | undefined, frame: RuleFrame) {
+  if (rule === undefined) return true
+  const cached = frame.decisions.get(rule)
+  if (cached !== undefined) return cached.hit
+  const decided = decideRule(rule, frame)
+  report(frame, rule, decided.outcome)
+  return decided.hit
+}
+
+export function actionMatches(entry: Entry, frame: RuleFrame) {
+  if (frame.frozenActionMatches?.has(entry)) return frame.frozenActionMatches.get(entry)!
+  if (!hostDependenciesAvailable(entry, frame, 'before', () => {
+    frame.actionOutcomes.set(entry, 'unavailable')
+    if (!frame.actionDecisions.has(entry)) { frame.actionDecisions.add(entry); report(frame, entry.rule, 'unavailable') }
+  })) return false
+  if (!frame.ignoreSubagentDependency && entry.rule?.subagentAvailable?.(entry, frame) === false) {
+    frame.actionOutcomes.set(entry, 'unavailable')
+    if (!frame.actionDecisions.has(entry)) { frame.actionDecisions.add(entry); report(frame, entry.rule, 'unavailable') }
+    return false
+  }
+  if (!hostDependenciesAvailable(entry, frame, 'post-tool', () => {
+    frame.actionOutcomes.set(entry, 'unavailable')
+    if (!frame.actionDecisions.has(entry)) { frame.actionDecisions.add(entry); report(frame, entry.rule, 'unavailable') }
+  })) return false
+  const branched = entry.actionWhen !== undefined || entry.bypassRuleWhen === true
+  if (!branched) {
+    const cached = entry.rule !== undefined && frame.decisions.has(entry.rule)
+    const ruled = decideRule(entry.rule, frame)
+    const blocked = ruled.hit && entry.rule?.resultTextAvailable?.(entry, frame) === false
+    const hit = ruled.hit && !blocked
+    const outcome = blocked ? 'unavailable' : ruled.outcome
+    if (blocked) {
+      if (!frame.actionDecisions.has(entry)) {
+        frame.actionDecisions.add(entry)
+        report(frame, entry.rule, outcome)
+      }
+    } else if (entry.rule !== undefined && !cached) report(frame, entry.rule, outcome)
+    frame.actionOutcomes.set(entry, outcome)
+    frame.reminders.set(entry, hit ? ruled.reminders ?? [] : [])
+    return hit
+  }
+  const ruled: Decision = entry.bypassRuleWhen === true ? { hit: true, outcome: 'hit' } : decideRule(entry.rule, frame)
+  let hit = ruled.hit
+  let outcome = ruled.outcome
+  if (hit) {
+    try {
+      const decided = entry.actionWhen === undefined ? true : entry.actionWhen(frame.subject)
+      hit = decided === true
+      outcome = classifyOutcome(decided)
+    } catch (error) {
+      hit = false
+      outcome = 'error'
+      frame.warnOnce(`action ${entry.id} condition failed: ${String((error as { message?: unknown } | null)?.message ?? error)}`)
+    }
+  }
+  if (hit && entry.rule?.resultTextAvailable?.(entry, frame) === false) {
+    hit = false
+    outcome = 'unavailable'
+  }
+  if (!frame.actionDecisions.has(entry)) {
+    frame.actionDecisions.add(entry)
+    report(frame, entry.rule, outcome)
+  }
+  frame.reminders.set(entry, hit ? [...(ruled.reminders ?? []), ...(entry.actionWhen?.soulReminders ?? [])] : [])
+  frame.actionOutcomes.set(entry, outcome)
+  return hit
+}
+
+export function actionSoulReminder(entry: Entry, frame: RuleFrame) {
+  return frame.reminders.get(entry)?.[0]
+}
+
+export function recheckSoulReminder(entry: Entry, frame: RuleFrame, expected?: Reminder) {
+  if (expected === undefined) return true
+  const current = ruleFrame(frame.channel, frame.args, frame.warnOnce, undefined)
+  if (!actionMatches(entry, current)) return false
+  const fact = actionSoulReminder(entry, current)
+  return fact?.predicate === expected.predicate && fact.moduleId === expected.moduleId
+    && fact.pendingVersion === expected.pendingVersion && fact.epoch === expected.epoch
+}

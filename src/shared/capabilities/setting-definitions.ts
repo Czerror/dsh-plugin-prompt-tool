@@ -1,6 +1,6 @@
-import { TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
+import { TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
 import type { InjectionPoint } from './module-configuration.ts'
-import { freezeDefinition } from '../../rule-engine/registry/definitions.ts'
+import { freezeDefinition } from '../../engine/registry/definitions.ts'
 
 export interface EngineParams {
   toolPresentationEnabled?: boolean

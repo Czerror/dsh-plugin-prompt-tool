@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ModuleSpec } from './module-spec.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
-import { compileRules } from '../../engine/rule-spec.mjs'
+import { compileRules } from '../engine/rule-spec.ts'
 import { mapRuleInjections, ruleInjections } from './rule-content.ts'
 import { record as isRecord } from './module-write.ts'
 import type {
@@ -10,8 +10,8 @@ import type {
   StConversionEntryReport,
   StConversionReport,
 } from '../shared/bridge-contract.ts'
-import { splitTemplateArgument, transformTemplate } from '../../engine/template-evaluation.mjs'
-import { isReservedInterpolationName, normalizeMacroSyntax } from '../../engine/interpolate.mjs'
+import { splitTemplateArgument, transformTemplate } from '../engine/template-evaluation.ts'
+import { isReservedInterpolationName, normalizeMacroSyntax } from '../engine/interpolate.ts'
 
 const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
 

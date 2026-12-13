@@ -1,4 +1,4 @@
-import type { PreStepDiagnostics } from '../../engine/context-activation.mjs'
+import type { PreStepDiagnostics } from '../engine/compile/diagnostics.ts'
 import type { CapabilityDeclaration } from './capabilities/catalog.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
 import type { CompactRulesSnapshot, RulesRequest, RulesSnapshot } from './rules.ts'

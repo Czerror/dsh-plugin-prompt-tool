@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Document, parseDocument, YAMLMap } from 'yaml'
-import { compileRules } from '../../engine/rule-spec.mjs'
+import { compileRules } from '../engine/rule-spec.ts'
 import { assertCanonicalRuleSource } from './module-slices.ts'
 import { ruleInjections } from './rule-content.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'

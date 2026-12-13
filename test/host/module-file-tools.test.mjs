@@ -371,7 +371,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
-  const { toolServiceName } = await import('../../engine/service-names.mjs')
+  const { toolServiceName } = await import('../../src/engine/service-names.mjs')
   const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const history = (await ctx.agents.create({ sessionId: 'history', agentOptions: { provider: 'local', model: 'fixture' } })).agent

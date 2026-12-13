@@ -1,4 +1,4 @@
-import { assertRuleId } from '../../engine/rule-spec.mjs'
+import { assertRuleId } from '../engine/rule-spec.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 
 const PROMPT_CONFIG_SPEC_ENUMS = {

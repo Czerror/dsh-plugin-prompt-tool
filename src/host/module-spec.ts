@@ -1,6 +1,6 @@
 import { lstatSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
-import { freezeDefinition } from '../rule-engine/registry/definitions.ts'
+import { freezeDefinition } from '../engine/registry/definitions.ts'
 import type { CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'

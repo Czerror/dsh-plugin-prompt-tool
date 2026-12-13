@@ -29,7 +29,7 @@ import {
   type AgentsFileCard,
 } from '../host/agents-cards.ts'
 import type { InstructionContextView, InstructionFileSnapshot, InstructionsOwnerView } from '../shared/instructions.ts'
-import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.mjs'
+import { PRE_STEP_COORDINATOR_SERVICE } from '../engine/service-names.mjs'
 import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 import {
   bridgeTransaction,

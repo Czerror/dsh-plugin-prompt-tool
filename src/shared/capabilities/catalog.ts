@@ -1,5 +1,5 @@
-import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
-import { indexDefinitions } from '../../rule-engine/registry/definitions.ts'
+import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
+import { indexDefinitions } from '../../engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
 export { TOOL_PRESENTATION_MODES }
 

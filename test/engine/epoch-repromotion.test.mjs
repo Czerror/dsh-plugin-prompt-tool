@@ -9,8 +9,8 @@ import { Context } from '@deepseek-ai/cordis'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import { parse as parseYaml } from 'yaml'
 import { createAgentAssembly } from '../../src/runtime/agent-assembly.ts'
-import { createEpochPromotion } from '../../engine/compaction-epoch.mjs'
-import { recoveryCompactionOf } from '../../engine/generation-recovery-maintenance.mjs'
+import { createEpochPromotion } from '../../src/engine/compaction-epoch.mjs'
+import { recoveryCompactionOf } from '../../src/engine/generation-recovery-maintenance.mjs'
 
 function writeModuleDefinition(moduleDir) {
   const assets = {

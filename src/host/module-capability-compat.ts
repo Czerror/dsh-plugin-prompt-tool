@@ -1,7 +1,7 @@
 import { byLegacy, capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import { enabledRowIds, MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { LEGACY_PARAMETER_NAMES } from '../shared/capabilities/setting-definitions.ts'
-import { actionAudiences, compileRulePlan, type CompiledRuleAction, type RulePlan } from '../../engine/rule-spec.mjs'
+import { actionAudiences, compileRulePlan, type CompiledRuleAction, type RulePlan } from '../engine/rule-spec.ts'
 import { rulePromptConfigOptions } from './module-slices.ts'
 import { record } from './module-write.ts'
 import { modelRequestRules } from './prompt-configs.ts'

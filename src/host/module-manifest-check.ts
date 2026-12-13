@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import type { RuleManifestCheck } from '../../engine/rule-runtime.mjs'
+import type { RuleManifestCheck } from '../engine/rule-runtime.mjs'
 import { assertModuleDirectory } from './module-install.ts'
 import { runModuleManifest } from './module-manifest.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'

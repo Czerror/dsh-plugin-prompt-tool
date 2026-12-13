@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import type { RuleDefinition } from '../shared/rules.ts'
-import { compileRules } from '../../engine/rule-spec.mjs'
+import { compileRules } from '../engine/rule-spec.ts'
 
 interface PromptConfigTemplate {
   file: string

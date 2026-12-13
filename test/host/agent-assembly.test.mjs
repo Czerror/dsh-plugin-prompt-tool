@@ -15,8 +15,8 @@ import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
-import { lastContextActivationDiagnostics } from '../../engine/context-activation.mjs'
-import { createPreStepSource } from '../../engine/pre-step-source.mjs'
+import { lastContextActivationDiagnostics } from '../../src/engine/context-activation.ts'
+import { createPreStepSource } from '../../src/engine/pre-step-source.mjs'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -30,7 +30,7 @@ import { isolatedHome, fixtureRule } from '../fixtures/host-harness.mjs'
 const { moduleRoot } = isolatedHome('pt-assembly-')
 const { prepareAssembly, createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
-const { mountRuleSources } = await import('../../engine/rule-runtime.mjs')
+const { mountRuleSources } = await import('../../src/engine/rule-runtime.mjs')
 const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
 const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
 const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')

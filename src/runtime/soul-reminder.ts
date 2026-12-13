@@ -1,6 +1,6 @@
-import { eventMessage } from '../../engine/delivery.mjs'
-import { isSuccessfulCompactionEnd } from '../../engine/compaction-epoch.mjs'
-import type { RuleSoulReminder, SoulReminderFact } from '../../engine/rule-runtime.mjs'
+import { eventMessage } from '../engine/delivery.ts'
+import { isSuccessfulCompactionEnd } from '../engine/compaction-epoch.mjs'
+import type { RuleSoulReminder, SoulReminderFact } from '../engine/rule-runtime.mjs'
 
 interface ReminderAgent { session?: { id?: string; header?: { delegationDepth?: number }; snapshotEvents?: () => readonly unknown[] } }
 interface Projection { open: number; pendingReview: number; pendingVersion: string }
@@ -26,7 +26,7 @@ export function createSoulReminder(readProjection: (moduleId: string, agent: Rem
             if (typeof section?.text !== 'string') continue
             for (const match of section.text.matchAll(/<!-- soul-reminder:([A-Za-z0-9+/=]+) -->/g)) {
               let candidate
-              try { candidate = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8')) } catch { continue }
+              try { candidate = JSON.parse(Buffer.from(match[1]!, 'base64').toString('utf8')) } catch { continue }
               if (candidate.moduleId === moduleId && candidate.sessionId === session.id) mark = candidate
             }
           }

@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_LIMIT, lastContextActivationDiagnostics } from '../../../engine/context-activation.mjs'
+import { DIAGNOSTIC_LIMIT, lastContextActivationDiagnostics } from '../../engine/context-activation.ts'
 import { readModuleConfigOrder } from '../../host/module-config-order.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'

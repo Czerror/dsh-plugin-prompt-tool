@@ -353,7 +353,7 @@ async function startActivityWeb(t) {
   const { Context } = await import('@deepseek-ai/cordis')
   const { Peer } = await import('@deepseek-ai/dsh-client-connection')
   const { default: WebServer } = await import('@deepseek-ai/dsh-host-webserver')
-  const { SESSION_ACTIVITIES_SERVICE } = await import('../../engine/service-names.mjs')
+  const { SESSION_ACTIVITIES_SERVICE } = await import('../../src/engine/service-names.mjs')
   const { SESSION_ACTIVITIES_STREAM_PATH } = await import('../../src/shared/session-activities.ts')
   const { installSessionActivities, createPushSessionActivityProducer } = await import('../../src/runtime/session-activities.ts')
 

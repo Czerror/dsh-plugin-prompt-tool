@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../../engine/rule-spec.mjs'
-import { assertDiscoveryRows } from '../../../engine/discovery.mjs'
+import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../engine/rule-spec.ts'
+import { assertDiscoveryRows } from '../../engine/discovery.mjs'
 import { resolveModuleDir } from '../../host/module-dirs.ts'
 import { enabledRuleAudiences } from '../../host/module-capability-compat.ts'
 import { resolveModuleFacts, resolveModuleParams } from '../../host/module-params.ts'

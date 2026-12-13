@@ -1,5 +1,5 @@
 import type { EngineMeta } from '../prompt-tool-types.ts'
-import { eventExecution, injectionExecution, type RuleExecutionPoint } from '../../rule-engine/compile/execution-point.ts'
+import { eventExecution, injectionExecution, type RuleExecutionPoint } from '../../engine/compile/execution-point.ts'
 import type { RuleAction, RuleDefinition, RuleEditorMeta } from '../../shared/rules.ts'
 
 export function ruleExecutionPoint(action: RuleAction, rule: RuleDefinition, meta: RuleEditorMeta): RuleExecutionPoint | undefined {

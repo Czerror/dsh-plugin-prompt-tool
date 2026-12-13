@@ -1,6 +1,6 @@
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
 
-import type { RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
+import type { RuleLayer as InjectionPoint } from '../../engine/registry/injection-layers.ts'
 import { CAPABILITY_CATALOG, type CapabilityDeclaration } from './catalog.ts'
 export { MODULE_TOOL_NAMES, OFFICIAL_RECIPE_ROWS } from './catalog.ts'
 
@@ -14,7 +14,7 @@ export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object
   CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),
 ))
 
-export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
+export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../engine/registry/injection-layers.ts'
 
 export interface ModuleFacts {
   declarations?: CapabilityDeclaration[]

@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { compileRules } from '../../engine/rule-spec.mjs'
-import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
-import { delegationLimitsStatus } from '../../engine/delegation-limits.mjs'
-import { installOfficialToolLimitOwners } from '../../engine/official-tool-limit-owners.mjs'
-import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import { compileRules } from '../../src/engine/rule-spec.ts'
+import { createRuleRuntime } from '../../src/engine/rule-runtime.mjs'
+import { delegationLimitsStatus } from '../../src/engine/delegation-limits.mjs'
+import { installOfficialToolLimitOwners } from '../../src/engine/official-tool-limit-owners.mjs'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, toolServiceName } from '../../src/engine/service-names.mjs'
 import { installSessionActivities } from '../../src/runtime/session-activities.ts'
 
 const require = createRequire(import.meta.url)
@@ -221,7 +221,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const opened = await open(publicHits[0].reference)
   assert.equal(opened.isError, false, JSON.stringify(opened))
   assert.equal(opened.value.content, publicHits[0].content, '新引用回取与搜索使用相同公开投影')
-  const { makeSessionReference } = await import('../../engine/retrieval-reference.mjs')
+  const { makeSessionReference } = await import('../../src/engine/retrieval-reference.mjs')
   const legacy = makeSessionReference('alice', agent.session.id, agent.session.snapshotEvents(), [privateAssistant.seq])
   const legacyOpened = await open(legacy)
   assert.equal(legacyOpened.isError, false, '既有显式原事件引用保持版本和偏移协议')
@@ -261,13 +261,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.match(await self(), /Keep answers concise/)
   learningRuntime.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{ id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', dedupe: 'none', mergeMode: 'separate' } }] }], { moduleId: 'alice' }) }])
-  const { toolServiceName } = await import('../../engine/service-names.mjs')
+  const { toolServiceName } = await import('../../src/engine/service-names.mjs')
   const deliveryRetrieval = root.get(toolServiceName('retrieval'))
   const retrievalStatus = deliveryRetrieval.status.bind(deliveryRetrieval)
   t.after(() => { deliveryRetrieval.status = retrievalStatus })
   const isDeliverySource = source => source?.kind?.startsWith('plugin:') && source.moduleId === 'alice' && source.actionId === 'self-changes' && source.ruleId === 'self-changes'
   const deliveryEvents = () => fresh.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && isDeliverySource(event.data.source))
-  const { SOUL_SELF_SERVICE } = await import('../../engine/service-names.mjs')
+  const { SOUL_SELF_SERVICE } = await import('../../src/engine/service-names.mjs')
   const deliveryService = root.get(SOUL_SELF_SERVICE)
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '未接纳提议不建立基线')
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '取消提议后仍可重提')
@@ -1105,7 +1105,7 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
-  const { SOUL_SELF_SERVICE } = await import('../../engine/service-names.mjs')
+  const { SOUL_SELF_SERVICE } = await import('../../src/engine/service-names.mjs')
   await root.plugin(Sessions)
   await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
   await root.plugin(storage.default)

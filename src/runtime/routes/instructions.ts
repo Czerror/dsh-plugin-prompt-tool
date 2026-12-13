@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import { getRuleEditorMeta } from '../../../engine/rule-spec.mjs'
+import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { isEditableModuleDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { record as isRecord, ModuleWriteError } from '../../host/module-write.ts'

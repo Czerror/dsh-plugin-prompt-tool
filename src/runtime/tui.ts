@@ -10,7 +10,7 @@ import { ENGINE_PARAM_DEFINITIONS, parameterName, type EngineParamKey } from '..
 import { modulesEnabledOps } from '../shared/module-settings.ts'
 import { previewModuleDataImport, applyModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
 import type { SoulKnowledgeOwner, SoulKnowledgeRequest } from '../host/soul-knowledge.ts'
-import { SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
+import { SOUL_SELF_SERVICE } from '../engine/service-names.mjs'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { moduleImportPreview } from '../host/module-package.ts'

@@ -5,8 +5,8 @@ import { bridgeCall } from '../../src/client/data/bridge-client.ts'
 import { createRuleEditor, getRulesDraft, rulesDirty } from '../../src/client/data/rule-drafts.ts'
 import { createTemplateRuleWriter } from '../../src/client/data/template-rule-writer.ts'
 
-import { compileRulePlan, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
-import { getEngineMeta } from '../../engine/schema.mjs'
+import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
+import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
 
 test('编辑已有规则使用运行时默认值，保留未设的计数下限和继承的注入层', () => {

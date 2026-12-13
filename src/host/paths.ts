@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { resolveDshHome } from '../../engine/dsh-home.mjs'
+import { resolveDshHome } from '../engine/dsh-home.mjs'
 
 export const dshHome = (): string => resolveDshHome()
 

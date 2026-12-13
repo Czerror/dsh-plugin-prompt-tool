@@ -1,8 +1,8 @@
-import type { RuleEditorMeta as RuntimeRuleEditorMeta, RuleParameterMeta } from '../../engine/rule-spec.mjs'
-import type { RuleDefinition } from '../rule-engine/compile/rule-definition.ts'
+import type { RuleEditorMeta as RuntimeRuleEditorMeta, RuleParameterMeta } from '../engine/rules/editor-types.ts'
+import type { RuleDefinition } from '../engine/compile/rule-definition.ts'
 import type { PublicationFields } from './publication.ts'
 
-export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../rule-engine/compile/rule-definition.ts'
+export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../engine/compile/rule-definition.ts'
 
 export interface RuleEdit {
   previousId: string | null

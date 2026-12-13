@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { RuleSoulReminder } from '../../../engine/rule-runtime.mjs'
-import { SOUL_SELF_SERVICE } from '../../../engine/service-names.mjs'
+import type { RuleSoulReminder } from '../../engine/rule-runtime.mjs'
+import { SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
 
 export interface ModuleRuntimeHooks {
   reminder: RuleSoulReminder

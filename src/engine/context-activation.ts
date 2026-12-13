@@ -1,0 +1,281 @@
+import type { ActivationSettings, PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'
+import type { TemplateSnapshot } from './template-evaluation.ts'
+import { record } from './registry/definitions.ts'
+export interface PreStepDiagnostics {
+  turn?: number
+  step?: number
+  records: Array<{
+    moduleId: string
+    ruleId: string
+    actionId: string
+    result: 'included' | 'removed' | 'rejected' | 'no-user' | 'session-duplicate' | 'batch-duplicate' | 'empty' | 'skipped' | 'error'
+  }>
+  truncated: boolean
+}
+export interface ContextActivationDiagnosticsSnapshot {
+  preStep?: PreStepDiagnostics
+  records: Array<{ id: string; stage: string; reason: string; [key: string]: unknown }>
+  truncated: boolean
+  step: number
+  /** false = 该会话尚未求值；true = 已求值（records 为空表示本次没有参与/入选条目）。 */
+  evaluated: boolean
+}
+
+type Entry = PromptConfig & {params: PromptParams & {activation: ActivationSettings}}
+interface Material { text: string; depth: number; keys: string[]; secondaryKeys: string[] }
+interface EntryState { generation: string; roll: number; last?: number }
+type Selection = Set<PromptConfig> & {commit?(config: PromptConfig): void}
+type Variables = TemplateSnapshot & Required<Pick<TemplateSnapshot,'module'|'global'>>
+import { createAnchorMatcher } from './anchor-match.ts'
+import { currentEvents, historyEvents } from './history.mjs'
+import { evaluateTemplate } from './template-evaluation.ts'
+import { isConversationMessage } from './condition-facts.ts'
+import { isSuccessfulCompactionEnd } from './compaction-epoch.mjs'
+
+export function conversationMessages(session: unknown, pending: readonly PromptMessage[] = []) {
+  const result: {id: unknown; role: string; text: string}[] = [], ids = new Set<unknown>()
+  const add = (message: PromptMessage, role: string) => {
+    if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message)) return
+    if (message.id && ids.has(message.id)) return
+    if (message.id) ids.add(message.id)
+    const text = (Array.isArray(message.content) ? message.content : []).filter((block): block is {text?: string} => record(block) && (block.type === 'text' || block.type === undefined)).map(block => block.text ?? '').join('')
+    result.push({ id: message.id, role, text })
+  }
+  const seenSeq = new Set<number>()
+  for (const event of currentEvents(session)) {
+    if (event?.seq !== undefined) {
+      if (seenSeq.has(event.seq)) continue
+      seenSeq.add(event.seq)
+    }
+    if (event?.type === 'user/message' || event?.type === 'assistant/message') add(event.data?.message ?? event.data, event.type.split('/')[0]!)
+  }
+  for (const message of pending) add(message, message.role ?? 'user')
+  return result
+}
+
+const sessions = new WeakMap<object, WeakMap<PromptConfig, EntryState>>()
+const boundaries = new WeakMap<object, number>()
+const matchers = new WeakMap<PromptParams, {signature: string; matcher: ReturnType<typeof createAnchorMatcher>}>()
+const lastRuns = new WeakMap<object, ContextActivationDiagnosticsSnapshot>()
+const count = (value: unknown, fallback = 0) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? Math.min(value, 1000) : fallback
+
+export const DIAGNOSTIC_LIMIT = 200
+
+export function clearContextActivationDiagnostics(session: unknown) {
+  if (session && typeof session === 'object') lastRuns.delete(session)
+}
+
+export function lastContextActivationDiagnostics(session: unknown): ContextActivationDiagnosticsSnapshot {
+  return (session && typeof session === 'object' ? lastRuns.get(session) : undefined) ?? { records: [], truncated: false, step: 0, evaluated: false }
+}
+
+function lastCompactionBoundary(session: object) {
+  const events = historyEvents(session)
+  for (let index = events.length - 1; index >= 0; index--) if (isSuccessfulCompactionEnd(events[index])) return index
+  return -1
+}
+
+export function selectContextActivation(configs: readonly PromptConfig[], session: object, messages: readonly PromptMessage[], warn: (message: string) => void = () => {}, readVariables: (config: PromptConfig) => Variables = () => ({ module: {}, global: {} })) {
+  const entries = configs.filter((config): config is Entry => config.enabled !== false && config.strategy === 'context-activation')
+  const snapshot: ContextActivationDiagnosticsSnapshot = { records: [], truncated: false, step: 0, evaluated: true }
+  const note = (config: PromptConfig, stage: string, reason: string, extra?: Record<string, unknown>) => {
+    if (snapshot.records.length >= DIAGNOSTIC_LIMIT) { snapshot.truncated = true; return }
+    snapshot.records.push({ id: String(config.id ?? ''), stage, reason, ...extra })
+  }
+  const finish = (selection: Selection) => {
+    lastRuns.set(session, snapshot)
+    return Object.assign(selection, { diagnostics: snapshot })
+  }
+  for (const config of configs) {
+    if (config.enabled === false && config.strategy === 'context-activation') note(config, 'excluded', 'disabled')
+  }
+  if (!entries.length) return finish(new Set())
+  const chat = conversationMessages(session, messages)
+  const batch = conversationMessages(undefined, messages)
+  snapshot.step = chat.length
+  const boundary = lastCompactionBoundary(session)
+  let state = sessions.get(session)
+  if (!state || boundaries.get(session) !== boundary) {
+    state = new WeakMap()
+    sessions.set(session, state)
+    boundaries.set(session, boundary)
+  }
+  const generation = JSON.stringify([chat.length, chat.at(-1)])
+  const selected: Selection = new Set(), failed = new Set<Entry>(), occupied = new Set<string>()
+  const stickyEntries = new Set<Entry>(), candidates: Entry[] = []
+  const updates = new Map<PromptConfig, EntryState>()
+  selected.commit = config => {
+    if (!selected.has(config)) return
+    note(config, 'committed', 'injected')
+    const update = updates.get(config)
+    if (update) state.set(config, update)
+  }
+  const priority = [...entries].sort((a, b) => b.order - a.order)
+  const recursiveText: string[] = []
+  const delayLevels = [...new Set(entries
+    .map(config => config.params.activation.delayUntilRecursion)
+    .filter((value): value is number | true => Boolean(value))
+    .map(value => value === true ? 1 : value))].sort((a, b) => a - b)
+  let delayLevel = delayLevels.shift() ?? 0
+  const recursive = entries.some(config => config.contextActivationRecursive === true)
+  const matcherOf = (config: Entry, material: Material) => {
+    const p = config.params
+    const signature = JSON.stringify([material.keys, material.secondaryKeys, p.caseSensitive, p.wholeWords, p.useRegex, p.wordBoundary])
+    let compiled = matchers.get(p)
+    if (compiled?.signature !== signature) {
+      compiled = { signature, matcher: createAnchorMatcher({ keys: material.keys, secondaryKeys: material.secondaryKeys, caseSensitive: p.caseSensitive === true, wholeWords: p.wholeWords === true, useRegex: p.useRegex, wordBoundary: p.wordBoundary }) }
+      matchers.set(p, compiled)
+    }
+    return compiled.matcher
+  }
+  const maxPasses = entries.length + delayLevels.length
+  for (let pass = 0; pass <= maxPasses; pass++) {
+    candidates.length = 0
+    const scanCache = new Map<Entry, Material>()
+    const scanOf = (config: Entry, activation: ActivationSettings) => {
+      let material = scanCache.get(config)
+      if (material !== undefined) return material
+      const history = activation.scan === 'history'
+      const depth = count(activation.scanDepth, history ? 2 : batch.length)
+      const parts = depth === 0 ? [] : (history ? chat : batch).slice(-depth).reverse().map(message => message.text)
+      const variables = readVariables(config)
+      const render = (text: string, source: string) => evaluateTemplate(text, { ...variables, session, sourceId: `${config.sourceModuleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
+      for (const key of activation.scanVariables ?? []) {
+        const literal = Object.hasOwn(variables.sessionVariables ?? {}, key)
+        const value = literal ? variables.sessionVariables![key] : Object.hasOwn(variables.module, key) ? variables.module[key] : Object.hasOwn(variables.global, key) ? variables.global[key] : undefined
+        if (depth > 0 && typeof value === 'string') parts.push(literal ? value : render(value, `scan:${key}`))
+      }
+      if (pass > 0 && depth > 0) parts.push(...recursiveText)
+      const p = config.params
+      const keys = (p.keys ?? []).map((key, index) => render(key, `keys:${index}`)).filter(Boolean)
+      const secondaryKeys = (p.secondaryKeys ?? []).map((key, index) => render(key, `secondaryKeys:${index}`))
+      material = { depth, keys, secondaryKeys, text: parts.length ? '\x01' + parts.join('\n\x01') : '' }
+      scanCache.set(config, material)
+      return material
+    }
+    const scoreOf = (config: Entry, activation: ActivationSettings) => {
+      const material = scanOf(config, activation)
+      const match = matcherOf(config, material).scan(material.text)
+      if (material.keys.length === 0) return 0
+      if (material.secondaryKeys.length === 0) return match.primary
+      const logic = config.params.selectiveLogic ?? 'AND_ANY'
+      if (logic === 'AND_ANY') return match.primary + match.secondary
+      if (logic === 'AND_ALL') return match.secondary === material.secondaryKeys.length ? match.primary + match.secondary : match.primary
+      return match.primary
+    }
+    for (const config of priority) {
+      if (selected.has(config) || failed.has(config)) continue
+      const p = config.params, activation = p.activation
+      const previous = state.get(config)
+      const sticky = previous?.last !== undefined && count(activation.sticky) > 0 && chat.length < previous.last + count(activation.sticky)
+      if (sticky) { stickyEntries.add(config); note(config, 'candidate', 'sticky') }
+      if (chat.length < count(activation.delay)) { note(config, 'excluded', 'delay', { delay: count(activation.delay), messages: chat.length }); continue }
+      if (!sticky && previous?.last !== undefined && count(activation.cooldown) > 0 && chat.length > previous.last
+        && chat.length < previous.last + count(activation.sticky) + count(activation.cooldown)) { note(config, 'excluded', 'cooldown'); continue }
+      const delayUntil = activation.delayUntilRecursion
+      if (!sticky && delayUntil && (pass === 0 || Number(delayUntil) > delayLevel)) {
+        note(config, 'excluded', 'delay-until-recursion', { delayUntilRecursion: delayUntil, level: delayLevel, pass })
+        continue
+      }
+      if (pass > 0 && activation.excludeRecursion === true) { note(config, 'excluded', 'recursion'); continue }
+      if (pass > 0 && config.contextActivationRecursive !== true && !delayUntil) { note(config, 'excluded', 'recursion'); continue }
+      let active = sticky || p.constant === true
+      const reason = sticky ? 'sticky' : p.constant === true ? 'constant' : 'key-match'
+      if (!active) {
+        try {
+          const material = scanOf(config, activation)
+          const match = matcherOf(config, material).scan(material.text)
+          active = match.primary > 0
+          const logic = p.selectiveLogic ?? 'AND_ANY'
+          const detail = { scanDepth: material.depth, primary: match.primary, secondary: match.secondary, secondaryKeys: material.secondaryKeys.length, logic }
+          if (active && activation.selective === true && material.secondaryKeys.length > 0) {
+            active = logic === 'NOT_ALL' ? match.secondary < material.secondaryKeys.length : logic === 'NOT_ANY' ? match.secondary === 0
+              : logic === 'AND_ALL' ? match.secondary === material.secondaryKeys.length : match.secondary > 0
+            if (!active) note(config, 'rejected', 'secondary-miss', detail)
+          } else if (!active) {
+            note(config, 'rejected', 'primary-miss', detail)
+          }
+        } catch (error) {
+          note(config, 'rejected', 'match-error', { message: String(error instanceof Error ? error.message : error).slice(0, 120) })
+          warn(`prompt-config-engine: 上下文激活 ${config.id} 匹配失败：${String(error instanceof Error ? error.message : error)}`)
+          failed.add(config)
+          continue
+        }
+      }
+      if (!active) continue
+      const probability = typeof activation.probability === 'number' && Number.isFinite(activation.probability) ? Math.max(0, Math.min(100, activation.probability)) : 100
+      const roll = previous?.generation === generation ? previous.roll : Math.random() * 100
+      state.set(config, { ...previous, generation, roll })
+      if (!sticky && activation.useProbability !== false && (probability <= 0 || roll >= probability)) {
+        note(config, 'rejected', 'probability', { probability, roll })
+        failed.add(config)
+        continue
+      }
+      note(config, 'candidate', reason, { probability, useProbability: activation.useProbability !== false })
+      candidates.push(config)
+    }
+    if (!candidates.length && !delayLevels.length) break
+    const groups = new Map<string, Entry[]>()
+    for (const config of candidates) {
+      const names = String(config.params.activation.selectionGroup ?? '').split(',').map(name => name.trim()).filter(Boolean)
+      if (!names.length) { selected.add(config); note(config, 'selected', 'ungrouped'); continue }
+      if (names.some(name => occupied.has(name))) { note(config, 'rejected', 'group-occupied'); failed.add(config); continue }
+      for (const name of names) { const members = groups.get(name) ?? []; members.push(config); groups.set(name, members) }
+    }
+    for (const [name, members] of groups) {
+      if (occupied.has(name)) continue
+      let remaining = members.filter(config => !failed.has(config) && !String(config.params.activation.selectionGroup).split(',').some(group => occupied.has(group.trim())))
+      if (!remaining.length) continue
+      const sticky = remaining.filter(config => stickyEntries.has(config))
+      const scoreOut = new Set<Entry>()
+      if (!sticky.length && remaining.some(config => config.params.activation.useGroupScoring === true)) {
+        let scores
+        try {
+          scores = remaining.map(config => scoreOf(config, config.params.activation))
+        } catch (error) {
+          scores = undefined
+          warn(`prompt-config-engine: 上下文激活分组评分失败：${String(error instanceof Error ? error.message : error)}`)
+        }
+        if (scores !== undefined) {
+          const maxScore = Math.max(...scores)
+          const survivors = []
+          for (const [index, config] of remaining.entries()) {
+            if (config.params.activation.useGroupScoring !== true || scores[index]! >= maxScore) { survivors.push(config); continue }
+            note(config, 'rejected', 'group-score-lost', { group: name, score: scores[index], maxScore })
+            scoreOut.add(config)
+            failed.add(config)
+          }
+          remaining = survivors
+          if (!remaining.length) continue
+        }
+      }
+      const overriding = sticky.length ? sticky : remaining.filter(config => config.params.activation.groupOverride === true)
+      const available = overriding.length ? overriding : remaining
+      const weight = (config: Entry) => typeof config.params.activation.groupWeight === 'number' ? Math.max(0, config.params.activation.groupWeight) : 100
+      let choice = available[0]!
+      if (!overriding.length) {
+        let roll = (state.get(choice)!.roll / 100) * available.reduce((sum, config) => sum + weight(config), 0)
+        for (const config of available) { roll -= weight(config); if (roll < 0) { choice = config; break } }
+      }
+      selected.add(choice)
+      note(choice, 'selected', 'group-winner', { group: String(choice.params.activation.selectionGroup ?? '') })
+      for (const group of String(choice.params.activation.selectionGroup).split(',').map(value => value.trim()).filter(Boolean)) occupied.add(group)
+      for (const config of members) {
+        if (config === choice || scoreOut.has(config)) continue
+        note(config, 'rejected', 'group-lost', { group: name })
+        failed.add(config)
+      }
+    }
+    const added = candidates.filter(config => selected.has(config))
+    if (!added.length && !delayLevels.length) break
+    for (const config of added) {
+      const previous = state.get(config)!
+      if (previous.last === undefined || chat.length >= previous.last + count(config.params.activation.sticky)) updates.set(config, { ...previous, last: chat.length })
+    }
+    const recursiveAdds = recursive ? added.filter(config => config.params.activation.preventRecursion !== true) : []
+    if (recursiveAdds.length) recursiveText.push(...recursiveAdds.map(config => config.texts.join('\n')))
+    else if (delayLevels.length) delayLevel = delayLevels.shift()!
+    else break
+  }
+  return finish(selected)
+}

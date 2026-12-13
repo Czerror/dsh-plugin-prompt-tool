@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { parseDocument } from 'yaml'
-import { registerAction } from '../../engine/actions/index.mjs'
+import { registerAction } from '../../src/engine/actions/index.ts'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
-import { compileRules } from '../../engine/rule-spec.mjs'
+import { compileRules } from '../../src/engine/rule-spec.ts'
 import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 
 const source = (moduleId, rules) => ({ moduleId, rules: compileRules(rules, { moduleId }) })

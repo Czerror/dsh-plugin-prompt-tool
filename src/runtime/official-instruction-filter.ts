@@ -1,5 +1,5 @@
 import { record as isRecord } from '../host/module-write.ts'
-import { instructionBlocks } from '../../engine/instruction-blocks.mjs'
+import { instructionBlocks } from '../engine/instruction-blocks.mjs'
 
 interface Change {
   path: string

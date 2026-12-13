@@ -9,7 +9,7 @@ import { ModuleWriteError } from '../host/module-write.ts'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
-import { getRuleEditorMeta } from '../../engine/rule-spec.mjs'
+import { getRuleEditorMeta } from '../engine/rule-spec.ts'
 
 const schema = {
   type: 'object', additionalProperties: false,

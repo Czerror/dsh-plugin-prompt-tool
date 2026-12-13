@@ -20,9 +20,9 @@ import { failureReason, rulesConflict,
 } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE, RULES_VARIABLES_FILE } from './paths.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
-import { assertRuleId, compileRules } from '../../engine/rule-spec.mjs'
-import { isReservedInterpolationName } from '../../engine/interpolate.mjs'
-import { loadTemplate } from '../../engine/schema.mjs'
+import { assertRuleId, compileRules } from '../engine/rule-spec.ts'
+import { isReservedInterpolationName } from '../engine/interpolate.ts'
+import { loadTemplate } from '../engine/schema.ts'
 import { assertModuleAssetReference, resolveModuleReadPath } from './module-file-path.ts'
 
 function stable(value: unknown): unknown {

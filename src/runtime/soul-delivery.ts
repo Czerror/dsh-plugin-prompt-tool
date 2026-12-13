@@ -2,7 +2,7 @@ import { revisionOf as digest } from '../host/module-write.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SoulSelfParts } from '../host/soul-self.ts'
 import { SOUL_CONTEXT_RESET, soulContributionTag } from '../host/soul-self.ts'
-import { eventMessage } from '../../engine/delivery.mjs'
+import { eventMessage } from '../engine/delivery.ts'
 
 interface SoulDeliverySource {
   kind: string
