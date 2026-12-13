@@ -40,7 +40,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
       <Button variant="outline" onClick={remove}>{t('capability.remove', { name: definition.title })}</Button>
     </div>
     <div className={css.fields}>
-      <label>{t('form.audience.label')}
+      <label>{t('form.section.scope')}
         <select value={row.audience ?? ''} onChange={event => update({ audience: event.target.value as CapabilityRow['audience'] || undefined })}>
           <option value="">{t('persona.all')}</option>
           <option value="main">{t('audience.main')}</option>

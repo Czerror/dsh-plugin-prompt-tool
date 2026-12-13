@@ -7,7 +7,7 @@
 .body [role=alert] { color: var(--dsw-alias-state-warn-primary, inherit); }
 .bar, .tools, .result { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .bar { justify-content: space-between; }
-.bar > select { flex: 1 1 150px; }
+.bar > select { flex: 1 1 240px; }
 .entry { padding: 8px 12px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; margin: 0; }
 .entry legend { font-size: 13px; font-weight: 500; padding-inline: 4px; }
 .entry .bar span { color: var(--dsw-alias-label-secondary); }
