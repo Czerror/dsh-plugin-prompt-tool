@@ -32,10 +32,12 @@ const state = dir => readdirSync(dir).sort()
 
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
   const options = fixture('legacy-params', source('legacy-params', {
-    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' } },
+    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' } },
   }))
   materializeModuleDefinition(options)
-  assert.ok(readModuleCapabilities(options).capabilities.some(entry => entry.use === 'plugin.rules'))
+  const optionsBefore = readModuleCapabilities(options)
+  assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.rules'))
+  assert.ok(!optionsBefore.capabilities.some(entry => entry.use === 'plugin.instruction-hint' && entry.mode !== 'disable'))
   const id = 'implicit-capabilities'
   const dir = fixture(id, source(id, {
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },

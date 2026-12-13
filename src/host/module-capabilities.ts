@@ -27,8 +27,9 @@ function declarations(snapshot: ModuleDefinitionSnapshot) {
     const inferred = new Set(enabledRowIds(facts))
     if (modelRequestRules(params).length) inferred.add('rule-engine')
     for (const row of inferred) {
+      if (facts.declaredModules?.includes(row) || facts.effectiveConfigs?.[row]?.enabled === false) continue
       const definition = byLegacy.get(row)
-      if (definition && !facts.declaredModules?.includes(row)) entries.push({ use: definition.use })
+      if (definition) entries.push({ use: definition.use })
     }
   }
   return { revision: snapshot.revision, capabilities: entries, modules: legacy }
