@@ -157,6 +157,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (refresh) refreshVisibility()
       for (const slot of active.values()) {
         if (!slot.owners.includes(source)) continue
+        if (!slot.ready && slot.failed === undefined && slot.capability.use === 'plugin.skill-search' && !scope.get('skills')) continue
         if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited', 'disabled'].includes(slot.state)) return false
       }
       return true

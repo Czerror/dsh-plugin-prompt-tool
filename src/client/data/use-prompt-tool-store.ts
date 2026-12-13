@@ -488,14 +488,13 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     })
   }, [load, publishFields, refreshRevision, settings, showNotice])
 
-  const changeModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
+  const changeModuleCapability = useCallback((moduleId: string, action: 'create' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
     if (!editableSubject(moduleId)) {
       showNotice('error', NO_SUBJECT_MESSAGE)
       return Promise.resolve({ ok: false })
     }
     return moduleSaveQueueRef.current.enqueue(async () => {
-      const request = action === 'create-recipe' ? { action, recipeId: id } : { action, capabilityId: id }
-      const result = await bridgeCall('moduleCapability', { ...request, expectedModuleId: moduleId }, moduleId)
+      const result = await bridgeCall('moduleCapability', { action, capabilityId: id, expectedModuleId: moduleId }, moduleId)
       if (!result.ok) {
         showNotice('error', '引擎能力变更失败：' + (result.message ?? 'settings bridge unavailable'))
         return { ok: false }
@@ -523,7 +522,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
       return { ok: true, publication }
     })
   }, [editableSubject, load, showNotice])
-  const createModuleCapability = useCallback((moduleId: string, action: 'create' | 'create-recipe', id: string) => changeModuleCapability(moduleId, action, id), [changeModuleCapability])
+  const createModuleCapability = useCallback((moduleId: string, id: string) => changeModuleCapability(moduleId, 'create', id), [changeModuleCapability])
   const removeModuleCapability = useCallback((moduleId: string, id: string) => changeModuleCapability(moduleId, 'remove', id), [changeModuleCapability])
 
   const refreshModules = useCallback(async (nameChange?: ModuleNameRefresh): Promise<boolean> => {

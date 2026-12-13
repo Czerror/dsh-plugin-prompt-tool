@@ -34,11 +34,6 @@ interface ModuleCapability {
   moduleKeys: readonly string[]
   rowIds: readonly string[]
   displayLayer: InjectionPoint
-  relatedLayers?: readonly InjectionPoint[]
-  ownSection?: {
-    key: string
-    skeleton: Readonly<Record<string, unknown>>
-  }
 }
 
 export const MODULE_CAPABILITIES: readonly ModuleCapability[] = [
@@ -66,25 +61,12 @@ const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
 ] as const
 
 export const ENGINE_EDITOR_GROUP_MAP: readonly EngineEditorGroup[] = [
-  ...MODULE_CAPABILITIES.map(({ id, displayLayer, relatedLayers }) => ({ id, displayLayer, relatedLayers, hook: displayLayer })),
+  ...MODULE_CAPABILITIES.map(({ id, displayLayer }) => ({ id, displayLayer, hook: displayLayer })),
   ...ENGINE_EDITOR_GROUPS,
 ]
 
-interface EngineRecipe {
-  id: string
-  capabilities: readonly string[]
-  initialParams?: Readonly<Record<string, unknown>>
-}
-
-export const ENGINE_RECIPES: readonly EngineRecipe[] = []
-
 export function moduleCapability(id: string): ModuleCapability | undefined {
   return MODULE_CAPABILITIES.find((capability) => capability.id === id)
-}
-
-
-export function engineRecipe(id: string): EngineRecipe | undefined {
-  return ENGINE_RECIPES.find((recipe) => recipe.id === id)
 }
 
 export function impliedModulesForParams(
