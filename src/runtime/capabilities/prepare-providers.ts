@@ -92,7 +92,8 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
       config.tools = compiled
       delete config.presetRoot
     }
-    const disabledReason = facts.disabledRows?.includes(id) ? `当前平台 ${process.platform} 的组合配置已禁用 ${id}` : undefined
+    const disabledReason = facts.disabledRows?.includes(id) ? `当前平台 ${process.platform} 的组合配置已禁用 ${id}`
+      : id === 'tool-config-engine' && !tools.length ? '尚无已启用的自定义工具' : undefined
     requests.push({ id, use, tools, mode, audience, shared: definition.shared, config, disabledReason })
   }
   return { requests, errors }

@@ -57,23 +57,12 @@ export function replaceModuleCapabilities(dir: string, value: unknown, expectedR
   return declarations(commitModuleDefinition(snapshot, doc))
 }
 
-export function appendModuleCapabilities(
+export function appendLegacyToolModules(
   doc: ReturnType<typeof parseDocument>,
   additions: readonly string[],
 ): void {
   if (additions.length === 0) return
-  const source = doc.toJS() as { modules?: unknown; capabilities?: unknown }
-  if (source.capabilities !== undefined) {
-    const capabilities = parseCapabilities(source.capabilities, source.modules)
-    for (const id of additions) {
-      const definition = byLegacy.get(id)
-      if (!definition) throw new Error('未知工具模块：' + id)
-      if (Array.isArray(source.modules) && source.modules.includes(id) || capabilities.some(entry => entry.use === definition.use)) continue
-      capabilities.push({ use: definition.use })
-    }
-    doc.set('capabilities', capabilities)
-    return
-  }
+  const source = doc.toJS() as { modules?: unknown }
   if (!Array.isArray(source.modules)) throw new Error('当前预设缺少 modules 数组，不能自动装配工具模块')
   const current = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
   const modules = [...current]

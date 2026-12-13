@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
-import { layerCards, moduleSettingsLayers } from '../../src/client/data/layer-cards.ts'
+import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
 import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
 
@@ -14,7 +14,7 @@ test('显式能力保留模块参数入口，只有旧声明允许从原入口�
     const cards = layerCards([module], 'tool-pipeline', spec.id)
     const parameters = cards.filter(card => card.kind === 'param').flatMap(card => engineGroupParamKeys(card.id))
     const removable = cards.filter(card => card.kind === 'capability').map(card => card.id)
-    const assets = cards.filter(card => card.kind === 'asset').map(card => card.id)
+    const assets = cards.filter(card => card.kind === 'asset' && isModuleSettingsCard(card, toolSettingsDeclared(module))).map(card => card.id)
     return { layers: [...moduleSettingsLayers(module)], parameters, removable, assets }
   }
   const modern = inspect({ capabilities: [{ use: 'plugin.git-bash' }] })
@@ -30,6 +30,7 @@ test('显式能力保留模块参数入口，只有旧声明允许从原入口�
   const custom = inspect({ capabilities: [{ use: 'plugin.custom-tools', mode: 'disable' }], customTools: [] })
   assert.ok(custom.assets.includes('custom-tools') && custom.parameters.includes('customToolApprovalKinds'))
   assert.deepEqual(custom.removable, [])
+  assert.ok(inspect({ capabilities: [{ use: 'plugin.custom-tools' }] }).assets.includes('custom-tools'))
   const implied = inspect({ capabilities: [], moduleConfigs: { 'tool-git-bash': { enabled: true } } })
   assert.deepEqual(implied.parameters, [])
 })

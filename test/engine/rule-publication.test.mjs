@@ -344,7 +344,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
 test('目录移除已限定受众和审批的工具后，保留的工具定义及参数不能自行重新授权', async t => {
   const { moduleRoot } = isolatedHome('remove-custom-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { materializeModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { materializeModuleDefinition, loadModuleDefinition, commitModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
   const { ctx, agent } = await startRuleAgent(t, moduleRoot)
   const dir = join(moduleRoot, 'custom')
@@ -354,7 +354,7 @@ test('目录移除已限定受众和审批的工具后，保留的工具定义�
     execute: { kind: 'fs', action: 'read', path: 'local.md' } }
   const mainRules = { use: 'plugin.rules', audience: 'main' }
   const section = { id: 'scoped', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'SCOPED' } }] }
-  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'custom', capabilities: [mainOnly, mainRules], rules: [section], customTools: [read],
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'custom', capabilities: [mainOnly, mainRules], rules: [section],
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['shell'] } } }))
   materializeModuleDefinition(dir)
   const child = (await ctx.agents.create({ sessionId: 'other', meta: { delegationDepth: 1 },
@@ -365,6 +365,14 @@ test('目录移除已限定受众和审批的工具后，保留的工具定义�
   t.after(() => assembly.dispose())
   await assembly.settled()
   const visible = () => [agent, child].map(owner => !!ctx.tools.get('read_fixture', owner))
+  const status = assembly.capabilityStatus('custom').find(row => row.use === 'plugin.custom-tools')
+  assert.equal(status?.state, 'disabled')
+  assert.ok(status.detail)
+  assert.deepEqual(visible(), [false, false])
+  const initial = loadModuleDefinition(dir)
+  initial.doc.set('customTools', [read])
+  commitModuleDefinition(initial, initial.doc)
+  await assembly.refresh()
   const injected = () => Promise.all([agent, child].map(async owner =>
     (await owner.ctx.systemPrompt.assemble({ agent: owner, scope: owner, modelSelection: owner.model.current() }))
       .sections.some(entry => entry.text === 'SCOPED')))

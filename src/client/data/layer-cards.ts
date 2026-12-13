@@ -29,8 +29,11 @@ export const LAYER_ASSET_SECTIONS: Record<string, readonly string[]> = {
 
 const isLayerAsset = (id: string): boolean => (LAYER_ASSET_IDS as readonly string[]).includes(id)
 
+const customToolsSelected = (facts: ModuleSummary['facts']): boolean =>
+  facts?.declaredCapabilities?.includes('tool-config-engine') === true
+
 export const toolSettingsDeclared = (module: ModuleSummary): boolean =>
-  module.declares?.includes('customTools') === true
+  module.declares?.includes('customTools') === true || customToolsSelected(module.facts)
 
 export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint> {
   const layers = new Set<InjectionPoint>()
@@ -83,6 +86,7 @@ export function layerCards(
   for (const id of assetCandidates(layer, exclude)) {
     const sections = LAYER_ASSET_SECTIONS[id]
     const undeclared = sections !== undefined && moduleDeclares(modules, moduleId, ...sections) === false
+      && !(id === 'custom-tools' && customToolsSelected(facts))
     cards.push({ id, kind: undeclared ? 'add' : 'asset' })
   }
   return cards

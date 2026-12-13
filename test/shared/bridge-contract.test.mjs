@@ -405,8 +405,8 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
   const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
   t.after(runtime.attachSettingsScope(host))
   for (const dispose of registerDefinitions(runtime)) t.after(dispose)
-  const request = async (body, status = 200) => {
-    const result = await fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleCapability, {
+  const request = async (body, status = 200, endpoint = BRIDGE_ENDPOINTS.moduleCapability) => {
+    const result = await fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + endpoint, {
       method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
     })
@@ -426,6 +426,20 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
   await request({ ...update, capabilities: [] }, 409)
   await request({ refreshOnly: true, expectedRevision: initial.revision }, 409)
   assert.deepEqual(await request({ refreshOnly: true, expectedRevision: saved.revision }), saved)
+
+  const restricted = { use: 'plugin.custom-tools', audience: 'main', with: { requireApproval: ['fs'] } }
+  const tools = [{ id: 'local_read', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'fs', action: 'read', path: 'fixture.md' } }]
+  const editTools = customTools => request({ expectedModuleId: id, customTools }, 200, BRIDGE_ENDPOINTS.customTools)
+  const scoped = [...capabilities, restricted]
+  await request({ ...update, capabilities: scoped, expectedRevision: saved.revision })
+  await editTools(tools)
+  const declared = await request({})
+  assert.deepEqual(declared.capabilities, scoped)
+  await request({ ...update, expectedRevision: declared.revision })
+  await editTools([])
+  await editTools(tools)
+  assert.deepEqual((await request({})).capabilities, capabilities)
 })
 
 async function mountActivityClient(t, baseUrl) {

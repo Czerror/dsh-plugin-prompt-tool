@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { withModuleDefinition } from '../../host/module-definition-edit.ts'
 import { loadModuleSpec } from '../../host/module-spec.ts'
 import { ModuleWriteError } from '../../host/module-write.ts'
-import { appendModuleCapabilities, createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'
+import { appendLegacyToolModules, createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'
 import { validateCustomTools } from '../../host/custom-tools.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { MODULE_TOOL_CAPABILITIES, moduleCapability } from '../../shared/capabilities/module-configuration.ts'
@@ -90,10 +90,9 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           if (customTools.length === 0) doc.deleteIn(['customTools'])
           else {
             doc.setIn(['customTools'], customTools)
-            if (source.capabilities === undefined) appendModuleCapabilities(doc, customToolModules(customTools))
-            else if (!Array.isArray(source.customTools) || !source.customTools.length) appendModuleCapabilities(doc, ['tool-config-engine'])
+            if (source.capabilities === undefined) appendLegacyToolModules(doc, customToolModules(customTools))
           }
-        }, { owns: ['customTools', 'modules', 'capabilities'] })
+        }, { owns: ['customTools', 'modules'] })
         const publication = await runtime.schedulePublication(basename(dir))
         tx.write(200, { ok: true, value: { customTools, ...publication } })
       } catch (error) {

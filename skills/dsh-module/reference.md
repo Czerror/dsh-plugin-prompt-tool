@@ -13,7 +13,7 @@
 | 能力与工具 | 包主入口的 `CAPABILITY_CATALOG`、`parseCapabilities`，以及 `modules/` 中的组合 |
 | 共享参数 | 工作台参数信息及包主入口的 `SETTING_DEFINITIONS` |
 
-源码中的能力与参数定义在 `src/shared/capabilities/`。新模块用 `capabilities`，如 `{ use: official.filesystem, tools: [read], audience: main }`。按目录选取 `mode` 和 `with`。使用能力目录时，运行规则须声明 `plugin.rules`，自定义工具须声明 `plugin.custom-tools`。移除声明会停用对应能力，保留参数和内容。旧 `modules` 继续可用，同一能力只能选一种声明方式。共享参数沿用已有键名，新增项使用目录中的规范名。
+源码中的能力与参数定义在 `src/shared/capabilities/`。新模块用 `capabilities`，如 `{ use: official.filesystem, tools: [read], audience: main }`。按目录选取 `mode` 和 `with`。使用能力目录时，运行规则须声明 `plugin.rules`，自定义工具须声明 `plugin.custom-tools`，使用委派时还需确保目标工具在相同作用域可用。保存工具内容不授予能力。移除声明会停用对应能力，保留参数和内容。旧 `modules` 继续可用，同一能力只能选一种声明方式。共享参数沿用已有键名，新增项使用目录中的规范名。
 
 ## 条件与事实
 
