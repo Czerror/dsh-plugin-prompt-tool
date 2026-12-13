@@ -177,7 +177,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   const setup = (id, capabilities, initialRules = []) => {
     const dir = join(moduleRoot, id)
     mkdirSync(dir, { recursive: true })
-    const content = (rows, rules = []) => JSON.stringify({ id, capabilities: rows, rules })
+    const content = (rows, rules = []) => JSON.stringify({ id, capabilities: [...rows, { use: 'plugin.rules' }], rules })
     writeFileSync(join(dir, 'module.yml'), content(capabilities, initialRules))
     materializeModuleDefinition(dir)
     return (rows, rules) => commitModuleDefinition(loadModuleDefinition(dir), content(rows, rules))
@@ -197,13 +197,18 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
     .sections.some(entry => entry.text === 'WITHDRAWN')
   assert.ok(await hasSection())
   const disabled = { ...todo, mode: 'disable' }
-  edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')], [{ ...section, enabled: false }])
-  await assert.rejects(assembly.refresh())
-  assert.equal(lookup('todo_write'), undefined)
-  assert.equal(await hasSection(), false)
-  assert.equal(lookup('tool_search'), unchanged)
-  await assert.rejects(assembly.refresh())
-  assert.equal(lookup('todo_write'), undefined)
+  for (const remaining of [[{ ...section, enabled: false }], []]) {
+    edit([todo, { use: 'plugin.tool-search' }], [section])
+    await assembly.refresh()
+    assert.ok(await hasSection())
+    edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')], remaining)
+    await assert.rejects(assembly.refresh())
+    assert.equal(lookup('todo_write'), undefined)
+    assert.equal(await hasSection(), false)
+    assert.equal(lookup('tool_search'), unchanged)
+    await assert.rejects(assembly.refresh())
+    assert.equal(lookup('todo_write'), undefined)
+  }
   edit([disabled, { use: 'plugin.tool-search' }])
   await assembly.refresh()
   assert.equal(lookup('todo_write'), undefined)
@@ -233,20 +238,93 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   assert.equal(lookup('tool_search'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
   doc.deleteIn(['module', 'customTools'])
-  doc.deleteIn(['module', 'capabilities', 0, 'mode'])
-  writeFileSync(settings, doc.toString())
-  await assembly.refresh()
-  assert.ok(lookup('todo_write'))
-  doc.setIn(['module', 'capabilities', 0, 'mode'], 'disable')
-  doc.setIn(['module', 'capabilities', 1, 'with'], { invalidOption: true })
-  writeFileSync(settings, doc.toString())
-  await assert.rejects(assembly.refresh(), /invalidOption/)
-  assert.equal(!!lookup('todo_write'), false, '读取阶段无法验证模块声明时不能恢复旧能力')
-  assert.equal(assembly.moduleIds(agent.id).includes('primary'), false)
-  assert.ok(assembly.moduleGenerations('other')[0].generation)
-  doc.deleteIn(['module', 'capabilities', 1, 'with'])
-  writeFileSync(settings, doc.toString())
-  await assembly.refresh('primary')
-  assert.ok(lookup('tool_search'))
-  assert.equal(lookup('todo_write'), undefined)
+  for (const [path, value, expected] of [
+    [['module', 'capabilities', 1, 'with'], { invalidOption: true }, /invalidOption/],
+    [['module', 'modules'], ['missing-local-row'], /模块声明无效/],
+  ]) {
+    doc.deleteIn(['module', 'capabilities', 0, 'mode'])
+    writeFileSync(settings, doc.toString())
+    await assembly.refresh()
+    assert.ok(lookup('todo_write'))
+    doc.setIn(['module', 'capabilities', 0, 'mode'], 'disable')
+    doc.setIn(path, value)
+    writeFileSync(settings, doc.toString())
+    await assert.rejects(assembly.refresh(), expected)
+    assert.equal(!!lookup('todo_write'), false, '无法验证模块声明时不能恢复旧能力')
+    assert.equal(assembly.moduleIds(agent.id).includes('primary'), false)
+    assert.ok(assembly.moduleGenerations('other')[0].generation)
+    doc.deleteIn(path)
+    writeFileSync(settings, doc.toString())
+    await assembly.refresh('primary')
+    assert.ok(lookup('tool_search'))
+    assert.equal(lookup('todo_write'), undefined)
+  }
+})
+
+test('目录移除已限定受众和审批的工具后，保留的工具定义及参数不能自行重新授权', async t => {
+  const { moduleRoot } = isolatedHome('remove-custom-')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { materializeModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+  const { ctx, agent } = await startRuleAgent(t, moduleRoot)
+  const dir = join(moduleRoot, 'custom')
+  mkdirSync(dir, { recursive: true })
+  const mainOnly = { use: 'plugin.custom-tools', audience: 'main', with: { requireApproval: ['fs'] } }
+  const read = { id: 'read_fixture', description: 'fixture', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'fs', action: 'read', path: 'local.md' } }
+  const mainRules = { use: 'plugin.rules', audience: 'main' }
+  const section = { id: 'scoped', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'SCOPED' } }] }
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'custom', capabilities: [mainOnly, mainRules], rules: [section], customTools: [read],
+    layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['shell'] } } }))
+  materializeModuleDefinition(dir)
+  const child = (await ctx.agents.create({ sessionId: 'other', meta: { delegationDepth: 1 },
+    agentOptions: { provider: 'local', model: 'fixture', subagentDepth: 1 } })).agent
+  const enabled = ['custom']
+  const start = () => createAgentAssembly(ctx, { moduleRoot, enabledModules: () => enabled })
+  let assembly = start()
+  t.after(() => assembly.dispose())
+  await assembly.settled()
+  const visible = () => [agent, child].map(owner => !!ctx.tools.get('read_fixture', owner))
+  const injected = () => Promise.all([agent, child].map(async owner =>
+    (await owner.ctx.systemPrompt.assemble({ agent: owner, scope: owner, modelSelection: owner.model.current() }))
+      .sections.some(entry => entry.text === 'SCOPED')))
+  const replace = async capabilities => {
+    replaceModuleCapabilities(dir, capabilities, loadModuleDefinition(dir).revision)
+    await assembly.refresh()
+  }
+  assert.deepEqual(visible(), [true, false])
+  assert.deepEqual(await injected(), [true, false])
+  await replace([])
+  assert.deepEqual(visible(), [false, false])
+  assert.deepEqual(await injected(), [false, false])
+  assert.deepEqual(loadModuleDefinition(dir).source.customTools, [read])
+  await assembly.dispose()
+  assembly = start()
+  await assembly.settled()
+  assert.deepEqual(visible(), [false, false])
+  assert.deepEqual(await injected(), [false, false])
+  await replace([{ use: 'plugin.custom-tools', mode: 'disable' }, { use: 'plugin.rules', mode: 'disable', audience: 'subagent' }])
+  assert.deepEqual(visible(), [false, false])
+  assert.deepEqual(await injected(), [false, false])
+  await replace([mainOnly, mainRules])
+  assert.deepEqual(visible(), [true, false])
+  assert.deepEqual(await injected(), [true, false])
+
+  const preset = join(moduleRoot, 'native')
+  mkdirSync(preset)
+  const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
+  writeFileSync(join(preset, 'module.yml'), JSON.stringify({ id: 'native', capabilities: [presentation('native')] }))
+  materializeModuleDefinition(preset)
+  enabled.push('native')
+  writeFileSync(join(moduleRoot, 'local.md'), 'fixture')
+  const execute = async () => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [
+    { type: 'tool-call', id: 'read', name: 'read_fixture', arguments: '{}' },
+  ] })).results[0].result.value
+  await replace([{ use: 'plugin.custom-tools', audience: 'main' }, mainRules])
+  assert.equal((await execute()).content, 'fixture')
+  await assert.rejects(replace([mainOnly, mainRules, presentation('ptc')]), /plugin.presentation/)
+  const denied = await execute()
+  assert.equal(denied.ok, false)
+  assert.equal(denied.content, undefined)
+  assert.deepEqual(visible(), [true, false])
 })

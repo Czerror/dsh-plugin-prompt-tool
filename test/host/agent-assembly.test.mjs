@@ -112,7 +112,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
 
 test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
   const id = 'tool-root-availability'
-  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }], customTools: [{
+  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.custom-tools' }], customTools: [{
     id: 'simple', description: 'simple', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
     execute: { kind: 'fs', action: 'read', path: 'note.md' },
   }] })

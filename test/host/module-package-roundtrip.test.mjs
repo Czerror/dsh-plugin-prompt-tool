@@ -12,7 +12,7 @@ const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
 const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
-const { readModuleCapabilities, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+const { readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
 const rule = (id, text, extra = {}) => ({ id, enabled: false, then: [{ id: 'inject', kind: 'inject-text', config: { text, ...extra } }] })
@@ -29,6 +29,27 @@ async function install(files, targetId) {
   return installModulePackage(moduleRoot, files, credentials(preview))
 }
 const state = dir => readdirSync(dir).sort()
+
+test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
+  const id = 'implicit-capabilities'
+  const dir = fixture(id, source(id, {
+    layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },
+    customTools: [{ id: 'lookup', description: 'local', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+      execute: { kind: 'fs', action: 'read', path: 'local.md' } }],
+  }))
+  materializeModuleDefinition(dir)
+  const before = loadValidatedModuleDefinition(dir)
+  const current = readModuleCapabilities(dir)
+  assert.equal(loadValidatedModuleDefinition(dir).revision, before.revision)
+  assert.deepEqual(new Set(current.capabilities.map(row => row.use)), new Set(['plugin.rules', 'plugin.custom-tools']))
+  replaceModuleCapabilities(dir, [...current.capabilities, { use: 'official.todo' }], current.revision)
+  const saved = loadValidatedModuleDefinition(dir)
+  assert.deepEqual(saved.source.modules, before.source.modules)
+  assert.deepEqual(saved.source.customTools, before.source.customTools)
+  assert.deepEqual(saved.rules, before.rules)
+  assert.throws(() => removeModuleCapability(dir, 'tool-config-engine'), /能力目录/)
+  assert.equal(loadValidatedModuleDefinition(dir).revision, saved.revision)
+})
 
 test('能力声明独立导入、按版本编辑并从具名定义导出，拒绝非法来源和过期覆盖', async () => {
   const id = 'declared-capabilities'

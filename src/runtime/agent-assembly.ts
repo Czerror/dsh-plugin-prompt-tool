@@ -245,7 +245,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       else if (Array.isArray(retry)) for (const id of retry) rejectedVersions.get(agent)?.delete(id)
       const good = lastGood.get(agent)
       const audience = isDelegated(agent.session) ? 'subagent' : 'main'
-      const withdrawals = new Map<PreparedAssembly, PreparedAssembly>()
+      const withdrawals = new Map<PreparedAssembly, PreparedAssembly | null>()
+      const retain = (items: PreparedAssembly[]) => withdrawals.size ? items.flatMap(item => {
+        const next = withdrawals.get(item)
+        return next === null ? [] : [next ?? item]
+      }) : items
       const prepared: PreparedAssembly[] = []
       const previousSources = new Map(previous?.prepared.map(item => [item.moduleId, item]))
       for (const [id, source] of definitions) {
@@ -285,8 +289,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         catch (error) {
           if (error instanceof ModulePreparationError) selection = error.selection
           failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
-          const fallback = isBroken(error) ? undefined : good?.get(id)
-          if (fallback !== undefined) prepared.push(fallback)
+          if (isBroken(error)) {
+            for (const prior of [old, good?.get(id)]) if (prior) withdrawals.set(prior, null)
+          } else {
+            const fallback = good?.get(id)
+            if (fallback !== undefined) prepared.push(fallback)
+          }
         }
         if (selection) for (const prior of new Set([old, good?.get(id)])) {
           if (prior === undefined) continue
@@ -298,10 +306,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (withdrawals.size) {
         if (!batchCurrent()) return retryChanged()
         for (const [prior, restricted] of withdrawals) {
-          if (good?.get(prior.moduleId) === prior) good.set(prior.moduleId, restricted)
+          if (good?.get(prior.moduleId) !== prior) continue
+          if (restricted === null) good.delete(prior.moduleId)
+          else good.set(prior.moduleId, restricted)
         }
         if (previous?.prepared.some(item => withdrawals.has(item))) {
-          const restricted = previous.prepared.map(item => withdrawals.get(item) ?? item)
+          const restricted = retain(previous.prepared)
           try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
           catch (error) {
             await release(agent.id, agent)
@@ -311,7 +321,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
       const current = mounts.currentFor(agent)
       const goodSnapshot = good === undefined ? undefined : new Map(good)
-      candidates.push({ agent, prepared: prepared.map(item => withdrawals.get(item) ?? item),
+      candidates.push({ agent, prepared: retain(prepared),
         previous: current === undefined ? undefined : { ...current }, goodSnapshot })
     }
     if (!batchCurrent()) return retryChanged()
@@ -523,7 +533,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const source = current?.prepared.find(item => item.moduleId === moduleId)
       if (!current || !source) return []
       const statuses = current.registrations.describe(source)
-      if (source.plan.length || source.ruleAudiences.size < 2) statuses.push({
+      if (source.plan.length || source.declaresRules) statuses.push({
         use: 'plugin.rules', source: moduleId, agentId: agent.id,
         state: source.ruleAudiences.has(isDelegated(agent.session) ? 'subagent' : 'main') ? 'mounted' : 'disabled',
       })

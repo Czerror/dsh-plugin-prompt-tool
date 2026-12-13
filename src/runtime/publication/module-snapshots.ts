@@ -5,8 +5,9 @@ import { resolveModuleDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
 import { readRuntimeModuleSpec } from '../../host/module-spec.ts'
 import { restoreModuleRules } from '../../host/module-slices.ts'
+import { ModuleWriteError } from '../../host/module-write.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../../host/paths.ts'
-import { prepareDefinition, type PreparedAssembly } from '../capabilities/prepare-module.ts'
+import { ModulePreparationError, prepareDefinition, type PreparedAssembly } from '../capabilities/prepare-module.ts'
 
 export function fileStamp(file: string, read = lstatSync): string {
   const stat = read(file, { bigint: true, throwIfNoEntry: false })
@@ -79,7 +80,10 @@ export function createModuleSnapshots(moduleRoot: string, warnOnce: (message: st
             if (!observed.has(file)) observed.set(file, dependencies.get(file)!)
           }, plans.get(id))
           result = { item, dependencies, version: source.signature + JSON.stringify([...dependencies]) }
-        } catch (error) { result = { error, dependencies } }
+        } catch (error) {
+          result = { error: error instanceof ModulePreparationError ? error
+            : new ModuleWriteError(failureReason(error), 400, 'module-broken'), dependencies }
+        }
         preparedDefinitions.set(id, result)
       }
       if ('error' in result) throw result.error

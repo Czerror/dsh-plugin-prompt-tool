@@ -86,11 +86,12 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           return
         }
         if (runtime.gate(tx, 'customTools').authorize() === undefined) return
-        withModuleDefinition(dir, (doc) => {
+        withModuleDefinition(dir, (doc, source) => {
           if (customTools.length === 0) doc.deleteIn(['customTools'])
           else {
             doc.setIn(['customTools'], customTools)
-            appendModuleCapabilities(doc, customToolModules(customTools))
+            if (source.capabilities === undefined) appendModuleCapabilities(doc, customToolModules(customTools))
+            else if (!Array.isArray(source.customTools) || !source.customTools.length) appendModuleCapabilities(doc, ['tool-config-engine'])
           }
         }, { owns: ['customTools', 'modules', 'capabilities'] })
         const publication = await runtime.schedulePublication(basename(dir))

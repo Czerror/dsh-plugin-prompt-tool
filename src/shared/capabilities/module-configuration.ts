@@ -18,6 +18,7 @@ export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionP
 
 export interface ModuleFacts {
   declaredModules: string[] | null
+  declaredCapabilities?: readonly string[]
   effectiveModules: string[] | null
   rowIds: string[]
   disabledRows?: string[]
@@ -126,9 +127,7 @@ export function isModuleCapabilityDeclared(id: string, facts: ModuleFacts | unde
   if (facts === undefined || facts.sourceMode !== 'explicit') return false
   const capability = moduleCapability(id)
   if (capability === undefined) return false
-  const modules = facts.declaredModules
-  if (modules === null) return false
-  return capability.moduleKeys.some((key) => modules.includes(key))
+  return capability.moduleKeys.some(key => facts.declaredModules?.includes(key) || facts.declaredCapabilities?.includes(key))
 }
 
 export function validateCustomToolIdentities(tools: readonly unknown[]): string[] {

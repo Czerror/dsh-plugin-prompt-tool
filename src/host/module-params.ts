@@ -1,14 +1,13 @@
 import { isAbsolute } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
-import { impliedModulesForParams } from '../shared/capabilities/module-configuration.ts'
 import type { ModuleFacts, ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
 import { buildEngineModuleParams as buildModuleConfigsFromParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { applyModuleConfigs, loadCompositionText } from './module-composition.ts'
+import { applyModuleConfigs, legacyParamModules, loadCompositionText } from './module-composition.ts'
 
 function normalizeParam(value: unknown): unknown {
   if (value === 'on') return true
@@ -122,13 +121,13 @@ export function resolveModuleFacts(
       const id = capabilityDefinition(declaration.use).legacy ?? declaration.use
       if (declaration.mode !== 'disable' && !effectiveModules.includes(id)) effectiveModules.push(id)
     }
-    for (const module of impliedModulesForParams(params, spec.moduleConfigs)) {
+    for (const module of legacyParamModules(spec, params)) {
       if (!effectiveModules.includes(module)) effectiveModules.push(module)
     }
     if (rowIds.includes('rule-engine') && !effectiveModules.includes('rule-engine')) {
       effectiveModules.push('rule-engine')
     }
-    if (Array.isArray(spec.customTools) && spec.customTools.length > 0 && !effectiveModules.includes('tool-config-engine')) {
+    if (spec.capabilities === undefined && Array.isArray(spec.customTools) && spec.customTools.length > 0 && !effectiveModules.includes('tool-config-engine')) {
       effectiveModules.push('tool-config-engine')
     }
     for (const id of disabledRows) {
@@ -163,7 +162,8 @@ export function resolveModuleFacts(
       subagentConfigs[id] = declaredConfig(base, group.find(row => row.audience === 'subagent'))
     }
   }
-  return { declaredModules, effectiveModules, rowIds, disabledRows, sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
+  return { declaredModules, declaredCapabilities: [...byModule.keys()], effectiveModules, rowIds, disabledRows,
+    sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
 }
 
 export function effectiveModuleParams(params: Record<string, unknown>, facts: ModuleFacts): Record<string, unknown> {
@@ -172,6 +172,7 @@ export function effectiveModuleParams(params: Record<string, unknown>, facts: Mo
 
 export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
   declaredModules: facts.declaredModules,
+  declaredCapabilities: facts.declaredCapabilities,
   effectiveModules: facts.effectiveModules,
   rowIds: facts.rowIds,
   sourceMode: facts.sourceMode,

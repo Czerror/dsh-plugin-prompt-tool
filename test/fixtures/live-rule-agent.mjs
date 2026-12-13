@@ -15,13 +15,13 @@ import { createRuleRuntime } from '../../engine/rule-runtime.mjs'
 const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session-store')).href)
 
-/** @param {import('node:test').TestContext} t */
-export async function startRuleAgent(t) {
+/** @param {import('node:test').TestContext} t @param {string} [cwd] */
+export async function startRuleAgent(t, cwd) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   for (const service of [Llm, Sessions, MemorySessionDataService, Projections, SystemPrompt, Tools, native, Agents, Loop]) await ctx.plugin(service)
   const sessionId = /** @type {Parameters<typeof ctx.agents.create>[0]['sessionId']} */ ('reload')
-  const { agent } = await ctx.agents.create({ sessionId, agentOptions: { provider: 'local', model: 'selected-flash' } })
+  const { agent } = await ctx.agents.create({ sessionId, meta: { cwd }, agentOptions: { provider: 'local', model: 'selected-flash' } })
   /** @type {import('../../engine/rule-runtime.mjs').RuleOutcomeReport[]} */
   const reports = []
   const runtime = createRuleRuntime(agent.ctx, { agent, onOutcome: report => reports.push(report) })

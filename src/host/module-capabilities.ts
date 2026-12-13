@@ -1,7 +1,7 @@
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
-import { engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
+import { enabledRowIds, engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
@@ -17,11 +17,17 @@ import type { ModuleSpec } from './module-spec.ts'
 
 function declarations(snapshot: ModuleDefinitionSnapshot) {
   const { modules, capabilities } = snapshot.source
-  return {
-    revision: snapshot.revision,
-    capabilities: parseCapabilities(capabilities, modules),
-    modules: Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : [],
+  const legacy = Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : []
+  const entries = parseCapabilities(capabilities, modules)
+  if (capabilities === undefined && Array.isArray(modules)) {
+    const spec = snapshot.source as unknown as ModuleSpec
+    const facts = resolveModuleFacts(spec, resolveModuleParams(spec, {}), snapshot.dir)
+    for (const row of enabledRowIds(facts)) {
+      const definition = byLegacy.get(row)
+      if (definition && !facts.declaredModules?.includes(row)) entries.push({ use: definition.use })
+    }
   }
+  return { revision: snapshot.revision, capabilities: entries, modules: legacy }
 }
 
 function checkedDefinition(dir: string, expectedRevision: string | undefined) {
@@ -220,6 +226,9 @@ export function removeModuleCapability(
   if (capability === undefined) throw new Error(`未知引擎能力：${capabilityId}`)
   const modules = source.modules.filter((item): item is string => typeof item === 'string' && item.length > 0)
   const removedModules = modules.filter((module) => capability.moduleKeys.includes(module))
+  if (source.capabilities !== undefined && !removedModules.length) {
+    throw new Error('该能力未在 modules 中声明，请从能力目录进行修改')
+  }
   const section = capability.ownSection
   const sectionPresent = section !== undefined && source[section.key] !== undefined && source[section.key] !== null
   const paramKeys = ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === capabilityId

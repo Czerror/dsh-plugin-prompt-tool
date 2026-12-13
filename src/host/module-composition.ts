@@ -91,6 +91,10 @@ export function applyModuleConfigs(raw: string, configs: Record<string, Record<s
   }
   return changed ? doc.toString() : raw
 }
+export function legacyParamModules(spec: ModuleSpec, params: Record<string, unknown>) {
+  return spec.capabilities === undefined ? impliedModulesForParams(params, spec.moduleConfigs) : []
+}
+
 export function loadCompositionText(spec: ModuleSpec, params: Record<string, unknown>, templateDir?: string,
   read: (file: string, encoding: 'utf8') => string = readFileSync): string {
   let raw: string
@@ -103,8 +107,8 @@ export function loadCompositionText(spec: ModuleSpec, params: Record<string, unk
         const id = capabilityDefinition(entry.use).legacy
         return id && entry.mode !== 'disable' ? [id] : []
       }),
-      ...impliedModulesForParams(params, spec.moduleConfigs),
-      ...((spec.rules?.length ?? 0) > 0 ? ['rule-engine'] : []),
+      ...legacyParamModules(spec, params),
+      ...(spec.capabilities === undefined && (spec.rules?.length ?? 0) > 0 ? ['rule-engine'] : []),
     ].filter((module) => !declared.includes(module))
     if (extra.length > 0) modules = [...declared, ...new Set(extra)]
   }

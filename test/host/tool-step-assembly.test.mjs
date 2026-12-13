@@ -715,7 +715,7 @@ test('ptc-disable-node-api 进程级控制切换、tool-visibility 协同与释�
   const control = { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] }
   const ptc = { use: 'plugin.presentation', with: { mode: 'ptc' } }
   for (const mode of ['disable', 'ensure']) {
-    h.writeModule('ptc-node-ctl', { capabilities: [ptc], rules: [control] })
+    h.writeModule('ptc-node-ctl', { capabilities: [ptc, { use: 'plugin.rules' }], rules: [control] })
     await h.runtime.refresh()
     assert.notEqual(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
     h.writeModule('ptc-node-ctl', {
