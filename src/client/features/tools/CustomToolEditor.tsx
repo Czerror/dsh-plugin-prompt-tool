@@ -36,6 +36,17 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
   const rows = Object.entries(params)
   const duplicateErrorId = useId()
   const [duplicate, setDuplicate] = useState<{ key: string; text: string }>()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const names = useRef<(HTMLInputElement | null)[]>([])
+  const focusAfterEdit = useRef<{ index: number; trigger: HTMLButtonElement }>(undefined)
+  useEffect(() => {
+    const target = focusAfterEdit.current
+    if (!target || disabled) return
+    focusAfterEdit.current = undefined
+    if (document.activeElement !== document.body && document.activeElement !== target.trigger) return
+    const field = names.current[Math.min(target.index, rows.length - 1)] ?? addButton.current
+    field?.focus()
+  }, [disabled, rows.length])
   const commit = (next: Array<[string, unknown]>, update = props.onChange): void => {
     update(next.length > 0 ? Object.fromEntries(next) : undefined)
   }
@@ -54,10 +65,13 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
   return (
     <div className={`${styles.configFieldStack} ${styles.parameters}`}>
       <div className={styles.customToolActions}>
-        <span className={styles.configFieldLabel}>{t('toolEditor.params.label')}</span>
-        <Button aria-label={t('toolEditor.params.add')} data-action-hint=""
+        <span className={styles.configFieldLabel}>{t('toolEditor.params.label')} <span className={styles.toolCount}>{rows.length}</span></span>
+        <Button ref={addButton} aria-label={t('toolEditor.params.add')} data-action-hint=""
           disabled={disabled || rows.some(([key]) => key.trim() === '')}
-          onClick={() => commit([...rows, ['', { type: 'string' }]])}>
+          onClick={event => {
+            if (event.detail === 0) focusAfterEdit.current = { index: rows.length, trigger: event.currentTarget }
+            commit([...rows, ['', { type: 'string' }]])
+          }}>
           <IconAddOutlineRegular />{t('toolEditor.params.addButton')}
         </Button>
       </div>
@@ -66,7 +80,7 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
         const record = asRecord(spec)
         const type = typeof record.type === 'string' ? record.type : Array.isArray(record.oneOf) ? 'oneOf' : 'json'
         return <div key={index} className={styles.parameterRow}>
-          <TextInput aria-label={t('toolEditor.params.nameAria')} value={duplicate?.key === key ? duplicate.text : key} spellCheck={false} placeholder={t('toolEditor.params.namePlaceholder')}
+          <TextInput className={styles.parameterName} ref={input => { names.current[index] = input }} aria-label={t('toolEditor.params.nameAria')} value={duplicate?.key === key ? duplicate.text : key} spellCheck={false} placeholder={t('toolEditor.params.namePlaceholder')}
             aria-invalid={duplicate?.key === key} aria-describedby={duplicate?.key === key ? duplicateErrorId : undefined}
             onChange={(e) => setRow(index, { key: e.target.value })} />
           <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.params.typeAria')} value={type}
@@ -78,17 +92,17 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
                 onChange={(checked) => setRow(index, { required: checked })} />
             </span>
           </HintTooltip>
-          <TextInput aria-label={t('toolEditor.params.descriptionAria')} value={typeof record.description === 'string' ? record.description : ''} spellCheck={false} placeholder={t('toolEditor.params.descriptionPlaceholder')}
+          <TextInput className={styles.parameterDescription} aria-label={t('toolEditor.params.descriptionAria')} value={typeof record.description === 'string' ? record.description : ''} spellCheck={false} placeholder={t('toolEditor.params.descriptionPlaceholder')}
             onChange={(e) => setRow(index, { description: e.target.value })} />
-          <Button icon data-danger data-action-hint="" aria-label={t('toolEditor.params.removeAria', { key: key || index })}
-            onClick={() => {
+          <Button icon data-danger data-action-hint="" aria-label={t('toolEditor.params.removeAria', { key: key || index + 1 })}
+            onClick={event => {
+              if (event.detail === 0) focusAfterEdit.current = { index, trigger: event.currentTarget }
               if (duplicate?.key === key) setDuplicate(undefined)
               commit(rows.filter((_, at) => at !== index), props.onRemove)
             }}><IconTrashOutlineRegular /></Button>
+          {duplicate?.key === key && <span id={duplicateErrorId} role="alert" className={styles.configFieldError}>{t('toolEditor.params.duplicateName')}</span>}
         </div>
       })}
-      {duplicate !== undefined && Object.hasOwn(params, duplicate.key) &&
-        <span id={duplicateErrorId} role="alert" className={styles.configFieldError}>{t('toolEditor.params.duplicateName')}</span>}
     </div>
   )
 }
@@ -109,10 +123,14 @@ function ToolJsonField(props: { t: PromptToolTranslate; label: string; value: To
     if (field !== undefined && field.text !== field.source) return
     remember(serialized, '')
   }, [serialized, props.draftKey])
-  return <div>
+  const label = `${props.label} JSON`
+  return <div className={styles.jsonRow}>
     <details className={styles.jsonField}>
-      <summary aria-describedby={error ? errorId : undefined}>{props.label}</summary>
-      <textarea className={styles.configTextarea} rows={5} aria-label={props.label} aria-invalid={error.length > 0}
+      <summary aria-label={label} aria-describedby={error ? errorId : undefined}>
+        <IconChevronDownOutlineRegular /><span>{props.label}</span>
+        <span className={styles.jsonBadge}>{error ? t('toolEditor.json.error') : 'JSON'}</span>
+      </summary>
+      <textarea className={styles.configTextarea} rows={5} aria-label={label} aria-invalid={error.length > 0}
         aria-describedby={error ? errorId : undefined}
         value={text} spellCheck={false} onChange={(event) => remember(event.target.value, '')}
         onBlur={() => {
