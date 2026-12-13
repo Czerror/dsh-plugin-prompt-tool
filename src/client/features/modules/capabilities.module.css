@@ -1,0 +1,27 @@
+.body, .entry, .fields, .fields label { display: grid; min-inline-size: 0; gap: 10px; overflow-wrap: anywhere; }
+.body, .entry, .fields label { grid-template-columns: minmax(0, 1fr); }
+.body > *, .entry > *, .bar > *, .result > * { min-inline-size: 0; }
+.body { padding: 2px 6px 6px; }
+.body p, .body pre { margin: 0; white-space: pre-wrap; }
+.body p { color: var(--dsw-alias-label-secondary); }
+.body [role=alert] { color: var(--dsw-alias-state-warn-primary, inherit); }
+.bar, .tools, .result { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.bar { justify-content: space-between; }
+.bar > select { flex: 1 1 150px; }
+.entry { padding: 8px 12px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; margin: 0; }
+.entry legend { font-size: 13px; font-weight: 500; padding-inline: 4px; }
+.entry .bar span { color: var(--dsw-alias-label-secondary); }
+.entry summary { cursor: pointer; }
+.entry summary + .fields { margin-block-start: 8px; }
+.fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.fields label { gap: 4px; }
+.tools label { display: inline-flex; align-items: center; gap: 4px; min-block-size: 28px; cursor: pointer; }
+.body select, .fields input {
+  min-inline-size: 0; max-inline-size: 100%; min-block-size: 32px; box-sizing: border-box; padding: 5px 8px;
+  border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); color: inherit; font: inherit; background: var(--dsw-alias-bg-layer-2);
+}
+.body :is(select, input, summary):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, currentColor); outline-offset: 1px; }
+.result { border-block-start: 1px solid var(--dsw-alias-border-l1); padding-block-start: 6px; }
+@media (pointer: coarse) {
+  .body select, .fields input, .tools label { min-block-size: 44px; }
+}

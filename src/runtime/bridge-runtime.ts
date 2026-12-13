@@ -64,7 +64,7 @@ export interface BridgeDeps {
   scheduleRuleAdoption?: (moduleId: string, generation: string) => boolean
   moduleGenerations?: (moduleId: string) => Array<{ agentId: string; generation?: string }>
   moduleInstalled?: (id: string) => void | Promise<void>
-  capabilityChanged?: (moduleId?: string) => void | Promise<void>
+  capabilityChanged?: (moduleId?: string, expectedRevision?: string) => void | Promise<void>
   capabilityStatus?: (moduleId: string) => readonly CapabilityStatus[]
   moduleListChanged?: () => void | Promise<void>
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void

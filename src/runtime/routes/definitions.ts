@@ -125,9 +125,9 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
               ? replaceModuleCapabilities(dir, body.capabilities, body.expectedRevision as string)
               : readModuleCapabilities(dir, expected)
             const changed = action === 'replace' && declaration.revision !== expected
-            const publication = body.refreshOnly === true
-              ? await runtime.finishModuleChange(() => runtime.deps.capabilityChanged?.(moduleId))
-              : changed ? await runtime.schedulePublication(moduleId, 'capability') : {}
+            const publication = changed || body.refreshOnly === true
+              ? await runtime.finishModuleChange(() => runtime.deps.capabilityChanged?.(moduleId, declaration.revision))
+              : {}
             const snapshot = { ...declaration, status: runtime.deps.capabilityStatus?.(moduleId) ?? [] }
             const capabilityIds = declaration.modules.filter(id => moduleCapability(id) !== undefined)
             tx.write(200, { ok: true, value: { changed, capabilityIds, snapshot, ...publication } })

@@ -72,9 +72,11 @@ export function layerCards(
     if (moduleCapability(group.id) !== undefined && !isModuleCapabilityDeclared(group.id, facts)) continue
     cards.push({ id: group.id, kind: 'param' })
   }
+  const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
   for (const { id, displayLayer } of MODULE_CAPABILITIES) {
     if (displayLayer !== layer || excluded.has(id)) continue
-    cards.push({ id, kind: isModuleCapabilityDeclared(id, facts) ? 'capability' : 'missingCapability' })
+    if (isModuleCapabilityDeclared(id, facts)) cards.push({ id, kind: 'capability' })
+    else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }
   for (const id of assetCandidates(layer, exclude)) {
     const sections = LAYER_ASSET_SECTIONS[id]

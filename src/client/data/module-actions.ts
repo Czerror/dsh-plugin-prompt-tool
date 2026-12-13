@@ -2,6 +2,7 @@ import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { BLANK_MODULE_TEMPLATE } from './module-subject.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
+import type { CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
 
 export const capabilityRefreshBody = (moduleId: string): { refreshOnly: true; expectedModuleId: string } => ({ refreshOnly: true, expectedModuleId: moduleId })
 
@@ -100,6 +101,11 @@ export function createModuleActions(deps: {
     subscribeEnable: (listener: () => void) => { enableListeners.add(listener); return () => { enableListeners.delete(listener) } },
     retryEnable,
     readName: (id: string) => bridgeCall('moduleName', {}, id),
+    readCapabilities: (id: string) => bridgeCall('moduleCapability', { expectedModuleId: id }, id),
+    replaceCapabilities: (id: string, capabilities: CapabilityDeclaration[], expectedRevision: string) => write(
+      () => bridgeCall('moduleCapability', { action: 'replace', capabilities, expectedRevision, expectedModuleId: id }, id)),
+    publishCapabilities: (id: string, expectedRevision: string) => write(
+      () => bridgeCall('moduleCapability', { refreshOnly: true, expectedRevision, expectedModuleId: id }, id)),
     rename: (id: string, name: string, expectedRevision: string) => write(
       () => bridgeCall('moduleName', { name, expectedRevision, expectedModuleId: id }, id),
       ({ revision }) => refresh({ moduleId: id, revision, previousRevision: expectedRevision })),
