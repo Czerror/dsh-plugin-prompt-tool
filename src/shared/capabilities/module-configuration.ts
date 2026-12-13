@@ -1,7 +1,8 @@
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
 
-import { CAPABILITY_CATALOG } from './capabilities/catalog.ts'
-export { MODULE_TOOL_NAMES } from './capabilities/catalog.ts'
+import type { RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
+import { CAPABILITY_CATALOG } from './catalog.ts'
+export { MODULE_TOOL_NAMES } from './catalog.ts'
 
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
@@ -13,12 +14,7 @@ export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object
   CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),
 ))
 
-export const INJECTION_POINT_ORDER = [
-  'pre-step', 'system-section', 'runtime-context', 'agent-request', 'llm-stream',
-  'tool-pipeline', 'turn-stop', 'subagent-start', 'subagent-end',
-] as const
-
-export type InjectionPoint = typeof INJECTION_POINT_ORDER[number]
+export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
 
 export interface ModuleFacts {
   declaredModules: string[] | null
@@ -28,6 +24,7 @@ export interface ModuleFacts {
   sourceMode: ModuleSourceMode
   editable: boolean
   effectiveConfigs?: Record<string, Record<string, unknown>>
+  subagentConfigs?: Record<string, Record<string, unknown>>
 }
 
 export const OFFICIAL_RECIPE_ROWS = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled']) as readonly string[];

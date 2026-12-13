@@ -15,10 +15,11 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as Native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
-import { buildModuleConfigsFromParams, resolveModuleFacts } from '../../src/host/module-params.ts'
+import { buildModuleConfigsFromParams, effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
+import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../../src/client/data/param-overrides.ts'
 import { packageEngineDir } from '../../src/host/module-dirs.ts'
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
-import { prepareCapabilities } from '../../src/runtime/capabilities/assemble.ts'
+import { prepareCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
 
 const resolvePeer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(resolvePeer.resolve('@deepseek-ai/dsh-' + name)).href)
@@ -44,10 +45,57 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
     { use: 'plugin.custom-tools', with: { requireApproval: 'shell' } },
     { use: 'plugin.custom-tools', with: { requireApproval: ['process'] } },
     { use: 'plugin.presentation', with: { mode: 'external' } },
+    { use: 'plugin.git-bash', with: { timeoutMs: 'oops' } },
+    { use: 'plugin.git-bash', with: { bashPath: 'custom' } },
+    { use: 'plugin.instruction-hint', with: { includeSubagents: 'false' } },
+    { use: 'plugin.instruction-hint', with: { promoteOn: 'invalid' } },
+    { use: 'plugin.retrieval', with: { sessions: [false] } },
+    { use: 'plugin.generation-recovery', with: { mainRecoveryLimit: 1001 } },
+    { use: 'plugin.soul-maintenance', with: { pressureThresholds: [0.4, 0.2, 0.7] } },
     { use: 'official.filesystem', tools: ['pwsh'] },
     { use: 'official.subagent', with: { agentOptions: { provider: 'external' } } },
     { use: 'official.filesystem', tools: ['read'], with: { write: true } },
   ]) assert.throws(() => resolveModuleFacts({ id: 'fixture', capabilities: [entry] }, {}), TypeError)
+})
+
+test('显式能力遵守模块和全局开关，按受众使用各自的工具呈现配置', async () => {
+  const spec = {
+    id: 'fixture',
+    globalParams: { instructionHint: false },
+    layerSettings: { 'tool-pipeline': { presentAsEnabled: false } },
+    capabilities: [
+      { use: 'plugin.instruction-hint', with: { messageTemplate: 'hint', includeSubagents: false } },
+      { use: 'plugin.presentation', audience: 'main', with: { mode: 'native' } },
+      { use: 'plugin.presentation', audience: 'subagent', with: { mode: 'ptc' } },
+    ],
+  }
+  const params = resolveModuleParams(spec, {})
+  const facts = resolveModuleFacts(spec, params)
+  const providers = await prepareCapabilities({ spec, params, facts, engineDir: packageEngineDir(), warnings: [] })
+  assert.deepEqual(providers.map(row => row.config.enabled), [false, false, false])
+  assert.deepEqual(providers.slice(1).map(row => row.config.mode), ['native', 'ptc'])
+  assert.equal(facts.effectiveConfigs['present-as'].mode, 'native')
+  assert.equal(facts.effectiveConfigs['instruction-hint'].includeSubagents, false)
+  const effective = effectiveModuleParams(params, facts)
+  assert.equal(effective.mainToolMode, 'native')
+  assert.equal(effective.subagentToolMode, 'ptc')
+  assert.equal(effective.instructionHint, false)
+})
+
+test('工作台只保存用户修改的参数，清空值时保留其他字段的能力覆盖来源', () => {
+  const spec = {
+    id: 'fixture',
+    layerSettings: { 'tool-pipeline': { ptcMainMode: 'ptc', ptcSubagentMode: 'native', customToolRequireApproval: ['shell'] } },
+    capabilities: [{ use: 'plugin.presentation', with: { mainMode: 'native' } }],
+  }
+  const params = resolveModuleParams(spec, {})
+  const effective = effectiveModuleParams(params, resolveModuleFacts(spec, params))
+  const baseline = paramSnapshot(readParamOverridesPatch(effective))
+  assert.equal(baseline.mainToolMode, 'native')
+  const edited = { ...baseline, subagentToolMode: '', customToolApprovalKinds: '' }
+  assert.deepEqual(buildParamOverrides(edited, baseline), {
+    subagentToolMode: '', customToolApprovalKinds: [],
+  })
 })
 
 async function prepare(declaration) {

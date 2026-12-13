@@ -1,4 +1,4 @@
-import type { ModuleFacts } from '../../shared/engine-capabilities.ts'
+import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import { isModuleId } from '../../shared/module-ids.ts'

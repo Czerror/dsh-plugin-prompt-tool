@@ -1,4 +1,4 @@
-import { ENGINE_PARAM_KEYS, LEGACY_PARAMETER_NAMES } from './engine-params.ts'
+import { ENGINE_PARAM_KEYS, LEGACY_PARAMETER_NAMES } from './capabilities/setting-definitions.ts'
 
 const EXTRA_PARAM_KEYS = [
   'promptConfigs',

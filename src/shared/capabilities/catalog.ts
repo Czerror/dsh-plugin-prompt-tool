@@ -1,4 +1,6 @@
-import { ENGINE_PARAM_DEFINITIONS } from '../engine-params.ts'
+import { pluginContracts } from '../../../engine/capabilities/options.mjs'
+import { indexDefinitions } from '../../rule-engine/registry/definitions.ts'
+import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
 
 export const MODULE_TOOL_NAMES = {
   import: 'module_import', rulesRead: 'module_rules_read', rulesEdit: 'module_rules_edit',
@@ -43,6 +45,10 @@ function moduleService(id: string, title: string, legacy: string, tools: ModuleT
   return { ...plugin(id, title, legacy, tools, options, shared), moduleService: true }
 }
 
+const instructionOptions = new Map(Object.values(ENGINE_PARAM_DEFINITIONS).flatMap(field =>
+  field.module?.row === 'instruction-hint' && field.module.key && field.module.key !== 'enabled'
+    ? [[field.module.key, field] as const] : []))
+
 export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   official('time-context', '时间上下文', 'time-context', [], ['refreshIntervalMs']),
   official('filesystem', '文件读写', 'tool-fs', ['read', 'read_image', 'write', 'edit', 'apply_patch'],
@@ -85,8 +91,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   moduleService('module-variables', '模块变量', 'module-variable-tools', [MODULE_TOOL_NAMES.variables]),
   moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
   moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'sessions', 'synonymsFile'], false),
-  plugin('instruction-hint', '指令提示', 'instruction-hint', [],
-    ['promoteOn', 'includeSubagents', 'projectTemplate', 'globalTemplate', 'suffixTemplate', 'messageTemplate'], false),
+  plugin('instruction-hint', '指令提示', 'instruction-hint', [], [...instructionOptions.keys()], false),
   plugin('generation-recovery', '生成恢复', 'generation-recovery', [],
     ['textRepeatChars', 'reasoningRepeatChars', 'silentReasoningChars', 'lineRepeatChars', 'crossCallRepeatChars',
       'recoverEmpty', 'mainRecoveryLimit', 'subagentRecoveryLimit', 'maintenanceCompression', 'maxCycleChars'], false),
@@ -95,25 +100,24 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
       'assistedSessionMs', 'assistedBacklogTurns', 'pressureThresholds'], false),
 ]
 
-for (const definition of CAPABILITY_CATALOG) {
-  Object.freeze(definition.tools)
-  Object.freeze(definition.options)
-  Object.freeze(definition.modes)
-  Object.freeze(definition)
-}
+const byUse = indexDefinitions('能力', CAPABILITY_CATALOG.map(row => [row.use, row] as const))
+const legacy = indexDefinitions('旧版能力', CAPABILITY_CATALOG.flatMap(row =>
+  row.legacy === undefined ? [] : [[row.legacy, row] as const]))
 Object.freeze(CAPABILITY_CATALOG)
-
-const byUse = new Map(CAPABILITY_CATALOG.map(row => [row.use, row]))
-const legacy = new Map(CAPABILITY_CATALOG.flatMap(row => row.legacy === undefined ? [] : [[row.legacy, row] as const]))
-export const byLegacy = Object.freeze({ get: (id: string) => legacy.get(id) })
+export const byLegacy = Object.freeze({ get: (id: string) => legacy[id] })
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const booleanOptions = new Set(['allowParallelInProgress', 'modelSelection', 'modelDiscovery', 'interrupt', 'sampleOverCapGlobResults'])
 
-export function capabilityOptionKind(definition: CapabilityDefinition, key: string): 'boolean' | 'integer' | 'presentation' | 'json' {
+export function capabilityOptionKind(definition: CapabilityDefinition, key: string): 'boolean' | 'integer' | 'presentation' | 'json' | 'string' {
   if (definition.legacy === 'present-as') return 'presentation'
-  if (!definition.package) return 'json'
-  return booleanOptions.has(key) ? 'boolean' : 'integer'
+  if (definition.package) return booleanOptions.has(key) ? 'boolean' : 'integer'
+  if (definition.legacy === 'instruction-hint') return instructionOptions.get(key)?.kind === 'boolean' ? 'boolean' : 'string'
+  const field = pluginContracts[definition.legacy!]?.fields[key]
+  if (field?.kind === 'int') return 'integer'
+  if (field?.kind === 'bool') return 'boolean'
+  if (field?.kind === 'text') return 'string'
+  return 'json'
 }
 
 export function parseCapabilities(value: unknown, modules?: unknown): CapabilityDeclaration[] {
@@ -123,7 +127,7 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
   return value.map((item, index) => {
     const label = 'capabilities[' + index + ']'
     if (!record(item) || typeof item.use !== 'string') throw new TypeError(label + ' 缺少 use')
-    const definition = byUse.get(item.use)
+    const definition = byUse[item.use]
     if (!definition) throw new TypeError(label + ' 未知能力 ' + item.use)
     if (definition.legacy && Array.isArray(modules) && modules.some(name => typeof name === 'string' && name.trim() === definition.legacy)) {
       throw new TypeError(label + ' 与 modules 中的 ' + definition.legacy + ' 重复')
@@ -144,6 +148,11 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
       if (!record(item.with)) throw new TypeError(label + '.with 必须是对象')
       for (const [key, option] of Object.entries(item.with)) {
         if (!definition.options.includes(key) || mode === 'disable' || mode === 'inherit') throw new TypeError(label + ' 不支持配置 ' + key)
+        const field = definition.legacy && pluginContracts[definition.legacy]?.fields[key]
+        if (field) {
+          field.parse(option, label + '.with', key)
+          continue
+        }
         if (key === 'requireApproval') {
           const approved = ENGINE_PARAM_DEFINITIONS.customToolApprovalKinds
           if (!Array.isArray(option) || approved.kind !== 'string-list' || option.some(kind => !approved.options?.includes(kind))) {
@@ -151,7 +160,9 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
           }
         }
         const kind = capabilityOptionKind(definition, key)
+        const rule = instructionOptions.get(key)
         if (kind === 'boolean' && typeof option !== 'boolean'
+          || kind === 'string' && (typeof option !== 'string' || rule?.kind === 'string' && rule.options && !rule.options.includes(option))
           || kind === 'integer' && (typeof option !== 'number' || !Number.isSafeInteger(option) || option < (key === 'refreshIntervalMs' ? 0 : 1))
           || kind === 'presentation' && option !== 'native' && option !== 'ptc') throw new TypeError(label + '.with.' + key + ' 无效')
       }
@@ -168,7 +179,7 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
 }
 
 export function capabilityDefinition(use: string): CapabilityDefinition {
-  const definition = byUse.get(use)
+  const definition = byUse[use]
   if (!definition) throw new TypeError('未知能力 ' + use)
   return definition
 }

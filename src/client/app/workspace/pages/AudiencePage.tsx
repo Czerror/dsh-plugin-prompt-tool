@@ -1,7 +1,7 @@
 import { memo, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { DraftsPort, HostApiPort, InstructionFilesPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, RuleEditingPort, VariablesPort } from '../../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../../locales.ts'
-import { moduleCapability } from '../../../../shared/engine-capabilities.ts'
+import { moduleCapability } from '../../../../shared/capabilities/module-configuration.ts'
 import { RulesWorkspace } from '../../../features/prompts/RulesWorkspace.tsx'
 import { injectionPointSlots } from './InjectionPointsPanel.tsx'
 import ui from '../../../ui/controls.module.css'

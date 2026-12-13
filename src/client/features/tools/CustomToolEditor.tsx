@@ -9,7 +9,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { patchToolParameter } from './custom-tool-parameters.ts'
-import { MODULE_TOOL_NAMES } from '../../../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../../../shared/capabilities/module-configuration.ts'
 import sharedCss from '../../ui/controls.module.css'
 import featureCss from './tools.module.css'
 

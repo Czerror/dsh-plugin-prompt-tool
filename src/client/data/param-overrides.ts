@@ -1,4 +1,4 @@
-import { ENGINE_PARAM_DEFINITIONS, engineParamList, type EngineParams } from '../../shared/engine-params.ts'
+import { ENGINE_PARAM_DEFINITIONS, engineParamList, type EngineParams } from '../../shared/capabilities/setting-definitions.ts'
 import { SHARED_PARAM_KEYS, type SharedParamKey } from './prompt-tool-fields.ts'
 import { deepEqual } from './dirty-state.ts'
 
@@ -40,19 +40,6 @@ export function readParamOverridesPatch(source: Record<string, unknown>): Partia
   return patch as Partial<ParamSnapshot>
 }
 
-export interface ParamOverrideBuildOptions {
-  loadedKeys: ReadonlySet<string>
-  baseline?: Partial<ParamSnapshot>
-}
-
-export function updateLoadedParamKeys(loadedKeys: Set<string>, overrides: Readonly<Record<string, unknown>>): void {
-  for (const key of SHARED_PARAM_KEYS) {
-    const value = overrides[key]
-    if (value === '' || (Array.isArray(value) && value.length === 0)) loadedKeys.delete(key)
-    else if (value !== undefined && value !== null) loadedKeys.add(key)
-  }
-}
-
 function serializedParam(key: SharedParamKey, value: unknown): unknown {
   switch (ENGINE_PARAM_DEFINITIONS[key].kind) {
     case 'string-list': return engineParamList(value)
@@ -60,13 +47,11 @@ function serializedParam(key: SharedParamKey, value: unknown): unknown {
   }
 }
 
-export function buildParamOverrides(fields: Partial<ParamSnapshot>, options: ParamOverrideBuildOptions): Record<string, unknown> {
+export function buildParamOverrides(fields: ParamSnapshot, baseline: ParamSnapshot): Record<string, unknown> {
   const overrides: Record<string, unknown> = {}
   for (const key of SHARED_PARAM_KEYS) {
     const value = serializedParam(key, fields[key])
-    const empty = serializedParam(key, options.baseline !== undefined && Object.hasOwn(options.baseline, key)
-      ? options.baseline[key] : ENGINE_PARAM_DEFINITIONS[key].defaultValue)
-    if (options.loadedKeys.has(key) || !deepEqual(value, empty)) overrides[key] = value ?? ''
+    if (!deepEqual(value, serializedParam(key, baseline[key]))) overrides[key] = value ?? ''
   }
   return overrides
 }

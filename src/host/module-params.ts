@@ -1,9 +1,9 @@
 import { isAbsolute } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { capabilityDefinition, parseCapabilities } from '../shared/capabilities/catalog.ts'
-import { impliedModulesForParams } from '../shared/engine-capabilities.ts'
-import type { ModuleFacts, ModuleSourceMode } from '../shared/engine-capabilities.ts'
-import { buildEngineModuleParams as buildModuleConfigsFromParams } from '../shared/engine-params.ts'
+import { capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import { impliedModulesForParams } from '../shared/capabilities/module-configuration.ts'
+import type { ModuleFacts, ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
+import { buildEngineModuleParams as buildModuleConfigsFromParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec } from './module-spec.ts'
@@ -40,6 +40,15 @@ export function rowDisabled(value: unknown): boolean {
   const match = /^process\.platform\s*(===|!==)\s*['"]([^'"]+)['"]$/.exec(text)
   if (match === null) throw new TypeError(`组合行 disabled 表达式不受支持：${JSON.stringify(text)}；只支持 true/false 与 process.platform ===/!==`)
   return match[1] === '===' ? process.platform === match[2] : process.platform !== match[2]
+}
+
+function declaredConfig(base: Record<string, unknown>, declaration?: CapabilityDeclaration) {
+  if (!declaration || declaration.mode === 'disable') return { ...base, enabled: false }
+  const config = { ...base, ...declaration.with }
+  if (Array.isArray(base.requireApproval) && Array.isArray(declaration.with?.requireApproval)) {
+    config.requireApproval = [...new Set([...base.requireApproval, ...declaration.with.requireApproval])]
+  }
+  return config
 }
 
 export function resolveModuleFacts(
@@ -129,6 +138,15 @@ export function resolveModuleFacts(
   }
   const effectiveConfigs: Record<string, Record<string, unknown>> = {}
   for (const [id, config] of defaults) effectiveConfigs[id] = config
+  const byModule = new Map<string, CapabilityDeclaration[]>()
+  for (const declaration of declarations) {
+    const id = capabilityDefinition(declaration.use).legacy
+    if (!id) continue
+    const group = byModule.get(id) ?? []
+    group.push(declaration)
+    byModule.set(id, group)
+    if (id === 'instruction-hint') effectiveConfigs[id] = { ...effectiveConfigs[id], enabled: true }
+  }
   for (const [id, config] of Object.entries(spec.moduleConfigs ?? {})) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
@@ -136,7 +154,20 @@ export function resolveModuleFacts(
   for (const [id, config] of Object.entries(generated)) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
-  return { declaredModules, effectiveModules, rowIds, disabledRows, sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs }
+  let subagentConfigs: ModuleFacts['subagentConfigs']
+  for (const [id, group] of byModule) {
+    const base = effectiveConfigs[id] ?? {}
+    effectiveConfigs[id] = declaredConfig(base, group.find(row => row.audience !== 'subagent'))
+    if (group[0]?.audience) {
+      subagentConfigs ??= {}
+      subagentConfigs[id] = declaredConfig(base, group.find(row => row.audience === 'subagent'))
+    }
+  }
+  return { declaredModules, effectiveModules, rowIds, disabledRows, sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
+}
+
+export function effectiveModuleParams(params: Record<string, unknown>, facts: ModuleFacts): Record<string, unknown> {
+  return { ...params, ...paramsFromModuleConfigs(facts.effectiveConfigs ?? {}, facts.subagentConfigs) }
 }
 
 export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({

@@ -4,7 +4,7 @@ import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import type { ModuleToolHost } from '../host/module-tool-target.ts'
 import { expandModuleSource, moduleImportPreview, installModulePackage } from '../host/module-package.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
-import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
 
 const IMPORT_TOOL_FIELDS = new Set<string>(ASSET_IMPORT_FIELD_KEYS.filter(key => key !== 'sourceId'))

@@ -1,4 +1,5 @@
-import type { InjectionPoint } from './engine-capabilities.ts'
+import type { InjectionPoint } from './module-configuration.ts'
+import { freezeDefinition } from '../../rule-engine/registry/definitions.ts'
 
 export interface EngineParams {
   toolPresentationEnabled?: boolean
@@ -89,6 +90,7 @@ export const ENGINE_PARAM_DEFINITIONS: Record<EngineParamKey, EngineParamDefinit
   instructionHintMessageTemplate: { kind: 'string', defaultValue: '', card: 'instruction-hint', storageLayer: 'pre-step', module: { row: 'instruction-hint', key: 'messageTemplate' } },
 }
 
+freezeDefinition(ENGINE_PARAM_DEFINITIONS)
 export const ENGINE_PARAM_KEYS = Object.keys(ENGINE_PARAM_DEFINITIONS) as EngineParamKey[]
 
 export const LEGACY_PARAMETER_NAMES = new Map<string, EngineParamKey>([
@@ -139,19 +141,16 @@ export function buildEngineModuleParams(params: Record<string, unknown>): Record
   return result
 }
 
-export function moduleParamFallbacks(configs: Record<string, Record<string, unknown>>): Record<string, unknown> {
+export function paramsFromModuleConfigs(configs: Record<string, Record<string, unknown>>, subagentConfigs?: Record<string, Record<string, unknown>>): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const key of ENGINE_PARAM_KEYS) {
-    const binding = ENGINE_PARAM_DEFINITIONS[key].module
+    const { module: binding, audience } = ENGINE_PARAM_DEFINITIONS[key]
     if (binding === undefined) continue
-    const value = configs[binding.row]?.[binding.key ?? key]
+    const config = audience === 'subagent'
+      ? subagentConfigs?.[binding.row] ?? configs[binding.row]
+      : configs[binding.row]
+    const value = config?.[binding.key ?? key] ?? (binding.row === 'present-as' && audience ? config?.mode : undefined)
     if (value !== undefined) result[key] = value
-  }
-  const present = configs['present-as']
-  if (present !== undefined) {
-    const mode = present.mode
-    if (result.mainToolMode === undefined && typeof mode === 'string') result.mainToolMode = mode
-    if (result.subagentToolMode === undefined && typeof mode === 'string') result.subagentToolMode = mode
   }
   return result
 }

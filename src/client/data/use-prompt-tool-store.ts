@@ -124,7 +124,7 @@ export function usePromptToolStore(api: PromptToolHostApi, settings: PromptToolS
     (metaRef.current.modules ?? []).some((module) => module.id === moduleId), [])
   const sectionDeclared = useCallback((moduleId: string, ...sections: readonly string[]): boolean =>
     moduleDeclares(metaRef.current.modules, moduleId, ...sections,
-      ...(sections.includes('params') || sections.includes('layerSettings') ? ['modules', 'moduleConfigs'] : [])) !== false, [])
+      ...(sections.includes('params') || sections.includes('layerSettings') ? ['modules', 'capabilities', 'moduleConfigs'] : [])) !== false, [])
   const variablesDraftFor = useCallback((moduleId: string | undefined, scope: ModuleVariableScope): VariablesDraft | undefined => {
     const key = subjectDraftKey(moduleId, scope)
     if (key === undefined) return undefined

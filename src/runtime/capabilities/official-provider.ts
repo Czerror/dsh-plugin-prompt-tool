@@ -1,12 +1,12 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import type { Context, Plugin } from '@deepseek-ai/cordis'
+import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-tools'
 import { resolveHostPackage } from '../../../engine/host-package.mjs'
 import { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
 import type { CapabilityDeclaration, CapabilityDefinition, CapabilityMode } from '../../shared/capabilities/catalog.ts'
-import type { CapabilityMount, CapabilityState, PreparedCapability } from './assemble.ts'
+import type { CapabilityMount, CapabilityState, PreparedCapability } from './prepare-providers.ts'
 
 const switches = new Map([
   ['official.filesystem', { read: 'read', read_image: 'readImage', write: 'write', edit: 'edit', apply_patch: 'applyPatch' }],
@@ -41,8 +41,16 @@ function activationReason(use: string, missing: string[], config: Record<string,
   return '等待宿主激活工具 ' + missing.join('、')
 }
 
+export function visibleTools(tools: Context['tools'], scope?: object) {
+  try { return toolScopeSnapshot(tools, scope) }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'TOOL_REGISTRY_UNAVAILABLE') return undefined
+    throw error
+  }
+}
+
 async function mountOfficial(ctx: Context, definition: CapabilityDefinition, names: string[],
-  mode: CapabilityMode, optionsProvided: boolean, config: Record<string, unknown>, { agent, report: notify }: CapabilityMount): Promise<void> {
+  mode: CapabilityMode, optionsProvided: boolean, config: Record<string, unknown>, { agent, report: notify, observeVisibility }: CapabilityMount): Promise<void> {
   let state: CapabilityState | undefined
   let detail: string | undefined
   const report: CapabilityMount['report'] = (next, reason) => {
@@ -52,17 +60,9 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     notify(next, reason)
   }
   if (mode === 'disable') return report('disabled')
-  const scopes = [...scopeChainOf(agent), undefined]
-  const existing = (scope?: object) => {
-    try { return toolScopeSnapshot(ctx.tools, scope) }
-    catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'TOOL_REGISTRY_UNAVAILABLE') return undefined
-      throw error
-    }
-  }
-  const needed = (mounted: boolean): boolean => {
+  const dynamic = ['official.web', 'official.document', 'official.agent-team'].includes(definition.use)
+  const checkVisibility = (mounted: boolean, snapshot: ReturnType<typeof visibleTools>): boolean => {
     if (!names.length) return !mounted
-    const snapshot = existing(agent)
     if (!snapshot) {
       report('waiting', '等待宿主选择 Native 或 PTC 工具根')
       return false
@@ -94,39 +94,64 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       report('conflict', '当前预设仅提供部分工具，不能重复装配同名工具')
       return false
     }
-    for (const parent of scopes.slice(1)) {
-      const inherited = existing(parent)
-      if (inherited && (!inherited.complete || inherited.visible.some(tool => names.includes(tool.name)))) {
-        report('conflict', '上级工具目录不完整或已有当前作用域不可见的同名工具')
-        return false
-      }
-    }
     return true
   }
-
   const pkg = definition.package!
+  const observeOnly = () => {
+    const refresh = (snapshot: ReturnType<typeof visibleTools>) => {
+      if (checkVisibility(false, snapshot)) report('unavailable', '宿主未安装 ' + pkg)
+    }
+    if (dynamic) observeVisibility?.(refresh)
+    if (names.length) ctx.on('tools/change', () => refresh(visibleTools(ctx.tools, agent)), { global: true })
+    refresh(names.length ? visibleTools(ctx.tools, agent) : undefined)
+  }
+  if (mode === 'inherit' && names.length) return observeOnly()
+  const needed = () => checkVisibility(false, names.length ? visibleTools(ctx.tools, agent) : undefined)
+  const parentProvides = () => [...scopeChainOf(agent).slice(1), undefined].some(parent => {
+    const inherited = visibleTools(ctx.tools, parent)
+    return inherited && (!inherited.complete || inherited.visible.some(tool => names.includes(tool.name)))
+  })
+
   let file: string
   try { file = resolveOfficial(pkg) }
-  catch {
-    if (needed(false)) report('unavailable', '宿主未安装 ' + pkg)
-    return
-  }
+  catch { return observeOnly() }
   const driver = await import(pathToFileURL(file).href) as Plugin & { inject: string[]; apply: unknown }
   const required = [...driver.inject]
   const missing = required.filter(name => ctx.get(name) === undefined)
-  if (missing.length && needed(false)) report('waiting', '等待宿主提供 ' + missing.join('、'))
+  if (missing.length && needed()) report('waiting', '等待宿主提供 ' + missing.join('、'))
+  let mounted: Fiber | undefined
+  if (dynamic) observeVisibility?.(snapshot => {
+    if (checkVisibility(mounted !== undefined, snapshot) && state === 'inherited') {
+      report('waiting', activationReason(definition.use, names, config))
+    }
+  })
   const ready = ctx.inject(required, async scope => {
-    let mounted = false, active = true, installing = false
-    const install = async () => {
-      if (!active || installing || !needed(mounted)) return
+    let active = true, installing = false
+    const install = async (): Promise<void> => {
+      if (!active || installing) return
+      const scopes = [...scopeChainOf(agent), undefined]
       const loaded = [...(ctx.registry.get(driver)?.fibers ?? [])].find(fiber => {
-        if (fiber.uid === null || !scopes.includes(scopeOf(fiber.ctx))) return false
+        if (fiber === mounted || fiber.uid === null || !scopes.includes(scopeOf(fiber.ctx))) return false
         const current = (fiber.effectiveConfig ?? fiber.config) as Record<string, unknown>
         if (config.toolName) return current.toolName === config.toolName
         const keys = switches.get(definition.use)
         if (keys) return Object.entries(keys).some(([name, key]) => names.includes(name) && current[key] === true)
         return true
       })
+      if (mounted) {
+        if (!loaded && (!names.length || !parentProvides())) {
+          if (names.length) checkVisibility(true, visibleTools(ctx.tools, agent))
+          else report('mounted')
+          return
+        }
+        installing = true
+        try { await mounted.dispose() } finally { mounted = undefined; installing = false }
+        return install()
+      }
+      if (!needed()) return
+      if (names.length && !(dynamic && loaded) && parentProvides()) {
+        return report('conflict', '上级工具目录不完整或已有当前作用域不可见的同名工具')
+      }
       if (loaded) {
         if (!names.length && loaded.state !== 2) report('waiting', '等待宿主完成 ' + pkg + ' 初始化')
         else if (!names.length) report(mode === 'override' ? 'conflict' : 'inherited')
@@ -136,24 +161,26 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       if (mode === 'inherit') return report('waiting', '当前预设尚未提供所需能力')
       installing = true
       try {
-        await scope.plugin(driver, config)
+        const owner = await scope.plugin(driver, config)
         if (!active) return
-        mounted = true
-        if (names.length) needed(true)
-        else report('mounted')
+        mounted = owner
       } finally { installing = false }
+      return install()
     }
     const refresh = () => {
       void install().catch(error => {
         if (active) report('unavailable', String(error.message ?? error))
       })
     }
-    if (names.length) scope.on('tools/change', refresh, { global: true })
-    else scope.on('internal/status', fiber => {
-      if (fiber.runtime?.callback === driver.apply && scopes.includes(scopeOf(fiber.ctx))) queueMicrotask(refresh)
+    scope.on('tools/change', refresh, { global: true })
+    scope.on('internal/status', fiber => {
+      if (fiber === mounted || fiber.runtime?.callback !== driver.apply) return
+      const owner = scopeOf(fiber.ctx)
+      if (owner === undefined || scopeChainOf(agent).includes(owner)) queueMicrotask(refresh)
     }, { global: true })
     scope.effect(() => () => {
       active = false
+      mounted = undefined
       if (ctx.fiber.uid !== null) report('waiting', '等待宿主恢复 ' + required.join('、'))
     })
     await install()

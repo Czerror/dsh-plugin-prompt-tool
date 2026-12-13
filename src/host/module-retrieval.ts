@@ -9,7 +9,7 @@ import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../../engine/retrieval-reference.mjs'
 import type { RetrievalEvent, SessionReference } from '../../engine/retrieval-reference.mjs'
 import type { KnowledgeDocument } from './soul-knowledge.ts'
-import { MODULE_TOOL_NAMES } from '../shared/engine-capabilities.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>

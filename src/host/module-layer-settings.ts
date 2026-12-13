@@ -1,5 +1,5 @@
-import { INJECTION_POINT_ORDER } from '../shared/engine-capabilities.ts'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, LEGACY_PARAMETER_NAMES, parameterName, type EngineParamKey } from '../shared/engine-params.ts'
+import { INJECTION_POINT_ORDER } from '../shared/capabilities/module-configuration.ts'
+import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, LEGACY_PARAMETER_NAMES, parameterName, type EngineParamKey } from '../shared/capabilities/setting-definitions.ts'
 
 export const ENGINE_PARAM_LAYERS = Object.fromEntries(ENGINE_PARAM_KEYS.map((key) => {
   return [key, ENGINE_PARAM_DEFINITIONS[key].storageLayer]

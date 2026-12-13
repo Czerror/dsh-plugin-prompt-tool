@@ -15,15 +15,14 @@ import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { moduleDeclarations } from '../host/module-declarations.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
-import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
+import { effectiveModuleParams, moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition, readNamedModuleMeta } from '../host/module-slices.ts'
 import { createAssetSources } from '../host/asset-sources.ts'
 import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
-import { moduleParamFallbacks } from '../shared/engine-params.ts'
-import { ENGINE_EDITOR_GROUP_MAP, type ModuleFacts } from '../shared/engine-capabilities.ts'
+import { ENGINE_EDITOR_GROUP_MAP, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import {
   agentsFileCardSpecs,
@@ -265,12 +264,6 @@ export function declarationsOf(dir: string): Set<string> | undefined {
 export const declaresAny = (declares: Set<string> | undefined, sections: readonly string[]): boolean =>
   declares === undefined || sections.some((section) => declares.has(section))
 
-function mergeModuleConfigFallbacks(params: Record<string, unknown>, facts: ModuleFacts): void {
-  for (const [key, value] of Object.entries(moduleParamFallbacks(facts.effectiveConfigs ?? {}))) {
-    if (!Object.hasOwn(params, key)) params[key] = value
-  }
-}
-
 export interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
 }
@@ -468,13 +461,12 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
       try {
         const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
         const declares = new Set(declaredKeys)
-        const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs'])
+        const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
         if (paramsDeclared) moduleParams = {}
         const params = resolveModuleParams(spec, {})
         const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
         if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
-          moduleParams = params
-          mergeModuleConfigFallbacks(moduleParams, facts)
+          moduleParams = effectiveModuleParams(params, facts)
         }
         moduleFacts = moduleFactsView(facts)
       } catch (error) {
@@ -505,8 +497,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     const spec = loadModuleMetadataSpec(dir)
     const params = resolveModuleParams(spec, {})
     const facts = resolveModuleFacts(spec, params, dir, isEditableModuleDir(dir))
-    mergeModuleConfigFallbacks(params, facts)
-    return Object.fromEntries(Object.entries(params).filter(([key]) => PARAM_KEYS.has(key)))
+    return Object.fromEntries(Object.entries(effectiveModuleParams(params, facts)).filter(([key]) => PARAM_KEYS.has(key)))
   }
 
   const variableView = (dir: string): ModuleVariablesSnapshot => ({

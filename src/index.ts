@@ -7,13 +7,7 @@ import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './ru
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
-import { registerModuleImportTools } from './runtime/module-import-tools.ts'
-import { registerModuleRuleTools } from './runtime/module-rule-tools.ts'
-import { registerModuleFileTools } from './runtime/module-file-tools.ts'
-import { registerModuleManifestTools } from './runtime/module-manifest-tools.ts'
-import { registerModuleVariableTools } from './runtime/module-variable-tools.ts'
-import { registerSoulLedgerTools } from './runtime/soul-ledger-tools.ts'
-import { registerSoulStateTools } from './runtime/soul-state-tools.ts'
+import { provideModuleTools } from './runtime/capabilities/module-tool-providers.ts'
 import { installSoulRuntime } from './runtime/soul-runtime.ts'
 import { installSessionVariables } from './runtime/session-variables.ts'
 import { installSoulKnowledge } from './runtime/soul-knowledge.ts'
@@ -38,7 +32,7 @@ import { emptyRuleDiagnostics } from './runtime/rule-diagnostics.ts'
 import { resolveModuleToolTarget } from './host/module-tool-target.ts'
 import { createManifestCheckReader } from './host/module-manifest-check.ts'
 import type { ModuleToolHost } from './host/module-tool-target.ts'
-import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, SESSION_ACTIVITIES_SERVICE, toolServiceName } from '../engine/service-names.mjs'
+import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.mjs'
 import { createDiscoveryRegistry } from '../engine/discovery.mjs'
 import { installOfficialToolLimitOwners } from '../engine/official-tool-limit-owners.mjs'
 
@@ -130,32 +124,9 @@ export function apply(ctx: Context, configIn: Config): void {
   }
   const sessionVariables = installSessionVariables(ctx)
   const soulRuntime = installSoulRuntime(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [], sessionVariables, soulKnowledge)
-  ctx.provide(toolServiceName('module-import-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleImportTools(scopeCtx, moduleToolHost),
-  })
-  ctx.provide(toolServiceName('module-rule-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleRuleTools(scopeCtx, moduleToolHost),
-  })
-  ctx.provide(toolServiceName('module-file-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleFileTools(scopeCtx, moduleToolHost, soulKnowledge),
-  })
-  ctx.provide(toolServiceName('module-manifest-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleManifestTools(scopeCtx, moduleToolHost),
-  })
-  ctx.provide(toolServiceName('soul-ledger'), {
-    mount: (scopeCtx: Context): (() => void) => {
-      const ledger = registerSoulLedgerTools(scopeCtx, moduleToolHost, soulKnowledge)
-      try {
-        const state = registerSoulStateTools(scopeCtx, moduleToolHost, soulRuntime, sessionVariables, soulKnowledge)
-        return () => { state(); ledger() }
-      } catch (error) { ledger(); throw error }
-    },
-  })
+  provideModuleTools(ctx, { host: moduleToolHost, sessions: sessionVariables, knowledge: soulKnowledge, soul: soulRuntime })
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
-  ctx.provide(toolServiceName('module-variable-tools'), {
-    mount: (scopeCtx: Context): (() => void) => registerModuleVariableTools(scopeCtx, moduleToolHost, sessionVariables),
-  })
 
   void import(new URL('../engine/skill-search.mjs', import.meta.url).href)
     .then((mod: { apply?: (ctx: Context) => unknown, inject?: readonly string[] }) => {
@@ -214,3 +185,5 @@ export { Config } from './config.ts'
 export { loadPromptTemplates } from './host/templates.ts'
 export { writeModule } from './host/write-module.ts'
 export { userModulesDir } from './host/module-dirs.ts'
+export { CAPABILITY_CATALOG, parseCapabilities, type CapabilityDeclaration, type CapabilityDefinition } from './shared/capabilities/catalog.ts'
+export { ENGINE_PARAM_DEFINITIONS as SETTING_DEFINITIONS } from './shared/capabilities/setting-definitions.ts'

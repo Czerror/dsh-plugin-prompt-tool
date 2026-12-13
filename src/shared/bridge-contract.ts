@@ -5,7 +5,7 @@ import type { CompactRulesSnapshot, RulesRequest, RulesSnapshot } from './rules.
 import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-config-order.ts'
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
-import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './engine-capabilities.ts'
+import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
 import { isModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,

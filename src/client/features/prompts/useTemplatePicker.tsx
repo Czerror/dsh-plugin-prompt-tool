@@ -8,7 +8,7 @@ import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from 
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
 import { BLANK_MODULE_TEMPLATE } from '../../data/module-subject.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
-import { INJECTION_POINT_ORDER } from '../../../shared/engine-capabilities.ts'
+import { INJECTION_POINT_ORDER } from '../../../shared/capabilities/module-configuration.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from '../../ui/TemplatePicker.tsx'

@@ -8,11 +8,12 @@ import { loadModuleSpec, type ModuleSpec } from '../../host/module-spec.ts'
 import { modelRequestRules } from '../../host/prompt-configs.ts'
 import { restoreModuleRules, rulePromptConfigOptions } from '../../host/module-slices.ts'
 import { readConfigOrder } from '../../host/module-config-order.ts'
-import { prepareCapabilities, type PreparedCapability } from './assemble.ts'
+import { prepareCapabilities, type PreparedCapability } from './prepare-providers.ts'
 
 export interface PreparedAssembly {
   moduleId: string
   directory: string
+  variablesEnabled?: boolean
   plan: RulePlan
   rules: RulePlan
   modules: PreparedCapability[]
@@ -26,7 +27,7 @@ export function requireServices(services: Set<string>, hasService: (name: string
 }
 
 function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
-  const services = new Set(modules.flatMap(module => module.services))
+  const services = new Set(modules.flatMap(module => module.config.enabled === false ? [] : module.services))
   if (rules.some(rule => rule.enabled && rule.executionScope !== 'process')) {
     for (const service of ['systemPrompt', 'tools', 'llm']) services.add(service)
   }
@@ -79,7 +80,8 @@ export async function prepareDefinition(
   const rules = ruleAudiences.size ? plan : []
   assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
   const modules = await prepareCapabilities({ spec, params, facts, moduleRoot, moduleDir, engineDir: packageEngineDir(), warnings })
-  return { moduleId, directory: moduleDir, plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
+  return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
+    plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
 }
 
 export function forAudience(definition: PreparedAssembly, audience: RuleAudience, previous?: PreparedAssembly): PreparedAssembly {

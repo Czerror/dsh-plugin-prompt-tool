@@ -1,6 +1,6 @@
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
 import { validateDefinition } from '../../engine/tool-definition.mjs'
-import { validateCustomToolIdentities } from '../shared/engine-capabilities.ts'
+import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 
 export function compileCustomTool(tool: Record<string, unknown>): Record<string, unknown> {

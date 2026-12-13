@@ -1,24 +1,13 @@
 import { access } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { bool, defineConfig, int } from './fields.mjs'
+import { pluginContracts } from './capabilities/options.mjs'
 import { keepDisposer } from './shared.mjs'
 
 export const name = 'tool-git-bash'
 
 export const inject = ['subprocess', 'tools']
 
-const bashPathField = {
-  kind: 'passthrough',
-  parse: (value) => (typeof value === 'string' && value.length > 0 ? value : undefined),
-}
-
-
-export const configContract = defineConfig({
-  enabled: bool({ default: false }),
-  bashPath: bashPathField,
-  timeoutMs: int({ min: 1, required: true }),
-  maxOutputBytes: int({ min: 1, required: true }),
-})
+export const configContract = pluginContracts[name]
 
 export function bashCandidates(env, gitExe) {
   const candidates = []

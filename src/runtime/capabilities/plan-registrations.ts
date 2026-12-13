@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PreparedAssembly } from './prepare-module.ts'
-import type { PreparedCapability } from './assemble.ts'
+import type { PreparedCapability } from './prepare-providers.ts'
 
 export interface Registration {
   capability: PreparedCapability
@@ -17,12 +17,29 @@ function delegateTargets(capability: PreparedCapability) {
     tool.enabled !== false && tool.execute.kind === 'delegate' ? [String(tool.execute.tool)] : [])
 }
 
+function* registrationUnits(capabilities: PreparedCapability[]) {
+  for (const capability of capabilities) {
+    if (capability.mode === 'disable' || capability.config.enabled === false) continue
+    if (capability.use !== 'plugin.custom-tools') {
+      yield capability
+      continue
+    }
+    const definitions = capability.config.tools as { id: string; name: string; enabled?: boolean }[]
+    for (const tool of definitions) {
+      if (tool.enabled === false) continue
+      yield {
+        ...capability, id: capability.id + ':' + tool.id, tools: [tool.name],
+        config: { ...capability.config, tools: [tool] },
+      }
+    }
+  }
+}
+
 export function planRegistrations(sources: PreparedAssembly[]): Map<string, Registration> {
   const requests = new Map<string, Registration>()
   const provides = new Map<string, string>()
   for (const source of sources) {
-    for (const capability of source.modules) {
-      if (capability.mode === 'disable') continue
+    for (const capability of registrationUnits(source.modules)) {
       const owner = capability.shared ? null : source.moduleId
       const key = JSON.stringify([owner, capability.id, capability.mode === 'inherit'])
       const current = requests.get(key)
@@ -55,7 +72,7 @@ export function planRegistrations(sources: PreparedAssembly[]): Map<string, Regi
     visiting.add(key)
     for (const target of delegateTargets(entry.capability)) {
       const provider = provides.get(target)
-      if (provider && provider !== key) visit(provider)
+      if (provider) visit(provider)
     }
     visiting.delete(key)
     ordered.set(key, entry)

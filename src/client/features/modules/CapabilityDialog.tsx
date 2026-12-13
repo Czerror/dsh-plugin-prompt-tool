@@ -13,8 +13,10 @@ import css from './capabilities.module.css'
 
 function rowOf({ with: values, ...entry }: CapabilityDeclaration): CapabilityRow {
   const definition = capabilityDefinition(entry.use)
-  const options = Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) =>
-    [key, capabilityOptionKind(definition, key) === 'presentation' ? String(value) : JSON.stringify(value)]))
+  const options = Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => {
+    const kind = capabilityOptionKind(definition, key)
+    return [key, kind === 'presentation' || kind === 'string' ? String(value) : JSON.stringify(value)]
+  }))
   return { ...entry, options }
 }
 
@@ -23,8 +25,9 @@ function declarationOf({ options, ...entry }: CapabilityRow): CapabilityDeclarat
   const definition = capabilityDefinition(entry.use)
   const values: Record<string, unknown> = {}
   for (const [key, text] of Object.entries(options)) {
-    if (!text.trim()) continue
-    try { values[key] = capabilityOptionKind(definition, key) === 'presentation' ? text : JSON.parse(text) }
+    const kind = capabilityOptionKind(definition, key)
+    if (kind !== 'string' && !text.trim()) continue
+    try { values[key] = kind === 'presentation' || kind === 'string' ? text : JSON.parse(text) }
     catch { throw new TypeError(entry.use + '.' + key + ' 需要有效的 JSON 值') }
   }
   return Object.keys(values).length ? { ...entry, with: values } : entry
@@ -87,7 +90,11 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
         {definition.options.map(key => {
           const kind = capabilityOptionKind(definition, key)
           const value = row.options[key] ?? ''
-          const change = (next: string) => update({ options: { ...row.options, [key]: next } })
+          const change = (next: string) => {
+            const options = { ...row.options, [key]: next }
+            if (!next) delete options[key]
+            update({ options })
+          }
           return <label key={key}>{key}
             {kind === 'boolean' || kind === 'presentation'
               ? <select value={value} onChange={event => change(event.target.value)}>
@@ -95,7 +102,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
                 {(kind === 'boolean' ? [true, false] : ['native', 'ptc']).map(item =>
                   <option key={String(item)} value={String(item)}>{String(item)}</option>)}
               </select>
-              : <input value={value} inputMode={kind === 'integer' ? 'numeric' : 'text'} placeholder={kind === 'integer' ? t('capability.default') : 'JSON'}
+              : <input value={value} inputMode={kind === 'integer' ? 'numeric' : 'text'} placeholder={kind === 'json' ? 'JSON' : t('capability.default')}
                 onChange={event => change(event.target.value)} />}
           </label>
         })}

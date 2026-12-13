@@ -2,10 +2,11 @@ import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { registrationChanges } from '../../rule-engine/execution/registration-changes.ts'
 import type { CapabilityStatus } from '../../shared/bridge-contract.ts'
-import type { createModuleInitialization } from '../module-initialization.ts'
-import type { CapabilityMount, CapabilityState } from './assemble.ts'
+import type { createModuleInitialization } from '../publication/observe-initialization.ts'
+import type { CapabilityMount, CapabilityState } from './prepare-providers.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations, sameProvider, type Registration } from './plan-registrations.ts'
+import { visibleTools } from './official-provider.ts'
 
 interface ActiveRegistration extends Registration {
   fiber: Fiber
@@ -28,6 +29,19 @@ interface RegistrationOptions {
 export function createAgentRegistrations(options: RegistrationOptions) {
   const { agent, scope, initialization, recoveryState } = options
   const active = new Map<string, ActiveRegistration>()
+  const observers = new Set<(snapshot: ReturnType<typeof visibleTools>) => void>()
+  let refreshing = false
+  let visibilityChanged = false
+  const refreshVisibility = () => {
+    if (!observers.size) return
+    const tools = scope.get('tools')
+    const snapshot = tools && visibleTools(tools, agent)
+    refreshing = true
+    visibilityChanged = false
+    try { for (const refresh of observers) refresh(snapshot) }
+    finally { refreshing = false }
+    if (visibilityChanged) options.onReady()
+  }
   const release = async (key: string, registration: ActiveRegistration) => {
     active.delete(key)
     registration.stopObserving()
@@ -43,7 +57,9 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (active.get(key) !== slot) return
       slot.state = state
       slot.detail = detail
-      if (slot.ready) options.onReady()
+      if (!slot.ready) return
+      if (refreshing) visibilityChanged = true
+      else options.onReady()
     }
     const fiber = scope.plugin({
       name: 'prompt-tool:' + capability.use,
@@ -51,6 +67,12 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       async apply(child) {
         const disposer = await capability.apply(child, structuredClone(capability.config), {
           agent, sourceModuleId: source.moduleId, sourceModuleDir: source.directory, recoveryState, report,
+          observeVisibility(refresh) {
+            child.effect(() => {
+              observers.add(refresh)
+              return () => { observers.delete(refresh) }
+            })
+          },
         })
         if (typeof disposer === 'function') child.effect(() => disposer as () => void, capability.use)
       },
@@ -86,6 +108,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
     }
   }
   return {
+    refreshVisibility,
     async replace(sources: PreparedAssembly[]) {
       const desired = planRegistrations(sources)
       const delta = registrationChanges(active, desired, (current, next) =>
@@ -93,6 +116,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       for (const [key, slot] of [...delta.removed].reverse()) await release(key, slot)
       for (const [key, slot] of delta.retained) slot.owners = desired.get(key)!.owners
       for (const [key, request] of delta.additions) await register(key, request)
+      refreshVisibility()
     },
     ready(source: PreparedAssembly) {
       for (const slot of active.values()) {
@@ -102,6 +126,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       return true
     },
     describe(source: PreparedAssembly): CapabilityStatus[] {
+      refreshVisibility()
       const common = { agentId: agent.id, source: source.moduleId }
       const result: CapabilityStatus[] = []
       for (const slot of active.values()) {
@@ -109,7 +134,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
         result.push({ ...common, use: slot.capability.use, state: slot.ready ? slot.state : 'waiting',
           tools: slot.capability.tools, detail: slot.detail })
       }
-      for (const row of source.modules) if (row.mode === 'disable') {
+      for (const row of source.modules) if (row.mode === 'disable' || row.config.enabled === false) {
         result.push({ ...common, use: row.use, state: 'disabled', tools: row.tools })
       }
       return result

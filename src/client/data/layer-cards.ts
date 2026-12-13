@@ -1,12 +1,12 @@
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
-import type { InjectionPoint } from '../../shared/engine-capabilities.ts'
+import type { InjectionPoint } from '../../shared/capabilities/module-configuration.ts'
 import {
   ENGINE_EDITOR_GROUP_MAP,
   MODULE_CAPABILITIES,
   engineGroupParamKeys,
   isModuleCapabilityDeclared,
   moduleCapability,
-} from '../../shared/engine-capabilities.ts'
+} from '../../shared/capabilities/module-configuration.ts'
 import { moduleDeclares, moduleFactsOf } from './module-subject.ts'
 
 export type LayerCardKind = 'param' | 'capability' | 'missingCapability' | 'asset' | 'add'
