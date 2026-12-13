@@ -72,11 +72,10 @@ export async function prepareDefinition(
   const ruleAudiences = enabledRuleAudiences(spec)
   const definitions = [...declaredRules, ...generated]
   const ruleStates = new Map(definitions.map(rule => [rule.id, rule.enabled !== false]))
-  const selection = selectCapabilities(spec, facts, warnings)
+  let selection
   try {
     if (spec.capabilities?.some(row => row.use === 'plugin.rules' && row.audience)
       && declaredRules.some(rule => rule.executionScope === 'process')) throw new TypeError('进程级规则不能限定 Agent 受众')
-    const modules = await prepareCapabilities(selection, moduleRoot)
     const plan = compileRulePlan(definitions, {
       moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
       variables: spec.variables, variablesEnabled: spec.variablesEnabled,
@@ -84,11 +83,14 @@ export async function prepareDefinition(
       promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
+    selection = selectCapabilities(spec, facts, warnings, rules)
+    const modules = await prepareCapabilities(selection, moduleRoot)
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
     return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
       declaresRules: spec.capabilities?.some(row => row.use === 'plugin.rules') === true,
       plan, rules, ruleAudiences, ruleStates, modules, services: requiredServices(modules, rules), warnings }
   } catch (error) {
+    selection ??= selectCapabilities(spec, facts, warnings)
     throw new ModulePreparationError(error, { modules: selection.requests, ruleAudiences, ruleStates })
   }
 }

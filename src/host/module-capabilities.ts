@@ -18,7 +18,7 @@ function declarations(snapshot: ModuleDefinitionSnapshot) {
   const spec = moduleSpecFromSnapshot(snapshot)
   const params = resolveModuleParams(spec, {})
   const facts = resolveModuleFacts(spec, params, snapshot.dir)
-  return { revision: snapshot.revision, ...editableDeclarations(spec, facts, params) }
+  return { revision: snapshot.revision, ...editableDeclarations(spec, facts, params, snapshot.dir) }
 }
 
 function checkedDefinition(dir: string, expectedRevision: string | undefined) {
@@ -38,10 +38,12 @@ export function replaceModuleCapabilities(dir: string, value: unknown, expectedR
   const snapshot = checkedDefinition(dir, expectedRevision)
   const { doc, source } = snapshot
   if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
-  const { modules } = declarations(snapshot)
-  if (Array.isArray(source.modules) && modules.length !== source.modules.length) doc.set('modules', modules)
-  doc.set('capabilities', parseCapabilities(value, modules))
-  assertUnownedUnchanged(source, doc, ['capabilities', 'modules'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
+  const next = parseCapabilities(value, source.modules)
+  if (!next.some(row => row.use === 'plugin.skill-search') && declarations(snapshot).capabilities.some(row => row.use === 'plugin.skill-search')) {
+    doc.set('implicitSkillSearch', false)
+  }
+  doc.set('capabilities', next)
+  assertUnownedUnchanged(source, doc, ['capabilities', 'implicitSkillSearch'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   return declarations(commitModuleDefinition(snapshot, doc))
 }
 
@@ -131,7 +133,6 @@ export function createModuleCapability(
     capabilities.push({ use: entry.use })
     addedModules.push(id)
   }
-  if (source.modules && modules.length !== source.modules.length) doc.set('modules', modules)
   doc.set('capabilities', parseCapabilities(capabilities, modules))
   const recipe = request.action === 'create-recipe' ? engineRecipe(request.recipeId) : undefined
   for (const [key, value] of Object.entries(recipe?.initialParams ?? {})) {

@@ -21,6 +21,7 @@ export interface ModuleSpec {
   content?: { presetText?: string; agentsText?: string }
   modules?: string[]
   capabilities?: CapabilityDeclaration[]
+  implicitSkillSearch?: false
   ruleRevisions?: Record<string, string>
   composition?: string
   params?: Record<string, unknown>

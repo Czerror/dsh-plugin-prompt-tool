@@ -2,6 +2,7 @@ import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { RulePlan } from '../../../engine/rule-spec.mjs'
 import { pluginContracts } from '../../../engine/capabilities/options.mjs'
 import { toolServiceName } from '../../../engine/service-names.mjs'
 import type { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
@@ -66,8 +67,8 @@ interface EngineModule {
   configContract?: { parse(value: unknown, name: string): unknown }
 }
 
-export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
-  const declarations = runtimeDeclarations(spec, facts, warnings)
+export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[], plan: RulePlan = []) {
+  const declarations = runtimeDeclarations(spec, facts, warnings, plan)
   const requests: (CapabilityRequest | PreparedCapability)[] = []
   const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {
