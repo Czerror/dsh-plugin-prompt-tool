@@ -31,6 +31,11 @@ async function install(files, targetId) {
 const state = dir => readdirSync(dir).sort()
 
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
+  const options = fixture('legacy-params', source('legacy-params', {
+    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' } },
+  }))
+  materializeModuleDefinition(options)
+  assert.ok(readModuleCapabilities(options).capabilities.some(entry => entry.use === 'plugin.rules'))
   const id = 'implicit-capabilities'
   const dir = fixture(id, source(id, {
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },

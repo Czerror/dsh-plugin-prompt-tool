@@ -83,8 +83,12 @@ export function loadModuleMetadataSpec(dir: string): ModuleSpec {
 export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
   const snapshot = loadModuleDefinition(dir)
   verifyRevision?.(snapshot.revision)
+  return moduleSpecFromSnapshot(snapshot)
+}
+
+export function moduleSpecFromSnapshot(snapshot: ReturnType<typeof loadModuleDefinition>): ModuleSpec {
   const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-  return definitionSpec(dir, inputs, snapshot)
+  return definitionSpec(snapshot.dir, inputs, snapshot)
 }
 
 export function readModulesRevision(moduleRoot: string, ids: readonly string[]): string {

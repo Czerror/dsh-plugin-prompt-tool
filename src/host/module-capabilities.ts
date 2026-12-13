@@ -13,16 +13,20 @@ import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { renderComposition, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
-import type { ModuleSpec } from './module-spec.ts'
+import { moduleSpecFromSnapshot, type ModuleSpec } from './module-spec.ts'
+import { modelRequestRules } from './prompt-configs.ts'
 
 function declarations(snapshot: ModuleDefinitionSnapshot) {
   const { modules, capabilities } = snapshot.source
   const legacy = Array.isArray(modules) ? modules.filter((item): item is string => typeof item === 'string') : []
   const entries = parseCapabilities(capabilities, modules)
   if (capabilities === undefined && Array.isArray(modules)) {
-    const spec = snapshot.source as unknown as ModuleSpec
-    const facts = resolveModuleFacts(spec, resolveModuleParams(spec, {}), snapshot.dir)
-    for (const row of enabledRowIds(facts)) {
+    const spec = moduleSpecFromSnapshot(snapshot)
+    const params = resolveModuleParams(spec, {})
+    const facts = resolveModuleFacts(spec, params, snapshot.dir)
+    const inferred = new Set(enabledRowIds(facts))
+    if (modelRequestRules(params).length) inferred.add('rule-engine')
+    for (const row of inferred) {
       const definition = byLegacy.get(row)
       if (definition && !facts.declaredModules?.includes(row)) entries.push({ use: definition.use })
     }
