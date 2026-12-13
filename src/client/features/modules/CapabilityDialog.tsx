@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { CAPABILITY_CATALOG, capabilityDefinition, capabilityOptionKind } from '../../../shared/capabilities/catalog.ts'
+import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind } from '../../../shared/capabilities/catalog.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort } from '../../data/store-ports.ts'
@@ -76,7 +76,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
             {kind === 'boolean' || kind === 'presentation'
               ? <select value={value} onChange={event => change(event.target.value)}>
                 <option value="">{t('capability.default')}</option>
-                {(kind === 'boolean' ? [true, false] : ['native', 'ptc']).map(item =>
+                {(kind === 'boolean' ? [true, false] : TOOL_PRESENTATION_MODES).map(item =>
                   <option key={String(item)} value={String(item)}>{String(item)}</option>)}
               </select>
               : <input value={value} inputMode={kind === 'integer' ? 'numeric' : 'text'} placeholder={kind === 'json' ? 'JSON' : t('capability.default')}

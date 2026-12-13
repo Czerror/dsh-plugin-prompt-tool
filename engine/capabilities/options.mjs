@@ -1,5 +1,7 @@
 import { bool, defineConfig, enumOf, int, passthrough, stringList, text } from '../fields.mjs'
 
+export const TOOL_PRESENTATION_MODES = Object.freeze(['native', 'ptc'])
+
 const bounded = (fallback, min, max) => ({
   kind: 'int',
   parse(value = fallback, plugin, field) {

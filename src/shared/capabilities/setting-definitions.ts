@@ -1,3 +1,4 @@
+import { TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
 import type { InjectionPoint } from './module-configuration.ts'
 import { freezeDefinition } from '../../rule-engine/registry/definitions.ts'
 
@@ -64,8 +65,8 @@ export type EngineParamDefinition = ParamRule & {
 
 export const ENGINE_PARAM_DEFINITIONS: Record<EngineParamKey, EngineParamDefinition> = {
   toolPresentationEnabled: { kind: 'boolean', defaultValue: true, card: 'present-as', storageLayer: 'tool-pipeline', module: { row: 'present-as', key: 'enabled' } },
-  mainToolMode: { kind: 'string', options: ['native', 'ptc'], defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'main', module: { row: 'present-as', key: 'mainMode' } },
-  subagentToolMode: { kind: 'string', options: ['native', 'ptc'], defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'subagent', module: { row: 'present-as', key: 'subagentMode' } },
+  mainToolMode: { kind: 'string', options: TOOL_PRESENTATION_MODES, defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'main', module: { row: 'present-as', key: 'mainMode' } },
+  subagentToolMode: { kind: 'string', options: TOOL_PRESENTATION_MODES, defaultValue: '', card: 'present-as', storageLayer: 'tool-pipeline', audience: 'subagent', module: { row: 'present-as', key: 'subagentMode' } },
   modelProvider: { kind: 'string', defaultValue: '', card: 'main-model', storageLayer: 'agent-request' },
   modelName: { kind: 'string', defaultValue: '', card: 'main-model', storageLayer: 'agent-request' },
   subagentModelProvider: { kind: 'string', defaultValue: '', card: 'subagent-model', storageLayer: 'subagent-start' },

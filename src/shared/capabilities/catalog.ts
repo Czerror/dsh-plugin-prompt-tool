@@ -1,6 +1,7 @@
-import { pluginContracts } from '../../../engine/capabilities/options.mjs'
+import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
 import { indexDefinitions } from '../../rule-engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
+export { TOOL_PRESENTATION_MODES }
 
 export const MODULE_TOOL_NAMES = {
   import: 'module_import', rulesRead: 'module_rules_read', rulesEdit: 'module_rules_edit',
@@ -164,7 +165,7 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
         if (kind === 'boolean' && typeof option !== 'boolean'
           || kind === 'string' && (typeof option !== 'string' || rule?.kind === 'string' && rule.options && !rule.options.includes(option))
           || kind === 'integer' && (typeof option !== 'number' || !Number.isSafeInteger(option) || option < (key === 'refreshIntervalMs' ? 0 : 1))
-          || kind === 'presentation' && option !== 'native' && option !== 'ptc') throw new TypeError(label + '.with.' + key + ' 无效')
+          || kind === 'presentation' && (typeof option !== 'string' || !TOOL_PRESENTATION_MODES.includes(option))) throw new TypeError(label + '.with.' + key + ' 无效')
       }
     }
     for (const audience of item.audience ? [item.audience] : ['main', 'subagent']) {

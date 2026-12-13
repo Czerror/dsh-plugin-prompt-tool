@@ -1,4 +1,5 @@
 import { bool, defineConfig, enumOf } from './fields.mjs'
+import { TOOL_PRESENTATION_MODES } from './capabilities/options.mjs'
 import { capabilityAudience } from './agent-capability.mjs'
 import { installRegistryRoots, mountProgramRoot, programEntryFor } from './tool-registry-root.mjs'
 import { programRootFor } from './tool-scope.mjs'
@@ -10,9 +11,9 @@ export const inject = ['tools']
 
 export const configContract = defineConfig({
   enabled: bool({ default: false }),
-  mode: enumOf(['native', 'ptc'], { required: true }),
-  mainMode: enumOf(['native', 'ptc']),
-  subagentMode: enumOf(['native', 'ptc']),
+  mode: enumOf(TOOL_PRESENTATION_MODES, { required: true }),
+  mainMode: enumOf(TOOL_PRESENTATION_MODES),
+  subagentMode: enumOf(TOOL_PRESENTATION_MODES),
 })
 
 function observeRoots(ctx, refresh) {
