@@ -517,6 +517,12 @@ test('未挂载的旧模块保护两种账本路径，读取和受控追加不�
   assert.equal(readFileSync(newFile, 'utf8'), row)
   const target = fixture('ledger-target', source('ledger-target', { modules: undefined, capabilities: [{ use: 'plugin.soul-ledger' }] }))
   restoreModuleRules(target)
+  for (const name of [legacy, canonical]) {
+    assert.throws(() => moduleImportPreview(moduleRoot, [
+      { path: 'module.yml', content: JSON.stringify(source('nested-ledger')) },
+      { path: 'data/' + name + '/note', content: 'reserved' },
+    ], { targetId: 'nested-ledger' }))
+  }
   const request = { ...input, moduleId: 'ledger-target' }
   const preview = previewModuleDataImport(target, request)
   applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })

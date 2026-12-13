@@ -11,7 +11,13 @@ export function isProtectedDataPath(path: string): boolean {
   return paths.includes(path.normalize('NFC').toLowerCase())
 }
 
+function assertResourceParent(path: string): void {
+  const key = path.normalize('NFC').toLowerCase()
+  if (paths.some(file => key.startsWith(file + '/'))) throw new Error('账本文件不能作为目录使用')
+}
+
 export function assertWritableModulePath(path: string): void {
+  assertResourceParent(path)
   if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${ledger.writer} 追加，不能使用通用文件接口`)
 }
 
@@ -31,10 +37,12 @@ export function resolveLedgerPath(dir: string): string {
 }
 
 export function declaredResourcePath(dir: string, path: string): string {
-  return paths.includes(path) ? resolveLedgerPath(dir) : path
+  assertResourceParent(path)
+  return isProtectedDataPath(path) ? resolveLedgerPath(dir) : path
 }
 
 export function importResourcePath(dir: string, path: string): string {
+  assertResourceParent(path)
   if (!isProtectedDataPath(path)) return path
   const current = resolveLedgerPath(dir)
   if (current !== ledger.path) throw new Error(`目标已有旧账本 ${current}，请先显式核对并迁移，拒绝创建第二账本`)

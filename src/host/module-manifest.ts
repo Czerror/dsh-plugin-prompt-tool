@@ -114,6 +114,7 @@ function nextEntry(moduleDir: string, manifest: Manifest): { kind: string; path:
 }
 
 function ensureDirectory(moduleDir: string, path: string): void {
+  assertWritableModulePath(path)
   const { path: dataRelative } = moduleFilePath(moduleDir, path, ['data'])
   let current = ensureDataDirectory(moduleDir)
   for (const part of dataRelative.split('/').slice(1)) {
