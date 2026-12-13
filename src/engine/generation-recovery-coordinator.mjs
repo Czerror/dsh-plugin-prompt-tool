@@ -1,4 +1,4 @@
-import { historyEvents } from './history.mjs'
+import { historyEvents } from './history.ts'
 
 const visible = content => Array.isArray(content) && content.some(block => block.type !== 'reasoning' && (block.type !== 'text' || block.text?.trim()))
 

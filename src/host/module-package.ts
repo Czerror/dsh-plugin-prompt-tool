@@ -6,7 +6,7 @@ import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-ar
 import { assertSafeRelativePath } from './asset-path.ts'
 import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
-import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
+import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { record as isRecord, revisionOf as sha, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
@@ -321,7 +321,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     finish()
     return request.writeBack === 'only' ? result : { ...result, encoding: 'utf8', content: text }
   }
-  const plugin = JSON.parse(readFileSync(join(dirname(packageEngineDir()), 'package.json'), 'utf8')) as { version: string }
+  const plugin = JSON.parse(readFileSync(new URL(import.meta.resolve('dsh-plugin-prompt-tool/package.json')), 'utf8')) as { version: string }
   const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: digests }, null, 2))
   if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
   if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')

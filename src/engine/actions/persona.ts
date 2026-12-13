@@ -4,7 +4,7 @@ import type { Action } from './shared.ts'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import { renderTemplate } from '../template-frame.ts'
 
-interface Entry {
+export interface PersonaEntry {
   id: string
   sourceModuleId: string
   action: Action & { prefix?: string; suffix?: string; complete?: boolean; includeRuntimeContext?: boolean; stripDefaultIdentity?: keyof typeof IDENTITIES }
@@ -31,7 +31,7 @@ export function validatePersonaAction(action: Action) {
   if (action.waterfallPosition !== undefined && action.waterfallPosition !== 'default') throw new TypeError('persona is prepared before assemble; waterfallPosition is not supported')
 }
 
-export function planPersonaActions(entries: Entry[], context: VariableContext, prompt: { getSectionOrder(position: string): number }, adapter: { inherited?(name: string): Section | undefined } | undefined, variableStore: VariableAdapter | undefined, warn: WarnOnce, preview = false) {
+export function planPersonaActions(entries: PersonaEntry[], context: VariableContext, prompt: { getSectionOrder(position: string): number }, adapter: { inherited?(name: string): Section | undefined } | undefined, variableStore: VariableAdapter | undefined, warn: WarnOnce, preview = false) {
   const flags: Record<string, boolean> = {}
   for (const { action } of entries) for (const field of ['complete', 'includeRuntimeContext'] as const) {
     const value = action[field]

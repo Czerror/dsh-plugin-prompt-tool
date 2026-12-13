@@ -1,7 +1,7 @@
-import type { StandingMountFor } from './conditions/index.ts'
+import type { StandingMountFor } from './conditions/preset.ts'
 import type { PromotionPool } from './promotion-pool.mjs'
 import type { PreStepPromotion } from './pre-step-source.mjs'
-import type { RulePlan } from './rule-spec.ts'
+import type { RulePlan } from './compile/rule-definition.ts'
 import type { WarnOnce } from './shared.ts'
 import type { PromptSection, PromptAssembly, PromptPresentation, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 

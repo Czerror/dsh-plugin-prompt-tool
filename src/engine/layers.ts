@@ -672,7 +672,7 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
   })
   configs = [...configs].sort(compareConfigSequence)
   for (const config of configs) {
-    if (!INJECTION_LAYERS.includes(config.layer)) warnOnce(`${name}: ${config.id}: layer ${String(config.layer)} 没有注入通道，已跳过（工具链的裁决请用 decision / append-context）`)
+    if (!INJECTION_LAYERS.some(layer => layer === config.layer)) warnOnce(`${name}: ${config.id}: layer ${String(config.layer)} 没有注入通道，已跳过（工具链的裁决请用 decision / append-context）`)
   }
   const owned: Release[] = []
   const keep: Keep = (dispose, label) => {

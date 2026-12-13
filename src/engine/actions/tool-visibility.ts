@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { actionFailure, RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.ts'
 import { createAgentCapability } from '../agent-capability.mjs'
 import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.mjs'
-import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.mjs'
+import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.mjs'
 import { DISCOVERY_SERVICE } from '../service-names.mjs'
 import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.mjs'
@@ -76,7 +76,7 @@ function fillUnlocked(into: Set<string>, session: Agent['session'], offset: numb
     return 'unavailable'
   }
   for (const event of events) {
-    if (!TOOL_INVOCATION_EVENT_TYPES.includes(event?.type) || event?.data?.name !== tool) continue
+    if (!TOOL_INVOCATION_EVENT_TYPES.includes(event?.type) || !record(event.data) || !('name' in event.data) || event.data.name !== tool || !('arguments' in event.data)) continue
     const raw = event.data.arguments
     let parsed
     try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { continue }

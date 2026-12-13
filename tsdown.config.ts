@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises'
-import { dirname, relative, resolve as resolvePath, sep } from 'node:path'
+import { globSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, posix, resolve as resolvePath, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { UserConfig } from 'tsdown'
 import { transform } from 'lightningcss'
@@ -15,25 +16,48 @@ const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
 const CSS_RUNTIME = '\0prompt-tool-styles'
 
+const engineEntries = Object.fromEntries(globSync('src/engine/**/*.{ts,mjs}').map(file => [
+  file.split(sep).slice(1).join('/').replace(/\.(?:ts|mjs)$/, ''), file,
+]))
+
+const engineAliases = {
+  'conditions/operators': ['COMPOSITE_OPERATORS', 'anchor-match'],
+  'conditions/scope': ['createScopePredicate', 'conditions/session'],
+  'conditions/soul': ['createSoulPredicate', 'conditions/manifest'],
+  'env-safety': ['SENSITIVE_ENV_RE, SAFE_ENV_KEYS', 'machine-paths'],
+  'fixed-registration': ['isFixedRegistration', 'compile/execution-point'],
+  record: ['record', 'registry/definitions'],
+  strategies: ['bindResolver', 'actions/content'],
+  'strategy-ids': ['CONTEXT_ACTIVATION_STRATEGY', 'registry/definitions'],
+} as const
+
+async function writeEngineExports() {
+  const physical = ['rule-spec', 'schema', 'context-activation', 'actions/catalog', 'conditions/index', 'conditions/subject', 'host-control-catalog']
+  for (const id of physical) {
+    const file = `engine/${id}.mjs`
+    await mkdir(dirname(file), { recursive: true })
+    const target = posix.relative(posix.dirname(file), 'lib/' + file)
+    await writeFile(file, `export * from '${target}'\n`)
+  }
+  for (const [id, [names, target]] of Object.entries(engineAliases)) {
+    const file = `lib/engine/${id}`
+    const relative = posix.relative(posix.dirname(file), 'lib/engine/' + target)
+    const line = `export { ${names} } from '${relative.startsWith('.') ? relative : './' + relative}.mjs'\n`
+    await writeFile(file + '.mjs', line)
+    await writeFile(file + '.d.mts', line)
+  }
+}
+
 const lib: UserConfig = {
   name: PLUGIN_ID,
-  entry: ['src/index.ts'],
+  hooks: { 'build:done': writeEngineExports },
+  entry: { index: 'src/index.ts', ...engineEntries },
   outDir: 'lib',
   format: ['esm'],
   platform: 'node',
   target: 'es2024',
   dts: true,
   clean: true,
-  plugins: [{
-    name: 'prompt-tool-shared-engine',
-    resolveId(source, importer) {
-      if (!importer || !source.startsWith('.')) return null
-      const engineRoot = fileURLToPath(new URL('./engine/', import.meta.url))
-      const target = resolvePath(dirname(importer), source)
-      if (!target.startsWith(engineRoot)) return null
-      return { id: '../engine/' + relative(engineRoot, target).split(sep).join('/'), external: true }
-    },
-  }],
   deps: {
     neverBundle: ['@deepseek-ai/cordis'],
     onlyBundle: [],

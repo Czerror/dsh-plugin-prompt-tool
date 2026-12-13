@@ -1,5 +1,5 @@
 import { sessionState } from './shared.ts'
-import { historyEvents } from './history.mjs'
+import { historyEvents } from './history.ts'
 
 function reasoningClassifier(options = {}) {
   const flags = options.reasoningFlags ?? ''

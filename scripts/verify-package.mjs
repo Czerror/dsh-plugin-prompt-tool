@@ -56,7 +56,13 @@ if (inject.join(',') !== [...REQUIRED_INJECT].sort().join(',')) {
 for (const symbol of ['loadPromptTemplates', 'writeModule', 'userModulesDir']) {
   if (typeof plugin[symbol] !== 'function') throw new Error('主入口缺少 ' + symbol)
 }
-const { compileRules, compileRulePlan } = await import('dsh-plugin-prompt-tool/engine/rule-spec.mjs')
+const { compileRules, compileRulePlan, getRuleEditorMeta } = await import('dsh-plugin-prompt-tool/engine/rule-spec.mjs')
+const root = import.meta.resolve('dsh-plugin-prompt-tool/package.json')
+const physical = await import(new URL('./engine/rule-spec.mjs', root))
+assert.equal(physical.compileRulePlan, compileRulePlan)
+assert.ok(getRuleEditorMeta().predicates.length && getRuleEditorMeta().actions.length)
+const { TOOL_PRESENTATION_MODES } = await import('dsh-plugin-prompt-tool/engine/capabilities/options.mjs')
+assert.equal(plugin.SETTING_DEFINITIONS.mainToolMode.options, TOOL_PRESENTATION_MODES)
 const rules = [{ id: 'smoke', then: [{ id: 's', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'context-activation', text: '{{module.get::greeting}}', params: { activation: { scan: 'batch' }, keys: ['hello'], templateEvaluation: true } } }] }]
 const compiled = compileRules(rules)
 assert.equal(structuredClone(compileRulePlan(rules))[0].id, 'smoke')

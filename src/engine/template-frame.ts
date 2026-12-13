@@ -1,4 +1,4 @@
-import { historyEvents } from './history.mjs'
+import { historyEvents } from './history.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { interpolateVariables, stripUnresolvedRefs } from './interpolate.ts'
 

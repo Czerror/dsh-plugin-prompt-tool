@@ -59,7 +59,7 @@ rules:
 
 已有规则优先用 `module_rules_read({ moduleId })` 取得完整树、版本和当前目录。向 `module_rules_edit` 提交完整规则候选及 `expectedRevisions`，先用 `validateOnly: true` 校验。工具参数以实际 schema 为准。
 
-离线核对规则可用包内 `engine/rule-spec.mjs` 的 `compileRules(module.rules, { moduleId: module.id })`。它只校验规则数组，不验证完整模块、资产可读性或运行依赖。有模板文件时还需按该函数的 `promptConfigOptions` 提供实际模块根。完整模块走工作台或导入候选校验。
+离线核对规则可用包导出 `dsh-plugin-prompt-tool/engine/rule-spec.mjs` 的 `compileRules(module.rules, { moduleId: module.id })`。它只校验规则数组，不验证完整模块、资产可读性或运行依赖。有模板文件时还需按该函数的 `promptConfigOptions` 提供实际模块根。完整模块走工作台或导入候选校验。
 
 保存时保留正文与启停的独立版本：关闭规则标记 `settingsChanged`，显式启用用 `activateRuleId`，整规则删除用 `rule: null`。版本冲突先重读，不重放旧写入。
 

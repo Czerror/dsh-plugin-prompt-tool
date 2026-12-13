@@ -26,7 +26,7 @@ dsh --profile web
 
 在「模块」中展开目标模块，打开「配置能力」。从目录选择工具、作用范围和装配策略。首次编辑旧模块时，目录会列出原先自动启用的能力。使用目录的模块需保留「规则」才能运行规则。移除能力会保留定义和参数。保存后核对各 Agent 的实际状态。默认复用预设已有工具，缺失时尝试补齐。新增工具从下次捕获的步骤生效。
 
-在终端用 `/prompt-tool module <模块ID> status` 查看状态并将该模块设为当前 Agent 后续命令的默认目标。编辑前可用 `/prompt-tool module` 核对。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[随包引擎](engine/)核对当前支持的能力。
+在终端用 `/prompt-tool module <模块ID> status` 查看状态并将该模块设为当前 Agent 后续命令的默认目标。编辑前可用 `/prompt-tool module` 核对。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[引擎源码](src/engine/)核对当前支持的能力。
 
 ## 数据与权限
 

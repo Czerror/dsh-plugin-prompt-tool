@@ -1,4 +1,4 @@
-import { join, sep } from 'node:path'
+import { sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -9,7 +9,6 @@ import type { delegateDependencyLookup } from '../../engine/tool-definition.mjs'
 import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { inspectCustomTools } from '../../host/custom-tools.ts'
-import { packageEngineDir } from '../../host/module-dirs.ts'
 import { runtimeDeclarations } from '../../host/module-capability-compat.ts'
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
@@ -19,7 +18,7 @@ import { prepareOfficial } from './official-provider.ts'
 export type CapabilityState = import('../../shared/bridge-contract.ts').CapabilityStatus['state']
 export type VisibilityObserver = (snapshot: ReturnType<typeof toolScopeSnapshot> | undefined, missing: ReturnType<typeof delegateDependencyLookup>) => void
 
-export interface CapabilityMount {
+export type CapabilityMount = {
   agent: Agent
   sourceModuleId: string
   sourceModuleDir: string
@@ -93,6 +92,17 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
   return { requests, errors }
 }
 
+const drivers: Record<string, () => Promise<EngineModule>> = {
+  'present-as': () => import('../../engine/present-as.mjs'),
+  'tool-search': () => import('../../engine/tool-search.mjs'),
+  'skill-search': () => import('../../engine/skill-search.mjs'),
+  'tool-config-engine': () => import('../../engine/tool-config-engine.mjs'),
+  'tool-git-bash': () => import('../../engine/tool-git-bash.mjs'),
+  'instruction-hint': () => import('../../engine/instruction-hint.mjs'),
+  'generation-recovery': () => import('../../engine/generation-recovery.mjs'),
+  'soul-maintenance': () => import('../../engine/soul-maintenance.mjs'),
+}
+
 export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {
   if (selection.errors.length) throw new TypeError('invalid customTools: ' + selection.errors.join('; '))
   const prepared: PreparedCapability[] = []
@@ -110,7 +120,7 @@ export async function prepareCapabilities(selection: ReturnType<typeof selectCap
       continue
     }
     const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
-    const driver: EngineModule = await import(pathToFileURL(join(packageEngineDir(), id + '.mjs')).href)
+    const driver = await drivers[id]!()
     driver.configContract?.parse(config, id)
     prepared.push({ ...request, config, services: [...(driver.inject ?? [])], apply: driver.apply })
   }

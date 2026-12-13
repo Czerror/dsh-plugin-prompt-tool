@@ -3,6 +3,8 @@ import type { ConditionContext } from './conditions/index.ts'
 import type { PendingConfig } from './rules/compile-actions.ts'
 import { AUDIENCE_ALL } from './audience.ts'
 export type * from './rules/editor-types.ts'
+import { assertRuleId } from './compile/rule-definition.ts'
+export { assertRuleId }
 import { rulePlanBuilder } from './compile/rule-plan.ts'
 import { ACTION_KINDS } from './actions/index.ts'
 import { ACTION_FIELDS } from './actions/catalog.ts'
@@ -20,14 +22,6 @@ export { injectionConfigSpec, ruleActionExecution } from './rules/compile-action
 
 const RULE_FIELDS = new Set(['id', 'name', 'enabled', 'executionScope', 'layer', 'group', 'groupScope', 'exclusive', 'if', 'then', 'else', 'when', 'do'])
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
-
-export function assertRuleId(id: unknown): asserts id is string {
-  if (!nonempty(id)) throw new TypeError('rule id must be a non-empty string')
-  if (id === '.' || id === '..') throw new TypeError(`rule id ${JSON.stringify(id)} must not be a dot directory`)
-  const reserved = '/\\\0:*?"<>|'
-  for (const char of reserved) if (id.includes(char)) throw new TypeError(`rule id ${JSON.stringify(id)} contains path separators or reserved filename characters`)
-  for (let index = 0; index < id.length; index++) if (id.charCodeAt(index) < 0x20) throw new TypeError(`rule id ${JSON.stringify(id)} contains control characters`)
-}
 
 export function validateRuleGroups(rules: RulePlan) {
   const groups = new Map<string, CompiledRule[]>()

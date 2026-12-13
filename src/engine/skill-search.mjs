@@ -1,6 +1,6 @@
 import { importHostPackage } from './host-package.mjs'
 import { keepDisposer, toJsonSchema } from './shared.ts'
-import { currentEvents } from './history.mjs'
+import { currentEvents } from './history.ts'
 import { queryTokens, renderRows, rankRows, scoreRows } from './discovery.mjs'
 import { DISCOVERY_SERVICE } from './service-names.mjs'
 

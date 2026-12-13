@@ -1,6 +1,6 @@
 import type { ConditionInput, ObservedSession } from './compile/condition-tree.ts'
 import { record } from './registry/definitions.ts'
-import { currentEvents } from './history.mjs'
+import { currentEvents } from './history.ts'
 import { extractText } from './shared.ts'
 
 export function subjectTextOf(subject: string | undefined, payload: ConditionInput) {

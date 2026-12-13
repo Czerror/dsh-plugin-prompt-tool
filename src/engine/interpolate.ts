@@ -1,4 +1,4 @@
-import { currentEvents } from './history.mjs'
+import { currentEvents } from './history.ts'
 import { machinePaths } from './machine-paths.ts'
 import { createHash } from 'node:crypto'
 

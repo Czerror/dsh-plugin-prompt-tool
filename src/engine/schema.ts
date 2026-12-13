@@ -94,7 +94,7 @@ const LAYER_DEFINITIONS = Object.values(RULE_LAYERS)
 export const LAYER_ORDER = RULE_LAYER_ORDER
 export const KNOWN_LAYERS = new Set<string>(LAYER_ORDER)
 const INJECTION_DEFINITIONS = LAYER_DEFINITIONS.filter((definition) => 'channel' in definition)
-export const INJECTION_LAYERS: string[] = INJECTION_DEFINITIONS.map((definition) => definition.layer)
+export const INJECTION_LAYERS = INJECTION_DEFINITIONS.map((definition) => definition.layer)
 export const INJECTION_CHANNELS = Object.fromEntries(
   INJECTION_DEFINITIONS.map((definition) => [definition.layer, { channel: definition.channel, phase: definition.phase }]),
 )
@@ -108,7 +108,7 @@ export const KNOWN_MODEL_SCOPES = new Set(['all', 'pro', 'flash'])
 export const KNOWN_ROLES = new Set(['user'])
 export const KNOWN_FILLS = new Set(['instruction-hint', 'env-facts', 'skill-catalog', 'tool-catalog', 'soul-self', 'soul-self-changes'])
 
-export const LAYER_FIELD_POLICIES: Record<string, Record<string, boolean>> = Object.fromEntries(
+export const LAYER_FIELD_POLICIES = Object.fromEntries(
   LAYER_DEFINITIONS.map((definition) => [definition.layer, definition.fields]),
 )
 
@@ -135,7 +135,7 @@ export function getEngineMeta() {
     positions: [...KNOWN_POSITIONS].sort(),
     dedupes: [...KNOWN_DEDUPES].sort(),
     promotions: [...KNOWN_PROMOTIONS].sort(),
-  audienceModes: [...KNOWN_AUDIENCES].sort(),
+    audienceModes: [...KNOWN_AUDIENCES].sort(),
     modelScopes: [...KNOWN_MODEL_SCOPES].sort(),
     roles: [...KNOWN_ROLES].sort(),
     mergeModes: [...KNOWN_MERGE_MODES].sort(),
@@ -358,7 +358,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
     if (strategyLayers !== null && !strategyLayers.includes(layer)) {
       throw new TypeError(`${name}: ${label} strategy ${JSON.stringify(strategy)} only takes effect on layer(s) ${strategyLayers.join(', ')} — got layer ${JSON.stringify(layer)}`)
     }
-    const restricted = ['position', 'dedupe', 'promotion', 'audience', 'modelScope', 'merge', 'role']
+    const restricted = (['position', 'dedupe', 'promotion', 'audience', 'modelScope', 'merge', 'role'] as const)
       .filter((field) => LAYER_FIELD_POLICIES[layer]![field] === false && spec[field === 'merge' ? 'mergeMode' : field] != null)
     if (restricted.length > 0) {
       throw new TypeError(`${name}: ${label} layer ${JSON.stringify(layer)} does not support field(s): ${restricted.join(', ')}`)

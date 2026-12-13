@@ -27,7 +27,7 @@ interface EntryState { generation: string; roll: number; last?: number }
 type Selection = Set<PromptConfig> & {commit?(config: PromptConfig): void}
 type Variables = TemplateSnapshot & Required<Pick<TemplateSnapshot,'module'|'global'>>
 import { createAnchorMatcher } from './anchor-match.ts'
-import { currentEvents, historyEvents } from './history.mjs'
+import { currentEvents, historyEvents } from './history.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { isConversationMessage } from './condition-facts.ts'
 import { isSuccessfulCompactionEnd } from './compaction-epoch.mjs'

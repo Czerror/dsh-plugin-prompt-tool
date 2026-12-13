@@ -1,14 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 import { basename, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { getEngineMeta } from '../engine/schema.ts'
 import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
 import { PARAM_KEYS, readModulesEnabled } from '../config.ts'
 import { peekModelCatalog, type ModelDetection } from './models.ts'
 import type { ModuleDeployment } from '../host/config-store.ts'
 import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
-import { isEditableModuleDir, packageEngineDir, userModulesDir } from '../host/module-dirs.ts'
+import { isEditableModuleDir, userModulesDir } from '../host/module-dirs.ts'
 import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
 import { ModuleWriteError, record as isRecord } from '../host/module-write.ts'
@@ -299,10 +299,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   }
 
   const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<EngineMeta> => {
-    const engineMetaUrl = pathToFileURL(join(packageEngineDir(), 'schema.mjs'))
-    const { getEngineMeta } = await import(engineMetaUrl.href) as {
-      getEngineMeta: () => Omit<EngineMeta, 'editorGroups'>
-    }
     const meta: EngineMeta = { ...getEngineMeta(), editorGroups: ENGINE_EDITOR_GROUP_MAP }
     meta.modules = listModules(userModulesDir(), deployment)
     meta.builtinTemplates = listBuiltinTemplates()

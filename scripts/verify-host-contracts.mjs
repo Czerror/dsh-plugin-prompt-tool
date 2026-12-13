@@ -98,7 +98,7 @@ for (const section of ['peerDependencies', 'devDependencies', 'dependencies']) {
   }
 }
 
-const sourceFiles = globSync(['src/**/*', 'engine/**/*'], {
+const sourceFiles = globSync(['src/**/*'], {
   cwd: root, exclude: ['**/node_modules/**', '**/lib/**', '**/dist/**'],
 }).filter((file) => /\.(?:[cm]?[jt]s|tsx)$/.test(file)).map(file => join(root, file))
 for (const file of sourceFiles) {

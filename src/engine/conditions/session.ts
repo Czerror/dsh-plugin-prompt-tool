@@ -1,5 +1,5 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
-import { SURFACE_MESSAGE_TYPES, currentEvents, historyEvents } from '../history.mjs'
+import { SURFACE_MESSAGE_TYPES, currentEvents, historyEvents } from '../history.ts'
 import { isDelegated, matchesModel, type SessionLike } from '../shared.ts'
 import { sessionOf, agentOf, modelOf } from './subject.ts'
 import { optionalBoolean } from './values.ts'

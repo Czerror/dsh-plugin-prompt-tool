@@ -1,4 +1,4 @@
-import { historyEvents, viewRestricted } from './history.mjs'
+import { historyEvents, viewRestricted } from './history.ts'
 import { pluginKind, pluginOwner } from './source-kind.ts'
 import { record } from './registry/definitions.ts'
 
@@ -53,7 +53,7 @@ export function identityHit(source: DeliverySource | undefined, config: Config, 
 
 export function visibleMessages(input: unknown): VisibleMessage[] {
   const session = input as Session | undefined
-  const events: EventRecord[] = historyEvents(session)
+  const events: readonly EventRecord[] = historyEvents(session)
   const visible = session?.surface && viewRestricted(session, events) ? session.surface.nodes.map(seq => events[seq]!) : events
   const seen = new Set<number>()
   const out: VisibleMessage[] = []

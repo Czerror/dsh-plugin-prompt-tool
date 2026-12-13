@@ -117,7 +117,7 @@ export function matchesModel(scope: unknown, model: unknown) {
   return scope === 'flash' ? isFlash : !isFlash
 }
 
-interface SchemaField { type: string; description?: string; items?: unknown; required?: boolean }
+export interface SchemaField { type: string; description?: string; items?: unknown; required?: boolean }
 
 export function toJsonSchema(spec: Record<string, SchemaField>) {
   const properties: Record<string, SchemaField> = {}

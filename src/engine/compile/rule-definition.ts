@@ -95,3 +95,11 @@ export interface CompileRulesOptions {
 }
 
 export type RulePlan = readonly CompiledRule[]
+
+export function assertRuleId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !id.trim()) throw new TypeError('rule id must be a non-empty string')
+  if (id === '.' || id === '..') throw new TypeError(`rule id ${JSON.stringify(id)} must not be a dot directory`)
+  const reserved = '/\\\0:*?"<>|'
+  for (const char of reserved) if (id.includes(char)) throw new TypeError(`rule id ${JSON.stringify(id)} contains path separators or reserved filename characters`)
+  for (let index = 0; index < id.length; index++) if (id.charCodeAt(index) < 0x20) throw new TypeError(`rule id ${JSON.stringify(id)} contains control characters`)
+}
