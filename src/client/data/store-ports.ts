@@ -64,7 +64,7 @@ export interface RuleEditingPort {
   createTemplateRule: ReturnType<typeof createTemplateRuleWriter>
 }
 
-export interface ModuleCapabilityResult {
+interface ModuleCapabilityResult {
   ok: boolean
   publication?: { pending: boolean; error?: string }
 }

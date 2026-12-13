@@ -11,9 +11,9 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { PROMPT_TOOL_NS } from '../../locales.ts'
 
 export const WORKBENCH_ENTRY_ID = PROMPT_TOOL_NS
-export const WORKBENCH_VIEW_ID = 'prompt-tool-workbench'
+const WORKBENCH_VIEW_ID = 'prompt-tool-workbench'
 export interface NativeWorkbenchRenderProps { sessionId?: string; visible?: boolean; placement: 'main' | 'sidebar' | 'conversation' }
-export interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props: NativeWorkbenchRenderProps) => ReactNode }
+interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props: NativeWorkbenchRenderProps) => ReactNode }
 
 export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbenchFace): () => void {
   const disposers: Array<() => void> = []

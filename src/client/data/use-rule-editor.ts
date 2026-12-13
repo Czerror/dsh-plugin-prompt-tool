@@ -6,7 +6,7 @@ import type { DraftsPort, RuleEditingPort } from './store-ports.ts'
 
 export interface ModuleRuleEditor { moduleId: string; draft: RulesDraft; editor: RuleEditor }
 
-export type RuleEditorStore = DraftsPort & RuleEditingPort
+type RuleEditorStore = DraftsPort & RuleEditingPort
 
 export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly string[]): ModuleRuleEditor[] {
   const identity = JSON.stringify([...new Set(moduleIds)].filter(Boolean))

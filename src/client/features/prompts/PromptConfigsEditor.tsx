@@ -9,11 +9,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { VariablesEditor } from './PromptConfigFields.tsx'
-import sharedCss from '../../ui/controls.module.css'
-import featureCss from './prompts.module.css'
-
-const styles = { ...sharedCss, ...featureCss }
-
+import styles from '../../ui/controls.module.css'
 
 export function TemplateVariablesModuleCard(props: {
   t: PromptToolTranslate
@@ -90,7 +86,7 @@ export function TemplateVariablesModuleCard(props: {
         </>}
         {props.loading ? (!props.error && <p className={styles.configFieldHint}>{t('variables.loading')}</p>)
           : count === 0 ? <p className={styles.configFieldHint}>{t('variables.empty')}</p>
-            : <VariablesEditor key={props.scope} t={t} value={props.templateVariables} disabled={disabled} hideHeading
+            : <VariablesEditor key={props.scope} t={t} value={props.templateVariables} disabled={disabled}
               onChange={(next) => { if (!disabled) props.setTemplateVariables(next ?? {}) }}
               onRemove={(next) => {
                 if (disabled) return

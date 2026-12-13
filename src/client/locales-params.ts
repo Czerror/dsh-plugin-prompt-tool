@@ -43,8 +43,6 @@ export const PARAMS_ZH = {
 
   'param.hint': '{param}：{label}。空文本/列表回落模块默认；保存后用于后续 generation。',
   'param.inheritPresetDefault': '继承',
-  'param.on': '开启',
-  'param.off': '关闭',
   'param.option.either': '工具调用或助手消息',
   'param.option.tool-call': '工具调用',
   'param.option.assistant-message': '助手消息',
@@ -61,7 +59,6 @@ export const PARAMS_ZH = {
   'modules.createRecipeItem': '连锁创建 · {id}',
   'modules.group.str-replace-editor': '编辑器',
   'modules.group.tool-config-engine': '工具配置',
-  'modules.group.subagent-delegation': '子代理授权',
   'modules.group.prompt-defaults': '提示词默认值',
   'modules.group.main-model': '主模型',
   'modules.group.subagent-model': '子代理模型',
@@ -123,8 +120,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
 
   'param.hint': '{param}: {label}. Empty text or list falls back to the module default; used for later generations once saved.',
   'param.inheritPresetDefault': 'Inherit module default',
-  'param.on': 'On',
-  'param.off': 'Off',
   'param.option.either': 'Tool call or assistant message',
   'param.option.tool-call': 'Tool call',
   'param.option.assistant-message': 'Assistant message',
@@ -141,7 +136,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.createRecipeItem': 'Create chained modules · {id}',
   'modules.group.str-replace-editor': 'Editor',
   'modules.group.tool-config-engine': 'Tool config',
-  'modules.group.subagent-delegation': 'Subagent delegation',
   'modules.group.prompt-defaults': 'Prompt generation defaults',
   'modules.group.main-model': 'Main model',
   'modules.group.subagent-model': 'Subagent model',

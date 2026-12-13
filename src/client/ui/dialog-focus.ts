@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 
-export const FOCUSABLE = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
 
-export function nextDialogFocusIndex(length: number, current: number, backward: boolean): number | undefined {
+function nextDialogFocusIndex(length: number, current: number, backward: boolean): number | undefined {
   if (length <= 0) return undefined
   if (current < 0) return backward ? length - 1 : 0
   if (backward && current === 0) return length - 1

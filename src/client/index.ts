@@ -31,7 +31,6 @@ export const inject = [
   'uiWorkspace',
   'uiSession',
   'remote',
-  'remote.agentPresets',
   'remote.session',
   'sessions',
 ]

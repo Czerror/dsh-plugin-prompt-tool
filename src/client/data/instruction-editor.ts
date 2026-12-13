@@ -31,7 +31,7 @@ import { createSerialTaskQueue } from './save-queue.ts'
 
 type BridgeCall = typeof import('./bridge-client.ts').bridgeCall
 
-export interface InstructionEditorDependencies {
+interface InstructionEditorDependencies {
   policyState?: ReturnType<typeof createInstructionPolicyState>
   request: BridgeCall
   sessionId: () => string | undefined
@@ -46,7 +46,7 @@ export interface InstructionIngestInput {
   expectPolicy: InstructionPolicySnapshot
 }
 
-export interface InstructionEditor {
+interface InstructionEditor {
   getPool: () => InstructionDraftPool
   getPolicy: () => InstructionPolicySnapshot
   projectCards: () => PromptConfigDraft[]

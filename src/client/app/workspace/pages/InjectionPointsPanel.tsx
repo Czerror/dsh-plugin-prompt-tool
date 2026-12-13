@@ -81,7 +81,7 @@ function layerCardSearchText(id: string, t: PromptToolTranslate): string {
   return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, label === undefined ? '' : t(label)].join(' ').toLowerCase()
 }
 
-export function LayerSettingsContent(props: {
+function LayerSettingsContent(props: {
   store: PanelStore
   t: PromptToolTranslate
   layer: string
@@ -220,7 +220,7 @@ function LayerSettingsFocus(props: { layer?: string; token: number }): ReactNode
   return null
 }
 
-export interface InjectionPointSlots {
+interface InjectionPointSlots {
   beforeCards: ReactNode
   renderLayerSettings: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
   hasLayerSettings: (layer: string, moduleId: string) => boolean
@@ -229,7 +229,7 @@ export interface InjectionPointSlots {
   renderModuleSettings: (moduleId: string, layer: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
 }
 
-export interface InjectionPointSlotsInput {
+interface InjectionPointSlotsInput {
   store: PanelStore
   t: PromptToolTranslate
   keyword?: string

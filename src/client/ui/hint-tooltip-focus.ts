@@ -1,6 +1,6 @@
-export const POINTER_FOCUS_WINDOW_MS = 500
+const POINTER_FOCUS_WINDOW_MS = 500
 
-export function isKeyboardFocus(element: { matches?: (selector: string) => boolean }): boolean {
+function isKeyboardFocus(element: { matches?: (selector: string) => boolean }): boolean {
   if (typeof element.matches !== 'function') return true
   try {
     return element.matches(':focus-visible')

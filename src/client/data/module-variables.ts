@@ -5,7 +5,7 @@ import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest } from './resource-track.ts'
 import { readPublication } from '../../shared/publication.ts'
 
-export interface VariablesBaseline {
+interface VariablesBaseline {
   scope: ModuleVariableScope
   variables: Record<string, string>
   enabled: boolean

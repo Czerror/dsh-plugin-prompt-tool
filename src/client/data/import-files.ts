@@ -1,4 +1,4 @@
-export interface ImportFileEntry {
+interface ImportFileEntry {
   path: string
   content: string
   encoding?: 'utf8' | 'base64'

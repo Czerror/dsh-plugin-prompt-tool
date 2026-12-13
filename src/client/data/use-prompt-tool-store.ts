@@ -47,7 +47,6 @@ export interface PromptToolSettingsTransport {
 }
 
 import type { ModuleVariablesView } from './module-variables.ts'
-export type { ModuleVariablesView }
 
 export type PromptToolStore =
   ModuleFactsPort

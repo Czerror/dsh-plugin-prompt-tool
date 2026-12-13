@@ -13,17 +13,17 @@ import {
 } from '../../shared/session-activities.ts'
 import { bridgeCall } from './bridge-client.ts'
 
-export interface SessionActivityMessageEventLike {
+interface SessionActivityMessageEventLike {
   readonly data: string
 }
 
-export interface SessionActivityEventSourceLike {
+interface SessionActivityEventSourceLike {
   addEventListener(type: string, listener: (event: SessionActivityMessageEventLike) => void): void
   removeEventListener?(type: string, listener: (event: SessionActivityMessageEventLike) => void): void
   close(): void
 }
 
-export interface SessionActivitiesClientOptions {
+interface SessionActivitiesClientOptions {
   readonly baseUrl?: string
   readonly createEventSource?: (url: string) => SessionActivityEventSourceLike
   readonly stopItem?: (sessionId: string, itemId: string) => Promise<boolean>
@@ -34,7 +34,7 @@ export interface SessionActivitiesClientOptions {
   readonly maxRetries?: number
 }
 
-export interface SessionActivitiesClient {
+interface SessionActivitiesClient {
   observe(sessionId: string): ObservableSnapshot<readonly SessionPanelActivityItem[]>
   navigationTarget(sessionId: string, itemId: string): SessionActivityNavigateTarget | undefined
   reset(): void

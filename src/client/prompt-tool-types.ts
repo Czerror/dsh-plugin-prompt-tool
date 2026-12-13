@@ -16,7 +16,7 @@ export interface ImportOrderCandidates {
   candidates: StOrderGroupCandidate[]
 }
 
-export type CardOrigin =
+type CardOrigin =
   | { kind: 'module'; moduleId: string }
   | { kind: 'instruction-file'; fileId: string; contextId: string | null }
 
@@ -63,13 +63,13 @@ export interface PromptConfigTemplateEntry {
   spec: RuleDefinition
 }
 
-export const LAYER_FIELD_POLICY_KEYS = [
+const LAYER_FIELD_POLICY_KEYS = [
   'position', 'dedupe', 'promotion', 'audience', 'modelScope', 'merge',
   'order', 'role', 'placeholder',
 ] as const
-export type LayerFieldPolicyKey = (typeof LAYER_FIELD_POLICY_KEYS)[number]
+type LayerFieldPolicyKey = (typeof LAYER_FIELD_POLICY_KEYS)[number]
 
-export type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
+type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
 
 export interface EngineMeta extends EngineMetaLayerContract {
   modules?: ModuleSummary[]
@@ -90,10 +90,4 @@ export interface EngineMeta extends EngineMetaLayerContract {
   subjects: string[]
   layerFieldPolicies: Record<string, LayerFieldPolicy>
   layerLabels: Record<string, { title: string; detail: string }>
-}
-
-export interface ValidationErrorEntry {
-  index: number
-  id: string
-  message: string
 }

@@ -13,24 +13,24 @@ import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from '../../ui/TemplatePicker.tsx'
 
-export type ToolTemplateEntry = { file: string; spec: Record<string, unknown> }
+type ToolTemplateEntry = { file: string; spec: Record<string, unknown> }
 
 type PendingTemplate = { intentId: number; entry: PromptConfigTemplateEntry }
 
 
-export interface TemplatePickerTarget {
+interface TemplatePickerTarget {
   moduleId: string
   newlyCreated?: boolean
 }
 
-export function createConfigFromTemplate(
+function createConfigFromTemplate(
   entry: PromptConfigTemplateEntry,
   configs: readonly RuleDefinition[],
 ): RuleDefinition {
   return copyDisabledRule(entry.spec, availableRuleId(entry.spec.id, configs.map(config => config.id)))
 }
 
-export function useTemplatePicker(
+function useTemplatePicker(
   onPickConfig: (config: RuleDefinition, target: TemplatePickerTarget, file: string) => void,
   onNotice: (kind: 'ok' | 'error', message: string) => void,
   t: PromptToolTranslate,

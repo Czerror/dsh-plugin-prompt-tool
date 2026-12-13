@@ -14,7 +14,7 @@ const layerOf = (config: SortableConfig): string => config.layer ?? 'pre-step'
 type SortableConfig = Pick<PromptConfigDraft, 'layer' | 'position'>
 
 export const configPositionKey = (config: SortableConfig): string => JSON.stringify([layerOf(config), config.position ?? 'after-user'])
-export const sameConfigPosition = (left: SortableConfig, right: SortableConfig): boolean => configPositionKey(left) === configPositionKey(right)
+const sameConfigPosition = (left: SortableConfig, right: SortableConfig): boolean => configPositionKey(left) === configPositionKey(right)
 
 export function swapConfigOrder(all: PromptConfigDraft[], sourceId: string, targetId: string): PromptConfigDraft[] {
   if (sourceId === targetId) return all

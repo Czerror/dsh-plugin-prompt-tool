@@ -4,7 +4,7 @@ import { actionDetail, conditionSummary, isActionNode, isBranchNode, nodeList, v
 import type { RuleCanvasEdge, RuleCanvasNode } from './RuleCanvas.tsx'
 import { triggerLabel } from './rule-labels.ts'
 
-export type RuleCanvasDescriptor =
+type RuleCanvasDescriptor =
   | { kind: 'condition'; path: string; value: RuleCondition }
   | { kind: 'action'; path: string; actionId: string; value: RuleAction }
   | { kind: 'branch'; path: string; value: Record<string, unknown> }
@@ -12,14 +12,14 @@ export type RuleCanvasDescriptor =
   | { kind: 'group'; path: string; value?: RuleCondition }
 
 export interface RuleCanvasTarget { id: string; label: string; kind: 'condition' | 'then' | 'else'; path: string; executionPoint?: string }
-export interface RuleCanvasProjection {
+interface RuleCanvasProjection {
   nodes: RuleCanvasNode[]
   edges: RuleCanvasEdge[]
   descriptors: Map<string, RuleCanvasDescriptor>
   targets: RuleCanvasTarget[]
 }
-export interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
-export type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => { channel: string; phase: string; lifecycle?: string } | undefined
+interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
+type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => { channel: string; phase: string; lifecycle?: string } | undefined
 
 function pointKey(point: ReturnType<ResolveRuleExecution>): string {
   return point === undefined ? '' : `${point.channel}\u0000${point.phase}\u0000${point.lifecycle ?? 'event'}`

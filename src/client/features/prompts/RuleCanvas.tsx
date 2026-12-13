@@ -31,7 +31,7 @@ export interface RuleCanvasNode {
 }
 export interface RuleCanvasEdge { from: string; to: string; label?: string; kind?: 'condition' | 'then' | 'else' | 'order' }
 export interface RuleCanvasView { x: number; y: number; scale: number; positions: Record<string, { x: number; y: number }> }
-export interface RuleCanvasProps {
+interface RuleCanvasProps {
   t: PromptToolTranslate
   nodes: readonly RuleCanvasNode[]
   fileNodes?: readonly RuleCanvasNode[]
@@ -136,7 +136,7 @@ export function instructionNodes(files: readonly CanvasInstructionFile[], active
   }))
 }
 
-export function fitCanvasView(nodes: readonly RuleCanvasNode[], view: RuleCanvasView, width: number, height: number,
+function fitCanvasView(nodes: readonly RuleCanvasNode[], view: RuleCanvasView, width: number, height: number,
   padding: { left: number; right: number; top: number; bottom: number }): RuleCanvasView {
   let left = 0, top = 0, right = 216, bottom = 112
   for (const node of nodes) {

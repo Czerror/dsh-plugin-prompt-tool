@@ -7,7 +7,7 @@ import ui from '../../ui/controls.module.css'
 
 export const asTriggerRecord = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
-export function triggerJsonText(fields: Map<string, FieldDraft>, key: string, value: unknown): FieldDraft {
+function triggerJsonText(fields: Map<string, FieldDraft>, key: string, value: unknown): FieldDraft {
   const existing = fields.get(key)
   if (existing !== undefined) {
     if (existing.text !== existing.source || existing.error) return existing
@@ -17,7 +17,7 @@ export function triggerJsonText(fields: Map<string, FieldDraft>, key: string, va
   return { source: text, text, error: '' }
 }
 
-export function editTriggerJson(fields: Map<string, FieldDraft>, key: string, value: unknown, text: string, shape: 'object' | 'array', invalid: string, onChange: (value: unknown) => void): void {
+function editTriggerJson(fields: Map<string, FieldDraft>, key: string, value: unknown, text: string, shape: 'object' | 'array', invalid: string, onChange: (value: unknown) => void): void {
   const previous = triggerJsonText(fields, key, value)
   try {
     const parsed: unknown = JSON.parse(text)

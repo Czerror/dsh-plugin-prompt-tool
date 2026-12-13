@@ -4,8 +4,6 @@ import {
   type BridgeErrorPayload,
 } from '../../shared/bridge-contract.ts'
 
-export type { BridgeSettingsView } from '../../shared/bridge-contract.ts'
-
 export type BridgeResult<T, E = unknown> = ({ ok: true; value: T } & E) | BridgeErrorPayload
 
 export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)

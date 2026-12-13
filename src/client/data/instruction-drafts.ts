@@ -52,7 +52,7 @@ export const EMPTY_INSTRUCTION_POOL: InstructionDraftPool = {
   drafts: [],
 }
 
-export const INSTRUCTION_CONFLICT_CODES: readonly string[] = [
+const INSTRUCTION_CONFLICT_CODES: readonly string[] = [
   'agents-file-conflict',
   'agents-file-identity-changed',
   'agents-file-unreadable',
@@ -204,7 +204,7 @@ export function markDraftSaving(pool: InstructionDraftPool, fileId: string, savi
   }
 }
 
-export function applySaveSuccess(
+function applySaveSuccess(
   pool: InstructionDraftPool,
   fileId: string,
   request: InstructionSaveRequest,
@@ -220,7 +220,7 @@ export function applySaveSuccess(
   }
 }
 
-export function applySaveFailure(
+function applySaveFailure(
   pool: InstructionDraftPool,
   fileId: string,
   message: string,

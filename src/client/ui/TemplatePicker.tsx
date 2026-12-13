@@ -90,7 +90,7 @@ export interface TemplateTargetListEntry {
   enabled?: boolean
 }
 
-export const newModuleIdPreview = (templateId: string, existingIds: readonly string[]): string =>
+const newModuleIdPreview = (templateId: string, existingIds: readonly string[]): string =>
   existingIds.includes(templateId) ? `${templateId}-2` : templateId
 
 export function TemplateTargetPicker(props: {

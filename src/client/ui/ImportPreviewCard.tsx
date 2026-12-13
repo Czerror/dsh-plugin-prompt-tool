@@ -5,8 +5,6 @@ import { MenuSelect } from './MenuSelect.tsx'
 import { Button } from './Button.tsx'
 import sharedCss from './controls.module.css'
 
-export type { ImportPreviewState } from '../prompt-tool-types.ts'
-
 export const ImportPreviewCard = memo(function ImportPreviewCard(props: {
   t: PromptToolTranslate
   preview?: ImportPreviewState

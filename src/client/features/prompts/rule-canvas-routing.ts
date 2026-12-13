@@ -1,4 +1,4 @@
-export interface RouteBox { left: number; right: number; top: number; bottom: number }
+interface RouteBox { left: number; right: number; top: number; bottom: number }
 export type RoutePoint = [number, number]
 export type RouteSegment = [RoutePoint, RoutePoint]
 interface RoutePort { point: RoutePoint; box: RouteBox; axis: 0 | 1; direction: 1 | -1 }

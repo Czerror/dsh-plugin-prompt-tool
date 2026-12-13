@@ -5,14 +5,14 @@ interface SnapshotLike<T> {
   subscribe(listener: () => void): () => void
 }
 
-export interface SessionModelSessionsLike {
+interface SessionModelSessionsLike {
   currentSessionId(): string | undefined
   subscribeCurrent(listener: () => void): () => void
   binding(id: string): { session: { projections: { faceOf(key: string): SnapshotLike<unknown> } } } | undefined
   subagentAddress(id: string): unknown
 }
 
-export type SessionModelSelectFn = (request: {
+type SessionModelSelectFn = (request: {
   sessionId: string
   provider: string
   model: string

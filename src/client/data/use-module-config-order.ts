@@ -7,12 +7,12 @@ import { moduleOrderConfigs } from './prompt-config-order.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 import type { BridgeRequestMap } from '../../shared/bridge-contract.ts'
 
-export interface ModuleConfigOrderRequest {
+interface ModuleConfigOrderRequest {
   expectedRevision: string
   entries: Array<{ moduleId: string; configId: string }>
 }
 
-export interface ModuleConfigOrderState {
+interface ModuleConfigOrderState {
   snapshot?: ModuleConfigOrderSnapshot
   configs: PromptConfigDraft[]
   busy: boolean
@@ -20,16 +20,16 @@ export interface ModuleConfigOrderState {
   publication?: { pending: boolean; error?: string }
 }
 
-export interface ModuleConfigOrderRuntime {
+interface ModuleConfigOrderRuntime {
   t: PromptToolTranslate
   reloadConfigs?: () => Promise<boolean>
 }
 
-export interface ModuleConfigOrderDeps extends ModuleConfigOrderRuntime {
+interface ModuleConfigOrderDeps extends ModuleConfigOrderRuntime {
   request: (body?: ModuleConfigOrderRequest | { refreshOnly: true }) => Promise<BridgeResult<ModuleConfigOrderSnapshot>>
 }
 
-export interface ModuleConfigOrderSession {
+interface ModuleConfigOrderSession {
   readonly state: ModuleConfigOrderState
   subscribe(listener: () => void): () => void
   update(runtime: ModuleConfigOrderRuntime): void
@@ -42,7 +42,7 @@ export interface ModuleConfigOrderSession {
 
 const emptyState = (): ModuleConfigOrderState => ({ configs: [], busy: false, error: '' })
 
-export function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConfigOrderSession {
+function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConfigOrderSession {
   let state = emptyState()
   let runtime: ModuleConfigOrderRuntime = { t: deps.t, reloadConfigs: deps.reloadConfigs }
   let generation = 0

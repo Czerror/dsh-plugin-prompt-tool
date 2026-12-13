@@ -8,7 +8,7 @@ import { readPublication } from '../../shared/publication.ts'
 import { importPublicationRequest } from './asset-import.ts'
 import { readImportFiles } from './import-files.ts'
 
-export type ImportFlowPhase = 'idle' | 'reading' | 'confirming' | 'submitting' | 'stale' | 'error' | 'complete'
+type ImportFlowPhase = 'idle' | 'reading' | 'confirming' | 'submitting' | 'stale' | 'error' | 'complete'
 export type ImportPreviewOutcome =
   | { kind: 'ready'; sourceDigest?: string; previewRevision?: string; report?: StConversionReport; summary?: AssetSummary }
   | { kind: 'candidates'; candidates: StOrderGroupCandidate[]; sourceName?: string }
@@ -21,7 +21,7 @@ export interface ImportCommitResult {
   label?: string
   publication?: { pending: boolean; error?: string }
 }
-export interface ImportFlowHandlers {
+interface ImportFlowHandlers {
   preview: (request: AssetImportRequest) => Promise<ImportPreviewOutcome>
   commit: (preview: ImportPreviewState) => Promise<ImportCommitResult>
   onCommitted?: (label?: string) => Promise<void> | void

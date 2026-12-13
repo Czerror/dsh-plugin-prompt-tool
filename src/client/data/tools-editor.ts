@@ -15,11 +15,11 @@ export const readCustomTools = (moduleId: string, undeclared: boolean) =>
 const asToolDraft = (value: unknown): ToolDraft =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ToolDraft : {}
 
-export interface ToolsReader {
+interface ToolsReader {
   load: () => Promise<BridgeResult<BridgeValueMap['customTools']>> | undefined
 }
 
-export interface ToolsEditorDependencies {
+interface ToolsEditorDependencies {
   reader: ToolsReader
   request: (body: BridgeRequestMap['customTools']) => Promise<BridgeResult<BridgeValueMap['customTools']>>
   isCurrent: () => boolean
@@ -186,5 +186,3 @@ export async function insertToolTemplateIntoDraft(
   })
   return editor.insertTemplate(spec)
 }
-
-export type ToolsEditor = ReturnType<typeof createToolsEditor>

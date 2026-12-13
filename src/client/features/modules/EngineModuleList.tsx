@@ -8,7 +8,7 @@ import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import css from './module-picker-cards.module.css'
 
-export interface ModuleCreateItem {
+interface ModuleCreateItem {
   id: string
   label: string
 }

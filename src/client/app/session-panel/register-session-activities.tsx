@@ -8,7 +8,7 @@ import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
 import type { SessionActivityNavigateTarget } from '../../../shared/session-activities.ts'
 
-export const SESSION_PANEL_ACTIVITY_ORDER = 350
+const SESSION_PANEL_ACTIVITY_ORDER = 350
 
 function SessionPanelActivityIcon() {
   return (
@@ -30,7 +30,7 @@ function SessionPanelActivityIcon() {
   )
 }
 
-export interface RegisterSessionActivitiesOptions {
+interface RegisterSessionActivitiesOptions {
   readonly t: PromptToolTranslate
   readonly selectModule?: (moduleId: string) => void
 }

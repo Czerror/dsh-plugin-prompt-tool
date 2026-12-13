@@ -4,7 +4,7 @@ import { modelChoiceValue } from '../../data/model-choice.ts'
 
 export { modelChoiceValue }
 
-export interface ModelSelection {
+interface ModelSelection {
   provider: string
   model: string
 }

@@ -56,7 +56,7 @@ export function EngineParamFields({ store, moduleId, card, t, instanceId, audien
   </>
 }
 
-export type EngineParamSubject =
+type EngineParamSubject =
   | { moduleId: string; global?: false }
   | { global: true; moduleId?: never }
 

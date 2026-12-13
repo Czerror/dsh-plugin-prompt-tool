@@ -6,9 +6,9 @@ import {
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
 } from './prompt-config-policy.ts'
 
-export type { RuleBranch, RuleNode }
+export type { RuleNode }
 
-export const asRecord = (value: unknown): Record<string, unknown> =>
+const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
 export const isActionNode = (node: unknown): node is RuleAction => {

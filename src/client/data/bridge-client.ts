@@ -14,7 +14,7 @@ import {
 import { configurationChanged } from './bridge-mutations.ts'
 export { subscribeConfigurationChanges } from './bridge-mutations.ts'
 
-export type BridgeKey = BridgeEndpointKey
+type BridgeKey = BridgeEndpointKey
 
 type BridgeSubjectArgs<K extends BridgeKey> =
   (typeof BRIDGE_SUBJECT_POLICY)[K] extends 'required' ? [subject: string]
@@ -47,4 +47,4 @@ export function bridgeUpload(file: Blob, fileName: string): Promise<BridgeRespon
 }
 
 export { errorMessage } from './bridge-transport.ts'
-export type { BridgeResult, BridgeSettingsView } from './bridge-transport.ts'
+export type { BridgeResult } from './bridge-transport.ts'

@@ -15,7 +15,7 @@ import featureCss from './tools.module.css'
 
 const styles = { ...sharedCss, ...featureCss }
 
-export function useCustomToolsEditor(props: {
+function useCustomToolsEditor(props: {
   t: PromptToolTranslate
   onNotice: (kind: 'ok' | 'error', message: string) => void
   disabled?: boolean

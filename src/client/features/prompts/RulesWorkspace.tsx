@@ -67,7 +67,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
   const search = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse}
-    feedback={feedback} search={<div className={css.ruleSearchBar}>
+    feedback={feedback} search={<div>
       <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} placeholder={t('rules.moduleSearch')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query.trim()) return
@@ -79,7 +79,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
     </div>} />
 }
 
-export interface RulesWorkspaceProps {
+interface RulesWorkspaceProps {
   store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
