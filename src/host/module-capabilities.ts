@@ -1,11 +1,12 @@
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { engineRecipe, isModuleCapabilityDeclared, moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
 import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
 import { assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
-import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { assertCompositionArray } from './module-composition.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
@@ -33,16 +34,23 @@ export function readModuleCapabilities(dir: string, expectedRevision?: string) {
   return declarations(checkedDefinition(dir, expectedRevision))
 }
 
+function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[], previous: CapabilityDeclaration[]) {
+  const current = previous.find(row => row.use === 'plugin.skill-search')
+  const selected = next.filter(row => row.use === 'plugin.skill-search')
+  if (current && selected.length === 0) snapshot.doc.set('implicitSkillSearch', false)
+  const saved = snapshot.source.capabilities
+  const explicit = Array.isArray(saved) && saved.some(row => row.use === 'plugin.skill-search')
+  const unchanged = current && !explicit && isDeepStrictEqual(selected, [current])
+  snapshot.doc.set('capabilities', unchanged ? next.filter(row => row.use !== 'plugin.skill-search') : next)
+}
+
 export function replaceModuleCapabilities(dir: string, value: unknown, expectedRevision: string) {
   if (typeof expectedRevision !== 'string' || !Array.isArray(value)) throw new ModuleWriteError('需要能力数组和模块定义版本')
   const snapshot = checkedDefinition(dir, expectedRevision)
   const { doc, source } = snapshot
   if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
   const next = parseCapabilities(value, source.modules)
-  if (!next.some(row => row.use === 'plugin.skill-search') && declarations(snapshot).capabilities.some(row => row.use === 'plugin.skill-search')) {
-    doc.set('implicitSkillSearch', false)
-  }
-  doc.set('capabilities', next)
+  writeCapabilities(snapshot, next, declarations(snapshot).capabilities)
   assertUnownedUnchanged(source, doc, ['capabilities', 'implicitSkillSearch'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   return declarations(commitModuleDefinition(snapshot, doc))
 }
@@ -133,7 +141,7 @@ export function createModuleCapability(
     capabilities.push({ use: entry.use })
     addedModules.push(id)
   }
-  doc.set('capabilities', parseCapabilities(capabilities, modules))
+  writeCapabilities(snapshot, parseCapabilities(capabilities, modules), capabilities)
   const recipe = request.action === 'create-recipe' ? engineRecipe(request.recipeId) : undefined
   for (const [key, value] of Object.entries(recipe?.initialParams ?? {})) {
     if (!Object.prototype.hasOwnProperty.call(sourceParams, key)) doc.setIn(engineParamPath(key), value)

@@ -3,18 +3,29 @@ import { enabledRowIds, MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, type Mod
 import { LEGACY_PARAMETER_NAMES } from '../shared/capabilities/setting-definitions.ts'
 import { actionAudiences, compileRulePlan, type CompiledRuleAction, type RulePlan } from '../../engine/rule-spec.mjs'
 import { rulePromptConfigOptions } from './module-slices.ts'
+import { record } from './module-write.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import type { ModuleSpec } from './module-spec.ts'
 
-const skillTool = /\bskill_(?:search|load)\b/
+const mentionsSkill = (text: unknown) => typeof text === 'string' && /\bskill_(?:search|load)\b/.test(text)
+const skillTool = (name: unknown) => name === 'skill_search' || name === 'skill_load'
 
 function referencesSkills(action: CompiledRuleAction): boolean {
-  if (action.kind === 'tool-visibility') {
-    return Array.isArray(action.allow) && action.allow.some(tool => tool === 'skill_search' || tool === 'skill_load')
+  if (action.kind === 'tool-visibility') return Array.isArray(action.allow) && action.allow.some(skillTool)
+  if (action.kind === 'persona') return mentionsSkill(action.prefix) || mentionsSkill(action.suffix)
+  if (action.kind === 'assembly' && record(action.target)) {
+    const { toolDescriptions, skillDescriptions, sections, contexts } = action.target
+    if (Array.isArray(toolDescriptions) && toolDescriptions.some(item => skillTool(item.name))) return true
+    const sources = [toolDescriptions, skillDescriptions]
+    for (const edits of [sections, contexts]) {
+      if (record(edits)) sources.push(edits.add, edits.replace, edits.append)
+    }
+    return sources.some(rows => Array.isArray(rows) && rows.some(item => mentionsSkill(item.text)))
   }
-  if (typeof action.text === 'string' && skillTool.test(action.text)) return true
-  const texts = action.compiledConfig?.texts
-  return Array.isArray(texts) && texts.some(text => typeof text === 'string' && skillTool.test(text))
+  const config = action.compiledConfig
+  if (!config) return mentionsSkill(action.text)
+  if (Array.isArray(config.texts) && config.texts.length) return config.texts.some(mentionsSkill)
+  return config.strategy === 'placeholder' && record(config.params) && mentionsSkill(config.params.text)
 }
 
 export function enabledRuleAudiences(spec: ModuleSpec) {
@@ -43,7 +54,7 @@ function addSkillDependency(spec: ModuleSpec, entries: CapabilityDeclaration[], 
     if (!rule.enabled) continue
     for (const action of rule.actions) {
       if (!referencesSkills(action)) continue
-      const target = action.compiledConfig?.audience
+      const target = action.compiledConfig?.audience ?? action.audience
       for (const audience of actionAudiences(rule, action.id)) {
         if (allowed.has(audience) && (!target || target === audience)) audiences.add(audience)
       }

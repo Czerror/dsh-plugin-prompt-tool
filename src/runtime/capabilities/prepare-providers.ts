@@ -80,7 +80,7 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
     }
     const id = definition.legacy!
     if (id === 'rule-engine') continue
-    const config = { ...(audience === 'subagent' ? facts.subagentConfigs?.[id] : facts.effectiveConfigs?.[id]) }
+    const config = { ...(audience === 'subagent' ? facts.subagentConfigs?.[id] ?? facts.effectiveConfigs?.[id] : facts.effectiveConfigs?.[id]) }
     let tools = [...definition.tools]
     if (id === 'tool-config-engine') {
       tools = compiled.filter(tool => tool.enabled !== false).map(tool => String(tool.name))
