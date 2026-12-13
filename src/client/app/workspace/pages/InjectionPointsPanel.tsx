@@ -192,7 +192,7 @@ export function LayerSettingsContent(props: {
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
               drafts={store.editorDrafts} disabled={!canEdit}
               onChooseTemplate={props.onChooseToolTemplate === undefined ? undefined : (anchor) => props.onChooseToolTemplate!(moduleId, anchor)}
-              undeclared={inCreateMode('custom-tools')} onDeclared={inCreateMode('custom-tools') ? afterDeclared : undefined} />
+              undeclared={undeclaredNow(id)} onDeclared={undeclaredNow(id) ? afterDeclared : undefined} />
           ))}
         </section>
       ))}
