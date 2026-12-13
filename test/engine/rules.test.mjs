@@ -105,6 +105,8 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
   const derived = compileRules([{ id: 'two-texts', then: [{ ...example, id: 'first' }, { ...example, id: 'second' }] }])[0]
   assert.deepEqual(derived.actions.map(action => action.compiledConfig.id), ['rule:two-texts:first', 'rule:two-texts:second'])
   for (const { example } of meta.predicates) assert.doesNotThrow(() => compileWhen(example))
+  assert.throws(() => compileWhen({ scope: { audence: 'main' } }), TypeError)
+  assert.throws(() => compileRulePlan([{ id: 'typo', if: { not: { scope: { audence: 'main' } } }, then: [textAction('body', 'local')] }]), TypeError)
   for (const { kind, example, channel, phase, lifecycle, stages } of meta.actions) {
     const [rule] = compileRules([{ id: kind, then: [{ ...example, id: 'action' }] }])
     assert.deepEqual(rule.actions[0].execution, { channel, phase, lifecycle, stages })

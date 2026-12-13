@@ -9,6 +9,7 @@ interface Predicate {
   observe?: Observer
 }
 interface Definition {
+  fields: readonly string[]
   dependencies?: readonly string[]
 }
 interface ConditionPlan {
@@ -52,8 +53,12 @@ export function conditionTree(
       if (!Object.hasOwn(definitions, kind)) throw new TypeError(`rule.if: unknown predicate ${JSON.stringify(kind)} — known predicates: ${Object.keys(definitions).join(', ')}`)
       if (fields != null && (typeof fields !== 'object' || Array.isArray(fields))) throw new TypeError(`rule.if: when.${kind} must be an object`)
       const options = (fields ?? {}) as Fields
+      const definition = definitions[kind]!
+      for (const field of Object.keys(options)) {
+        if (!definition.fields.includes(field)) throw new TypeError(`rule.if: unknown field ${kind}.${field}`)
+      }
       validate?.(kind, options)
-      for (const dependency of definitions[kind]!.dependencies ?? []) dependencies.add(dependency)
+      for (const dependency of definition.dependencies ?? []) dependencies.add(dependency)
       node = { predicate: kind, options }
     }
     visiting.delete(value)
