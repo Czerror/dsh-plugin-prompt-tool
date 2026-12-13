@@ -9,7 +9,7 @@
 ### 升级前检查
 
 - 最低宿主版本升至 DSH `0.3.0-rc.1`，配套 Cordis `4.2.0`。仍使用 `0.3.0-alpha.1` 时保留插件 `6.5.0`。自行维护预设或 overlay 的用户请把 `tool-executor-native`、`tool-executor-ptc` 及对应包名改为 `tool-registry-native`、`tool-registry-ptc`。
-- 旧模块仍可沿用原有能力配置。交换仅用 `capabilities` 声明能力的模块前，请确认接收端支持 `CAPABILITY_CATALOG`。插件 `6.5.0` 无法装配这类模块，单看 `engineCompat` 无法判断兼容性。
+- 旧模块仍可沿用原有能力配置。交换含 `capabilities` 的模块前，请确认接收端插件提供 `CAPABILITY_CATALOG`。插件 `6.5.0` 无法装配仅使用新目录的模块，单看 `engineCompat` 无法判断兼容性。
 - 模块注入动作只接受内置内容策略。若旧模块通过 `strategyDir` 加载外部脚本，请先改用内置策略或声明式规则。规则引擎现在会拒绝条件中的未知字段，请检查受众等字段的拼写。
 - 自行接入 Bridge 的客户端请移除对 `meta.officialOrders` 和 `templatePreStepCount` 的依赖。
 
