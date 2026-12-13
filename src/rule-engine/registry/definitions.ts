@@ -1,8 +1,10 @@
-export function freezeDefinition(value: unknown): void {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return
+export function freezeDefinition<T>(value: T): T {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value
   Object.freeze(value)
-  const fields = value as Record<string, unknown>
-  for (const key in fields) if (Object.hasOwn(fields, key)) freezeDefinition(fields[key])
+  for (const child of Object.values(value)) {
+    if (child !== null && typeof child === 'object') freezeDefinition(child)
+  }
+  return value
 }
 
 export function indexDefinitions<T extends object>(family: string, entries: Iterable<readonly [string, T]>) {

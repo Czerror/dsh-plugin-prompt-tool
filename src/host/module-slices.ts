@@ -437,14 +437,6 @@ function parseLocal(text: string) {
   return doc
 }
 
-export function freezeModuleValue<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value)
-    for (const item of Object.values(value)) freezeModuleValue(item)
-  }
-  return value
-}
-
 export function readNamedModuleMeta(directory: string, verifyBytes = false) {
   const dir = canonicalDirectory(directory)
   if (dirname(dir) === canonicalDirectory(packageModulesDir())) {

@@ -41,6 +41,17 @@ export function compileRules(specs, options = {}) {
   return instantiateCompiledRules(compileRulePlan(specs, options), options.promptConfigOptions)
 }
 
+function copyDeclarations(specs) {
+  try { return structuredClone(specs) }
+  catch (error) {
+    for (const spec of specs) {
+      if (!record(spec)) continue
+      for (const { node } of [...expandActionsLenient(spec.then), ...expandActionsLenient(spec.else)]) rejectMatch(spec, node)
+    }
+    throw error
+  }
+}
+
 export function compileRulePlan(specs, options = {}, previous) {
   if (!Array.isArray(specs)) throw new TypeError('rules must be an array')
   const builder = rulePlanBuilder(options, previous)
@@ -48,7 +59,8 @@ export function compileRulePlan(specs, options = {}, previous) {
   const ids = new Set()
   const pendingConfigs = []
   const moduleId = options.moduleId ?? options.sourceModuleId
-  const rules = specs.map((spec, index) => {
+  const declarations = previous ? specs : copyDeclarations(specs)
+  const rules = declarations.map((spec, index) => {
     if (!record(spec)) throw new TypeError(`rules[${index}] must be an object`)
     const unknown = Object.keys(spec).filter(key => !RULE_FIELDS.has(key))
     if (unknown.length) throw new TypeError(`rules[${index}] unknown fields: ${unknown.join(', ')}`)
@@ -69,11 +81,7 @@ export function compileRulePlan(specs, options = {}, previous) {
     const revision = Object.hasOwn(options.ruleRevisions ?? {}, spec.id) ? options.ruleRevisions[spec.id] : undefined
     const reusable = builder.lookup(spec, sequence, revision)
     if (reusable) return reusable
-    try { spec = structuredClone(spec) }
-    catch (error) {
-      for (const { node } of [...expandActionsLenient(spec.then), ...expandActionsLenient(spec.else)]) rejectMatch(spec, node)
-      throw error
-    }
+    if (previous) spec = copyDeclarations([spec])[0]
     const actions = compileActions(spec, sequence, options, pendingConfigs)
     const conditionTrees = {
       when: spec.if,

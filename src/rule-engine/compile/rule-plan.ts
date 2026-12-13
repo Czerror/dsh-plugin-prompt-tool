@@ -13,7 +13,6 @@ interface Inputs {
 const plans = new WeakMap<RulePlan, Inputs>()
 const externalContent = new WeakSet<CompiledRule>()
 
-
 export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePlan) {
   const inputs: Inputs = {
     moduleId: options.moduleId ?? options.sourceModuleId,
