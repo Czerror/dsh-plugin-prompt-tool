@@ -159,6 +159,17 @@ test('技能工具仅对旧格式和收窄副本回退，显式受众与禁用�
     assert.deepEqual(names(main), [])
     assert.deepEqual(names(child), [])
   }
+  const legacy = 'legacy-skill-fallback'
+  enabled[0] = legacy
+  const legacyDir = installFixture(legacy, { id: legacy, modules: [] })
+  createModuleCapability(legacyDir, { action: 'create', capabilityId: 'present-as' })
+  await runtime.refresh()
+  assert.equal(runtime.moduleGenerations(legacy).find(row => row.agentId === main.id)?.generation, readModuleCapabilities(legacyDir).revision)
+  const legacySkills = () => runtime.capabilityStatus(legacy).find(row => row.agentId === main.id && row.use === useSkills.use)
+  assert.equal(legacySkills().state, 'waiting')
+  await root.plugin(SkillRegistry)
+  await runtime.settled()
+  assert.equal(legacySkills().state, 'mounted')
   enabled[0] = notice
   installFixture(notice, { id: notice, capabilities: [useRules], rules: [fixtureRule({ id: 'unrelated', text: 'plain' })] })
   await runtime.refresh()

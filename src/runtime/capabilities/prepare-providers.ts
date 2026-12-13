@@ -35,7 +35,6 @@ export interface CapabilityRequest {
   tools: string[]
   audience?: 'main' | 'subagent'
   disabledReason?: string
-  optional?: boolean
   shared: boolean
   config: Record<string, unknown>
 }
@@ -89,8 +88,7 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
     }
     const disabledReason = facts.disabledRows?.includes(id) ? `当前平台 ${process.platform} 的组合配置已禁用 ${id}`
       : id === 'tool-config-engine' && !tools.length ? '尚无已启用的自定义工具' : undefined
-    const optional = use === 'plugin.skill-search' && !facts.declaredModules?.includes(id) && !facts.declaredCapabilities?.includes(id)
-    requests.push({ id, use, tools, mode, audience, optional, shared: definition.shared, config, disabledReason })
+    requests.push({ id, use, tools, mode, audience, shared: definition.shared, config, disabledReason })
   }
   return { requests, errors }
 }
