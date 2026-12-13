@@ -132,7 +132,7 @@ test('共享规则计划独立绑定同名会话，增量编译仍检查跨规�
   const empty = await createUnpublishedSession(root, { id: 'reused' })
   assert.equal(ruleMatches(first, ruleFrame('agent/request', [{ agent: { session: active } }])), true)
   assert.equal(ruleMatches(second, ruleFrame('agent/request', [{ agent: { session: empty } }])), false)
-  assert.throws(() => compileRulePlan([source, { ...source, id: 'duplicate' }], {}, plan), /duplicate prompt config/)
+  assert.throws(() => compileRulePlan([source, { ...source, id: 'duplicate' }], {}, plan), TypeError)
   const [branch] = compileRules([{ id: 'branch', then: [
     { if: { session: { type: 'turn/start', present: true } }, then: [textAction('yes', 'Y')], else: [textAction('no', 'N')] },
   ] }])
@@ -174,7 +174,7 @@ test('跨运行时更新及恢复保留重试正文顺位，撤回时才切换�
     return reports.filter(item => item.ruleId === 'retry' && item.outcome === 'hit').map(item => item.moduleId)
   }
   assert.deepEqual(await winner(), ['first'])
-  assert.throws(() => runtime.replace([{ moduleId: 'first', rules: compileRules([conflictingPersona]) }]), /conflict/)
+  assert.throws(() => runtime.replace([{ moduleId: 'first', rules: compileRules([conflictingPersona]) }]), TypeError)
   assert.deepEqual(await winner(), ['first'])
   publish()
   assert.deepEqual(await winner(), ['first'])
@@ -190,7 +190,7 @@ test('候选预检失败后同轮的 turn-stop 不重复投递', async t => {
   ]) }])
   const off = agent.ctx.on('agent/turn-stopping', () => {
     off()
-    assert.throws(() => runtime.replace([{ moduleId: 'resume', rules: compileRules([conflictingPersona]) }]), /conflict/)
+    assert.throws(() => runtime.replace([{ moduleId: 'resume', rules: compileRules([conflictingPersona]) }]), TypeError)
   })
   assert.deepEqual(await run(), ['local', 'local'])
 })

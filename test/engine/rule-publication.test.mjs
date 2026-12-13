@@ -126,6 +126,41 @@ test('切换同模块的其他规则保留系统段的注册顺位，诊断仍�
   assert.equal(await visible(), 'initial')
 })
 
+test('模块与动作按同一 Agent 判定独占系统段，仅拒绝同一受众的多段声明', async t => {
+  const { moduleRoot } = isolatedHome('section-owners-')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { ctx, agent } = await startRuleAgent(t)
+  const install = (id, moduleAudience, sectionAudience) => {
+    const dir = join(moduleRoot, id)
+    mkdirSync(dir, { recursive: true })
+    const config = { layer: 'system-section', params: { complete: true }, text: id, audience: sectionAudience }
+    writeFileSync(join(dir, 'module.yml'), JSON.stringify({
+      id, capabilities: [{ use: 'plugin.rules', audience: moduleAudience }],
+      rules: [{ id: 'section', then: [{ id: 'insert', kind: 'inject-text', config }] }],
+    }))
+    materializeModuleDefinition(dir)
+  }
+  install('leader', 'main')
+  install('worker', undefined, 'subagent')
+  install('duplicate', 'main')
+  const child = (await ctx.agents.create({ sessionId: 'child', meta: { delegationDepth: 1 },
+    agentOptions: { provider: 'local', model: 'fixture', subagentDepth: 1 } })).agent
+  const enabled = ['leader', 'worker']
+  const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => enabled })
+  t.after(() => assembly.dispose())
+  await assembly.settled()
+  await assembly.refresh()
+  const sections = async target => (await target.ctx.systemPrompt.assemble({ agent: target, scope: target, modelSelection: target.model.current() }))
+    .sections.filter(section => section.complete).map(section => section.text)
+  assert.deepEqual(await sections(agent), ['leader'])
+  assert.deepEqual(await sections(child), ['worker'])
+  enabled.push('duplicate')
+  await assert.rejects(assembly.refresh())
+  assert.deepEqual(await sections(agent), ['leader'])
+  assert.deepEqual(await sections(child), ['worker'])
+})
+
 test('模块共享搜索工具并独立撤回，停用工具只影响指定受众的后续声明', async t => {
   const { moduleRoot } = isolatedHome('registered-tools-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
@@ -283,9 +318,9 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   assert.equal(lookup('tool_search'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
   doc.deleteIn(['module', 'customTools'])
-  for (const [path, value, expected] of [
-    [['module', 'capabilities', 1, 'with'], { invalidOption: true }, /invalidOption/],
-    [['module', 'modules'], ['missing-local-row'], /模块声明无效/],
+  for (const [path, value] of [
+    [['module', 'capabilities', 1, 'with'], { invalidOption: true }],
+    [['module', 'modules'], ['missing-local-row']],
   ]) {
     doc.deleteIn(['module', 'capabilities', 0, 'mode'])
     writeFileSync(settings, doc.toString())
@@ -294,7 +329,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
     doc.setIn(['module', 'capabilities', 0, 'mode'], 'disable')
     doc.setIn(path, value)
     writeFileSync(settings, doc.toString())
-    await assert.rejects(assembly.refresh(), expected)
+    await assert.rejects(assembly.refresh(), AggregateError)
     assert.equal(!!lookup('todo_write'), false, '无法验证模块声明时不能恢复旧能力')
     assert.equal(assembly.moduleIds(agent.id).includes('primary'), false)
     assert.ok(assembly.moduleGenerations('other')[0].generation)

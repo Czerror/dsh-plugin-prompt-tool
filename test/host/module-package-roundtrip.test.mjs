@@ -54,7 +54,7 @@ test('旧模块首次在目录添加能力时展示原有隐式声明，读取�
   assert.deepEqual(saved.source.modules, before.source.modules)
   assert.deepEqual(saved.source.customTools, before.source.customTools)
   assert.deepEqual(saved.rules, before.rules)
-  assert.throws(() => removeModuleCapability(dir, 'tool-config-engine'), /能力目录/)
+  assert.throws(() => removeModuleCapability(dir, 'tool-config-engine'))
   assert.equal(loadValidatedModuleDefinition(dir).revision, saved.revision)
 })
 

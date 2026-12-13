@@ -70,16 +70,12 @@ export function duplicateDedupeIdentities(prepared: PreparedAssembly[]): Duplica
 export function validatePrepared(agent: Agent, prepared: PreparedAssembly[]): void {
   planRegistrations(prepared)
   validateCrossModuleGroups(prepared)
-  const sections = { main: completeSectionsOf(prepared, 'main'), subagent: completeSectionsOf(prepared, 'subagent') }
-  for (const [audience, complete] of Object.entries(sections)) {
-    if (complete.length > 1) throw new Error(`${audience} 有多个生效 complete 段：${complete.join('、')}`)
-  }
-  const appendModules = {
-    main: prepared.filter(item => hasSectionAppend(item.rules, 'main')).map(item => item.moduleId),
-    subagent: prepared.filter(item => hasSectionAppend(item.rules, 'subagent')).map(item => item.moduleId),
-  }
   const audience = isDelegated(agent.session) ? 'subagent' : 'main'
-  if (appendModules[audience].length > 0 && sections[audience].length > 0) {
-    throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules[audience].join('、')}）与 complete；请在同一受众二选一`)
+  const complete = completeSectionsOf(prepared, audience)
+  if (!complete.length) return
+  if (complete.length > 1) throw new Error(`${audience} 有多个生效 complete 段：${complete.join('、')}`)
+  const appendModules = prepared.filter(item => hasSectionAppend(item.rules, audience)).map(item => item.moduleId)
+  if (appendModules.length) {
+    throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules.join('、')}）与 complete。请在同一受众二选一`)
   }
 }
