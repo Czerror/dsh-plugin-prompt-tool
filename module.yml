@@ -1,49 +1,21 @@
-# dsh-plugin-prompt-tool — 全参数 module.yml 模板（自动生成）
-# 生成来源：scripts/rebuild-module-template.mjs + ENGINE_PARAM_DEFINITIONS + engine/schema.mjs + templates/
-# 重建：pnpm --dir $Repo rebuild:module-template；检查：pnpm --dir $Repo rebuild:module-template -- --check
-# 在工作台导入完整定义。已安装模块编辑 rules/，需要更新根定义时显式回写。
-# rules 用 if 选择 then 或 else 分支，提示词正文属于 inject-text 动作。
-# 能力参数先按 modules 声明派生：有同层规则则内嵌，缺少承载规则则补能力卡；不生成提示词规则。
-# 插入点的执行时机由宿主决定，动作及示例见 engine/actions/。
-# 默认不启用锚定或模型增强；下方参考参数全部为注释，按需启用。
-# 指令文件正文和指令策略不放在本文件；不得将用户 AGENTS.md/CLAUDE.md 正文复制进来。
+# dsh-plugin-prompt-tool · 由 pnpm rebuild:module-template 生成
 
 id: my-module
 name: 我的模块
-description: 九层配置与全部共享参数参考；所有示例规则默认关闭。
+description: 能力、规则和共享参数示例。规则默认关闭。
 version: 1.0.0
 engineCompat: ">=0.7.2"
-modules:
-  # 仅启用规则引擎。其他能力保持 opt-in；写入其已登记参数后会自动补齐装配。
-  # 可用模块（engine/compositions 下的文件名）：filesystem-editor, generation-recovery, instruction-hint, module-file-tools, module-import-tools, module-manifest-tools, module-rule-tools, module-variable-tools, persistent-shell-posix, present-as, retrieval, rule-engine, skill-search, soul-ledger, soul-maintenance, tool-bash-disabled, tool-config-engine, tool-git-bash, tool-search
-  # filesystem-editor / persistent-shell-posix / tool-bash-disabled 由会话原有预设提供；声明它们只会产生诊断，插件不挂载官方包。
-  # 已退役的引擎名：prompt-config-engine, declared-triggers；旧定义需显式转换。
-  # 人设使用普通 persona 动作；启用模块内命中规则按配置序号拼接，字段全省略才继承官方。
-  - rule-engine
-layerSettings:
-  # 唯一共享参数磁盘位置。按下方参考取消所需注释，不要复制旧 params/model/subagentModel 段。
-  {}
-variables:
-  # 当前模块的持久变量；同名模块值覆盖全局，空字符串保留，删除才回落全局。
-  # 全局变量位于 DSH_HOME/.prompt-tool/variables.yml，不随模块导出。
-  # 普通规则只引用已有变量；WHO / stateKeys 等需在工作台变量卡手动建立。
-  # ST 导入会自动登记缺失的裸变量为空占位；动作 config.variables 已退役。
-  {}
-customTools:
-  # 自定义模型工具列表；结构示例见 templates/tools。工具权限和执行器通过既有专用编辑器配置。
-  []
+capabilities:
+  # 在工作台「配置能力」中添加工具，例如
+  # - use: official.filesystem
+  #   tools: [read]
+  #   audience: main
+  - use: plugin.rules
+layerSettings: {}
+variables: {}
+customTools: []
 rules:
-  # 每条规则默认 enabled:false；规则与动作的 id 必填、各自唯一。
-  # if 可组合 all/any/not/notAny；then 中动作在同一执行点按数组相对顺序执行，条件只求值一次。
-  # 动作级分支写成 { if, then, else } 节点嵌在 then / else 里，可继续嵌套；缺必要事实时两支都不执行。
-  # 同模块非空 group 中存在 exclusive:true 时，整组最多一条启用；多启用是编译期拒绝，不按排序选赢家。
-  # 注入正文、内容策略、合并和去重属于 inject-text.config；变量由模块或全局持久表拥有。
-  # 需要原生赋值时显式设置 params.templateEvaluation:true，使用 module.set/get/add/inc/dec 或 global 对应操作。
-  # config.identity 只允许 {field: plugin, value: 唯一值}；templateFile 相对模块 module.yml 且须在模块目录内。
-  # inject-text 的 complete、suppressRuntimeContext 是固定注册效果，不接受规则级 if；persona 动作支持动态条件。
-  # 10-pre-step.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 10-pre-step.yml · 消息批层
   - id: example-pre-step
     name: 示例：消息批注入
     enabled: false
@@ -69,9 +41,7 @@ rules:
             value: example-pre-step
           text: ""
           params: {}
-  # 14-first-turn-anchor.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 14-first-turn-anchor.yml · 消息批层
   - id: example-first-turn-anchor
     name: 示例：匹配后注入
     enabled: false
@@ -98,9 +68,7 @@ rules:
           form: notice
           params:
             text: ""
-  # 15-guide-auto.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 15-guide-auto.yml · 消息批层
   - id: example-guide-auto
     name: 示例：每轮引导
     enabled: false
@@ -144,9 +112,7 @@ rules:
               position: after-user
               dedupe: batch
               text: ""
-  # 16-custom-fallback.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 16-custom-fallback.yml · 消息批层
   - id: example-custom-fallback
     name: 示例：锚句确认后注入
     enabled: false
@@ -192,9 +158,7 @@ rules:
               form: notice
               params:
                 text: ""
-  # 18-placeholder-env-facts.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 18-placeholder-env-facts.yml · 消息批层
   - id: example-placeholder
     layer: pre-step
     if:
@@ -220,9 +184,7 @@ rules:
             emptyBehavior: skip
             emptyText: 当前没有可用技能。
     enabled: false
-  # 20-system-section.yml — system-section 静态层：注册即全局，由 order 与 params.complete / sectionName 控制。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 20-system-section.yml · 系统段层
   - id: example-system-section
     name: 示例：system 静态段
     layer: system-section
@@ -241,9 +203,7 @@ rules:
             suppressRuntimeContext: false
             sectionName: ""
     enabled: false
-  # 30-runtime-context.yml — runtime-context 层：static 按 order 注册，placeholder 单条生效，由 params.contextName 控制。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder。
+  # 30-runtime-context.yml · 运行上下文
   - id: example-runtime-context
     layer: runtime-context
     then:
@@ -259,9 +219,7 @@ rules:
           params:
             contextName: ""
     enabled: false
-  # 40-agent-request.yml — agent/request 的请求参数由 request-params 动作修改。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 40-agent-request.yml · 调用配置层
   - id: example-agent-request
     layer: agent-request
     if:
@@ -271,9 +229,6 @@ rules:
       - id: request
         kind: request-params
         patch:
-          provider: provider-id
-          model: model-id
-          reasoningEffort: high
           temperature: 0.3
           maxTokens: 4096
           stop:
@@ -281,9 +236,7 @@ rules:
         replace: false
         modelScope: all
     enabled: false
-  # 50-llm-stream.yml — llm/stream 的透传与替换由 stream-output 动作处理。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 50-llm-stream.yml · 模型流层
   - id: example-llm-stream
     layer: llm-stream
     if:
@@ -295,9 +248,7 @@ rules:
         mode: pass
         text: ""
     enabled: false
-  # 60-tool-pipeline.yml — 工具链层：只作规则级展示归属（无 inject-text 通道）——工具链的裁决与追加上下文由 tool-gate / tool-result / append-context 动作承担。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 60-tool-pipeline.yml · 工具管线层
   - id: example-tool-pipeline
     layer: tool-pipeline
     if:
@@ -315,9 +266,7 @@ rules:
         action: accept
         text: ""
     enabled: false
-  # 63-append-context.yml — 工具链层：只作规则级展示归属（无 inject-text 通道）——工具链的裁决与追加上下文由 tool-gate / tool-result / append-context 动作承担。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 63-append-context.yml · 工具管线层
   - id: example-append-context
     name: 工具结果后追加上下文
     enabled: false
@@ -330,9 +279,7 @@ rules:
       - id: note-after-tool
         kind: append-context
         text: 网络结果可能已过期；引用它时说明来源与抓取时间。
-  # 64-pre-step-filter.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 64-pre-step-filter.yml · 消息批层
   - id: example-pre-step-filter
     name: 前置步骤过滤（按插件屏蔽）
     enabled: false
@@ -342,9 +289,7 @@ rules:
         kind: pre-step-filter
         blockPlugins:
           - example-plugin
-  # 65-turn-stop.yml — agent/turn-stopping 层：命中条件时强制续跑一步；引擎内置续跑上限，不可用配置关闭。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 65-turn-stop.yml · 轮次停止层
   - id: example-turn-stop
     name: 未完成时强制续跑
     layer: turn-stop
@@ -368,9 +313,7 @@ rules:
             也不要用「接下来我会…」的计划代替实际执行。
           params: {}
     enabled: false
-  # 66-subagent-start.yml — subagent/start 层：命中条件时向该子代理注入上下文。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 66-subagent-start.yml · 子代理启动层
   - id: example-subagent-start
     name: 子代理通用守则
     layer: subagent-start
@@ -387,9 +330,7 @@ rules:
             或用探针跑一次看它动。找不到证据就继续查，不要凭「看起来像」就动手。
           params: {}
     enabled: false
-  # 67-inbox-prepend.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 67-inbox-prepend.yml · 消息批层
   - id: example-inbox-prepend
     name: 首轮前置一条消息
     enabled: false
@@ -403,9 +344,7 @@ rules:
         kind: inbox-prepend
         target: next-turn
         text: 动手之前先读工作区的 AGENTS.md，再决定改哪里。
-  # 70-subagent-maintenance.yml — 官方默认层：agent/pre-step 消息批。支持 position / dedupe / promotion / audience / mergeMode 与文本插值。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static, placeholder, context-activation。
+  # 70-subagent-maintenance.yml · 消息批层
   - id: subagent-maintenance
     name: 子代理状态/记忆维护
     enabled: false
@@ -443,9 +382,7 @@ rules:
             - 克制：仅在状态确实变化时更新；不确定时保留原值；不编造未发生的内容。
             状态变量清单：{{stateKeys}}
           params: {}
-  # 75-subagent-end.yml — subagent/end 层：默认记录；action=inject-main 时向所属主会话注入配置文本，不改写子代理返回结果。
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：static。
+  # 75-subagent-end.yml · 子代理结束层
   - id: example-subagent-end
     name: 子代理结束记录（只观察）
     enabled: false
@@ -460,9 +397,7 @@ rules:
           order: 0
           params:
             action: observe
-  # 80-tool-surface.yml — 动作自带执行点，顶层 layer 只是展示归属
-  # 规则条件放 if，动作放 then；动作执行点由引擎目录验证，不建立跨层全局顺序。
-  # 注入动作内容策略：按动作自身能力。
+  # 80-tool-surface.yml · undefined
   - id: tool-surface-resident
     name: 工具面收窄（核心文件与任务集）
     enabled: false
@@ -593,14 +528,14 @@ rules:
 #     {}
 #   tool-pipeline:
 #     # 工具管线层：共享参数，不属于该层某一条提示词规则。
-#     presentAsEnabled: true # 启用工具呈现配置（主/子共用）；boolean
-#     ptcMainMode: "" # 主会话工具呈现模式；string；native | ptc
-#     ptcSubagentMode: "" # 子代理工具呈现模式；string；native | ptc
-#     toolGitBashEnabled: true # 启用 Git Bash 工具；boolean
-#     customToolRequireApproval: "" # 执行前需用户批准的工具种类；string-list；shell | http | delegate | fs | ask-user
-#     toolGitBashPath: "" # Git Bash 可执行文件路径；string
-#     toolGitBashTimeoutMs: "" # Git Bash 超时毫秒数；number
-#     toolGitBashMaxOutputBytes: "" # Git Bash 最大输出字节数；number
+#     toolPresentationEnabled: true # 启用工具呈现配置（主/子共用）；boolean
+#     mainToolMode: "" # 主会话工具呈现模式；string；native | ptc
+#     subagentToolMode: "" # 子代理工具呈现模式；string；native | ptc
+#     gitBashEnabled: true # 启用 Git Bash 工具；boolean
+#     customToolApprovalKinds: "" # 执行前需用户批准的工具种类；string-list；shell | http | delegate | fs | ask-user
+#     gitBashExecutable: "" # Git Bash 可执行文件路径；string
+#     gitBashTimeoutMs: "" # Git Bash 超时毫秒数；number
+#     gitBashMaxOutputBytes: "" # Git Bash 最大输出字节数；number
 #   turn-stop:
 #     # 轮次停止层：共享参数，不属于该层某一条提示词规则。
 #     {}
