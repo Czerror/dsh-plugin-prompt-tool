@@ -163,5 +163,6 @@
   .toolPanel .customToolActions button, .toolPanel .parameterRow button { min-inline-size: 44px; }
 }
 @media (forced-colors: active) {
-  .customToolList .customToolChoice[aria-pressed=true] { outline-color: Highlight; font-weight: 600; }
+  .customToolList .customToolChoice[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
+  .customToolList .customToolChoice[aria-pressed=true] > span { font-weight: 600; }
 }
