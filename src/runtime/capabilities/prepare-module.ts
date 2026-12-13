@@ -22,6 +22,17 @@ export interface PreparedAssembly {
   warnings: string[]
 }
 
+type CapabilitySelection = Pick<PreparedAssembly, 'modules' | 'ruleAudiences'>
+
+export class RulePreparationError extends Error {
+  readonly selection: CapabilitySelection
+
+  constructor(cause: unknown, selection: CapabilitySelection) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.selection = selection
+  }
+}
+
 export function requireServices(services: Set<string>, hasService: (name: string) => boolean): void {
   for (const name of services) if (!hasService(name)) throw new Error(`配装所需宿主能力不可用：${name}`)
 }
@@ -71,28 +82,77 @@ export async function prepareDefinition(
     return false
   })
   const ruleAudiences = enabledAudiences(spec)
-  const plan = compileRulePlan([...declaredRules, ...generated], {
-    moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
-    variables: spec.variables, variablesEnabled: spec.variablesEnabled,
-    contextActivationRecursive: spec.contextActivationRecursive,
-    promptConfigOptions: rulePromptConfigOptions(moduleDir, undefined, dependOn),
-  }, previousPlan)
-  const rules = ruleAudiences.size ? plan : []
-  assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
   const modules = await prepareCapabilities({ spec, params, facts, moduleRoot, moduleDir, engineDir: packageEngineDir(), warnings })
-  return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
-    plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
+  try {
+    const plan = compileRulePlan([...declaredRules, ...generated], {
+      moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
+      variables: spec.variables, variablesEnabled: spec.variablesEnabled,
+      contextActivationRecursive: spec.contextActivationRecursive,
+      promptConfigOptions: rulePromptConfigOptions(moduleDir, undefined, dependOn),
+    }, previousPlan)
+    const rules = ruleAudiences.size ? plan : []
+    assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
+    return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
+      plan, rules, ruleAudiences, modules, services: requiredServices(modules, rules), warnings }
+  } catch (error) {
+    throw new RulePreparationError(error, { modules, ruleAudiences })
+  }
+}
+
+const DISABLED_TOOLS_RULE = '_disabled-tools'
+
+function disabledToolPolicy(moduleId: string, modules: PreparedCapability[]): RulePlan {
+  const denied = [...new Set(modules.filter(row => row.mode === 'disable').flatMap(row => row.tools))].sort()
+  return denied.length ? compileRulePlan([{
+    id: DISABLED_TOOLS_RULE, then: [{ id: 'deny', kind: 'tool-visibility', deny: denied }],
+  }], { moduleId }) : []
 }
 
 export function forAudience(definition: PreparedAssembly, audience: RuleAudience, previous?: PreparedAssembly): PreparedAssembly {
   const modules = definition.modules.filter(item => !item.audience || item.audience === audience)
   const selected = definition.ruleAudiences.has(audience) ? definition.plan : []
-  const denied = [...new Set(modules.filter(row => row.mode === 'disable').flatMap(row => row.tools))].sort()
-  const policy = denied.length ? compileRulePlan([{
-    id: '_disabled-tools', then: [{ id: 'deny', kind: 'tool-visibility', deny: denied }],
-  }], { moduleId: definition.moduleId }) : []
+  const policy = disabledToolPolicy(definition.moduleId, modules)
   const rules = instantiateCompiledRules([...selected, ...policy], undefined, previous?.rules)
   return { ...definition, modules, rules, services: requiredServices(modules, rules) }
+}
+
+export function restrictRecovery(previous: PreparedAssembly, requested: CapabilitySelection, audience: RuleAudience): PreparedAssembly {
+  const disabled = (row: PreparedCapability) => row.mode === 'disable' || row.config.enabled === false
+  const desired = new Map(requested.modules.filter(row => !row.audience || row.audience === audience).map(row => [row.id, row]))
+  const retained: PreparedCapability[] = []
+  let changed = false
+  for (const row of previous.modules) {
+    const next = desired.get(row.id)
+    if (disabled(row)) {
+      retained.push(row)
+      if (next && disabled(next)) desired.delete(row.id)
+      continue
+    }
+    if (!next || disabled(next) || (next.mode === 'inherit' && row.mode !== 'inherit')) {
+      changed = true
+      continue
+    }
+    if (row.tools.some(tool => !next.tools.includes(tool))) {
+      if (row.use === 'plugin.custom-tools') {
+        const tools = row.tools.filter(name => next.tools.includes(name))
+        const definitions = row.config.tools as { name: string }[]
+        retained.push({ ...row, tools, config: { ...row.config, tools: definitions.filter(tool => tools.includes(tool.name)) } })
+      }
+      changed = true
+      continue
+    }
+    retained.push(row)
+  }
+  for (const entry of desired.values()) if (disabled(entry)) {
+    changed = true
+    retained.push(entry)
+  }
+  const ruleAudiences = new Set(previous.ruleAudiences)
+  if (!requested.ruleAudiences.has(audience) && ruleAudiences.delete(audience)) changed = true
+  if (!changed) return previous
+  const existing = ruleAudiences.has(audience) ? previous.rules.filter(rule => rule.id !== DISABLED_TOOLS_RULE) : []
+  const rules = [...existing, ...instantiateCompiledRules(disabledToolPolicy(previous.moduleId, retained))]
+  return { ...previous, modules: retained, rules, ruleAudiences, services: requiredServices(retained, rules) }
 }
 
 export async function prepareAssembly(

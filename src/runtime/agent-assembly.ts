@@ -18,7 +18,7 @@ import { isDelegated } from '../../engine/shared.mjs'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 import { createAgentMounts, type MountedAgent } from './publication/agent-mounts.ts'
 import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp, failureReason } from './publication/module-snapshots.ts'
-import { forAudience, requireServices, type PreparedAssembly } from './capabilities/prepare-module.ts'
+import { forAudience, requireServices, restrictRecovery, RulePreparationError, type PreparedAssembly } from './capabilities/prepare-module.ts'
 import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
 export { prepareAssembly, type PreparedAssembly } from './capabilities/prepare-module.ts'
 
@@ -206,7 +206,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
           processCandidates.set(id, item)
         }
       } catch (error) {
-        if (isBroken(error)) processCandidates.set(id, null)
+        if (isBroken(error) || (error instanceof RulePreparationError && !error.selection.ruleAudiences.size)) processCandidates.set(id, null)
         failures.push(new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }))
       }
     }
@@ -240,13 +240,15 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (retry === true) rejectedVersions.delete(agent)
       else if (Array.isArray(retry)) for (const id of retry) rejectedVersions.get(agent)?.delete(id)
       const good = lastGood.get(agent)
-      const goodSnapshot = good === undefined ? undefined : new Map(good)
+      const audience = isDelegated(agent.session) ? 'subagent' : 'main'
+      const withdrawals = new Map<PreparedAssembly, PreparedAssembly>()
       const prepared: PreparedAssembly[] = []
       const previousSources = new Map(previous?.prepared.map(item => [item.moduleId, item]))
       for (const [id, source] of definitions) {
+        const old = previousSources.get(id)
+        let selection: RulePreparationError['selection'] | undefined
         try {
           if ('error' in source) throw source.error
-          const old = previousSources.get(id)
           const oldInputs = old === undefined ? undefined : sourceInputs.get(old)
           let item: PreparedAssembly
           let version: string
@@ -260,7 +262,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
             const definition = await prepare(id, source)
             dependencies = definition.dependencies
             version = definition.version
-            item = forAudience(definition.item, isDelegated(agent.session) ? 'subagent' : 'main', old)
+            selection = definition.item
+            item = forAudience(definition.item, audience, old)
           }
           requireServices(item.services, name => agent.ctx.get(name) !== undefined)
           if (rejectedVersions.get(agent)?.get(id)?.has(version)) {
@@ -276,13 +279,36 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
           }
         }
         catch (error) {
+          if (error instanceof RulePreparationError) selection = error.selection
           failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
           const fallback = isBroken(error) ? undefined : good?.get(id)
           if (fallback !== undefined) prepared.push(fallback)
         }
+        if (selection) for (const prior of new Set([old, good?.get(id)])) {
+          if (prior === undefined) continue
+          const restricted = restrictRecovery(prior, selection, audience)
+          if (restricted !== prior) withdrawals.set(prior, restricted)
+        }
         await new Promise<void>(resolve => setImmediate(resolve))
       }
-      candidates.push({ agent, prepared, previous: previous === undefined ? undefined : { ...previous }, goodSnapshot })
+      if (withdrawals.size) {
+        if (!batchCurrent()) return retryChanged()
+        for (const [prior, restricted] of withdrawals) {
+          if (good?.get(prior.moduleId) === prior) good.set(prior.moduleId, restricted)
+        }
+        if (previous?.prepared.some(item => withdrawals.has(item))) {
+          const restricted = previous.prepared.map(item => withdrawals.get(item) ?? item)
+          try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
+          catch (error) {
+            await release(agent.id, agent)
+            failures.push(new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }))
+          }
+        }
+      }
+      const current = mounts.currentFor(agent)
+      const goodSnapshot = good === undefined ? undefined : new Map(good)
+      candidates.push({ agent, prepared: prepared.map(item => withdrawals.get(item) ?? item),
+        previous: current === undefined ? undefined : { ...current }, goodSnapshot })
     }
     if (!batchCurrent()) return retryChanged()
     for (const item of candidates.flatMap(candidate => candidate.prepared)) {
@@ -514,9 +540,10 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     moduleGenerations: moduleId => {
       const enabled = options.enabledModules().includes(moduleId)
       return activeAgents().flatMap(agent => {
-        const item = mounts.currentFor(agent)?.prepared.find(source => source.moduleId === moduleId)
+        const current = mounts.currentFor(agent)
+        const item = current?.prepared.find(source => source.moduleId === moduleId)
         if (!enabled && item === undefined) return []
-        const generation = item && sourceInputs.get(item)?.generation
+        const generation = item && current?.registrations.ready(item) ? sourceInputs.get(item)?.generation : undefined
         return [{ agentId: agent.id, ...(generation === undefined ? {} : { generation }) }]
       })
     },
