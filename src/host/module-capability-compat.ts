@@ -17,15 +17,26 @@ function referencesSkills(action: CompiledRuleAction): boolean {
     const { toolDescriptions, skillDescriptions, sections, contexts } = action.target
     if (Array.isArray(toolDescriptions) && toolDescriptions.some(item => skillTool(item.name))) return true
     const sources = [toolDescriptions, skillDescriptions]
-    for (const edits of [sections, contexts]) {
-      if (record(edits)) sources.push(edits.add, edits.replace, edits.append)
-    }
+    if (record(sections)) sources.push(sections.add, sections.replace, sections.append)
+    if (record(contexts)) sources.push(contexts.add, contexts.replace)
     return sources.some(rows => Array.isArray(rows) && rows.some(item => mentionsSkill(item.text)))
   }
+  if (action.kind === 'pre-step-filter') return mentionsSkill(action.instructionHint)
+  if (action.kind === 'instruction-policy') return mentionsSkill(action.intro)
+  if (action.kind === 'tool-gate') return action.decision === 'deny' && mentionsSkill(action.reason)
+  if (action.kind === 'tool-result') {
+    if (action.action === 'edit-text') return Array.isArray(action.edits) && action.edits.some(edit => mentionsSkill(edit.text))
+    return (action.action === 'replace' || action.action === 'block') && mentionsSkill(action.text)
+  }
+  if (action.kind === 'stream-output') return action.mode === 'replace' && mentionsSkill(action.text)
+  if (['append-context', 'request-retry', 'inbox-prepend'].includes(action.kind)) return mentionsSkill(action.text)
   const config = action.compiledConfig
-  if (!config) return mentionsSkill(action.text)
-  if (Array.isArray(config.texts) && config.texts.length) return config.texts.some(mentionsSkill)
-  return config.strategy === 'placeholder' && record(config.params) && mentionsSkill(config.params.text)
+  if (!config || config.enabled === false) return false
+  if (Array.isArray(config.texts) && config.texts.some(mentionsSkill)) return true
+  if (config.strategy !== 'placeholder' || !record(config.params)) return false
+  const params = config.params
+  if (config.fill === 'instruction-hint') return [params.text, params.messageTemplate, params.globalTemplate, params.projectTemplate, params.suffixTemplate].some(mentionsSkill)
+  return (!Array.isArray(config.texts) || !config.texts.length) && mentionsSkill(params.text)
 }
 
 export function enabledRuleAudiences(spec: ModuleSpec) {
