@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parse } from './vendor/yaml/index.js'
+import { parse } from 'yaml'
 import { defineConfig, passthrough } from './fields.mjs'
 import { compileRules, getRuleEditorMeta } from './rule-spec.mjs'
 import { mountRuleSources } from './rule-runtime.mjs'
