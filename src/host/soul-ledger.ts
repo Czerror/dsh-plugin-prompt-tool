@@ -3,11 +3,11 @@ import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
+import { resolveLedgerPath } from './capability-resources.ts'
 import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
 
-const SOUL_LEDGER_PATH = 'data/02-soul.jsonl'
 export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 'loss', 'persona', 'container'] as const
 interface SoulLedgerInput { type: string; text?: string; '概要'?: string; ref?: string; feel?: string }
 interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
@@ -38,7 +38,10 @@ function initializeBoundary(moduleDir: string, content: string): void {
 }
 
 export function readSoulLedgerProjection(moduleDir: string) {
-  const content = readModuleFile(moduleDir, SOUL_LEDGER_PATH).content
+  return projectLedger(moduleDir, readModuleFile(moduleDir, resolveLedgerPath(moduleDir)).content)
+}
+
+function projectLedger(moduleDir: string, content: string) {
   const parsed = rowsOf(content)
   const boundary = boundaryOf(moduleDir, content)
   let prefix = hash(ledgerIdentity(moduleDir) + ':' + (boundary?.identity ?? ledgerIdentity(moduleDir)))
@@ -78,7 +81,9 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
   if (input.ref !== undefined && (typeof input.ref !== 'string' || Buffer.byteLength(input.ref) > 8192)) throw new Error('收口 ref 超过 8 KiB')
   return withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
     caller.signal?.throwIfAborted()
-    const projection = readSoulLedgerProjection(moduleDir)
+    const path = resolveLedgerPath(moduleDir)
+    const previous = readModuleFile(moduleDir, path).content
+    const projection = projectLedger(moduleDir, previous)
     const target = projection.entries.find(entry => entry.id === input.targetId)
     if (!target || !['promise', 'shelved'].includes(target.type)) throw new Error('账本引用不存在或不是可收口事项')
     if (projection.lead?.by !== caller.sessionId && (target.type === 'promise' || target.by !== caller.sessionId)) throw new Error('只有当前主导可收口 promise；shelved 允许原作者或当前主导')
@@ -88,18 +93,18 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
       const { id: _id, ...entry } = existing
       return { entry: entry as SoulLedgerEntry }
     }
-    const previous = readModuleFile(moduleDir, SOUL_LEDGER_PATH).content
     const entry: SoulLedgerEntry = { t: new Date().toISOString(), by: caller.sessionId!, type: 'close', '概要': input.reason, targetId: input.targetId, outcome: input.outcome, ...(caller.origin ? { origin: { ...caller.origin } } : {}), ...(input.ref === undefined ? {} : { ref: input.ref }) }
-    persistEntry(moduleDir, previous, entry, caller.signal)
+    persistEntry(moduleDir, path, previous, entry, caller.signal)
     return { entry }
   })
 }
 
-function persistEntry(moduleDir: string, previous: string, entry: SoulLedgerEntry, signal?: AbortSignal): void {
+function persistEntry(moduleDir: string, path: string, previous: string, entry: SoulLedgerEntry, signal?: AbortSignal): void {
   const line = (previous.length > 0 && !previous.endsWith('\n') ? '\n' : '') + JSON.stringify(entry) + '\n'
   if (Buffer.byteLength(previous) + Buffer.byteLength(line) > MAX_DATA_FILE_BYTES) throw new Error('账本超过 8 MiB')
   initializeBoundary(moduleDir, previous)
-  const file = resolveModuleFilePath(moduleDir, SOUL_LEDGER_PATH, ['data'])
+  if (path !== resolveLedgerPath(moduleDir)) throw new Error('账本路径已变化，请重新读取')
+  const file = resolveModuleFilePath(moduleDir, path, ['data'])
   signal?.throwIfAborted()
   appendFileSync(file, line, 'utf8')
 }
@@ -153,8 +158,9 @@ export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, call
   }
   return withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
     caller.signal?.throwIfAborted()
-    const previous = readModuleFile(moduleDir, SOUL_LEDGER_PATH).content
-    const rows = readSoulLedgerProjection(moduleDir).entries
+    const path = resolveLedgerPath(moduleDir)
+    const previous = readModuleFile(moduleDir, path).content
+    const rows = projectLedger(moduleDir, previous).entries
     if (caller.origin) {
       const existing = rows.find(row => (row.origin as unknown as ContinuitySource | undefined)?.operation === caller.origin!.operation)
       if (existing) {
@@ -165,7 +171,7 @@ export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, call
     if (input.type === 'promise' && rows.findLast(row => row.type === 'lead')?.by !== caller.sessionId) throw new Error('只有最后一条 lead 署名的主导会话可以写 promise')
     const entry: SoulLedgerEntry = { t: new Date().toISOString(), by: caller.sessionId!, type: input.type, '概要': summary,
       ...(input.ref === undefined ? {} : { ref: input.ref }), ...(input.feel === undefined ? {} : { feel: input.feel }), ...(caller.origin ? { origin: { ...caller.origin } } : {}) }
-    persistEntry(moduleDir, previous, entry, caller.signal)
+    persistEntry(moduleDir, path, previous, entry, caller.signal)
     return { entry }
   })
 }

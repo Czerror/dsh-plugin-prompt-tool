@@ -7,10 +7,7 @@ import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './ru
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
-import { provideModuleTools } from './runtime/capabilities/module-tool-providers.ts'
-import { installSoulRuntime } from './runtime/soul-runtime.ts'
-import { installSessionVariables } from './runtime/session-variables.ts'
-import { installSoulKnowledge } from './runtime/soul-knowledge.ts'
+import { installModuleCapabilities } from './runtime/capabilities/module-tool-providers.ts'
 import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
 import { registerTuiCommand } from './runtime/tui.ts'
@@ -89,7 +86,12 @@ export function apply(ctx: Context, configIn: Config): void {
   ctx.effect(() => ctx.on('llm/adapters-updated', () => invalidateModelCatalog(ctx)))
 
   registerTuiSettingsSection(ctx, settingsNs)
-  const soulKnowledge = installSoulKnowledge(ctx)
+  const moduleToolHost: ModuleToolHost = {
+    root: modulesDir(),
+    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
+    rebuild: refreshModuleRuntime,
+  }
+  const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   registerTuiCommand(
     ctx,
     settingsNs,
@@ -105,7 +107,7 @@ export function apply(ctx: Context, configIn: Config): void {
       await refreshModuleRuntime(moduleId)
     },
     refreshModuleRuntime,
-    soulKnowledge,
+    knowledge,
   )
 
   let needsInitialApply = true
@@ -117,14 +119,6 @@ export function apply(ctx: Context, configIn: Config): void {
     await assembly?.refresh()
   }
 
-  const moduleToolHost: ModuleToolHost = {
-    root: modulesDir(),
-    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
-    rebuild: refreshModuleRuntime,
-  }
-  const sessionVariables = installSessionVariables(ctx)
-  const soulRuntime = installSoulRuntime(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [], sessionVariables, soulKnowledge)
-  provideModuleTools(ctx, { host: moduleToolHost, sessions: sessionVariables, knowledge: soulKnowledge, soul: soulRuntime })
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
 

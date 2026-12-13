@@ -30,6 +30,7 @@ export interface CapabilityDefinition {
   package?: string
   shared: boolean
   moduleService?: boolean
+  ledger?: { path: string; aliases: readonly string[]; writer: string }
 }
 
 const official = (id: string, title: string, pkg: string, tools: string[], options: string[] = [], selectable = false): CapabilityDefinition =>
@@ -90,7 +91,10 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   moduleService('module-files', '模块文件', 'module-file-tools', [MODULE_TOOL_NAMES.fileRead, MODULE_TOOL_NAMES.fileAppend]),
   moduleService('module-manifest', '模块清单', 'module-manifest-tools', [MODULE_TOOL_NAMES.manifest]),
   moduleService('module-variables', '模块变量', 'module-variable-tools', [MODULE_TOOL_NAMES.variables]),
-  moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
+  {
+    ...moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
+    ledger: { path: 'data/02-soul.jsonl', aliases: ['data/02-墨.jsonl'], writer: MODULE_TOOL_NAMES.soulLedger },
+  },
   moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'sessions', 'synonymsFile'], false),
   plugin('instruction-hint', '指令提示', 'instruction-hint', [], [...instructionOptions.keys()], false),
   plugin('generation-recovery', '生成恢复', 'generation-recovery', [],

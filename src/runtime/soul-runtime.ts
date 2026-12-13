@@ -25,7 +25,7 @@ import { readSoulPressure } from './soul-pressure.ts'
 import type { SoulPressure } from './soul-pressure.ts'
 import { createSoulReminder } from './soul-reminder.ts'
 import { recoveryObservationOf } from '../../engine/generation-recovery.mjs'
-import type { RuleSoulReminder } from '../../engine/rule-runtime.mjs'
+import type { ModuleRuntimeHooks } from './capabilities/module-runtime.ts'
 import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
@@ -203,17 +203,20 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     }
     return undefined
   }
-  ctx.provide(SOUL_SELF_SERVICE, {
-    status,
+  const hooks: ModuleRuntimeHooks = {
     withEvidence,
-    assistedStatus: assisted.status,
-    requestAssisted: assisted.request,
     detached: assisted.detached,
-    admit,
     attached: (id: string, agent: Agent, boundary: number) => admit(id, agent, boundary + 1, true),
-    assertParticipating: source,
     readValue,
     reminder,
+  }
+  ctx.provide(SOUL_SELF_SERVICE, {
+    ...hooks,
+    status,
+    assistedStatus: assisted.status,
+    requestAssisted: assisted.request,
+    admit,
+    assertParticipating: source,
     renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withEvidence([id], agent, signal, () => {
       const dir = source(id, agent, signal), owner = knowledge?.()
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
@@ -349,12 +352,4 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       upgrade: upgrade.status === 'not-applicable' ? { status: includeUpgrade ? upgrade.status : 'not-requested', expectedRevision: null, conflicts: [], candidate: null, files: [], apply: null } : { status: upgrade.status, expectedRevision: upgrade.expectedRevision, conflicts: upgrade.conflicts,
         candidate: upgrade.candidate, files: upgrade.files.map(file => ({ ...file })), apply: upgrade.apply } }
   } }
-}
-
-export function soulReminderOf(ctx: Context): RuleSoulReminder | undefined {
-  return (ctx.get(SOUL_SELF_SERVICE) as { reminder?: RuleSoulReminder } | undefined)?.reminder
-}
-
-export function soulRuntimeValueOf(ctx: Context, id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined {
-  return (ctx.get(SOUL_SELF_SERVICE) as { readValue?: (id: string, key: string, agent: Agent, signal?: AbortSignal) => string | undefined } | undefined)?.readValue?.(id, key, agent, signal)
 }

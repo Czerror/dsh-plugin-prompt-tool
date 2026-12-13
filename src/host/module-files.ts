@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
 import { ensureDataDirectory, resolveModuleFilePath, resolveModuleReadPath } from './module-file-path.ts'
+import { assertWritableModulePath } from './capability-resources.ts'
 
 const MAX_FILE_BYTES = 1024 * 1024
 export const MAX_DATA_FILE_BYTES = 8 * 1024 * 1024
@@ -22,7 +23,7 @@ export function readModuleFile(moduleDir: string, path: string): ModuleFileConte
 }
 
 export function appendModuleLine(moduleDir: string, path: string, line: string): void {
-  if (['data/02-soul.jsonl', 'data/02-墨.jsonl'].includes(path.normalize('NFC').toLowerCase())) throw new Error('账本只能通过 soul_ledger 追加，不能使用通用文件接口')
+  assertWritableModulePath(path)
   if (typeof line !== 'string') throw new TypeError('追加内容必须是字符串')
   const isMemory = path === 'memory.md'
   if (!isMemory && !path.startsWith('data/')) {

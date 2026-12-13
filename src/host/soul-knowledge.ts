@@ -1,3 +1,4 @@
+import type { KnowledgeDocument } from './module-retrieval.ts'
 import { constants, lstatSync, mkdirSync, realpath, realpathSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
@@ -14,6 +15,7 @@ import { readNamedModuleMeta } from './module-slices.ts'
 import type { LoadRetrievalSession } from './module-retrieval.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
+import { isProtectedDataPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
 import { createSoulEvidence } from './soul-evidence.ts'
 import { installModulePackage } from './module-package.ts'
@@ -32,7 +34,6 @@ const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), as
 const definition = defineDomain({ name: 'prompt_tool_soul_knowledge', version: 1, tables: { bindings: domainTable(binding) } })
 type Binding = z.infer<typeof binding>
 export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'preview' | 'confirm' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'project' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw'; root?: string; read?: string[]; write?: string[]; expectedRevision?: string; path?: string; scope?: 'general' | 'project'; projectDirectory?: string; sourceId?: string; sessionId?: string; seqs?: number[] }
-export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
 export interface SoulKnowledgeOwner {
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
   onChange(listener: () => void): () => void
@@ -788,7 +789,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     assertFile(directory, absolute, sessionId, write = false) {
       assertActive()
       const local = relative(directory, absolute).split('\\').join('/').toLowerCase()
-      if (table.get(revisionOf(key(directory))) && ['data/02-soul.jsonl', 'data/02-墨.jsonl', 'data/.soul/self.md'].includes(local)) throw new Error('旧账本及SELF诊断快照待归类，不能经普通文件入口使用')
+      if (table.get(revisionOf(key(directory))) && (isProtectedDataPath(local) || local === 'data/.soul/self.md')) throw new Error('旧账本及SELF诊断快照待归类，不能经普通文件入口使用')
       const managed = [...table.entries()].map(([, value]) => value).filter(value => {
         const path = relative(value.root, absolute)
         return path === '' || path !== '..' && !path.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')) && !isAbsolute(path)

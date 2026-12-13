@@ -490,6 +490,40 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'new.txt'), 'utf8'), 'PACKAGED NEW', '包内只补缺失')
 })
 
+test('未挂载的旧模块保护两种账本路径，读取和受控追加不创建第二账本', async () => {
+  const { appendModuleLine } = await import('../../src/host/module-files.ts')
+  const { readSoulLedgerProjection, appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  const { previewModuleDataImport, applyModuleDataImport } = await import('../../src/host/module-data-import.ts')
+  const id = 'ledger-compat', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
+  restoreModuleRules(dir)
+  const legacy = '02-墨.jsonl', canonical = '02-soul.jsonl'
+  const oldFile = join(dir, 'data', legacy), newFile = join(dir, 'data', canonical)
+  const row = JSON.stringify({ t: '2026-01-01', by: 'owner', type: 'fact', text: 'original' }) + '\n'
+  mkdirSync(join(dir, 'data'))
+  writeFileSync(oldFile, row)
+  for (const name of [legacy, canonical]) assert.throws(() => appendModuleLine(dir, 'data/' + name, 'outside'))
+  assert.equal(readSoulLedgerProjection(dir).total, 1)
+  appendSoulLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
+  assert.equal(readSoulLedgerProjection(dir).total, 2)
+  assert.equal(existsSync(newFile), false)
+  const sourceDirectory = join(home, 'legacy-source')
+  mkdirSync(sourceDirectory)
+  writeFileSync(join(sourceDirectory, legacy), row)
+  const input = { moduleId: id, sourceDirectory, paths: [legacy] }
+  assert.throws(() => previewModuleDataImport(dir, input))
+  writeFileSync(newFile, row)
+  assert.throws(() => readSoulLedgerProjection(dir))
+  assert.throws(() => appendSoulLedger(dir, { type: 'fact', text: 'refused' }, { sessionId: 'owner' }))
+  assert.equal(readFileSync(newFile, 'utf8'), row)
+  const target = fixture('ledger-target', source('ledger-target', { modules: undefined, capabilities: [{ use: 'plugin.soul-ledger' }] }))
+  restoreModuleRules(target)
+  const request = { ...input, moduleId: 'ledger-target' }
+  const preview = previewModuleDataImport(target, request)
+  applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })
+  assert.equal(readFileSync(join(target, 'data', canonical), 'utf8'), row)
+  assert.equal(existsSync(join(target, 'data', legacy)), false)
+})
+
 test('覆盖安装拒绝 data/ 内的链接', async () => {
   const id = 'data-link', dir = fixture(id)
   mkdirSync(join(moduleRoot, '..', 'outside-data-link'), { recursive: true })

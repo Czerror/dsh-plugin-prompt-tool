@@ -12,6 +12,7 @@ import { withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
+import { importResourcePath } from './capability-resources.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
 import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
@@ -150,9 +151,11 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
     { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
-  const installedFiles = id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided
-  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const target = assertModuleDirectory(root, id, true)
+  const installedFiles = (id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided)
+    .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
+  assertAssetFiles(installedFiles, file => file.bytes.length)
+  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(normalized)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
@@ -201,7 +204,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           }
         }
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
-          const path = join(candidate, assertSafeRelativePath(file.path))
+          const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
           mkdirSync(dirname(path), { recursive: true })
           if (file.path === 'memory.md' && existsSync(path)) continue
           if (file.path.startsWith('data/') && existsSync(path)) continue

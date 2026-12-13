@@ -21,19 +21,39 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
   const { packageModulesDir, userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { readModuleDefinitionExport, restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { readSoulUpgradePreview } = await import('../../src/host/soul-upgrade.ts')
+  const { capabilityDefinition } = await import('../../src/shared/capabilities/catalog.ts')
   const { parse, stringify } = await import('yaml')
   const home = tempDir('pt-upgrade-'), original = process.env.DSH_HOME
   process.env.DSH_HOME = home
   t.after(() => { if (original === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = original })
   const seed = readdirSync(packageModulesDir()).map(id => join(packageModulesDir(), id)).find(dir => {
     const value = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
-    return value.modules?.includes('soul-maintenance')
+    return value.capabilities?.some(row => row.use === 'plugin.soul-maintenance')
   })
   assert.ok(seed)
+  const catalogDir = join(userModulesDir(), 'catalog-fixture')
+  const current = parse(readFileSync(join(seed, 'module.yml'), 'utf8'))
+  const maintenance = current.capabilities.find(row => row.use === 'plugin.soul-maintenance')
+  const expectedTarget = maintenance.with.assistedInputTarget
+  delete maintenance.with.assistedInputTarget
+  current.id = 'catalog-fixture'
+  cpSync(seed, catalogDir, { recursive: true })
+  writeFileSync(join(catalogDir, 'module.yml'), stringify(current))
+  restoreModuleRules(catalogDir)
+  const upgrade = await readSoulUpgradePreview(catalogDir)
+  assert.equal(upgrade.status, 'ready')
+  const upgraded = parse(upgrade.candidate)
+  assert.equal(upgraded.capabilities.find(row => row.use === maintenance.use).with.assistedInputTarget, expectedTarget)
+  assert.equal(upgraded.moduleConfigs, undefined)
   const id = 'upgrade-fixture', dir = join(userModulesDir(), id)
   mkdirSync(userModulesDir(), { recursive: true }); cpSync(seed, dir, { recursive: true })
   const definition = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
   definition.id = id
+  definition.modules = definition.capabilities.map(row => capabilityDefinition(row.use).legacy)
+  definition.moduleConfigs = Object.fromEntries(definition.capabilities.filter(row => row.with).map(row =>
+    [capabilityDefinition(row.use).legacy, { enabled: true, ...row.with }]))
+  delete definition.capabilities
   delete definition.moduleConfigs['soul-maintenance'].assistedInputTarget
   writeFileSync(join(dir, 'module.yml'), stringify(definition))
   restoreModuleRules(dir)
@@ -91,6 +111,9 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')
   assert.equal(readModuleDefinitionExport(dir).text, oldDefinition)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'success')
+  const upgradedLegacy = parse(readModuleDefinitionExport(dir).text)
+  assert.deepEqual(upgradedLegacy.modules, definition.modules)
+  assert.equal(upgradedLegacy.moduleConfigs['soul-maintenance'].assistedInputTarget, expectedTarget)
   assert.equal(refreshes, 1)
   assert.equal(owner.status(dir).state, 'bound', '用户确认升级必须保留知识库绑定')
   const after = owner.status(dir).binding

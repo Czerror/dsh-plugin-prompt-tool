@@ -9,6 +9,7 @@ import { appendSoulLedger, closeSoulLedger, readSoulLedger, SOUL_LEDGER_TYPES } 
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { ContinuitySource } from '../host/soul-knowledge.ts'
 import { revisionOf } from '../host/module-write.ts'
+import { resolveLedgerPath } from '../host/capability-resources.ts'
 import { join } from 'node:path'
 
 export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
@@ -82,7 +83,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
               return readSoulLedger(target.dir, { limit: args.limit, type: args.type, view: args.view, cursor: args.cursor }, allowed)
             })
           }
-          owner.assertFile(target.dir, join(target.dir, 'data', '02-soul.jsonl'), exec.agent?.session.id)
+          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)), exec.agent?.session.id)
         }
         return readSoulLedger(target.dir, { limit: args.limit, type: args.type, view: args.view, cursor: args.cursor })
       }
