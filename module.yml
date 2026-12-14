@@ -436,6 +436,8 @@ rules:
           - ops_batch
           - ops_load_sdk
           - ops_discover_tools
+          - ops_discover_tool
+          - ops_tool_info
           - ops_status
         discovery:
           kind: tools
