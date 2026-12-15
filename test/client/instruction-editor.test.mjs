@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createInstructionEditor } from '../../src/client/data/instruction-editor.ts'
+import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 const context = (contextId) => ({ contextId, cwd: '/work', source: 'session' })
 
@@ -23,14 +24,15 @@ function makeEditor(responses = {}) {
   const notices = []
   let session = 'session-a'
   const editor = createInstructionEditor({
-    request: async (endpoint, body) => {
+    t: key => PROMPT_TOOL_DICTS.en[key],
+    request: async (_t, endpoint, body) => {
       calls.push({ endpoint, body })
       const handler = responses[endpoint]
       if (handler === undefined) return { ok: false, message: `unexpected ${endpoint}` }
       return typeof handler === 'function' ? handler(body) : handler
     },
     sessionId: () => session,
-    notify: (kind, message) => { notices.push({ kind, message }) },
+    notify: (kind, key, params) => { notices.push({ kind, key, params }) },
     onChange: () => {},
   })
   return { editor, calls, notices, setSession: (next) => { session = next } }
@@ -66,8 +68,13 @@ test('逐文件结果：一个成功一个冲突，成功文件立即确认基�
   assert.equal(drafts.find((draft) => draft.fileId === 'b').conflict, true, '冲突标记可供卡片提示')
   assert.equal(harness.notices.length, 1, '整批只报一次')
   assert.equal(harness.notices[0].kind, 'error')
-  assert.match(harness.notices[0].message, /1\/2/, '报出失败数与总数')
-  assert.match(harness.notices[0].message, /文件已在磁盘上变化/, '逐文件原因不被吞掉')
+  const { key, params } = harness.notices[0]
+  assert.equal(params.count, 1, '报出失败数')
+  assert.equal(params.total, 2, '报出总数')
+  assert.match(params.details, /文件已在磁盘上变化/, '逐文件原因不被吞掉')
+  for (const dict of Object.values(PROMPT_TOOL_DICTS)) {
+    for (const name of Object.keys(params)) assert.ok(dict[key].includes(`{${name}}`))
+  }
 })
 
 test('在途会话变化：不再发第二个请求，迟到响应不写回草稿', async () => {

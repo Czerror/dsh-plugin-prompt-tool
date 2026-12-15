@@ -36,7 +36,7 @@ export function ModuleExportDialog(props: {
     setPhase('reading')
     setError('')
     setPreview(undefined)
-    void bridgeCall('exportModule', { id: module.id, mode, preview: true }).then((response) => {
+    void bridgeCall(t, 'exportModule', { id: module.id, mode, preview: true }).then((response) => {
       if (sequence !== version.current) return
       if (!response.ok) { setError(response.message ?? t('card.operationFailed')); setPhase('error'); return }
       setPreview(response.value)
@@ -54,7 +54,7 @@ export function ModuleExportDialog(props: {
     const sequence = version.current
     setPhase('writing')
     try {
-      const response = await bridgeCall('exportModule', { id: module.id, mode, expectedRevision: preview.revision, writeBack })
+      const response = await bridgeCall(t, 'exportModule', { id: module.id, mode, expectedRevision: preview.revision, writeBack })
       if (sequence !== version.current) return
       if (!response.ok) throw new Error(response.message ?? t('card.operationFailed'))
       if (!only) {
@@ -74,10 +74,11 @@ export function ModuleExportDialog(props: {
     finally { pending.current = false }
   }
   const close = (): void => { if (!pending.current) props.onClose() }
-  return <DialogSurface title={t(only ? 'assetExport.writeBackTitle' : 'assetExport.title', { name: module.name })}
-    description={t('assetExport.writeBackImpact')} closeLabel={t('assetImport.close')} onClose={close}
+  const title = t(only ? 'assetExport.writeBackTitle' : 'assetExport.title', { name: module.name })
+  return <DialogSurface title={title}
+    description={t('assetExport.writeBackImpact')} closeLabel={t('rules.closePanel', { name: title })} onClose={close}
     footer={<>
-      <Button ref={doneRef} shape="pill" variant="outline" size="md" disabled={phase === 'writing'} onClick={close}>{t(phase === 'done' ? 'assetImport.done' : 'assetImport.cancel')}</Button>
+      <Button ref={doneRef} shape="pill" variant="outline" size="md" disabled={phase === 'writing'} onClick={close}>{t(phase === 'done' ? 'assetImport.done' : 'common.cancel')}</Button>
       {phase === 'error' ? <Button shape="pill" variant="primary" size="md" onClick={() => setRetry((value) => value + 1)}>{t('assetExport.preview')}</Button>
         : phase !== 'done' && <Button shape="pill" variant="primary" size="md" disabled={!canSubmit} onClick={() => { void submit() }}>{t(only ? 'assetExport.writeBackOnly' : 'assetExport.writeBackAndExport')}</Button>}
     </>}>

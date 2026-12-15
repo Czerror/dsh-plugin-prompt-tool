@@ -5,6 +5,7 @@ import { CARDS_EN, CARDS_ZH } from './locales-cards.ts'
 import { TRIGGERS_EN, TRIGGERS_ZH } from './locales-triggers.ts'
 import { RULES_EN, RULES_ZH } from './locales-rules.ts'
 import { DIAGNOSTIC_EN, DIAGNOSTIC_ZH } from './locales-diagnostics.ts'
+import { CAPABILITY_CATALOG } from '../shared/capabilities/catalog.ts'
 import { PROMPT_TOOL_NS } from '../shared/namespace.ts'
 
 export { PROMPT_TOOL_NS }
@@ -12,7 +13,7 @@ export { PROMPT_TOOL_NS }
 const ZH_CORE = {
   'app.title': '提示词工具',
   'app.loading': '读取中',
-  'sessionPanel.title': '提示词工具',
+  'common.cancel': '取消',
   'sessionPanel.source': '来源：{label}',
   'sessionPanel.openMain': '在主面板打开来源模块 {moduleId}',
   'choice.close': '关闭选项',
@@ -21,6 +22,26 @@ const ZH_CORE = {
   'choice.empty': '未选择',
 
   'settings.saveRejected': '设置未保存，请检查当前权限或重新读取后重试。',
+  'bridge.missingSubject': '端点 {endpoint} 缺少模块主语，未发出请求',
+  'bridge.empty': '桥接接口返回空响应（HTTP {status}）',
+  'bridge.notJson': '桥接接口返回非 JSON 响应（HTTP {status}：{preview}）',
+  'bridge.invalid': '桥接接口返回的响应格式无效（HTTP {status}）',
+  'store.bridgeUnavailable': '设置桥接服务不可用',
+  'store.bootFailed': '读取配置失败：{reason}',
+  'store.readFailed': '读取失败：{reason}',
+  'store.noSubject': '当前没有可编辑的模块，本次修改未保存',
+  'store.modulePending': '模块数据尚未加载完成，本次修改未保存；请稍后重试或重新打开工作台',
+  'store.variablesSaved': '变量已保存',
+  'store.capabilityChangeFailed': '引擎能力变更失败：{reason}',
+  'store.capabilityRemoved': '已移除引擎能力：{id}',
+  'store.capabilityAdded': '已装配引擎能力：{id}',
+  'store.capabilityPublishFailed': '能力发布重试失败：{reason}',
+  'store.createFailed': '新建模块失败',
+  'store.enableFailed': '切换模块启用状态失败',
+  'store.noSession': '当前没有活动会话',
+  'store.selectModelFailed': '切换会话模型失败',
+  'model.undeclaredEffort': '{current}（当前值，模型未声明）',
+  'model.defaultEffort': '（模型默认）',
 
   'page.features.label': '主会话',
   'page.subagent.label': '子代理',
@@ -28,7 +49,6 @@ const ZH_CORE = {
   'main.addToolTemplate': '添加工具模板…',
   'main.newBlankTool': '新建空白工具',
   'main.addToolTemplateButton': '模板',
-  'main.newBlankToolButton': '新建',
   'configList.create': '新建',
 
   'modules.globalSwitch': '全局开关',
@@ -54,6 +74,7 @@ const ZH_CORE = {
   'capability.disable': '禁用',
   'capability.remove': '移除 {name}',
   'capability.options': '能力参数',
+  'capability.invalidJson': '{option} 需要有效的 JSON 值',
   'capability.omitOptions': '此策略不接受参数。保存将移除该能力的参数。',
   'capability.tools': '目标工具',
   'capability.default': '使用默认值',
@@ -77,7 +98,6 @@ const ZH_CORE = {
   'moduleSwitcher.export': '导出模块',
   'moduleSwitcher.export.aria': '导出模块：{name}',
   'moduleSwitcher.empty': '暂无模块；点击上方「新建模块」创建，或「导入模块」添加。',
-  'moduleSwitcher.dialog.title': '新建模块',
   'moduleSwitcher.dialog.close': '关闭新建模块',
   'moduleSwitcher.dialog.noTemplates': '插件目录无内置模板。',
   'moduleSwitcher.custom.title': '新建空白模块',
@@ -91,7 +111,6 @@ const ZH_CORE = {
   'moduleSwitcher.name.close': '关闭名称编辑',
   'moduleSwitcher.name.label': '模块名称',
   'moduleSwitcher.name.required': '请输入模块名称。',
-  'moduleSwitcher.name.cancel': '取消',
   'moduleSwitcher.name.readFailed': '读取模块名称失败',
   'moduleSwitcher.name.saveFailed': '保存模块名称失败',
   'moduleSwitcher.name.reload': '重新读取',
@@ -103,7 +122,6 @@ const ZH_CORE = {
   'moduleSwitcher.open.label': '打开模块文件夹',
   'moduleSwitcher.open.aria': '打开模块文件夹：{name}',
   'moduleSwitcher.delete.confirm': '确认删除',
-  'moduleSwitcher.delete.cancel': '取消',
   'moduleSwitcher.delete.hint': '删除用户目录副本；内置模板仍可重新创建',
   'moduleSwitcher.delete.aria': '删除模块：{name}',
   'moduleSwitcher.notice.imported': '模块 {id} 已导入，打开卡片上的开关即可启用',
@@ -125,6 +143,7 @@ const ZH_CORE = {
 
 export type PromptToolLocaleKey =
   | keyof typeof ZH_CORE
+  | `capability.title.${string}`
   | keyof typeof PARAMS_ZH
   | keyof typeof PROMPTS_ZH
   | keyof typeof CARDS_ZH
@@ -132,10 +151,10 @@ export type PromptToolLocaleKey =
   | keyof typeof RULES_ZH
   | keyof typeof DIAGNOSTIC_ZH
 
-const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
+const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, string> = {
   'app.title': 'Prompt Tool',
   'app.loading': 'Loading',
-  'sessionPanel.title': 'Prompt Tool',
+  'common.cancel': 'Cancel',
   'sessionPanel.source': 'Source: {label}',
   'sessionPanel.openMain': 'Open source module {moduleId} in the main panel',
   'choice.close': 'Close options',
@@ -144,6 +163,26 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'choice.empty': 'No selection',
 
   'settings.saveRejected': 'Settings were not saved. Check your permissions or reload and retry.',
+  'bridge.missingSubject': 'No module was specified for {endpoint}. The request was not sent.',
+  'bridge.empty': 'The settings bridge returned an empty response (HTTP {status}).',
+  'bridge.notJson': 'The settings bridge returned a non-JSON response (HTTP {status}: {preview}).',
+  'bridge.invalid': 'The settings bridge returned an invalid response (HTTP {status}).',
+  'store.bridgeUnavailable': 'The settings bridge is unavailable.',
+  'store.bootFailed': 'Failed to load settings: {reason}',
+  'store.readFailed': 'Failed to load data: {reason}',
+  'store.noSubject': 'There is no editable module. Changes were not saved.',
+  'store.modulePending': 'The module is still loading. Changes were not saved. Try again later or reopen the workspace.',
+  'store.variablesSaved': 'Variables saved',
+  'store.capabilityChangeFailed': 'Failed to change engine capabilities: {reason}',
+  'store.capabilityRemoved': 'Removed engine capability: {id}',
+  'store.capabilityAdded': 'Added engine capability: {id}',
+  'store.capabilityPublishFailed': 'Failed to retry capability publication: {reason}',
+  'store.createFailed': 'Failed to create the module',
+  'store.enableFailed': 'Failed to change the module’s enabled state',
+  'store.noSession': 'No active session',
+  'store.selectModelFailed': 'Failed to switch the session model',
+  'model.undeclaredEffort': '{current} (current value, not listed by this model)',
+  'model.defaultEffort': '(model default)',
 
   'page.features.label': 'Main session',
   'page.subagent.label': 'Subagent',
@@ -151,7 +190,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'main.addToolTemplate': 'Add tool template…',
   'main.newBlankTool': 'New blank tool',
   'main.addToolTemplateButton': 'Template',
-  'main.newBlankToolButton': 'New',
   'configList.create': 'New',
 
   'modules.globalSwitch': 'Global switch',
@@ -177,6 +215,47 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'capability.disable': 'Disable',
   'capability.remove': 'Remove {name}',
   'capability.options': 'Capability settings',
+  'capability.invalidJson': '{option} requires a valid JSON value.',
+  'capability.title.official.time-context': 'Time context',
+  'capability.title.official.filesystem': 'File access',
+  'capability.title.official.search': 'File search',
+  'capability.title.official.editor': 'Text replacement',
+  'capability.title.official.web': 'Web search and retrieval',
+  'capability.title.official.todo': 'Task list',
+  'capability.title.official.present': 'File delivery',
+  'capability.title.official.document': 'Document processing',
+  'capability.title.official.subagent': 'Subagent delegation',
+  'capability.title.official.subagent-fork': 'Subagent delegation with session history',
+  'capability.title.official.subagent-control': 'Subagent coordination',
+  'capability.title.official.ask-user': 'Ask the user',
+  'capability.title.official.skill': 'Skills',
+  'capability.title.official.lsp': 'Language server',
+  'capability.title.official.bash': 'Bash',
+  'capability.title.official.pwsh': 'PowerShell',
+  'capability.title.official.jobs': 'Background jobs',
+  'capability.title.official.schedule': 'Scheduled tasks',
+  'capability.title.official.goal': 'Goal management',
+  'capability.title.official.workflow': 'Workflows',
+  'capability.title.official.session-list': 'Session list',
+  'capability.title.official.session-control': 'Session communication',
+  'capability.title.official.agent-team': 'Agent teams',
+  'capability.title.official.cordis': 'Host inspection',
+  'capability.title.plugin.rules': 'Rules',
+  'capability.title.plugin.presentation': 'Tool presentation',
+  'capability.title.plugin.tool-search': 'Tool search',
+  'capability.title.plugin.skill-search': 'Skill search',
+  'capability.title.plugin.custom-tools': 'Custom tools',
+  'capability.title.plugin.git-bash': 'Git Bash',
+  'capability.title.plugin.module-import': 'Module import',
+  'capability.title.plugin.module-rules': 'Rule editing',
+  'capability.title.plugin.module-files': 'Module files',
+  'capability.title.plugin.module-manifest': 'Module manifest',
+  'capability.title.plugin.module-variables': 'Module variables',
+  'capability.title.plugin.soul-ledger': 'Memory ledger',
+  'capability.title.plugin.retrieval': 'Module search',
+  'capability.title.plugin.instruction-hint': 'Instruction hints',
+  'capability.title.plugin.generation-recovery': 'Generation recovery',
+  'capability.title.plugin.soul-maintenance': 'Memory maintenance',
   'capability.omitOptions': 'This policy takes no settings. Saving will remove the settings for this capability.',
   'capability.tools': 'Target tools',
   'capability.default': 'Use default',
@@ -200,7 +279,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'moduleSwitcher.export': 'Export module',
   'moduleSwitcher.export.aria': 'Export module: {name}',
   'moduleSwitcher.empty': 'No modules yet; create one with "New module" above, or add one with "Import module".',
-  'moduleSwitcher.dialog.title': 'New module',
   'moduleSwitcher.dialog.close': 'Close new module dialog',
   'moduleSwitcher.dialog.noTemplates': 'The plugin directory has no built-in templates.',
   'moduleSwitcher.custom.title': 'New blank module',
@@ -214,7 +292,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'moduleSwitcher.name.close': 'Close name editor',
   'moduleSwitcher.name.label': 'Module name',
   'moduleSwitcher.name.required': 'Enter a module name.',
-  'moduleSwitcher.name.cancel': 'Cancel',
   'moduleSwitcher.name.readFailed': 'Failed to read module name',
   'moduleSwitcher.name.saveFailed': 'Failed to save module name',
   'moduleSwitcher.name.reload': 'Reload',
@@ -226,7 +303,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'moduleSwitcher.open.label': 'Open module folder',
   'moduleSwitcher.open.aria': 'Open module folder: {name}',
   'moduleSwitcher.delete.confirm': 'Confirm delete',
-  'moduleSwitcher.delete.cancel': 'Cancel',
   'moduleSwitcher.delete.hint': 'Delete the user-directory copy; the built-in template can still recreate it',
   'moduleSwitcher.delete.aria': 'Delete module: {name}',
   'moduleSwitcher.notice.imported': 'Module {id} imported; turn on its card switch to enable it',
@@ -246,7 +322,10 @@ const EN_CORE: Record<keyof typeof ZH_CORE, string> = {
   'moduleSwitcher.notice.enableFailed': 'Failed to toggle the module enable state: {reason}',
 }
 
-const ZH: Record<PromptToolLocaleKey, string> = { ...ZH_CORE, ...PARAMS_ZH, ...PROMPTS_ZH, ...CARDS_ZH, ...TRIGGERS_ZH, ...RULES_ZH, ...DIAGNOSTIC_ZH }
+const ZH: Record<PromptToolLocaleKey, string> = {
+  ...ZH_CORE, ...PARAMS_ZH, ...PROMPTS_ZH, ...CARDS_ZH, ...TRIGGERS_ZH, ...RULES_ZH, ...DIAGNOSTIC_ZH,
+  ...Object.fromEntries(CAPABILITY_CATALOG.map(({ use, title }) => [`capability.title.${use}`, title])),
+}
 const EN: Record<PromptToolLocaleKey, string> = { ...EN_CORE, ...PARAMS_EN, ...PROMPTS_EN, ...CARDS_EN, ...TRIGGERS_EN, ...RULES_EN, ...DIAGNOSTIC_EN }
 
 interface PromptToolLocaleRegistry {
@@ -264,7 +343,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-const PROMPT_TOOL_DICTS: { zh: Record<PromptToolLocaleKey, string>; en: Record<PromptToolLocaleKey, string> } = {
+export const PROMPT_TOOL_DICTS: { zh: Record<PromptToolLocaleKey, string>; en: Record<PromptToolLocaleKey, string> } = {
   zh: ZH,
   en: EN,
 }

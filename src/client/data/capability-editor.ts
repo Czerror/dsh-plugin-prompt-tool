@@ -1,5 +1,6 @@
 import { capabilityDefinition, capabilityOptionKind, parseCapabilities, type CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
 import type { ModuleCapabilitySnapshot } from '../../shared/bridge-contract.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { pendingPublication, beginLatest, isLatest, type Publication } from './resource-track.ts'
 import { deepEqual } from './dirty-state.ts'
 
@@ -24,14 +25,14 @@ function rowOf({ with: values, ...entry }: CapabilityDeclaration): CapabilityRow
   return { ...entry, options }
 }
 
-function declarationOf({ options, ...entry }: CapabilityRow): CapabilityDeclaration {
+function declarationOf({ options, ...entry }: CapabilityRow, t: PromptToolTranslate): CapabilityDeclaration {
   if (entry.mode === 'inherit' || entry.mode === 'disable') return entry
   const definition = capabilityDefinition(entry.use)
   const values: Record<string, unknown> = {}
   for (const [key, text] of Object.entries(options)) {
     const kind = capabilityOptionKind(definition, key)
     try { values[key] = kind === 'presentation' || kind === 'string' ? text : JSON.parse(text) }
-    catch { throw new TypeError(entry.use + '.' + key + ' 需要有效的 JSON 值') }
+    catch { throw new TypeError(t('capability.invalidJson', { option: `${entry.use}.${key}` })) }
   }
   return Object.keys(values).length ? { ...entry, with: values } : entry
 }
@@ -75,7 +76,7 @@ export class CapabilityEditor {
     this.error = ''
   }
 
-  beginWrite(retry: boolean): Write | undefined {
+  beginWrite(retry: boolean, t: PromptToolTranslate): Write | undefined {
     if (!this.snapshot || this.reading || this.writing) return
     const { revision, modules } = this.snapshot
     const owner = this.draft
@@ -83,7 +84,7 @@ export class CapabilityEditor {
     if (!retry && (!owner || this.conflict)) return
     this.saved = false
     this.error = ''
-    const capabilities = owner && !retry ? parseCapabilities(owner.entries.map(declarationOf), modules) : undefined
+    const capabilities = owner && !retry ? parseCapabilities(owner.entries.map(row => declarationOf(row, t)), modules) : undefined
     this.writing = { revision, owner, capabilities }
     return this.writing
   }

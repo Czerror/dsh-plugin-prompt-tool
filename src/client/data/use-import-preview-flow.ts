@@ -3,24 +3,25 @@ import type { StConversionReport, StOrderGroupCandidate } from '../../shared/bri
 import { MAX_BRIDGE_BODY_BYTES } from '../../shared/bridge-contract.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ImportChoices, ImportKind } from '../../shared/asset-transfer.ts'
 import type { ImportOrderCandidates, ImportPreviewState } from '../prompt-tool-types.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { bridgeCall, bridgeUpload, errorMessage } from './bridge-client.ts'
 import { readPublication } from '../../shared/publication.ts'
 import { importPublicationRequest } from './asset-import.ts'
 
-function readFile(file: File, encoding: 'text' | 'base64'): Promise<string> {
+function readFile(file: File, encoding: 'text' | 'base64', t: PromptToolTranslate): Promise<string> {
   if (encoding === 'text') return file.text()
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {
       const result = reader.result
       if (typeof result !== 'string') {
-        reject(new Error(`读取文件失败：${file.name}`))
+        reject(new Error(t('assetImport.readFailed', { name: file.name })))
         return
       }
       const comma = result.indexOf(',')
       resolve(comma >= 0 ? result.slice(comma + 1) : '')
     }
-    reader.onerror = () => reject(reader.error ?? new Error(`读取文件失败：${file.name}`))
+    reader.onerror = () => reject(reader.error ?? new Error(t('assetImport.readFailed', { name: file.name })))
     reader.readAsDataURL(file)
   })
 }
@@ -28,10 +29,11 @@ function readFile(file: File, encoding: 'text' | 'base64'): Promise<string> {
 async function readImportFiles(
   files: readonly File[],
   encoding: 'text' | 'base64',
+  t: PromptToolTranslate,
 ): Promise<AssetFile[]> {
   return Promise.all(files.map(async (file) => ({
     path: file.webkitRelativePath || file.name,
-    content: await readFile(file, encoding),
+    content: await readFile(file, encoding, t),
     encoding: encoding === 'text' ? 'utf8' : 'base64',
   })))
 }
@@ -54,7 +56,7 @@ interface ImportFlowHandlers {
   commit: (preview: ImportPreviewState) => Promise<ImportCommitResult>
   onCommitted?: (label?: string) => Promise<void> | void
   onError: (message: string, stale: boolean) => void
-  directoryTooLarge: string
+  t: PromptToolTranslate
 }
 interface ImportProgress { index: number; total: number; imported: number; skipped: number; failed: number; failures: string[] }
 const emptyProgress: ImportProgress = { index: 0, total: 0, imported: 0, skipped: 0, failed: 0, failures: [] }
@@ -91,7 +93,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     source.current = undefined
     if (imageUrl.current !== undefined) URL.revokeObjectURL(imageUrl.current)
     imageUrl.current = undefined
-    if (id !== undefined) void bridgeCall('assetRelease', { sourceId: id })
+    if (id !== undefined) void bridgeCall(api.current.t, 'assetRelease', { sourceId: id })
   }, [])
   useEffect(() => {
     alive.current = true
@@ -111,17 +113,17 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
         const first = batch[0]
         if (first instanceof File) {
           if (batch.length === 1 && !first.webkitRelativePath) {
-            const uploaded = await bridgeUpload(first, first.name)
-            if (!uploaded.ok) throw new Error(uploaded.message)
+            const uploaded = await bridgeUpload(api.current.t, first, first.name)
+            if (!uploaded.ok) throw new Error(uploaded.message ?? api.current.t('store.bridgeUnavailable'))
             if (!alive.current || seq !== sequence.current) {
-              void bridgeCall('assetRelease', { sourceId: uploaded.value.sourceId })
+              void bridgeCall(api.current.t, 'assetRelease', { sourceId: uploaded.value.sourceId })
               return
             }
             source.current = { sourceId: uploaded.value.sourceId }
           } else {
             const files = batch as File[]
-            if (files.reduce((total, file) => total + Math.ceil(file.size / 3) * 4 + file.webkitRelativePath.length * 6 + 128, 4096) >= MAX_BRIDGE_BODY_BYTES) throw new Error(api.current.directoryTooLarge)
-            const entries = await readImportFiles(files, 'base64')
+            if (files.reduce((total, file) => total + Math.ceil(file.size / 3) * 4 + file.webkitRelativePath.length * 6 + 128, 4096) >= MAX_BRIDGE_BODY_BYTES) throw new Error(api.current.t('assetImport.directoryTooLarge'))
+            const entries = await readImportFiles(files, 'base64', api.current.t)
             if (!alive.current || seq !== sequence.current) return
             source.current = { files: entries }
           }
@@ -267,7 +269,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     if (submitting.current || result.current === undefined) return
     submitting.current = true
     try {
-      const response = await bridgeCall('importModulePackage', importPublicationRequest(result.current))
+      const response = await bridgeCall(api.current.t, 'importModulePackage', importPublicationRequest(result.current))
       if (!alive.current) return
       if (!response.ok) { setRefreshError(response.message ?? ''); return }
       const next = readPublication(response.value)

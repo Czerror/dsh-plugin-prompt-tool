@@ -2,6 +2,7 @@ import type { CompactRulesSnapshot, RuleDefinition, RuleEdit, RuleRevisions, Rul
 import type { BridgeResult } from './bridge-client.ts'
 import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest, acceptPublication, mergeDraft, isVersionConflict, refreshOnly, type DraftPublication } from './resource-track.ts'
 
@@ -101,6 +102,7 @@ function acceptRules(draft: RulesDraft, snapshot: RulesSnapshot): void {
   draft.remote = undefined
 }
 interface RuleEditorDependencies {
+  t: PromptToolTranslate
   onUnconfirmed?: () => void
   onRetriedCreate?: (snapshot: RulesSnapshot) => Promise<void>
   request: (body: RulesRequest) => Promise<BridgeResponse<'rules'>>
@@ -109,6 +111,7 @@ interface RuleEditorDependencies {
   changed: () => void
 }
 export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: RuleEditorDependencies) {
+  const { t } = deps
   const clearFailure = (): void => {
     draft.retry = undefined; draft.retrySave = undefined; draft.error = undefined; draft.errorCode = undefined
   }
@@ -125,7 +128,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   }
   const conflict = (snapshot: RulesSnapshot): false => {
     clearFailure()
-    draft.remote = snapshot; draft.retry = 'read'; draft.error = 'rules-conflict'; draft.loaded = true
+    draft.remote = snapshot; draft.retry = 'read'; draft.error = t('rules.conflict'); draft.loaded = true
     return false
   }
   const receive = (snapshot: RulesSnapshot, keepSaveFailure = false): boolean => {
@@ -171,10 +174,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   }
   const acceptCompactSent = (entries: RuleEntry[], snapshot: CompactRulesSnapshot): void => {
     const sent = entries[0]
-    if (!sent || sent.deleted || snapshot.rule.id !== sent.value.id) throw new Error('紧凑规则确认身份不匹配')
+    if (!sent || sent.deleted || snapshot.rule.id !== sent.value.id) throw new Error(t('rules.wrongIdentity'))
     const current = draft.entries.find(entry => entry.key === sent.key)
-    if (!current) throw new Error('紧凑规则确认目标已不存在')
-    if (![snapshot.ruleRevision, snapshot.definitionRevision, snapshot.settingsRevision, snapshot.variablesRevision].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value))) throw new Error('紧凑规则确认版本不合法')
+    if (!current) throw new Error(t('rules.missingTarget'))
+    if (![snapshot.ruleRevision, snapshot.definitionRevision, snapshot.settingsRevision, snapshot.variablesRevision].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value))) throw new Error(t('rules.invalidRevision'))
     const value = mergeDraft(current.value, sent.value, snapshot.rule)
     const savedId = snapshot.rule.id
     draft.entries = draft.entries.map(entry => entry.key === sent.key ? { ...entry, previousId: savedId, value } : entry)
@@ -189,7 +192,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     clearFailure()
     draft.pending = { ...operation, checked: false, read: () => reconcile() }
     draft.retry = 'read'
-    draft.error = '保存结果待确认。连接恢复后将核对原模块。'
+    draft.error = t('rules.saveUnconfirmed')
     if (deps.onUnconfirmed) queueMicrotask(deps.onUnconfirmed)
     return false
   }
@@ -204,7 +207,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       if (request.createRule && ((!result.ok && result.code === 'module-not-declared' && request.expectedRulesAbsent)
         || (result.ok && validSnapshot(result.value) && draft.loaded && deepEqual(result.value.revisions, draft.revisions)))) {
         draft.pending = undefined; draft.retryCreate = pending.retryCreate
-        draft.retry = 'save'; draft.error = '原模块没有此次创建的改动，可重试创建。'
+        draft.retry = 'save'; draft.error = t('rules.createNotSaved')
         return false
       }
       if (!result.ok || !validSnapshot(result.value)) return false
@@ -212,7 +215,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       const remote = new Map(saved.rules.map(rule => [rule.id, rule]))
       const edits = request.edits ?? []
       if (request.createRule || request.activateRuleId) {
-        draft.error = '尚不能确认创建或跨模块选择的结果，请核对原模块。'
+        draft.error = t('rules.createUnconfirmed')
         return false
       }
       const matches = edits.every(({ previousId, rule }) =>
@@ -227,18 +230,18 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       draft.pending = undefined
       if (deepEqual(saved.revisions, draft.revisions)) {
         draft.retrySave = { target: pending.target, activateRuleId: request.activateRuleId }
-        draft.retry = 'save'; draft.error = '原模块仍为保存前版本，可重试。'
+        draft.retry = 'save'; draft.error = t('rules.canRetry')
         clearRevertedSave()
       } else {
-        draft.remote = saved; draft.retry = 'read'; draft.error = '原模块已变化，草稿仍保留。'
+        draft.remote = saved; draft.retry = 'read'; draft.error = t('rules.conflict')
       }
       return false
     } catch { return false }
     finally { draft.busy = undefined; deps.changed() }
   }
   const create = async (request: RulesRequest): Promise<BridgeResult<RulesSnapshot>> => {
-    if (draft.pending) return { ok: false, message: draft.error ?? '保存结果待确认' }
-    if (draft.busy !== undefined) return { ok: false, code: 'rules-busy', message: '规则正在读写，请稍后重试' }
+    if (draft.pending) return { ok: false, message: draft.error ?? t('rules.savePending') }
+    if (draft.busy !== undefined) return { ok: false, code: 'rules-busy', message: t('rules.busy') }
     const sequence = beginLatest(draft)
     const operation = { request, retryCreate: async () => {
       const result = await create(request)
@@ -257,7 +260,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         }
         draft.errorCode = result.code
         if (requiresRead(result)) draft.retry = 'read'
-        draft.error = result.message ?? result.code ?? 'rules-create-failed'
+        draft.error = result.message ?? result.code ?? t('rules.createFailed')
         return result
       }
       const value = result.value
@@ -286,8 +289,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     try {
       const result = await deps.request({ expectedModuleId: moduleId })
       if (!isLatest(draft, sequence)) return false
-      if (!result.ok) { clearFailure(); draft.retry = 'read'; draft.errorCode = result.code; draft.error = result.message ?? result.code ?? 'rules-read-failed'; return false }
-      if (!validSnapshot(result.value)) { clearFailure(); draft.retry = 'read'; draft.error = '规则读取应答无效'; return false }
+      if (!result.ok) { clearFailure(); draft.retry = 'read'; draft.errorCode = result.code; draft.error = result.message ?? result.code ?? t('rules.readFailed'); return false }
+      if (!validSnapshot(result.value)) { clearFailure(); draft.retry = 'read'; draft.error = t('rules.invalidRead'); return false }
       publication(result.value)
       return receive(result.value)
     } catch (error) { if (isLatest(draft, sequence)) { clearFailure(); draft.retry = 'read'; draft.error = String(error) }; return false }
@@ -331,7 +334,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       if (result.ok) {
         if (!validSnapshot(result.value)) {
           clearFailure()
-          draft.retry = 'read'; draft.error = '规则发布应答无效'; return false
+          draft.retry = 'read'; draft.error = t('rules.invalidPublication'); return false
         }
         receive(result.value, draft.retry === 'save'); publication(result.value)
       } else if (requiresRead(result)) {
@@ -342,7 +345,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         return false
       }
       if (!result.ok) {
-        draft.publicationError = result.message ?? result.code ?? 'rules-refresh-failed'
+        draft.publicationError = result.message ?? result.code ?? t('rules.publishFailed')
         return false
       }
       return !draft.publicationPending
@@ -389,7 +392,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         draft.retry = requiresRead(result) ? 'read' : 'save'
         draft.errorCode = result.code
         if (draft.retry === 'save') draft.retrySave = { target, activateRuleId }
-        draft.error = result.message ?? result.code ?? 'rules-save-failed'
+        draft.error = result.message ?? result.code ?? t('rules.saveFailed')
         clearRevertedSave()
         return false
       }
@@ -446,7 +449,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     }
     else if (draft.meta && draft.revisions) {
       acceptRules(draft, { rules: draft.saved, meta: draft.meta, revisions: draft.revisions, definitionRevision: draft.definitionRevision })
-      if (readRequired) { draft.retry = 'read'; draft.error = 'rules-conflict' }
+      if (readRequired) { draft.retry = 'read'; draft.error = t('rules.readBeforeRetry') }
     }
     draft.fields.clear(); changed()
   }

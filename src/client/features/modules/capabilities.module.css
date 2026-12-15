@@ -1,10 +1,4 @@
 .body {
-  --pt-text: var(--dsw-alias-label-primary);
-  --pt-muted: color-mix(in srgb, var(--pt-text) 72%, var(--dsw-alias-bg-layer-2));
-  --pt-fill: color-mix(in srgb, var(--pt-text) 5%, transparent);
-  --pt-hover: var(--dsw-alias-interactive-bg-hover);
-  --pt-focus: var(--dsw-alias-state-business-primary, currentColor);
-  --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
@@ -61,7 +55,7 @@
 .body :is(select, input, summary, pre):focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .status > strong { display: block; margin-block: 4px 6px; }
 .state { display: inline-block; padding: 1px 6px; border-radius: 5px; color: var(--pt-muted); background: color-mix(in srgb, currentColor 9%, transparent); }
-.state:is([data-state=mounted], [data-state=inherited], [data-state=saved]) { color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text)); }
+.state:is([data-state=mounted], [data-state=inherited], [data-state=saved]) { color: var(--pt-success); }
 .state[data-state=saved] { justify-self: start; }
 .state:is([data-state=waiting], [data-state=conflict], [data-state=unavailable]) { color: var(--pt-warn); }
 @media (pointer: coarse) {

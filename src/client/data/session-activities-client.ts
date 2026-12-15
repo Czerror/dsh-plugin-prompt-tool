@@ -11,7 +11,6 @@ import {
   type SessionActivityNavigateTarget,
   type SessionActivitySnapshotEvent,
 } from '../../shared/session-activities.ts'
-import { bridgeCall } from './bridge-client.ts'
 
 interface SessionActivityMessageEventLike {
   readonly data: string
@@ -26,7 +25,7 @@ interface SessionActivityEventSourceLike {
 interface SessionActivitiesClientOptions {
   readonly baseUrl?: string
   readonly createEventSource?: (url: string) => SessionActivityEventSourceLike
-  readonly stopItem?: (sessionId: string, itemId: string) => Promise<boolean>
+  readonly stopItem: (sessionId: string, itemId: string) => Promise<boolean>
   readonly onNavigate?: (target: SessionActivityNavigateTarget, sessionId: string) => void
   readonly formatProducerLabel?: (label: string) => string
   readonly baseDelayMs?: number
@@ -65,11 +64,6 @@ function defaultCreateEventSource(url: string): SessionActivityEventSourceLike |
   return typeof Factory === 'function' ? new Factory(url) : undefined
 }
 
-async function defaultStopItem(sessionId: string, itemId: string): Promise<boolean> {
-  const response = await bridgeCall('sessionActivityStop', { sessionId, itemId })
-  return response.ok && response.value.stopped === true
-}
-
 function buildItemDetails(
   item: SessionActivityItemSnapshot,
   formatProducerLabel?: (label: string) => string,
@@ -103,11 +97,10 @@ function buildItemDetails(
 }
 
 export function createSessionActivitiesClient(
-  options: SessionActivitiesClientOptions = {},
+  options: SessionActivitiesClientOptions,
 ): SessionActivitiesClient {
   const baseUrl = options.baseUrl ?? ''
   const createEventSource = options.createEventSource ?? defaultCreateEventSource
-  const stopItem = options.stopItem ?? defaultStopItem
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES
@@ -158,7 +151,7 @@ export function createSessionActivitiesClient(
         onStop = entry.stopCallbacks.get(item.id)
         if (onStop === undefined) {
           const itemId = item.id
-          onStop = () => stopItem(entry.sessionId, itemId)
+          onStop = () => options.stopItem(entry.sessionId, itemId)
           entry.stopCallbacks.set(item.id, onStop)
         }
       }

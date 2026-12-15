@@ -1,4 +1,5 @@
 import type { SessionModelFace, SessionModelSnapshot } from './host-api.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 
 interface SnapshotLike<T> {
   getSnapshot(): T
@@ -36,7 +37,7 @@ function projectionSelection(value: unknown): SessionModelSnapshot['selection'] 
   }
 }
 
-export function createSessionModelFace(sessions: SessionModelSessionsLike, selectModel: SessionModelSelectFn): SessionModelFace {
+export function createSessionModelFace(sessions: SessionModelSessionsLike, selectModel: SessionModelSelectFn, t: PromptToolTranslate): SessionModelFace {
   let cached: SessionModelSnapshot = { selectable: false }
   const snapshot = (): SessionModelSnapshot => {
     const sessionId = sessions.currentSessionId()
@@ -82,9 +83,9 @@ export function createSessionModelFace(sessions: SessionModelSessionsLike, selec
     },
     async select(selection) {
       const sessionId = sessions.currentSessionId()
-      if (sessionId === undefined) throw new Error('当前没有活动会话')
+      if (sessionId === undefined) throw new Error(t('store.noSession'))
       const result = await selectModel({ sessionId, ...selection })
-      if (!result.ok) throw new Error(`${result.error.code ?? 'session/model-unavailable'}: ${result.error.message ?? 'selectModel failed'}`)
+      if (!result.ok) throw new Error(`${result.error.code ?? 'session/model-unavailable'}: ${result.error.message ?? t('store.selectModelFailed')}`)
     },
   }
 }

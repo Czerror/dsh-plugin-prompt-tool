@@ -1,4 +1,5 @@
 import type { ToolsEditorDraft, ToolDraft, WorkspaceDrafts } from './workspace-drafts.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { acceptPublication, beginLatest, isLatest, refreshOnly } from './resource-track.ts'
@@ -8,8 +9,8 @@ export const createToolsEditorDraft = (): ToolsEditorDraft => ({
   publicationPending: false,
 })
 
-export const readCustomTools = (moduleId: string, undeclared: boolean) =>
-  undeclared ? undefined : bridgeCall('customTools', { expectedModuleId: moduleId }, moduleId)
+export const readCustomTools = (moduleId: string, undeclared: boolean, t: PromptToolTranslate) =>
+  undeclared ? undefined : bridgeCall(t, 'customTools', { expectedModuleId: moduleId }, moduleId)
 
 const asToolDraft = (value: unknown): ToolDraft =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ToolDraft : {}
@@ -157,12 +158,13 @@ export async function insertToolTemplateIntoDraft(
   drafts: WorkspaceDrafts,
   moduleId: string,
   spec: Record<string, unknown>,
+  t: PromptToolTranslate,
 ): Promise<'inserted' | 'duplicate' | 'failed'> {
   const draft = drafts.tools.get(moduleId) ?? createToolsEditorDraft()
   drafts.tools.set(moduleId, draft)
   const editor = createToolsEditor(moduleId, draft, {
-    reader: { load: () => readCustomTools(moduleId, false) },
-    request: body => bridgeCall('customTools', body, moduleId),
+    reader: { load: () => readCustomTools(moduleId, false, t) },
+    request: body => bridgeCall(t, 'customTools', body, moduleId),
     isCurrent: () => true,
     changed: () => draft.refresh?.(),
   })

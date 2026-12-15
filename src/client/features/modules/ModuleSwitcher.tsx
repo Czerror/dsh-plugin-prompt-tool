@@ -13,7 +13,7 @@ import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { ImportDialog } from '../../ui/ImportDialog.tsx'
+import { ImportDialog } from './ImportDialog.tsx'
 import { ModuleExportDialog } from './ModuleExportDialog.tsx'
 import { CapabilityDialog } from './CapabilityDialog.tsx'
 import { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
@@ -101,7 +101,7 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
     {error !== undefined && <span id={errorId} className={styles.configFieldHint} role="alert">{error}</span>}
     <span className={styles.inlineControls}>
       {error !== undefined && revision === undefined && <Button variant="outline" shape="pill" size="sm" disabled={busy} onClick={() => void reload()}>{t('moduleSwitcher.name.reload')}</Button>}
-      <Button ref={cancelRef} variant="outline" shape="pill" size="sm" disabled={busy} onClick={close}>{t('moduleSwitcher.name.cancel')}</Button>
+      <Button ref={cancelRef} variant="outline" shape="pill" size="sm" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
     </span>
     </div>
   </DialogSurface>
@@ -166,15 +166,15 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }
 
   const flow = useImportPreviewFlow({
-    directoryTooLarge: t('assetImport.directoryTooLarge'),
-    preview: (request) => previewAsset('importModulePackage', request),
+    t,
+    preview: (request) => previewAsset('importModulePackage', request, t),
     commit: async (preview) => {
       const targetId = preview.summary?.targetId
       if (preview.overwrite && targetId !== undefined) {
         if (poolDirty(store.editorDrafts, targetId)) return { ok: false, message: t('assetImport.draftBlocked') }
         if (store.dirtySwitches) return { ok: false, message: t('assetImport.draftBlocked') }
       }
-      return commitAsset('importModulePackage', preview)
+      return commitAsset('importModulePackage', preview, t)
     },
     onCommitted: async (label) => {
       if (!await store.moduleActions.refresh()) throw new Error(t('moduleSwitcher.notice.refreshFailed'))
@@ -207,14 +207,14 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       }
       setConfirmingDelete((current) => current?.id === id ? undefined : current)
     } else {
-      throw new Error(t('moduleSwitcher.notice.deleteFailed', { reason: res.message ?? 'settings bridge unavailable' }))
+      throw new Error(t('moduleSwitcher.notice.deleteFailed', { reason: res.message ?? t('store.bridgeUnavailable') }))
     }
   }
 
   const duplicateModule = async (id: string): Promise<void> => {
     const res = await store.moduleActions.duplicate(id)
     report(res, res.ok ? t('moduleSwitcher.notice.duplicated', { id: res.value.id }) : '',
-      res.ok ? '' : t('moduleSwitcher.notice.duplicateFailed', { reason: res.message ?? 'settings bridge unavailable' }),
+      res.ok ? '' : t('moduleSwitcher.notice.duplicateFailed', { reason: res.message ?? t('store.bridgeUnavailable') }),
       () => store.moduleActions.retryDuplicate(id))
   }
 
@@ -223,7 +223,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     if (res.ok) {
       store.showNotice('ok', t('moduleSwitcher.notice.opened', { path: res.value.path }))
     } else {
-      store.showNotice('error', t('moduleSwitcher.notice.openFailed', { reason: res.message ?? 'settings bridge unavailable' }))
+      store.showNotice('error', t('moduleSwitcher.notice.openFailed', { reason: res.message ?? t('store.bridgeUnavailable') }))
     }
   }
 
@@ -234,7 +234,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       const res = await store.moduleActions.clone(id, autoSuffix)
       if (res.ok) setPickerOpen(false)
       report(res, res.ok ? t('moduleSwitcher.notice.cloned', { id: res.value.id }) : '',
-        res.ok ? '' : t('moduleSwitcher.notice.cloneFailed', { reason: res.message ?? 'settings bridge unavailable' }),
+        res.ok ? '' : t('moduleSwitcher.notice.cloneFailed', { reason: res.message ?? t('store.bridgeUnavailable') }),
         () => store.moduleActions.retryClone(res.ok ? res.value.id : id))
     } finally { creatingRef.current = false; setCreating(false) }
   }
@@ -306,16 +306,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           : visibleModules.map(renderCard)}
       </div>
       </div>}
-      {importOpen && <ImportDialog t={t} {...flow} targets={modules}
-        onFiles={(files) => { void flow.run(files) }} onChoices={flow.updateChoices} onConfirm={() => { void flow.confirm() }}
-        onClose={() => { flow.cancel(); setImportOpen(false) }} onReset={flow.cancel} onSkip={flow.skip} onEnd={flow.end}
-        onRepreview={() => { void flow.repreview() }} onRefresh={() => { void flow.retryRefresh() }}
-        publication={flow.publication} onRetryPublication={() => { void flow.retryPublication() }}
-        onUse={flow.resultLabel === undefined ? undefined : () => {
-          if (flow.resultLabel !== undefined) props.onBrowse(flow.resultLabel)
-          flow.cancel()
-          setImportOpen(false)
-        }} />}
+      {importOpen && <ImportDialog t={t} flow={flow} targets={modules} onUse={props.onBrowse}
+        onClose={() => { flow.cancel(); setImportOpen(false) }} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} writeBack={exportTarget.writeBack} onClose={() => setExportTarget(undefined)} />}
       {capabilityTarget && <CapabilityDialog key={capabilityTarget} moduleId={capabilityTarget} t={t} store={store}
         enabled={modulesEnabled && modules.some(module => module.id === capabilityTarget && module.enabled)}
@@ -323,7 +315,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         onClose={() => setCapabilityTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
-        confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('moduleSwitcher.delete.cancel')}
+        confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('common.cancel')}
         onConfirm={() => deleteModule(deleteTarget.id)} onCancel={() => setConfirmingDelete(undefined)} />}
       {nameTarget && <ModuleNameEditor key={nameTarget.id} module={nameTarget} actions={store.moduleActions} t={t}
         onClose={() => setNameTarget(undefined)} onSaved={publication => {
@@ -335,7 +327,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           } else store.showNotice('ok', t('moduleSwitcher.name.saved'))
         }} />}
       {pickerOpen && (
-        <DialogSurface title={t('moduleSwitcher.dialog.title')} closeLabel={t('moduleSwitcher.dialog.close')} onClose={() => { if (!creatingRef.current) setPickerOpen(false) }}>
+        <DialogSurface title={t('moduleSwitcher.new')} closeLabel={t('moduleSwitcher.dialog.close')} onClose={() => { if (!creatingRef.current) setPickerOpen(false) }}>
           <button type="button" className={styles.templateModalItem} disabled={creating} onClick={() => void createBlankModule()}>
             <strong>{t('moduleSwitcher.custom.title')}</strong>
             <small>{t('moduleSwitcher.custom.detail')}</small>

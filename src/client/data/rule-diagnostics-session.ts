@@ -1,5 +1,6 @@
 import type { RuleDiagnosticRecord, ContextActivationDiagnosticRecord, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall } from './bridge-client.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { countEnabledConfigs } from '../../shared/module-config-order.ts'
 
 export type PreStepView = 'all' | 'included' | 'excluded'
@@ -36,7 +37,7 @@ const initial = (): RuleDiagnosticsSnapshot => ({
   busy: false, status: 'idle', unavailableCount: 0, dropped: 0, configs: undefined, records: [],
 })
 
-export function createRuleDiagnosticsSession(): RuleDiagnosticsSession {
+export function createRuleDiagnosticsSession(t: PromptToolTranslate): RuleDiagnosticsSession {
   let snapshot = initial()
   let generation = 0
   let busy: Promise<boolean> | undefined
@@ -51,18 +52,18 @@ export function createRuleDiagnosticsSession(): RuleDiagnosticsSession {
     if (busy !== undefined) return busy
     const requestGeneration = generation
     publish({ ...snapshot, busy: true, status: 'running', error: undefined })
-    const ruleRead = bridgeCall('ruleDiagnostics')
-    const contextRead = sessionId === undefined ? Promise.resolve(undefined) : bridgeCall('contextActivationDiagnostics', { sessionId })
+    const ruleRead = bridgeCall(t, 'ruleDiagnostics')
+    const contextRead = sessionId === undefined ? Promise.resolve(undefined) : bridgeCall(t, 'contextActivationDiagnostics', { sessionId })
     busy = Promise.all([ruleRead, contextRead]).then(([result, contextResult]) => {
       if (disposed || requestGeneration !== generation) return false
       if (sessionId !== undefined && contextResult !== undefined) {
         const previous = snapshot.context?.sessionId === sessionId ? snapshot.context : undefined
         publish({ ...snapshot, context: contextResult.ok
           ? { sessionId, preStep: contextResult.value.preStep, records: Array.isArray(contextResult.value.records) ? contextResult.value.records : [], truncated: contextResult.value.truncated === true, diagnosedAt: Date.now() }
-          : { sessionId, preStep: previous?.preStep, records: previous?.records ?? [], truncated: previous?.truncated ?? false, diagnosedAt: previous?.diagnosedAt, error: contextResult.message ?? '诊断失败' } })
+          : { sessionId, preStep: previous?.preStep, records: previous?.records ?? [], truncated: previous?.truncated ?? false, diagnosedAt: previous?.diagnosedAt, error: contextResult.message ?? t('diagnostics.contextFailed') } })
       }
       if (!result.ok) {
-        publish({ ...snapshot, status: 'error', error: result.message ?? '诊断失败' })
+        publish({ ...snapshot, status: 'error', error: result.message ?? t('diagnostics.rulesFailed') })
         return false
       }
       const records = result.value.records

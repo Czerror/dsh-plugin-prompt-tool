@@ -51,12 +51,12 @@ function useCustomToolsEditor(props: {
   const active = useRef(true)
   const refreshRef = useRef<() => void>(() => {})
   const owner = useMemo(() => createToolsEditor(moduleId ?? '', editor, {
-    reader: { load: () => readCustomTools(moduleId ?? '', undeclared) },
-    request: (body) => bridgeCall('customTools', body, moduleId ?? ''),
+    reader: { load: () => readCustomTools(moduleId ?? '', undeclared, t) },
+    request: (body) => bridgeCall(t, 'customTools', body, moduleId ?? ''),
     isCurrent: () => active.current,
     changed: () => refreshRef.current(),
     onDeclared: props.onDeclared,
-  }), [editor, moduleId, undeclared, props.onDeclared])
+  }), [editor, moduleId, undeclared, props.onDeclared, t])
   const refresh = useCallback((): void => {
     renderTools(editor.tools)
     renderSelected(editor.selected)
@@ -136,7 +136,7 @@ function useCustomToolsEditor(props: {
         <h4><IconToolsOutlineRegular />{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
         <Button ref={createButton} disabled={disabled || saving} data-action-hint=""
           aria-label={t('main.newBlankTool')} onClick={createTool}>
-          <IconAddOutlineRegular />{t('main.newBlankToolButton')}
+          <IconAddOutlineRegular />{t('configList.create')}
         </Button>
         {props.onChooseTemplate !== undefined && <Button variant="outline" disabled={disabled || saving}
           aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""

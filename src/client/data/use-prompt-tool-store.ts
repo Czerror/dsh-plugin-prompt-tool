@@ -1,4 +1,5 @@
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { PromptToolTranslate } from '../locales.ts'
 import type { EngineMeta } from '../prompt-tool-types.ts'
 import type { PromptToolHostApi } from './host-api.ts'
 import { bridgeCall, errorMessage } from './bridge-client.ts'
@@ -10,19 +11,19 @@ import {
   type Fields,
   type HostDefaultModel,
 } from './prompt-tool-fields.ts'
-import { shouldReloadAfterModuleSave } from './dirty-state.ts'
+import { deepEqual, shouldReloadAfterModuleSave } from './dirty-state.ts'
 import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
-import { invalidateRules } from './rule-drafts.ts'
+import { invalidateRules, rulesDirty } from './rule-drafts.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
-import { isVersionConflict, refreshOnly } from './resource-track.ts'
+import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
-import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey, MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
+import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
 import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
@@ -42,7 +43,6 @@ import type {
 export interface PromptToolSettingsTransport {
   scope: ConfigForm<Record<string, unknown>>
   saved(): void
-  rejected(): string
 }
 
 import type { ModuleVariablesView } from './module-variables.ts'
@@ -67,8 +67,8 @@ export type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesP
   releaseInstructions(sessionId?: string): void
 }
 
-export function createPromptToolStore(api: PromptToolHostApi, settings: PromptToolSettingsTransport) {
-  let active = false
+export function createPromptToolStore(api: PromptToolHostApi, settings: PromptToolSettingsTransport, t: PromptToolTranslate) {
+  const consumers = new Map<string | undefined, number>()
   let disposed = false
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {
@@ -175,12 +175,12 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     publishDrafts()
   }
   const enqueueModuleTask = <T,>(moduleId: string | undefined, task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(async () => {
-    if (moduleId === undefined) throw new Error(NO_SUBJECT_MESSAGE)
+    if (moduleId === undefined) throw new Error(t('store.noSubject'))
     return task()
   })
   const enqueueRuleTask = <T,>(task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(task)
   const reconcileRules = () => {
-    if (!active || !api.isConnected() || document.visibilityState !== 'visible') return
+    if (!consumers.size || !api.isConnected() || document.visibilityState !== 'visible') return
     for (const draft of editorDrafts.rules.values()) if (draft.pending) void draft.pending.read()
   }
 
@@ -190,6 +190,11 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     invalidate()
   }
 
+  const showPublication = (publication: Publication, success: string) => {
+    if (publication.pending) showNotice('error', publication.error || t('publication.pending'))
+    else showNotice('ok', success)
+  }
+
   const clearNotice = () => {
     notice = ''
     invalidate()
@@ -197,10 +202,9 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
 
   const contexts = new Map<string | undefined, ReturnType<typeof createWorkspaceInstructions>>()
   const policyState = createInstructionPolicyState(() => contexts.forEach(context => context.changed()))
-  const consumers = new Map<string | undefined, number>()
   const instructionsFor = (sessionId?: string) => {
     let context = contexts.get(sessionId)
-    if (!context) { context = createWorkspaceInstructions(sessionId, showNotice, policyState, notify); contexts.set(sessionId, context) }
+    if (!context) { context = createWorkspaceInstructions(sessionId, showNotice, policyState, notify, t); contexts.set(sessionId, context) }
     return context
   }
 
@@ -212,7 +216,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       invalidate()
       return
     }
-    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall('moduleVariables', body, moduleId))
+    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
     invalidate()
     await pending
     invalidate()
@@ -231,9 +235,12 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     void refreshVariables(moduleId, scope)
   }
 
+  let refreshModels = false
   const loadModels = async (): Promise<void> => {
-    const res = await bridgeCall('models')
-    if (res.ok) setModelCatalog(res.value.modelCatalog ?? {})
+    const request = bridgeCall(t, 'models', refreshModels ? { refresh: true } : undefined)
+    refreshModels = false
+    const res = await request
+    if (!disposed && res.ok) setModelCatalog(res.value.modelCatalog ?? {})
   }
 
   const reasoningRequested = new Set<string>()
@@ -248,7 +255,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     if (reasoningRequested.has(key)) return
     reasoningRequested.add(key)
     void (async () => {
-      const res = await bridgeCall('modelReasoning', { provider, model })
+      const res = await bridgeCall(t, 'modelReasoning', { provider, model })
       if (!res.ok) return
       modelReasoning = { ...modelReasoning, [key]: res.value.reasoning }
       invalidate()
@@ -256,7 +263,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
 
   const load = async (options?: { silent?: boolean; sessionId?: string }) => {
-    if (!active) return fields
+    if (!consumers.size) return fields
     if (loadInFlight) return loadInFlight
     const operation = (async (): Promise<Fields> => {
       const seq = ++loadSeq
@@ -268,15 +275,15 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       try {
         const instructionSnapshot = instructionEditor?.getPool()
         const policySnapshot = instructionEditor?.getPolicy()
-        const boot = await bridgeCall('bootstrap', sessionId === undefined ? {} : { sessionId })
+        const boot = await bridgeCall(t, 'bootstrap', sessionId === undefined ? {} : { sessionId })
         if (seq !== loadSeq) return EMPTY_FIELDS
         if (!boot.ok) {
-          showNotice('error', '读取配置失败：' + (boot.message ?? 'bootstrap unavailable'))
+          showNotice('error', t('store.bootFailed', { reason: boot.message ?? t('store.bridgeUnavailable') }))
           return EMPTY_FIELDS
         }
         if (boot.meta !== undefined && metaRequest === metaSeq) publishMeta(boot.meta.meta)
         if (instructionEditor && policySnapshot && consumers.has(sessionId) && contexts.get(sessionId)?.editor === instructionEditor) {
-          const policyRes = await bridgeCall('instructionsPolicy')
+          const policyRes = await bridgeCall(t, 'instructionsPolicy')
           if (seq !== loadSeq) return EMPTY_FIELDS
           if (instructionEditor.getPool() === instructionSnapshot && contexts.get(sessionId)?.editor === instructionEditor) {
             contexts.get(sessionId)!.ingest({ instructions: boot.instructions, promptConfigs: boot.promptConfigs, policyResult: policyRes, expectPolicy: policySnapshot })
@@ -310,7 +317,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         hasLoaded = true
         return fields
       } catch (error) {
-        if (seq === loadSeq && previousDraftVersion === draftVersion) showNotice('error', '读取失败：' + errorMessage(error))
+        if (seq === loadSeq && previousDraftVersion === draftVersion) showNotice('error', t('store.readFailed', { reason: errorMessage(error) }))
         return EMPTY_FIELDS
       } finally {
         if (seq === loadSeq && !options?.silent) { loading = false; invalidate() }
@@ -321,30 +328,32 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
 
   const openWorkspace = async (sessionId?: string) => {
+    if (disposed) return
     const context = instructionsFor(sessionId)
+    const first = !consumers.size
     consumers.set(sessionId, (consumers.get(sessionId) ?? 0) + 1)
+    if (first) {
+      reconcileRules()
+      void loadModels()
+    }
     if (!hasLoaded) await load({ sessionId })
-    if (active && consumers.has(sessionId)) await context.ensure()
+    if (consumers.has(sessionId) && contexts.get(sessionId) === context) await context.ensure()
   }
 
   const releaseInstructions = (sessionId?: string) => {
-    const count = consumers.get(sessionId) ?? 0
-    if (count > 1) { consumers.set(sessionId, count - 1); return }
-    consumers.delete(sessionId)
-    const context = contexts.get(sessionId)
-    if (context?.hasDraft()) context.invalidate()
-    else contexts.delete(sessionId)
-  }
-
-  const setActive = (next: boolean) => {
-    if (disposed || active === next) return
-    active = next
-    if (!active) return
-    reconcileRules()
-    void loadModels()
+    // A replacement surface may already have rendered with this context before its effect attaches.
+    queueMicrotask(() => {
+      const count = consumers.get(sessionId) ?? 0
+      if (count > 1) { consumers.set(sessionId, count - 1); return }
+      consumers.delete(sessionId)
+      const context = contexts.get(sessionId)
+      if (context?.hasDraft()) context.invalidate()
+      else contexts.delete(sessionId)
+    })
   }
 
   const paramDeps: ParamEditorDependencies = {
+    t,
     isPresent: assembledModule,
     declares: moduleId => sectionDeclared(moduleId, 'params', 'layerSettings'),
     canEdit: editableSubject,
@@ -371,33 +380,33 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
 
   const saveModuleVariables = async (moduleId: string, next?: Record<string, string>, enabledOverride?: boolean): Promise<boolean> => {
     if (!editableSubject(moduleId)) {
-      showNotice('error', NO_SUBJECT_MESSAGE)
+      showNotice('error', t('store.noSubject'))
       return false
     }
     const scope = variablesScopes.get(moduleId) ?? 'module'
     const draft = variablesDraftFor(moduleId, scope)
     if (draft === undefined) {
-      showNotice('error', NO_SUBJECT_MESSAGE)
+      showNotice('error', t('store.noSubject'))
       return false
     }
     if (draft.baseline === undefined) {
-      showNotice('error', MODULE_PENDING_MESSAGE)
+      showNotice('error', t('store.modulePending'))
       return false
     }
     const previousValues = draft.variables
     const desired = { variables: { ...(next ?? draft.variables) }, enabled: enabledOverride ?? draft.enabled }
     return enqueueModuleTask(moduleId, async () => {
-      const baseline = draft.baseline
-      if (!baseline) throw new Error(MODULE_PENDING_MESSAGE)
       draft.saving = true
       invalidate()
       try {
-        const res = await saveModuleVariablesRequest(moduleId, baseline, desired, body => bridgeCall('moduleVariables', body, moduleId))
+        const baseline = draft.baseline
+        if (!baseline) throw new Error(t('store.modulePending'))
+        const res = await saveModuleVariablesRequest(moduleId, baseline, desired, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
         draft.baseline = res.baseline
         if (next !== undefined && draft.variables === previousValues) draft.variables = { ...next }
         draft.error = res.publicationError ?? ''
-        if ((variablesScopes.get(moduleId) ?? 'module') === scope) showNotice(res.publicationError ? 'error' : 'ok', res.publicationError ?? '变量已保存')
-        return !res.publicationError
+        if ((variablesScopes.get(moduleId) ?? 'module') === scope) showPublication(readPublication(res.baseline), t('store.variablesSaved'))
+        return !res.baseline.publicationPending
       } catch (error) {
         if (isVersionConflict(error)) await refreshVariables(moduleId, scope)
         draft.error = errorMessage(error)
@@ -409,7 +418,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
 
   const retryModuleVariablesPublication = async (moduleId: string): Promise<boolean> => {
     if (!editableSubject(moduleId)) {
-      showNotice('error', NO_SUBJECT_MESSAGE)
+      showNotice('error', t('store.noSubject'))
       return false
     }
     const scope = variablesScopes.get(moduleId) ?? 'module'
@@ -420,12 +429,12 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         await refreshVariables(moduleId, scope)
         return !draft.error
       }
-      const result = await retryModuleVariablesPublicationRequest(moduleId, draft.baseline, body => bridgeCall('moduleVariables', body, moduleId))
+      const result = await retryModuleVariablesPublicationRequest(moduleId, draft.baseline, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
       draft.baseline = result.baseline
       draft.error = result.publicationError ?? ''
       invalidate()
-      if ((variablesScopes.get(moduleId) ?? 'module') === scope) showNotice(result.publicationError ? 'error' : 'ok', result.publicationError ?? '变量发布已完成')
-      return !result.publicationError
+      if ((variablesScopes.get(moduleId) ?? 'module') === scope) showPublication(readPublication(result.baseline), t('publication.done'))
+      return !result.baseline.publicationPending
     }).catch(error => { showNotice('error', errorMessage(error)); return false })
   }
 
@@ -459,7 +468,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         revision = latest.revision
         if (!accepted) {
           if (latest.status === 'ready') savedModulesEnabled = fieldsFromView(latest).modulesEnabled
-          throw new Error(settings.rejected())
+          throw new Error(t('settings.saveRejected'))
         }
         settings.saved()
         savedModulesEnabled = modulesEnabled
@@ -473,51 +482,62 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     })
   }
 
-  const changeModuleCapability = (moduleId: string, action: 'create' | 'remove', id: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
+  const changeModuleCapability = (moduleId: string, action: 'create' | 'remove', id: string): Promise<{ ok: boolean; publication?: Publication }> => {
     if (!editableSubject(moduleId)) {
-      showNotice('error', NO_SUBJECT_MESSAGE)
+      showNotice('error', t('store.noSubject'))
       return Promise.resolve({ ok: false })
     }
     return moduleSaveQueue.enqueue(async () => {
-      const result = await bridgeCall('moduleCapability', { action, capabilityId: id, expectedModuleId: moduleId }, moduleId)
+      const result = await bridgeCall(t, 'moduleCapability', { action, capabilityId: id, expectedModuleId: moduleId }, moduleId)
       if (!result.ok) {
-        showNotice('error', '引擎能力变更失败：' + (result.message ?? 'settings bridge unavailable'))
+        showNotice('error', t('store.capabilityChangeFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return { ok: false }
       }
       const publication = readPublication(result.value)
       await load({ silent: true })
-      showNotice(publication.pending ? 'error' : 'ok', publication.error ?? (action === 'remove' ? '已移除引擎能力：' + id : '已装配引擎能力：' + id))
+      showPublication(publication, t(action === 'remove' ? 'store.capabilityRemoved' : 'store.capabilityAdded', { id }))
       return { ok: true, publication }
     })
   }
-  const retryModuleCapability = (moduleId: string): Promise<{ ok: boolean; publication?: { pending: boolean; error?: string } }> => {
+  const retryModuleCapability = (moduleId: string): Promise<{ ok: boolean; publication?: Publication }> => {
     if (!editableSubject(moduleId)) {
-      showNotice('error', NO_SUBJECT_MESSAGE)
+      showNotice('error', t('store.noSubject'))
       return Promise.resolve({ ok: false })
     }
     return moduleSaveQueue.enqueue(async () => {
-      const result = await bridgeCall('moduleCapability', refreshOnly(moduleId), moduleId)
+      const result = await bridgeCall(t, 'moduleCapability', refreshOnly(moduleId), moduleId)
       if (!result.ok) {
-        showNotice('error', '能力发布重试失败：' + (result.message ?? 'settings bridge unavailable'))
+        showNotice('error', t('store.capabilityPublishFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return { ok: false }
       }
       const publication = readPublication(result.value)
-      showNotice(publication.pending ? 'error' : 'ok', publication.error ?? '能力发布已完成')
       await load({ silent: true })
+      showPublication(publication, t('publication.done'))
       return { ok: true, publication }
     })
   }
   const createModuleCapability = (moduleId: string, id: string) => changeModuleCapability(moduleId, 'create', id)
   const removeModuleCapability = (moduleId: string, id: string) => changeModuleCapability(moduleId, 'remove', id)
 
-  const refreshModules = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
+  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming = false): Promise<boolean> => {
     if (nameChange !== undefined) {
       const draft = editorDrafts.rules.get(nameChange.moduleId)
       if (draft !== undefined) { invalidateRules(draft, 'settings'); publishDrafts(nameChange.moduleId) }
     }
     const seq = ++metaSeq
-    const result = await bridgeCall('meta')
+    const result = await bridgeCall(t, 'meta')
     if (seq !== metaSeq || !result.ok) return false
+    if (resuming) {
+      if (!consumers.size || document.visibilityState !== 'visible') return false
+      if (!deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      for (const [id, draft] of editorDrafts.rules) {
+        if (!draft.loaded || draft.busy || draft.pending || draft.retry || draft.publicationPending
+          || draft.activationPending || draft.composing?.size || rulesDirty(draft)) continue
+        invalidateRules(draft, 'all')
+        publishDrafts(id)
+      }
+      return true
+    }
     if (nameChange !== undefined) {
       publishMeta({ ...meta, modules: result.value.meta.modules }, false)
       return true
@@ -528,15 +548,16 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     publishDrafts()
     return true
   }
-  const moduleActions = createModuleActions({ enqueue: enqueueRuleTask, refresh: refreshModules, changed: notify })
+  const moduleActions = createModuleActions({ t, enqueue: enqueueRuleTask, refresh: refreshModules, changed: notify })
   const createModule = (): Promise<string | undefined> => {
     return moduleActions.create().then(result => {
-      if (!result.ok) { showNotice('error', result.message ?? '新建模块失败'); return undefined }
-      if (result.refreshError !== undefined) showNotice('error', '模块已创建，但列表刷新失败；请重新打开工作台，不要重复创建。')
+      if (!result.ok) { showNotice('error', result.message ?? t('store.createFailed')); return undefined }
+      if (result.refreshError !== undefined) showNotice('error', t('moduleSwitcher.notice.refreshFailed'))
       return result.value.id
     })
   }
   const templateWriter = createTemplateRuleWriter({
+    t,
     drafts: editorDrafts, modules: () => meta.modules, changed: publishDrafts, markDeclared: markModuleDeclared,
     enqueue: enqueueRuleTask, actions: moduleActions,
     reconcileRules,
@@ -595,10 +616,28 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     }
   }
   return {
-    getSnapshot, subscribe, setActive,
+    getSnapshot, subscribe,
+    connectionReset() {
+      refreshModels = true
+      if (!consumers.size || document.visibilityState !== 'visible') return
+      reconcileRules()
+      void loadModels()
+    },
+    visibilityChanged() {
+      if (!consumers.size || document.visibilityState !== 'visible' || !api.isConnected()) return
+      reconcileRules()
+      if (refreshModels) void loadModels()
+      if (!hasLoaded || loadInFlight) return
+      for (const sessionId of consumers.keys()) {
+        const context = contexts.get(sessionId)
+        if (!context || context.editor.getPool().drafts.some(draft => draft.saving)) continue
+        context.invalidate()
+        void context.ensure()
+      }
+      void refreshModules(undefined, true)
+    },
     dispose() {
       disposed = true
-      active = false
       loadSeq++
       metaSeq++
       listeners.clear()

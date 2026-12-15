@@ -52,7 +52,7 @@ function DraftSummary({ before, after, disk, feedback, t, children }: {
     {expanded && <div className={css.changeList}>
       {groups.map(operation => <div key={operation}>
         <span>{t(`capability.preview.${operation}`)}</span>
-        <span>{changes[operation].map(use => capabilityDefinition(use).title).join(' · ')}</span>
+        <span>{changes[operation].map(use => t(`capability.title.${use}`)).join(' · ')}</span>
       </div>)}
       {disk && <><strong>{t('capability.disk')}</strong>
         <pre tabIndex={0} aria-label={t('capability.disk')}>{JSON.stringify(disk, null, 2)}</pre></>}
@@ -68,13 +68,14 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   remove: () => void
 }): ReactNode {
   const definition = capabilityDefinition(row.use)
+  const title = t(`capability.title.${row.use}`)
   const tools = row.tools ?? definition.tools
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
-  return <fieldset disabled={disabled} className={css.entry} aria-label={definition.title}>
+  return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
     <div className={css.heading}>
-      <strong>{definition.title}</strong>
+      <strong>{title}</strong>
       <span>{row.use}{definition.package && ' · ' + definition.package}</span>
-      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: definition.title })} onClick={remove}>
+      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
         <IconTrashOutlineRegular />
       </Button>
     </div>
@@ -172,7 +173,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
     if (disabled) return
     let write: typeof editor.writing
     try {
-      write = editor.beginWrite(retry)
+      write = editor.beginWrite(retry, t)
       if (!write) return
       publishDrafts(moduleId)
       const result = write.capabilities
@@ -217,7 +218,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
         </DraftSummary>}
         <div className={css.catalog}>
           <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
-            {choices.map(item => <option key={item.use} value={item.use}>{item.title} · {item.use}</option>)}
+            {choices.map(item => <option key={item.use} value={item.use}>{t(`capability.title.${item.use}`)} · {item.use}</option>)}
           </select>
           <Button icon variant="outline" data-action-hint="" aria-label={t('modules.addCapability')} disabled={disabled || !selected} onClick={() => {
             if (selected) edit([{ use: selected.use, options: {} }, ...rows])

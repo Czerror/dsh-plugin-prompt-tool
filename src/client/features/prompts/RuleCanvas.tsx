@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { EdgeFlow } from './EdgeFlow.tsx'
 import { createRouteFinder, layoutRoutePorts, roundedRoute, type RoutePoint, type RouteSegment } from './rule-canvas-routing.ts'
@@ -456,7 +456,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     measure()
     return () => resize.disconnect()
   }, [hasEdges, props.nodes, fileNodes])
-  const fit = (area: CanvasArea, automatic: boolean) => {
+  const fit = useCallback((area: CanvasArea, automatic: boolean) => {
     const { visible, base, stageWidth } = area
     const nodes = props.nodes.map(node => {
       const region = regions.get(node.id)
@@ -474,7 +474,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     return { ...view, scale: READABLE_SCALE,
       x: (rect.left + rect.right - (anchor.width ?? 216) * READABLE_SCALE) / 2 - point.x * READABLE_SCALE,
       y: (rect.top + rect.bottom - (anchor.height ?? 112) * READABLE_SCALE) / 2 - point.y * READABLE_SCALE }
-  }
+  }, [props.nodes, props.view, regions, fileNodes, selectedNodeId])
   const fitManually = () => {
     if (!area) return
     if (area.stageWidth <= 480 && !sameRect(area.visible, area.base)) {
@@ -508,7 +508,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const switchingNodes = previous.id === previous.ruleId && previous.id !== undefined && previous.id !== id && id === selectedNodeId
     const next = revealCanvasNode(node, props.view, area.spaces, switchingNodes)
     if (next !== props.view) props.onViewChange(next)
-  })
+  }, [area, byId, columns, fileNodes, fit, selectedNodeId, props.activeInstructionId, props.instructionFiles, props.nodes, props.onViewChange, props.view])
   const focusedNodeId = props.activeInstructionId === undefined ? selectedNodeId : undefined
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null

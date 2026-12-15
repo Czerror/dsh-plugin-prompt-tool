@@ -153,7 +153,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     return (await Promise.all(ownersRef.current.filter(owner => enabledIds.has(owner.moduleId)).map(owner => owner.editor.load(true)))).every(Boolean)
   })
   const recoveryIds = creationRecoveryIds ? creationRecoveryIds.slice(0, -1).split('\0') : []
-  const feedbackOwners = useModuleRuleEditors(store, [...ownerIds, ...recoveryIds])
+  const feedbackOwners = useModuleRuleEditors(store, [...ownerIds, ...recoveryIds], t)
   const owners = recoveryIds.length ? feedbackOwners.slice(0, ownerIds.length) : feedbackOwners
   const diagnosticOwner = owners.find(owner => owner.moduleId === diagnosticTarget?.moduleId)
   const diagnosticEntry = diagnosticOwner?.draft.entries.find(entry => !entry.deleted && (entry.previousId ?? entry.value.id) === diagnosticTarget?.ruleId)

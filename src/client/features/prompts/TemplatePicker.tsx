@@ -1,10 +1,10 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Button } from './Button.tsx'
-import { CanvasChoiceDialog } from './CanvasChoice.tsx'
-import type { PromptToolLocaleKey, PromptToolTranslate } from '../locales.ts'
-import css from './CanvasChoice.module.css'
-import styles from './controls.module.css'
-import type { PromptConfigTemplateEntry } from '../prompt-tool-types.ts'
+import { Button } from '../../ui/Button.tsx'
+import { CanvasChoiceDialog } from '../../ui/CanvasChoice.tsx'
+import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
+import css from '../../ui/CanvasChoice.module.css'
+import styles from '../../ui/controls.module.css'
+import type { PromptConfigTemplateEntry } from '../../prompt-tool-types.ts'
 
 const TEMPLATE_LAYER_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'pre-step': 'templates.layer.pre-step',
@@ -23,7 +23,7 @@ export function TemplatePicker(props: {
   templates: PromptConfigTemplateEntry[]
   onPick: (entry: PromptConfigTemplateEntry) => void
   toolTemplates?: Array<{ file: string; spec: Record<string, unknown> }>
-  onPickTool?: (spec: Record<string, unknown>) => void
+  onPickTool: (spec: Record<string, unknown>) => void
   onClose: () => void
 }): ReactNode {
   const { t, templates, onPick, toolTemplates = [], onPickTool, onClose } = props
@@ -54,7 +54,7 @@ export function TemplatePicker(props: {
       onAccept={() => {
         if (visible.length + visibleTools.length !== 1) return
         if (visible[0]) onPick(visible[0])
-        else if (visibleTools[0]) onPickTool?.(visibleTools[0].spec)
+        else if (visibleTools[0]) onPickTool(visibleTools[0].spec)
       }}>
         {visible.length === 0 && visibleTools.length === 0 && <p role="status">{t('choice.noMatch')}</p>}
         {[...groups.entries()].map(([groupLayer, items]) => (
@@ -73,7 +73,7 @@ export function TemplatePicker(props: {
             <h3 id={`${id}-tools`}>{toolsTitle}</h3>
             {visibleTools.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem}
-                onClick={() => onPickTool?.(template.spec)}>
+                onClick={() => onPickTool(template.spec)}>
                 <strong>{template.file}</strong>
                 <small>{String(template.spec.name ?? template.spec.id ?? '')}</small>
               </button>
@@ -87,7 +87,6 @@ export function TemplatePicker(props: {
 export interface TemplateTargetListEntry {
   id: string
   name?: string
-  enabled?: boolean
 }
 
 const newModuleIdPreview = (templateId: string, existingIds: readonly string[]): string =>
@@ -96,10 +95,10 @@ const newModuleIdPreview = (templateId: string, existingIds: readonly string[]):
 export function TemplateTargetPicker(props: {
   t: PromptToolTranslate
   modules: readonly TemplateTargetListEntry[]
-  existingIds?: readonly string[]
+  existingIds: readonly string[]
   newModuleTemplate: string
   onPick: (moduleId: string, newlyCreated?: boolean) => void
-  onCreate?: () => Promise<string | undefined>
+  onCreate: () => Promise<string | undefined>
   onClose: () => void
 }): ReactNode {
   const { t, modules, onPick, onCreate, onClose } = props
@@ -111,7 +110,7 @@ export function TemplateTargetPicker(props: {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const submitNew = async (): Promise<void> => {
-    if (onCreate === undefined || submitting.current) return
+    if (submitting.current) return
     submitting.current = true
     setBusy(true); setFailed(false)
     try {
@@ -140,11 +139,11 @@ export function TemplateTargetPicker(props: {
     </div>
     <section className={css.group} aria-labelledby={id} data-template-new-module>
       <h3 id={id}>{t('rules.create.new')}</h3>
-      <p className={styles.configFieldHint}>{t('rules.create.newHint', { id: newModuleIdPreview(props.newModuleTemplate, props.existingIds ?? modules.map((module) => module.id)) })}</p>
+      <p className={styles.configFieldHint}>{t('rules.create.newHint', { id: newModuleIdPreview(props.newModuleTemplate, props.existingIds) })}</p>
       {failed && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
       <div className={styles.dialogFooter}>
-        <Button shape="pill" variant="outline" onClick={onClose}>{t('rules.create.cancel')}</Button>
-        <Button shape="pill" variant="primary" data-template-new-submit disabled={onCreate === undefined || busy}
+        <Button shape="pill" variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button shape="pill" variant="primary" data-template-new-submit disabled={busy}
           aria-label={t('rules.create.submit')} title={t('rules.create.submit')}
           onClick={() => { void submitNew() }}>{t('rules.create.submitButton')}</Button>
       </div>

@@ -2,7 +2,6 @@
   font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif);
   --pt-stage: light-dark(var(--pt-canvas), var(--dsw-alias-bg-base));
   --pt-floating-panel: var(--dsw-alias-bg-layer-1);
-  --pt-fill: color-mix(in srgb, var(--pt-text) 6%, var(--pt-floating-panel));
   --pt-floating-border: var(--pt-border);
   --pt-floating-shadow: 0 1px 3px color-mix(in srgb, var(--pt-shadow) 65%, transparent),
     0 6px 18px color-mix(in srgb, var(--pt-shadow) 52%, transparent);
