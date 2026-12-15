@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
+import { isVersionConflict } from '../../data/resource-track.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconFolderOpenOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
@@ -57,7 +58,7 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
       activeRef.current = false
       props.onSaved(result.publication ?? (result.refreshError === undefined ? undefined : { pending: true, error: t('moduleSwitcher.notice.refreshFailed') }))
     } else if (activeRef.current) {
-      if (result.code === 'module-name-conflict' || result.code === 'rules-conflict') setRevision(undefined)
+      if (isVersionConflict(result)) setRevision(undefined)
       setError(result.message ?? t('moduleSwitcher.name.saveFailed'))
       busyRef.current = false; setBusy(false)
     }
@@ -109,14 +110,13 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
 const ModelRuleWarning = memo(function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
   store: DraftsPort; t: PromptToolTranslate; moduleId: string; id: string; overridden: boolean
 }): ReactNode {
-  const subscribe = useCallback((listener: () => void) => store.subscribeDrafts(listener, moduleId), [store.subscribeDrafts, moduleId])
   const conflict = () => {
     const draft = store.editorDrafts.rules.get(moduleId)
     if (!draft?.loaded && draft?.invalidated !== 'settings') return overridden
     const revisions = draft.remote?.revisions ?? draft.revisions
     return revisions ? Object.hasOwn(revisions.rules, id) : overridden
   }
-  const visible = useSyncExternalStore(subscribe, conflict, conflict)
+  const visible = useSyncExternalStore(store.subscribe, conflict, conflict)
   return visible ? <p role="alert" className={css.warning}>{t('moduleSwitcher.modelRuleConflict', { id })}</p> : null
 })
 
@@ -132,8 +132,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
 }): ReactNode {
   const { store, t, open } = props
   const modulesEnabled = usePromptToolFields(store, value => value.modulesEnabled)
-  const { subscribeEnable, getEnableState } = store.moduleActions
-  const enableState = useSyncExternalStore(subscribeEnable, getEnableState, getEnableState)
+  const { getEnableState } = store.moduleActions
+  const enableState = useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const modules = store.meta.modules ?? []
   const templates = store.meta.builtinTemplates ?? []
   const [confirmingDelete, setConfirmingDelete] = useState<ModuleSummary>()

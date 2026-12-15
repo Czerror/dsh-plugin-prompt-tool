@@ -11,17 +11,19 @@ import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
-export interface ModuleFactsPort {
+interface StoreSubscription {
+  subscribe(listener: () => void): () => void
+}
+
+export interface ModuleFactsPort extends StoreSubscription {
   meta: EngineMeta
   fields: Fields
   getFields: () => Fields
-  subscribeFields: (listener: () => void) => () => void
 }
 
-export interface DraftsPort {
+export interface DraftsPort extends StoreSubscription {
   editorDrafts: WorkspaceDrafts
   getDraftRevision: (moduleId?: string) => number
-  subscribeDrafts: (listener: () => void, moduleId?: string) => () => void
   publishDrafts: (moduleId?: string) => void
 }
 

@@ -1,5 +1,6 @@
 import { capabilityDefinition, capabilityOptionKind, parseCapabilities, type CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
 import type { ModuleCapabilitySnapshot } from '../../shared/bridge-contract.ts'
+import { pendingPublication, beginLatest, isLatest, type Publication } from './resource-track.ts'
 import { deepEqual } from './dirty-state.ts'
 
 export type CapabilityRow = Omit<CapabilityDeclaration, 'with'> & { options: Record<string, string> }
@@ -13,7 +14,6 @@ interface Write {
   owner?: Draft
   capabilities?: CapabilityDeclaration[]
 }
-type Publication = { pending: boolean; error?: string }
 
 function rowOf({ with: values, ...entry }: CapabilityDeclaration): CapabilityRow {
   const definition = capabilityDefinition(entry.use)
@@ -44,19 +44,19 @@ export class CapabilityEditor {
   error = ''
   saved = false
   reading = false
-  private readVersion = 0
+  private readonly reads = { latest: 0 }
 
   get baseline() { return this.snapshot?.capabilities.map(rowOf) ?? [] }
   get conflict() { return this.draft !== undefined && this.snapshot?.revision !== this.draft.revision }
 
   beginRead(discard = false) {
-    const version = ++this.readVersion
+    const version = beginLatest(this.reads)
     const owner = this.draft
     this.reading = true
     this.saved = false
     this.error = ''
     return (snapshot?: ModuleCapabilitySnapshot, error = '') => {
-      if (version !== this.readVersion) return
+      if (!isLatest(this.reads, version)) return
       this.reading = false
       this.error = error
       if (!snapshot) return
@@ -99,10 +99,10 @@ export class CapabilityEditor {
     this.writing = undefined
     const current = this.snapshot?.revision
     if (current !== write.revision && current !== snapshot?.revision) return
-    this.readVersion++
+    beginLatest(this.reads)
     this.reading = false
     this.snapshot = snapshot
-    this.publication = publication?.pending ? publication : undefined
+    this.publication = pendingPublication(publication)
     const same = this.draft === write.owner
     if (write.capabilities && same) this.draft = undefined
     else if (write.capabilities && snapshot && this.draft && this.draft.lineage === write.owner?.lineage) {

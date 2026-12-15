@@ -3,10 +3,9 @@ import type { BridgeResult } from './bridge-client.ts'
 import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
 import { deepEqual } from './dirty-state.ts'
-import { beginLatest, isLatest } from './resource-track.ts'
-import { readPublication } from '../../shared/publication.ts'
+import { beginLatest, isLatest, acceptPublication, mergeDraft, isVersionConflict, refreshOnly, type DraftPublication } from './resource-track.ts'
 
-const READ_FIRST_CODES: readonly string[] = ['rules-conflict', 'module-changed', 'shared-alias']
+const requiresRead = (result: {code?: string}) => result.code === 'shared-alias' || isVersionConflict(result)
 
 function validSnapshot(value: BridgeValueMap['rules'] | undefined): value is RulesSnapshot {
   return !!value && typeof value === 'object' && 'rules' in value && Array.isArray(value.rules) && value.rules.every(rule => rule && typeof rule.id === 'string' && Array.isArray(rule.then))
@@ -18,7 +17,7 @@ function validSnapshot(value: BridgeValueMap['rules'] | undefined): value is Rul
 export interface RuleEntry { key: string; previousId: string | null; value: RuleDefinition; deleted?: boolean }
 type RuleTarget = string | ReadonlySet<string>
 interface RuleSave { target?: RuleTarget; activateRuleId?: string }
-export interface RulesDraft {
+export interface RulesDraft extends DraftPublication {
   entries: RuleEntry[]
   saved: RuleDefinition[]
   fields: Map<string, FieldDraft>
@@ -38,13 +37,15 @@ export interface RulesDraft {
   errorCode?: string
   retry?: 'read' | 'save'
   rulesDeclared?: boolean
-  publicationPending?: boolean
-  publicationError?: string
   activationPending?: string
   latest: number
   nextKey: number
 }
 export function invalidateRules(draft: RulesDraft, scope: 'settings' | 'all'): void {
+  if (draft.busy === 'read' && !draft.pending) {
+    beginLatest(draft)
+    draft.busy = undefined
+  }
   draft.loaded = false
   draft.invalidated = scope
 }
@@ -120,16 +121,16 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   const changed = (): void => { clearRevertedSave(); deps.changed() }
   const publication = (snapshot: RulesSnapshot | CompactRulesSnapshot): void => {
     draft.activationPending = 'activationPending' in snapshot ? snapshot.activationPending : undefined
-    const state = readPublication(snapshot)
-    draft.publicationPending = state.pending
-    draft.publicationError = state.error
+    acceptPublication(draft, snapshot)
+  }
+  const conflict = (snapshot: RulesSnapshot): false => {
+    clearFailure()
+    draft.remote = snapshot; draft.retry = 'read'; draft.error = 'rules-conflict'; draft.loaded = true
+    return false
   }
   const receive = (snapshot: RulesSnapshot, keepSaveFailure = false): boolean => {
     if (rulesDirty(draft)) {
-      if (!deepEqual(snapshot.rules, draft.saved)) {
-        clearFailure()
-        draft.remote = snapshot; draft.retry = 'read'; draft.error = 'rules-conflict'; draft.loaded = true; return false
-      }
+      if (!deepEqual(snapshot.rules, draft.saved)) return conflict(snapshot)
       draft.revisions = snapshot.revisions; draft.definitionRevision = snapshot.definitionRevision; draft.meta = snapshot.meta
     } else acceptRules(draft, snapshot)
     draft.loaded = true; draft.rulesDeclared = true; draft.remote = undefined
@@ -140,27 +141,33 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const returned = new Map(snapshot.rules.map(rule => [rule.id, rule]))
     const submitted = new Map(entries.map(entry => [entry.key, entry]))
     const before = new Map(draft.saved.map(rule => [rule.id, rule]))
+    const conflicts = new Map<string, RuleDefinition>()
     draft.entries = draft.entries.flatMap(entry => {
       const sent = submitted.get(entry.key)
       if (sent?.deleted) return entry.deleted ? [] : [{ ...entry, previousId: null }]
       const id = sent?.value.id ?? entry.previousId
       const saved = id === null ? undefined : returned.get(id)
+      const base = sent?.value ?? (entry.previousId === null ? undefined : before.get(entry.previousId))
+      if (!sent && base && !deepEqual(base, saved)) {
+        if (ruleChanged(entry, base) || hasRuleFields(draft, entry.key)) {
+          conflicts.set(base.id, base)
+          returned.delete(base.id)
+          return [entry]
+        }
+        if (!saved) return []
+      }
       if (saved === undefined) return [entry]
       returned.delete(saved.id)
-      const base = sent?.value ?? (entry.previousId === null ? undefined : before.get(entry.previousId))
-      const value = structuredClone(saved)
-      if (base !== undefined) for (const key of new Set([...Object.keys(base), ...Object.keys(entry.value)])) {
-        const field = key as keyof RuleDefinition
-        if (!deepEqual(entry.value[field], base[field])) {
-          if (Object.hasOwn(entry.value, field)) Object.assign(value, { [field]: structuredClone(entry.value[field]) })
-          else delete value[field]
-        }
-      }
+      const value = base ? mergeDraft(entry.value, base, saved) : structuredClone(saved)
       return [{ ...entry, previousId: saved.id, value }]
     })
     for (const value of returned.values()) draft.entries.push({ key: `rule-${draft.nextKey++}`, previousId: value.id, value: structuredClone(value) })
     draft.saved = structuredClone(snapshot.rules); draft.revisions = snapshot.revisions; draft.meta = snapshot.meta; draft.rulesDeclared = true; draft.loaded = true
     draft.definitionRevision = snapshot.definitionRevision
+    if (conflicts.size) {
+      draft.saved = draft.saved.filter(rule => !conflicts.has(rule.id)).concat([...conflicts.values()])
+      conflict(snapshot)
+    }
   }
   const acceptCompactSent = (entries: RuleEntry[], snapshot: CompactRulesSnapshot): void => {
     const sent = entries[0]
@@ -168,18 +175,11 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const current = draft.entries.find(entry => entry.key === sent.key)
     if (!current) throw new Error('紧凑规则确认目标已不存在')
     if (![snapshot.ruleRevision, snapshot.definitionRevision, snapshot.settingsRevision, snapshot.variablesRevision].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value))) throw new Error('紧凑规则确认版本不合法')
-    const base = sent.value
-    const value = structuredClone(snapshot.rule)
-    for (const key of new Set([...Object.keys(base), ...Object.keys(current.value)])) {
-      const field = key as keyof RuleDefinition
-      if (!deepEqual(current.value[field], base[field])) {
-        if (Object.hasOwn(current.value, field)) Object.assign(value, { [field]: structuredClone(current.value[field]) })
-        else delete value[field]
-      }
-    }
-    draft.entries = draft.entries.map(entry => entry.key === sent.key ? { ...entry, previousId: value.id, value } : entry)
-    draft.saved = draft.saved.map(rule => rule.id === value.id ? structuredClone(snapshot.rule) : rule)
-    draft.revisions = { ...draft.revisions!, rules: { ...draft.revisions!.rules, [value.id]: snapshot.ruleRevision },
+    const value = mergeDraft(current.value, sent.value, snapshot.rule)
+    const savedId = snapshot.rule.id
+    draft.entries = draft.entries.map(entry => entry.key === sent.key ? { ...entry, previousId: savedId, value } : entry)
+    draft.saved = draft.saved.map(rule => rule.id === savedId ? structuredClone(snapshot.rule) : rule)
+    draft.revisions = { ...draft.revisions!, rules: { ...draft.revisions!.rules, [savedId]: snapshot.ruleRevision },
       settings: snapshot.settingsRevision, variables: snapshot.variablesRevision }
     draft.definitionRevision = snapshot.definitionRevision
     draft.meta = snapshot.meta
@@ -219,8 +219,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         (previousId === null || previousId === rule?.id || !remote.has(previousId))
         && (rule === null || deepEqual(rule, remote.get(rule.id))))
       if (matches && pending.entries) {
-        acceptSent(pending.entries, saved)
         clearFailure(); draft.pending = undefined
+        acceptSent(pending.entries, saved)
         publication(saved)
         return true
       }
@@ -256,13 +256,14 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
           return { ok: false, message: draft.error }
         }
         draft.errorCode = result.code
-        if (READ_FIRST_CODES.includes(result.code ?? '')) draft.retry = 'read'
+        if (requiresRead(result)) draft.retry = 'read'
         draft.error = result.message ?? result.code ?? 'rules-create-failed'
         return result
       }
       const value = result.value
       if (!validSnapshot(value) || !value.rules.some(item => item.id === value.createdRuleId)) {
-        if (isLatest(draft, sequence)) unknown(operation)
+        if (!isLatest(draft, sequence)) return { ok: false, code: 'bridge-response-unknown' }
+        unknown(operation)
         return { ok: false, message: draft.error }
       }
       if (isLatest(draft, sequence)) {
@@ -319,14 +320,13 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     changed()
   }
   const retryPublication = async (): Promise<boolean> => {
-    if (!deps.isCurrent() || draft.busy !== undefined || draft.pending || draft.retry === 'read' || draft.remote
+    if (!deps.isCurrent() || !draft.loaded || draft.busy !== undefined || draft.pending || draft.retry === 'read' || draft.remote
       || draft.activationPending !== undefined || !draft.publicationPending) return false
     const sequence = beginLatest(draft)
     draft.busy = 'save'; deps.changed()
     try {
       const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
-        ? deps.request({ expectedModuleId: moduleId, refreshOnly: true,
-          ...(draft.definitionRevision === undefined ? {} : { expectedDefinitionRevision: draft.definitionRevision }) }) : undefined)
+        ? deps.request(refreshOnly(moduleId, { expectedDefinitionRevision: draft.definitionRevision })) : undefined)
       if (!isLatest(draft, sequence) || result === undefined) return false
       if (result.ok) {
         if (!validSnapshot(result.value)) {
@@ -334,7 +334,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
           draft.retry = 'read'; draft.error = '规则发布应答无效'; return false
         }
         receive(result.value, draft.retry === 'save'); publication(result.value)
-      } else if (READ_FIRST_CODES.includes(result.code ?? '')) {
+      } else if (requiresRead(result)) {
         clearFailure()
         draft.retry = 'read'
         draft.errorCode = result.code
@@ -386,7 +386,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       if (!result.ok) {
         if (result.code === 'bridge-response-unknown') return unknown({ request, entries, target })
         clearFailure()
-        draft.retry = READ_FIRST_CODES.includes(result.code ?? '') ? 'read' : 'save'
+        draft.retry = requiresRead(result) ? 'read' : 'save'
         draft.errorCode = result.code
         if (draft.retry === 'save') draft.retrySave = { target, activateRuleId }
         draft.error = result.message ?? result.code ?? 'rules-save-failed'
@@ -394,7 +394,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         return false
       }
       const value = result.value
-      if (compactEdit && value && 'rule' in value && value.rule?.id === edits[0]!.rule!.id
+      if (compactEdit && value && typeof value === 'object' && 'rule' in value && value.rule?.id === edits[0]!.rule!.id
         && typeof value.definitionRevision === 'string' && typeof value.ruleRevision === 'string'
         && typeof value.settingsRevision === 'string' && typeof value.variablesRevision === 'string') {
         acceptCompactSent(entries, value)

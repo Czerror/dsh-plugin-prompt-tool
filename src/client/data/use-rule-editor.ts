@@ -10,12 +10,8 @@ type RuleEditorStore = DraftsPort & RuleEditingPort
 export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly string[]): ModuleRuleEditor[] {
   const identity = JSON.stringify([...new Set(moduleIds)].filter(Boolean))
   const ids = useMemo(() => JSON.parse(identity) as string[], [identity])
-  const subscribe = useCallback((listener: () => void) => {
-    const disposers = ids.map(id => store.subscribeDrafts(() => listener(), id))
-    return () => { for (const dispose of disposers) dispose() }
-  }, [ids, store.subscribeDrafts])
   const snapshot = useCallback(() => ids.reduce((revision, id) => revision + store.getDraftRevision(id), 0), [ids, store.getDraftRevision])
-  useSyncExternalStore(subscribe, snapshot, snapshot)
+  useSyncExternalStore(store.subscribe, snapshot, snapshot)
   const active = useRef(moduleIds)
   active.current = moduleIds
   useEffect(() => { active.current = moduleIds; return () => { active.current = [] } }, [identity])

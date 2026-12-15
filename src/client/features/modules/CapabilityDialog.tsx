@@ -1,3 +1,4 @@
+import { isVersionConflict } from '../../data/resource-track.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
@@ -134,9 +135,8 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   enabled: boolean
   onClose: () => void
 }): ReactNode {
-  const { moduleActions, editorDrafts, subscribeDrafts, publishDrafts, getDraftRevision } = store
+  const { moduleActions, editorDrafts, subscribe, publishDrafts, getDraftRevision } = store
   const editor = capabilityEditor(editorDrafts, moduleId)
-  const subscribe = useCallback((listener: () => void) => subscribeDrafts(listener, moduleId), [subscribeDrafts, moduleId])
   const revision = () => getDraftRevision(moduleId)
   useSyncExternalStore(subscribe, revision, revision)
   const { snapshot, draft, conflict, baseline, reading, writing, error, saved, publication } = editor
@@ -180,7 +180,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
         : await moduleActions.publishCapabilities(moduleId, write.revision)
       if (!result.ok) {
         editor.reject(write, result.message ?? t('card.operationFailed'))
-        if (result.code === 'module-capability-conflict' || result.code === 'rules-conflict') await load()
+        if (isVersionConflict(result)) await load()
         return
       }
       editor.commit(write, result.value.snapshot, result.publication, result.refreshError ? t('moduleSwitcher.notice.refreshFailed') : '')

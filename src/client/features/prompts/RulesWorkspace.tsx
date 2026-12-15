@@ -118,9 +118,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const libraryId = useId()
   const libraryToggle = useRef<HTMLButtonElement>(null)
   const allModules = browse.allModules === true
-  const { subscribeEnable, getEnableState, retryEnable } = store.moduleActions
+  const { getEnableState, retryEnable } = store.moduleActions
   const { busy: modulePending, error: enableError, publication: enablePublication, refreshFailed: enableRefreshFailed } =
-    useSyncExternalStore(subscribeEnable, getEnableState, getEnableState)
+    useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const [orderFeedback, setOrderFeedback] = useState('')
   const modules = store.meta.modules ?? []
   const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
@@ -137,7 +137,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     }
     return ids
   }
-  const creationRecoveryIds = useSyncExternalStore(store.subscribeDrafts, creationRecovery, creationRecovery)
+  const creationRecoveryIds = useSyncExternalStore(store.subscribe, creationRecovery, creationRecovery)
   const ownerIds = (moduleFilter ? modules.filter(module => module.id === moduleFilter)
     : allModules ? modules : modules.filter(module => enabledIds.has(module.id) || module.id === diagnosticTarget?.moduleId || module.id === pinnedModule))
     .filter(module => moduleDeclares(modules, module.id, 'rules') !== false).map(module => module.id)
@@ -172,7 +172,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const draft = store.editorDrafts.rules.get(id)
     return draft !== undefined && needsOrderBlock(draft)
   })
-  const blocked = useSyncExternalStore(store.subscribeDrafts, orderBlocked, orderBlocked)
+  const blocked = useSyncExternalStore(store.subscribe, orderBlocked, orderBlocked)
   const sortDisabled = order.busy || modulePending || blocked
   const query = browse.filter.trim().toLowerCase(), view = browse.viewFilter
   const changeFilter = (value: string): void => {

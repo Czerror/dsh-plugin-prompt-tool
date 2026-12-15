@@ -1,8 +1,7 @@
 import type { ToolsEditorDraft, ToolDraft, WorkspaceDrafts } from './workspace-drafts.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
-import { beginLatest, isLatest } from './resource-track.ts'
-import { readPublication } from '../../shared/publication.ts'
+import { acceptPublication, beginLatest, isLatest, refreshOnly } from './resource-track.ts'
 
 export const createToolsEditorDraft = (): ToolsEditorDraft => ({
   tools: [], saved: [], fields: new Map(), loaded: false, error: '', saving: false, latest: 0,
@@ -101,51 +100,34 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     draft.tools = draft.tools.map((tool, at) => at === index ? { ...tool, ...patch } : tool)
     changed()
   }
-  const save = async (): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
-    if (draft.saving) return undefined
+  const write = async (publish: boolean): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
+    if (draft.saving || (publish && !draft.publicationPending)) return undefined
     const sending = draft.tools
-    const submitted = cleanTools(sending)
+    const submitted = publish ? undefined : cleanTools(sending)
     const sequence = beginLatest(draft)
     draft.saving = true
-    draft.saveError = undefined
+    if (!publish) draft.saveError = undefined
     changed()
     try {
-      const result = await deps.request({ customTools: submitted, expectedModuleId: moduleId })
+      const result = await deps.request(submitted
+        ? { customTools: submitted, expectedModuleId: moduleId }
+        : refreshOnly(moduleId))
       if (!isLatest(draft, sequence)) return undefined
-      if (result.ok) {
+      if (!result.ok) {
+        if (!publish) draft.saveError = result.message ?? 'customTools.saveFailed'
+        return result
+      }
+      acceptPublication(draft, result.value)
+      if (submitted) {
         draft.saved = submitted
         if (draft.tools === sending) draft.tools = submitted
         draft.loaded = true
-        const publication = readPublication(result.value)
-        draft.publicationPending = publication.pending
-        draft.publicationError = publication.error
         deps.onDeclared?.()
-      } else draft.saveError = result.message ?? 'customTools.saveFailed'
+      }
       return result
     } catch (error) {
-      if (isLatest(draft, sequence)) draft.saveError = errorMessage(error)
+      if (!publish && isLatest(draft, sequence)) draft.saveError = errorMessage(error)
       throw error
-    } finally {
-      if (isLatest(draft, sequence)) {
-        draft.saving = false
-        changed()
-      }
-    }
-  }
-  const retryPublication = async (): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
-    if (draft.saving) return undefined
-    const sequence = beginLatest(draft)
-    draft.saving = true
-    changed()
-    try {
-      const result = await deps.request({ expectedModuleId: moduleId, refreshOnly: true })
-      if (!isLatest(draft, sequence)) return undefined
-      if (result.ok) {
-        const publication = readPublication(result.value)
-        draft.publicationPending = publication.pending
-        draft.publicationError = publication.error
-      }
-      return result
     } finally {
       if (isLatest(draft, sequence)) {
         draft.saving = false
@@ -162,11 +144,11 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     }
     if (draft.saving) return 'failed'
     if (draft.tools.some((tool) => tool.id === spec.id)) return 'duplicate'
-    draft.tools = [...draft.tools, JSON.parse(JSON.stringify(spec)) as ToolDraft]
+    draft.tools = [...draft.tools, structuredClone(spec)]
     changed()
     return 'inserted'
   }
-  return { load, mutate, applyPatch, save, retryPublication, insertTemplate }
+  return { load, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
 }
 
 

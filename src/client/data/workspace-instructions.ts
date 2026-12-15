@@ -3,12 +3,11 @@ import { createInstructionEditor, type InstructionIngestInput, type createInstru
 import { unsavedInstructionDrafts } from './instruction-drafts.ts'
 
 export function createWorkspaceInstructions(sessionId: string | undefined, notify: (kind: 'ok' | 'error', message: string) => void,
-  policyState: ReturnType<typeof createInstructionPolicyState>) {
-  const listeners = new Set<() => void>()
+  policyState: ReturnType<typeof createInstructionPolicyState>, publish: () => void) {
   let version = 0
   let loaded = false
   let reading: Promise<void> | undefined
-  const changed = () => { version++; listeners.forEach(listener => listener()) }
+  const changed = () => { version++; publish() }
   const editor = createInstructionEditor({
     sessionId: () => sessionId,
     request: bridgeCall,
@@ -23,7 +22,6 @@ export function createWorkspaceInstructions(sessionId: string | undefined, notif
   return {
     editor, ingest, changed,
     hasDraft: () => unsavedInstructionDrafts(editor.getPool()).length > 0,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => version,
     invalidate() { loaded = false },
     ensure() {

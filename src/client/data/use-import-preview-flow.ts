@@ -6,7 +6,35 @@ import type { ImportOrderCandidates, ImportPreviewState } from '../prompt-tool-t
 import { bridgeCall, bridgeUpload, errorMessage } from './bridge-client.ts'
 import { readPublication } from '../../shared/publication.ts'
 import { importPublicationRequest } from './asset-import.ts'
-import { readImportFiles } from './import-files.ts'
+
+function readFile(file: File, encoding: 'text' | 'base64'): Promise<string> {
+  if (encoding === 'text') return file.text()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = reader.result
+      if (typeof result !== 'string') {
+        reject(new Error(`读取文件失败：${file.name}`))
+        return
+      }
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : '')
+    }
+    reader.onerror = () => reject(reader.error ?? new Error(`读取文件失败：${file.name}`))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function readImportFiles(
+  files: readonly File[],
+  encoding: 'text' | 'base64',
+): Promise<AssetFile[]> {
+  return Promise.all(files.map(async (file) => ({
+    path: file.webkitRelativePath || file.name,
+    content: await readFile(file, encoding),
+    encoding: encoding === 'text' ? 'utf8' : 'base64',
+  })))
+}
 
 type ImportFlowPhase = 'idle' | 'reading' | 'confirming' | 'submitting' | 'stale' | 'error' | 'complete'
 export type ImportPreviewOutcome =

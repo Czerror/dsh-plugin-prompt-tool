@@ -9,15 +9,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { PromptToolSettingsTransport } from './data/use-prompt-tool-store.ts'
+import { createPromptToolStore, type PromptToolSettingsTransport } from './data/use-prompt-tool-store.ts'
 import { createSessionModelFace } from './data/session-model-face.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
 import { bridgeCall, subscribeConfigurationChanges } from './data/bridge-client.ts'
 import { registerWorkbenchSlots } from './app/workbench/register-workbench.tsx'
 import { registerSessionActivities } from './app/session-panel/register-session-activities.tsx'
 import { createNativeWorkspaceState } from './app/workbench/native-workspace-state.ts'
-import { NativeWorkspace, NativeWorkspaceData, type NativeWorkspaceOwner } from './app/workbench/NativeWorkspace.tsx'
-import { createWorkspaceStoreHolder } from './data/workspace-state.ts'
+import { NativeWorkspace, type NativeWorkspaceOwner } from './app/workbench/NativeWorkspace.tsx'
 import { createRuleDiagnosticsSession } from './data/rule-diagnostics-session.ts'
 import type { PromptToolHostApi } from './data/host-api.ts'
 import { registerPromptToolLocale } from './locales.ts'
@@ -41,25 +40,20 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(PROMPT_TOOL_NS)
   const workspaceState = createNativeWorkspaceState()
   const diagnostics = createRuleDiagnosticsSession()
-  const holder = createWorkspaceStoreHolder()
   const connection = ctx.get('connection') as ConnectionHandle
-  ctx.effect(() => () => { diagnostics.dispose(); holder.dispose(); workspaceState.dispose() })
   ctx.effect(() => subscribeConfigurationChanges(() => diagnostics.invalidate()))
   ctx.effect(() => ctx.on('connection/reset', () => {
     diagnostics.invalidate()
     if (workspaceState.getSnapshot().active) {
-      holder.getSnapshot()?.reconcileRules()
+      store.getSnapshot().reconcileRules()
       void bridgeCall('models', { refresh: true }).catch(() => undefined)
     }
   }))
   const scope = ctx.configForms.get<Record<string, unknown>>(PROMPT_TOOL_NS)
   const settings: PromptToolSettingsTransport = {
     scope,
-    ensure: () => ctx.configForms.describe().ensure(),
-    mutate: async (ops, expectedRevision) => {
-      if (!await scope.mutate(ops, expectedRevision)) throw new Error(t('settings.saveRejected'))
-      diagnostics.invalidate()
-    },
+    saved: () => diagnostics.invalidate(),
+    rejected: () => t('settings.saveRejected'),
   }
   const sessionApi = (sessionId?: string): PromptToolHostApi => {
     const currentSessionId = () => sessionId
@@ -91,14 +85,14 @@ export function apply(ctx: ClientContext): void {
     mainSessionId = next
     for (const listener of mainListeners) listener()
   }))
+  const store = createPromptToolStore(sessionApi(), settings)
+  ctx.effect(() => () => { diagnostics.dispose(); store.dispose(); workspaceState.dispose() })
+  ctx.effect(() => workspaceState.subscribe(() => store.setActive(workspaceState.getSnapshot().active)))
   const owner: NativeWorkspaceOwner = {
-    state: workspaceState, holder, diagnostics, api: sessionApi(), sessionApi, settings, t,
+    state: workspaceState, store, diagnostics, sessionApi, t,
     mainSession: () => mainSessionId,
     subscribeMainSession(listener) { mainListeners.add(listener); return () => { mainListeners.delete(listener) } },
   }
-  ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay', id: 'prompt-tool-data',
-  }, () => createElement(NativeWorkspaceData, { owner }))))
   ctx.effect(() => registerWorkbenchSlots(ctx, {
     t,
     renderWorkspace: (props) => createElement(NativeWorkspace, {

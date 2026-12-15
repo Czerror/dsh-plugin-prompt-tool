@@ -72,7 +72,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     || (isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true)
   const draftKey = paramDraftKey(isGlobal ? 'global' : moduleId!, param)
   const getDraftRevision = store.getDraftRevision
-  useSyncExternalStore(store.subscribeDrafts, getDraftRevision, getDraftRevision)
+  useSyncExternalStore(store.subscribe, getDraftRevision, getDraftRevision)
   const draft = store.editorDrafts.fields.get(draftKey)
   const draftText = draft?.text
   const error = draft !== undefined && draft.error.length > 0 ? draft.error : undefined
