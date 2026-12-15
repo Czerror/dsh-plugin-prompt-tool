@@ -7,7 +7,7 @@ import {
   type AgentsFileCard,
 } from '../../host/agents-cards.ts'
 import type { InstructionContextView, InstructionFileSnapshot } from '../../shared/instructions.ts'
-import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.mjs'
+import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { isEditableModuleDir } from '../../host/module-dirs.ts'

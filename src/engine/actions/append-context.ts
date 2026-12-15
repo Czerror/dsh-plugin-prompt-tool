@@ -1,7 +1,7 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, labelOf, requireString } from './shared.ts'
 import { pluginMessage } from '../layers.ts'
-import { pluginKind } from '../source-kind.ts'
+import { pluginKind } from '../delivery.ts'
 
 export function prepareAppendContext(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)

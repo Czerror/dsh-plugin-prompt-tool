@@ -62,12 +62,11 @@ const toolGitBashOptions = defineConfig({
   maxOutputBytes: int({ min: 1, required: true }),
 })
 
-export const pluginContracts: Readonly<Record<string, {
-  fields: Readonly<Record<string, ConfigField>>
-  parse(config: unknown, plugin: string): Record<string, unknown>
-}>> = {
+const contracts = {
   'soul-maintenance': soulMaintenanceOptions,
   'generation-recovery': generationRecoveryOptions,
   'retrieval': retrievalOptions,
   'tool-git-bash': toolGitBashOptions,
 }
+
+export const pluginContracts: Readonly<typeof contracts & Record<string, ReturnType<typeof defineConfig>>> = contracts

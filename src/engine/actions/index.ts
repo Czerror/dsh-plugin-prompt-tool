@@ -13,7 +13,7 @@ interface ActionOptions {
   on?: BindChannel
   when?: Parameters<typeof withWhen>[1]
   prepend?: boolean
-  budget?: ReturnType<typeof createTurnBudget>
+  budget?: Pick<NonNullable<ReturnType<typeof createTurnBudget>>, 'take'>
   promptConfigOptions?: PromptConfigCompileOptions
   sectionOwner?: string[]
   warnOnce?: WarnOnce
@@ -54,7 +54,8 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
   const phase = actionSupportsWhen(kind) ? actionExecutionPoint(action).phase : undefined
   return (ctx: Context) => {
     const warnOnce = options.warnOnce ?? createWarnOnce(ctx, plugin)
-    const budget = options.budget ?? createTurnBudget(max)
+    const standaloneBudget = options.budget === undefined ? createTurnBudget(max) : undefined
+    const budget = options.budget ?? standaloneBudget
     const disposers: Array<() => void> = []
     const collect = (disposer: unknown) => { if (typeof disposer === 'function') disposers.push(disposer as () => void) }
     const missHandlers: Array<(frame: Miss) => void> = []
@@ -71,7 +72,7 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
       }
     }
     try {
-      if (budget !== undefined && options.budget === undefined) collect(ctx.on('session/event', (session, event) => budget.observe(session, event)))
+      if (standaloneBudget !== undefined) collect(ctx.on('session/event', (session, event) => standaloneBudget.observe(session, event)))
       bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent })
       if (options.on === undefined) keepDisposer(ctx, dispose, `${plugin}: action ${labelOf(action)}`)
     } catch (error) { dispose(); throw error }

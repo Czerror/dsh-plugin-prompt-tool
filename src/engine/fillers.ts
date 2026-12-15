@@ -1,9 +1,9 @@
 import { getService, parseToolNames } from './shared.ts'
-import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.mjs'
-import { readSkillCatalog } from './tool-metadata.mjs'
+import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.ts'
+import { readSkillCatalog } from './tool-metadata.ts'
 import { machinePaths, SAFE_ENV_KEYS } from './machine-paths.ts'
-import { createInstructionHintResolver } from './instruction-hint.mjs'
-import { DISCOVERY_SERVICE, SOUL_SELF_SERVICE } from './service-names.mjs'
+import { createInstructionHintResolver } from './instruction-hint.ts'
+import { DISCOVERY_SERVICE, SOUL_SELF_SERVICE } from './service-names.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -125,10 +125,11 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
         warnOnceLocal(ctx, `${name}: skills service unavailable — skill-catalog config ${config.id} skipped`)
         return null
       }
+      const signal = (agent as (Agent & { signal?: AbortSignal }) | undefined)?.signal
       const visible: readonly CatalogSkill[] = await readSkillCatalog(skills, {
         scope: agent ?? ctx,
         ...(session?.header?.cwd !== undefined ? { cwd: session.header.cwd } : {}),
-        ...(agent && 'signal' in agent && agent.signal !== undefined ? { signal: agent.signal } : {}),
+        ...(signal !== undefined ? { signal } : {}),
       }, context)
       const scoped = providers.length === 0
         ? visible

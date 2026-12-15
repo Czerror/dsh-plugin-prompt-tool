@@ -46,7 +46,7 @@ export interface CompiledRuleAction {
   actionWhen?: Predicate
   bypassRuleWhen?: boolean
   conditions?: unknown
-  branchPath?: Array<string | number>
+  branchPath: Array<string | number>
   allow?: string[]
   deny?: string[]
   discovery?: { kind: string }

@@ -1,6 +1,8 @@
 import { booleanOption, requiredInt, requiredText, validateConfig } from './shared.ts'
 
 type FieldOptions<T> = { default?: T | (() => T); required?: boolean; message?: string }
+type Defined<T> = { default: T | (() => T) } | { required: true }
+type IntOptions = FieldOptions<number> & { min?: number }
 type ListOptions = FieldOptions<readonly string[]> & {
   dedupe?: boolean; trim?: boolean; allowEmpty?: boolean; as?: 'array' | 'set'; emptyMessage?: string
 }
@@ -35,7 +37,9 @@ export function bool({ default: fallback = false, message }: FieldOptions<boolea
   })
 }
 
-export function int({ min = 0, default: fallback, required = false, message }: FieldOptions<number> & { min?: number } = {}) {
+export function int(options: IntOptions & Defined<number>): ConfigField<number>
+export function int(options?: IntOptions): ConfigField<number | undefined>
+export function int({ min = 0, default: fallback, required = false, message }: IntOptions = {}) {
   if (!Number.isSafeInteger(min)) throw new TypeError('fields: int({min}) must be a safe integer')
   return makeField({
     kind: 'int',
@@ -117,6 +121,8 @@ export function passthrough<T>(parse: ConfigField<T>['parse'], { default: fallba
   return makeField({ kind: 'passthrough', default: fallback, parse })
 }
 
+export function enumOf<T extends string>(values: readonly T[], options: FieldOptions<T> & Defined<T>): ConfigField<T>
+export function enumOf<T extends string>(values: readonly T[], options?: FieldOptions<T>): ConfigField<T | undefined>
 export function enumOf<T extends string>(values: readonly T[], { default: fallback, required = false, message }: FieldOptions<T> = {}) {
   const allowed = new Set<unknown>(values)
   if (allowed.size === 0) throw new TypeError('fields: enumOf(values) must not be empty')

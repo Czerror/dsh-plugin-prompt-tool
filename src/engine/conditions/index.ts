@@ -1,5 +1,5 @@
 import type { ConditionPlan, Fields, Predicate } from '../compile/condition-tree.ts'
-import type { MountRuleSourcesOptions } from '../rule-runtime.mjs'
+import type { MountRuleSourcesOptions } from '../rule-runtime.ts'
 import { indexDefinitions } from '../registry/definitions.ts'
 import { conditionTree, bindConditionTree } from '../compile/condition-tree.ts'
 import { createTextPredicate, MATCH_OPTIONS, TEXT_DEFAULTS } from './text.ts'

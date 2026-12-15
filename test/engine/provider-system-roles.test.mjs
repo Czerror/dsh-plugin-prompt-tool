@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { prepareAction } from '../../src/engine/actions/index.ts'
 import { compileRules } from '../../src/engine/rule-spec.ts'
 import { actionMatches, ruleFrame } from '../../src/engine/conditions/evaluation.ts'
-import { bindMessageShapeGuardsDependencies, normalizeMessageShapeAssembly, prepareMessageShapeGuards, registerMessageShapeGuards } from '../../src/engine/message-shape-guards.mjs'
-import { associateToolStep } from '../../src/engine/tool-scope.mjs'
+import { bindMessageShapeGuardsDependencies, normalizeMessageShapeAssembly, prepareMessageShapeGuards, registerMessageShapeGuards } from '../../src/engine/message-shape-guards.ts'
+import { associateToolStep } from '../../src/engine/tool-scope.ts'
 
 test('retired protocol controls and transient maxTokens reject rather than falling back to ordinary behavior', () => {
   for (const capability of ['current-system-snapshot', 'oauth-identity-prefix', 'provider-system-role', 'messages-current-system']) {

@@ -1,5 +1,5 @@
 type SessionOwner = { session?: object; agent?: { session?: object } }
-type SessionEvent = { data?: { turn?: number } }
+type SessionEvent = { data?: unknown }
 type Subscribe = (observe: (session: object, event: SessionEvent) => void) => () => void
 
 interface Usage {
@@ -20,7 +20,7 @@ export class TurnLimits {
   private unsubscribe?: () => void
 
   private observe = (session: object, event: SessionEvent): void => {
-    const turn = event?.data?.turn
+    const turn = (event?.data as { turn?: number } | undefined)?.turn
     if (!session || typeof turn !== 'number' || !Number.isFinite(turn)) return
     if ((this.turns.get(session) ?? -1) < turn) this.turns.set(session, turn)
   }

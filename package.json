@@ -21,6 +21,7 @@
       "types": "./lib/engine/*.d.mts",
       "default": "./lib/engine/*.mjs"
     },
+    "./engine/*.d.mts": "./lib/engine/*.d.mts",
     "./engine/*": "./engine/*",
     "./package.json": "./package.json"
   },
@@ -161,7 +162,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "oxlint src test tsdown.config.ts",
     "test": "node scripts/run-tests.mjs",
-    "rebuild:module-template": "node --conditions=source scripts/rebuild-module-template.mjs",
+    "rebuild:module-template": "node scripts/rebuild-module-template.mjs",
     "repair:profile": "node scripts/repair-profile.mjs",
     "verify:ci": "pnpm run rebuild:module-template --check && pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run verify:host && pnpm run verify:pack",
     "verify:host": "node scripts/verify-host-contracts.mjs",

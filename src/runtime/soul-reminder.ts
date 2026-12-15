@@ -1,6 +1,6 @@
 import { eventMessage } from '../engine/delivery.ts'
-import { isSuccessfulCompactionEnd } from '../engine/compaction-epoch.mjs'
-import type { RuleSoulReminder, SoulReminderFact } from '../engine/rule-runtime.mjs'
+import { isSuccessfulCompactionEnd } from '../engine/compaction-epoch.ts'
+import type { RuleSoulReminder, SoulReminderFact } from '../engine/rule-runtime.ts'
 
 interface ReminderAgent { session?: { id?: string; header?: { delegationDepth?: number }; snapshotEvents?: () => readonly unknown[] } }
 interface Projection { open: number; pendingReview: number; pendingVersion: string }

@@ -1,7 +1,7 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, labelOf, requireString } from './shared.ts'
 import { newMessageId } from '../shared.ts'
-import { isPluginKind, pluginKind } from '../source-kind.ts'
+import { isPluginKind, pluginKind } from '../delivery.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {

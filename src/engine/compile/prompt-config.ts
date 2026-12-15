@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
 import type { CompiledRule } from './rule-definition.ts'
 
 export interface ActivationSettings {
@@ -51,7 +52,7 @@ export interface VariableSnapshot {
   global: Record<string, string>
   effective?: Record<string, string>
   session?: Record<string, string>
-  revisions: Partial<Record<VariableScope | 'settings', string | null>>
+  revisions: Partial<ModuleVariableRevisions> & { session?: string | null }
   assertCurrent?(context: VariableContext): void
 }
 export interface CommitResult { publicationPending?: boolean; persisted?: boolean }

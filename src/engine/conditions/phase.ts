@@ -1,6 +1,6 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
 import type { ConditionContext } from './index.ts'
-import { createEpochPromotion, type EpochPromotionOptions } from '../compaction-epoch.mjs'
+import { createEpochPromotion, type EpochPromotionOptions } from '../compaction-epoch.ts'
 import { parsePromoteOn } from '../shared.ts'
 import { agentOf } from './subject.ts'
 import { optionalBoolean } from './values.ts'

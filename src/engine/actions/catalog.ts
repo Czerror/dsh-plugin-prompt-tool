@@ -13,8 +13,8 @@ import { preparePreStepFilter } from './pre-step-filter.ts'
 import { prepareInstructionPolicy } from './instruction-policy.ts'
 import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
-import { validateSubagentParams } from '../subagent-params.mjs'
-import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.mjs'
+import { validateSubagentParams } from '../subagent-params.ts'
+import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
 
 const initialControl = hostControlEditorMeta().find(item => item.scope === 'agent' && item.default)!
 

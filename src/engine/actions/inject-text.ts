@@ -1,6 +1,6 @@
 import type { Action, BindAction, PromptConfigCompileOptions } from './shared.ts'
 import { applyPromptConfigSources } from '../executor.ts'
-import { createPreStepSource, presetSourceId } from '../pre-step-source.mjs'
+import { createPreStepSource, presetSourceId } from '../pre-step-source.ts'
 import { wireLayers } from '../layers.ts'
 import { createPromptConfigs } from '../schema.ts'
 import { actionExecutionPoint } from './registration.ts'
@@ -24,7 +24,7 @@ export function prepareInjectText(action: Action, plugin: string, promptConfigOp
       const source = createPreStepSource({
         sourceId,
         ctx,
-        configs: [config as import('../pre-step-source.mjs').PreStepConfigLike],
+        configs: [config as import('../pre-step-source.ts').PreStepConfigLike],
         onOutcome: options.onOutcome,
         promotion: options.promotion,
       })

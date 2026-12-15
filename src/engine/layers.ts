@@ -8,15 +8,14 @@ import {
   newMessageId,
   sessionState,
 } from './shared.ts'
-import { pluginKind } from './source-kind.ts'
 import { INJECTION_LAYERS, KNOWN_STRATEGIES, SESSION_VARIABLES_DISABLED } from './schema.ts'
 import { interpolateVariables, stripUnresolvedRefs, RUNTIME_FACTS, runtimeFactValue, isReservedInterpolationName } from './interpolate.ts'
 import { renderTemplate, renderTemplateAsync } from './template-frame.ts'
 import { compareConfigSequence, compareTextPlacement } from './order.ts'
 import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
-import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.mjs'
-import { textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery } from './delivery.ts'
+import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
+import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery } from './delivery.ts'
 import { createSectionPresentation } from './sections.ts'
 
 import type { Context } from '@deepseek-ai/cordis'

@@ -3,7 +3,7 @@ import type { ObservedSession, ConditionInput } from '../compile/condition-tree.
 import type { WarnOnce } from '../shared.ts'
 import { SUBJECT_FIELDS, lastAssistantText, subagentTextOf, toolArgsText, userMessagesText } from '../condition-facts.ts'
 import { extractText } from '../shared.ts'
-import { toolStepFor } from '../tool-scope.mjs'
+import { toolStepFor } from '../tool-scope.ts'
 
 interface SubjectAgent extends Pick<Agent, 'model' | 'options' | 'ctx'> {
   session?: ObservedSession

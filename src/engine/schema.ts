@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml'
 import { bindResolver } from './actions/content.ts'
 import { compareConfigSequence } from './order.ts'
 import { SUBJECT_FIELDS } from './condition-facts.ts'
-import { pluginKind, pluginOwner } from './source-kind.ts'
+import { pluginKind, pluginOwner } from './delivery.ts'
 import { CONTEXT_ACTIVATION_STRATEGY } from './registry/definitions.ts'
 
 import type { PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'

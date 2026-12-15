@@ -1,8 +1,10 @@
+import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { ResultTextEdit } from '../result-text.ts'
 import type { Action, BindAction } from './shared.ts'
 import { interceptAsync } from '../execution/waterfall.ts'
 import { actionFailure, labelOf } from './shared.ts'
-import { editResultText, validateResultTextEdits } from '../result-text.mjs'
-import { resultTextOwners } from '../result-text-owners.mjs'
+import { editResultText, validateResultTextEdits } from '../result-text.ts'
+import { resultTextOwners } from '../result-text-owners.ts'
 
 export function prepareToolResult(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
@@ -22,8 +24,8 @@ export function prepareToolResult(action: Action, plugin: string): BindAction | 
   }
   const text = typeof action.text === 'string' ? action.text : ''
   return (ctx, { warnOnce, on, collect, take }) => {
-    const plan = { edits: action.edits, plugin, warnOnce, take }
-    const handler = interceptAsync<[object, unknown], unknown>((exec, result) => {
+    const plan = { edits: action.edits as ResultTextEdit[], plugin, warnOnce, take }
+    const handler = interceptAsync<[ToolExecution, ToolExecutionResult], PostToolDecision>((exec, result) => {
       if (mode === 'accept') return
       if (mode === 'edit-text') {
         if (resultTextOwners.handled.has(exec)) return

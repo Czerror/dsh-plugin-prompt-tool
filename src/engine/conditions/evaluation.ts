@@ -1,3 +1,4 @@
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ConditionInput, Reminder } from '../compile/condition-tree.ts'
 import type { WarnOnce } from '../shared.ts'
 import type { HostDependency } from './host-dependencies.ts'
@@ -27,7 +28,7 @@ type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
 export interface RuleFrame {
   channel: string
   args: readonly unknown[]
-  subject: ConditionInput
+  subject: ConditionInput & { agent?: Agent }
   decisions: Map<Rule, Decision>
   actionDecisions: Set<object>
   actionOutcomes: Map<object, Outcome>
@@ -38,6 +39,8 @@ export interface RuleFrame {
   ignoreReadLimitsDependency?: boolean
   ignoreRepeatCompactionDependency?: boolean
   ignoreSubagentDependency?: boolean
+  subagentConflicts?: Set<string>
+  resultTextDependencies?: Set<string>
   warnOnce: WarnOnce
   onOutcome?: (rule: Rule | undefined, channel: string, outcome: Outcome) => void
 }

@@ -28,7 +28,9 @@ const branchOuters = (node: Record<string, unknown>, outer: unknown[]) => ({
   else: node.if === undefined ? outer : [...outer, { not: node.if }],
 })
 
-function walkActions(list: unknown, { outer = [], bypass = false, lenient = false, label, branchPath = [] }: BranchOptions = {}): ExpandedAction[] {
+function walkActions(list: unknown, options: BranchOptions & { lenient: false }): Required<ExpandedAction>[]
+function walkActions(list: unknown, options: BranchOptions): ExpandedAction[]
+function walkActions(list: unknown, { outer = [], bypass = false, lenient = false, label, branchPath = [] }: BranchOptions): ExpandedAction[] {
   if (!Array.isArray(list)) {
     if (!lenient) throw new TypeError(`${label} must be an array`)
     return []

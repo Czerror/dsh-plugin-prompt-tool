@@ -10,7 +10,7 @@ import {
   type InstructionFileSnapshot,
   type InstructionFileStatus,
 } from '../shared/instructions.ts'
-import { ancestorDirs, instructionPlan, PROJECT_INSTRUCTION_CANDIDATES, USER_GLOBAL_INSTRUCTION_FILE } from '../engine/instruction-files.mjs'
+import { ancestorDirs, instructionPlan, PROJECT_INSTRUCTION_CANDIDATES, USER_GLOBAL_INSTRUCTION_FILE } from '../engine/instruction-files.ts'
 
 const CASE_INSENSITIVE_PLATFORM = process.platform === 'win32' || process.platform === 'darwin'
 

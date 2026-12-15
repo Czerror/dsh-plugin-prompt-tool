@@ -1,25 +1,8 @@
 import type { ActivationSettings, PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'
 import type { TemplateSnapshot } from './template-evaluation.ts'
+import type { ContextActivationDiagnosticsSnapshot } from './compile/diagnostics.ts'
 import { record } from './registry/definitions.ts'
-export interface PreStepDiagnostics {
-  turn?: number
-  step?: number
-  records: Array<{
-    moduleId: string
-    ruleId: string
-    actionId: string
-    result: 'included' | 'removed' | 'rejected' | 'no-user' | 'session-duplicate' | 'batch-duplicate' | 'empty' | 'skipped' | 'error'
-  }>
-  truncated: boolean
-}
-export interface ContextActivationDiagnosticsSnapshot {
-  preStep?: PreStepDiagnostics
-  records: Array<{ id: string; stage: string; reason: string; [key: string]: unknown }>
-  truncated: boolean
-  step: number
-  /** false = 该会话尚未求值；true = 已求值（records 为空表示本次没有参与/入选条目）。 */
-  evaluated: boolean
-}
+export type { ContextActivationDiagnosticsSnapshot, PreStepDiagnostics } from './compile/diagnostics.ts'
 
 type Entry = PromptConfig & {params: PromptParams & {activation: ActivationSettings}}
 interface Material { text: string; depth: number; keys: string[]; secondaryKeys: string[] }
@@ -30,7 +13,7 @@ import { createAnchorMatcher } from './anchor-match.ts'
 import { currentEvents, historyEvents } from './history.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { isConversationMessage } from './condition-facts.ts'
-import { isSuccessfulCompactionEnd } from './compaction-epoch.mjs'
+import { isSuccessfulCompactionEnd } from './compaction-epoch.ts'
 
 export function conversationMessages(session: unknown, pending: readonly PromptMessage[] = []) {
   const result: {id: unknown; role: string; text: string}[] = [], ids = new Set<unknown>()

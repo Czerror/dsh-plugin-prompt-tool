@@ -3,9 +3,9 @@ import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginContracts } from '../../engine/capabilities/options.ts'
-import { toolServiceName } from '../../engine/service-names.mjs'
-import type { toolScopeSnapshot } from '../../engine/tool-scope.mjs'
-import type { delegateDependencyLookup } from '../../engine/tool-definition.mjs'
+import { toolServiceName } from '../../engine/service-names.ts'
+import type { toolScopeSnapshot } from '../../engine/tool-scope.ts'
+import type { delegateDependencyLookup } from '../../engine/tool-definition.ts'
 import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { inspectCustomTools } from '../../host/custom-tools.ts'
@@ -93,14 +93,14 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
 }
 
 const drivers: Record<string, () => Promise<EngineModule>> = {
-  'present-as': () => import('../../engine/present-as.mjs'),
-  'tool-search': () => import('../../engine/tool-search.mjs'),
-  'skill-search': () => import('../../engine/skill-search.mjs'),
-  'tool-config-engine': () => import('../../engine/tool-config-engine.mjs'),
-  'tool-git-bash': () => import('../../engine/tool-git-bash.mjs'),
-  'instruction-hint': () => import('../../engine/instruction-hint.mjs'),
-  'generation-recovery': () => import('../../engine/generation-recovery.mjs'),
-  'soul-maintenance': () => import('../../engine/soul-maintenance.mjs'),
+  'present-as': () => import('../../engine/present-as.ts'),
+  'tool-search': () => import('../../engine/tool-search.ts'),
+  'skill-search': () => import('../../engine/skill-search.ts'),
+  'tool-config-engine': () => import('../../engine/tool-config-engine.ts'),
+  'tool-git-bash': () => import('../../engine/tool-git-bash.ts'),
+  'instruction-hint': () => import('../../engine/instruction-hint.ts'),
+  'generation-recovery': () => import('../../engine/generation-recovery.ts'),
+  'soul-maintenance': () => import('../../engine/soul-maintenance.ts'),
 }
 
 export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {

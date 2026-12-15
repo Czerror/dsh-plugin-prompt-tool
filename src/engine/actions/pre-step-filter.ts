@@ -1,7 +1,7 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
-import { isPluginKind } from '../source-kind.ts'
-import { instructionHintMessages } from '../instruction-hint.mjs'
+import { isPluginKind } from '../delivery.ts'
+import { instructionHintMessages } from '../instruction-hint.ts'
 
 export function preparePreStepFilter(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
