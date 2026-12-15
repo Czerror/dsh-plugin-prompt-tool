@@ -28,7 +28,7 @@ export interface ParamEditorDependencies {
   prepareRefresh: (scope: 'module' | 'global') => () => Promise<void>
 }
 
-export interface ParamEditor extends ParamsPort {
+interface ParamEditor extends ParamsPort {
   applyGlobal: (patch: Record<string, unknown>) => void
   reloadModules: () => void
   refreshModules: () => void

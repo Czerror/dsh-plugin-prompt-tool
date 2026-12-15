@@ -50,7 +50,7 @@ export const BRIDGE_ENDPOINTS = {
 
 export type BridgeEndpointKey = keyof typeof BRIDGE_ENDPOINTS
 
-export type BridgeErrorPayload = { ok: false; code?: string; message?: string; conflicts?: string[]; definitionRevision?: string; effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
+type BridgeErrorPayload = { ok: false; code?: string; message?: string; conflicts?: string[]; definitionRevision?: string; effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
 
 export const EDIT_TARGET_HEADER = 'x-module-id'
 

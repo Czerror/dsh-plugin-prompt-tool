@@ -31,7 +31,7 @@ export interface InstructionsSnapshot {
   owner: InstructionsOwnerView
 }
 
-export interface InstructionsOwnerView {
+interface InstructionsOwnerView {
   officialInstructions: boolean | null
 }
 

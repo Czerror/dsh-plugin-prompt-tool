@@ -60,7 +60,7 @@ export type PromptToolStore =
   & HostApiPort
 
 
-export type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
+type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
   load(options?: { silent?: boolean; sessionId?: string }): Promise<Fields>
   instructionsFor(sessionId?: string): ReturnType<typeof createWorkspaceInstructions>
   openWorkspace(sessionId?: string): Promise<void>
