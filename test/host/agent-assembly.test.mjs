@@ -743,6 +743,14 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   assert.deepEqual(h.runtime.moduleIds(agent.id), [])
 })
 
+test('运行装配拒绝重复或非法的模块声明，不静默删改成员', async () => {
+  const id = 'invalid-declarations'
+  for (const modules of [['rule-engine', 'rule-engine'], ['rule-engine', null], [' rule-engine ']]) {
+    installFixture(id, { id, modules })
+    await assert.rejects(prepareAssembly(moduleRoot, id, hasEveryService))
+  }
+})
+
 test('模块启用在预检后遇到另一提交时拒绝互斥集合，保留原配置', async () => {
   const { setModuleEnabled, enabledModuleIds, enableTablePath } = await import('../../src/host/config-store.ts')
   for (const id of ['race-a', 'race-b']) {

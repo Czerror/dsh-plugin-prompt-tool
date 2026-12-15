@@ -41,18 +41,18 @@ function guardEditableModuleDir(dir: string, write: GateWrite): boolean {
   return false
 }
 
-function guardModuleFormat(dir: string, write: GateWrite): boolean {
-  if (dir.length === 0) return true
-  try { assertModuleDefinitionFormat(dir) } catch (error) {
+function guardModuleDefinition(dir: string, sections: readonly string[] | undefined, write: GateWrite): boolean {
+  try {
+    if (!sections) {
+      assertModuleDefinitionFormat(dir)
+      return true
+    }
+    const declared = readModuleDeclaredKeys(dir)
+    if (sections.some(section => declared.has(section))) return true
+  } catch (error) {
     if (writeLayerSettingsError(write, error)) return false
+    throw error
   }
-  return true
-}
-
-function guardModuleDeclaration(dir: string, sections: readonly string[] | undefined, write: GateWrite): boolean {
-  if (sections === undefined || sections.length === 0) return true
-  const declared = readModuleDeclaredKeys(dir)
-  if (sections.some(section => declared.has(section))) return true
   write(400, { ok: false, code: MODULE_NOT_DECLARED, message: `该模块未声明 ${sections.join(' 或 ')}，请先在模块定义里声明` })
   return false
 }
@@ -110,10 +110,9 @@ function subjectGate(
     return undefined
   }
   if (needs.write === true && !guardEditableModuleDir(dir, tx.write)) return undefined
-  if ((needs.format ?? true) && !guardModuleFormat(dir, tx.write)) return undefined
-  const sections = needs.declaration === false ? undefined
+  const sections = needs.write || needs.declaration === false ? undefined
     : needs.declaration === undefined ? DECLARED_SECTIONS[key] : [needs.declaration]
-  if (needs.write !== true && dir.length !== 0 && !guardModuleDeclaration(dir, sections, tx.write)) return undefined
+  if (needs.format !== false && dir.length !== 0 && !guardModuleDefinition(dir, sections, tx.write)) return undefined
   if (!guardModuleIdentity(tx, dir)) return undefined
   return dir
 }

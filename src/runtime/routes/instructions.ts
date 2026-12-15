@@ -219,7 +219,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined
         || ((record.edits !== undefined || record.activateRuleId !== undefined) && record.validateOnly !== true)
-      const dir = runtime.gate(tx, 'rules').inspect(writing)
+      const gate = runtime.gate(tx, 'rules')
+      const dir = gate.inspect(writing)
       if (dir === undefined) return
       if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
         || (record.edits !== undefined && !Array.isArray(record.edits))
@@ -262,42 +263,44 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           ...(failure === undefined ? {} : { publicationPending: true, publicationError: failure.message }),
         }
       }
-      const retryPublication = async (generation: string): Promise<RulePublicationFields> => {
-        let failure: string | undefined
+      const publish = async (generation: string, mode: 'schedule' | 'defer' | 'retry'): Promise<RulePublicationFields> => {
         try {
-          if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
-          else await runtime.deps.overridesChanged?.(moduleId)
+          let publication: RulePublicationFields
+          if (mode === 'retry') {
+            if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
+            else await runtime.deps.overridesChanged?.(moduleId)
+            publication = published()
+          } else if (mode === 'defer' && runtime.deps.scheduleRuleAdoption?.(moduleId, generation)) {
+            publication = { persisted: true }
+          } else {
+            publication = await runtime.schedulePublication(moduleId)
+          }
+          const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
+          if (mode === 'retry' && effectiveGenerations?.some(agent => agent.generation !== generation)) {
+            publication = published('规则已保存，仍有 Agent 使用其他提交代')
+          }
+          return { ...publication, ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }) }
         } catch (error) {
-          if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-          failure = `规则已保存，运行刷新失败：${String(error)}`
+          if (mode === 'retry' && error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
+          return published(`规则已保存，运行刷新失败：${String(error)}`)
         }
-        const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
-        if (failure === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)) failure = '规则已保存，仍有 Agent 使用其他提交代'
-        return { ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }), ...published(failure) }
-      }
-      const schedule = async (deferredGeneration?: string): Promise<RulePublicationFields> => {
-        const deferred = deferredGeneration !== undefined && runtime.deps.scheduleRuleAdoption?.(moduleId, deferredGeneration)
-        const publication = deferred ? { persisted: true as const } : await runtime.schedulePublication(moduleId)
-        const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
-        return { ...publication, ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }) }
       }
       const meta = getRuleEditorMeta()
       try {
-        if (runtime.gate(tx, 'rules').inspect(writing) === undefined) return
+        if (writing && gate.authorize() === undefined) return
         if (record.refreshOnly === true) {
-          if (runtime.gate(tx, 'rules').authorize() === undefined) return
           const committed = readModuleRules(dir)
           if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
-            tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
+            tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision })
             return
           }
-          const publication = await retryPublication(committed.definitionRevision)
+          const publication = await publish(committed.definitionRevision, 'retry')
           tx.write(200, { ok: true, value: { ...committed, meta, ...publication } })
           return
         }
         if (record.compactEdit === true) {
           const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!, record.expectedRevisions as Partial<RuleRevisions>)
-          const publication = await schedule(deferUntilRequest === true ? saved.definitionRevision : undefined)
+          const publication = await publish(saved.definitionRevision, deferUntilRequest ? 'defer' : 'schedule')
           tx.write(200, { ok: true, value: { ...saved, meta, ...publication } })
           return
         }
@@ -316,19 +319,19 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           const snapshot = loadModuleDefinition(dir)
           return { definitionRevision: snapshot.revision, rules: snapshot.rules, revisions: snapshot.revisions }
         })()
-        const publication = writing ? await schedule() : status(candidate.definitionRevision)
+        const publication = writing ? await publish(candidate.definitionRevision, 'schedule') : status(candidate.definitionRevision)
         tx.write(200, { ok: true, value: { ...candidate, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
       } catch (error) {
         if (error instanceof ModuleWriteError) {
           createdRuleId ??= error.createdRuleId
           if (record.refreshOnly === true && error.code === 'rules-conflict') {
             const committed = readModuleRules(dir)
-            tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
+            tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision })
             return
           }
           if (error.persisted) {
             const committed = readModuleRules(dir)
-            tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...status(committed.definitionRevision), ...published(error.message) } })
+            tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...published(error.message) } })
             return
           }
           tx.write(error.status, { ok: false, code: error.code, message: error.message })

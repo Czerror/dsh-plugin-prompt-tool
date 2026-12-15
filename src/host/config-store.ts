@@ -74,17 +74,19 @@ function updateStorageConfig(moduleRoot: string, expectedRevision: string | null
 }
 
 export function enabledModuleIds(moduleRoot: string, source?: StorageConfigSnapshot['source']): string[] {
-  if (source === undefined) {
-    try { source = readStorageConfig(moduleRoot).source } catch { return [] }
-  }
-  return enabledIdsFromSource(source)
+  return enabledIdsFromSource(source ?? readStorageConfig(moduleRoot).source)
 }
 
 function enabledIdsFromSource(source: Record<string, unknown>): string[] {
-  if (Number(source.schemaVersion) < ENABLE_TABLE_SCHEMA) return []
-  const list: unknown = source.enabled
-  if (!Array.isArray(list)) return []
-  return [...new Set(list.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))]
+  if (Number(source.schemaVersion) < ENABLE_TABLE_SCHEMA || source.enabled === undefined) return []
+  if (!Array.isArray(source.enabled)) throw new ModuleWriteError('存储配置 enabled 必须是模块 ID 数组')
+  const ids = new Set<string>()
+  for (const value of source.enabled) {
+    const id = typeof value === 'string' ? value.trim() : value
+    if (!isModuleId(id)) throw new ModuleWriteError('存储配置 enabled 含有非法模块 ID')
+    ids.add(id)
+  }
+  return [...ids]
 }
 
 function resolveEditDir(moduleRoot: string, moduleId: string): string {
@@ -117,9 +119,9 @@ function validateEnabledCandidate(moduleRoot: string, id: string, enabled: boole
   }
 }
 
-export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): void {
+export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {
   validateModuleEnabled(moduleRoot, id, enabled)
-  updateStorageConfig(moduleRoot, undefined, (doc, source) => {
+  const saved = updateStorageConfig(moduleRoot, undefined, (doc, source) => {
     const current = enabledIdsFromSource(source)
     validateEnabledCandidate(moduleRoot, id, enabled, current)
     const next = enabled ? current.includes(id) ? current : [...current, id] : current.filter(existing => existing !== id)
@@ -130,6 +132,7 @@ export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolea
     else doc.set('enabled', next)
     return { ...source, schemaVersion: ENABLE_TABLE_SCHEMA, enabled: next }
   })
+  return enabledIdsFromSource(saved.source)
 }
 
 export interface ModuleDeployment {

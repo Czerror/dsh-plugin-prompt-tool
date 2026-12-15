@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_LIMIT, lastContextActivationDiagnostics } from '../../engine/context-activation.ts'
+import { lastContextActivationDiagnostics } from '../../engine/context-activation.ts'
 import { readModuleConfigOrder } from '../../host/module-config-order.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
@@ -16,17 +16,7 @@ export function registerDiagnostics(runtime: DiagnosticsRuntime): Array<() => vo
         return
       }
       const agent = session.sessionId === undefined ? undefined : runtime.agentScope.agents.get(session.sessionId as never) as { session?: unknown } | undefined
-      const snapshot = lastContextActivationDiagnostics(agent?.session)
-      tx.write(200, {
-        ok: true,
-        value: {
-          ...(snapshot.preStep === undefined ? {} : { preStep: snapshot.preStep }),
-          records: Array.isArray(snapshot.records) ? snapshot.records.slice(0, DIAGNOSTIC_LIMIT) : [],
-          truncated: snapshot.truncated === true,
-          step: typeof snapshot.step === 'number' ? snapshot.step : 0,
-          evaluated: snapshot.evaluated === true,
-        },
-      })
+      tx.write(200, { ok: true, value: lastContextActivationDiagnostics(agent?.session) })
     } }),
     runtime.registerAgentRoute(BRIDGE_ENDPOINTS.ruleDiagnostics, { body: 'json', handle: async (tx) => {
       const snapshot = runtime.deps.ruleDiagnostics?.() ?? emptyRuleDiagnostics()

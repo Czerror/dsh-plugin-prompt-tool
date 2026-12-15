@@ -30,6 +30,24 @@ async function install(files, targetId) {
 }
 const state = dir => readdirSync(dir).sort()
 
+test('启用表损坏时拒绝跨模块互斥选择，保留原有规则状态', t => {
+  const id = 'exclusive-target'
+  const dir = fixture(id, source(id, { rules: [{ ...rule('hello', 'TARGET'), group: 'mode', groupScope: 'cross-module', exclusive: true }] }))
+  restoreModuleRules(dir)
+  const before = readModuleRules(dir)
+  const config = join(home, '.prompt-tool', 'config.yml')
+  writeFileSync(config, '', { flag: 'wx' })
+  t.after(() => unlinkSync(config))
+  const request = { expectedRevisions: before.revisions, activateRuleId: 'hello' }
+  for (const enabled of ['[', 'not-a-list', '[null]']) {
+    writeFileSync(config, `schemaVersion: 3\nenabled: ${enabled}\n`)
+    assert.throws(() => editModuleRules(dir, request), { code: 'rules-invalid' })
+    assert.deepEqual(readModuleRules(dir), before)
+  }
+  writeFileSync(config, 'schemaVersion: 3\nenabled: []\n')
+  assert.equal(editModuleRules(dir, request).rules[0].enabled, true)
+})
+
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
   const options = fixture('legacy-params', source('legacy-params', {
     rules: [], layerSettings: {

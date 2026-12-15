@@ -9,8 +9,9 @@ import type { ModuleSpec } from './module-spec.ts'
 export type CompositionReader = (file: string, encoding: 'utf8') => string
 
 export function validateModuleSource(spec: ModuleSpec, templateDir?: string, read: CompositionReader = readFileSync) {
-  const modules = spec.modules ?? (spec.capabilities === undefined ? undefined : [])
-  if (Array.isArray(modules)) {
+  if (spec.modules !== undefined || spec.capabilities !== undefined) {
+    const { modules = [] } = spec
+    if (!Array.isArray(modules)) throw new Error(`module ${spec.id}: modules must be an array`)
     const names = new Set<string>()
     for (const id of modules) {
       if (typeof id !== 'string' || !id) throw new Error(`module ${spec.id}: modules must be non-empty strings`)

@@ -23,7 +23,7 @@ import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts
 import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, variablesDirty, type VariablesDraft } from './module-variables.ts'
-import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey } from './module-subject.ts'
+import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
 import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
@@ -130,9 +130,8 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   const sectionDeclared = (moduleId: string, ...sections: readonly string[]): boolean =>
     moduleDeclares(meta.modules, moduleId, ...sections,
       ...(sections.includes('params') || sections.includes('layerSettings') ? ['modules', 'capabilities', 'moduleConfigs'] : [])) !== false
-  const variablesDraftFor = (moduleId: string | undefined, scope: ModuleVariableScope): VariablesDraft | undefined => {
-    const key = subjectDraftKey(moduleId, scope)
-    if (key === undefined) return undefined
+  const variablesDraftFor = (moduleId: string, scope: ModuleVariableScope): VariablesDraft => {
+    const key = `${moduleId}:${scope}`
     const retained = editorDrafts.variables.get(key)
     if (retained !== undefined) return retained
     const created = createVariablesDraft(scope)
@@ -169,7 +168,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   let draftVersion = 0
   const setModuleVariables = (moduleId: string, next: Record<string, string>) => {
     const draft = variablesDraftFor(moduleId, variablesScopes.get(moduleId) ?? 'module')
-    if (draft === undefined) return
     draftVersion += 1
     draft.variables = next
     invalidate()
@@ -178,16 +176,11 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   const setModuleVariablesEnabled = (moduleId: string, next: boolean) => {
     if ((variablesScopes.get(moduleId) ?? 'module') !== 'module') return
     const draft = variablesDraftFor(moduleId, 'module')
-    if (draft === undefined) return
     draftVersion += 1
     draft.enabled = next
     invalidate()
     publishDrafts()
   }
-  const enqueueModuleTask = <T,>(moduleId: string | undefined, task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(async () => {
-    if (moduleId === undefined) throw new Error(t('store.noSubject'))
-    return task()
-  })
   const enqueueRuleTask = <T,>(task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(task)
   const reconcileRules = () => {
     if (!consumers.size || !api.isConnected() || document.visibilityState !== 'visible') return
@@ -220,7 +213,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
 
   const refreshVariables = async (moduleId: string, scope: ModuleVariableScope): Promise<void> => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (draft === undefined) return
     if (!sectionDeclared(moduleId, 'variables', 'variablesEnabled') && scope === 'module') {
       draft.baseline ??= { scope, variables: {}, enabled: true, revisions: {} }
       invalidate()
@@ -234,7 +226,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
   const openModuleVariables: VariablesPort['openModuleVariables'] = (moduleId, scope) => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (!draft) return
     if (!draft.baseline && !draft.loading) void refreshVariables(moduleId, scope)
     return mountEditor(draft, () => {
       if (!draft.loading && !draft.baseline?.publicationPending && !variablesDirty(draft)) void refreshVariables(moduleId, scope)
@@ -322,7 +313,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         publishDrafts()
         const pendingPublication = [...variablesScopes].flatMap(([moduleId, scope]) => {
           const draft = variablesDraftFor(moduleId, scope)
-          return draft?.error ?? draft?.baseline?.publicationError ?? []
+          return draft.error || draft.baseline?.publicationError || []
         })[0]
         if (pendingPublication) showNotice('error', pendingPublication)
         else clearNotice()
@@ -397,17 +388,13 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     }
     const scope = variablesScopes.get(moduleId) ?? 'module'
     const draft = variablesDraftFor(moduleId, scope)
-    if (draft === undefined) {
-      showNotice('error', t('store.noSubject'))
-      return false
-    }
     if (draft.baseline === undefined) {
       showNotice('error', t('store.modulePending'))
       return false
     }
     const previousValues = draft.variables
     const desired = { variables: { ...(next ?? draft.variables) }, enabled: enabledOverride ?? draft.enabled }
-    return enqueueModuleTask(moduleId, async () => {
+    return moduleSaveQueue.enqueue(async () => {
       draft.saving = true
       invalidate()
       try {
@@ -435,8 +422,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     }
     const scope = variablesScopes.get(moduleId) ?? 'module'
     const draft = variablesDraftFor(moduleId, scope)
-    if (draft === undefined) return false
-    return enqueueModuleTask(moduleId, async () => {
+    return moduleSaveQueue.enqueue(async () => {
       if (!draft.baseline?.publicationPending) {
         await refreshVariables(moduleId, scope)
         return !draft.error
@@ -455,12 +441,12 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     const draft = variablesDraftFor(moduleId, scope)
     return {
       scope,
-      values: draft?.variables ?? {},
-      inherited: draft?.snapshot?.global ?? {},
-      enabled: draft?.enabled ?? true,
-      loading: draft === undefined ? false : draft.loading || draft.baseline === undefined,
-      error: draft?.error ?? '',
-      publicationPending: draft?.baseline?.publicationPending === true,
+      values: draft.variables,
+      inherited: draft.snapshot?.global ?? {},
+      enabled: draft.enabled,
+      loading: draft.loading || draft.baseline === undefined,
+      error: draft.error,
+      publicationPending: draft.baseline?.publicationPending === true,
     }
   }
 

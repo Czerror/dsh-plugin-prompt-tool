@@ -1,6 +1,5 @@
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
-import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import { isModuleId } from '../../shared/module-ids.ts'
 import type { Fields } from './prompt-tool-fields.ts'
 
@@ -8,9 +7,6 @@ type SubjectFields = Pick<Fields, 'modulesEnabled'> & { moduleFacts?: ModuleFact
 
 export const canEditSubject = (fields: SubjectFields): boolean =>
   fields.modulesEnabled === true && fields.moduleFacts?.editable === true
-
-export const subjectDraftKey = (moduleId: string | undefined, scope: ModuleVariableScope): string | undefined =>
-  moduleId === undefined ? undefined : `${moduleId}:${scope}`
 
 export const paramDraftKey = (owner: string, param: string): string => `${owner}:param:${param}`
 
