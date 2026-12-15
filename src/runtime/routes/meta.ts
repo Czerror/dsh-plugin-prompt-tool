@@ -4,10 +4,10 @@ import { failureReason } from '../../host/module-write.ts'
 import { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } from '../models.ts'
 import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
+import { readModuleDeclaredKeys } from '../../host/module-slices.ts'
 import { BRIDGE_ENDPOINTS, type BridgeBootstrapExtras, type BridgeSessionExtras, type BridgeResponse } from '../../shared/bridge-contract.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import {
-  declarationsOf,
   declaresAny,
   readSessionIdField,
   type BridgeRuntime,
@@ -36,7 +36,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         const meta = await runtime.loadEngineMeta(deployment)
         const extras = await runtime.collectBootstrapExtras(dir, entries, deployment)
         const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
-        const variables = dir.length > 0 && declaresAny(declarationsOf(dir), ['variables', 'variablesEnabled'])
+        const variables = dir.length > 0 && declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled'])
           ? runtime.variableView(dir)
           : undefined
         tx.write(200, {

@@ -9,14 +9,14 @@ import type { ModuleDeployment } from '../host/config-store.ts'
 import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { isEditableModuleDir, userModulesDir } from '../host/module-dirs.ts'
-import { ModuleLayerSettingsError, readModuleLayerSettings } from '../host/module-layer-settings.ts'
+import { readModuleLayerSettings } from '../host/module-layer-settings.ts'
 import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
-import { ModuleWriteError, record as isRecord } from '../host/module-write.ts'
+import { record as isRecord } from '../host/module-write.ts'
 import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
 import { effectiveModuleParams, moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
-import { loadModuleDefinition, readModuleDeclaredKeys, readNamedModuleMeta } from '../host/module-slices.ts'
+import { loadModuleDefinition, readNamedModuleMeta } from '../host/module-slices.ts'
 import { createAssetSources } from '../host/asset-sources.ts'
 import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
@@ -143,16 +143,8 @@ export function readBridgeFiles(files: unknown): AssetFile[] {
 
 const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
-export function declarationsOf(dir: string): Set<string> | undefined {
-  try {
-    return readModuleDeclaredKeys(dir)
-  } catch {
-    return undefined
-  }
-}
-
-export const declaresAny = (declares: Set<string> | undefined, sections: readonly string[]): boolean =>
-  declares === undefined || sections.some((section) => declares.has(section))
+export const declaresAny = (declares: Set<string>, sections: readonly string[]): boolean =>
+  sections.some(section => declares.has(section))
 
 interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
@@ -336,20 +328,14 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     let moduleParams: Record<string, unknown> | undefined
     let moduleFacts: ModuleFacts | undefined
     if (activeDir.length > 0) {
-      try {
-        const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
-        const declares = new Set(declaredKeys)
-        const paramsDeclared = declaresAny(declares, ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
-        if (paramsDeclared) moduleParams = {}
-        const params = resolveModuleParams(spec, {})
-        const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
-        if (paramsDeclared || (facts.effectiveModules?.length ?? 0) > 0) {
-          moduleParams = effectiveModuleParams(params, facts)
-        }
-        moduleFacts = moduleFactsView(facts)
-      } catch (error) {
-        if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
+      const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
+      const paramsDeclared = declaresAny(new Set(declaredKeys), ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
+      const params = resolveModuleParams(spec, {})
+      const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
+      if (paramsDeclared || facts.effectiveModules?.length) {
+        moduleParams = effectiveModuleParams(params, facts)
       }
+      moduleFacts = moduleFactsView(facts)
     }
     return {
       moduleParams,
@@ -363,13 +349,8 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   }
 
   const readParamOverrides = (dir: string): Record<string, unknown> => {
-    try {
-      const params = readModuleLayerSettings(readNamedModuleMeta(dir).source)
-      return structuredClone(Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key))))
-    } catch (error) {
-      if (error instanceof ModuleLayerSettingsError || error instanceof ModuleWriteError) throw error
-      return {}
-    }
+    const params = readModuleLayerSettings(readNamedModuleMeta(dir).source)
+    return structuredClone(Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key))))
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
     const spec = loadModuleMetadataSpec(dir)

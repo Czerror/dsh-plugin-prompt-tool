@@ -58,9 +58,7 @@ export function resolveModuleFacts(
   readComposition?: CompositionReader,
 ): ModuleFacts {
   const declarations = userDeclarations(spec)
-  const declaredModules = Array.isArray(spec.modules)
-    ? [...new Set(spec.modules.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim()))]
-    : spec.capabilities === undefined ? null : []
+  const declaredModules = spec.modules ?? (spec.capabilities === undefined ? null : [])
   const sourceMode: ModuleSourceMode = declaredModules !== null
     ? 'explicit'
     : typeof spec.composition === 'string' && spec.composition.trim().length > 0
@@ -71,12 +69,7 @@ export function resolveModuleFacts(
     return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode, editable: false }
   }
 
-  let composition
-  try {
-    composition = validateModuleSource(declaredModules ? { ...spec, modules: declaredModules } : spec, templateDir, readComposition)
-  } catch {
-    return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
-  }
+  const composition = validateModuleSource(spec, templateDir, readComposition)
   const rowIds: string[] = []
   const disabledRows: string[] = []
   const disabledSet = new Set<string>()

@@ -174,9 +174,9 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
             validateModuleEnabled(userModulesDir(), id, true)
             appendModuleConfigOrder(userModulesDir(), id)
           }
-          setModuleEnabled(userModulesDir(), id, enabled)
+          const ids = setModuleEnabled(userModulesDir(), id, enabled)
           const publication = await runtime.schedulePublication()
-          tx.write(200, { ok: true, value: { enabled: enabledModuleIds(userModulesDir()), ...publication } })
+          tx.write(200, { ok: true, value: { enabled: ids, ...publication } })
         } catch (error) {
           runtime.writeModuleOrderError(tx.write, error)
         }

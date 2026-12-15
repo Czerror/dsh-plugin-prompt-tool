@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fakeReq, fakeRes, handlerTable, isolatedHome } from '../fixtures/host-harness.mjs'
+import { fakeReq, fakeRes, handlerTable, isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
 const { home } = isolatedHome('pt-contract-')
 process.env.DSH_HOME = home
 const {
@@ -390,6 +390,27 @@ async function startActivityWeb(t) {
   const bridge = await mountBridge()
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
 }
+
+test('模块目录扫描失败时刷新返回错误，只有空目录返回空列表', async t => {
+  process.env.DSH_HOME = tempDir('pt-meta-')
+  t.after(() => { process.env.DSH_HOME = home })
+  const { host, baseUrl } = await startActivityWeb(t)
+  const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+  const { registerMeta } = await import('../../src/runtime/routes/meta.ts')
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const runtime = createBridgeRuntime({ ns: 'prompt-tool' })
+  t.after(runtime.attachSettingsScope(host))
+  for (const dispose of registerMeta(runtime)) t.after(dispose)
+  const refresh = () => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.meta, { method: 'POST' })
+  const root = userModulesDir()
+  mkdirSync(root, { recursive: true })
+  const empty = await refresh()
+  assert.deepEqual((await empty.json()).value.meta.modules, [])
+  renameSync(root, root + '-moved')
+  const response = await refresh()
+  assert.equal(response.status, 503)
+  assert.equal((await response.json()).code, 'meta-unavailable')
+})
 
 test('能力替换要求完整版本，不能混用旧指令或重试发布', async t => {
   const { host, baseUrl } = await startActivityWeb(t)

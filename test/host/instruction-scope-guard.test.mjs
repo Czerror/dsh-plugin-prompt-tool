@@ -10,6 +10,8 @@ const home = mkdtempSync(join(tmpdir(), 'pt-guard-home-'))
 process.env.DSH_HOME = home
 const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
 const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+mkdirSync(userModulesDir(), { recursive: true })
 
 const rootA = mkdtempSync(join(tmpdir(), 'pt-guard-a-'))
 const rootB = mkdtempSync(join(tmpdir(), 'pt-guard-b-'))

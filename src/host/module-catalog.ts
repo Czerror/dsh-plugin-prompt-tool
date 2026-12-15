@@ -37,38 +37,29 @@ function blankModuleDefinition(targetId: string): Document<YAMLMap> {
 
 export function listModules(moduleRoot: string, deployment: ModuleDeployment): ModuleSummary[] {
   const enabled = new Set(enabledModuleIds(moduleRoot, deployment.source))
-  try {
-    return listModuleDirectoryPaths(moduleRoot).flatMap((entry): ModuleSummary[] => {
-      const { id } = entry
-      const active = enabled.has(id)
-      if ('broken' in entry) return [{ id, name: id, user: true, renderable: false, broken: entry.broken, enabled: active }]
-      const directory = entry.dir
-      try {
-        const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
-        if (typeof spec.id !== 'string' || spec.id.length === 0) return []
-        const params = resolveModuleParams(spec, {})
-        const modelRules = modelRequestRules(params)
-        let facts: ModuleSummary['facts']
-        try { facts = moduleFactsView(resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))) } catch {}
-        return [{
-          id,
-          name: spec.name,
-          user: true,
-          renderable: Array.isArray(spec.modules) || Array.isArray(spec.capabilities) || (typeof spec.composition === 'string' && spec.composition.length > 0),
-          ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
-          ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
-          enabled: active,
-          ...(facts === undefined ? {} : { facts }),
-          ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
-          declares: declaredKeys,
-        }]
-      } catch (error) {
-        return [{ id, name: id, user: true, renderable: false, broken: String((error as Error).message ?? error), enabled: active }]
+  return listModuleDirectoryPaths(moduleRoot).map((entry): ModuleSummary => {
+    const { id } = entry
+    const base = { id, user: true, enabled: enabled.has(id) }
+    if ('broken' in entry) return { ...base, name: id, renderable: false, broken: entry.broken }
+    const directory = entry.dir
+    try {
+      const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
+      const params = resolveModuleParams(spec, {})
+      const modelRules = modelRequestRules(params)
+      return {
+        ...base,
+        name: spec.name,
+        renderable: Array.isArray(spec.modules) || Array.isArray(spec.capabilities) || (typeof spec.composition === 'string' && spec.composition.length > 0),
+        ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
+        ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
+        facts: moduleFactsView(resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))),
+        ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
+        declares: declaredKeys,
       }
-    }).sort((a, b) => a.id.localeCompare(b.id))
-  } catch {
-    return []
-  }
+    } catch (error) {
+      return { ...base, name: id, renderable: false, broken: failureReason(error) }
+    }
+  }).sort((a, b) => a.id.localeCompare(b.id))
 }
 
 export function listBuiltinTemplates(): Array<{ id: string; name: string }> {
