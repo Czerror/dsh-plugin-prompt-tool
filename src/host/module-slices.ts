@@ -359,7 +359,7 @@ export function restoreModuleRules(directory: string): void {
   const rules = join(dir, RULES_DIR)
   withModuleLock(dirname(dir), basename(dir), () => {
     if (modulePathExists(rules)) return
-    if (recoverMissingRules(dir, backup => validateRulesBackup(backup, basename(dir)))) return
+    if (recoverMissingRules(dir, backup => validateRulesBackup(backup, dir))) return
     if (!modulePathExists(join(dir, MODULE_DEFINITION_FILE))) return
     const identity = moduleDirectoryIdentity(dir)
     const { text } = readDefinitionText(dir)
@@ -503,11 +503,12 @@ function parseNamedSettings(yaml: NamedYaml): NamedSettings {
     revision: digest([Array.from(rules), value.variablesEnabled !== false]) }
 }
 
-function validateRulesBackup(backup: string, moduleId: string): void {
+function validateRulesBackup(backup: string, dir: string): void {
   const settings = parseNamedSettings(readNamedYaml(backup, RULES_SETTINGS_FILE))
-  if (settings.module.id !== undefined && settings.module.id !== moduleId) throw new ModuleWriteError('规则备份的模块身份不匹配')
-  assertVariableValues(readNamedYaml(backup, RULES_VARIABLES_FILE).value)
-  for (const id of settings.rules.keys()) readNamedRuleBody(backup, id)
+  if (settings.module.id !== undefined && settings.module.id !== basename(dir)) throw new ModuleWriteError('规则备份的模块身份不匹配')
+  const variables = readNamedYaml(backup, RULES_VARIABLES_FILE).value
+  const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(backup, id)]))
+  projection({ ...namedSource(settings, {}, bodies), variables }, dir)
 }
 
 type NamedBody = NamedYaml & { content: RuleContent; revision: string }
