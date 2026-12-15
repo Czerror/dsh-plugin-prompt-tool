@@ -1,17 +1,16 @@
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope, ModuleVariablesSnapshot } from '../../shared/module-variables.ts'
 import type { BridgeResult } from './bridge-client.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { deepEqual } from './dirty-state.ts'
-import { beginLatest, isLatest } from './resource-track.ts'
-import { readPublication } from '../../shared/publication.ts'
+import { beginLatest, isLatest, refreshOnly, type DraftPublication } from './resource-track.ts'
+import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 
-export interface VariablesBaseline {
+interface VariablesBaseline extends DraftPublication {
   scope: ModuleVariableScope
   variables: Record<string, string>
   enabled: boolean
-  revisions: ModuleVariableRevisions
-  publicationPending?: boolean
-  publicationError?: string
+  revisions: Partial<ModuleVariableRevisions>
 }
 
 export interface VariablesDraft {
@@ -46,13 +45,13 @@ export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving
 
 type Request = (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>
 
-export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request): Promise<void> {
+export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request, t: PromptToolTranslate): Promise<void> {
   const sequence = beginLatest(draft)
   draft.loading = true
   try {
     const result = await request({ scope: draft.scope, expectedModuleId: moduleId })
     if (!isLatest(draft, sequence)) return
-    if (!result.ok) throw new Error(result.message ?? result.code ?? '变量读取失败')
+    if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))
     const previous = draft.baseline, next = result.value
     const retainValues = previous !== undefined && !deepEqual(draft.variables, previous.variables)
     const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled
@@ -73,27 +72,34 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
   } finally { if (isLatest(draft, sequence)) draft.loading = false }
 }
 
-export async function retryModuleVariablesPublication(moduleId: string, baseline: VariablesBaseline,
-  request: (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>,
-): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
-  const result = await request({ scope: baseline.scope, expectedModuleId: moduleId, refreshOnly: true })
-  if (!result.ok) throw new Error(result.message ?? result.code ?? '模板变量刷新失败')
+function accepted(baseline: VariablesBaseline, response: PublicationFields) {
   const { publicationPending: _pending, publicationError: _error, ...saved } = baseline
-  const publication = readPublication(result.value)
+  const publication = readPublication(response)
   if (!publication.pending) return { baseline: saved }
-  const baselineWithPending = { ...saved, publicationPending: true, ...(publication.error === undefined ? {} : { publicationError: publication.error }) }
-  return { baseline: baselineWithPending, ...(publication.error === undefined ? {} : { publicationError: publication.error }) }
+  const error = publication.error === undefined ? {} : { publicationError: publication.error }
+  return { baseline: { ...saved, publicationPending: true, ...error }, ...error }
+}
+
+export async function retryModuleVariablesPublication(moduleId: string, baseline: VariablesBaseline,
+  request: Request,
+  t: PromptToolTranslate,
+): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
+  if (!baseline.publicationPending) return { baseline }
+  const result = await request({ ...refreshOnly(moduleId), scope: baseline.scope })
+  if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.refreshFailed'))
+  return accepted(baseline, result.value)
 }
 
 export async function saveModuleVariables(moduleId: string, baseline: VariablesBaseline,
   desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
-  request: (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>,
+  request: Request,
+  t: PromptToolTranslate,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
   const variables = Object.fromEntries(Object.entries(desired.variables).filter(([key]) => key.trim().length > 0))
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
-  if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request) : { baseline }
+  if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
   const expectedRevisions = {
     ...(valuesChanged && Object.hasOwn(baseline.revisions, baseline.scope) ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
     ...(enabledChanged && Object.hasOwn(baseline.revisions, 'settings') ? { settings: baseline.revisions.settings } : {}),
@@ -104,15 +110,13 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
     ...(Object.keys(expectedRevisions).length === 0 ? {} : { expectedRevisions }),
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
   })
-  if (!result.ok) throw new Error(result.message ?? result.code ?? '模板变量保存失败')
-  const publication = readPublication(result.value)
-  return { baseline: {
+  if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
+  return accepted({
     scope: baseline.scope,
     variables: valuesChanged ? variables : baseline.variables,
     enabled: enabledChanged ? enabled : baseline.enabled,
     revisions: { ...baseline.revisions,
       ...(valuesChanged ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
       ...(enabledChanged ? { settings: result.value.revisions.settings } : {}) },
-    ...(publication.pending ? { publicationPending: true, ...(publication.error === undefined ? {} : { publicationError: publication.error }) } : {}),
-  }, ...(publication.error === undefined ? {} : { publicationError: publication.error }) }
+  }, result.value)
 }

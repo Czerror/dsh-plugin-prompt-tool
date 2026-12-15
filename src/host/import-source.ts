@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Document, parseDocument, YAMLMap } from 'yaml'
-import { compileRules } from '../../engine/rule-spec.mjs'
+import { compileRules } from '../engine/rule-spec.ts'
 import { assertCanonicalRuleSource } from './module-slices.ts'
 import { ruleInjections } from './rule-content.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import type { AssetFile, ImportChoices, ImportKind } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
+import { failureReason, record as isRecord } from './module-write.ts'
 import type { StConversionReport } from '../shared/bridge-contract.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
@@ -17,22 +18,14 @@ import { decodePngCharacterCard, isPngBuffer } from './character-png.ts'
 import { convertStToModuleWithReport, mergeStConversionReports, mergeStModulesWithReport, stOrderSelectionState, stModuleId } from './sillytavern.ts'
 import type { StOrderGroupSummary } from './sillytavern.ts'
 
-export const MAX_ASSET_FILE_BYTES = MAX_ASSET_BYTES
-export const MAX_ASSET_TOTAL_BYTES = MAX_ASSET_BYTES
-export { MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 export function decodeAssetFile(file: AssetFile): Buffer {
   if (typeof file.content !== 'string') throw new Error(`${file.path}: 文件内容必须是字符串`)
   if (file.encoding === undefined && /\.(png|jpe?g|gif|webp|zip|ico|pdf|woff2?|bin)$/i.test(file.path)) throw new Error(`${file.path}: 二进制文件缺少编码标记，请刷新页面后重新选择文件`)
   if (file.encoding !== undefined && file.encoding !== 'utf8' && file.encoding !== 'base64') throw new Error(`${file.path}: 未知文件编码`)
-  if (file.content.length > MAX_ASSET_FILE_BYTES * 4 / 3 + 4) throw new Error(`${file.path}: 文件大小超限`)
+  if (file.content.length > MAX_ASSET_BYTES * 4 / 3 + 4) throw new Error(`${file.path}: 文件大小超限`)
   if (file.encoding === 'base64' && (file.content.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.content))) throw new Error(`${file.path}: 非法 base64`)
   const bytes = Buffer.from(file.content, file.encoding === 'base64' ? 'base64' : 'utf8')
-  if (bytes.length > MAX_ASSET_FILE_BYTES) throw new Error(`${file.path}: 文件大小超限`)
+  if (bytes.length > MAX_ASSET_BYTES) throw new Error(`${file.path}: 文件大小超限`)
   return bytes
 }
 
@@ -48,7 +41,7 @@ export function assertAssetFiles<T extends { path: string }>(files: T[], byteLen
     if (seen.has(key)) throw new Error(`文件路径重复或大小写冲突：${file.path}`)
     seen.add(key)
     total += byteLength(file)
-    if (total > MAX_ASSET_TOTAL_BYTES) throw new Error('导入总大小超限')
+    if (total > MAX_ASSET_BYTES) throw new Error('导入总大小超限')
   }
   for (const path of seen) {
     const segments = path.split('/')
@@ -70,15 +63,9 @@ export function assetSourceDigest(files: AssetFile[]): string {
   return hash.digest('hex')
 }
 
-export function validateCharacterSpec(spec: ModuleSpec): void {
+function validateCharacterRules(spec: ModuleSpec): void {
   assertCanonicalRuleSource(spec)
   readModuleLayerSettings(spec)
-  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
-    const value = spec[field]
-    if (value !== undefined && !(Array.isArray(value) && value.length === 0) && !(isRecord(value) && Object.keys(value).length === 0)) {
-      throw new Error(`角色片段不支持 ${field}；请从预设页导入完整预设`)
-    }
-  }
   for (const rule of spec.rules ?? []) assertSafeConfigId(rule.id)
   for (const { config } of ruleInjections(spec.rules)) {
     if (config.templateFile !== undefined) throw new Error(`角色配置 ${String(config.id)} 的 templateFile 外部文件不受支持`)
@@ -88,7 +75,17 @@ export function validateCharacterSpec(spec: ModuleSpec): void {
   compileRules(spec.rules ?? [])
 }
 
-export type PreparedImport = {
+function validateCharacterSpec(spec: ModuleSpec): void {
+  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
+    const value = spec[field]
+    if (value !== undefined && !(Array.isArray(value) && value.length === 0) && !(isRecord(value) && Object.keys(value).length === 0)) {
+      throw new Error(`角色片段不支持 ${field}；请从预设页导入完整预设`)
+    }
+  }
+  validateCharacterRules(spec)
+}
+
+type PreparedImport = {
   state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: AssetFile[]
   sourceName: string; sourceDigest: string; report?: StConversionReport; avatar?: Buffer; sourceText?: string
 } | { state: 'needs-order-selection'; candidates: StOrderGroupSummary[]; sourceName: string }
@@ -175,7 +172,8 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         spec = raw as ModuleSpec
         if (spec.id === undefined) doc.set('id', stModuleId(posix.basename(file.path).replace(/\.[^.]+$/, '')))
         if (spec.name === undefined) doc.set('name', String(doc.get('id')))
-        if (kind === 'native-character' && spec.modules === undefined && spec.composition === undefined) {
+        if (kind === 'native-character' && target === 'character') validateCharacterSpec(spec)
+        if (kind === 'native-character' && spec.modules === undefined && spec.capabilities === undefined && spec.composition === undefined) {
           const hasActivation = ruleInjections(spec.rules).some(({ config }) => config.strategy === 'context-activation')
           doc.set('modules', hasActivation ? ['module-rule-tools', 'module-file-tools'] : [])
         }
@@ -185,11 +183,11 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         const converted = convertStToModuleWithReport(raw, posix.basename(file.path).replace(/\.[^.]+$/, ''), options)
         spec = converted.spec
         report = converted.report
+        if (target === 'character') validateCharacterRules(spec)
         doc = new Document<YAMLMap>(spec)
       }
-      if (target === 'character') validateCharacterSpec(spec)
       parts.push({ spec, report, kind, doc, file, sourceText, ...(png === undefined ? {} : { avatar: png.avatar }) })
-    } catch (error) { throw new Error(`${file.path}: ${error instanceof Error ? error.message : String(error)}`) }
+    } catch (error) { throw new Error(`${file.path}: ${failureReason(error)}`) }
   }
   if (parts.length > 1 && parts.some(part => part.kind.startsWith('native-'))) throw new Error(`多个定义候选不能自动合并：${candidates.map(file => file.path).join('、')}`)
   const first = parts[0]!

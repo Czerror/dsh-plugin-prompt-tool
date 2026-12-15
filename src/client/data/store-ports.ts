@@ -11,23 +11,27 @@ import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
-export interface ModuleFactsPort {
-  meta: EngineMeta
-  fields: Fields
-  getFields: () => Fields
-  subscribeFields: (listener: () => void) => () => void
+interface StoreSubscription {
+  subscribe(listener: () => void): () => void
 }
 
-export interface DraftsPort {
+export interface ModuleFactsPort extends StoreSubscription {
+  meta: EngineMeta
+  sectionDeclared(moduleId: string, ...sections: string[]): boolean
+  fields: Fields
+  getFields: () => Fields
+}
+
+export interface DraftsPort extends StoreSubscription {
   editorDrafts: WorkspaceDrafts
+  mountEditor(resource: object, refresh: () => void): () => void
   getDraftRevision: (moduleId?: string) => number
-  subscribeDrafts: (listener: () => void, moduleId?: string) => () => void
   publishDrafts: (moduleId?: string) => void
 }
 
 export interface ParamsPort {
   moduleParamsOf: (moduleId: string) => ParamSnapshot
-  ensureModuleParams: (moduleId: string) => void
+  openParams: (moduleId?: string) => () => void
   setModuleParam: (moduleId: string, key: SharedParamKey, value: unknown) => void
   persistParamOverrides: (moduleId: string) => Promise<void>
   globalParams: ParamSnapshot
@@ -40,7 +44,7 @@ export interface ParamsPort {
 
 export interface VariablesPort {
   moduleVariables: (moduleId: string) => ModuleVariablesView
-  ensureModuleVariables: (moduleId: string) => void
+  openModuleVariables: (moduleId: string, scope: ModuleVariableScope) => (() => void) | undefined
   setModuleVariablesScope: (moduleId: string, scope: ModuleVariableScope) => void
   setModuleVariables: (moduleId: string, value: Record<string, string>) => void
   setModuleVariablesEnabled: (moduleId: string, value: boolean) => void
@@ -64,7 +68,7 @@ export interface RuleEditingPort {
   createTemplateRule: ReturnType<typeof createTemplateRuleWriter>
 }
 
-export interface ModuleCapabilityResult {
+interface ModuleCapabilityResult {
   ok: boolean
   publication?: { pending: boolean; error?: string }
 }
@@ -73,7 +77,7 @@ export interface ModuleActionsPort {
   moduleActions: ModuleActions
   createModule: () => Promise<string | undefined>
   toggle: () => void
-  createModuleCapability: (moduleId: string, action: 'create' | 'create-recipe', id: string) => Promise<ModuleCapabilityResult>
+  createModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   retryModuleCapability: (moduleId: string) => Promise<ModuleCapabilityResult>
   dirtySwitches: boolean

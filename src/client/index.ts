@@ -9,15 +9,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { PromptToolSettingsTransport } from './data/use-prompt-tool-store.ts'
+import { createPromptToolStore, type PromptToolSettingsTransport } from './data/use-prompt-tool-store.ts'
 import { createSessionModelFace } from './data/session-model-face.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
-import { bridgeCall, subscribeConfigurationChanges } from './data/bridge-client.ts'
+import { subscribeConfigurationChanges } from './data/bridge-client.ts'
 import { registerWorkbenchSlots } from './app/workbench/register-workbench.tsx'
 import { registerSessionActivities } from './app/session-panel/register-session-activities.tsx'
-import { createNativeWorkspaceState } from './app/workbench/native-workspace-state.ts'
-import { NativeWorkspace, NativeWorkspaceData, type NativeWorkspaceOwner } from './app/workbench/NativeWorkspace.tsx'
-import { createWorkspaceStoreHolder } from './data/workspace-state.ts'
+import { createWorkspaceBrowseState } from './app/workspace/workspace-browse-state.ts'
+import { NativeWorkspace, type NativeWorkspaceOwner } from './app/workbench/NativeWorkspace.tsx'
 import { createRuleDiagnosticsSession } from './data/rule-diagnostics-session.ts'
 import type { PromptToolHostApi } from './data/host-api.ts'
 import { registerPromptToolLocale } from './locales.ts'
@@ -31,7 +30,6 @@ export const inject = [
   'uiWorkspace',
   'uiSession',
   'remote',
-  'remote.agentPresets',
   'remote.session',
   'sessions',
 ]
@@ -40,27 +38,14 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(installStyles)
   ctx.effect(() => registerPromptToolLocale(ctx.locale))
   const t = ctx.locale.bind(PROMPT_TOOL_NS)
-  const workspaceState = createNativeWorkspaceState()
-  const diagnostics = createRuleDiagnosticsSession()
-  const holder = createWorkspaceStoreHolder()
+  const browse = createWorkspaceBrowseState()
+  const diagnostics = createRuleDiagnosticsSession(t)
   const connection = ctx.get('connection') as ConnectionHandle
-  ctx.effect(() => () => { diagnostics.dispose(); holder.dispose(); workspaceState.dispose() })
   ctx.effect(() => subscribeConfigurationChanges(() => diagnostics.invalidate()))
-  ctx.effect(() => ctx.on('connection/reset', () => {
-    diagnostics.invalidate()
-    if (workspaceState.getSnapshot().active) {
-      holder.getSnapshot()?.reconcileRules()
-      void bridgeCall('models', { refresh: true }).catch(() => undefined)
-    }
-  }))
   const scope = ctx.configForms.get<Record<string, unknown>>(PROMPT_TOOL_NS)
   const settings: PromptToolSettingsTransport = {
     scope,
-    ensure: () => ctx.configForms.describe().ensure(),
-    mutate: async (ops, expectedRevision) => {
-      if (!await scope.mutate(ops, expectedRevision)) throw new Error(t('settings.saveRejected'))
-      diagnostics.invalidate()
-    },
+    saved: () => diagnostics.invalidate(),
   }
   const sessionApi = (sessionId?: string): PromptToolHostApi => {
     const currentSessionId = () => sessionId
@@ -81,25 +66,47 @@ export function apply(ctx: ClientContext): void {
           subagentAddress: (id) => ctx.sessions.subagentAddress(id as Parameters<typeof ctx.sessions.subagentAddress>[0]),
         },
         (request) => ctx.remote.session.selectModel(request as Parameters<typeof ctx.remote.session.selectModel>[0]),
+        t,
       ),
     }
   }
   let mainSessionId = readCurrentSessionId(ctx.uiSession.adapter, ctx.sessions)
   const mainListeners = new Set<() => void>()
-  ctx.effect(() => ctx.uiSession.adapter.current.subscribe(() => {
-    const next = readCurrentSessionId(ctx.uiSession.adapter, ctx.sessions)
-    if (next === undefined || next === mainSessionId) return
-    mainSessionId = next
-    for (const listener of mainListeners) listener()
+  ctx.effect(() => {
+    let stopRetention: (() => void) | undefined
+    const sync = () => {
+      const next = readCurrentSessionId(ctx.uiSession.adapter, ctx.sessions)
+      if (next === undefined && mainSessionId !== undefined) {
+        const previous = ctx.sessions.binding(mainSessionId as Parameters<typeof ctx.sessions.binding>[0])
+        if (previous) {
+          stopRetention ??= ctx.sessions.retainInfo(previous.sessionId).subscribe(sync)
+          return
+        }
+      }
+      stopRetention?.()
+      stopRetention = undefined
+      if (next === mainSessionId) return
+      mainSessionId = next
+      for (const listener of mainListeners) listener()
+    }
+    const stop = ctx.uiSession.adapter.current.subscribe(sync)
+    return () => { stop(); stopRetention?.(); mainListeners.clear() }
+  })
+  const store = createPromptToolStore(sessionApi(), settings, t)
+  ctx.effect(() => () => { diagnostics.dispose(); store.dispose() })
+  ctx.effect(() => ctx.on('connection/reset', () => {
+    diagnostics.invalidate()
+    store.connectionReset()
   }))
+  ctx.effect(() => {
+    document.addEventListener('visibilitychange', store.visibilityChanged)
+    return () => document.removeEventListener('visibilitychange', store.visibilityChanged)
+  })
   const owner: NativeWorkspaceOwner = {
-    state: workspaceState, holder, diagnostics, api: sessionApi(), sessionApi, settings, t,
+    browse, store, diagnostics, sessionApi, t,
     mainSession: () => mainSessionId,
     subscribeMainSession(listener) { mainListeners.add(listener); return () => { mainListeners.delete(listener) } },
   }
-  ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay', id: 'prompt-tool-data',
-  }, () => createElement(NativeWorkspaceData, { owner }))))
   ctx.effect(() => registerWorkbenchSlots(ctx, {
     t,
     renderWorkspace: (props) => createElement(NativeWorkspace, {
@@ -110,7 +117,6 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => registerSessionActivities(ctx, {
     t,
     selectModule: (moduleId) => {
-      const { browse } = workspaceState
       browse.diagnosticReturn = undefined
       browse.moduleNavigation = moduleId
       browse.publish()

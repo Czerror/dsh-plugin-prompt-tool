@@ -1,14 +1,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
+import { SOUL_SELF_SERVICE } from '../engine/service-names.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
-import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import { MODULE_ID_PARAM } from './module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { appendSoulLedger, closeSoulLedger, readSoulLedger, SOUL_LEDGER_TYPES } from '../host/soul-ledger.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { ContinuitySource } from '../host/soul-knowledge.ts'
 import { revisionOf } from '../host/module-write.ts'
+import { resolveLedgerPath } from '../host/capability-resources.ts'
 import { join } from 'node:path'
 
 export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
@@ -82,7 +83,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
               return readSoulLedger(target.dir, { limit: args.limit, type: args.type, view: args.view, cursor: args.cursor }, allowed)
             })
           }
-          owner.assertFile(target.dir, join(target.dir, 'data', '02-soul.jsonl'), exec.agent?.session.id)
+          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)), exec.agent?.session.id)
         }
         return readSoulLedger(target.dir, { limit: args.limit, type: args.type, view: args.view, cursor: args.cursor })
       }

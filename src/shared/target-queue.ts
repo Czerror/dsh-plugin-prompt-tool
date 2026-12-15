@@ -1,4 +1,4 @@
-export interface TargetQueue {
+interface TargetQueue {
   run<T>(key: string, task: () => T | Promise<T>): Promise<T>
 }
 

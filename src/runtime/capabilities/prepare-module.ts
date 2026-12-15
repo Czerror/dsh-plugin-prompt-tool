@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../../engine/rule-spec.mjs'
-import { assertDiscoveryRows } from '../../../engine/discovery.mjs'
+import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../engine/rule-spec.ts'
+import { assertDiscoveryRows } from '../../engine/discovery.ts'
 import { resolveModuleDir } from '../../host/module-dirs.ts'
+import { enabledRuleAudiences } from '../../host/module-capability-compat.ts'
 import { resolveModuleFacts, resolveModuleParams } from '../../host/module-params.ts'
 import { loadModuleSpec, type ModuleSpec } from '../../host/module-spec.ts'
 import { modelRequestRules } from '../../host/prompt-configs.ts'
@@ -42,24 +43,11 @@ export function requireServices(services: Set<string>, hasService: (name: string
 
 function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
   const services = new Set(modules.flatMap(module => module.services))
+  services.delete('skills')
   if (rules.some(rule => rule.enabled && rule.executionScope !== 'process')) {
     for (const service of ['systemPrompt', 'tools', 'llm']) services.add(service)
   }
   return services
-}
-
-function enabledAudiences(spec: ModuleSpec): Set<RuleAudience> {
-  const definitions = spec.capabilities?.filter(row => row.use === 'plugin.rules') ?? []
-  const audiences = new Set<RuleAudience>(['main', 'subagent'])
-  if (definitions.length === 0) {
-    if (spec.capabilities !== undefined && !spec.modules?.some(id => id.trim() === 'rule-engine')) audiences.clear()
-    return audiences
-  }
-  for (const audience of audiences) {
-    const row = definitions.find(item => !item.audience || item.audience === audience)
-    if (!row || row.mode === 'disable') audiences.delete(audience)
-  }
-  return audiences
 }
 
 export async function prepareDefinition(
@@ -81,14 +69,13 @@ export async function prepareDefinition(
     warnings.push(`模块 ${moduleId} 的规则 ${rule.id}（${state}）与${rule.name}同名，该组参数未生成请求规则。请重命名显式规则以使用参数。`)
     return false
   })
-  const ruleAudiences = enabledAudiences(spec)
+  const ruleAudiences = enabledRuleAudiences(spec)
   const definitions = [...declaredRules, ...generated]
   const ruleStates = new Map(definitions.map(rule => [rule.id, rule.enabled !== false]))
-  const selection = selectCapabilities(spec, facts, warnings)
+  let selection
   try {
     if (spec.capabilities?.some(row => row.use === 'plugin.rules' && row.audience)
       && declaredRules.some(rule => rule.executionScope === 'process')) throw new TypeError('进程级规则不能限定 Agent 受众')
-    const modules = await prepareCapabilities(selection, moduleRoot)
     const plan = compileRulePlan(definitions, {
       moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
       variables: spec.variables, variablesEnabled: spec.variablesEnabled,
@@ -96,11 +83,14 @@ export async function prepareDefinition(
       promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
+    selection = selectCapabilities(spec, facts, warnings)
+    const modules = await prepareCapabilities(selection, moduleRoot)
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
     return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
       declaresRules: spec.capabilities?.some(row => row.use === 'plugin.rules') === true,
       plan, rules, ruleAudiences, ruleStates, modules, services: requiredServices(modules, rules), warnings }
   } catch (error) {
+    selection ??= selectCapabilities(spec, facts, warnings)
     throw new ModulePreparationError(error, { modules: selection.requests, ruleAudiences, ruleStates })
   }
 }

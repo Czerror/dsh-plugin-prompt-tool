@@ -1,21 +1,21 @@
 import { bridgeCall } from './bridge-client.ts'
 import { deepEqual } from './dirty-state.ts'
 import { buildParamOverrides, EMPTY_PARAMS, paramSnapshot, readParamOverridesPatch, type ParamSnapshot } from './param-overrides.ts'
-import { SHARED_PARAM_KEYS } from './prompt-tool-fields.ts'
-import type { ParamsPort } from './store-ports.ts'
+import type { DraftsPort, ParamsPort } from './store-ports.ts'
 import type { SerialTaskQueue } from './save-queue.ts'
-import { MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
-import { readPublication } from '../../shared/publication.ts'
+import type { PromptToolTranslate } from '../locales.ts'
+import { acceptPublication, refreshOnly, mergeDraft, type DraftPublication } from './resource-track.ts'
 
-interface ParamEntry {
+interface ParamEntry extends DraftPublication {
   values: ParamSnapshot
   baseline: ParamSnapshot
   loaded: boolean
-  publicationPending?: boolean
-  publicationError?: string
+  saving?: boolean
 }
 
 export interface ParamEditorDependencies {
+  t: PromptToolTranslate
+  mountEditor: DraftsPort['mountEditor']
   isPresent: (moduleId: string) => boolean
   declares: (moduleId: string) => boolean
   canEdit: (moduleId: string) => boolean
@@ -28,17 +28,24 @@ export interface ParamEditorDependencies {
   prepareRefresh: (scope: 'module' | 'global') => () => Promise<void>
 }
 
-export interface ParamEditor extends ParamsPort {
+interface ParamEditor extends ParamsPort {
   applyGlobal: (patch: Record<string, unknown>) => void
   reloadModules: () => void
   refreshModules: () => void
 }
 
+function acceptParams(entry: ParamEntry, incoming: ParamSnapshot) {
+  entry.values = mergeDraft(entry.values, entry.baseline, incoming)
+  entry.baseline = incoming
+  entry.loaded = true
+}
+
 const emptyEntry = (): ParamEntry => ({ values: { ...EMPTY_PARAMS }, baseline: { ...EMPTY_PARAMS }, loaded: false })
 
 export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
+  const { t } = deps
   const entries = new Map<string, ParamEntry>()
-  const reading = new Set<string>()
+  const reading = new Set<ParamEntry>()
   const global = emptyEntry()
   const entryOf = (moduleId: string): ParamEntry => {
     const retained = entries.get(moduleId)
@@ -48,48 +55,46 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     return created
   }
 
-  const read = async (moduleId: string): Promise<void> => {
-    const entry = entryOf(moduleId)
-    const readingValues = entry.values
-    if (!deps.declares(moduleId)) { entry.loaded = true; return }
-    if (reading.has(moduleId)) return
-    reading.add(moduleId)
+  const read = async (moduleId?: string): Promise<void> => {
+    const entry = moduleId === undefined ? global : entryOf(moduleId)
+    if (moduleId !== undefined && !deps.declares(moduleId)) { entry.loaded = true; return }
+    if (reading.has(entry)) return
+    reading.add(entry)
+    const baseline = entry.baseline
     try {
-      const result = await bridgeCall('paramOverrides', {}, moduleId)
-      if (!deps.isPresent(moduleId) || entries.get(moduleId) !== entry || !deps.declares(moduleId)) return
+      const result = await bridgeCall(t, 'paramOverrides', {}, moduleId)
+      if (entry.saving || entry.baseline !== baseline) return
+      if (moduleId !== undefined && (!deps.isPresent(moduleId) || entries.get(moduleId) !== entry || !deps.declares(moduleId))) return
       if (!result.ok) {
-        deps.showNotice('error', `模块 ${moduleId} 参数读取失败：` + (result.message ?? 'settings bridge unavailable'))
+        const reason = result.message ?? t('store.bridgeUnavailable')
+        deps.showNotice('error', moduleId === undefined ? t('store.readFailed', { reason }) : t('param.readFailed', { moduleId, reason }))
         return
       }
-      const next = paramSnapshot(readParamOverridesPatch(result.value.effective ?? result.value.overrides ?? {}))
-      entry.baseline = { ...next }
-      for (const key of SHARED_PARAM_KEYS) if (!deepEqual(entry.values[key], readingValues[key])) Object.assign(next, { [key]: entry.values[key] })
-      entry.values = next
-      entry.loaded = true
+      acceptParams(entry, paramSnapshot(readParamOverridesPatch(result.value.effective ?? result.value.overrides ?? {})))
       deps.changed()
-    } finally { reading.delete(moduleId) }
+    } finally { reading.delete(entry) }
   }
 
   const persist = async (target: { scope: 'global' } | { scope: 'module'; moduleId: string }): Promise<void> => {
     const editable = target.scope === 'global' ? deps.globalEnabled() : deps.canEdit(target.moduleId)
-    if (!editable) { deps.showNotice('error', NO_SUBJECT_MESSAGE); return }
+    if (!editable) { deps.showNotice('error', t('store.noSubject')); return }
     const entry = target.scope === 'global' ? global : entryOf(target.moduleId)
-    if (!entry.loaded) { deps.showNotice('error', MODULE_PENDING_MESSAGE); return }
+    if (!entry.loaded) { deps.showNotice('error', t('store.modulePending')); return }
     const refresh = deps.prepareRefresh(target.scope)
     await deps.enqueue(async () => {
       const submitted = entry.values
       const overrides = buildParamOverrides(submitted, entry.baseline)
-      const result = target.scope === 'global'
-        ? await bridgeCall('paramOverrides', { overrides })
-        : await bridgeCall('paramOverrides', { overrides, expectedModuleId: target.moduleId }, target.moduleId)
+      entry.saving = true
+      const result = await (target.scope === 'global'
+        ? bridgeCall(t, 'paramOverrides', { overrides })
+        : bridgeCall(t, 'paramOverrides', { overrides, expectedModuleId: target.moduleId }, target.moduleId))
+        .finally(() => { entry.saving = false })
       if (!result.ok) {
-        if (entry.values === submitted) deps.showNotice('error', '参数保存失败：' + (result.message ?? 'settings bridge unavailable'))
+        if (entry.values === submitted) deps.showNotice('error', t('param.saveFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return
       }
       entry.baseline = submitted
-      const publication = readPublication(result.value)
-      entry.publicationPending = publication.pending
-      entry.publicationError = publication.error
+      acceptPublication(entry, result.value)
       if (entry.values === submitted) await refresh()
     })
   }
@@ -100,28 +105,34 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
   }
   const retryParamPublication = async (scope: 'module' | 'global', moduleId?: string): Promise<void> => {
     if (scope === 'module' && (moduleId === undefined || !deps.canEdit(moduleId))) {
-      deps.showNotice('error', NO_SUBJECT_MESSAGE)
+      deps.showNotice('error', t('store.noSubject'))
       return
     }
     const entry = scope === 'global' ? global : entryOf(moduleId ?? '')
     await deps.enqueue(async () => {
+      if (!entry.publicationPending) return
       const result = scope === 'global'
-        ? await bridgeCall('paramOverrides', { refreshOnly: true })
-        : await bridgeCall('paramOverrides', { refreshOnly: true, expectedModuleId: moduleId }, moduleId)
+        ? await bridgeCall(t, 'paramOverrides', { refreshOnly: true })
+        : await bridgeCall(t, 'paramOverrides', refreshOnly(moduleId!), moduleId)
       if (!result.ok) {
-        deps.showNotice('error', '参数发布重试失败：' + (result.message ?? 'settings bridge unavailable'))
+        deps.showNotice('error', t('param.publishFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return
       }
-      const publication = readPublication(result.value)
-      entry.publicationPending = publication.pending
-      entry.publicationError = publication.error
-      deps.showNotice(publication.pending ? 'error' : 'ok', publication.error ?? '参数发布已完成')
+      const publication = acceptPublication(entry, result.value)
+      deps.showNotice(publication.pending ? 'error' : 'ok', publication.error ?? t(publication.pending ? 'publication.pending' : 'publication.done'))
       deps.changed()
     })
   }
   return {
     moduleParamsOf: moduleId => entryOf(moduleId).values,
-    ensureModuleParams: moduleId => { if (!entryOf(moduleId).loaded) void read(moduleId) },
+    openParams: moduleId => {
+      const entry = moduleId === undefined ? global : entryOf(moduleId)
+      if (!entry.loaded && moduleId !== undefined) void read(moduleId)
+      return deps.mountEditor(entry, () => {
+        if (entry.saving || entry.publicationPending || deps.hasRawDraft(moduleId ?? 'global') || !deepEqual(entry.values, entry.baseline)) return
+        void read(moduleId)
+      })
+    },
     setModuleParam: (moduleId, key, value) => {
       const entry = entryOf(moduleId)
       entry.values = { ...entry.values, [key]: value } as ParamSnapshot
@@ -138,9 +149,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     publicationOf,
     retryParamPublication,
     applyGlobal: patch => {
-      global.values = paramSnapshot(readParamOverridesPatch(patch))
-      global.baseline = { ...global.values }
-      global.loaded = true
+      acceptParams(global, paramSnapshot(readParamOverridesPatch(patch)))
       deps.changed()
     },
     reloadModules: () => {

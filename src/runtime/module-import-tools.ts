@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { expandModuleSource, moduleImportPreview, installModulePackage } from '../host/module-package.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'

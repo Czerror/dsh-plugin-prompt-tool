@@ -21,17 +21,6 @@ export function packageModulesDir(): string {
   }
   throw new Error('prompt-tool: cannot locate package modules/ directory')
 }
-export function packageEngineDir(): string {
-  const candidates = [
-    new URL('../engine/', import.meta.url),
-    new URL('../../engine/', import.meta.url),
-  ]
-  for (const candidate of candidates) {
-    const dir = fileURLToPath(candidate)
-    if (existsSync(join(dir, 'rule-engine.mjs'))) return dir
-  }
-  throw new Error('prompt-tool: cannot locate package engine/ directory')
-}
 export function userModulesDir(): string {
   return modulesDir()
 }

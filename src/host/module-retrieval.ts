@@ -1,25 +1,25 @@
-import { createHash } from 'node:crypto'
+import { revisionOf as digest } from './module-write.ts'
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename } from 'node:path'
 import { readModuleFile } from './module-files.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
 import { modulePathExists } from './module-install.ts'
+import { declaredResourcePath, isProtectedDataPath, isTimelineSource } from './capability-resources.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../../engine/retrieval-reference.mjs'
-import type { RetrievalEvent, SessionReference } from '../../engine/retrieval-reference.mjs'
-import type { KnowledgeDocument } from './soul-knowledge.ts'
+import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
+import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 
+export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>
-export interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean }
-export type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
-export type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
+interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean }
+type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
+type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
 export type RetrievalReference = FileReference | SessionReference | KnowledgeReference
-export type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
-export interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
-const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
+type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
+interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
 const MAX_CHUNK = MAX_REFERENCE_CHARS
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
 const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent & { data?: EventData }).data ?? {}
@@ -101,7 +101,9 @@ function timeOf(value: unknown): number | undefined {
 
 function fileContent(scope: RetrievalScope, path: string): string {
   if (scope.fileAllowed && !scope.fileAllowed(path)) throw new Error('受管知识资料未授权')
-  if (!scope.paths.some(allowed => allowed === path || (allowed.endsWith('/') && path.startsWith(allowed)))) throw new Error('检索来源未授权')
+  if (!scope.paths.some(allowed => allowed === path || (allowed.endsWith('/') && path.startsWith(allowed))
+    || (isProtectedDataPath(path) && declaredResourcePath(scope.dir, allowed) === path && (!scope.fileAllowed || scope.fileAllowed(allowed))))) throw new Error('检索来源未授权')
+  if (declaredResourcePath(scope.dir, path) !== path) throw new Error('检索引用已失效，请重新搜索')
   resolveModuleReadPath(scope.dir, path, ['assets', 'data'], { allowRootMemory: true })
   return readModuleFile(scope.dir, path).content
 }
@@ -132,7 +134,8 @@ function filePaths(scope: RetrievalScope): string[] {
     }
   }
   for (const path of scope.paths) {
-    const selected = path.endsWith('/') ? path.slice(0, -1) : path
+    if (isProtectedDataPath(path) && scope.fileAllowed && !scope.fileAllowed(path)) continue
+    const selected = path.endsWith('/') ? path.slice(0, -1) : declaredResourcePath(scope.dir, path)
     const resolved = resolveModuleReadPath(scope.dir, selected, ['assets', 'data'], { allowRootMemory: true })
     if (!modulePathExists(resolved)) continue
     if (lstatSync(resolved).isDirectory() && !path.endsWith('/')) throw new Error('检索目录白名单必须以 / 结尾')
@@ -257,7 +260,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       hits.push({ reference, content, time: time === undefined ? null : new Date(time).toISOString(), timeState: time === undefined ? 'unknown' : 'known' })
     }
     for (const path of filePaths(scope)) {
-      if (!['02-soul.jsonl', '02-墨.jsonl'].includes(path.split('/').at(-1)!)) continue
+      if (!isTimelineSource(path)) continue
       const content = fileContent(scope, path), revision = digest(content)
       versions.push(['file', path, revision])
       revalidate.push(() => { if (digest(fileContent(scopeOf(), path)) !== revision) throw new Error('时间线来源已变化，请重新查询') })

@@ -4,13 +4,14 @@ import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { assertModuleDirectory } from './module-install.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
-import { serializeWithoutSharedAlias } from './module-write.ts'
+import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
 import { expandModuleSource, exportModulePackage } from './module-package.ts'
 import type { AssetFile } from '../shared/asset-transfer.ts'
+import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import type { ModuleSpec } from './module-spec.ts'
 import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
-import { createHash } from 'node:crypto'
 
 const ASSET_BASELINES: Record<string, string> = {
   'assets/tools.md': '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
@@ -87,7 +88,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
     const before = index < 0 ? null : decodeAssetFile(result.files[index]!).toString('utf8')
     const normalized = (text: string) => text.replaceAll('\r\n', '\n')
     if (before !== null && normalized(before) === normalized(content)) continue
-    if (before !== null && createHash('sha256').update(normalized(before)).digest('hex') !== ASSET_BASELINES[path]) {
+    if (before !== null && revisionOf(normalized(before)) !== ASSET_BASELINES[path]) {
       result.conflicts.push(`${path}: 用户已修改资产，请先审阅并解决差异`)
       continue
     }
@@ -142,7 +143,7 @@ function behavior(rule: Rule): string {
   return JSON.stringify(value)
 }
 
-export function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
+function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
   const documents = [source, baseline, newSeed].map(text => {
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Soul升级YAML超过1 MiB')
     const doc = parseDocument(text)
@@ -150,7 +151,7 @@ export function previewSoulUpgrade(source: string, baseline: string, newSeed: st
     return doc
   })
   const [document, base, seed] = documents
-  const expected = JSON.parse(JSON.stringify(document!.toJS())) as Rule
+  const expected = JSON.parse(JSON.stringify(document!.toJS())) as Rule & Pick<ModuleSpec, 'modules' | 'moduleConfigs' | 'capabilities'>
   const conflicts: string[] = []
   const changes: { id: string; before: unknown; after: unknown }[] = []
   const sourceRules = document!.get('rules'), baseRules = base!.get('rules'), seedRules = seed!.get('rules')
@@ -178,23 +179,31 @@ export function previewSoulUpgrade(source: string, baseline: string, newSeed: st
     const variables = document!.get('variables')
     if (isMap(variables) && variables.has(id)) { changes.push({ id, before: (expected.variables as Rule)?.[id], after: null }); variables.delete(id); delete (expected.variables as Rule)[id] }
   }
+  const defaults = parseCapabilities(seed!.toJS().capabilities)
+  const declarations = parseCapabilities(expected.capabilities, expected.modules)
   for (const [capability, keys] of [['retrieval', ['synonymsFile']], ['soul-maintenance', ['pressureThresholds', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs', 'assistedSessionTokens', 'assistedSessionMs', 'assistedBacklogTurns']], ['generation-recovery', ['lineRepeatChars', 'crossCallRepeatChars', 'maxCycleChars']]] as const) {
-    for (const key of keys) {
-      const path = ['moduleConfigs', capability, key]
-      const fresh = seed!.getIn(path)
-      if (fresh === undefined) continue
-      const freshValue: unknown = isSeq(fresh) || isMap(fresh) || isScalar(fresh) ? fresh.toJSON() : fresh
-      const current = document!.getIn(path)
-      const currentValue: unknown = isSeq(current) || isMap(current) || isScalar(current) ? current.toJSON() : current
-      if (currentValue !== undefined) {
-        if (!isDeepStrictEqual(currentValue, freshValue)) conflicts.push(`${capability}.${key}: 用户已配置不同值`)
-        continue
+    const use = byLegacy.get(capability)!.use
+    const fresh = defaults.find(row => row.use === use)?.with
+    const targets = declarations.filter(row => row.use === use)
+    const legacy = expected.moduleConfigs?.[capability]
+    if (!targets.length && !legacy && !expected.modules?.includes(capability)) continue
+    for (const row of targets.length ? targets : [undefined]) {
+      if (row?.mode === 'disable') continue
+      const path = row ? ['capabilities', declarations.indexOf(row), 'with'] : ['moduleConfigs', capability]
+      for (const key of keys) {
+        const value = fresh?.[key]
+        if (value === undefined) continue
+        const current = row?.with?.[key] ?? legacy?.[key]
+        const id = `${capability}.${key}`
+        if (current !== undefined) {
+          if (!isDeepStrictEqual(current, value)) conflicts.push(`${id}: 用户已配置不同值`)
+          continue
+        }
+        const config = row ? row.with ??= {} : (expected.moduleConfigs ??= {})[capability] ??= {}
+        config[key] = structuredClone(value)
+        document!.setIn([...path, key], document!.createNode(value))
+        changes.push({ id, before: null, after: value })
       }
-      expected.moduleConfigs ??= {}
-      ;(expected.moduleConfigs as Rule)[capability] ??= {}
-      ;((expected.moduleConfigs as Rule)[capability] as Rule)[key] = structuredClone(freshValue)
-      document!.setIn(path, document!.createNode(freshValue))
-      changes.push({ id: `${capability}.${key}`, before: null, after: freshValue })
     }
   }
   return { status: conflicts.length ? 'conflict' as const : 'ready' as const, conflicts, changes, candidate: conflicts.length ? null : serializeWithoutSharedAlias(document!, expected, 'Soul升级共享引用会连带改变用户定义，请先解除相关引用') }

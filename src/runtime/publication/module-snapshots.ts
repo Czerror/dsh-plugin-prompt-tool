@@ -1,11 +1,11 @@
 import { lstatSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { RulePlan } from '../../../engine/rule-spec.mjs'
+import type { RulePlan } from '../../engine/rule-spec.ts'
 import { resolveModuleDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
 import { readRuntimeModuleSpec } from '../../host/module-spec.ts'
 import { restoreModuleRules } from '../../host/module-slices.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../../host/paths.ts'
 import { ModulePreparationError, prepareDefinition, type PreparedAssembly } from '../capabilities/prepare-module.ts'
 
@@ -26,8 +26,6 @@ export function dependenciesCurrent(files: ReadonlyMap<string, string>, stamp = 
     return true
   } catch { return false }
 }
-
-export const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 type Definition = { dir: string; stamp: string } & ReturnType<typeof readRuntimeModuleSpec>
 

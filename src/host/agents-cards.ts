@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { dshHome, storageRoot } from './paths.ts'
-import { ModuleWriteError, withModuleLock } from './module-write.ts'
+import { failureReason, ModuleWriteError, revisionOf, withModuleLock } from './module-write.ts'
 import { replaceVersionedText } from './versioned-text.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
@@ -11,11 +10,11 @@ import {
   type InstructionFileSnapshot,
   type InstructionFileStatus,
 } from '../shared/instructions.ts'
-import { PROJECT_INSTRUCTION_CANDIDATES, USER_GLOBAL_INSTRUCTION_FILE } from '../../engine/instruction-files.mjs'
-import { hostInstructionPlan } from './project-root.ts'
+import { ancestorDirs, instructionPlan, PROJECT_INSTRUCTION_CANDIDATES, USER_GLOBAL_INSTRUCTION_FILE } from '../engine/instruction-files.ts'
+
 const CASE_INSENSITIVE_PLATFORM = process.platform === 'win32' || process.platform === 'darwin'
 
-export interface AgentsFileIdentity {
+interface AgentsFileIdentity {
   fileId: string
   path: string
   displayPath: string
@@ -29,7 +28,7 @@ export interface AgentsFileCard extends AgentsFileIdentity {
 export function agentsFileId(path: string): string {
   const normalized = resolve(path)
   const key = CASE_INSENSITIVE_PLATFORM ? normalized.toLowerCase() : normalized
-  return createHash('sha256').update(key).digest('hex').slice(0, 16)
+  return revisionOf(key).slice(0, 16)
 }
 
 function realPathOf(path: string, allowMissing = false): string | undefined {
@@ -48,8 +47,6 @@ function realPathOf(path: string, allowMissing = false): string | undefined {
     }
   }
 }
-
-const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex')
 
 function within(rootDir: string, target: string): boolean {
   const root = CASE_INSENSITIVE_PLATFORM ? resolve(rootDir).toLowerCase() : resolve(rootDir)
@@ -81,7 +78,8 @@ function displayPathOf(path: string, home: string, projectRoot: string): string 
 export function detectAgentsFiles(options: { cwd?: string; home?: string; projects?: boolean } = {}): AgentsFileCard[] {
   const home = resolve(options.home ?? dshHome())
   const cwd = resolve(options.cwd ?? process.cwd())
-  const plan = hostInstructionPlan(cwd)
+  const markers = new Set(ancestorDirs(cwd).filter(dir => existsSync(join(dir, '.git'))))
+  const plan = instructionPlan(cwd, markers)
   const root = plan.root
   const realHome = realPathOf(home)
   const realRoot = realPathOf(root)
@@ -169,10 +167,10 @@ export function readAgentsFileSnapshot(file: AgentsFileCard): InstructionFileSna
   } catch {
     return fail('unreadable', '不是可正确解码的 UTF-8 文件，未读取')
   }
-  return { ...base, status: 'ready', text, revision: sha256(bytes) }
+  return { ...base, status: 'ready', text, revision: revisionOf(bytes) }
 }
 
-export type AgentsFileWriteOutcome =
+type AgentsFileWriteOutcome =
   | { ok: true; fileId: string; revision: string }
   | { ok: false; status: 400 | 404 | 409 | 413; code: string; message: string }
 
@@ -196,12 +194,12 @@ export async function writeAgentsFileChecked(options: {
     try {
       const root = storageRoot()
       mkdirSync(root, { recursive: true })
-      return await withModuleLock(root, 'agents-file-' + sha256(key), writeCheckedNow)
+      return await withModuleLock(root, 'agents-file-' + revisionOf(key), writeCheckedNow)
     } catch (error) {
       if (error instanceof ModuleWriteError && error.code === 'rules-conflict') {
         return { ok: false, status: 409, code: 'agents-file-conflict', message: '指令文件正在保存或锁不可用；请重新读取后再保存' }
       }
-      const message = error instanceof Error ? error.message : String(error)
+      const message = failureReason(error)
       return { ok: false, status: 409, code: 'agents-file-write-failed', message: `写盘失败：${message}` }
     }
   })
@@ -261,9 +259,9 @@ export async function writeAgentsFileChecked(options: {
       })
     } catch (error) {
       if (error instanceof AgentsFileRecheckError) return { ok: false, status: 409, code: error.code, message: error.message }
-      const message = error instanceof Error ? error.message : String(error)
+      const message = failureReason(error)
       return { ok: false, status: 409, code: 'agents-file-write-failed', message: `写盘失败：${message}` }
     }
-    return { ok: true, fileId: file.fileId, revision: sha256(bytes) }
+    return { ok: true, fileId: file.fileId, revision: revisionOf(bytes) }
   }
 }

@@ -5,7 +5,7 @@ import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { AssetFile } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES } from './asset-archive.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 
 const TTL = 15 * 60_000
 const OWNER = 'prompt-tool-upload/1'

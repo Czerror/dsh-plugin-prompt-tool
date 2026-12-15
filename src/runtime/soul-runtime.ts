@@ -1,16 +1,16 @@
-import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText, digest } from './soul-delivery.ts'
-import { namedRuleFileStamp } from '../host/module-local-state.ts'
+import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText } from './soul-delivery.ts'
+import { revisionOf as digest, namedRuleFileStamp } from '../host/module-write.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { SoulStateObservation } from './soul-state-tools.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { assertModuleSnapshotSource } from '../host/module-install.ts'
 import { readModuleFacts } from '../host/module-params.ts'
 import { deriveSoulSelfParts, renderSoulSelf, validateSelfBudget } from '../host/soul-self.ts'
-import { eventMessage } from '../../engine/delivery.mjs'
+import { eventMessage } from '../engine/delivery.ts'
 import { readSoulState } from '../host/soul-state.ts'
 import { readSoulLedgerProjection } from '../host/soul-ledger.ts'
 import { readSoulDiagnostics } from '../host/soul-diagnostics.ts'
@@ -19,19 +19,27 @@ import { readModuleVariables } from '../host/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { isRetrievalUserEvent } from '../host/module-retrieval.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
-import { evaluateTemplate } from '../../engine/template-evaluation.mjs'
-import { interpolateVariables, stripUnresolvedRefs } from '../../engine/interpolate.mjs'
+import { evaluateTemplate } from '../engine/template-evaluation.ts'
+import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate.ts'
 import { readSoulPressure } from './soul-pressure.ts'
 import type { SoulPressure } from './soul-pressure.ts'
 import { createSoulReminder } from './soul-reminder.ts'
-import { recoveryObservationOf } from '../../engine/generation-recovery.mjs'
-import type { RuleSoulReminder } from '../../engine/rule-runtime.mjs'
+import { recoveryObservationOf } from '../engine/generation-recovery.ts'
+import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
 import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
-import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../../engine/service-names.mjs'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.ts'
+
+export interface SoulRuntimeHooks {
+  reminder: RuleSoulReminder
+  readValue(id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined
+  attached(id: string, agent: Agent, boundary: number): Promise<void>
+  detached(id: string, agent: Agent): void
+  withEvidence<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
+}
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
   let active = true
@@ -203,17 +211,20 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     }
     return undefined
   }
-  ctx.provide(SOUL_SELF_SERVICE, {
-    status,
+  const hooks: SoulRuntimeHooks = {
     withEvidence,
-    assistedStatus: assisted.status,
-    requestAssisted: assisted.request,
     detached: assisted.detached,
-    admit,
     attached: (id: string, agent: Agent, boundary: number) => admit(id, agent, boundary + 1, true),
-    assertParticipating: source,
     readValue,
     reminder,
+  }
+  ctx.provide(SOUL_SELF_SERVICE, {
+    ...hooks,
+    status,
+    assistedStatus: assisted.status,
+    requestAssisted: assisted.request,
+    admit,
+    assertParticipating: source,
     renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withEvidence([id], agent, signal, () => {
       const dir = source(id, agent, signal), owner = knowledge?.()
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
@@ -349,12 +360,4 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       upgrade: upgrade.status === 'not-applicable' ? { status: includeUpgrade ? upgrade.status : 'not-requested', expectedRevision: null, conflicts: [], candidate: null, files: [], apply: null } : { status: upgrade.status, expectedRevision: upgrade.expectedRevision, conflicts: upgrade.conflicts,
         candidate: upgrade.candidate, files: upgrade.files.map(file => ({ ...file })), apply: upgrade.apply } }
   } }
-}
-
-export function soulReminderOf(ctx: Context): RuleSoulReminder | undefined {
-  return (ctx.get(SOUL_SELF_SERVICE) as { reminder?: RuleSoulReminder } | undefined)?.reminder
-}
-
-export function soulRuntimeValueOf(ctx: Context, id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined {
-  return (ctx.get(SOUL_SELF_SERVICE) as { readValue?: (id: string, key: string, agent: Agent, signal?: AbortSignal) => string | undefined } | undefined)?.readValue?.(id, key, agent, signal)
 }

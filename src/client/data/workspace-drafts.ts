@@ -1,3 +1,5 @@
+import { deepEqual } from './dirty-state.ts'
+import type { DraftPublication } from './resource-track.ts'
 import { rulesDirty, type RulesDraft } from './rule-drafts.ts'
 import { variablesDirty, type VariablesDraft } from './module-variables.ts'
 import { CapabilityEditor } from './capability-editor.ts'
@@ -12,7 +14,7 @@ export const cleared = <T,>(fields: Map<string, T>, prefix: string): void => { f
 
 export type ToolDraft = Record<string, unknown>
 
-export interface ToolsEditorDraft {
+export interface ToolsEditorDraft extends DraftPublication {
   refresh?: () => void
   tools: Record<string, unknown>[]
   saved: Record<string, unknown>[]
@@ -22,8 +24,6 @@ export interface ToolsEditorDraft {
   error: string
   saveError?: string
   saving: boolean
-  publicationPending?: boolean
-  publicationError?: string
   latest: number
 }
 
@@ -57,7 +57,7 @@ export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const capabilities = drafts.capabilities.get(moduleId)
   return capabilities?.draft !== undefined || capabilities?.writing !== undefined
     || (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
-    || (tools !== undefined && (tools.saving || JSON.stringify(tools.tools) !== JSON.stringify(tools.saved)
+    || (tools !== undefined && (tools.saving || !deepEqual(tools.tools, tools.saved)
     || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)))
     || [...drafts.variables].some(([key, draft]) => owner(key) && variablesDirty(draft))
     || [...drafts.fields].some(([key, field]) => owner(key) && (field.text !== field.source || field.error.length > 0))

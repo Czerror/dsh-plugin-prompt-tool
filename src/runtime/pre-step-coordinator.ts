@@ -1,29 +1,25 @@
 import { statSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
-import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { NamedEntries, ScopedLayers, scopeOf } from '@deepseek-ai/dsh-scope'
-import { createPromotionPool, type PromotionPool } from '../../engine/promotion-pool.mjs'
-import { PROMOTE_EVENTS, createWarnOnce } from '../../engine/shared.mjs'
-import { runPreStepBatch, confirmDelivered } from '../../engine/executor.mjs'
-import type { PreStepPromotion, PreStepSource } from '../../engine/pre-step-source.mjs'
-import { composePreStepSources } from '../../engine/pre-step-source.mjs'
-import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.mjs'
+import { createPromotionPool, type PromotionPool } from '../engine/promotion-pool.ts'
+import { PROMOTE_EVENTS, createWarnOnce } from '../engine/shared.ts'
+import { runPreStepBatch, confirmDelivered } from '../engine/executor.ts'
+import type { PreStepPromotion, PreStepSource } from '../engine/pre-step-source.ts'
+import { composePreStepSources } from '../engine/pre-step-source.ts'
+import { PRE_STEP_COORDINATOR_SERVICE } from '../engine/service-names.ts'
 import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy, resolveInstructionPolicy } from '../host/instructions-policy.ts'
 import { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } from './official-instruction-filter.ts'
-import { ruleFrame, actionMatches } from '../../engine/conditions/evaluation.mjs'
+import { ruleFrame, actionMatches } from '../engine/conditions/evaluation.ts'
 
-export { PRE_STEP_COORDINATOR_SERVICE }
-export const PRE_STEP_COORDINATOR_VERSION = 2
+const PRE_STEP_COORDINATOR_VERSION = 2
 const WARN_LABEL = 'prompt-tool:pre-step-coordinator'
 
-export type { PreStepSource }
-
-export interface PreStepCoordinatorOptions {
+interface PreStepCoordinatorOptions {
   policyFile?: string
   home?: string
 }
 
-export interface PreStepCoordinatorService {
+interface PreStepCoordinatorService {
   readonly version: number
   readonly promotionPool: PromotionPool
   readonly promotion: PreStepPromotion
@@ -106,7 +102,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       const result = new Map<string, Set<string>>()
       let intro: string | undefined
       for (const source of sources) {
-        for (const entry of (source.ruleActions ?? []) as Array<Record<string, any>>) {
+        for (const entry of source.ruleActions ?? []) {
           if (entry.kind !== 'instruction-policy' || !isRecord(entry.action)) continue
           let matched = false
           try { matched = actionMatches(entry, frame) }
@@ -187,12 +183,12 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     return adapted
   }
 
-  ctx.on('session/event', (session: unknown, event: unknown) => {
+  ctx.on('session/event', (session, event) => {
     confirmDelivered(memo, session, event)
   })
 
-  ctx.on('agent/pre-step', (payload: unknown, next: () => Promise<PreStepDecision>) => withPreStep(payload, async () => {
-    const agent = isRecord(payload) ? payload.agent : undefined
+  ctx.on('agent/pre-step', (payload, next) => withPreStep(payload, async () => {
+    const agent = payload.agent
     const sources = sourcesOf(agent)
     const call = isRecord(payload) ? instructionCalls.get(payload) : undefined
     if (call !== undefined) call.sources = sources

@@ -7,7 +7,7 @@ import { AudiencePage } from './pages/AudiencePage.tsx'
 import { WorkspaceFrame } from './WorkspaceFrame.tsx'
 import type { ConfigPageBrowse } from './workspace-browse-state.ts'
 
-export interface PromptWorkspaceProps {
+interface PromptWorkspaceProps {
   store: PromptToolStore
   sessionId?: string
   browse: ConfigPageBrowse

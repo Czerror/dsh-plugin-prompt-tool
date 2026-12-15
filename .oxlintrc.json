@@ -1,8 +1,7 @@
 {
-  "ignorePatterns": ["/engine/vendor/"],
   "overrides": [
     {
-      "files": ["test/**/*.mjs", "engine/**/*.mjs", "src/**/*.ts", "src/**/*.tsx"],
+      "files": ["test/**/*.mjs", "src/engine/**/*.mjs", "src/**/*.ts", "src/**/*.tsx"],
       "rules": {
         "unicorn/no-thenable": "off"
       }

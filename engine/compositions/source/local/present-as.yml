@@ -1,6 +1,0 @@
-
-- id: present-as
-  name: ./engine/present-as.mjs
-  config:
-    enabled: true
-    mode: ptc

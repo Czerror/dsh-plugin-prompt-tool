@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { PreStepDiagnostics } from '../../../../engine/context-activation.mjs'
+import type { PreStepDiagnostics } from '../../../engine/compile/diagnostics.ts'
 import type { PreStepView, RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'

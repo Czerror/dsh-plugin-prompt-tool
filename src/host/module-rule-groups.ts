@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { ModuleWriteError } from './module-write.ts'
+import { rulesConflict, ModuleWriteError } from './module-write.ts'
 import { loadModuleDefinition } from './module-slices.ts'
 import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
@@ -51,7 +51,7 @@ export function assertCrossModuleGroups(
   }
   for (const [name, members] of groups) {
     if (members.some(rule => rule.exclusive === true) && members.filter(rule => rule.enabled !== false).length > 1) {
-      throw new ModuleWriteError(`跨模块互斥组 ${JSON.stringify(name)} 有多个启用规则，请显式选择后保存`, 409, 'rules-conflict')
+      throw rulesConflict(`跨模块互斥组 ${JSON.stringify(name)} 有多个启用规则，请显式选择后保存`)
     }
   }
 }

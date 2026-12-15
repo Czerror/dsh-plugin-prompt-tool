@@ -1,8 +1,8 @@
 import type { PersonaIdentityOutcome, RuleDiagnosticRecord, RuleOutcomeKind } from '../shared/bridge-contract.ts'
 
-export const RULE_DIAGNOSTIC_LIMIT = 512
+const RULE_DIAGNOSTIC_LIMIT = 512
 
-export interface RuleOutcomeReport {
+interface RuleOutcomeReport {
   moduleId?: string
   ruleId: string
   channel: string

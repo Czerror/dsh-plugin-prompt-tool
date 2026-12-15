@@ -1,9 +1,7 @@
-.workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--dsw-alias-label-primary); font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); font-feature-settings: "cv01", "ss03"; }
 .workspaceContainer {
   font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif);
   --pt-stage: light-dark(var(--pt-canvas), var(--dsw-alias-bg-base));
   --pt-floating-panel: var(--dsw-alias-bg-layer-1);
-  --pt-fill: color-mix(in srgb, var(--pt-text) 6%, var(--pt-floating-panel));
   --pt-floating-border: var(--pt-border);
   --pt-floating-shadow: 0 1px 3px color-mix(in srgb, var(--pt-shadow) 65%, transparent),
     0 6px 18px color-mix(in srgb, var(--pt-shadow) 52%, transparent);
@@ -593,16 +591,12 @@
   .stepAddToggle svg { transition: none; }
 }
 
-.workspace [data-dragging] { opacity: .4; }
-.workspace [data-drop-before] { box-shadow: 0 -2px 0 0 var(--dsw-alias-state-business-primary); }
-.workspace [data-drop-after] { box-shadow: 0 2px 0 0 var(--dsw-alias-state-business-primary); }
 @media (forced-colors: active) {
   .error { color: CanvasText; }
   .moduleScope > button[aria-pressed=true], .compactCommand button[aria-expanded=true], .libraryItem[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
   .ruleRow:has(> .ruleChoice[aria-current]) { outline: 1px solid Highlight; outline-offset: -1px; }
   .ruleLayerFilter select { appearance: auto; padding-inline: 6px; }
   .ruleLayerFilter svg { display: none; }
-  .workspace [data-drop-before], .workspace [data-drop-after] { outline: 2px solid Highlight; }
 }
 
 @media (pointer: coarse) {

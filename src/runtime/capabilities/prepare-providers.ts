@@ -1,25 +1,22 @@
-import { join, sep } from 'node:path'
+import { sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { pluginContracts } from '../../../engine/capabilities/options.mjs'
-import { toolServiceName } from '../../../engine/service-names.mjs'
-import type { toolScopeSnapshot } from '../../../engine/tool-scope.mjs'
-import type { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
+import { pluginContracts } from '../../engine/capabilities/options.ts'
+import { toolServiceName } from '../../engine/service-names.ts'
+import type { VisibilityObserver } from '../../engine/tool-definition.ts'
 import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { inspectCustomTools } from '../../host/custom-tools.ts'
-import { packageEngineDir } from '../../host/module-dirs.ts'
-import { OFFICIAL_RECIPE_ROWS, enabledRowIds } from '../../shared/capabilities/module-configuration.ts'
+import { runtimeDeclarations } from '../../host/module-capability-compat.ts'
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
-import { byLegacy, capabilityDefinition, parseCapabilities } from '../../shared/capabilities/catalog.ts'
-import type { CapabilityDeclaration, CapabilityMode } from '../../shared/capabilities/catalog.ts'
+import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
+import type { CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import { prepareOfficial } from './official-provider.ts'
 
 export type CapabilityState = import('../../shared/bridge-contract.ts').CapabilityStatus['state']
-export type VisibilityObserver = (snapshot: ReturnType<typeof toolScopeSnapshot> | undefined, missing: ReturnType<typeof delegateDependencyLookup>) => void
 
-export interface CapabilityMount {
+export type CapabilityMount = {
   agent: Agent
   sourceModuleId: string
   sourceModuleDir: string
@@ -67,13 +64,7 @@ interface EngineModule {
 }
 
 export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
-  const declarations: CapabilityDeclaration[] = parseCapabilities(spec.capabilities, spec.modules)
-  const explicit = new Set(declarations.map(row => row.use))
-  for (const id of [...(facts.disabledRows ?? []), ...enabledRowIds(facts)]) {
-    if (OFFICIAL_RECIPE_ROWS.includes(id)) warnings.push('模块 ' + spec.id + ' 声明了旧版官方组合 ' + id + '，沿用会话预设。如需补齐工具请显式声明 capabilities。')
-    const definition = byLegacy.get(id)
-    if (definition && !explicit.has(definition.use)) declarations.push({ use: definition.use })
-  }
+  const declarations = runtimeDeclarations(spec, facts, warnings)
   const requests: (CapabilityRequest | PreparedCapability)[] = []
   const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {
@@ -85,7 +76,7 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
     }
     const id = definition.legacy!
     if (id === 'rule-engine') continue
-    const config = { ...(audience === 'subagent' ? facts.subagentConfigs?.[id] : facts.effectiveConfigs?.[id]) }
+    const config = { ...(audience === 'subagent' ? facts.subagentConfigs?.[id] ?? facts.effectiveConfigs?.[id] : facts.effectiveConfigs?.[id]) }
     let tools = [...definition.tools]
     if (id === 'tool-config-engine') {
       tools = compiled.filter(tool => tool.enabled !== false).map(tool => String(tool.name))
@@ -99,6 +90,17 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
   return { requests, errors }
 }
 
+const drivers: Record<string, () => Promise<EngineModule>> = {
+  'present-as': () => import('../../engine/present-as.ts'),
+  'tool-search': () => import('../../engine/tool-search.ts'),
+  'skill-search': () => import('../../engine/skill-search.ts'),
+  'tool-config-engine': () => import('../../engine/tool-config-engine.ts'),
+  'tool-git-bash': () => import('../../engine/tool-git-bash.ts'),
+  'instruction-hint': () => import('../../engine/instruction-hint.ts'),
+  'generation-recovery': () => import('../../engine/generation-recovery.ts'),
+  'soul-maintenance': () => import('../../engine/soul-maintenance.ts'),
+}
+
 export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {
   if (selection.errors.length) throw new TypeError('invalid customTools: ' + selection.errors.join('; '))
   const prepared: PreparedCapability[] = []
@@ -106,15 +108,19 @@ export async function prepareCapabilities(selection: ReturnType<typeof selectCap
     if (isCapabilityDisabled(request)) { prepared.push(disabledCapability(request)); continue }
     if ('apply' in request) { prepared.push(request); continue }
     const { id, use } = request
-    const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
-    const driver: EngineModule = await import(pathToFileURL(join(packageEngineDir(), id + '.mjs')).href)
-    driver.configContract?.parse(config, id)
-    const services = new Set(driver.inject)
     if (capabilityDefinition(use).moduleService) {
-      services.add('tools')
-      services.add(toolServiceName(id))
+      const service = toolServiceName(id)
+      prepared.push({
+        ...request, services: ['tools', service],
+        config: pluginContracts[id]?.parse(request.config, id) ?? request.config,
+        apply: (ctx, config, options) => ctx.get(service).mount(ctx, config, options),
+      })
+      continue
     }
-    prepared.push({ ...request, config, services: [...services], apply: driver.apply })
+    const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
+    const driver = await drivers[id]!()
+    driver.configContract?.parse(config, id)
+    prepared.push({ ...request, config, services: [...(driver.inject ?? [])], apply: driver.apply })
   }
   return prepared
 }

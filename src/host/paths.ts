@@ -1,7 +1,5 @@
 import { join } from 'node:path'
-import { resolveDshHome } from '../../engine/dsh-home.mjs'
-
-export { resolveDshHome }
+import { resolveDshHome } from '../engine/path-safety.ts'
 
 export const dshHome = (): string => resolveDshHome()
 
@@ -21,3 +19,4 @@ export const MODULE_DEFINITION_FILE = 'module.yml'
 export const RULES_DIR = 'rules'
 export const RULES_SETTINGS_FILE = '_settings.yml'
 export const RULES_VARIABLES_FILE = 'variables.yml'
+export const isRulesSwapStage = (name: string): boolean => /^\.rules-swap-[A-Za-z0-9]{6}$/.test(name)

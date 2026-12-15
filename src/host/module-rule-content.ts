@@ -1,13 +1,12 @@
 import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { compileRules, ruleCrossValidation, type CompiledRule } from '../../engine/rule-spec.mjs'
+import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { namedRulesDirectory, readNamedRuleBytes, writeNamedRuleFile } from './module-local-state.ts'
 import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
-import { canonicalDirectory, ModuleWriteError, record, revisionOf, withModuleLock } from './module-write.ts'
+import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
-const conflict = (id: string): ModuleWriteError => new ModuleWriteError('规则 ' + id + ' 正文已变化，请重新读取', 409, 'rules-conflict')
+const conflict = (id: string): ModuleWriteError => rulesConflict('规则 ' + id + ' 正文已变化，请重新读取')
 const preStepOnly = (rules: CompiledRule[]): boolean => rules.every(rule => rule.executionScope === 'agent' && rule.actions.every(action => {
   const execution = action.execution
   return action.kind === 'inject-text' && record(execution)
@@ -31,7 +30,8 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     if (!settings) return undefined
     const state = settings.rules.get(id)
     if (!state) throw conflict(id)
-    const before = readNamedRuleBody(dir, id)
+    const rulesDir = namedRulesDirectory(dir)
+    const before = readNamedRuleBody(rulesDir, id)
     if (before.revision !== expectedRevisions.rules![id]) throw conflict(id)
     const { order, ...fields } = state
     const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = edit.rule!
@@ -64,7 +64,6 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const ruleRevision = changed ? ruleValueRevision(content) : before.revision
     const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
-    const rulesDir = namedRulesDirectory(dir)
     const definitionRevision = namedDefinitionRevision(settings, variables, member =>
       member === id ? targetRevision : revisionOf(readNamedRuleBytes(rulesDir, member + '.yml')))
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)

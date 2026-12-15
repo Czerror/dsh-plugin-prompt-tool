@@ -4,24 +4,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { SETTINGS_BRIDGE_PREFIX } from '../../src/shared/bridge-contract.ts'
+import { isFixedRegistration } from '../../src/engine/compile/execution-point.ts'
 
-const { promptConfigToRule } = await import('../../src/host/rule-builder.ts')
-
-/** @typedef {import('../../src/shared/rules.ts').RuleAction & { config: Record<string, unknown> }} InjectAction */
+/** @typedef {import('../../src/shared/rules.ts').RuleDefinition} RuleDefinition */
 
 /**
- * @param {import('../../src/host/prompt-configs.ts').PromptConfigSpec} config
- * @returns {import('../../src/shared/rules.ts').RuleDefinition}
+ * @param {import('../../src/host/prompt-configs.ts').PromptConfigSpec & Pick<RuleDefinition, 'layer'>} config
+ * @returns {RuleDefinition}
  */
 export function fixtureRule(config) {
-  const { audience, modelScope, promotion, ...rest } = config
-  const rule = promptConfigToRule(rest)
+  const { audience, modelScope, promotion, name, enabled, group, groupScope, exclusive, ...rest } = structuredClone(config)
   const layer = rest.layer ?? 'pre-step'
-  if (layer === 'system-section' && (rest.params?.complete === true || rest.params?.suppressRuntimeContext === true)) {
-    if (audience === undefined || audience === null) return rule
-    const [inject] = /** @type {[InjectAction]} */ (rule.then)
-    return { ...rule, then: [{ ...inject, config: { ...inject.config, audience } }] }
+  const fixed = isFixedRegistration(rest, layer)
+  const payload = { ...rest, layer, ...(fixed && audience ? { audience } : {}) }
+  const rule = {
+    id: rest.id, layer, ...(name === undefined ? {} : { name }), ...(enabled === undefined ? {} : { enabled }),
+    ...(group === undefined ? {} : { group }), ...(groupScope === undefined ? {} : { groupScope }),
+    ...(exclusive === undefined ? {} : { exclusive }), then: [{ id: 'inject', kind: 'inject-text', config: payload }],
   }
+  if (fixed) return rule
   const gates = []
   if (audience !== undefined && audience !== null) gates.push({ scope: { audience } })
   if (modelScope !== undefined && modelScope !== 'all') gates.push({ scope: { modelScope } })

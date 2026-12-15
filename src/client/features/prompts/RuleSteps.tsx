@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -19,7 +19,7 @@ import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
 import { scopedRuleMeta } from '../../data/host-control-policy.ts'
-import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../rule-engine/compile/execution-point.ts'
+import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../engine/compile/execution-point.ts'
 import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
@@ -280,11 +280,11 @@ export function RuleStepsPanel(props: {
   const selectedNode = props.onBrowseChange ? props.nodeBrowse?.get(props.browseKey) : localSelectedNode
   const [localView, setLocalView] = useState<RuleCanvasView>({ x: 260, y: 110, scale: 0.8, positions: {} })
   const view = props.canvasBrowse?.get(props.browseKey) ?? localView
-  const changeView = (next: RuleCanvasView): void => {
+  const changeView = useCallback((next: RuleCanvasView): void => {
     props.canvasBrowse?.set(props.browseKey, next)
     if (props.onBrowseChange) props.onBrowseChange()
     else setLocalView(next)
-  }
+  }, [props.canvasBrowse, props.browseKey, props.onBrowseChange])
   const localIdentity = useRef<CanvasIdentity>({ next: 0, objects: new WeakMap(), paths: new Map() })
   let identityState = localIdentity.current
   if (props.canvasBrowse) {
@@ -331,12 +331,16 @@ export function RuleStepsPanel(props: {
   const structureRef = useRef<HTMLDivElement>(null)
   const editedConditionPath = useRef<string>(undefined)
   const lastNodeKey = useRef(selectedNode)
-  const select = (path: string | undefined): void => {
+  const select = useCallback((path: string | undefined): void => {
     if (path === undefined) props.nodeBrowse?.delete(props.browseKey)
     else props.nodeBrowse?.set(props.browseKey, path)
     if (props.onBrowseChange) props.onBrowseChange()
     else selectNode(path)
-  }
+  }, [props.nodeBrowse, props.browseKey, props.onBrowseChange])
+  const inspectingOther = props.activeInstructionId !== undefined || props.hideNodeInspector === true
+  const libraryDetail = libraryOpen && !inspectingOther && lastDiagnosticFocus.current === props.diagnosticFocusToken ? libraryItem : undefined
+  const selectedCanvasNode = selectedNode?.startsWith('action:') && !usedIds.has(selectedNode.slice('action:'.length)) ? undefined : selectedNode
+  const shownNode = inspectingOther || libraryDetail ? undefined : selectedCanvasNode
   useLayoutEffect(() => {
     if (editedConditionPath.current !== undefined) {
       const id = idByPath.get(editedConditionPath.current)
@@ -364,11 +368,7 @@ export function RuleStepsPanel(props: {
       returnFocus?.focus()
     }
     focusPane.current = undefined
-  })
-  const inspectingOther = props.activeInstructionId !== undefined || props.hideNodeInspector === true
-  const libraryDetail = libraryOpen && !inspectingOther && lastDiagnosticFocus.current === props.diagnosticFocusToken ? libraryItem : undefined
-  const selectedCanvasNode = selectedNode?.startsWith('action:') && !usedIds.has(selectedNode.slice('action:'.length)) ? undefined : selectedNode
-  const shownNode = inspectingOther || libraryDetail ? undefined : selectedCanvasNode
+  }, [idByPath, diagnosticNode, selectedNode, shownNode, select])
   const [hoveredEdge, setHoveredEdge] = useState<RuleCanvasEdge>()
   const [focusedEdge, setFocusedEdge] = useState<RuleCanvasEdge>()
   const connections = useMemo(() => {

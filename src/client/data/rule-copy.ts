@@ -1,4 +1,4 @@
-import { isBranchNode } from '../../../engine/branch.mjs'
+import { isBranchNode } from '../../engine/branch.ts'
 import type { RuleDefinition } from '../../shared/rules.ts'
 
 export function availableRuleId(base: string, existing: Iterable<string>): string {

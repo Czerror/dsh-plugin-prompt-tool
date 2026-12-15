@@ -17,21 +17,21 @@ import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { installRegistryRoots } from '../../engine/tool-registry-root.mjs'
-import { ptcDisableNodeApiState } from '../../engine/ptc-disable-node-api.mjs'
-import { apply as mountCustomTools } from '../../engine/tool-config-engine.mjs'
-import { executableToolDefinition } from '../../engine/tool-scope.mjs'
+import { installRegistryRoots } from '../../src/engine/tool-registry-root.ts'
+import { ptcDisableNodeApiState } from '../../src/engine/ptc-disable-node-api.ts'
+import { apply as mountCustomTools } from '../../src/engine/tool-config-engine.ts'
+import { executableToolDefinition } from '../../src/engine/tool-scope.ts'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
-import { createDiscoveryRegistry } from '../../engine/discovery.mjs'
-import { registerAction } from '../../engine/actions/index.mjs'
+import { createDiscoveryRegistry } from '../../src/engine/discovery.ts'
+import { registerAction } from '../../src/engine/actions/index.ts'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-tool-step-')
 const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules } = await import('../../src/host/module-slices.ts')
 
 async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'] }] }], modules = ['rule-engine']) {
   const modulesDirectory = mkdtempSync(join(home, 'step-modules-'))
@@ -52,7 +52,7 @@ async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: '
   mkdirSync(dir)
   const definition = rows => JSON.stringify({ id, name: id, modules: rows, rules })
   writeFileSync(join(dir, 'module.yml'), definition(modules))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const write = (rows = modules) => commitModuleDefinition(loadModuleDefinition(dir), definition(rows))
   const warnings = []
   const runtime = createAgentAssembly(root, { moduleRoot: modulesDirectory, enabledModules: () => [id], warn: error => warnings.push(String(error)) })
@@ -142,7 +142,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
         fill: 'tool-catalog', params: { action: 'narrow' }, text: 'CATALOG {{RESIDENT_TOOLS}}' } },
     ] },
   ] }))
-  materializeModuleDefinition(join(moduleRoot, id))
+  restoreModuleRules(join(moduleRoot, id))
   const root = new Context()
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
@@ -347,7 +347,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     const raw = JSON.stringify({ id, name: id, ...spec })
     if (!enabledIds.includes(id)) {
       writeFileSync(join(dir, 'module.yml'), raw)
-      materializeModuleDefinition(dir)
+      restoreModuleRules(dir)
       enabledIds.push(id)
     } else {
       commitModuleDefinition(loadModuleDefinition(dir), raw)

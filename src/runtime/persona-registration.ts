@@ -7,7 +7,7 @@ import { scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 
 const PERSONA_SECTION_NAMES = [PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION] as const
 
-export interface CapturedSection {
+interface CapturedSection {
   name: string
   section: PromptSection
   off: () => void

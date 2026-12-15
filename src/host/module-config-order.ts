@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto'
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
 import { commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { ModuleWriteError } from './module-write.ts'
+import { ModuleWriteError, revisionOf } from './module-write.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 import { compareModuleConfigOrder, configIdentityKey } from '../shared/module-config-order.ts'
 import type { ModuleConfigIdentity, ModuleConfigOrderEntry, ModuleConfigOrderSnapshot } from '../shared/module-config-order.ts'
@@ -64,7 +63,7 @@ function readInputs(root: string, ids = enabledModuleIds(root)): ModuleOrderInpu
 
 function snapshotOf(inputs: ModuleOrderInput[]): ModuleConfigOrderSnapshot {
   return {
-    revision: createHash('sha256').update(JSON.stringify(inputs.map(input => [input.moduleId, input.snapshot.revisions.settings, input.entries]))).digest('hex'),
+    revision: revisionOf(JSON.stringify(inputs.map(input => [input.moduleId, input.snapshot.revisions.settings, input.entries]))),
     entries: inputs.flatMap(input => input.entries).sort(compareModuleConfigOrder),
   }
 }

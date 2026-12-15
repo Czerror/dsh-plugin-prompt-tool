@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pnpmInvocation } from './pnpm.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const runDir = mkdtempSync(join(tmpdir(), 'pt-test-run-'))
@@ -49,30 +50,11 @@ function run(command, args, options = {}) {
   return result.status ?? 1
 }
 
-function isNativeBinary(path) {
-  const fd = openSync(path, 'r')
-  try {
-    const head = Buffer.alloc(4)
-    if (readSync(fd, head, 0, 4, 0) < 4) return false
-    const magic = head.readUInt32BE(0)
-    return magic === 0x7f454c46
-      || magic === 0xfeedface || magic === 0xfeedfacf
-      || magic === 0xcafebabe || magic === 0xcffaedfe
-      || (head[0] === 0x4d && head[1] === 0x5a)
-  } finally {
-    closeSync(fd)
-  }
-}
-
 function buildInvocation() {
   const execPath = process.env.npm_execpath
-  if (typeof execPath === 'string' && execPath.length > 0 && existsSync(execPath)) {
-    if (/\.exe$/i.test(execPath) || isNativeBinary(execPath)) {
-      return { command: execPath, args: ['--dir', root, 'build'], shell: false }
-    }
-    return { command: process.execPath, args: [execPath, '--dir', root, 'build'], shell: false }
-  }
-  return { command: 'pnpm', args: ['--dir', root, 'build'], shell: true }
+  const args = ['--dir', root, 'build']
+  if (execPath && existsSync(execPath)) return pnpmInvocation(execPath, args)
+  return { command: 'pnpm', args, shell: true }
 }
 
 let code = 1

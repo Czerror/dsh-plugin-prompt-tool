@@ -282,5 +282,4 @@ configOrder:
   ponytail-level-full: 10
   ponytail-level-lite: 20
   ponytail-level-ultra: 30
-  ponytail-subagent-rules: 40
-  ponytail-subagent-readonly: 60
+  ponytail-subagent: 70

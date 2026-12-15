@@ -3,14 +3,14 @@ import { PARAM_KEYS } from '../../config.ts'
 import { readGlobalLayerSettingsSafe, writeGlobalLayerSettings } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
-import { saveModuleParams } from '../../host/module-definition-edit.ts'
+import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
+import { saveModuleParams } from '../../host/write-module.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
 import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import { declarationsOf, declaresAny, isRecord, type BridgeRuntime } from '../bridge-runtime.ts'
+import { declarationsOf, declaresAny, type BridgeRuntime } from '../bridge-runtime.ts'
 
 type ParamsRuntime = Pick<BridgeRuntime,
   'register' | 'gate' | 'runOverridesChange' | 'schedulePublication' | 'readParamOverrides' | 'readParamEffective' | 'variableView' | 'saveVariables' | 'refreshVariables'>
@@ -51,24 +51,22 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         tx.write(200, { ok: true, value: { overrides: global ? readGlobalLayerSettingsSafe(userModulesDir()).params : runtime.readParamOverrides(dir), ...(global ? {} : { effective: runtime.readParamEffective(dir) }) } })
         return
       }
-      if (record.overrides !== undefined && !isRecord(record.overrides)) {
+      const rawOverrides = record.overrides
+      if (!isRecord(rawOverrides)) {
         tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'overrides must be an object' })
         return
       }
       if (!global && runtime.gate(tx, 'paramOverrides').authorize() === undefined) return
-      const rawOverrides = record.overrides as Record<string, unknown> | undefined
-      if (rawOverrides !== undefined) {
-        const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
-        if (unknownKeys.length > 0) {
-          tx.write(400, {
-            ok: false,
-            code: 'overrides-unknown-key',
-            message: `未知引擎参数键：${unknownKeys.join(', ')}`,
-          })
-          return
-        }
+      const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
+      if (unknownKeys.length > 0) {
+        tx.write(400, {
+          ok: false,
+          code: 'overrides-unknown-key',
+          message: `未知引擎参数键：${unknownKeys.join(', ')}`,
+        })
+        return
       }
-      const valueErrors = rawOverrides !== undefined ? validateEngineParamValues(rawOverrides) : []
+      const valueErrors = validateEngineParamValues(rawOverrides)
       if (valueErrors.length > 0) {
         tx.write(400, {
           ok: false,
@@ -78,13 +76,8 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         return
       }
       try {
-        if (global) writeGlobalLayerSettings(userModulesDir(), rawOverrides ?? {})
-        else saveModuleParams(
-          moduleRoot,
-          templateName,
-          rawOverrides,
-          undefined,
-        )
+        if (global) writeGlobalLayerSettings(userModulesDir(), rawOverrides)
+        else saveModuleParams(moduleRoot, templateName, rawOverrides)
         const publication = record.rebuild === false
           ? published()
           : await runtime.schedulePublication(global ? undefined : basename(dir))
@@ -98,7 +91,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           return
         }
         if (writeLayerSettingsError(tx.write, error)) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(500, { ok: false, code: 'overrides-write-failed', message })
       }
     } }),
@@ -153,7 +146,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(200, { ok: true, value: { ...runtime.variableView(dir), ...published(error.message) } })
           return
         }
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(error instanceof ModuleWriteError ? error.status : 409, { ok: false, code: error instanceof ModuleWriteError ? error.code : 'module-variables-rejected', message: `变量读取或保存失败：${message}` })
       }
     } }),

@@ -1,14 +1,15 @@
+import { failureReason as errorMessage } from '../host/module-write.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { waitForAgentIdle } from './agent-idle.ts'
-import { pluginMessage } from '../../engine/layers.mjs'
+import { pluginMessage } from '../engine/layers.ts'
 import { readSoulSelfSnapshot, refreshSoulSelf } from '../host/soul-self.ts'
 import type { SoulIndexStatus } from '../host/soul-self.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
 import type { SessionActivityProducerItem } from './session-activities.ts'
 
-export interface SoulMaintenanceConfig { enabled: boolean; intervalMs: number; wake: boolean; audience: 'all' | 'main' | 'subagent'; budgetBytes: number; pressureThresholds?: readonly number[] }
+interface SoulMaintenanceConfig { enabled: boolean; intervalMs: number; wake: boolean; audience: 'all' | 'main' | 'subagent'; budgetBytes: number; pressureThresholds?: readonly number[] }
 interface Mount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
 type Member = Mount & { config: SoulMaintenanceConfig }
 type MaintenanceState = 'idle' | 'waiting' | 'running' | 'ready' | 'cancelled' | 'failed'
@@ -173,7 +174,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRe
       } catch (error) {
         if (valid()) {
           state.state = 'failed'
-          state.error = error instanceof Error ? error.message : String(error)
+          state.error = errorMessage(error)
           publish(id, state, cycle, 'failed', '维护失败', failureReason(stage, state.error))
         }
       } finally {

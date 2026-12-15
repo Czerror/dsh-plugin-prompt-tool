@@ -1,9 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { ModuleToolHost } from '../../host/module-tool-target.ts'
-import type { installSessionVariables } from '../session-variables.ts'
-import type { installSoulKnowledge } from '../soul-knowledge.ts'
-import type { installSoulRuntime } from '../soul-runtime.ts'
-import { toolServiceName } from '../../../engine/service-names.mjs'
+import type { ModuleToolHost } from '../module-tool-target.ts'
+import { installSessionVariables } from '../session-variables.ts'
+import { installSoulKnowledge } from '../soul-knowledge.ts'
+import { installSoulRuntime } from '../soul-runtime.ts'
+import { toolServiceName } from '../../engine/service-names.ts'
 import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
 import { registerModuleImportTools } from '../module-import-tools.ts'
 import { registerModuleRuleTools } from '../module-rule-tools.ts'
@@ -13,16 +13,12 @@ import { registerModuleVariableTools } from '../module-variable-tools.ts'
 import { registerSoulLedgerTools } from '../soul-ledger-tools.ts'
 import { registerSoulStateTools } from '../soul-state-tools.ts'
 
-interface ToolOwners {
-  host: ModuleToolHost
-  sessions: ReturnType<typeof installSessionVariables>
-  knowledge: ReturnType<typeof installSoulKnowledge>
-  soul: ReturnType<typeof installSoulRuntime>
-}
-
 type ToolFactory = (scope: Context) => () => void
 
-export function provideModuleTools(ctx: Context, { host, sessions, knowledge, soul }: ToolOwners) {
+export function installModuleCapabilities(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[]) {
+  const knowledge = installSoulKnowledge(ctx)
+  const sessions = installSessionVariables(ctx)
+  const soul = installSoulRuntime(ctx, host, moduleIds, sessions, knowledge)
   const factories: Record<string, ToolFactory> = {
     'plugin.module-import': scope => registerModuleImportTools(scope, host),
     'plugin.module-rules': scope => registerModuleRuleTools(scope, host),
@@ -45,4 +41,5 @@ export function provideModuleTools(ctx: Context, { host, sessions, knowledge, so
     const definition = capabilityDefinition(use)
     ctx.provide(toolServiceName(definition.legacy!), { mount })
   }
+  return { knowledge, sessionVariables: sessions }
 }

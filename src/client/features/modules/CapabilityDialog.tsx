@@ -1,3 +1,4 @@
+import { isVersionConflict } from '../../data/resource-track.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
@@ -51,7 +52,7 @@ function DraftSummary({ before, after, disk, feedback, t, children }: {
     {expanded && <div className={css.changeList}>
       {groups.map(operation => <div key={operation}>
         <span>{t(`capability.preview.${operation}`)}</span>
-        <span>{changes[operation].map(use => capabilityDefinition(use).title).join(' · ')}</span>
+        <span>{changes[operation].map(use => t(`capability.title.${use}`)).join(' · ')}</span>
       </div>)}
       {disk && <><strong>{t('capability.disk')}</strong>
         <pre tabIndex={0} aria-label={t('capability.disk')}>{JSON.stringify(disk, null, 2)}</pre></>}
@@ -67,13 +68,14 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   remove: () => void
 }): ReactNode {
   const definition = capabilityDefinition(row.use)
+  const title = t(`capability.title.${row.use}`)
   const tools = row.tools ?? definition.tools
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
-  return <fieldset disabled={disabled} className={css.entry} aria-label={definition.title}>
+  return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
     <div className={css.heading}>
-      <strong>{definition.title}</strong>
+      <strong>{title}</strong>
       <span>{row.use}{definition.package && ' · ' + definition.package}</span>
-      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: definition.title })} onClick={remove}>
+      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
         <IconTrashOutlineRegular />
       </Button>
     </div>
@@ -134,9 +136,8 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   enabled: boolean
   onClose: () => void
 }): ReactNode {
-  const { moduleActions, editorDrafts, subscribeDrafts, publishDrafts, getDraftRevision } = store
+  const { moduleActions, editorDrafts, subscribe, publishDrafts, getDraftRevision, mountEditor } = store
   const editor = capabilityEditor(editorDrafts, moduleId)
-  const subscribe = useCallback((listener: () => void) => subscribeDrafts(listener, moduleId), [subscribeDrafts, moduleId])
   const revision = () => getDraftRevision(moduleId)
   useSyncExternalStore(subscribe, revision, revision)
   const { snapshot, draft, conflict, baseline, reading, writing, error, saved, publication } = editor
@@ -150,15 +151,23 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
     else if (error || saved || conflict) feedback.current?.focus()
   }, [busy, error, saved, conflict])
 
-  const load = useCallback(async (discard = false) => {
-    const finish = editor.beginRead(discard)
-    publishDrafts(moduleId)
+  const load = useCallback(async (discard = false, resuming = false) => {
+    const canRefresh = () => !editor.reading && !editor.writing && !editor.draft && !editor.publication?.pending
+    if (resuming && !canRefresh()) return
+    const before = editor.snapshot
+    const manual = resuming ? undefined : editor.beginRead(discard)
+    if (manual) publishDrafts(moduleId)
     const result = await moduleActions.readCapabilities(moduleId)
+    if (resuming && (editor.snapshot !== before || !canRefresh())) return
+    const finish = manual ?? editor.beginRead()
     if (result.ok && result.value.snapshot) finish(result.value.snapshot)
     else finish(undefined, result.ok ? t('card.operationFailed') : result.message ?? t('card.operationFailed'))
     publishDrafts(moduleId)
   }, [editor, moduleActions, moduleId, publishDrafts, t])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+    return mountEditor(editor, () => { void load(false, true) })
+  }, [editor, load, mountEditor])
 
   const rows = draft?.entries ?? baseline
   const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
@@ -172,7 +181,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
     if (disabled) return
     let write: typeof editor.writing
     try {
-      write = editor.beginWrite(retry)
+      write = editor.beginWrite(retry, t)
       if (!write) return
       publishDrafts(moduleId)
       const result = write.capabilities
@@ -180,7 +189,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
         : await moduleActions.publishCapabilities(moduleId, write.revision)
       if (!result.ok) {
         editor.reject(write, result.message ?? t('card.operationFailed'))
-        if (result.code === 'module-capability-conflict' || result.code === 'rules-conflict') await load()
+        if (isVersionConflict(result)) await load()
         return
       }
       editor.commit(write, result.value.snapshot, result.publication, result.refreshError ? t('moduleSwitcher.notice.refreshFailed') : '')
@@ -217,7 +226,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
         </DraftSummary>}
         <div className={css.catalog}>
           <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
-            {choices.map(item => <option key={item.use} value={item.use}>{item.title} · {item.use}</option>)}
+            {choices.map(item => <option key={item.use} value={item.use}>{t(`capability.title.${item.use}`)} · {item.use}</option>)}
           </select>
           <Button icon variant="outline" data-action-hint="" aria-label={t('modules.addCapability')} disabled={disabled || !selected} onClick={() => {
             if (selected) edit([{ use: selected.use, options: {} }, ...rows])

@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
 import { IconTerminalOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
@@ -56,7 +56,7 @@ export function EngineParamFields({ store, moduleId, card, t, instanceId, audien
   </>
 }
 
-export type EngineParamSubject =
+type EngineParamSubject =
   | { moduleId: string; global?: false }
   | { global: true; moduleId?: never }
 
@@ -65,6 +65,8 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
 } & EngineParamSubject): ReactNode {
   const moduleId = subject.global === true ? undefined : subject.moduleId
   const isGlobal = subject.global === true
+  const { openParams } = store
+  useEffect(() => { if (isGlobal) return openParams() }, [isGlobal, openParams])
   const definition = ENGINE_PARAM_DEFINITIONS[param]
   const facts = isGlobal || moduleId === undefined ? undefined : moduleFactsOf(store.meta.modules, moduleId)
   const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(moduleId ?? '')[param]
@@ -72,7 +74,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     || (isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true)
   const draftKey = paramDraftKey(isGlobal ? 'global' : moduleId!, param)
   const getDraftRevision = store.getDraftRevision
-  useSyncExternalStore(store.subscribeDrafts, getDraftRevision, getDraftRevision)
+  useSyncExternalStore(store.subscribe, getDraftRevision, getDraftRevision)
   const draft = store.editorDrafts.fields.get(draftKey)
   const draftText = draft?.text
   const error = draft !== undefined && draft.error.length > 0 ? draft.error : undefined

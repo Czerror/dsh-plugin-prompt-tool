@@ -4,10 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
 import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/capabilities/setting-definitions.ts'
-import { ENGINE_PARAM_LAYERS } from '../src/host/module-layer-settings.ts'
-import { PARAMS_ZH } from '../src/client/locales-params.ts'
-import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../engine/schema.mjs'
-import { compileRules } from '../engine/rule-spec.mjs'
+import { PARAM_LABELS_ZH } from '../src/shared/capabilities/param-labels.ts'
+import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../src/engine/schema.ts'
+import { compileRules } from '../src/engine/rule-spec.ts'
 
 const root = new URL('../', import.meta.url)
 const output = new URL('module.yml', root)
@@ -58,12 +57,11 @@ const notes = {
   subagentMaxTokens: '正整数；空继承宿主',
 }
 for (const layer of LAYER_ORDER) reference.getIn(['layerSettings', layer], true).commentBefore = ` ${LAYER_LABELS[layer].title}：共享参数，不属于该层某一条提示词规则。`
-const sharedParamKeys = ENGINE_PARAM_KEYS
-for (const key of sharedParamKeys) {
+for (const key of ENGINE_PARAM_KEYS) {
   const rule = ENGINE_PARAM_DEFINITIONS[key]
-  const path = ['layerSettings', ENGINE_PARAM_LAYERS[key], key]
+  const path = ['layerSettings', rule.storageLayer, key]
   reference.setIn(path, reference.createNode(rule.defaultValue ?? false))
-  reference.getIn(path, true).comment = ` ${PARAMS_ZH[`param.${key}`]}；${rule.kind}${rule.options ? `；${rule.options.join(' | ')}` : ''}${notes[key] ? `；${notes[key]}` : ''}`
+  reference.getIn(path, true).comment = ` ${PARAM_LABELS_ZH[`param.${key}`]}；${rule.kind}${rule.options ? `；${rule.options.join(' | ')}` : ''}${notes[key] ? `；${notes[key]}` : ''}`
 }
 const assets = new Document({
   variablesEnabled: true,
@@ -86,4 +84,4 @@ if (process.argv.includes('--check')) {
   }
   finally { rmSync(temporary, { force: true }) }
 }
-console.log(`module.yml: ${sharedParamKeys.length} 个共享参数，${LAYER_ORDER.length} 层，${specs.length} 条默认关闭的规则示例`)
+console.log(`module.yml: ${ENGINE_PARAM_KEYS.length} 个共享参数，${LAYER_ORDER.length} 层，${specs.length} 条默认关闭的规则示例`)

@@ -6,9 +6,9 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { dshHome, globalVariablesFile } from './paths.ts'
 import { replaceVersionedText } from './versioned-text.ts'
 import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
-import { ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
+import { record, ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
 import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
-export type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
+export type { ModuleVariableRevisions } from '../shared/module-variables.ts'
 
 export interface ModuleVariablesEdit {
   scope: 'global' | 'module'
@@ -28,7 +28,6 @@ interface GlobalSnapshot {
   revision: string | null
   mode?: number
 }
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const conflict = (): ModuleWriteError => new ModuleWriteError('模块或全局变量已变化，请重新读取', 409, 'module-variables-conflict')
 
 function plain(path: string, directory = false): Stats | undefined {

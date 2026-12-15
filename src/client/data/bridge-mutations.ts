@@ -10,7 +10,6 @@ export function subscribeConfigurationChanges(listener: () => void): () => void 
 export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown): void {
   const request = body !== null && typeof body === 'object' ? body as Record<string, unknown> : {}
   const mutations: Partial<Record<BridgeEndpointKey, () => boolean>> = {
-    mutate: () => Array.isArray(request.ops) && request.ops.length > 0,
     agentsFile: () => typeof request.content === 'string',
     instructionsPolicy: () => request.policy !== undefined,
     paramOverrides: () => request.overrides !== undefined || request.promptConfigs !== undefined,

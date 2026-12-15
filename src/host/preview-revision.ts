@@ -2,23 +2,24 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
+import { revisionOf } from './module-write.ts'
 import { moduleDirectoryIdentity } from './module-install.ts'
 
-export const PREVIEW_PROTOCOL_VERSION = 'st-preview/1'
+const PREVIEW_PROTOCOL_VERSION = 'module-preview/1'
 
-export interface PreviewFileEntry {
+interface PreviewFileEntry {
   path: string
   content: string
 }
 
-export interface PreviewTargetIdentity {
+interface PreviewTargetIdentity {
   kind: 'module-package'
   targetId: string
   targetVersion: string | null
   ownerModule: string
 }
 
-export interface PreviewRevisionInput {
+interface PreviewRevisionInput {
   files: PreviewFileEntry[]
   orderCharacterId?: string
   converter: string
@@ -26,7 +27,7 @@ export interface PreviewRevisionInput {
 }
 
 function fileFingerprint(entry: PreviewFileEntry): [string, string] {
-  return [entry.path, createHash('sha256').update(entry.content).digest('hex')]
+  return [entry.path, revisionOf(entry.content)]
 }
 
 export function computePreviewRevision(input: PreviewRevisionInput): string {
@@ -37,7 +38,7 @@ export function computePreviewRevision(input: PreviewRevisionInput): string {
     input.orderCharacterId ?? null,
     [input.target.kind, input.target.targetId, input.target.targetVersion, input.target.ownerModule],
   ])
-  return createHash('sha256').update(canonical).digest('hex')
+  return revisionOf(canonical)
 }
 
 export function directoryVersionOf(dir: string, include?: (entry: string) => boolean): string | null {

@@ -6,10 +6,10 @@ import { editModuleRules, readModuleRules } from '../host/module-rules.ts'
 import type { ModuleRuleEditRequest, ModuleRulesSnapshot } from '../host/module-rules.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
-import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import { MODULE_ID_PARAM } from './module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
-import { getRuleEditorMeta } from '../../engine/rule-spec.mjs'
+import { getRuleEditorMeta } from '../engine/rule-spec.ts'
 
 const schema = {
   type: 'object', additionalProperties: false,

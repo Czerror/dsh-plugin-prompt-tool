@@ -1,13 +1,13 @@
-export interface SessionIdSessionsLike {
+interface SessionIdSessionsLike {
   scopeOf(ctx: object): string | undefined
 }
 
-export interface ScopeBindingLike {
+interface ScopeBindingLike {
   readonly key?: string | undefined
   readonly ctx?: unknown
 }
 
-export interface SessionIdAdapterLike {
+interface SessionIdAdapterLike {
   readonly current: {
     getSnapshot(): ScopeBindingLike
   }

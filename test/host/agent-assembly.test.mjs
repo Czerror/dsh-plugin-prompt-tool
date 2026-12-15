@@ -14,8 +14,9 @@ import { bindScopeParent, createScope, scopeTarget } from '@deepseek-ai/dsh-scop
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
-import { lastContextActivationDiagnostics } from '../../engine/context-activation.mjs'
-import { createPreStepSource } from '../../engine/pre-step-source.mjs'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import { lastContextActivationDiagnostics } from '../../src/engine/context-activation.ts'
+import { createPreStepSource } from '../../src/engine/pre-step-source.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -29,8 +30,8 @@ import { isolatedHome, fixtureRule } from '../fixtures/host-harness.mjs'
 const { moduleRoot } = isolatedHome('pt-assembly-')
 const { prepareAssembly, createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
 const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
-const { mountRuleSources } = await import('../../engine/rule-runtime.mjs')
-const { commitModuleDefinition, loadModuleDefinition, materializeModuleDefinition, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
+const { mountRuleSources } = await import('../../src/engine/rule-runtime.ts')
+const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules, readModuleDefinitionExport } = await import('../../src/host/module-slices.ts')
 const { loadModuleMetadataSpec } = await import('../../src/host/module-spec.ts')
 const { RULES_SETTINGS_FILE } = await import('../../src/host/paths.ts')
 const { editModuleRuleContent, readModuleRules } = await import('../../src/host/module-rules.ts')
@@ -81,6 +82,100 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
+test('技能工具仅对旧格式和收窄副本回退，显式受众与禁用优先，最后一个来源撤销时释放', async t => {
+  const notice = 'notice-source', allow = 'allow-source'
+  const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
+  const useRules = { use: 'plugin.rules' }
+  const useSkills = { use: 'plugin.skill-search' }
+  installFixture(notice, { id: notice, modules: ['rule-engine', 'tool-search'] })
+  installFixture(allow, { id: allow, capabilities: [useRules], rules: [
+    { id: 'whitelist', then: [{ id: 'visible', kind: 'tool-visibility', allow: ['skill_load'] }] },
+  ] })
+  const enabled = [notice]
+  const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
+  const main = await makeAgent('skills-main'), child = await makeAgent('skills-child', 1)
+  const names = agent => root.tools.getAll(agent).map(tool => tool.name).filter(name => name.startsWith('skill_')).sort()
+  const pair = ['skill_load', 'skill_search']
+  const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
+  assert.equal(state(), 'waiting')
+  assert.ok(root.tools.get('tool_search', main))
+  const service = await root.plugin(SkillRegistry)
+  root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
+  await runtime.settled()
+  assert.deepEqual(names(main), pair)
+  const result = await root.tools.get('skill_search', main).execute({ query: 'probe' }, { agent: main })
+  assert.match(result.text, /search-probe/)
+  await service.dispose()
+  await runtime.settled()
+  assert.equal(state(), 'waiting')
+  assert.deepEqual(names(main), [])
+  const restored = await root.plugin(SkillRegistry)
+  await runtime.settled()
+  assert.equal(state(), 'mounted')
+  enabled.push(allow)
+  await runtime.refresh()
+  assert.deepEqual(names(main), pair)
+  enabled.shift()
+  await runtime.refresh()
+  assert.deepEqual(names(child), [])
+  enabled[0] = notice
+  installFixture(notice, { id: notice, rules, capabilities: [useRules, { ...useSkills, audience: 'subagent' }] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), pair)
+  installFixture(notice, { id: notice, rules, capabilities: [useRules, { ...useSkills, mode: 'disable' }] })
+  await runtime.refresh()
+  assert.deepEqual(names(child), [])
+  installFixture(notice, { id: notice, capabilities: [useRules], rules: [
+    { id: 'from-file', if: { scope: { audience: 'main' } }, then: [{ id: 'n', kind: 'inject-text', config: { templateFile: './notice.yml' } }] },
+  ] }, { 'notice.yml': 'text: use skill_load' })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), [])
+  const { createModuleCapability, readModuleCapabilities, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+  for (const id of ['tool-surface', 'skill-surface']) {
+    enabled[0] = id
+    const dir = installFixture(id, { capabilities: [useRules] })
+    await runtime.refresh()
+    assert.deepEqual(names(main), pair)
+    assert.deepEqual(names(child), pair)
+    const edit = readModuleCapabilities(dir)
+    assert.deepEqual(edit.capabilities, [useRules, useSkills])
+    createModuleCapability(dir, { action: 'create', capabilityId: 'present-as' })
+    assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { use: 'plugin.presentation' }])
+    const created = readModuleCapabilities(dir)
+    const saved = replaceModuleCapabilities(dir, created.capabilities, created.revision)
+    if (id === 'skill-surface') {
+      await restored.dispose()
+      await installPtcRuntime(root)
+      await main.ctx.plugin(ptcRegistry)
+      await child.ctx.plugin(ptcRegistry)
+      await runtime.refresh()
+      assert.equal(runtime.moduleGenerations(id).find(row => row.agentId === main.id)?.generation, saved.revision, JSON.stringify(runtime.capabilityStatus(id)))
+    }
+    replaceModuleCapabilities(dir, [useRules], saved.revision)
+    assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { ...useSkills, mode: 'disable' }])
+    await runtime.refresh()
+    assert.deepEqual(names(main), [])
+    assert.deepEqual(names(child), [])
+  }
+  const legacy = 'legacy-skill-fallback'
+  enabled[0] = legacy
+  const legacyDir = installFixture(legacy, { id: legacy, modules: [] })
+  createModuleCapability(legacyDir, { action: 'create', capabilityId: 'present-as' })
+  await runtime.refresh()
+  assert.equal(runtime.moduleGenerations(legacy).find(row => row.agentId === main.id)?.generation, readModuleCapabilities(legacyDir).revision)
+  const legacySkills = () => runtime.capabilityStatus(legacy).find(row => row.agentId === main.id && row.use === useSkills.use)
+  assert.equal(legacySkills().state, 'waiting')
+  await root.plugin(SkillRegistry)
+  await runtime.settled()
+  assert.equal(legacySkills().state, 'mounted')
+  enabled[0] = notice
+  installFixture(notice, { id: notice, capabilities: [useRules], rules: [fixtureRule({ id: 'unrelated', text: 'plain' })] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+})
+
 test('生成恢复按旧配置与声明受众的交集生效，状态与实际流一致', async t => {
   const id = 'recovery-audience'
   const moduleConfigs = { 'generation-recovery': { audience: 'main', silentReasoningChars: 3 } }
@@ -92,7 +187,7 @@ test('生成恢复按旧配置与声明受众的交集生效，状态与实际�
       () => [{ type: 'reasoning-delta', index: 0, text: 'abcdef' }])
     return (await Array.fromAsync(stream))[0].text
   }
-  const states = () => runtime.capabilityStatus(id).map(row => [row.agentId, row.state])
+  const states = () => runtime.capabilityStatus(id).filter(row => row.use === 'plugin.generation-recovery').map(row => [row.agentId, row.state])
   assert.deepEqual(await Promise.all([output(main), output(child)]), ['abc', 'abcdef'])
   assert.deepEqual(states(), [[main.id, 'mounted'], [child.id, 'disabled']])
   const capabilities = [{ use: 'plugin.generation-recovery', audience: 'subagent' }]
@@ -196,7 +291,7 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
   const check = async state => {
     const entry = runtime.moduleGenerations(id).find(item => item.agentId === agent.id)
     assert.equal(entry.generation !== undefined, state === 'mounted')
-    const statuses = runtime.capabilityStatus(id).filter(item => item.agentId === agent.id)
+    const statuses = runtime.capabilityStatus(id).filter(item => item.agentId === agent.id && item.use === 'plugin.custom-tools')
     assert.deepEqual(statuses.map(row => row.state), [state, state])
     if (state === 'waiting') for (const status of statuses) assert.match(status.detail, /todo_write/)
     const toolStep = ToolStep.capture(root.tools, agent)
@@ -212,7 +307,7 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
   await check('mounted')
   const opaque = await makeAgent('opaque-delegate', 1, key)
   assert.ok(root.tools.get('run_code', opaque))
-  const ptcStates = () => runtime.capabilityStatus(id).filter(row => row.agentId === opaque.id).map(row => row.state)
+  const ptcStates = () => runtime.capabilityStatus(id).filter(row => row.agentId === opaque.id && row.use === 'plugin.custom-tools').map(row => row.state)
   assert.deepEqual(ptcStates(), ['unavailable', 'unavailable'])
   const published = await opaque.ctx.plugin(ptcRegistry)
   assert.deepEqual(ptcStates(), ['mounted', 'mounted'])
@@ -697,7 +792,7 @@ function installFixture(id, definition, files = {}) {
   if (snapshot) commitModuleDefinition(snapshot, text)
   else {
     writeFileSync(join(dir, 'module.yml'), text)
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
   }
   return dir
 }
@@ -713,7 +808,7 @@ function writeModuleFixture(id, { modules, promptConfigs = [], variables, layerS
 }
 
 test('新参数名编辑旧模块保留原拼写，拒绝同义键同时写入', async () => {
-  const { saveModuleParams } = await import('../../src/host/module-definition-edit.ts')
+  const { saveModuleParams } = await import('../../src/host/write-module.ts')
   const { readLayerSettings } = await import('../../src/host/module-layer-settings.ts')
   const id = 'named-params'
   const dir = writeModuleFixture(id, { modules: ['present-as'], layerSettings: { 'tool-pipeline': { ptcMainMode: 'native' } } })

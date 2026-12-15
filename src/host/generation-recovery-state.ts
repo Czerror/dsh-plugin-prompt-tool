@@ -1,16 +1,16 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { storageRoot } from './paths.ts'
 import { assertNoModuleLinks } from './module-install.ts'
-import { withModuleLock } from './module-write.ts'
+import { withModuleLock, revisionOf } from './module-write.ts'
 
 interface RecoveryRecord { sessionId: string; used: number; executions: string[] }
 
 export function createGenerationRecoveryState(root = join(storageRoot(), 'generation-recovery')) {
   const keyOf = (sessionId: string): string => {
     if (typeof sessionId !== 'string' || !sessionId.length || sessionId.length > 1024) throw new Error('恢复会话身份无效')
-    return createHash('sha256').update(sessionId).digest('hex')
+    return revisionOf(sessionId)
   }
   const read = (sessionId: string): RecoveryRecord => {
     const file = join(root, keyOf(sessionId) + '.json')

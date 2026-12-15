@@ -4,12 +4,12 @@ import { removeUserModule } from '../../host/module-capabilities.ts'
 import { moduleDirExists, userModulesDir } from '../../host/module-dirs.ts'
 import { appendModuleConfigOrder, readModuleConfigOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { enabledModuleIds, setModuleEnabled, validateModuleEnabled } from '../../host/config-store.ts'
 import type { ModuleConfigIdentity } from '../../shared/module-config-order.ts'
 import { BRIDGE_ENDPOINTS, readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
-import { isRecord, SHA256_HEX_RE, type BridgeRuntime } from '../bridge-runtime.ts'
+import { SHA256_HEX_RE, type BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
   'deps' | 'register' | 'gate' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
@@ -137,7 +137,7 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
           return
         }
         const typed = error instanceof ModuleNameError || error instanceof ModuleWriteError ? error : undefined
-        tx.write(typed?.status ?? 400, { ok: false, code: typed?.code ?? 'module-name-rejected', message: error instanceof Error ? error.message : String(error) })
+        tx.write(typed?.status ?? 400, { ok: false, code: typed?.code ?? 'module-name-rejected', message: failureReason(error) })
       }
     } }),
     runtime.register(BRIDGE_ENDPOINTS.moduleEnable, { handle: async (tx) => {
