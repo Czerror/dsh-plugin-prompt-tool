@@ -39,7 +39,7 @@ export interface BridgeAssetImportRequest extends AssetImportRequest {
   refreshOnly?: boolean
 }
 
-export const ASSET_IMPORT_FIELDS = {
+const ASSET_IMPORT_FIELDS = {
   files: true,
   sourceId: true,
   preview: true,

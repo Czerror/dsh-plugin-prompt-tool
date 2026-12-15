@@ -8,7 +8,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
 import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
-import { resolveModuleToolTarget } from '../../src/host/module-tool-target.ts'
+import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 
 test('用户升级：完整预览确认、目标变化拒绝、私有资产保留与用户正文冲突', { timeout: 30000 }, async t => {
   const { Context } = await import('@deepseek-ai/cordis')
@@ -20,23 +20,43 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
   const { packageModulesDir, userModulesDir } = await import('../../src/host/module-dirs.ts')
-  const { exportModuleDefinitionText, materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { readModuleDefinitionExport, restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { readSoulUpgradePreview } = await import('../../src/host/soul-upgrade.ts')
+  const { capabilityDefinition } = await import('../../src/shared/capabilities/catalog.ts')
   const { parse, stringify } = await import('yaml')
   const home = tempDir('pt-upgrade-'), original = process.env.DSH_HOME
   process.env.DSH_HOME = home
   t.after(() => { if (original === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = original })
   const seed = readdirSync(packageModulesDir()).map(id => join(packageModulesDir(), id)).find(dir => {
     const value = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
-    return value.modules?.includes('soul-maintenance')
+    return value.capabilities?.some(row => row.use === 'plugin.soul-maintenance')
   })
   assert.ok(seed)
+  const catalogDir = join(userModulesDir(), 'catalog-fixture')
+  const current = parse(readFileSync(join(seed, 'module.yml'), 'utf8'))
+  const maintenance = current.capabilities.find(row => row.use === 'plugin.soul-maintenance')
+  const expectedTarget = maintenance.with.assistedInputTarget
+  delete maintenance.with.assistedInputTarget
+  current.id = 'catalog-fixture'
+  cpSync(seed, catalogDir, { recursive: true })
+  writeFileSync(join(catalogDir, 'module.yml'), stringify(current))
+  restoreModuleRules(catalogDir)
+  const upgrade = await readSoulUpgradePreview(catalogDir)
+  assert.equal(upgrade.status, 'ready')
+  const upgraded = parse(upgrade.candidate)
+  assert.equal(upgraded.capabilities.find(row => row.use === maintenance.use).with.assistedInputTarget, expectedTarget)
+  assert.equal(upgraded.moduleConfigs, undefined)
   const id = 'upgrade-fixture', dir = join(userModulesDir(), id)
   mkdirSync(userModulesDir(), { recursive: true }); cpSync(seed, dir, { recursive: true })
   const definition = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
   definition.id = id
+  definition.modules = definition.capabilities.map(row => capabilityDefinition(row.use).legacy)
+  definition.moduleConfigs = Object.fromEntries(definition.capabilities.filter(row => row.with).map(row =>
+    [capabilityDefinition(row.use).legacy, { enabled: true, ...row.with }]))
+  delete definition.capabilities
   delete definition.moduleConfigs['soul-maintenance'].assistedInputTarget
   writeFileSync(join(dir, 'module.yml'), stringify(definition))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   mkdirSync(join(dir, 'data'), { recursive: true })
   writeFileSync(join(dir, 'data', 'SELF.src.md'), 'USER SKELETON')
   writeFileSync(join(dir, 'data', 'private.jsonl'), 'PRIVATE LEDGER')
@@ -83,14 +103,17 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   await manage({ action: 'disable' })
   assert.equal((await run({ action: 'confirm', expectedRevision: changed.expectedRevision, expectedSourceDigest: changed.expectedSourceDigest, expectedPreviewRevision: changed.expectedPreviewRevision })).kind, 'error', '预览后关闭不能沿旧授权交接')
   await manage({ action: 'enable' })
-  const preserved = owner.status(dir).binding, oldDefinition = exportModuleDefinitionText(dir)
+  const preserved = owner.status(dir).binding, oldDefinition = readModuleDefinitionExport(dir).text
   const fresh = JSON.parse((await run({ action: 'preview' })).text)
   const failure = t.mock.method(bindingTable, 'put', async () => { throw new Error('STORAGE WRITE FAILED') })
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'error')
   failure.mock.restore()
   assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')
-  assert.equal(exportModuleDefinitionText(dir), oldDefinition)
+  assert.equal(readModuleDefinitionExport(dir).text, oldDefinition)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'success')
+  const upgradedLegacy = parse(readModuleDefinitionExport(dir).text)
+  assert.deepEqual(upgradedLegacy.modules, definition.modules)
+  assert.equal(upgradedLegacy.moduleConfigs['soul-maintenance'].assistedInputTarget, expectedTarget)
   assert.equal(refreshes, 1)
   assert.equal(owner.status(dir).state, 'bound', '用户确认升级必须保留知识库绑定')
   const after = owner.status(dir).binding
@@ -150,7 +173,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const domain = await import('@deepseek-ai/dsh-storage-domain')
   const commands = await import('@deepseek-ai/dsh-commands')
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
-  const { materializeModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
   const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
   const { createScope } = await import('@deepseek-ai/dsh-scope')
@@ -158,7 +181,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const SystemPrompt = await import('@deepseek-ai/dsh-system-prompt')
   const NativeRegistry = await import('@deepseek-ai/dsh-tool-registry-native')
   const f = fixture(t), ctx = new Context()
-  materializeModuleDefinition(f.dir)
+  restoreModuleRules(f.dir)
   await ctx.plugin(storage.default)
   await ctx.plugin(json, { root: join(f.root, 'storage') })
   await ctx.plugin(domain, { backend: 'json' })
@@ -348,8 +371,8 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
-  const { toolServiceName } = await import('../../engine/service-names.mjs')
-  const { materializeModuleDefinition, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { toolServiceName } = await import('../../src/engine/service-names.ts')
+  const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
   const history = (await ctx.agents.create({ sessionId: 'history', agentOptions: { provider: 'local', model: 'fixture' } })).agent
   history.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'marker' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
@@ -369,7 +392,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
     writeFileSync(join(dir, 'assets', 'other.md'), 'unpublished')
     writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"]]')
     writeFileSync(join(dir, 'module.yml'), definition(id, scope, 'native'))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
   }
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ids })
   t.after(() => assembly.dispose())

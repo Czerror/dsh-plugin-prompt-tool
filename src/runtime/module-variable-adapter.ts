@@ -8,8 +8,8 @@ import { assertModuleDirectory, assertModuleId, assertModuleSnapshotSource } fro
 import { join } from 'node:path'
 import { loadModuleDefinition } from '../host/module-slices.ts'
 
-export interface VariableEvaluationContext { agent?: unknown; signal?: AbortSignal }
-export interface VariableRuntimeOptions {
+interface VariableEvaluationContext { agent?: unknown; signal?: AbortSignal }
+interface VariableRuntimeOptions {
   sessionVariables?: () => SessionVariableOwner | undefined
   runtimeValue?: (id: string, key: string, agent: Agent, signal?: AbortSignal) => string | undefined
 }

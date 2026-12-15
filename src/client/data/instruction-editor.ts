@@ -1,4 +1,5 @@
 import type { PromptConfigDraft } from '../prompt-tool-types.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import type { BridgeResponse } from '../../shared/bridge-contract.ts'
 import type {
   InstructionPolicyFileOverride,
@@ -31,11 +32,12 @@ import { createSerialTaskQueue } from './save-queue.ts'
 
 type BridgeCall = typeof import('./bridge-client.ts').bridgeCall
 
-export interface InstructionEditorDependencies {
+interface InstructionEditorDependencies {
+  t: PromptToolTranslate
   policyState?: ReturnType<typeof createInstructionPolicyState>
   request: BridgeCall
   sessionId: () => string | undefined
-  notify: (kind: 'ok' | 'error', message: string) => void
+  notify: (kind: 'ok' | 'error', ...message: Parameters<PromptToolTranslate>) => void
   onChange: () => void
 }
 
@@ -46,7 +48,7 @@ export interface InstructionIngestInput {
   expectPolicy: InstructionPolicySnapshot
 }
 
-export interface InstructionEditor {
+interface InstructionEditor {
   getPool: () => InstructionDraftPool
   getPolicy: () => InstructionPolicySnapshot
   projectCards: () => PromptConfigDraft[]
@@ -60,12 +62,12 @@ export interface InstructionEditor {
   reloadFile: (fileId: string) => Promise<void>
 }
 
-const parsePolicy = (res: BridgeResponse<'instructionsPolicy'>): InstructionPolicySnapshot => {
+const parsePolicy = (res: BridgeResponse<'instructionsPolicy'>, t: PromptToolTranslate): InstructionPolicySnapshot => {
   const value = res.ok ? res.value : undefined
   if (value?.policy === undefined) {
     return {
       ...EMPTY_INSTRUCTION_POLICY_SNAPSHOT,
-      error: `未读取到指令策略：${res.ok ? '响应缺少策略快照' : res.message ?? 'settings bridge unavailable'}`,
+      error: t('instructions.policyReadFailed', { reason: res.ok ? t('instructions.policyMissing') : res.message ?? t('store.bridgeUnavailable') }),
     }
   }
   return {
@@ -86,6 +88,7 @@ export function createInstructionPolicyState(changed: () => void) {
 }
 
 export function createInstructionEditor(deps: InstructionEditorDependencies): InstructionEditor {
+  const { t } = deps
   let pool: InstructionDraftPool = EMPTY_INSTRUCTION_POOL
   const policy = deps.policyState ?? createInstructionPolicyState(deps.onChange)
   let shells: PromptConfigDraft[] = []
@@ -98,7 +101,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
   const editor: InstructionEditor = {
     getPool: () => pool,
     getPolicy: policy.get,
-    projectCards: () => projectInstructionCards(shells, pool, policy.get()),
+    projectCards: () => projectInstructionCards(shells, pool, policy.get(), t),
     clearShells: () => { shells = []; deps.onChange() },
     switchSession: (sessionId) => {
       if (sessionId === session) return
@@ -109,11 +112,11 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
     ingestSnapshot: (input) => {
       let stranded: InstructionDraft[] = []
       if (input.instructions !== undefined) {
-        setPool(poolFromSnapshot(input.instructions, ++seq, pool))
+        setPool(poolFromSnapshot(input.instructions, ++seq, t, pool))
         const visible = new Set(input.instructions.files.map((file) => file.fileId))
         stranded = unsavedInstructionDrafts(pool).filter((draft) => !visible.has(draft.fileId))
       }
-      if (policy.get() === input.expectPolicy) policy.set(parsePolicy(input.policyResult))
+      if (policy.get() === input.expectPolicy) policy.set(parsePolicy(input.policyResult, t))
       if (input.promptConfigs !== undefined) {
         shells = instructionShellsFrom(input.promptConfigs.promptConfigs)
         deps.onChange()
@@ -163,7 +166,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
         setPool(markDraftSaving(pool, save.request.fileId, true))
       }
       const results: InstructionSaveOutcome[] = pending.filter((draft) => !requests.has(draft.fileId)).map((draft) => ({
-        fileId: draft.fileId, ok: false, message: draft.error ?? draft.message ?? '文件尚不可写、存在冲突或正在保存',
+        fileId: draft.fileId, ok: false, message: draft.error ?? draft.message ?? t('instructions.notWritable'),
       }))
       try {
         for (const save of saves) {
@@ -171,20 +174,20 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
           const { fileId } = request
           if (!isCurrent()) return false
           if (!isCurrentSaveRequest(pool, request)) {
-            results.push({ fileId, ok: false, message: '文件已重新读取，本次旧草稿未继续保存' })
+            results.push({ fileId, ok: false, message: t('instructions.saveSkipped') })
             continue
           }
-          const res = await deps.request('agentsFile', request)
+          const res = await deps.request(t, 'agentsFile', request)
           if (!isCurrent()) return false
           if (!isCurrentSaveRequest(pool, request)) {
-            results.push({ fileId, ok: false, message: '文件已重新读取，迟到保存结果未应用' })
+            results.push({ fileId, ok: false, message: t('instructions.saveIgnored') })
             continue
           }
           const result: InstructionSaveOutcome = res.ok && typeof res.value.revision === 'string'
             ? { fileId, ok: true, revision: res.value.revision }
-            : { fileId, ok: false, message: res.ok ? '保存响应缺少文件版本' : res.message ?? '写盘失败', conflict: !res.ok && isInstructionConflictCode(res.code) }
+            : { fileId, ok: false, message: res.ok ? t('instructions.noRevision') : res.message ?? t('instructions.writeFailed'), conflict: !res.ok && isInstructionConflictCode(res.code) }
           results.push(result)
-          setPool(applySaveOutcomes(pool, [result], requests))
+          setPool(applySaveOutcomes(pool, [result], requests, t))
           if (activeSaves.get(fileId) === save) activeSaves.delete(fileId)
           completion.resolve(result.ok ? result.revision : undefined)
         }
@@ -197,26 +200,27 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
       const failures = results.filter((result) => !result.ok)
       if (failures.length > 0) {
         const label = (fileId: string): string => pool.drafts.find((draft) => draft.fileId === fileId)?.displayPath ?? fileId
-        deps.notify('error', `指令文件保存失败（${failures.length}/${results.length}）：${failures.map((failure) => `${label(failure.fileId)}：${failure.message ?? '未知错误'}`).join('；')}`)
+        const details = failures.map(failure => `${label(failure.fileId)}: ${failure.message ?? t('instructions.writeFailed')}`).join('; ')
+        deps.notify('error', 'instructions.saveFailed', { count: failures.length, total: results.length, details })
         return false
       }
-      deps.notify('ok', `已保存指令文件：${results.length} 个`)
+      deps.notify('ok', 'instructions.saved', { count: results.length })
       return true
     },
     savePolicy: (patch) => policy.queue.enqueue(async () => {
       const current = policy.get()
       if (current.error !== undefined) {
-        deps.notify('error', `指令策略不可写：${current.error}`)
+        deps.notify('error', 'instructions.policyReadOnly', { reason: current.error })
         return false
       }
-      const res = await deps.request('instructionsPolicy', { policy: patch, expectedRevision: current.revision })
+      const res = await deps.request(t, 'instructionsPolicy', { policy: patch, expectedRevision: current.revision })
       if (policy.get() !== current) return false
       if (!res.ok || res.value.policy === undefined || res.value.error !== undefined) {
-        deps.notify('error', '指令策略保存失败：' + (res.ok ? res.value.error ?? '响应缺少策略快照' : res.message ?? 'settings bridge unavailable'))
+        deps.notify('error', 'instructions.policySaveFailed', { reason: res.ok ? res.value.error ?? t('instructions.policyMissing') : res.message ?? t('store.bridgeUnavailable') })
         return false
       }
       policy.set({ policy: res.value.policy, revision: res.value.revision, exists: res.value.exists })
-      deps.notify('ok', '指令策略已保存（影响后续注入，不撤回已进入会话的内容）')
+      deps.notify('ok', 'instructions.policySaved')
       return true
     }),
     updatePolicy: (fileId, override) => editor.savePolicy(instructionPolicyPatchForFile(fileId, override)),
@@ -225,28 +229,28 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
       const snapshot = pool
       const draft = snapshot.drafts.find((entry) => entry.fileId === fileId)
       if (snapshot.contextId === null || draft?.contextId !== snapshot.contextId || sessionId !== session) return
-      const res = await deps.request('promptConfigs', sessionId === undefined ? {} : { sessionId })
+      const res = await deps.request(t, 'instructions', sessionId === undefined ? {} : { sessionId })
       if (sessionId !== deps.sessionId() || !isCurrentInstructionSeq(pool, snapshot.latest)
         || pool.contextId !== snapshot.contextId) return
       if (pool.drafts.find((entry) => entry.fileId === fileId) !== draft) {
-        deps.notify('error', '重新读取期间文件草稿已更新，本次读取未覆盖新草稿')
+        deps.notify('error', 'instructions.draftChanged')
         return
       }
       if (!res.ok || res.value.instructions === undefined) {
-        deps.notify('error', `重新读取指令文件失败：${res.ok ? '未返回指令文件快照' : res.message ?? 'settings bridge unavailable'}`)
+        deps.notify('error', 'instructions.reloadFailed', { reason: res.ok ? t('instructions.noSnapshot') : res.message ?? t('store.bridgeUnavailable') })
         return
       }
       if (res.value.instructions.context.contextId !== snapshot.contextId) {
-        deps.notify('error', '指令文件上下文已变化，本次读取未应用；请重新加载工作台')
+        deps.notify('error', 'instructions.contextChanged')
         return
       }
       const file = res.value.instructions.files.find((entry) => entry.fileId === fileId)
       if (file === undefined) {
-        deps.notify('error', '该指令文件不在当前工作区范围内，本地草稿已保留但不可写')
+        deps.notify('error', 'instructions.outOfScope')
         return
       }
       setPool(resetDraftFromSnapshot(pool, file))
-      deps.notify('ok', `已重新读取指令文件：${file.displayPath}`)
+      deps.notify('ok', 'instructions.reloaded', { path: file.displayPath })
     },
   }
   return editor

@@ -1,4 +1,4 @@
-export interface AnchoredPopoverFit {
+interface AnchoredPopoverFit {
   side: 'top' | 'bottom'
   maxHeight: number
 }

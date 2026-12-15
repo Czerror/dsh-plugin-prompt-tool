@@ -2,17 +2,17 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import { MODULE_ID_PARAM } from './module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { createModuleRetrieval, isRetrievalUserEvent, retrievalEventRevision } from '../host/module-retrieval.ts'
 import type { LoadRetrievalSession, RetrievalReference } from '../host/module-retrieval.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
 
-export interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
-export interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
-export interface RetrievalStatus {
+interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
+interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
+interface RetrievalStatus {
   state: 'unauthorized' | 'unbuilt' | 'refreshing' | 'ready' | 'stale' | 'failed'
   observedAt?: string
   files?: number
@@ -20,7 +20,7 @@ export interface RetrievalStatus {
   events?: number
 }
 
-export function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
+function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
   const tools = ctx.get('tools')
   if (tools === undefined) throw new Error('检索工具注册需要 tools 服务')
   const disposers: Array<() => void> = []
@@ -95,7 +95,7 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
-          eventAllowed: projection ? (id: string, event: import('../../engine/retrieval-reference.mjs').RetrievalEvent) => {
+          eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))
           } : undefined,

@@ -1,7 +1,7 @@
-import type { PreStepDiagnostics } from '../../engine/context-activation.mjs'
+import type { PreStepDiagnostics } from '../engine/compile/diagnostics.ts'
 import type { CapabilityDeclaration } from './capabilities/catalog.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
-import type { CompactRulesSnapshot, RulesRequest, RulesSnapshot } from './rules.ts'
+import type { CompactRulesSnapshot, RuleDefinition, RulesRequest, RulesSnapshot } from './rules.ts'
 import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-config-order.ts'
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
@@ -21,16 +21,13 @@ export const MAX_BRIDGE_BODY_BYTES = 32 * 1024 * 1024
 export const BRIDGE_ENDPOINTS = {
   meta: '/meta',
   bootstrap: '/bootstrap',
-  describe: '/describe',
   models: '/models',
   modelReasoning: '/model-reasoning',
-  mutate: '/mutate',
   templates: '/templates',
-  promptConfigs: '/prompt-configs',
+  instructions: '/instructions',
   agentsFile: '/agents-file',
   instructionsPolicy: '/instructions-policy',
   paramOverrides: '/param-overrides',
-  triggers: '/triggers',
   rules: '/rules',
   moduleVariables: '/module-variables',
   customTools: '/custom-tools',
@@ -51,29 +48,24 @@ export const BRIDGE_ENDPOINTS = {
   sessionActivityStop: '/session-activity-stop',
 } as const
 
-export type BridgeEndpoint = (typeof BRIDGE_ENDPOINTS)[keyof typeof BRIDGE_ENDPOINTS]
-
 export type BridgeEndpointKey = keyof typeof BRIDGE_ENDPOINTS
 
-export type BridgeErrorPayload = { ok: false; code?: string; message?: string; conflicts?: string[]; definitionRevision?: string; effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
+type BridgeErrorPayload = { ok: false; code?: string; message?: string; conflicts?: string[]; definitionRevision?: string; effectiveGenerations?: RulesSnapshot['effectiveGenerations'] }
 
 export const EDIT_TARGET_HEADER = 'x-module-id'
 
-export type BridgeSubjectPolicy = 'required' | 'optional' | 'none'
+type BridgeSubjectPolicy = 'required' | 'optional' | 'none'
 
 export const BRIDGE_SUBJECT_POLICY = {
   meta: 'none',
   bootstrap: 'optional',
-  describe: 'required',
   models: 'none',
   modelReasoning: 'none',
-  mutate: 'optional',
   templates: 'none',
-  promptConfigs: 'optional',
+  instructions: 'optional',
   agentsFile: 'none',
   instructionsPolicy: 'none',
   paramOverrides: 'optional',
-  triggers: 'none',
   rules: 'required',
   moduleVariables: 'required',
   customTools: 'required',
@@ -98,7 +90,7 @@ export const MODULE_SUBJECT_CONFLICT = 'module-subject-conflict'
 export const MODULE_IDENTITY_INVALID = 'module-identity-invalid'
 export const MODULE_NOT_DECLARED = 'module-not-declared'
 
-export type SubjectHeaderState = { state: 'ok'; id: string } | { state: 'absent' } | { state: 'invalid' }
+type SubjectHeaderState = { state: 'ok'; id: string } | { state: 'absent' } | { state: 'invalid' }
 
 export function readSubjectHeader(value: unknown): SubjectHeaderState {
   if (value === undefined || value === null) return { state: 'absent' }
@@ -129,12 +121,10 @@ export interface ModuleSummary {
 export interface BridgeRequestMap {
   meta: undefined
   bootstrap: { sessionId?: string } | undefined
-  describe: undefined
   models: { refresh?: boolean } | undefined
   modelReasoning: { provider: string; model: string }
-  mutate: { ops: unknown[]; expectedRevision?: number }
   templates: undefined
-  promptConfigs: { sessionId?: string } | undefined
+  instructions: { sessionId?: string } | undefined
   agentsFile: {
     sessionId?: string
     contextId: string
@@ -144,7 +134,6 @@ export interface BridgeRequestMap {
   }
   instructionsPolicy: { policy?: InstructionPolicyPatch; expectedRevision?: string | null } | undefined
   paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; expectedModuleId?: string; refreshOnly?: boolean }
-  triggers: undefined
   rules: RulesRequest
   moduleVariables: ModuleVariablesRequest
   customTools: { customTools?: unknown[]; expectedModuleId?: string; refreshOnly?: boolean } | undefined
@@ -158,10 +147,10 @@ export interface BridgeRequestMap {
   moduleOpen: { id: string }
   moduleName: { name?: string; expectedRevision?: string; expectedModuleId?: string; refreshOnly?: boolean }
   moduleEnable: { id: string; enabled: boolean; refreshOnly?: false } | { refreshOnly: true; id?: never; enabled?: never }
-  moduleConfigOrder: ({ moduleId: string } | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string }) & { refreshOnly?: boolean } | undefined
+  moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never }
+    | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false } | undefined
   moduleCapability: (
     | { action: 'create' | 'remove'; capabilityId: string }
-    | { action: 'create-recipe'; recipeId: string }
     | { action: 'replace'; capabilities: CapabilityDeclaration[]; expectedRevision: string }
     | { action?: undefined; expectedRevision?: string }
   ) & { expectedModuleId?: string; refreshOnly?: boolean }
@@ -199,7 +188,7 @@ export interface ModelReasoningView {
   defaultEffort?: string
 }
 
-export type StConversionClass = 'equivalent' | 'degraded' | 'unsupported' | 'excluded'
+type StConversionClass = 'equivalent' | 'degraded' | 'unsupported' | 'excluded'
 
 export interface StConversionEntryReport {
   sourceId: string
@@ -273,21 +262,14 @@ export interface StOrderGroupCandidate {
   entries: number
 }
 
-export type ImportPreviewState = 'ready' | 'needs-order-selection' | 'needs-kind-selection'
+type ImportPreviewStage = 'ready' | 'needs-order-selection' | 'needs-kind-selection'
 
-export interface LayerParamContract {
+interface LayerParamContract {
   type: 'string' | 'boolean' | 'object' | 'enum'
   values?: readonly string[]
 }
 
-export interface TriggerEditorMeta {
-  predicates: Array<{ kind: string; example: Record<string, unknown> }>
-  actions: Array<{ kind: string; example: Record<string, unknown>; channel: string; phase: string; supportsWhen: boolean }>
-  composites: string[]
-  waterfallPositions: string[]
-}
-
-export interface LayerContract {
+interface LayerContract {
   strategies: readonly string[]
   content: 'text' | 'request' | 'stream' | 'tool-result' | 'subagent-result'
   variables: boolean
@@ -295,19 +277,41 @@ export interface LayerContract {
   params: Readonly<Record<string, LayerParamContract>>
 }
 
-export interface EngineMetaLayerContract {
+type LayerFieldPolicyKey = 'position' | 'dedupe' | 'promotion' | 'audience' | 'modelScope' | 'merge' | 'order' | 'role' | 'placeholder'
+
+type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
+
+export interface EngineMeta {
   layerOrder: readonly InjectionPoint[]
   injectionLayers?: readonly InjectionPoint[]
   editorGroups: readonly EngineEditorGroup[]
-  layerContracts: Record<InjectionPoint, LayerContract>
+  layerContracts: Partial<Record<InjectionPoint, LayerContract>>
+  modules?: ModuleSummary[]
+  moduleWarnings?: string[]
+  publicationFailures?: readonly PublicationFailure[]
+  builtinTemplates?: Array<{ id: string; name: string }>
+  layers: string[]
+  strategies: string[]
+  slotKinds: string[]
+  positions: string[]
+  dedupes: string[]
+  promotions: string[]
+  audienceModes: string[]
+  modelScopes: string[]
+  roles: string[]
+  mergeModes: string[]
+  fills: string[]
+  subjects: string[]
+  layerFieldPolicies: Record<string, LayerFieldPolicy>
+  layerLabels: Record<string, { title: string; detail: string }>
 }
 
 export interface PromptConfigSourceView {
   sequence?: number
 }
 
-export interface BridgeMetaSection {
-  meta: Record<string, unknown> & EngineMetaLayerContract & { publicationFailures?: readonly PublicationFailure[] }
+interface BridgeMetaSection {
+  meta: EngineMeta
 }
 
 export interface BridgeSessionExtras {
@@ -325,33 +329,31 @@ export interface BridgeBootstrapExtras {
   overrides: { overrides: Record<string, unknown> }
   globalParams: Record<string, unknown>
   variables?: ModuleVariablesSnapshot
-  promptConfigs: { promptConfigs: unknown[] }
+  promptConfigs: Pick<BridgeValueMap['instructions'], 'promptConfigs'>
   instructions: InstructionsSnapshot
 }
 
-export interface BridgeExtrasMap {
-  bootstrap: BridgeBootstrapExtras & BridgeSessionExtras
-  describe: BridgeSessionExtras
+export type BridgeExtrasOf<K extends BridgeEndpointKey> = K extends 'bootstrap' ? BridgeBootstrapExtras & BridgeSessionExtras : unknown
+
+export type BridgeResult<T, E = unknown> = ({ ok: true; value: T } & E) | BridgeErrorPayload
+export type BridgeResponse<K extends BridgeEndpointKey> = BridgeResult<BridgeValueMap[K], BridgeExtrasOf<K>>
+
+export interface TemplateEntry<T> {
+  file: string
+  content: string
+  spec: T
 }
-
-export type BridgeExtrasOf<K extends BridgeEndpointKey> = K extends keyof BridgeExtrasMap ? BridgeExtrasMap[K] : unknown
-
-export type BridgeResponse<K extends BridgeEndpointKey> =
-  ({ ok: true; value: BridgeValueMap[K] } & BridgeExtrasOf<K>) | BridgeErrorPayload
 
 export interface BridgeValueMap {
   meta: BridgeMetaSection
   bootstrap: BridgeSettingsView
-  describe: BridgeSettingsView
   models: { modelCatalog: Record<string, string[]> }
   modelReasoning: { reasoning: ModelReasoningView }
-  mutate: BridgeSettingsView
-  templates: { templates?: unknown[]; toolTemplates?: unknown[] }
-  promptConfigs: { promptConfigs: Array<Record<string, unknown> & PromptConfigSourceView>; instructions?: InstructionsSnapshot }
+  templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }
+  instructions: { promptConfigs: Array<Record<string, unknown> & PromptConfigSourceView>; instructions: InstructionsSnapshot }
   agentsFile: InstructionFileWriteResult
   instructionsPolicy: { policy: InstructionPolicy; revision: string | null; exists: boolean; error?: string }
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
-  triggers: { triggers: unknown[]; revision: string; meta: TriggerEditorMeta }
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: ModuleVariablesSnapshot
   customTools: { customTools?: unknown[] } & PublicationFields
@@ -359,7 +361,7 @@ export interface BridgeValueMap {
     id?: string
     backupPath?: string
     preview?: boolean
-    state?: ImportPreviewState
+    state?: ImportPreviewStage
     sourceName?: string
     candidates?: StOrderGroupCandidate[]
     sourceDigest?: string

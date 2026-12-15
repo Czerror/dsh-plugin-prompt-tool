@@ -1,3 +1,20 @@
+.workspaceTheme, .templateModal, .templatePopover {
+  --pt-text: var(--dsw-alias-label-primary);
+  --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel, transparent));
+  --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
+  --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));
+}
+
+.workspaceTheme {
+  --pt-muted: color-mix(in srgb, var(--pt-text) 70%, var(--pt-panel));
+  --pt-hover: color-mix(in srgb, var(--pt-text) 10%, var(--pt-panel));
+  --pt-focus: color-mix(in srgb, var(--dsw-alias-state-business-primary) 85%, var(--pt-text));
+}
+
+.workspaceTheme [data-canvas-workspace] {
+  --pt-fill: color-mix(in srgb, var(--pt-text) 6%, var(--pt-floating-panel));
+}
+
 .visuallyHidden {
   position: absolute;
   width: 1px;
@@ -15,36 +32,6 @@
   gap: 12px;
 }
 
-.sectionHeading {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-3);
-}
-
-.sectionHeading > div { min-width: 0; flex: 1; }
-
-.sectionHeading h2,
-.sectionHeading h3 {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font: 500 13px/20px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-
-.sectionHeading p {
-  max-width: 66ch;
-  margin: 1px 0 0;
-  color: var(--dsw-alias-label-secondary);
-  font: 12px/18px system-ui, sans-serif;
-}
-
 .modalBackdrop {
   position: fixed;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0;
@@ -59,34 +46,31 @@
   backdrop-filter: none;
 }
 
-.templateModal {
+.templateModal, .templatePopover {
+  --pt-muted: color-mix(in srgb, var(--pt-text) 72%, var(--dsw-alias-bg-layer-2));
+  --pt-hover: var(--dsw-alias-interactive-bg-hover);
+  --pt-focus: var(--dsw-alias-state-business-primary, currentColor);
   display: flex;
-  width: min(440px, 100%);
-  max-height: calc(100dvh - 24px - var(--dsh-frame-chrome-top, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   flex-direction: column;
   overflow: hidden;
   border: 0;
   border-radius: 14px;
   background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
+  color: var(--pt-text);
   font: 12px/18px system-ui, sans-serif;
-  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent), 0 0 20px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--pt-text) 4%, transparent), 0 0 20px color-mix(in srgb, var(--pt-text) 5%, transparent);
+}
+
+.templateModal {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 24px - var(--dsh-frame-chrome-top, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
 .templatePopover {
   position: fixed;
   z-index: 1200;
-  display: flex;
   width: min(440px, calc(100vw - 24px));
   max-height: min(72dvh, calc(100dvh - 24px));
-  flex-direction: column;
-  overflow: hidden;
-  border: 0;
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-  font: 12px/18px system-ui, sans-serif;
-  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent), 0 0 20px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
 }
 .templateModalHead {
   display: flex;
@@ -182,14 +166,12 @@
 .pillButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid); }
 .pillButton:disabled,
 .primaryPill:disabled { cursor: default; opacity: .4; }
-.primaryPill,
-.save {
+.primaryPill {
   border-color: transparent;
   color: var(--dsw-alias-label-primary-foreground);
   background: var(--dsw-alias-button-primary-fill);
 }
-.primaryPill:hover:not(:disabled),
-.save:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+.primaryPill:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 
 .pillButton[data-danger] {
   color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary));
@@ -231,87 +213,7 @@
 
 .rowGroup { min-width: 0; }
 
-.moduleGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
-  grid-auto-rows: 1fr;
-  min-width: 0;
-  gap: 12px;
-  margin-top: 2px;
-}
-.moduleCard {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-3);
-}
-.moduleCard:hover:not([data-active]) {
-  border-color: var(--dsw-alias-border-l3);
-}
-.moduleCard[data-active] {
-  border-color: var(--dsw-alias-state-business-primary);
-}
-.moduleCardHead {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  gap: 8px;
-}
-.moduleCardBody {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px 12px;
-  border-radius: 14px 14px 0 0;
-}
-.moduleCardName {
-  flex: 1 1 auto;
-  color: var(--dsw-alias-label-primary);
-  min-width: 0;
-  font: 500 13px/20px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.moduleNameTrigger {
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: transparent;
-  text-align: left;
-  cursor: text;
-}
-.moduleNameTrigger:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.moduleNameTrigger:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.moduleNameTrigger:disabled { cursor: default; }
 .moduleNameEditor { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; gap: 4px; }
-.moduleCardId {
-  margin-top: auto;
-  color: var(--dsw-alias-label-secondary);
-  font: 12px/19px ui-monospace, monospace;
-  font-family: ui-monospace, monospace;
-  overflow-wrap: anywhere;
-}
-.moduleCardDesc {
-  min-height: 36px;
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font: 12px/18px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.moduleCardFooter {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 6px 10px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-}
-.moduleHeadBadge { flex: none; margin-left: auto; }
 .moduleIconButton {
   position: relative;
   appearance: none;
@@ -334,7 +236,6 @@
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
-.dirCardActions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .configEnable {
   display: inline-flex;
@@ -440,8 +341,6 @@
 .inlineTags .tagInputField { min-width: min(3em, 100%); min-height: 24px; padding: 2px 4px; }
 .inlineTags [role=alert] { grid-column: 1 / -1; }
 
-.notice { font: 12px/18px system-ui, sans-serif; color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary)); overflow-wrap: anywhere; }
-.noticeError { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); }
 
 .configHeaderActions {
   display: flex;
@@ -451,8 +350,6 @@
   margin-left: auto;
 }
 .configMeta { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-.configSectionTitle { margin: 16px 0 8px; padding-top: 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); font: 500 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
-.configSectionTitle:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .chevron { flex: none; color: var(--dsw-alias-label-secondary); transition: transform 150ms ease-in-out; }
 .chevronOpen { transform: rotate(180deg); }
 
@@ -534,29 +431,6 @@
   resize: vertical;
 }
 
-.emptyState {
-  display: flex;
-  min-height: 150px;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding: 24px;
-  flex-wrap: wrap;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-3);
-}
-.emptyGlyph {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--dsw-alias-label-secondary);
-  font: 16px/24px system-ui, sans-serif;
-}
-.emptyState h3 { margin: 0 0 4px; font: 500 13px/20px system-ui, sans-serif; }
-.emptyState p { max-width: 520px; margin: 0; color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 .readOnly { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 
 .pillButton[data-variant='secondary'] {
@@ -605,41 +479,6 @@
   .segmentedFilter > button:focus-visible { outline: 2px solid Highlight; }
 }
 
-.batchControls {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.skeletonStack {
-  display: grid;
-  gap: 10px;
-  padding: 2px 0;
-}
-.skeletonRow {
-  height: 46px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  corner-shape: round;
-  animation: pt-spin .7s linear infinite;
-}
-
-@keyframes pt-spin { to { transform: rotate(360deg); } }
-
 .pillButton:focus-visible,
 .primaryPill:focus-visible,
 .directoryInput:focus-visible,
@@ -654,13 +493,11 @@
 @container workspace (max-width: 620px) {
   .configActions { width: 100%; }
   .configActions { justify-content: flex-end; }
-  .emptyState { flex-direction: column; gap: 12px; text-align: center; }
 }
 
 
 @media (prefers-reduced-motion: reduce) {
   .chevron,
-  .spinner,
   .pillButton,
   .primaryPill { transition: none; animation: none; }
 }
@@ -670,31 +507,6 @@
 .variableRow .configInput { flex: 0 1 auto; }
 .variableRow .pillButton { flex: 0 0 auto; }
 
-.templateGroup { display: flex; flex-direction: column; gap: 4px; }
-.templateGroup + .templateGroup { margin-top: 12px; }
-.templateGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); padding: 0 4px; }
-
-.previewGroup { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.previewGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
-.previewList {
-  max-height: 12rem;
-  overflow-y: auto;
-  margin: 0;
-  padding-left: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.previewList:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.previewItem { overflow-wrap: anywhere; }
-.previewLocation { display: block; font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
-
-.pageActions { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px 0; }
-[data-sticky-disabled='true'] .pageActions { position: relative; top: auto; }
-.actionFeedback { min-width: 0; font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
-.actionHint { margin: 0; color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
-.configStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; border-top: 0.5px solid var(--dsw-alias-border-l2); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
-.configStatus > p { margin: 0; }
 .configFieldError,
 .confirmError { margin: 0; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 .confirmDescription { margin: 0; padding: 12px 16px; color: var(--dsw-alias-label-primary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
@@ -707,7 +519,6 @@
   .pillButton,
   .primaryPill,
   .moduleIconButton,
-  .moduleNameTrigger,
   .tagChipRemove,
   .dialogClose,
   .configEnable,
@@ -717,35 +528,14 @@
 }
 
 @media (forced-colors: active) {
-  .moduleCard,
-  .tagChip,
-  .emptyState { border-color: CanvasText; }
+  .tagChip { border-color: CanvasText; }
   .templatePopover,
   .templateModal { outline: 1px solid CanvasText; }
-  .moduleCard[data-active] { border-color: Highlight; }
 }
 
-.moduleActivate { margin-right: auto; }
-.moduleBlocked {
-  flex: none;
-  margin-left: auto;
-  border-radius: 999px;
-  corner-shape: round;
-  padding: 1px 8px;
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
-  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary));
-  font: 12px/18px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.moduleCardBlocked {
-  color: var(--dsw-alias-label-secondary);
-}
 .exportContent { display: grid; gap: 16px; padding: 6px; overflow-wrap: anywhere; }
 .exportContent fieldset { min-width: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; padding: 12px; }
 .exportOption { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .exportOption span { display: grid; gap: 6px; }
 .exportOption small { color: var(--dsw-alias-label-secondary); }
 .exportContent summary { min-height: 44px; cursor: pointer; align-content: center; }
-
-.moduleGlobalSwitch { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 6px; }
-.moduleGlobalSwitch > span:first-child { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; }

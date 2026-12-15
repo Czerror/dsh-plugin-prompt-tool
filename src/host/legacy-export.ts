@@ -1,11 +1,8 @@
+import { record as isRecord } from './module-write.ts'
 import { join } from 'node:path'
 import { assertModuleDirectory, assertModuleId, assertNoModuleLinks as assertNoLinks, modulePathExists } from './module-install.ts'
 import { loadModuleDefinition } from './module-slices.ts'
 import type { ModuleSpec } from './module-spec.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 
 function loadModuleSource(root: string, id: string): ModuleSpec | undefined {
   assertModuleId(id)

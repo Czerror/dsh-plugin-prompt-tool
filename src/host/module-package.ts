@@ -1,20 +1,20 @@
-import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import { parseDocument } from 'yaml'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
-import { findModuleDir, packageModulesDir, packageEngineDir, userModulesDir } from './module-dirs.ts'
-import { withModuleLock } from './module-write.ts'
+import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
+import { record as isRecord, revisionOf as sha, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
+import { importResourcePath } from './capability-resources.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
-import { LEGACY_ARTIFACTS, finalizeModuleCandidate } from './write-module.ts'
+import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity } from './module-install.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
@@ -23,17 +23,15 @@ import { loadModuleDefinition, serializeModuleDefinition, validateModuleDefiniti
 const MANIFEST = 'prompt-tool-package.json'
 const PACKAGE_VERSION = 1
 const STORAGE_VERSION = 6
-const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex')
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export class AssetTransferError extends Error {
+class AssetTransferError extends Error {
   readonly code: string
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
 function stale(): never { throw new AssetTransferError('module-preview-stale', '预览已过期，请重新预览') }
 
-export function assertTransferId(id: string): void {
+function assertTransferId(id: string): void {
   assertModuleId(id)
   if (id.length > 128) throw new Error('预设 id 过长')
 }
@@ -48,11 +46,6 @@ function ownedFile(path: string): boolean {
 function shareableFile(path: string): boolean {
   const root = path.split('/')[0]!.toLowerCase()
   return !['rules', 'rules.yml', 'agent.cordis.yml', 'triggers.yml', 'memory.md', 'data'].includes(root) && ownedFile(path)
-}
-
-function isRuntimeArtifact(path: string): boolean {
-  const root = path.split('/')[0]!.toLowerCase()
-  return root === 'rules' || LEGACY_ARTIFACTS.includes(root)
 }
 
 type PackageFile = { path: string; bytes: Buffer }
@@ -147,7 +140,7 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
 
 export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
   const normalized = normalizeAssetFiles(files)
-  const prepared = prepareImport(normalized.filter(file => !isRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
+  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
@@ -155,9 +148,11 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
     { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
-  const installedFiles = id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided
-  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const target = assertModuleDirectory(root, id, true)
+  const installedFiles = (id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided)
+    .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
+  assertAssetFiles(installedFiles, file => file.bytes.length)
+  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(normalized)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
@@ -198,7 +193,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         if (exists) {
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
           for (const entry of readdirSync(target)) {
-            if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isRuntimeArtifact(entry)) continue
+            if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isModuleRuntimeArtifact(entry)) continue
             if (!preserveTree && entry !== 'data') continue
             const path = join(target, entry)
             assertModuleTree(path)
@@ -206,7 +201,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           }
         }
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
-          const path = join(candidate, assertSafeRelativePath(file.path))
+          const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
           mkdirSync(dirname(path), { recursive: true })
           if (file.path === 'memory.md' && existsSync(path)) continue
           if (file.path.startsWith('data/') && existsSync(path)) continue
@@ -326,7 +321,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     finish()
     return request.writeBack === 'only' ? result : { ...result, encoding: 'utf8', content: text }
   }
-  const plugin = JSON.parse(readFileSync(join(dirname(packageEngineDir()), 'package.json'), 'utf8')) as { version: string }
+  const plugin = JSON.parse(readFileSync(new URL(import.meta.resolve('dsh-plugin-prompt-tool/package.json')), 'utf8')) as { version: string }
   const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: digests }, null, 2))
   if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
   if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')

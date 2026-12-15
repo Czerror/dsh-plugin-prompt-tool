@@ -4,8 +4,8 @@ import { readModuleFile } from './module-files.ts'
 import { record, revisionOf } from './module-write.ts'
 import type { SessionVariableOwner } from './session-variables.ts'
 
-export interface SoulMark { text: string; recordedAt: string }
-export interface SoulState { mark: SoulMark | null; revision: string | null }
+interface SoulMark { text: string; recordedAt: string }
+interface SoulState { mark: SoulMark | null; revision: string | null }
 
 function statePath(moduleDir: string, sessionId: string): string {
   if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 256) throw new Error('Soul状态缺少实际会话身份')

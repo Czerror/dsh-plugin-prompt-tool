@@ -1,10 +1,11 @@
 import type { MenuSelectOption } from '../../ui/MenuSelect.tsx'
+import type { PromptToolTranslate } from '../../locales.ts'
 import type { ModelReasoningView } from '../../../shared/bridge-contract.ts'
 import { modelChoiceValue } from '../../data/model-choice.ts'
 
 export { modelChoiceValue }
 
-export interface ModelSelection {
+interface ModelSelection {
   provider: string
   model: string
 }
@@ -26,7 +27,7 @@ export function buildModelOptions(
   catalog: Record<string, readonly string[]>,
   extras: readonly ModelSelection[] = [],
 ): MenuSelectOption[] {
-  const options: MenuSelectOption[] = [{ value: '', label: '（不设置，继承默认）' }]
+  const options: MenuSelectOption[] = []
   const seen = new Set<string>()
   const add = (provider: string, model: string): void => {
     if (provider.length === 0 || model.length === 0) return
@@ -46,7 +47,7 @@ export function buildModelOptions(
   return options
 }
 
-export function buildEffortOptions(view: ModelReasoningView | undefined, current: string): MenuSelectOption[] {
+export function buildEffortOptions(view: ModelReasoningView | undefined, current: string, t: PromptToolTranslate): MenuSelectOption[] {
   const known = view?.known === true
   const declared = known && Array.isArray(view.efforts) ? view.efforts : []
   const options: MenuSelectOption[] = []
@@ -58,10 +59,10 @@ export function buildEffortOptions(view: ModelReasoningView | undefined, current
     options.push({ value: effort.id, label })
   }
   if (current.length > 0 && !seen.has(current)) {
-    options.push({ value: current, label: `${current}（当前值，模型未声明）` })
+    options.push({ value: current, label: t('model.undeclaredEffort', { current }) })
   }
   if (options.length > 0 && current.length === 0 && !options.some((option) => option.value === '')) {
-    options.unshift({ value: '', label: '（模型默认）' })
+    options.unshift({ value: '', label: t('model.defaultEffort') })
   }
   return options
 }

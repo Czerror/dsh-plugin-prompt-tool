@@ -1,6 +1,6 @@
 import { createTargetQueue } from '../../shared/target-queue.ts'
 import type { PublicationFailure } from '../../shared/publication.ts'
-import { ModuleWriteError } from '../../host/module-write.ts'
+import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 
 interface PublicationQueueOptions {
   publish(moduleIds: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<boolean | void>
@@ -39,7 +39,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
       else for (const id of modules) errors.delete(id)
     } catch (error) {
       if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-      const message = error instanceof Error ? error.message : String(error)
+      const message = failureReason(error)
       const at = Date.now()
       for (const id of modules ?? [undefined]) errors.set(id ?? '', { ...(id === undefined ? {} : { moduleId: id }), message, at })
       try { options.warn(message) } catch {}

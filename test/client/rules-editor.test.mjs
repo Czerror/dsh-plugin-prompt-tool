@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
 import { bridgeCall } from '../../src/client/data/bridge-client.ts'
-import { createRuleEditor, getRulesDraft, rulesDirty } from '../../src/client/data/rule-drafts.ts'
+import { createRuleEditor, getRulesDraft, invalidateRules, rulesDirty } from '../../src/client/data/rule-drafts.ts'
 import { createTemplateRuleWriter } from '../../src/client/data/template-rule-writer.ts'
+import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
-import { compileRulePlan, getRuleEditorMeta } from '../../engine/rule-spec.mjs'
-import { getEngineMeta } from '../../engine/schema.mjs'
+import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
+import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
 
 test('编辑已有规则使用运行时默认值，保留未设的计数下限和继承的注入层', () => {
@@ -34,6 +35,7 @@ test('编辑已有规则使用运行时默认值，保留未设的计数下限�
   }
 })
 
+const translate = key => PROMPT_TOOL_DICTS.en[key]
 const meta = { predicates: [], composites: ['all', 'any', 'not', 'notAny'], actions: [], waterfallPositions: ['default'] }
 const alpha = { id: 'alpha', enabled: true, group: 'mode', exclusive: true, then: [{ id: 'alpha-text', kind: 'inject-text', config: { id: 'text', text: 'Alpha', layer: 'pre-step', future: { keep: 42 } } }] }
 const beta = { id: 'beta', enabled: false, group: 'mode', then: [{ id: 'beta-text', kind: 'inject-text', config: { id: 'other', text: 'Beta', layer: 'pre-step' } }] }
@@ -42,6 +44,7 @@ function harness(request, enqueue = async (_moduleId, task) => task()) {
   const draft = getRulesDraft(createWorkspaceDrafts(), 'module-a'), calls = []
   let current = true
   const editor = createRuleEditor('module-a', draft, {
+    t: translate,
     request: async body => { calls.push(structuredClone(body)); return request(body) },
     enqueue: async (moduleId, task) => { assert.equal(moduleId, 'module-a'); return enqueue(moduleId, task) },
     isCurrent: () => current, changed: () => {},
@@ -153,8 +156,19 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
 
   assert.equal(await h.editor.submit({ activateRuleId: winner.value.id }), false)
   assert.equal(h.draft.error, 'activation rejected')
+  invalidateRules(h.draft, 'settings')
+  assert.equal(await h.editor.load(), true)
   assert.equal(await h.editor.retry(), false)
-  assert.deepEqual(h.calls.slice(2).map(body => [body.activateRuleId, body.edits]), [[alpha.id, []], [alpha.id, []]])
+  assert.deepEqual(h.calls.slice(2).map(body => [body.activateRuleId, body.edits]), [[alpha.id, []], [undefined, undefined], [alpha.id, []]])
+
+  h.editor.patch(disabled.key, { ...disabled.value, name: 'selected' })
+  await h.editor.submit({ target: new Set([disabled.key]) })
+  h.editor.patch(winner.key, { ...winner.value, name: 'hidden' })
+  invalidateRules(h.draft, 'settings')
+  assert.equal(await h.editor.load(), true)
+  assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a' })
+  await h.editor.retry()
+  assert.deepEqual(h.calls.at(-1).edits.map(edit => edit.previousId), [beta.id])
 })
 
 test('lost save receipt is reconciled by reading the original module and preserves later input', async () => {
@@ -288,7 +302,7 @@ test('rules bridge: unknown creation can be retried only after readback confirms
       : { ok: false, code: readable ? 'module-not-declared' : 'bridge-response-unknown' })
   })
   const enqueue = async task => task()
-  const writer = createTemplateRuleWriter({ drafts, modules: () => [], changed() {}, enqueue,
+  const writer = createTemplateRuleWriter({ t: translate, drafts, modules: () => [], changed() {}, enqueue,
     markDeclared: (id, section) => effects.push([id, section]),
     actions: { enable: async (id, enabled) => {
       effects.push([id, 'enable', enabled])
@@ -296,7 +310,7 @@ test('rules bridge: unknown creation can be retried only after readback confirms
     } },
   })
   const editor = createRuleEditor('module-a', draft, { isCurrent: () => true, changed() {},
-    request: body => bridgeCall('rules', body, 'module-a'),
+    t: translate, request: body => bridgeCall(translate, 'rules', body, 'module-a'),
     enqueue: (_id, task) => enqueue(task),
   })
   const result = await writer('module-a', created, true, receipt => receipts.push(receipt))

@@ -1,7 +1,7 @@
-import { assertRuleId } from '../../engine/rule-spec.mjs'
+import { assertRuleId } from '../engine/compile/rule-definition.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 
-export const PROMPT_CONFIG_SPEC_ENUMS = {
+const PROMPT_CONFIG_SPEC_ENUMS = {
   configKind: ['ordered', 'anchor'],
   role: ['user'],
   position: ['after-user', 'before-all', 'after-all'],

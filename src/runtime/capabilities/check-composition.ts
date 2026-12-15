@@ -1,8 +1,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { pluginKind, pluginOwner } from '../../../engine/source-kind.mjs'
-import { identityOf } from '../../../engine/delivery.mjs'
-import { isDelegated } from '../../../engine/shared.mjs'
-import { completeRuleSections, hasSectionAppend, type CompiledRule, type RuleAudience } from '../../../engine/rule-spec.mjs'
+import { pluginKind, pluginOwner } from '../../engine/delivery.ts'
+import { identityOf } from '../../engine/delivery.ts'
+import { isDelegated } from '../../engine/shared.ts'
+import { completeRuleSections, hasSectionAppend, type CompiledRule, type RuleAudience } from '../../engine/rule-spec.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations } from './plan-registrations.ts'
 

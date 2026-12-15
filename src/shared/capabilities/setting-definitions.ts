@@ -1,6 +1,6 @@
-import { TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
+import { TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
 import type { InjectionPoint } from './module-configuration.ts'
-import { freezeDefinition } from '../../rule-engine/registry/definitions.ts'
+import { freezeDefinition } from '../../engine/registry/definitions.ts'
 
 export interface EngineParams {
   toolPresentationEnabled?: boolean
@@ -32,14 +32,8 @@ export interface EngineParams {
 
 export type EngineParamKey = keyof EngineParams
 
-type AssertKeysEqual<A extends string, B extends string> =
-  Exclude<A, B> extends never
-    ? Exclude<B, A> extends never ? true : false
-    : false
 
-export type ModuleWriterParams = Partial<EngineParams>
-
-export interface EngineParamValueError {
+interface EngineParamValueError {
   key: string
   message: string
 }
@@ -55,7 +49,7 @@ const FINITE_NUMBER: (value: number) => string | undefined = (value) =>
 const POSITIVE_INTEGER: (value: number) => string | undefined = (value) =>
   Number.isSafeInteger(value) && value > 0 ? undefined : '必须是正整数'
 
-export type EngineParamDefinition = ParamRule & {
+type EngineParamDefinition = ParamRule & {
   card: string
   storageLayer: InjectionPoint
   defaultValue: string | number | boolean | undefined
@@ -108,10 +102,6 @@ export const LEGACY_PARAMETER_NAMES = new Map<string, EngineParamKey>([
 export function parameterName(key: string): EngineParamKey | undefined {
   return Object.hasOwn(ENGINE_PARAM_DEFINITIONS, key) ? key as EngineParamKey : LEGACY_PARAMETER_NAMES.get(key)
 }
-
-export const WRITER_PARAM_KEYS = [...ENGINE_PARAM_KEYS]
-
-const _assertWriterParamsKeys: AssertKeysEqual<typeof WRITER_PARAM_KEYS[number], keyof ModuleWriterParams> = true
 
 export function engineParamList(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String).filter((item) => item.length > 0)

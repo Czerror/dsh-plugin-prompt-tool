@@ -3,7 +3,7 @@ import type { ReadonlySessionData, SessionDataService } from '@deepseek-ai/dsh-s
 import { openSoulKnowledge } from '../host/soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
-import type { RetrievalEvent } from '../../engine/retrieval-reference.mjs'
+import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 
 const MAX_KNOWLEDGE_EVENTS = 100000
 const MAX_KNOWLEDGE_BYTES = 32 * 1024 * 1024

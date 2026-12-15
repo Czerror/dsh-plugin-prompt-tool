@@ -1,20 +1,21 @@
+import { record } from './module-write.ts'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { ensureDataDirectory, moduleFilePath, resolveModuleFilePath, resolveModuleReadPath } from './module-file-path.ts'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
+import { assertWritableModulePath, declaredResourcePath } from './capability-resources.ts'
 
 const MANIFEST_PATH = 'assets/manifest.yml'
 const DEFAULT_MAX_BYTES = 1024 * 1024
 const KINDS = new Set(['file', 'text', 'json', 'jsonl'])
 
-export type ManifestAction = 'next' | 'check' | 'apply'
+type ManifestAction = 'next' | 'check' | 'apply'
 
 interface ManifestFile { from: string; to: string }
 interface ManifestCheck { path: string; kind: string; maxBytes: number }
 interface Manifest { dirs: string[]; files: ManifestFile[]; checks: ManifestCheck[] }
 
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
 function stringList(value: unknown, label: string): string[] {
@@ -33,7 +34,11 @@ export function readModuleManifest(moduleDir: string): Manifest {
   for (const key of Object.keys(source)) {
     if (!['dirs', 'files', 'checks'].includes(key)) throw new Error(`assets/manifest.yml 未知字段：${key}`)
   }
-  const dirs = stringList(source.dirs, 'dirs').map((path) => { moduleFilePath(moduleDir, path, ['data']); return path })
+  const dirs = stringList(source.dirs, 'dirs').map((path) => {
+    moduleFilePath(moduleDir, path, ['data'])
+    assertWritableModulePath(path)
+    return path
+  })
   if (source.files !== undefined && !Array.isArray(source.files)) throw new Error('assets/manifest.yml files 必须是数组')
   const files = (source.files ?? []).map((item, index) => {
     if (!record(item)) throw new Error(`assets/manifest.yml files[${index}] 必须是对象`)
@@ -60,7 +65,7 @@ export function readModuleManifest(moduleDir: string): Manifest {
       throw new Error(`assets/manifest.yml checks[${index}] maxBytes 必须是正整数`)
     }
     moduleFilePath(moduleDir, item.path, ['data'])
-    return { path: item.path, kind: item.kind, maxBytes }
+    return { path: declaredResourcePath(moduleDir, item.path), kind: item.kind, maxBytes }
   })
   return { dirs, files, checks }
 }
@@ -98,7 +103,7 @@ function nextEntry(moduleDir: string, manifest: Manifest): { kind: string; path:
     if (stat === undefined || !stat.isDirectory()) return { kind: 'dir', path }
   }
   for (const entry of manifest.files) {
-    const { file } = moduleFilePath(moduleDir, entry.to, ['data'])
+    const { file } = moduleFilePath(moduleDir, declaredResourcePath(moduleDir, entry.to), ['data'])
     const stat = statSync(file, { throwIfNoEntry: false })
     if (stat === undefined || !stat.isFile()) return { kind: 'file', path: entry.to }
   }
@@ -109,6 +114,7 @@ function nextEntry(moduleDir: string, manifest: Manifest): { kind: string; path:
 }
 
 function ensureDirectory(moduleDir: string, path: string): void {
+  assertWritableModulePath(path)
   const { path: dataRelative } = moduleFilePath(moduleDir, path, ['data'])
   let current = ensureDataDirectory(moduleDir)
   for (const part of dataRelative.split('/').slice(1)) {
@@ -118,7 +124,7 @@ function ensureDirectory(moduleDir: string, path: string): void {
   }
 }
 
-export interface ManifestEntry {
+interface ManifestEntry {
   kind: string
   path: string
   ok?: boolean
@@ -126,7 +132,7 @@ export interface ManifestEntry {
   skipped?: boolean
 }
 
-export interface ManifestResult {
+interface ManifestResult {
   action: ManifestAction
   ok: boolean
   entries: ManifestEntry[]
@@ -157,12 +163,14 @@ export function runModuleManifest(moduleDir: string, action: ManifestAction): Ma
     entries.push({ kind: 'dir', path, skipped: false })
   }
   for (const entry of manifest.files) {
-    const { file: target } = moduleFilePath(moduleDir, entry.to, ['data'])
+    const destination = declaredResourcePath(moduleDir, entry.to)
+    const { file: target } = moduleFilePath(moduleDir, destination, ['data'])
     if (modulePathExists(target)) {
-      resolveModuleFilePath(moduleDir, entry.to, ['data'])
+      resolveModuleFilePath(moduleDir, destination, ['data'])
       entries.push({ kind: 'file', path: entry.to, skipped: true })
       continue
     }
+    assertWritableModulePath(entry.to)
     const source = resolveModuleReadPath(moduleDir, entry.from, ['assets'])
     const stat = statSync(source)
     if (!stat.isFile()) throw new Error(`清单来源不是普通文件：${entry.from}`)

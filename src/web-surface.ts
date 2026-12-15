@@ -9,7 +9,7 @@ interface ProfileManifest {
   dsh?: { profile?: { bundles?: string[] } }
 }
 
-export function resolveProfileDir(ctx: Context): string | undefined {
+function resolveProfileDir(ctx: Context): string | undefined {
   const baseUrl = ctx.baseUrl
   if (typeof baseUrl !== 'string' || baseUrl.length === 0) return undefined
   try {
@@ -28,7 +28,7 @@ function readManifest(packagePath: string, warn: (message: string) => void): Pro
   }
 }
 
-export function ensureWebSurface(ctx: Context, warn: (message: string) => void): void {
+function ensureWebSurface(ctx: Context, warn: (message: string) => void): void {
   if (ctx.get('webServer') !== undefined) return
   const notify = (message: string): void => {
     process.stderr.write(message + '\n')

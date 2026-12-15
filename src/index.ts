@@ -1,16 +1,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { saveModuleParams } from './host/module-definition-edit.ts'
+import { saveModuleParams } from './host/write-module.ts'
 import { scheduleWebSurfaceRepair } from './web-surface.ts'
 import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './runtime/models.ts'
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
-import { provideModuleTools } from './runtime/capabilities/module-tool-providers.ts'
-import { installSoulRuntime } from './runtime/soul-runtime.ts'
-import { installSessionVariables } from './runtime/session-variables.ts'
-import { installSoulKnowledge } from './runtime/soul-knowledge.ts'
+import { installModuleCapabilities } from './runtime/capabilities/module-tool-providers.ts'
 import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
 import { registerTuiCommand } from './runtime/tui.ts'
@@ -25,16 +22,16 @@ import { modulesDir } from './host/paths.ts'
 import { enabledModuleIds, resolveRequestedModuleDir } from './host/config-store.ts'
 import { ensureSkillSeed } from './host/skill-seed.ts'
 import { createAgentAssembly } from './runtime/agent-assembly.ts'
-import { installRegistryRoots } from '../engine/tool-registry-root.mjs'
-import { installMcpToolOwners } from '../engine/mcp-tool-owners.mjs'
+import { installRegistryRoots } from './engine/tool-registry-root.ts'
+import { installMcpToolOwners } from './engine/mcp-tool-owners.ts'
 import type { AgentAssemblyRuntime } from './runtime/agent-assembly.ts'
 import { emptyRuleDiagnostics } from './runtime/rule-diagnostics.ts'
-import { resolveModuleToolTarget } from './host/module-tool-target.ts'
+import { resolveModuleToolTarget } from './runtime/module-tool-target.ts'
 import { createManifestCheckReader } from './host/module-manifest-check.ts'
-import type { ModuleToolHost } from './host/module-tool-target.ts'
-import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.mjs'
-import { createDiscoveryRegistry } from '../engine/discovery.mjs'
-import { installOfficialToolLimitOwners } from '../engine/official-tool-limit-owners.mjs'
+import type { ModuleToolHost } from './runtime/module-tool-target.ts'
+import { DISCOVERY_SERVICE, MANIFEST_CHECK_SERVICE, SESSION_ACTIVITIES_SERVICE } from './engine/service-names.ts'
+import { createDiscoveryRegistry } from './engine/discovery.ts'
+import { installOfficialToolLimitOwners } from './engine/official-tool-limit-owners.ts'
 
 export const name = 'prompt-tool'
 export const inject = ['commands', 'llm']
@@ -89,7 +86,12 @@ export function apply(ctx: Context, configIn: Config): void {
   ctx.effect(() => ctx.on('llm/adapters-updated', () => invalidateModelCatalog(ctx)))
 
   registerTuiSettingsSection(ctx, settingsNs)
-  const soulKnowledge = installSoulKnowledge(ctx)
+  const moduleToolHost: ModuleToolHost = {
+    root: modulesDir(),
+    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
+    rebuild: refreshModuleRuntime,
+  }
+  const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   registerTuiCommand(
     ctx,
     settingsNs,
@@ -101,11 +103,11 @@ export function apply(ctx: Context, configIn: Config): void {
     () => listAdvertisedModels(ctx),
     moduleId => resolveRequestedModuleDir(modulesDir(), moduleId),
     async (moduleId, key, value) => {
-      saveModuleParams(modulesDir(), moduleId, { [key]: value }, undefined)
+      saveModuleParams(modulesDir(), moduleId, { [key]: value })
       await refreshModuleRuntime(moduleId)
     },
     refreshModuleRuntime,
-    soulKnowledge,
+    knowledge,
   )
 
   let needsInitialApply = true
@@ -117,28 +119,8 @@ export function apply(ctx: Context, configIn: Config): void {
     await assembly?.refresh()
   }
 
-  const moduleToolHost: ModuleToolHost = {
-    root: modulesDir(),
-    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
-    rebuild: refreshModuleRuntime,
-  }
-  const sessionVariables = installSessionVariables(ctx)
-  const soulRuntime = installSoulRuntime(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [], sessionVariables, soulKnowledge)
-  provideModuleTools(ctx, { host: moduleToolHost, sessions: sessionVariables, knowledge: soulKnowledge, soul: soulRuntime })
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
-
-  void import(new URL('../engine/skill-search.mjs', import.meta.url).href)
-    .then((mod: { apply?: (ctx: Context) => unknown, inject?: readonly string[] }) => {
-      if (typeof mod.apply !== 'function') return
-      ctx.inject(mod.inject ?? ['tools'], (skillCtx: Context) => {
-        const dispose = (mod as { apply?: (ctx: Context, config?: unknown, options?: { agent?: unknown }) => unknown }).apply?.(skillCtx)
-        if (typeof dispose === 'function') skillCtx.effect(() => dispose as () => void, 'skill-search')
-      })
-    })
-    .catch((error: unknown) => {
-      warn(ctx, `prompt-tool: skill-search 未挂载（skill_search/skill_load 不可用）：${error instanceof Error ? error.message : String(error)}`)
-    })
 
   installPreStepCoordinator(ctx)
 

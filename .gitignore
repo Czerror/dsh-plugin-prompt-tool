@@ -1,9 +1,8 @@
 node_modules/
 lib/
+/engine/**/*.mjs
 *.tgz
 *.zip
 
 .scratch/
 .readmex/
-docs/agents/workspace.yaml
-docs/agents/label-colors.yaml

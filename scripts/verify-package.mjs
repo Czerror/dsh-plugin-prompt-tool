@@ -1,20 +1,19 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { pnpmInvocation } from './pnpm.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const REQUIRED_DIRS = ['lib', 'engine', ...['modules', 'skills', 'templates'].filter(name => statSync(join(root, name), { throwIfNoEntry: false })?.isDirectory())]
 const REQUIRED_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE']
 
 const SMOKE = `import assert from 'node:assert/strict'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { statSync, writeFileSync } from 'node:fs'
 
-const pluginRoot = 'node_modules/dsh-plugin-prompt-tool'
 const retiredPaths = [
   './early',
   './engine/approval-decisions-early.mjs',
@@ -57,11 +56,33 @@ if (inject.join(',') !== [...REQUIRED_INJECT].sort().join(',')) {
 for (const symbol of ['loadPromptTemplates', 'writeModule', 'userModulesDir']) {
   if (typeof plugin[symbol] !== 'function') throw new Error('主入口缺少 ' + symbol)
 }
-const { compileRules, compileRulePlan } = await import(pathToFileURL(join(pluginRoot, 'engine/rule-spec.mjs')).href)
+const { compileRules, compileRulePlan, getRuleEditorMeta } = await import('dsh-plugin-prompt-tool/engine/rule-spec.mjs')
+const root = import.meta.resolve('dsh-plugin-prompt-tool/package.json')
+for (const id of ['rule-spec', 'schema', 'context-activation', 'actions/catalog', 'conditions/index', 'conditions/subject', 'host-control-catalog']) {
+  const path = 'engine/' + id + '.mjs'
+  const entry = await import('dsh-plugin-prompt-tool/' + path)
+  const legacy = await import(new URL(path, root))
+  assert.deepEqual(Object.keys(legacy), Object.keys(entry), path)
+  for (const key of Object.keys(entry)) assert.equal(legacy[key], entry[key], path + ':' + key)
+}
+const declarations = import.meta.resolve('dsh-plugin-prompt-tool/engine/rule-spec.d.mts')
+assert.ok(statSync(new URL(declarations)).isFile())
+const recovery = await import('dsh-plugin-prompt-tool/engine/generation-recovery.mjs')
+const maintenance = await import('dsh-plugin-prompt-tool/engine/generation-recovery-maintenance.mjs')
+assert.equal(typeof recovery.recoveryCompactionOf, 'function')
+assert.equal(maintenance.recoveryCompactionOf, recovery.recoveryCompactionOf)
+assert.ok(getRuleEditorMeta().predicates.length && getRuleEditorMeta().actions.length)
+const { TOOL_PRESENTATION_MODES } = await import('dsh-plugin-prompt-tool/engine/capabilities/options.mjs')
+assert.equal(plugin.SETTING_DEFINITIONS.mainToolMode.options, TOOL_PRESENTATION_MODES)
 const rules = [{ id: 'smoke', then: [{ id: 's', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'context-activation', text: '{{module.get::greeting}}', params: { activation: { scan: 'batch' }, keys: ['hello'], templateEvaluation: true } } }] }]
 const compiled = compileRules(rules)
 assert.equal(structuredClone(compileRulePlan(rules))[0].id, 'smoke')
 if (compiled.length !== 1 || compiled[0].actions.length !== 1) throw new Error('包内引擎编译规则失败')
+writeFileSync(new URL('./notice.yml', import.meta.url), 'text: "pack smoke"')
+const [notice] = compileRules([{ id: 'notice', then: [
+  { id: 'body', kind: 'inject-text', config: { layer: 'pre-step', templateFile: './notice.yml' } },
+] }], { promptConfigOptions: { templateBaseUrl: import.meta.url, templateModuleRoot: new URL('./', import.meta.url) } })
+assert.deepEqual(notice.actions[0].compiledConfig.texts, ['pack smoke'])
 console.log('smoke: 主入口、退役路径与原生规则编译均通过')
 `
 
@@ -73,19 +94,6 @@ const listFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((en
 })
 const quote = (value) => `"${value}"`
 const run = (command, options = {}) => execFileSync(command, { stdio: 'pipe', windowsHide: true, shell: true, ...options })
-
-function isNativeBinary(path) {
-  const fd = openSync(path, 'r')
-  try {
-    const head = Buffer.alloc(4)
-    if (readSync(fd, head, 0, 4, 0) < 4) return false
-    const magic = head.readUInt32BE(0)
-    return magic === 0x7f454c46 || magic === 0xfeedface || magic === 0xfeedfacf
-      || magic === 0xcafebabe || magic === 0xcffaedfe || (head[0] === 0x4d && head[1] === 0x5a)
-  } finally {
-    closeSync(fd)
-  }
-}
 
 const work = mkdtempSync(join(tmpdir(), 'dsh-verify-pack-'))
 try {
@@ -103,9 +111,8 @@ try {
   const overrides = { ...workspace.overrides, ...Object.fromEntries(Object.entries(devDependencies).filter(([name]) => name.startsWith('@deepseek-ai/'))) }
   writeFileSync(join(project, 'pnpm-workspace.yaml'), JSON.stringify({ overrides }))
   if (!process.env.npm_execpath) throw new Error('请通过 pnpm run verify:pack 使用仓库固定的 pnpm 版本')
-  const pnpm = process.env.npm_execpath
-  const native = /\.exe$/i.test(pnpm) || isNativeBinary(pnpm)
-  execFileSync(native ? pnpm : process.execPath, [...(native ? [] : [pnpm]), 'add', '--allow-build=koffi', join(packDir, tarball)], { cwd: project, stdio: 'pipe', windowsHide: true })
+  const { command, args } = pnpmInvocation(process.env.npm_execpath, ['add', '--allow-build=koffi', join(packDir, tarball)])
+  execFileSync(command, args, { cwd: project, stdio: 'pipe', windowsHide: true })
   const pkg = join(project, 'node_modules/dsh-plugin-prompt-tool')
 
   for (const name of REQUIRED_DIRS) {
@@ -133,6 +140,19 @@ try {
 
   writeFileSync(join(project, 'smoke.mjs'), SMOKE)
   process.stdout.write(run(`${quote(process.execPath)} smoke.mjs`, { cwd: project, encoding: 'utf8' }))
+  writeFileSync(join(project, 'consumer.mts'), `
+    import type { PluginField } from 'dsh-plugin-prompt-tool/engine/capabilities/options.mjs'
+    import type { CommandConfine } from 'dsh-plugin-prompt-tool/engine/command-confine.mjs'
+    import type { Outcome, Predicate, Reminder, Decision } from 'dsh-plugin-prompt-tool/engine/conditions/evaluation.mjs'
+    import type { Session, SessionEvent } from 'dsh-plugin-prompt-tool/engine/history.mjs'
+    import type { ConfigSequenceLike } from 'dsh-plugin-prompt-tool/engine/order.mjs'
+    import type { TemplateConfig, TemplateVariableStore } from 'dsh-plugin-prompt-tool/engine/template-frame.mjs'
+    import { compileRulePlan, getRuleEditorMeta, type RulePlan, type RuleEditorMeta } from 'dsh-plugin-prompt-tool/engine/rule-spec.mjs'
+    const plan: RulePlan = compileRulePlan([])
+    const meta: RuleEditorMeta = getRuleEditorMeta()
+  `)
+  execFileSync(process.execPath, [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--noEmit', '--strict',
+    '--skipLibCheck', '--module', 'nodenext', '--target', 'esnext', 'consumer.mts'], { cwd: project, windowsHide: true })
 } catch (error) {
   failures.push(String(error?.message ?? error))
   const output = [error?.stdout, error?.stderr].filter(Boolean).map(value => String(value)).join('\n')

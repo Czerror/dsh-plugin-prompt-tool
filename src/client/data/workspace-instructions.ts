@@ -1,37 +1,37 @@
 import { bridgeCall } from './bridge-client.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { createInstructionEditor, type InstructionIngestInput, type createInstructionPolicyState } from './instruction-editor.ts'
 import { unsavedInstructionDrafts } from './instruction-drafts.ts'
 
 export function createWorkspaceInstructions(sessionId: string | undefined, notify: (kind: 'ok' | 'error', message: string) => void,
-  policyState: ReturnType<typeof createInstructionPolicyState>) {
-  const listeners = new Set<() => void>()
+  policyState: ReturnType<typeof createInstructionPolicyState>, publish: () => void, t: PromptToolTranslate) {
   let version = 0
   let loaded = false
   let reading: Promise<void> | undefined
-  const changed = () => { version++; listeners.forEach(listener => listener()) }
+  const changed = () => { version++; publish() }
   const editor = createInstructionEditor({
     sessionId: () => sessionId,
     request: bridgeCall,
-    notify, policyState, onChange: changed,
+    t, policyState, onChange: changed,
+    notify: (kind, ...message) => notify(kind, t(...message)),
   })
   editor.switchSession(sessionId)
   function ingest(input: InstructionIngestInput) {
     const { stranded } = editor.ingestSnapshot(input)
-    if (stranded.length) notify('error', `有 ${stranded.length} 个未保存的指令文件已离开当前授权范围，草稿仍保留。`)
+    if (stranded.length) notify('error', t('instructions.stranded', { count: stranded.length }))
     loaded = input.instructions !== undefined
   }
   return {
     editor, ingest, changed,
     hasDraft: () => unsavedInstructionDrafts(editor.getPool()).length > 0,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => version,
     invalidate() { loaded = false },
     ensure() {
       if (loaded || reading) return reading
       const expectPolicy = editor.getPolicy(), pool = editor.getPool()
-      reading = Promise.all([bridgeCall('promptConfigs', { sessionId }), bridgeCall('instructionsPolicy')])
+      reading = Promise.all([bridgeCall(t, 'instructions', { sessionId }), bridgeCall(t, 'instructionsPolicy')])
         .then(([result, policyResult]) => {
-          if (!result.ok) { notify('error', result.message ?? '读取指令文件失败'); return }
+          if (!result.ok) { notify('error', result.message ?? t('instructions.readFailed')); return }
           if (editor.getPool() === pool) ingest({ instructions: result.value.instructions, promptConfigs: result.value, policyResult, expectPolicy })
         }).finally(() => { reading = undefined })
       return reading

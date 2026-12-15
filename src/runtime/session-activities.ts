@@ -1,3 +1,4 @@
+import { failureReason } from '../host/module-write.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   SessionActivityDetails,
@@ -7,7 +8,7 @@ import type {
   SessionActivityStatus,
 } from '../shared/session-activities.ts'
 
-export const MAX_SESSION_ACTIVITY_ITEMS = 64
+const MAX_SESSION_ACTIVITY_ITEMS = 64
 
 export interface SessionActivityProducerItem {
   readonly id: string
@@ -21,7 +22,7 @@ export interface SessionActivityProducerItem {
   readonly details?: SessionActivityDetails
 }
 
-export interface SessionActivityProducer {
+interface SessionActivityProducer {
   readonly id: string
   readonly label?: string
   list(sessionId: string): readonly SessionActivityProducerItem[]
@@ -29,7 +30,7 @@ export interface SessionActivityProducer {
   subscribe?(listener: (sessionId?: string) => void): () => void
 }
 
-export type SessionActivityListener = (event: SessionActivitySnapshotEvent) => void
+type SessionActivityListener = (event: SessionActivitySnapshotEvent) => void
 
 export interface SessionActivitiesService {
   registerProducer(producer: SessionActivityProducer): () => void
@@ -39,7 +40,7 @@ export interface SessionActivitiesService {
   dispose(): void
 }
 
-export interface PushSessionActivityProducerHandle {
+interface PushSessionActivityProducerHandle {
   readonly producer: SessionActivityProducer
   set(sessionId: string, items: readonly SessionActivityProducerItem[]): void
   clear(sessionId: string): void
@@ -57,11 +58,11 @@ const STATUS_PRIORITY: Record<SessionActivityStatus, number> = {
   inactive: 3,
 }
 
-export function encodeSessionActivityItemId(producerId: string, localId: string): string {
+function encodeSessionActivityItemId(producerId: string, localId: string): string {
   return `${encodeURIComponent(producerId)}:${localId}`
 }
 
-export function decodeSessionActivityItemId(
+function decodeSessionActivityItemId(
   compositeId: string,
 ): { producerId: string; localId: string } | undefined {
   const separator = compositeId.indexOf(':')
@@ -218,7 +219,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       const items = producer.list(sessionId)
       return Array.isArray(items) ? items : []
     } catch (error) {
-      warn(`session-activities producer "${producer.id}" list failed: ${error instanceof Error ? error.message : String(error)}`)
+      warn(`session-activities producer "${producer.id}" list failed: ${failureReason(error)}`)
       return []
     }
   }
@@ -263,7 +264,7 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
       try {
         listener(snapshot)
       } catch (error) {
-        warn(`session-activities subscriber failed for "${sessionId}": ${error instanceof Error ? error.message : String(error)}`)
+        warn(`session-activities subscriber failed for "${sessionId}": ${failureReason(error)}`)
       }
     }
   }

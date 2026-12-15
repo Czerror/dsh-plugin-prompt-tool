@@ -5,15 +5,15 @@ import { isMap, isSeq, parseDocument } from 'yaml'
 import { replaceVersionedText } from './versioned-text.ts'
 import { moduleDirExists } from './module-dirs.ts'
 import { assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
-import { ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
+import { failureReason, ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import { assertUniqueSettings, engineParamPath, readLayerSettings } from './module-layer-settings.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
 import { loadModuleDefinition } from './module-slices.ts'
 
-export const ENABLE_TABLE_SCHEMA = 3
-export const STORAGE_CONFIG_FILE = 'config.yml'
+const ENABLE_TABLE_SCHEMA = 3
+const STORAGE_CONFIG_FILE = 'config.yml'
 
 export function enableTablePath(moduleRoot: string): string {
   return join(dirname(moduleRoot), STORAGE_CONFIG_FILE)
@@ -46,7 +46,7 @@ export function readStorageConfig(moduleRoot: string): StorageConfigSnapshot {
   return { doc, source, text, revision: revisionOf(bytes), mode: stat.mode }
 }
 
-export function updateStorageConfig(moduleRoot: string, expectedRevision: string | null | undefined,
+function updateStorageConfig(moduleRoot: string, expectedRevision: string | null | undefined,
   update: (doc: ReturnType<typeof parseDocument>, source: Record<string, unknown>) => Record<string, unknown>,
 ): StorageConfigSnapshot {
   const file = enableTablePath(moduleRoot), storageRoot = dirname(file)
@@ -87,7 +87,7 @@ function enabledIdsFromSource(source: Record<string, unknown>): string[] {
   return [...new Set(list.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))]
 }
 
-export function resolveEditDir(moduleRoot: string, moduleId: string): string {
+function resolveEditDir(moduleRoot: string, moduleId: string): string {
   const target = moduleId.trim()
   if (!isModuleId(target)) return ''
   return moduleDirExists(moduleRoot, target) ? join(moduleRoot, target) : ''
@@ -144,7 +144,7 @@ export function readGlobalLayerSettingsSafe(moduleRoot: string): ModuleDeploymen
     source = readStorageConfig(moduleRoot).source
     return { source, params: readLayerSettings(source.layerSettings) }
   } catch (error) {
-    return { source, params: {}, error: error instanceof Error ? error.message : String(error) }
+    return { source, params: {}, error: failureReason(error) }
   }
 }
 

@@ -1,8 +1,0 @@
-
-- id: tool-git-bash
-  name: ./engine/tool-git-bash.mjs
-  disabled: !!js process.platform !== 'win32'
-  config:
-    enabled: true
-    timeoutMs: 120000
-    maxOutputBytes: 64000

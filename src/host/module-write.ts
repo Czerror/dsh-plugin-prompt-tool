@@ -1,13 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { parseDocument } from 'yaml'
 import type { RuleRevisions } from '../shared/rules.ts'
 import { assertModuleId, canonicalModulesRoot } from './module-install.ts'
+import { RULES_DIR } from './paths.ts'
+import { atomicWriteTextFile } from './text-file.ts'
 
 export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 export const revisionOf = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
+export const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export class ModuleWriteError extends Error {
   readonly status: 400 | 403 | 409 | 500
@@ -22,7 +25,9 @@ export class ModuleWriteError extends Error {
   }
 }
 
-export const SHARED_ALIAS_CODE = 'shared-alias'
+export const rulesConflict = (message: string) => new ModuleWriteError(message, 409, 'rules-conflict')
+
+const SHARED_ALIAS_CODE = 'shared-alias'
 
 function changedUnownedKeys(before: Record<string, unknown>, after: Record<string, unknown>, owns: readonly string[]): string[] {
   const owned = new Set(owns)
@@ -76,10 +81,9 @@ export function canonicalDirectory(directory: string): string {
 export const directoryKey = (directory: string): string => process.platform === 'win32' ? directory.toLowerCase() : directory
 const lockDirectory = (directory: string): string => join(dirname(directory), '.' + basename(directory) + '.locks')
 const activeKeys = new Set<string>()
-export const active: ReadonlySet<string> = activeKeys
-const busy = (): ModuleWriteError => new ModuleWriteError('模块保存或恢复正在进行，请重试', 409, 'rules-conflict')
+const busy = (): ModuleWriteError => rulesConflict('模块保存或恢复正在进行，请重试')
 
-export function processLocks(directory: string, own?: string, recover = false): boolean {
+function processLocks(directory: string, own?: string, recover = false): boolean {
   const locks = lockDirectory(directory)
   let names: string[]
   try { assertPlain(locks, true); names = readdirSync(locks) }
@@ -88,7 +92,7 @@ export function processLocks(directory: string, own?: string, recover = false): 
   for (const name of names) {
     if (name === own) continue
     const match = /^([1-9][0-9]*)-([a-f0-9-]{36})\.lock$/.exec(name)
-    if (!match) throw new ModuleWriteError('模块锁目录含未知文件，拒绝自动清理', 409, 'rules-conflict')
+    if (!match) throw rulesConflict('模块锁目录含未知文件，拒绝自动清理')
     const path = join(locks, name)
     try { assertPlain(path) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
     let live = true
@@ -103,7 +107,7 @@ export function processLocks(directory: string, own?: string, recover = false): 
 export function withModuleLock<T>(root: string, id: string, action: () => T): T {
   assertModuleId(id)
   const dir = join(canonicalModulesRoot(root), id), key = directoryKey(dir)
-  if (active.has(key)) throw busy()
+  if (activeKeys.has(key)) throw busy()
   const locks = lockDirectory(dir)
   const token = process.pid + '-' + randomUUID() + '.lock'
   const file = join(locks, token)
@@ -133,4 +137,42 @@ export function withModuleLock<T>(root: string, id: string, action: () => T): T 
     release()
     throw error
   }
+}
+
+export function namedRulesDirectory(directory: string): string {
+  const rules = join(directory, RULES_DIR)
+  assertPlain(rules, true)
+  return rules
+}
+
+export function readNamedRuleBytes(rules: string, name: string): Buffer {
+  const file = join(rules, name)
+  assertPlain(file)
+  return readFileSync(file)
+}
+
+export function namedRuleFileStamp(directory: string, name: string): string {
+  const stat = lstatSync(join(namedRulesDirectory(directory), name), { bigint: true })
+  if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`
+}
+
+export function writeNamedRuleFile(directory: string, name: string, text: string): void {
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (stat && !stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  atomicWriteTextFile(file, text)
+}
+
+export function removeNamedRuleFile(directory: string, name: string): void {
+  const file = join(namedRulesDirectory(directory), name)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return
+  if (!stat.isFile()) throw new ModuleWriteError(`规则文件不是普通文件：${name}`)
+  unlinkSync(file)
+}
+
+export function initializeNamedModuleFiles(directory: string, files: Record<string, string>): void {
+  mkdirSync(join(directory, RULES_DIR))
+  for (const [name, text] of Object.entries(files)) writeNamedRuleFile(directory, name, text)
 }

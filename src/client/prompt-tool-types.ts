@@ -1,5 +1,4 @@
-import type { EngineMetaLayerContract, ModuleSummary, PromptConfigSourceView, StConversionReport, StOrderGroupCandidate } from '../shared/bridge-contract.ts'
-import type { PublicationFailure } from '../shared/publication.ts'
+import type { PromptConfigSourceView, StConversionReport, StOrderGroupCandidate, TemplateEntry } from '../shared/bridge-contract.ts'
 import type { AssetImportRequest, AssetSummary } from '../shared/asset-transfer.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 
@@ -16,7 +15,7 @@ export interface ImportOrderCandidates {
   candidates: StOrderGroupCandidate[]
 }
 
-export type CardOrigin =
+type CardOrigin =
   | { kind: 'module'; moduleId: string }
   | { kind: 'instruction-file'; fileId: string; contextId: string | null }
 
@@ -57,43 +56,6 @@ export interface PromptConfigDraft extends PromptConfigSourceView {
   contentSaving?: boolean
 }
 
-export interface PromptConfigTemplateEntry {
-  file: string
-  content: string
-  spec: RuleDefinition
-}
+export type PromptConfigTemplateEntry = TemplateEntry<RuleDefinition>
 
-export const LAYER_FIELD_POLICY_KEYS = [
-  'position', 'dedupe', 'promotion', 'audience', 'modelScope', 'merge',
-  'order', 'role', 'placeholder',
-] as const
-export type LayerFieldPolicyKey = (typeof LAYER_FIELD_POLICY_KEYS)[number]
-
-export type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
-
-export interface EngineMeta extends EngineMetaLayerContract {
-  modules?: ModuleSummary[]
-  moduleWarnings?: string[]
-  publicationFailures?: readonly PublicationFailure[]
-  builtinTemplates?: Array<{ id: string; name: string }>
-  layers: string[]
-  strategies: string[]
-  slotKinds: string[]
-  positions: string[]
-  dedupes: string[]
-  promotions: string[]
-  audienceModes: string[]
-  modelScopes: string[]
-  roles: string[]
-  mergeModes: string[]
-  fills: string[]
-  subjects: string[]
-  layerFieldPolicies: Record<string, LayerFieldPolicy>
-  layerLabels: Record<string, { title: string; detail: string }>
-}
-
-export interface ValidationErrorEntry {
-  index: number
-  id: string
-  message: string
-}
+export type { EngineMeta } from '../shared/bridge-contract.ts'

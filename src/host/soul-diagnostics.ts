@@ -2,15 +2,15 @@ import { runModuleManifest } from './module-manifest.ts'
 import { readModuleFile } from './module-files.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
 
-export interface SoulObservation { state: string; observedAt?: string; last?: unknown }
-export interface SoulDiagnosticObservations {
+interface SoulObservation { state: string; observedAt?: string; last?: unknown }
+interface SoulDiagnosticObservations {
   index?: SoulObservation
   selfRenderedAt?: string
   selfDeliveredAt?: string
   maintenance?: SoulObservation
   recovery?: SoulObservation
 }
-export interface SoulDiagnosticCheck { name: string; state: string; observedAt?: string; reason?: string; nextAction?: string }
+interface SoulDiagnosticCheck { name: string; state: string; observedAt?: string; reason?: string; nextAction?: string }
 
 export function readSoulDiagnostics(moduleDir: string, observations: SoulDiagnosticObservations = {}) {
   const observedAt = new Date().toISOString(), checks: SoulDiagnosticCheck[] = []

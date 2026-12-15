@@ -1,9 +1,6 @@
+import { record as isRecord } from './module-write.ts'
 import { INJECTION_POINT_ORDER } from '../shared/capabilities/module-configuration.ts'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, LEGACY_PARAMETER_NAMES, parameterName, type EngineParamKey } from '../shared/capabilities/setting-definitions.ts'
-
-export const ENGINE_PARAM_LAYERS = Object.fromEntries(ENGINE_PARAM_KEYS.map((key) => {
-  return [key, ENGINE_PARAM_DEFINITIONS[key].storageLayer]
-})) as Record<EngineParamKey, string>
+import { ENGINE_PARAM_DEFINITIONS, LEGACY_PARAMETER_NAMES, parameterName } from '../shared/capabilities/setting-definitions.ts'
 
 export class ModuleLayerSettingsError extends Error {
   readonly code = 'module-layer-settings-invalid'
@@ -13,14 +10,12 @@ export class ModuleLayerSettingsError extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
-
 const originalNames = new Map(Array.from(LEGACY_PARAMETER_NAMES, ([old, name]) => [name, old]))
 
 export function engineParamPath(key: string, settings?: unknown): [string, string, string] {
   const name = parameterName(key)
   if (!name) throw new ModuleLayerSettingsError(`未知引擎参数：${key}`)
-  const layer = ENGINE_PARAM_LAYERS[name]
+  const layer = ENGINE_PARAM_DEFINITIONS[name].storageLayer
   const old = originalNames.get(name)
   const entries = isRecord(settings) ? settings[layer] : undefined
   return ['layerSettings', layer, old && isRecord(entries) && Object.hasOwn(entries, old) ? old : name]
@@ -46,7 +41,7 @@ export function readLayerSettings(value: unknown): Record<string, unknown> {
     for (const [key, entry] of Object.entries(settings)) {
       const name = parameterName(key)
       if (!name) continue
-      const expected = ENGINE_PARAM_LAYERS[name]
+      const expected = ENGINE_PARAM_DEFINITIONS[name].storageLayer
       if (expected !== layer) invalid(`${key} 必须位于 layerSettings.${expected}`)
       if (entry === null || entry === undefined) continue
       params[name] = entry

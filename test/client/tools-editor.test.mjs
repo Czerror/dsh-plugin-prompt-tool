@@ -5,6 +5,9 @@ import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
 import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
 import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
+import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
+
+const t = key => PROMPT_TOOL_DICTS.en[key]
 
 test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
   const inspect = definition => {
@@ -42,7 +45,7 @@ test('能力编辑在其他入口继续时，旧保存回执只确认发起保�
   first.beginRead()(baseline)
   const original = { use: 'official.filesystem', options: {} }
   first.edit([original])
-  const sent = first.beginWrite(false)
+  const sent = first.beginWrite(false, t)
   const reopened = capabilityEditor(workspace, 'module')
   reopened.beginRead()(baseline)
   const current = [{ ...original, tools: ['read'] }]
@@ -56,7 +59,7 @@ test('能力编辑在其他入口继续时，旧保存回执只确认发起保�
   assert.equal(again.draft.revision, 'saved')
   assert.equal(again.saved, false)
   assert.equal(again.publication.pending, true)
-  const retry = again.beginWrite(true)
+  const retry = again.beginWrite(true, t)
   assert.equal(retry.revision, 'saved')
   assert.equal(retry.capabilities, undefined)
   again.commit(retry, saved, { pending: false })
@@ -76,7 +79,7 @@ test('能力编辑遇到读写失败和外部更新时保留输入，发布只�
   editor.beginRead()(initial)
   const row = { use: 'official.subagent', options: { modelDiscovery: 'false' } }
   editor.edit([row])
-  const sent = editor.beginWrite(false)
+  const sent = editor.beginWrite(false, t)
   assert.deepEqual(sent.capabilities[0].with, { modelDiscovery: false })
   const latest = [{ ...row, mode: 'inherit' }]
   editor.edit(latest)
@@ -84,28 +87,28 @@ test('能力编辑遇到读写失败和外部更新时保留输入，发布只�
   assert.equal(editor.error, '')
   editor.beginRead(true)(undefined, 'read failed')
   assert.deepEqual(editor.draft.entries, latest)
-  const inheriting = editor.beginWrite(false)
+  const inheriting = editor.beginWrite(false, t)
   assert.deepEqual(inheriting.capabilities, [{ use: row.use, mode: 'inherit' }])
   const foreign = { ...initial, revision: 'foreign', capabilities: [{ use: 'official.web' }] }
   editor.beginRead()(foreign)
   editor.commit(inheriting, { ...initial, revision: 'persisted' }, { pending: true })
   assert.equal(editor.conflict, true)
   assert.equal(editor.snapshot.revision, 'foreign')
-  assert.equal(editor.beginWrite(true), undefined)
-  assert.equal(editor.beginWrite(false), undefined)
+  assert.equal(editor.beginWrite(true, t), undefined)
+  assert.equal(editor.beginWrite(false, t), undefined)
   editor.edit(editor.draft.entries, true)
-  const write = editor.beginWrite(false)
+  const write = editor.beginWrite(false, t)
   assert.equal(write.revision, 'foreign')
   const accepted = { ...initial, revision: 'accepted', capabilities: write.capabilities }
   editor.commit(write, accepted, { pending: true })
   assert.equal(poolDirty(workspace, 'module'), false)
   editor.beginRead()(accepted)
-  editor.reject(editor.beginWrite(true), 'publish failed')
+  editor.reject(editor.beginWrite(true, t), 'publish failed')
   assert.equal(editor.publication.pending, true)
   editor.beginRead()(foreign)
-  assert.equal(editor.beginWrite(true), undefined)
+  assert.equal(editor.beginWrite(true, t), undefined)
   editor.edit([{ use: 'official.filesystem', options: { readLimit: ' ' } }])
-  assert.throws(() => editor.beginWrite(false))
+  assert.throws(() => editor.beginWrite(false, t), error => error instanceof TypeError && !/\p{Script=Han}/u.test(error.message))
   assert.equal(poolDirty(workspace, 'module'), true)
 })
 

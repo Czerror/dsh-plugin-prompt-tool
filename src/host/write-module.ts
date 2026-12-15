@@ -1,23 +1,30 @@
 import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
-import { MODULE_DEFINITION_FILE, modulesDir } from './paths.ts'
+import { MODULE_DEFINITION_FILE, RULES_DIR, isRulesSwapStage, modulesDir } from './paths.ts'
 import { assertModuleDirectory, assertModuleId, assertModuleTree, setModuleDefinitionId } from './module-install.ts'
 import { validateCustomTools } from './custom-tools.ts'
-import { assertCompositionArray } from './module-composition.ts'
+import { conversionWarnings } from './sillytavern.ts'
+import { validateModuleSource } from './module-composition.ts'
 import { findModuleDir, packageModulesDir, resolveModuleDir } from './module-dirs.ts'
-import { renderComposition } from './module-params.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, readModuleDefinitionExport } from './module-slices.ts'
+import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, materializeModuleDocument, serializeModuleDefinition, withModuleDefinition } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { ModuleWriteError, withModuleLock } from './module-write.ts'
+import { assertUniqueSettings, engineParamPath } from './module-layer-settings.ts'
+import { deleteYamlPath, rulesConflict, withModuleLock } from './module-write.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { installModuleDirectory, leftoverStageWarning } from './module-install-transaction.ts'
 
-export const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
+const LEGACY_ARTIFACTS = ['configs', 'rules.yml', 'agent.cordis.yml', 'custom-tools', 'subagent-tools', 'triggers.yml']
 
-export interface WriteModuleOptions {
+export function isModuleRuntimeArtifact(path: string): boolean {
+  const root = path.split('/')[0]!
+  const lower = root.toLowerCase()
+  return lower === RULES_DIR || LEGACY_ARTIFACTS.includes(lower) || isRulesSwapStage(root)
+}
+
+interface WriteModuleOptions {
   modulesRoot: string
   moduleId: string
   targetModuleId?: string
@@ -29,13 +36,11 @@ export interface WriteModuleOptions {
 function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void, read?: (file: string, encoding: 'utf8') => string): void {
   const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir),
     rules: snapshot.rules, configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-  assertCompositionArray(renderComposition(spec, {}, snapshot.dir, read), spec)
+  validateModuleSource(spec, snapshot.dir, read)
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
-  if (Array.isArray(spec.meta?.stWarnings)) for (const warning of spec.meta.stWarnings) {
-    if (typeof warning === 'string') warn?.(`prompt-tool: ST 导入兼容提示：${warning}`)
-  }
+  if (warn) for (const warning of conversionWarnings(spec)) warn(warning)
 }
 
 function removeLegacyArtifacts(directory: string): void {
@@ -59,10 +64,7 @@ export function buildModuleCandidate(
   const builtin = findModuleDir(packageModulesDir(), basename(source))
   const isBuiltin = builtin !== undefined && resolve(source) === resolve(builtin)
   const renamed = targetId !== basename(source)
-  const includesAsset = (name: string): boolean => {
-    const root = name.toLowerCase()
-    return root !== MODULE_DEFINITION_FILE && root !== 'rules' && !LEGACY_ARTIFACTS.includes(root)
-  }
+  const includesAsset = (name: string): boolean => name.toLowerCase() !== MODULE_DEFINITION_FILE && !isModuleRuntimeArtifact(name)
   const copyAssets = (): void => {
     if (renamed) copyBuiltinModuleAssets(candidate, basename(source))
     for (const entry of readdirSync(source, { withFileTypes: true })) {
@@ -87,14 +89,14 @@ export function buildModuleCandidate(
         || before.mtimeNs !== after.mtimeNs || after.isSymbolicLink()) throw new Error('复制期间模块定义或附件发生变化')
     }
   } else doc = withModuleLock(dirname(source), basename(source), () => {
-    options.checkSource?.(loadModuleDefinition(source))
     const before = directoryVersionOf(source, includesAsset)
     if (before === null) throw new Error('复制来源模块不存在')
-    const definition = readModuleDefinitionExport(source)
+    const snapshot = loadValidatedModuleDefinition(source)
+    options.checkSource?.(snapshot)
+    const definition = serializeModuleDefinition(snapshot)
     copyAssets()
-    if (directoryVersionOf(source, includesAsset) !== before || readModuleDefinitionExport(source).revision !== definition.revision) {
-      throw new Error('复制期间模块定义或附件发生变化')
-    }
+    if (directoryVersionOf(source, includesAsset) !== before) throw new Error('复制期间模块定义或附件发生变化')
+    assertModuleDefinitionCurrent(snapshot)
     return parseDocument(definition.text, { logLevel: 'silent' })
   })
   finalizeModuleCandidate(candidate, targetId, doc, agentsText, { ...options, builtinSource: isBuiltin ? builtin : undefined })
@@ -149,7 +151,7 @@ export function writeModule(options: WriteModuleOptions): string {
     build: (candidate) => buildModuleCandidate(candidate, source, targetId, options.agentsInstructionText,
       { checkSource: snapshot => validateModule(snapshot, options.warn) }),
   })
-  if (result.state === 'conflict') throw new ModuleWriteError('模块安装期间目标已变化，未覆盖', 409, 'rules-conflict')
+  if (result.state === 'conflict') throw rulesConflict('模块安装期间目标已变化，未覆盖')
   if (result.state === 'recovery-required') {
     throw new Error(`模块安装失败且恢复失败；原目录保留在 ${result.backupPath}: ${String(result.cause)}`)
   }
@@ -157,4 +159,21 @@ export function writeModule(options: WriteModuleOptions): string {
     options.warn?.(leftoverStageWarning(result.leftoverStage))
   }
   return target
+}
+
+export function saveModuleParams(
+  moduleRoot: string,
+  templateName: string,
+  params: Record<string, unknown>,
+): void {
+  withModuleDefinition(assertModuleDirectory(moduleRoot, templateName), (doc, source) => {
+    assertUniqueSettings(params)
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || key.trim().length === 0) continue
+      const isEmpty = value === '' || (Array.isArray(value) && value.length === 0)
+      const path = engineParamPath(key, source.layerSettings)
+      if (isEmpty) deleteYamlPath(doc, path)
+      else doc.setIn(path, value)
+    }
+  }, { owns: ['layerSettings'] })
 }

@@ -1,20 +1,20 @@
+import { loadPromptTemplates, loadToolTemplates } from '../../host/templates.ts'
+import { readInstructions } from './instructions.ts'
+import { failureReason } from '../../host/module-write.ts'
 import { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } from '../models.ts'
 import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
-import { BRIDGE_ENDPOINTS, type BridgeBootstrapExtras, type BridgeSessionExtras } from '../../shared/bridge-contract.ts'
+import { BRIDGE_ENDPOINTS, type BridgeBootstrapExtras, type BridgeSessionExtras, type BridgeResponse } from '../../shared/bridge-contract.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import {
   declarationsOf,
   declaresAny,
-  instructionOwner,
-  mergeInstructionCards,
   readSessionIdField,
-  resolveInstructionScope,
   type BridgeRuntime,
 } from '../bridge-runtime.ts'
 
 type MetaRuntime = Pick<BridgeRuntime,
-  'scope' | 'register' | 'gate' | 'descriptor' | 'loadEngineMeta' | 'collectDescribeExtras' | 'readParamOverrides' | 'variableView'>
+  'scope' | 'register' | 'gate' | 'descriptor' | 'loadEngineMeta' | 'collectBootstrapExtras' | 'readParamOverrides' | 'variableView'>
 
 export function registerMeta(runtime: MetaRuntime): Array<() => void> {
   return [
@@ -34,8 +34,8 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
       try {
         const deployment = readGlobalLayerSettingsSafe(userModulesDir())
         const meta = await runtime.loadEngineMeta(deployment)
-        const extras = await runtime.collectDescribeExtras(dir, entries, deployment)
-        const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
+        const extras = await runtime.collectBootstrapExtras(dir, entries, deployment)
+        const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
         const variables = dir.length > 0 && declaresAny(declarationsOf(dir), ['variables', 'variablesEnabled'])
           ? runtime.variableView(dir)
           : undefined
@@ -46,13 +46,13 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
           overrides: { overrides: dir.length > 0 ? runtime.readParamOverrides(dir) : {} },
           globalParams: deployment.params,
           ...(variables === undefined ? {} : { variables }),
-          promptConfigs: { promptConfigs: mergeInstructionCards(scope.files) },
-          instructions: { context: scope.context, files: scope.files, owner: instructionOwner() },
+          promptConfigs: { promptConfigs },
+          instructions,
           ...extras,
         } satisfies { ok: true; value: unknown } & BridgeBootstrapExtras & BridgeSessionExtras)
       } catch (error) {
         if (writeLayerSettingsError(tx.write, error)) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = failureReason(error)
         tx.write(500, { ok: false, code: 'bootstrap-failed', message })
       }
     } }),
@@ -64,18 +64,13 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         tx.write(503, { ok: false, code: 'meta-unavailable', message: String(error) })
       }
     } }),
-    runtime.register(BRIDGE_ENDPOINTS.describe, { body: 'none', handle: async (tx) => {
-      const dir = runtime.gate(tx, 'describe').inspect()
-      if (dir === undefined) return
-      const { descriptor, entries } = runtime.descriptor.read()
-      if (descriptor === undefined) {
-        tx.write(404, { ok: false, code: 'settings-not-exposed', message: 'prompt-tool settings namespace is not registered' })
-        return
-      }
+    runtime.register(BRIDGE_ENDPOINTS.templates, { body: 'none', handle: (tx) => {
       try {
-        tx.write(200, { ok: true, value: runtime.descriptor.forTarget(descriptor, dir), ...await runtime.collectDescribeExtras(dir, entries) } satisfies { ok: true; value: unknown } & BridgeSessionExtras)
+        const templates = loadPromptTemplates()
+        const toolTemplates = loadToolTemplates()
+        tx.write(200, { ok: true, value: { templates, toolTemplates } } satisfies BridgeResponse<'templates'>)
       } catch (error) {
-        if (!writeLayerSettingsError(tx.write, error)) throw error
+        tx.write(500, { ok: false, code: 'templates-unavailable', message: failureReason(error) })
       }
     } }),
     runtime.register(BRIDGE_ENDPOINTS.models, { handle: async (tx) => {

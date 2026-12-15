@@ -67,7 +67,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
   const search = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse}
-    feedback={feedback} search={<div className={css.ruleSearchBar}>
+    feedback={feedback} search={<div>
       <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} placeholder={t('rules.moduleSearch')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query.trim()) return
@@ -79,7 +79,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
     </div>} />
 }
 
-export interface RulesWorkspaceProps {
+interface RulesWorkspaceProps {
   store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
@@ -118,9 +118,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const libraryId = useId()
   const libraryToggle = useRef<HTMLButtonElement>(null)
   const allModules = browse.allModules === true
-  const { subscribeEnable, getEnableState, retryEnable } = store.moduleActions
+  const { getEnableState, retryEnable } = store.moduleActions
   const { busy: modulePending, error: enableError, publication: enablePublication, refreshFailed: enableRefreshFailed } =
-    useSyncExternalStore(subscribeEnable, getEnableState, getEnableState)
+    useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const [orderFeedback, setOrderFeedback] = useState('')
   const modules = store.meta.modules ?? []
   const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
@@ -137,7 +137,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     }
     return ids
   }
-  const creationRecoveryIds = useSyncExternalStore(store.subscribeDrafts, creationRecovery, creationRecovery)
+  const creationRecoveryIds = useSyncExternalStore(store.subscribe, creationRecovery, creationRecovery)
   const ownerIds = (moduleFilter ? modules.filter(module => module.id === moduleFilter)
     : allModules ? modules : modules.filter(module => enabledIds.has(module.id) || module.id === diagnosticTarget?.moduleId || module.id === pinnedModule))
     .filter(module => moduleDeclares(modules, module.id, 'rules') !== false).map(module => module.id)
@@ -153,7 +153,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     return (await Promise.all(ownersRef.current.filter(owner => enabledIds.has(owner.moduleId)).map(owner => owner.editor.load(true)))).every(Boolean)
   })
   const recoveryIds = creationRecoveryIds ? creationRecoveryIds.slice(0, -1).split('\0') : []
-  const feedbackOwners = useModuleRuleEditors(store, [...ownerIds, ...recoveryIds])
+  const feedbackOwners = useModuleRuleEditors(store, [...ownerIds, ...recoveryIds], t)
   const owners = recoveryIds.length ? feedbackOwners.slice(0, ownerIds.length) : feedbackOwners
   const diagnosticOwner = owners.find(owner => owner.moduleId === diagnosticTarget?.moduleId)
   const diagnosticEntry = diagnosticOwner?.draft.entries.find(entry => !entry.deleted && (entry.previousId ?? entry.value.id) === diagnosticTarget?.ruleId)
@@ -172,7 +172,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const draft = store.editorDrafts.rules.get(id)
     return draft !== undefined && needsOrderBlock(draft)
   })
-  const blocked = useSyncExternalStore(store.subscribeDrafts, orderBlocked, orderBlocked)
+  const blocked = useSyncExternalStore(store.subscribe, orderBlocked, orderBlocked)
   const sortDisabled = order.busy || modulePending || blocked
   const query = browse.filter.trim().toLowerCase(), view = browse.viewFilter
   const changeFilter = (value: string): void => {

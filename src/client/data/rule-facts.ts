@@ -1,5 +1,5 @@
-import { ruleFacts as engineRuleFacts } from '../../../engine/rule-facts.mjs'
-import type { RuleFacts } from '../../../engine/rule-facts.mjs'
+import { ruleFacts as engineRuleFacts } from '../../engine/rule-facts.ts'
+import type { RuleFacts } from '../../engine/rule-facts.ts'
 import type { RuleDefinition } from '../../shared/rules.ts'
 
 export type { RuleFacts }

@@ -4,6 +4,8 @@
 
 ## 契约入口
 
+从能解析安装包的项目导入 `dsh-plugin-prompt-tool/engine/<路径>.mjs`。下表省略包名前缀。旧技能直接引用的七个物理入口由构建转出，不要另行复制引擎或依赖内部构建文件名。
+
 | 问题 | 从包根查询 |
 | --- | --- |
 | 条件、动作、组合、执行点与宿主控制 | `engine/rule-spec.mjs` 的 `getRuleEditorMeta()`，规则工具返回的 `meta` |

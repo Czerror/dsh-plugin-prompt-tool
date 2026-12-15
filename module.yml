@@ -532,7 +532,7 @@ rules:
 #     mainToolMode: "" # 主会话工具呈现模式；string；native | ptc
 #     subagentToolMode: "" # 子代理工具呈现模式；string；native | ptc
 #     gitBashEnabled: true # 启用 Git Bash 工具；boolean
-#     customToolApprovalKinds: "" # 执行前需用户批准的工具种类；string-list；shell | http | delegate | fs | ask-user
+#     customToolApprovalKinds: "" # 执行前需用户批准的工具类型；string-list；shell | http | delegate | fs | ask-user
 #     gitBashExecutable: "" # Git Bash 可执行文件路径；string
 #     gitBashTimeoutMs: "" # Git Bash 超时毫秒数；number
 #     gitBashMaxOutputBytes: "" # Git Bash 最大输出字节数；number

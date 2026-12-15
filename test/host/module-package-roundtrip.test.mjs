@@ -10,9 +10,9 @@ import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
 const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
-const { materializeModuleDefinition, assertModuleDefinitionFormat, loadValidatedModuleDefinition, readRulesDir } = await import('../../src/host/module-slices.ts')
+const { restoreModuleRules, assertModuleDefinitionFormat, loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
-const { readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+const { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
 const rule = (id, text, extra = {}) => ({ id, enabled: false, then: [{ id: 'inject', kind: 'inject-text', config: { text, ...extra } }] })
@@ -32,30 +32,39 @@ const state = dir => readdirSync(dir).sort()
 
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
   const options = fixture('legacy-params', source('legacy-params', {
-    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' } },
+    rules: [], layerSettings: {
+      'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' },
+      'tool-pipeline': { mainToolMode: 'native' },
+    },
   }))
-  materializeModuleDefinition(options)
+  restoreModuleRules(options)
   const optionsBefore = readModuleCapabilities(options)
   assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.rules'))
+  assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.presentation'))
   assert.ok(!optionsBefore.capabilities.some(entry => entry.use === 'plugin.instruction-hint' && entry.mode !== 'disable'))
+  const request = { action: 'create', capabilityId: 'present-as' }
+  assert.equal(createModuleCapability(options, request).changed, true)
+  assert.deepEqual(loadValidatedModuleDefinition(options).source.capabilities, optionsBefore.capabilities)
+  assert.equal(createModuleCapability(options, request).changed, false)
   const id = 'implicit-capabilities'
   const dir = fixture(id, source(id, {
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },
     customTools: [{ id: 'lookup', description: 'local', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
       execute: { kind: 'fs', action: 'read', path: 'local.md' } }],
   }))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const before = loadValidatedModuleDefinition(dir)
   const current = readModuleCapabilities(dir)
   assert.equal(loadValidatedModuleDefinition(dir).revision, before.revision)
-  assert.deepEqual(new Set(current.capabilities.map(row => row.use)), new Set(['plugin.rules', 'plugin.custom-tools']))
+  assert.deepEqual(new Set(current.capabilities.map(row => row.use)), new Set(['plugin.rules', 'plugin.custom-tools', 'plugin.skill-search']))
   replaceModuleCapabilities(dir, [...current.capabilities, { use: 'official.todo' }], current.revision)
   const saved = loadValidatedModuleDefinition(dir)
   assert.deepEqual(saved.source.modules, before.source.modules)
   assert.deepEqual(saved.source.customTools, before.source.customTools)
   assert.deepEqual(saved.rules, before.rules)
-  assert.throws(() => removeModuleCapability(dir, 'tool-config-engine'))
-  assert.equal(loadValidatedModuleDefinition(dir).revision, saved.revision)
+  assert.equal(removeModuleCapability(dir, 'tool-config-engine').changed, true)
+  assert.deepEqual(loadValidatedModuleDefinition(dir).source.customTools, before.source.customTools)
+  assert.ok(!readModuleCapabilities(dir).capabilities.some(row => row.use === 'plugin.custom-tools'))
 })
 
 test('能力声明独立导入、按版本编辑并从具名定义导出，拒绝非法来源和过期覆盖', async () => {
@@ -65,6 +74,12 @@ test('能力声明独立导入、按版本编辑并从具名定义导出，拒�
   await install([{ path: 'module.yml', content: `id: ${id}\ncapabilities:\n  - use: official.filesystem # keep-read-note\n    tools: [read]\n` }], id)
   const dir = join(moduleRoot, id)
   assert.deepEqual(loadValidatedModuleDefinition(dir).source.capabilities, capabilities)
+  const request = { action: 'create', capabilityId: 'present-as' }
+  assert.equal(createModuleCapability(dir, request).changed, true)
+  assert.equal(createModuleCapability(dir, request).changed, false)
+  assert.deepEqual(readModuleCapabilities(dir).capabilities, [...capabilities, { use: 'plugin.presentation' }])
+  assert.equal(removeModuleCapability(dir, request.capabilityId).changed, true)
+  assert.deepEqual(readModuleCapabilities(dir).capabilities, capabilities)
   assert.throws(() => moduleImportPreview(moduleRoot, files({ modules: [], capabilities: [{ use: './evil' }] }), {}))
   const added = editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions, edits: [{ previousId: null, rule: rule('first', 'ONE') }] })
   editModuleRuleContent(dir, { previousId: 'first', rule: rule('first', 'TWO') }, added.revisions)
@@ -99,7 +114,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const rootOnly = fixture('root-only')
   const rootSource = readFileSync(join(rootOnly, 'module.yml'), 'utf8')
   const slicesOnly = fixture('slices-only', source('slices-only', { rules: [rule('hello', 'USER EDIT')] }))
-  materializeModuleDefinition(slicesOnly)
+  restoreModuleRules(slicesOnly)
   unlinkSync(join(slicesOnly, 'module.yml'))
   const rulePath = join(slicesOnly, 'rules', 'hello.yml')
   const originalRule = readFileSync(rulePath, 'utf8')
@@ -134,7 +149,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.equal(readFileSync(damagedStage, 'utf8'), 'BROKEN STAGE')
   assert.deepEqual(seeded.created, [healthy], '健康模块继续播种')
   assert.deepEqual(parse(readFileSync(join(moduleRoot, healthy, 'module.yml'), 'utf8')), source(healthy))
-  assert.equal(readRulesDir(rootOnly).contents[0].then[0].config.text, 'SOURCE')
+  assert.equal(loadValidatedModuleDefinition(rootOnly).rules[0].then[0].config.text, 'SOURCE')
   assert.equal(readFileSync(join(rootOnly, 'module.yml'), 'utf8'), rootSource)
   assert.match(readFileSync(join(slicesOnly, 'module.yml'), 'utf8'), /USER EDIT/)
   assert.equal(readFileSync(rulePath, 'utf8'), originalRule)
@@ -155,7 +170,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
       else: [{ id: 'fallback', kind: 'request-retry', templateFile: './assets/notice.txt' }] }],
   }] })
   writeFileSync(join(dir, 'module.yml'), '# owner comment\n' + JSON.stringify(spec))
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   const rootDefinition = readFileSync(join(dir, 'module.yml'), 'utf8')
   const read = readModuleRules(dir)
   spec.rules[0].then[0].config.text = 'COMMITTED'
@@ -221,12 +236,12 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     const installedRoot = readFileSync(join(copied, 'module.yml'), 'utf8')
     assert.equal(parse(installedRoot).id, id)
     assert.match(installedRoot, /EXTERNAL/)
-    const restored = readRulesDir(copied)
-    assert.equal(restored.contents[0].id, 'hello')
-    assert.deepEqual(restored.contents[0].then, spec.rules[0].then)
-    assert.deepEqual(restored.contents[0].else, spec.rules[0].else)
-    assert.equal(restored.settings.hello.enabled, false)
-    assert.equal(restored.settings.hello.order, 40)
+    const restored = loadValidatedModuleDefinition(copied)
+    assert.equal(restored.rules[0].id, 'hello')
+    assert.deepEqual(restored.rules[0].then, spec.rules[0].then)
+    assert.deepEqual(restored.rules[0].else, spec.rules[0].else)
+    assert.equal(restored.rules[0].enabled, false)
+    assert.equal(restored.configOrder.hello, 40)
     assert.deepEqual(restored.variables, { owner: 'Mia' })
     assert.equal(restored.variablesEnabled, false)
     assert.equal(readFileSync(join(copied, 'assets', 'notice.txt'), 'utf8'), 'NEW TEMPLATE')
@@ -238,6 +253,69 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const withManifest = [...files, { path: 'prompt-tool-package.json', content: JSON.stringify(manifest) }]
   await assert.rejects(expandModuleSource([...withManifest, { path: 'extra.txt', content: 'undeclared' }]), /集合/)
   await assert.rejects(expandModuleSource(withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file)), /摘要/)
+})
+
+test('中断交换先恢复原规则，保留已提交目录，备份有歧义或越界时拒绝回退旧根', () => {
+  const root = join(home, 'swap-recovery')
+  const dir = join(root, 'interrupted')
+  const rules = join(dir, 'rules')
+  const stage = join(dir, '.rules-swap-ABC123')
+  const backup = join(stage, 'previous')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify(source('interrupted')))
+  restoreModuleRules(dir)
+  mkdirSync(stage)
+  fs.cpSync(rules, join(stage, 'rules'), { recursive: true })
+  const file = join(rules, 'hello.yml')
+  const latest = readFileSync(file, 'utf8').replace('SOURCE', 'LATEST')
+  writeFileSync(file, latest)
+  fs.renameSync(rules, backup)
+  ensureModuleSeed(root)
+  assert.equal(readFileSync(file, 'utf8'), latest)
+
+  const stale = join(dir, '.rules-swap-DEF456')
+  mkdirSync(stale)
+  fs.cpSync(rules, join(stale, 'previous'), { recursive: true })
+  writeFileSync(file, latest.replace('LATEST', 'COMMITTED'))
+  restoreModuleRules(dir)
+  assert.equal(readModuleRules(dir).rules[0].then[0].config.text, 'COMMITTED')
+
+  const outside = join(home, 'outside-rules')
+  fs.renameSync(rules, outside)
+  if (existsSync(stale)) fs.renameSync(stale, join(home, 'previous-swap'))
+  const linked = join(dir, '.rules-swap-GHI789')
+  fs.cpSync(outside, join(linked, 'rules'), { recursive: true })
+  symlinkSync(outside, join(linked, 'previous'), 'junction')
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
+  assert.match(readFileSync(join(outside, 'hello.yml'), 'utf8'), /COMMITTED/)
+
+  fs.renameSync(linked, join(home, 'linked-swap'))
+  const broken = join(dir, '.rules-swap-PQR678')
+  const previous = join(broken, 'previous')
+  fs.cpSync(outside, join(broken, 'rules'), { recursive: true })
+  fs.cpSync(outside, previous, { recursive: true })
+  const settings = join(previous, '_settings.yml')
+  const original = readFileSync(settings, 'utf8')
+  writeFileSync(settings, original.replace('interrupted', 'foreign'))
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
+  writeFileSync(settings, original)
+  writeFileSync(join(previous, 'hello.yml'), 'id: hello\n')
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
+  assert.match(readFileSync(join(broken, 'rules', 'hello.yml'), 'utf8'), /COMMITTED/)
+  unlinkSync(join(previous, 'hello.yml'))
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
+  assert.match(readFileSync(join(broken, 'rules', 'hello.yml'), 'utf8'), /COMMITTED/)
+  fs.renameSync(broken, join(home, 'broken-swap'))
+  for (const name of ['.rules-swap-JKL012', '.rules-swap-MNO345']) {
+    fs.cpSync(outside, join(dir, name, 'rules'), { recursive: true })
+    fs.cpSync(outside, join(dir, name, 'previous'), { recursive: true })
+  }
+  assert.throws(() => restoreModuleRules(dir))
+  assert.equal(existsSync(rules), false)
 })
 
 test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引用按值展开', async () => {
@@ -378,9 +456,9 @@ test('同名包内模板回退只接受缺失资产，用户覆盖和包内变�
   syncBuiltinESMExports()
   try {
     writeFileSync(packageDefinition, JSON.stringify({ id: 'other-module' }))
-    assert.throws(() => materializeModuleDefinition(dir), /身份不匹配/)
+    assert.throws(() => restoreModuleRules(dir), /身份不匹配/)
     writeFileSync(packageDefinition, JSON.stringify({ id }))
-    materializeModuleDefinition(dir)
+    restoreModuleRules(dir)
     loadValidatedModuleDefinition(dir)
     assertModuleDefinitionFormat(dir)
     mkdirSync(join(dir, 'assets'))
@@ -412,7 +490,7 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   const id = 'data-keep', dir = fixture(id)
   mkdirSync(join(dir, 'data'))
   writeFileSync(join(dir, 'data', 'ledger.jsonl'), 'OLD LEDGER\n')
-  materializeModuleDefinition(dir)
+  restoreModuleRules(dir)
   writeFileSync(join(dir, 'module.yml'), 'BROKEN EXCHANGE SOURCE')
 
   const preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })
@@ -429,6 +507,46 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   await installModulePackage(moduleRoot, packaged, { ...credentials(overwritePreview), overwrite: true })
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'ledger.jsonl'), 'utf8'), 'OLD LEDGER\n', '旧账本不被覆盖')
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'new.txt'), 'utf8'), 'PACKAGED NEW', '包内只补缺失')
+})
+
+test('未挂载的旧模块保护两种账本路径，读取和受控追加不创建第二账本', async () => {
+  const { appendModuleLine } = await import('../../src/host/module-files.ts')
+  const { readSoulLedgerProjection, appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  const { previewModuleDataImport, applyModuleDataImport } = await import('../../src/host/module-data-import.ts')
+  const id = 'ledger-compat', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
+  restoreModuleRules(dir)
+  const legacy = '02-墨.jsonl', canonical = '02-soul.jsonl'
+  const oldFile = join(dir, 'data', legacy), newFile = join(dir, 'data', canonical)
+  const row = JSON.stringify({ t: '2026-01-01', by: 'owner', type: 'fact', text: 'original' }) + '\n'
+  mkdirSync(join(dir, 'data'))
+  writeFileSync(oldFile, row)
+  for (const name of [legacy, canonical]) assert.throws(() => appendModuleLine(dir, 'data/' + name, 'outside'))
+  assert.equal(readSoulLedgerProjection(dir).total, 1)
+  appendSoulLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
+  assert.equal(readSoulLedgerProjection(dir).total, 2)
+  assert.equal(existsSync(newFile), false)
+  const sourceDirectory = join(home, 'legacy-source')
+  mkdirSync(sourceDirectory)
+  writeFileSync(join(sourceDirectory, legacy), row)
+  const input = { moduleId: id, sourceDirectory, paths: [legacy] }
+  assert.throws(() => previewModuleDataImport(dir, input))
+  writeFileSync(newFile, row)
+  assert.throws(() => readSoulLedgerProjection(dir))
+  assert.throws(() => appendSoulLedger(dir, { type: 'fact', text: 'refused' }, { sessionId: 'owner' }))
+  assert.equal(readFileSync(newFile, 'utf8'), row)
+  const target = fixture('ledger-target', source('ledger-target', { modules: undefined, capabilities: [{ use: 'plugin.soul-ledger' }] }))
+  restoreModuleRules(target)
+  for (const name of [legacy, canonical]) {
+    assert.throws(() => moduleImportPreview(moduleRoot, [
+      { path: 'module.yml', content: JSON.stringify(source('nested-ledger')) },
+      { path: 'data/' + name + '/note', content: 'reserved' },
+    ], { targetId: 'nested-ledger' }))
+  }
+  const request = { ...input, moduleId: 'ledger-target' }
+  const preview = previewModuleDataImport(target, request)
+  applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })
+  assert.equal(readFileSync(join(target, 'data', canonical), 'utf8'), row)
+  assert.equal(existsSync(join(target, 'data', legacy)), false)
 })
 
 test('覆盖安装拒绝 data/ 内的链接', async () => {

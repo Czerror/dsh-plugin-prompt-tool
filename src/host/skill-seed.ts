@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { userSkillsDir } from './paths.ts'
 
-export function packageSkillsDir(): string {
+function packageSkillsDir(): string {
   const candidates = [
     new URL('../skills/', import.meta.url),
     new URL('../../skills/', import.meta.url),

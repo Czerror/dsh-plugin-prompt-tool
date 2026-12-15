@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
+import { revisionOf as digest } from './module-write.ts'
 import { cpSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { assertSafeRelativePath } from '../shared/asset-path.ts'
+import { assertSafeRelativePath } from './asset-path.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { assertModuleDirectory, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { isEditableModuleDir } from './module-dirs.ts'
@@ -10,6 +10,7 @@ import { directoryVersionOf } from './preview-revision.ts'
 import { MAX_DATA_FILE_BYTES } from './module-files.ts'
 import { readModuleManifest } from './module-manifest.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
+import { importResourcePath } from './capability-resources.ts'
 
 export interface ModuleDataImportRequest {
   moduleId: string
@@ -20,8 +21,6 @@ export interface ModuleDataImportRequest {
 }
 
 interface DataImportEntry { source: string; path: string; kind: 'file' | 'dir'; state: 'create' | 'skip' | 'conflict'; bytes: number }
-const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
-const dataPath = (path: string): string => 'data/' + (path === '02-墨.jsonl' ? '02-soul.jsonl' : path)
 
 function prepare(moduleDir: string, input: ModuleDataImportRequest) {
   if (!input || typeof input !== 'object' || Array.isArray(input)
@@ -45,14 +44,11 @@ function prepare(moduleDir: string, input: ModuleDataImportRequest) {
   const selected: { source: string; path: string; kind: 'file' | 'dir' }[] = manifest
     ? [...manifest.dirs.map(path => ({ source: path, path, kind: 'dir' as const })),
       ...manifest.files.map(file => ({ source: file.from, path: file.to, kind: 'file' as const }))]
-    : input.paths!.map(path => ({ source: path, path: dataPath(path), kind: 'file' as const }))
+    : input.paths!.map(path => ({ source: path, path: 'data/' + path, kind: 'file' as const }))
   if (selected.length > MAX_ASSET_FILES) throw new Error('来源文件超过数量上限')
-  const files = selected.map(({ source: path, path: targetPath, kind }) => {
+  const files = selected.map(({ source: path, path: destination, kind }) => {
     assertSafeRelativePath(path)
-    assertSafeRelativePath(targetPath)
-    if (targetPath === 'data/02-soul.jsonl' && modulePathExists(join(dir, 'data', '02-墨.jsonl'))) {
-      throw new Error('目标已有旧账本 data/02-墨.jsonl，请先显式核对并迁移，拒绝创建第二账本')
-    }
+    const targetPath = importResourcePath(dir, assertSafeRelativePath(destination))
     const key = targetPath.normalize('NFC').toLowerCase()
     if (seen.has(key)) throw new Error('重复或冲突的目标路径：' + targetPath)
     seen.add(key)

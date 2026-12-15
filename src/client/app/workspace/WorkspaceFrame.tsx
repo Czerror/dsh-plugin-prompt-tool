@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
+import ui from '../../ui/controls.module.css'
 import css from './PromptWorkspace.module.css'
 
 export function WorkspaceFrame(props: {
@@ -12,7 +13,7 @@ export function WorkspaceFrame(props: {
   const { store, t } = props
   const loadingInitial = store.loading && store.meta.layers.length === 0
   const loadFailed = !store.loading && store.meta.layers.length === 0 && store.noticeKind === 'error'
-  return <div className={css.shell} data-d-surface>
+  return <div className={`${css.shell} ${ui.workspaceTheme}`} data-d-surface>
     {store.notice !== '' && <p className={css.surfaceNotice} role="status" title={store.notice}>{store.notice}</p>}
     <main className={css.canvas} data-workspace-canvas>
       <div className={css.surfaceContent} tabIndex={-1} data-workspace-page="features">

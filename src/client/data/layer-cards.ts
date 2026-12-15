@@ -9,9 +9,9 @@ import {
 } from '../../shared/capabilities/module-configuration.ts'
 import { moduleDeclares, moduleFactsOf } from './module-subject.ts'
 
-export type LayerCardKind = 'param' | 'capability' | 'catalogCapability' | 'missingCapability' | 'asset' | 'add'
+type LayerCardKind = 'param' | 'capability' | 'catalogCapability' | 'missingCapability' | 'asset' | 'add'
 
-export interface LayerCard {
+interface LayerCard {
   id: string
   kind: LayerCardKind
 }
@@ -20,7 +20,7 @@ export interface LayerCardView extends LayerCard {
   searchText: string
 }
 
-export const LAYER_ASSET_IDS = ['variables', 'main-model', 'subagent-model', 'custom-tools'] as const
+const LAYER_ASSET_IDS = ['variables', 'main-model', 'subagent-model', 'custom-tools'] as const
 
 export const LAYER_ASSET_SECTIONS: Record<string, readonly string[]> = {
   variables: ['variables', 'variablesEnabled'],

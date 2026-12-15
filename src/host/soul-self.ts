@@ -1,19 +1,20 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { readModuleFile } from './module-files.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
+import { resolveLedgerPath } from './capability-resources.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
 
-export const SOUL_SELF_SOURCE = 'data/SELF.src.md'
-export const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
+const SOUL_SELF_SOURCE = 'data/SELF.src.md'
+const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
 export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
-export const soulContributionTag = (id: string): string => createHash('sha256').update(id).digest('hex')
+export const soulContributionTag = revisionOf
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
-export interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
-export type SoulSelfTemplate = (source: string) => { text: string; revision: string }
+interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
+type SoulSelfTemplate = (source: string) => { text: string; revision: string }
 
 export interface SoulSelfParts {
   identity: string
@@ -84,7 +85,7 @@ function selfInputs(moduleDir: string, template?: SoulSelfTemplate) {
   return { source, renderedSource: rendered?.text ?? source, ledger, version: revisionOf(source) + ':' + ledger.revision + ':' + ledger.pendingVersion + ':' + ledger.initialized + ':' + (rendered?.revision ?? '') }
 }
 
-export function deriveSoulSelf(moduleDir: string, index: SoulIndexStatus = { state: 'unbuilt（未建）' }, budgetBytes = 12288, template?: SoulSelfTemplate) {
+function deriveSoulSelf(moduleDir: string, index: SoulIndexStatus = { state: 'unbuilt（未建）' }, budgetBytes = 12288, template?: SoulSelfTemplate) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const input = selfInputs(moduleDir, template)
     const candidate = renderSelfFacts(input, index, budgetBytes)
@@ -153,7 +154,8 @@ export function refreshSoulSelf(moduleDir: string, index: SoulIndexStatus, optio
 export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = 12288, index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, allowLegacyLedger = true, learning: readonly { text: string; protected: boolean }[] = []): string {
   signal?.throwIfAborted()
   if (!agent?.session?.id) throw new Error('SELF 缺少实际 Agent 身份')
-  for (const path of [SOUL_SELF_SOURCE, 'data/02-soul.jsonl', 'data/02-墨.jsonl']) assertNoModuleLinks(join(moduleDir, path))
+  assertNoModuleLinks(join(moduleDir, SOUL_SELF_SOURCE))
+  resolveLedgerPath(moduleDir)
   let prefix: string
   if (!allowLegacyLedger) {
     const source = readModuleFile(moduleDir, SOUL_SELF_SOURCE).content

@@ -11,7 +11,7 @@ description: 用于编写、导入或审查 DSH Prompt Tool 的模块定义，�
 
 确认实际 `DSH_HOME` 和插件安装根。已安装模块在 `$DSH_HOME/.prompt-tool/modules/<id>/`，启用集合在 `.prompt-tool/config.yml`。已安装的规则正文在 `rules/<ruleId>.yml`，共享设置和模块元数据在 `rules/_settings.yml`，模块变量在 `rules/variables.yml`。当前规则和版本用模块工具读取，完整定义从工作台导出。拟安装的 `module.yml` 的 id 应与目标目录名一致。修改完整定义后，从工作台显式导入。
 
-本技能可能被复制到 `$DSH_HOME/skills/dsh-module/`。下文 `engine/`、`templates/`、`modules/` 都相对**插件包根**。从已加载插件位置或安装信息定位，不能按技能目录或默认 profile 推算。随包技能只补缺失，已有用户副本要在授权范围内比对更新。
+本技能可能被复制到 `$DSH_HOME/skills/dsh-module/`。从已加载插件位置或安装信息定位**插件包根**，不要按技能目录或默认 profile 推算。`templates/`、`modules/` 相对包根；引擎通过包导出查询，见 [契约入口](reference.md#契约入口)。随包技能只补缺失，已有用户副本要在授权范围内比对更新。
 
 按任务读取 [reference.md](reference.md) 对应章节：
 
@@ -59,7 +59,7 @@ rules:
 
 已有规则优先用 `module_rules_read({ moduleId })` 取得完整树、版本和当前目录。向 `module_rules_edit` 提交完整规则候选及 `expectedRevisions`，先用 `validateOnly: true` 校验。工具参数以实际 schema 为准。
 
-离线核对规则可用包内 `engine/rule-spec.mjs` 的 `compileRules(module.rules, { moduleId: module.id })`。它只校验规则数组，不验证完整模块、资产可读性或运行依赖。有模板文件时还需按该函数的 `promptConfigOptions` 提供实际模块根。完整模块走工作台或导入候选校验。
+离线核对规则可用包导出 `dsh-plugin-prompt-tool/engine/rule-spec.mjs` 的 `compileRules(module.rules, { moduleId: module.id })`。它只校验规则数组，不验证完整模块、资产可读性或运行依赖。有模板文件时还需按该函数的 `promptConfigOptions` 提供实际模块根。完整模块走工作台或导入候选校验。
 
 保存时保留正文与启停的独立版本：关闭规则标记 `settingsChanged`，显式启用用 `activateRuleId`，整规则删除用 `rule: null`。版本冲突先重读，不重放旧写入。
 

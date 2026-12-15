@@ -1,14 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { MODULE_ID_PARAM } from '../host/module-tool-target.ts'
-import type { ModuleToolHost } from '../host/module-tool-target.ts'
+import { MODULE_ID_PARAM } from './module-tool-target.ts'
+import type { ModuleToolHost } from './module-tool-target.ts'
 import { markSoulState, readSoulState } from '../host/soul-state.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
-import { SOUL_SELF_SERVICE } from '../../engine/service-names.mjs'
+import { SOUL_SELF_SERVICE } from '../engine/service-names.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 type Observation = string | number | boolean | null | Observation[] | { [key: string]: Observation }

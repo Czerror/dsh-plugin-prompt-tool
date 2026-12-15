@@ -1,10 +1,6 @@
 export const CARDS_ZH = {
   'card.instructionLength': '{count} 字符',
   'card.instructionSaved': '已保存',
-  'modelRoute.idle.main': '未设置：选择模型（留空 = 继承当前会话）',
-  'modelRoute.idle.subagent': '未设置：选择模型（留空 = 继承子代理当前请求）',
-  'modelRoute.idle.host': '未设置：选择模型（当前继承宿主默认 {model}）',
-
 
   'customTools.aria': '自定义工具',
   'customTools.fieldsAria': '自定义工具配置',
@@ -108,9 +104,6 @@ export const CARDS_ZH = {
   'importPreview.pickGroup': '请选择顺序组',
   'importPreview.needsGroup': '{source} 含多个 prompt_order 分组，无法确定使用哪个角色：先选择顺序组，确认后会重新预览。',
   'importPreview.groupOption': '角色 {id}（{entries} 条）',
-  'importPreview.confirm': '确认导入',
-  'importPreview.cancel': '取消预览',
-  'importPreview.noReport': '该来源没有可转换的 SillyTavern 内容，确认后按原样导入',
   'importPreview.stale': '预览已过期（文件、顺序组或目标已变化），请重新预览后再导入',
   'assetImport.moduleTitle': '导入模块',
   'assetImport.select': '选择来源',
@@ -154,7 +147,7 @@ export const CARDS_ZH = {
   'assetImport.overwriteTitle': '确认更新“{name}”',
   'assetImport.back': '返回检查',
   'assetImport.done': '完成',
-  'assetImport.cancel': '取消',
+  'assetImport.readFailed': '读取文件失败：{name}',
   'assetImport.end': '结束本次导入',
   'assetImport.skip': '跳过这张',
   'assetImport.reselect': '重新选择',
@@ -187,9 +180,6 @@ export const CARDS_ZH = {
 export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'card.instructionLength': '{count} chars',
   'card.instructionSaved': 'Saved',
-  'modelRoute.idle.main': 'Not set: choose a model (blank inherits the current session)',
-  'modelRoute.idle.subagent': 'Not set: choose a model (blank inherits the current subagent request)',
-  'modelRoute.idle.host': 'Not set: choose a model (currently inheriting host default {model})',
 
   'customTools.aria': 'Custom tools',
   'customTools.fieldsAria': 'Custom tool configuration',
@@ -293,9 +283,6 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'importPreview.pickGroup': 'Pick an order group',
   'importPreview.needsGroup': '{source} contains several prompt_order groups, so the character cannot be determined: pick an order group and the preview runs again.',
   'importPreview.groupOption': 'Character {id} ({entries} entries)',
-  'importPreview.confirm': 'Confirm import',
-  'importPreview.cancel': 'Cancel preview',
-  'importPreview.noReport': 'No SillyTavern content to convert in this source; confirm to import as-is',
   'importPreview.stale': 'Preview is stale (file, order group or target changed); preview again',
   'assetImport.moduleTitle': 'Import module',
   'assetImport.select': 'Select source',
@@ -339,7 +326,7 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'assetImport.overwriteTitle': 'Confirm updating “{name}”',
   'assetImport.back': 'Back to review',
   'assetImport.done': 'Done',
-  'assetImport.cancel': 'Cancel',
+  'assetImport.readFailed': 'Failed to read file: {name}',
   'assetImport.end': 'End this import',
   'assetImport.skip': 'Skip this card',
   'assetImport.reselect': 'Choose again',

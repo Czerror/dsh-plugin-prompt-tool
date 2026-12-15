@@ -1,3 +1,4 @@
+import { failureReason } from '../host/module-write.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelReasoningView } from '../shared/bridge-contract.ts'
 
@@ -24,7 +25,7 @@ export function detectModels(ctx: Context): ModelDetection {
       ...(live.length === 0 ? { error: 'llm 服务未返回任何 provider' } : {}),
     }
   } catch (error) {
-    return { ...empty, error: error instanceof Error ? error.message : String(error) }
+    return { ...empty, error: failureReason(error) }
   }
 }
 
@@ -39,7 +40,6 @@ const catalogCaches = new WeakMap<object, CatalogEntry>()
 const CATALOG_TTL_MS = 600_000
 const MODEL_QUERY_TIMEOUT_MS = 1500
 const REASONING_QUERY_TIMEOUT_MS = 1500
-
 
 const reasoningCache = new WeakMap<object, Map<string, ModelReasoningView | undefined>>()
 const reasoningInflight = new WeakMap<object, Map<string, Promise<ModelReasoningView | undefined>>>()

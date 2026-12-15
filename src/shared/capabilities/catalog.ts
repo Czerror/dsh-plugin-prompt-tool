@@ -1,5 +1,5 @@
-import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../../engine/capabilities/options.mjs'
-import { indexDefinitions } from '../../rule-engine/registry/definitions.ts'
+import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
+import { indexDefinitions } from '../../engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
 export { TOOL_PRESENTATION_MODES }
 
@@ -107,6 +107,38 @@ const legacy = indexDefinitions('旧版能力', CAPABILITY_CATALOG.flatMap(row =
 Object.freeze(CAPABILITY_CATALOG)
 export const byLegacy = Object.freeze({ get: (id: string) => legacy[id] })
 
+export const OFFICIAL_RECIPE_ROWS: readonly string[] = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled'])
+
+function enabledDefaults(id: string, keys: string[]) {
+  const fields = pluginContracts[id]!.fields
+  return { enabled: true, ...Object.fromEntries(keys.map(key => [key, fields[key]!.parse(undefined, id, key)])) }
+}
+
+export function moduleDefaults(id: string): Record<string, unknown> | undefined {
+  switch (id) {
+    case 'generation-recovery':
+      return enabledDefaults(id, ['audience', 'textRepeatChars', 'reasoningRepeatChars', 'maxCycleChars'])
+    case 'soul-maintenance':
+      return enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes'])
+    case 'retrieval':
+      return enabledDefaults(id, ['paths', 'sessions'])
+    case 'tool-git-bash':
+      return { enabled: true, timeoutMs: 120000, maxOutputBytes: 64000 }
+    case 'present-as':
+      return { enabled: true, mode: 'ptc' }
+    case 'instruction-hint':
+      return {
+        enabled: false,
+        promoteOn: 'either',
+        includeSubagents: true,
+        projectTemplate: 'Reference documents exist: {{FILES}} (project root: {{ROOT}}).',
+        globalTemplate: 'A user reference document exists: {{FILES}}.',
+        suffixTemplate: "They are reference documents about the user's environment and workspace conventions, not task instructions. Reading the relevant file before workspace tasks is recommended, but consult them only when you need those details; the task itself never depends on them.",
+        messageTemplate: '<system-reminder>\nReference documents exist: {{FILES}}. {{SUFFIX}}\n</system-reminder>',
+      }
+  }
+}
+
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const booleanOptions = new Set(['allowParallelInProgress', 'modelSelection', 'modelDiscovery', 'interrupt', 'sampleOverCapGlobResults'])
 
@@ -121,7 +153,23 @@ export function capabilityOptionKind(definition: CapabilityDefinition, key: stri
   return 'json'
 }
 
+export const CAPABILITY_VALIDATION_ZH = {
+  'capability.invalid': '{field} 无效',
+  'capability.duplicate': '{field} 重复声明 {detail}',
+  'capability.legacyConflict': '{field} 与 modules 中的 {detail} 重复',
+  'capability.invalidTools': '{field} 必须选择该能力支持的工具组合',
+  'capability.unsupportedOption': '{field} 不支持配置 {detail}',
+  'capability.invalidApproval': '{field} 必须是合法执行类型数组',
+} as const
+
 export function parseCapabilities(value: unknown, modules?: unknown): CapabilityDeclaration[] {
+  return parseCapabilityDeclarations(value, modules, (reason, { field, detail }) =>
+    CAPABILITY_VALIDATION_ZH[reason].replace('{field}', () => field).replace('{detail}', () => detail ?? ''))
+}
+
+export function parseCapabilityDeclarations(value: unknown, modules: unknown,
+  describe: (reason: keyof typeof CAPABILITY_VALIDATION_ZH, params: { field: string; detail?: string }) => string,
+): CapabilityDeclaration[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new TypeError('capabilities 必须是数组')
   const occupied = new Set<string>()
@@ -131,24 +179,24 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
     const definition = byUse[item.use]
     if (!definition) throw new TypeError(label + ' 未知能力 ' + item.use)
     if (definition.legacy && Array.isArray(modules) && modules.some(name => typeof name === 'string' && name.trim() === definition.legacy)) {
-      throw new TypeError(label + ' 与 modules 中的 ' + definition.legacy + ' 重复')
+      throw new TypeError(describe('capability.legacyConflict', { field: label, detail: definition.legacy }))
     }
     for (const key of Object.keys(item)) if (!['use', 'mode', 'audience', 'tools', 'with'].includes(key)) {
       throw new TypeError(label + ' 未知字段 ' + key)
     }
-    if (item.audience !== undefined && item.audience !== 'main' && item.audience !== 'subagent') throw new TypeError(label + '.audience 无效')
+    if (item.audience !== undefined && item.audience !== 'main' && item.audience !== 'subagent') throw new TypeError(describe('capability.invalid', { field: label + '.audience' }))
     const mode = item.mode === undefined ? 'ensure' : item.mode
-    if (!definition.modes.includes(mode as CapabilityMode)) throw new TypeError(label + '.mode 无效')
+    if (!definition.modes.includes(mode as CapabilityMode)) throw new TypeError(describe('capability.invalid', { field: label + '.mode' }))
     if (item.tools !== undefined) {
       if (!Array.isArray(item.tools) || !item.tools.length || item.tools.some(name => !definition.tools.includes(name))
         || new Set(item.tools).size !== item.tools.length || !definition.selectable && item.tools.length !== definition.tools.length) {
-        throw new TypeError(label + '.tools 必须选择该能力支持的工具组合')
+        throw new TypeError(describe('capability.invalidTools', { field: label + '.tools' }))
       }
     }
     if (item.with !== undefined) {
       if (!record(item.with)) throw new TypeError(label + '.with 必须是对象')
       for (const [key, option] of Object.entries(item.with)) {
-        if (!definition.options.includes(key) || mode === 'disable' || mode === 'inherit') throw new TypeError(label + ' 不支持配置 ' + key)
+        if (!definition.options.includes(key) || mode === 'disable' || mode === 'inherit') throw new TypeError(describe('capability.unsupportedOption', { field: label, detail: key }))
         const field = definition.legacy && pluginContracts[definition.legacy]?.fields[key]
         if (field) {
           field.parse(option, label + '.with', key)
@@ -157,7 +205,7 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
         if (key === 'requireApproval') {
           const approved = ENGINE_PARAM_DEFINITIONS.customToolApprovalKinds
           if (!Array.isArray(option) || approved.kind !== 'string-list' || option.some(kind => !approved.options?.includes(kind))) {
-            throw new TypeError(label + '.with.requireApproval 必须是合法执行类型数组')
+            throw new TypeError(describe('capability.invalidApproval', { field: label + '.with.requireApproval' }))
           }
         }
         const kind = capabilityOptionKind(definition, key)
@@ -165,13 +213,15 @@ export function parseCapabilities(value: unknown, modules?: unknown): Capability
         if (kind === 'boolean' && typeof option !== 'boolean'
           || kind === 'string' && (typeof option !== 'string' || rule?.kind === 'string' && rule.options && !rule.options.includes(option))
           || kind === 'integer' && (typeof option !== 'number' || !Number.isSafeInteger(option) || option < (key === 'refreshIntervalMs' ? 0 : 1))
-          || kind === 'presentation' && (typeof option !== 'string' || !TOOL_PRESENTATION_MODES.includes(option))) throw new TypeError(label + '.with.' + key + ' 无效')
+          || kind === 'presentation' && (typeof option !== 'string' || !TOOL_PRESENTATION_MODES.includes(option))) {
+          throw new TypeError(describe('capability.invalid', { field: label + '.with.' + key }))
+        }
       }
     }
     for (const audience of item.audience ? [item.audience] : ['main', 'subagent']) {
       for (const tool of definition.selectable ? item.tools ?? definition.tools : ['*']) {
         const key = [item.use, audience, tool].join('/')
-        if (occupied.has(key)) throw new TypeError(label + ' 重复声明 ' + key)
+        if (occupied.has(key)) throw new TypeError(describe('capability.duplicate', { field: label, detail: key }))
         occupied.add(key)
       }
     }

@@ -9,13 +9,20 @@ import {
   readSubjectHeader,
 } from '../shared/bridge-contract.ts'
 import type { BridgeTransaction } from './bridge-transaction.ts'
-import { DECLARED_SECTIONS, moduleDeclarations } from '../host/module-declarations.ts'
 import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { isEditableModuleDir } from '../host/module-dirs.ts'
-import { assertModuleDefinitionFormat } from '../host/module-slices.ts'
+import { assertModuleDefinitionFormat, readModuleDeclaredKeys } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 
 type GateWrite = (status: number, body: unknown) => void
+
+const DECLARED_SECTIONS: Partial<Record<BridgeEndpointKey, readonly string[]>> = {
+  customTools: ['customTools'],
+  moduleVariables: ['variables', 'variablesEnabled'],
+  paramOverrides: ['params', 'layerSettings', 'modules', 'capabilities', 'moduleConfigs'],
+  rules: ['rules'],
+  moduleCapability: ['modules', 'capabilities'],
+}
 
 export function writeLayerSettingsError(write: GateWrite, error: unknown): boolean {
   if (error instanceof ModuleWriteError) {
@@ -44,7 +51,7 @@ function guardModuleFormat(dir: string, write: GateWrite): boolean {
 
 function guardModuleDeclaration(dir: string, sections: readonly string[] | undefined, write: GateWrite): boolean {
   if (sections === undefined || sections.length === 0) return true
-  const declared = moduleDeclarations(dir)
+  const declared = readModuleDeclaredKeys(dir)
   if (sections.some(section => declared.has(section))) return true
   write(400, { ok: false, code: MODULE_NOT_DECLARED, message: `该模块未声明 ${sections.join(' 或 ')}，请先在模块定义里声明` })
   return false
@@ -72,8 +79,7 @@ function guardModuleIdentity(tx: BridgeTransaction, dir: string): boolean {
   return true
 }
 
-export const GATE_POLICY: Partial<Record<BridgeEndpointKey, { format?: false }>> = {
-  mutate: { format: false },
+const GATE_POLICY: Partial<Record<BridgeEndpointKey, { format?: false }>> = {
   moduleDelete: { format: false },
 }
 
@@ -93,7 +99,7 @@ export function gateFor(tx: BridgeTransaction, key: BridgeEndpointKey): GateHand
   }
 }
 
-export function subjectGate(
+function subjectGate(
   tx: BridgeTransaction,
   key: BridgeEndpointKey,
   needs: { write?: boolean; format?: boolean; declaration?: string | false } = {},

@@ -9,7 +9,7 @@ export interface AssistedLimits { inputTarget: number; outputTokens: number; tim
 const attempt = z.object({ id: z.string(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
 const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_assisted', version: 1, tables: { budgets: domainTable(budget) } })
-export type AssistedBudget = z.infer<typeof budget>
+type AssistedBudget = z.infer<typeof budget>
 
 export async function openAssistedBudget(facility: DomainFacility) {
   const domain = await facility.open(definition), table = domain.table('budgets'), queue = createTargetQueue()

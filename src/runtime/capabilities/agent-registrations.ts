@@ -1,12 +1,13 @@
+import { failureReason } from '../../host/module-write.ts'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { delegateDependencyLookup } from '../../../engine/tool-definition.mjs'
-import { toolScopeReady } from '../../../engine/tool-scope.mjs'
-import { registrationChanges } from '../../rule-engine/execution/registration-changes.ts'
+import { delegateDependencyLookup, type VisibilityObserver } from '../../engine/tool-definition.ts'
+import { toolScopeReady } from '../../engine/tool-scope.ts'
+import { registrationChanges } from '../../engine/execution/registration-changes.ts'
 import type { CapabilityStatus } from '../../shared/bridge-contract.ts'
 import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
 import type { createModuleInitialization } from '../publication/observe-initialization.ts'
-import { isCapabilityDisabled, type CapabilityMount, type CapabilityState, type VisibilityObserver } from './prepare-providers.ts'
+import { isCapabilityDisabled, type CapabilityMount, type CapabilityState } from './prepare-providers.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations, sameProvider, type Registration } from './plan-registrations.ts'
 import { visibleTools } from './official-provider.ts'
@@ -101,6 +102,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
           registeredTools.set(report, capability.tools)
           toolsChanged = true
           return () => {
+            if (slot) slot.ready = false
             registeredTools.delete(report)
             if (registeredTools.size) return
             stopWatching?.()
@@ -136,7 +138,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
     } catch (error) {
       await release(key, current)
       const sourceModuleIds = owners.map(item => item.moduleId)
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = failureReason(error)
       throw Object.assign(new Error(`模块 ${sourceModuleIds.join('、')} 的 ${capability.use} 挂载失败：${reason}`, { cause: error }), { sourceModuleIds })
     }
   }
@@ -155,6 +157,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (refresh) refreshVisibility()
       for (const slot of active.values()) {
         if (!slot.owners.includes(source)) continue
+        if (!slot.ready && slot.failed === undefined && slot.capability.use === 'plugin.skill-search' && !scope.get('skills')) continue
         if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited', 'disabled'].includes(slot.state)) return false
       }
       return true

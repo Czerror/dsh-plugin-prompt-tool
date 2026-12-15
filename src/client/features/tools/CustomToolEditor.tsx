@@ -17,11 +17,11 @@ import featureCss from './tools.module.css'
 const styles = { ...sharedCss, ...featureCss }
 const BUILTIN_TOOL_NAMES = Object.values(MODULE_TOOL_NAMES)
 
-export const KIND_OPTIONS = ['shell', 'http', 'delegate', 'fs', 'ask-user'] as const
-export const FS_ACTIONS = ['read', 'write', 'append', 'list', 'delete'] as const
+const KIND_OPTIONS = ['shell', 'http', 'delegate', 'fs', 'ask-user'] as const
+const FS_ACTIONS = ['read', 'write', 'append', 'list', 'delete'] as const
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] as const
 const SHELLS = ['pwsh', 'powershell', 'cmd', 'sh', 'bash'] as const
-export const SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'null', 'array', 'object', 'json', 'oneOf'] as const
+const SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'null', 'array', 'object', 'json', 'oneOf'] as const
 
 import type { ToolDraft } from '../../data/workspace-drafts.ts'
 export type { ToolDraft }

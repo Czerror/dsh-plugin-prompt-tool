@@ -1,8 +1,8 @@
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
 
-import type { RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
-import { CAPABILITY_CATALOG } from './catalog.ts'
-export { MODULE_TOOL_NAMES } from './catalog.ts'
+import type { RuleLayer as InjectionPoint } from '../../engine/registry/injection-layers.ts'
+import { CAPABILITY_CATALOG, type CapabilityDeclaration } from './catalog.ts'
+export { MODULE_TOOL_NAMES, OFFICIAL_RECIPE_ROWS } from './catalog.ts'
 
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
@@ -14,9 +14,10 @@ export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object
   CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),
 ))
 
-export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../rule-engine/registry/injection-layers.ts'
+export { RULE_LAYER_ORDER as INJECTION_POINT_ORDER, type RuleLayer as InjectionPoint } from '../../engine/registry/injection-layers.ts'
 
 export interface ModuleFacts {
+  declarations?: CapabilityDeclaration[]
   declaredModules: string[] | null
   declaredCapabilities?: readonly string[]
   effectiveModules: string[] | null
@@ -28,18 +29,11 @@ export interface ModuleFacts {
   subagentConfigs?: Record<string, Record<string, unknown>>
 }
 
-export const OFFICIAL_RECIPE_ROWS = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled']) as readonly string[];
-
-export interface ModuleCapability {
+interface ModuleCapability {
   id: string
   moduleKeys: readonly string[]
   rowIds: readonly string[]
   displayLayer: InjectionPoint
-  relatedLayers?: readonly InjectionPoint[]
-  ownSection?: {
-    key: string
-    skeleton: Readonly<Record<string, unknown>>
-  }
 }
 
 export const MODULE_CAPABILITIES: readonly ModuleCapability[] = [
@@ -57,7 +51,7 @@ export interface EngineEditorGroup {
   hook: string
 }
 
-export const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
+const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
   { id: 'prompt-defaults', displayLayer: 'pre-step', hook: 'pre-step' },
   { id: 'persona', displayLayer: 'system-section', relatedLayers: ['runtime-context'], hook: 'system-section' },
   { id: 'variables', displayLayer: 'runtime-context', hook: 'runtime-context' },
@@ -67,25 +61,12 @@ export const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
 ] as const
 
 export const ENGINE_EDITOR_GROUP_MAP: readonly EngineEditorGroup[] = [
-  ...MODULE_CAPABILITIES.map(({ id, displayLayer, relatedLayers }) => ({ id, displayLayer, relatedLayers, hook: displayLayer })),
+  ...MODULE_CAPABILITIES.map(({ id, displayLayer }) => ({ id, displayLayer, hook: displayLayer })),
   ...ENGINE_EDITOR_GROUPS,
 ]
 
-export interface EngineRecipe {
-  id: string
-  capabilities: readonly string[]
-  initialParams?: Readonly<Record<string, unknown>>
-}
-
-export const ENGINE_RECIPES: readonly EngineRecipe[] = []
-
 export function moduleCapability(id: string): ModuleCapability | undefined {
   return MODULE_CAPABILITIES.find((capability) => capability.id === id)
-}
-
-
-export function engineRecipe(id: string): EngineRecipe | undefined {
-  return ENGINE_RECIPES.find((recipe) => recipe.id === id)
 }
 
 export function impliedModulesForParams(

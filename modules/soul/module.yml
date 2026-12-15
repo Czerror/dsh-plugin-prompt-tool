@@ -9,62 +9,56 @@ description: 灵魂架构完整核心：判据、结构化账本、授权检索�
   运行时装配，不依赖预设改装。原项目：https://github.com/cyanwell/dsh-agent-soul
 meta:
   source: manual
-modules:
-  - rule-engine
-  - module-file-tools
-  - module-manifest-tools
-  - module-variable-tools
-  - soul-ledger
-  - retrieval
-  - generation-recovery
-  - soul-maintenance
-moduleConfigs:
-  retrieval:
-    enabled: true
-    paths:
-      - data/02-soul.jsonl
-      - data/SELF.src.md
-      - data/AGENTS.md
-      - data/10-宪章/
-      - data/20-档案/
-      - data/30-状态/
-      - data/40-产物索引/
-      - data/50-日记/
-      - data/60-工具/
-      - data/65-声音/
-      - data/70-收到/
-      - data/75-形象/
-      - data/80-科普/
-      - data/90-历代根会话/
-    sessions: []
-    synonymsFile: assets/retrieval-synonyms.json
-  generation-recovery:
-    enabled: true
-    audience: all
-    recoverEmpty: true
-    silentReasoningChars: 32768
-    mainRecoveryLimit: 3
-    subagentRecoveryLimit: 1
-    maintenanceCompression: false
-    lineRepeatChars: 2048
-    crossCallRepeatChars: 2048
-    maxCycleChars: 512
-  soul-maintenance:
-    enabled: true
-    intervalMs: 60000
-    wake: false
-    audience: all
-    budgetBytes: 12288
-    assistedInputTarget: 4096
-    assistedOutputTokens: 1024
-    assistedTimeoutMs: 20000
-    assistedSessionTokens: 32768
-    assistedSessionMs: 120000
-    assistedBacklogTurns: 3
-    pressureThresholds:
-      - 0.45
-      - 0.6
-      - 0.8
+capabilities:
+  - use: plugin.rules
+  - use: plugin.module-files
+  - use: plugin.module-manifest
+  - use: plugin.module-variables
+  - use: plugin.soul-ledger
+  - use: plugin.retrieval
+    with:
+      paths:
+        - data/02-soul.jsonl
+        - data/SELF.src.md
+        - data/AGENTS.md
+        - data/10-宪章/
+        - data/20-档案/
+        - data/30-状态/
+        - data/40-产物索引/
+        - data/50-日记/
+        - data/60-工具/
+        - data/65-声音/
+        - data/70-收到/
+        - data/75-形象/
+        - data/80-科普/
+        - data/90-历代根会话/
+      sessions: []
+      synonymsFile: assets/retrieval-synonyms.json
+  - use: plugin.generation-recovery
+    with:
+      recoverEmpty: true
+      silentReasoningChars: 32768
+      mainRecoveryLimit: 3
+      subagentRecoveryLimit: 1
+      maintenanceCompression: false
+      lineRepeatChars: 2048
+      crossCallRepeatChars: 2048
+      maxCycleChars: 512
+  - use: plugin.soul-maintenance
+    with:
+      intervalMs: 60000
+      wake: false
+      budgetBytes: 12288
+      assistedInputTarget: 4096
+      assistedOutputTokens: 1024
+      assistedTimeoutMs: 20000
+      assistedSessionTokens: 32768
+      assistedSessionMs: 120000
+      assistedBacklogTurns: 3
+      pressureThresholds:
+        - 0.45
+        - 0.6
+        - 0.8
 order: 10
 variables:
   # 状态键由本模块声明；引擎只按普通模块变量处理，不认 soul 前缀。
