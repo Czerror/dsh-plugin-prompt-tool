@@ -23,13 +23,14 @@ export interface ModuleFactsPort extends StoreSubscription {
 
 export interface DraftsPort extends StoreSubscription {
   editorDrafts: WorkspaceDrafts
+  mountEditor(resource: object, refresh: () => void): () => void
   getDraftRevision: (moduleId?: string) => number
   publishDrafts: (moduleId?: string) => void
 }
 
 export interface ParamsPort {
   moduleParamsOf: (moduleId: string) => ParamSnapshot
-  ensureModuleParams: (moduleId: string) => void
+  openParams: (moduleId?: string) => () => void
   setModuleParam: (moduleId: string, key: SharedParamKey, value: unknown) => void
   persistParamOverrides: (moduleId: string) => Promise<void>
   globalParams: ParamSnapshot
@@ -42,7 +43,7 @@ export interface ParamsPort {
 
 export interface VariablesPort {
   moduleVariables: (moduleId: string) => ModuleVariablesView
-  ensureModuleVariables: (moduleId: string) => void
+  openModuleVariables: (moduleId: string, scope: ModuleVariableScope) => (() => void) | undefined
   setModuleVariablesScope: (moduleId: string, scope: ModuleVariableScope) => void
   setModuleVariables: (moduleId: string, value: Record<string, string>) => void
   setModuleVariablesEnabled: (moduleId: string, value: boolean) => void

@@ -3,6 +3,7 @@ import type { PromptToolTranslate } from '../locales.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { acceptPublication, beginLatest, isLatest, refreshOnly } from './resource-track.ts'
+import { deepEqual } from './dirty-state.ts'
 
 export const createToolsEditorDraft = (): ToolsEditorDraft => ({
   tools: [], saved: [], fields: new Map(), loaded: false, error: '', saving: false, latest: 0,
@@ -63,16 +64,22 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       changed()
       return true
     }
+    const selected = draft.selected === undefined ? undefined : draft.tools[draft.selected]?.id
     draft.tools = (result.value.customTools ?? []).map(asToolDraft)
+    if (selected !== undefined) {
+      const index = draft.tools.findIndex(tool => tool.id === selected)
+      draft.selected = index < 0 ? undefined : index
+    }
     draft.saved = draft.tools
     draft.loaded = true
     draft.error = ''
     changed()
     return true
   }
-  const load = async (): Promise<boolean> => {
+  const load = async (refresh = false): Promise<boolean> => {
     if (draft.saving) return false
-    if (draft.loaded) return true
+    if (draft.loaded && !refresh) return true
+    if (refresh && (draft.publicationPending || fieldsDiffer(draft) || !deepEqual(draft.tools, draft.saved))) return false
     const request = deps.reader.load()
     if (request === undefined) {
       draft.loaded = true
