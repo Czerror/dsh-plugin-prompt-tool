@@ -155,7 +155,7 @@ export function useModuleConfigOrder(t: PromptToolTranslate, reloadConfigs?: () 
   const [session] = useState(() => createModuleConfigOrderSession({
     t,
     reloadConfigs,
-    request: (body) => bridgeCall('moduleConfigOrder', body),
+    request: (body) => bridgeCall(t, 'moduleConfigOrder', body),
   }))
   useEffect(() => { session.update({ t, reloadConfigs }) })
   useEffect(() => () => { session.dispose() }, [session])

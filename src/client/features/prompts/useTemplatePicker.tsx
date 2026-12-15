@@ -12,7 +12,7 @@ import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import { INJECTION_POINT_ORDER } from '../../../shared/capabilities/module-configuration.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
-import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from '../../ui/TemplatePicker.tsx'
+import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from './TemplatePicker.tsx'
 
 type ToolTemplateEntry = TemplateEntry<Record<string, unknown>>
 
@@ -60,9 +60,9 @@ function useTemplatePicker(
   const loadTemplates = async (): Promise<void> => {
     if (templates.length > 0) return
     try {
-      const res = await bridgeCall('templates')
+      const res = await bridgeCall(t, 'templates')
       if (!res.ok) {
-        onNotice('error', t('templates.loadFailed', { reason: res.message ?? 'settings bridge unavailable' }))
+        onNotice('error', t('templates.loadFailed', { reason: res.message ?? t('store.bridgeUnavailable') }))
         return
       }
       if (!Array.isArray(res.value.templates)) {
@@ -144,7 +144,7 @@ export function useTemplateCreate(props: {
       } else if (result.localConflict) {
         store.showNotice('error', t('rules.create.localConflict', { id: moduleId }))
       } else if (publication.pending) {
-        store.showNotice('error', `${t('publication.pending')}：${publication.error ?? '请重试'}`)
+        store.showNotice('error', `${t('publication.pending')} ${publication.error ?? t('publication.retry')}`)
       } else {
         store.showNotice('ok', t('templates.inserted', { file, id: createdRuleId }))
       }
@@ -164,7 +164,7 @@ export function useTemplateCreate(props: {
     const moduleId = toolModule.current
     picker.closePicker()
     if (moduleId === undefined) return
-    void insertToolTemplateIntoDraft(store.editorDrafts, moduleId, spec).then((result) => {
+    void insertToolTemplateIntoDraft(store.editorDrafts, moduleId, spec, t).then((result) => {
       if (result === 'duplicate') store.showNotice('error', t('customTools.duplicateId', { id: String(spec.id ?? '') }))
       else if (result === 'failed') store.showNotice('error', t('customTools.loadFailed'))
       else store.showNotice('ok', t('customTools.templateInserted', { id: String(spec.id ?? '') }))
@@ -183,9 +183,9 @@ export function useTemplateCreate(props: {
       existingIds={existingIds}
       newModuleTemplate={BLANK_MODULE_TEMPLATE}
       onPick={(moduleId, newlyCreated) => picker.confirmTarget({ moduleId, newlyCreated }, undefined, picker.targetIntentId)}
-      onCreate={store.createModule === undefined ? undefined : async () => {
+      onCreate={async () => {
         const generation = writeGeneration.current
-        const moduleId = await store.createModule!()
+        const moduleId = await store.createModule()
         if (generation !== writeGeneration.current) return undefined
         return moduleId
       }}

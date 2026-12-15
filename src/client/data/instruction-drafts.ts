@@ -3,6 +3,7 @@ import type {
   InstructionFileStatus,
   InstructionsSnapshot,
 } from '../../shared/instructions.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 
 export interface InstructionDraft {
   fileId: string
@@ -111,6 +112,7 @@ function mergeDraft(draft: InstructionDraft, file: InstructionFileSnapshot, cont
 export function poolFromSnapshot(
   snapshot: InstructionsSnapshot,
   seq: number,
+  t: PromptToolTranslate,
   previous?: InstructionDraftPool,
 ): InstructionDraftPool {
   const base = previous ?? EMPTY_INSTRUCTION_POOL
@@ -121,7 +123,7 @@ export function poolFromSnapshot(
   })
   for (const draft of base.drafts) {
     if (snapshot.files.some((file) => file.fileId === draft.fileId)) continue
-    drafts.push({ ...draft, contextId: null, status: 'missing', saving: false, message: '文件不在当前工作区范围或已不存在' })
+    drafts.push({ ...draft, contextId: null, status: 'missing', saving: false, message: t('instructions.missing') })
   }
   return {
     contextId,
@@ -240,6 +242,7 @@ export function applySaveOutcomes(
   pool: InstructionDraftPool,
   results: readonly InstructionSaveOutcome[],
   requests: ReadonlyMap<string, InstructionSaveRequest>,
+  t: PromptToolTranslate,
 ): InstructionDraftPool {
   let next = pool
   for (const result of results) {
@@ -249,7 +252,7 @@ export function applySaveOutcomes(
       if (request !== undefined) next = applySaveSuccess(next, result.fileId, request, result.revision)
       else next = markDraftSaving(next, result.fileId, false)
     } else {
-      next = applySaveFailure(next, result.fileId, result.message ?? '保存失败', { conflict: result.conflict === true })
+      next = applySaveFailure(next, result.fileId, result.message ?? t('instructions.writeFailed'), { conflict: result.conflict === true })
     }
   }
   return next

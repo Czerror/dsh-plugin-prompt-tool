@@ -9,8 +9,8 @@ type TagInputBaseProps = {
   inlineLabel?: string
   hint?: string
   error?: string
-  placeholder?: string
-  removeLabel?: (tag: string) => string
+  placeholder: string
+  removeLabel: (tag: string) => string
   disabled?: boolean
   hintMode?: 'inline' | 'tooltip'
   onCommit?: () => void
@@ -64,7 +64,7 @@ export function TagInput(props: TagInputProps): ReactNode {
           <span key={`${index}-${tag}`} className={styles.tagChip}>
             <span className={styles.tagChipText}>{tag}</span>
             {!disabled && (
-              <button type="button" className={styles.tagChipRemove} aria-label={removeLabel?.(tag) ?? `移除 ${tag}`}
+              <button type="button" className={styles.tagChipRemove} aria-label={removeLabel(tag)}
                 data-action-hint={props.inlineLabel ? '' : undefined}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => {
@@ -83,7 +83,7 @@ export function TagInput(props: TagInputProps): ReactNode {
           aria-label={label}
           aria-invalid={props.error ? true : undefined}
           aria-describedby={props.error ? `${id}-error` : undefined}
-          placeholder={tags.length === 0 || props.inlineLabel ? (placeholder ?? '输入后回车添加') : undefined}
+          placeholder={tags.length === 0 || props.inlineLabel ? placeholder : undefined}
           disabled={disabled}
           spellCheck={false}
           onCompositionStart={() => { composing.current = true }}

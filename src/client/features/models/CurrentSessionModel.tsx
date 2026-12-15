@@ -14,8 +14,8 @@ export function CurrentSessionModel(props: { store: HostApiPort & ModelsPort & N
   const model = view.selection?.model ?? store.hostDefaultModel?.model ?? ''
   useEffect(() => store.ensureModelReasoning(provider, model), [provider, model, store.ensureModelReasoning, store.modelCatalog])
   const reasoningEffort = view.selection?.reasoningEffort ?? store.hostDefaultModel?.reasoningEffort ?? ''
-  const options = buildModelOptions(store.modelCatalog, provider && model ? [{ provider, model }] : []).filter(option => option.value !== '')
-  const efforts = buildEffortOptions(store.modelReasoning[modelChoiceValue(provider, model)], reasoningEffort)
+  const options = buildModelOptions(store.modelCatalog, provider && model ? [{ provider, model }] : [])
+  const efforts = buildEffortOptions(store.modelReasoning[modelChoiceValue(provider, model)], reasoningEffort, t)
   const select = (change: { provider?: string; model?: string; reasoningEffort?: string }): void => {
     const selection = { provider, model, reasoningEffort, ...change }
     if (!view.selectable || busy || !selection.provider || !selection.model) return

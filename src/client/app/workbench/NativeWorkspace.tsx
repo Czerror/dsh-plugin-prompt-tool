@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
-import type { createPromptToolStore, GlobalWorkspaceStore, PromptToolStore } from '../../data/use-prompt-tool-store.ts'
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import type { createPromptToolStore, PromptToolStore } from '../../data/use-prompt-tool-store.ts'
 import type { PromptToolHostApi } from '../../data/host-api.ts'
 import type { RuleDiagnosticsSession } from '../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { PromptWorkspace } from '../workspace/PromptWorkspace.tsx'
-import type { NativeWorkspaceState } from './native-workspace-state.ts'
+import type { ConfigPageBrowse } from '../workspace/workspace-browse-state.ts'
 import type { NativeWorkbenchRenderProps } from './register-workbench.tsx'
 
 export interface NativeWorkspaceOwner {
-  state: NativeWorkspaceState
+  browse: ConfigPageBrowse
   store: ReturnType<typeof createPromptToolStore>
   diagnostics: RuleDiagnosticsSession
   sessionApi(sessionId?: string): PromptToolHostApi
@@ -17,29 +17,14 @@ export interface NativeWorkspaceOwner {
   subscribeMainSession(listener: () => void): () => void
 }
 
-const documentVisible = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible'
-const subscribeVisibility = (listener: () => void): (() => void) => {
-  document.addEventListener('visibilitychange', listener)
-  return () => document.removeEventListener('visibilitychange', listener)
-}
-
 export function NativeWorkspace(props: NativeWorkbenchRenderProps & { owner: NativeWorkspaceOwner }): ReactNode {
-  const { owner } = props
-  const selectedSession = useSyncExternalStore(owner.subscribeMainSession, owner.mainSession, owner.mainSession)
-  const sessionId = props.sessionId ?? (props.placement === 'main' ? selectedSession : undefined)
-  const id = useRef(Symbol('workspace')).current
-  const foreground = useSyncExternalStore(subscribeVisibility, documentVisible, () => true)
-  const visible = props.visible === true && foreground
-  const store = useSyncExternalStore(owner.store.subscribe, owner.store.getSnapshot, owner.store.getSnapshot)
-  const activity = useSyncExternalStore(owner.state.subscribe, owner.state.getSnapshot, owner.state.getSnapshot)
-  useEffect(() => {
-    if (visible) return owner.state.mount(id)
-  }, [owner.state, id, visible])
-  if (!visible || !activity.active) return null
-  return <VisibleWorkspace owner={owner} global={store} sessionId={sessionId} />
+  return props.visible ? <VisibleWorkspace owner={props.owner} sessionId={props.sessionId} /> : null
 }
 
-function VisibleWorkspace({ owner, global, sessionId }: { owner: NativeWorkspaceOwner; global: GlobalWorkspaceStore; sessionId?: string }): ReactNode {
+function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: NativeWorkspaceOwner; sessionId?: string }): ReactNode {
+  const selectedSession = useSyncExternalStore(owner.subscribeMainSession, owner.mainSession, owner.mainSession)
+  const sessionId = explicitSession || selectedSession
+  const global = useSyncExternalStore(owner.store.subscribe, owner.store.getSnapshot, owner.store.getSnapshot)
   const api = useMemo(() => owner.sessionApi(sessionId), [owner, sessionId])
   const context = global.instructionsFor(sessionId)
   const revision = useSyncExternalStore(global.subscribe, context.snapshot, context.snapshot)
@@ -52,14 +37,14 @@ function VisibleWorkspace({ owner, global, sessionId }: { owner: NativeWorkspace
     void openWorkspace(sessionId)
     return () => releaseInstructions(sessionId)
   }, [openWorkspace, releaseInstructions, sessionId])
-  const store: PromptToolStore = {
+  const store = useMemo<PromptToolStore>(() => ({
     ...global, api, fields, load: reload, getFields: () => fields,
     getInstructionPool: editor.getPool, patchInstructionText: editor.patchText,
     persistInstructionFiles: editor.saveFiles, reloadInstructionFile: editor.reloadFile,
     instructionPolicy: editor.getPolicy(), updateInstructionPolicy: editor.updatePolicy,
-  }
+  }), [global, api, fields, reload, editor])
   return <PromptWorkspace
-    store={store} sessionId={sessionId} browse={owner.state.browse}
+    store={store} sessionId={sessionId} browse={owner.browse}
     diagnostics={owner.diagnostics} t={owner.t}
   />
 }

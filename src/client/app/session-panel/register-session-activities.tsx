@@ -4,6 +4,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createSessionActivitiesClient } from '../../data/session-activities-client.ts'
+import { bridgeCall } from '../../data/bridge-client.ts'
 import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
 import type { SessionActivityNavigateTarget } from '../../../shared/session-activities.ts'
@@ -64,6 +65,10 @@ export function registerSessionActivities(
 
   const fiber = ctx.inject(['sessionPanelActivities'], (scope: ClientContext) => {
     const client = createSessionActivitiesClient({
+      stopItem: async (sessionId, itemId) => {
+        const response = await bridgeCall(options.t, 'sessionActivityStop', { sessionId, itemId })
+        return response.ok && response.value.stopped === true
+      },
       formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
       onNavigate: ({ moduleId, placement }) => {
         if (!openWorkbench(ctx, placement)) return
@@ -80,7 +85,7 @@ export function registerSessionActivities(
     if (typeof activities?.register === 'function') {
       own(activities.register({
         id: PROMPT_TOOL_NS,
-        title: () => options.t('sessionPanel.title'),
+        title: () => options.t('app.title'),
         order: SESSION_PANEL_ACTIVITY_ORDER,
         showOnIsland: true,
         observe: (sessionId: string) => client.observe(String(sessionId)),

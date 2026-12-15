@@ -10,7 +10,7 @@ import styles from './controls.module.css'
 export function DialogSurface(props: {
   title: string
   ariaLabel?: string
-  closeLabel?: string
+  closeLabel: string
   role?: 'dialog' | 'alertdialog'
   description?: string
   initialFocusRef?: RefObject<HTMLElement | null>
@@ -60,7 +60,7 @@ export function DialogSurface(props: {
           variant="ghost"
           size="sm"
           className={styles.dialogClose}
-          aria-label={props.closeLabel ?? '关闭'}
+          aria-label={props.closeLabel}
           onClick={props.onClose}
         >
           {props.compact ? <IconCloseFillRegular /> : '×'}

@@ -1,4 +1,5 @@
 import type { PromptConfigDraft } from '../prompt-tool-types.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import type { InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import { instructionFileIdOf } from './prompt-config-content.ts'
@@ -30,6 +31,7 @@ export function projectInstructionCards(
   shells: readonly PromptConfigDraft[],
   pool: InstructionDraftPool,
   policy: InstructionPolicySnapshot,
+  t: PromptToolTranslate,
 ): PromptConfigDraft[] {
   return shells.map((config) => {
     const fileId = instructionFileIdOf(config)
@@ -42,7 +44,7 @@ export function projectInstructionCards(
         ...instructionPolicyFields(resolved),
         text: '',
         contentStatus: 'unreadable' as const,
-        contentMessage: '未读取到该文件正文，已禁用保存',
+        contentMessage: t('instructions.noContent'),
         contentDirty: undefined,
         contentConflict: undefined,
         contentSaving: undefined,

@@ -4,6 +4,7 @@ import { BLANK_MODULE_TEMPLATE } from './module-subject.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 
 export type ModuleActionResult<T> = BridgeResult<T> & {
   refreshError?: string
@@ -22,10 +23,12 @@ interface ModuleEnableState {
 }
 
 export function createModuleActions(deps: {
+  t: PromptToolTranslate
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   changed: () => void
   refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
 }) {
+  const { t } = deps
   const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
     try { return await deps.refresh(nameChange) } catch { return false }
   }
@@ -61,11 +64,11 @@ export function createModuleActions(deps: {
     const retry = body.refreshOnly === true
     let change: Partial<ModuleEnableState> = {}
     try {
-      const result = await deps.enqueue(() => performWrite(() => bridgeCall('moduleEnable', body), !retry || enableState.refreshFailed ? undefined : false))
+      const result = await deps.enqueue(() => performWrite(() => bridgeCall(t, 'moduleEnable', body), !retry || enableState.refreshFailed ? undefined : false))
       if (result.ok) {
         change = { publication: pendingPublication(result.publication), refreshFailed: result.refreshError !== undefined }
       } else {
-        const error = result.message ?? result.code ?? 'module-enable-failed'
+        const error = result.message ?? result.code ?? t('store.enableFailed')
         change = retry ? { publication: { pending: true, error } } : { error }
       }
       return result
@@ -89,28 +92,28 @@ export function createModuleActions(deps: {
   }
   let creating: Promise<ModuleActionResult<{ id: string }>> | undefined
   return {
-    create: () => creating ??= write(() => bridgeCall('moduleClone', { id: BLANK_MODULE_TEMPLATE, autoSuffix: true })).finally(() => { creating = undefined }),
-    clone: (id: string, autoSuffix = false) => write(() => bridgeCall('moduleClone', { id, autoSuffix })),
-    duplicate: (id: string) => write(() => bridgeCall('moduleDuplicate', { id })),
-    remove: (id: string) => write(() => bridgeCall('moduleDelete', { id })),
+    create: () => creating ??= write(() => bridgeCall(t, 'moduleClone', { id: BLANK_MODULE_TEMPLATE, autoSuffix: true })).finally(() => { creating = undefined }),
+    clone: (id: string, autoSuffix = false) => write(() => bridgeCall(t, 'moduleClone', { id, autoSuffix })),
+    duplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id })),
+    remove: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id })),
     enable: (id: string, enabled: boolean) => writeEnable({ id, enabled }),
     getEnableState: () => enableState,
     retryEnable,
-    readName: (id: string) => bridgeCall('moduleName', {}, id),
-    readCapabilities: (id: string) => bridgeCall('moduleCapability', { expectedModuleId: id }, id),
+    readName: (id: string) => bridgeCall(t, 'moduleName', {}, id),
+    readCapabilities: (id: string) => bridgeCall(t, 'moduleCapability', { expectedModuleId: id }, id),
     replaceCapabilities: (id: string, capabilities: CapabilityDeclaration[], expectedRevision: string) => write(
-      () => bridgeCall('moduleCapability', { action: 'replace', capabilities, expectedRevision, expectedModuleId: id }, id)),
+      () => bridgeCall(t, 'moduleCapability', { action: 'replace', capabilities, expectedRevision, expectedModuleId: id }, id)),
     publishCapabilities: (id: string, expectedRevision: string) => write(
-      () => bridgeCall('moduleCapability', refreshOnly(id, { expectedRevision }), id)),
+      () => bridgeCall(t, 'moduleCapability', refreshOnly(id, { expectedRevision }), id)),
     rename: (id: string, name: string, expectedRevision: string) => write(
-      () => bridgeCall('moduleName', { name, expectedRevision, expectedModuleId: id }, id),
+      () => bridgeCall(t, 'moduleName', { name, expectedRevision, expectedModuleId: id }, id),
       () => refresh({ moduleId: id })),
-    open: (id: string) => bridgeCall('moduleOpen', { id }),
-    retryName: (id: string) => write(() => bridgeCall('moduleName', { refreshOnly: true }, id),
+    open: (id: string) => bridgeCall(t, 'moduleOpen', { id }),
+    retryName: (id: string) => write(() => bridgeCall(t, 'moduleName', { refreshOnly: true }, id),
       () => refresh({ moduleId: id })),
-    retryClone: (id: string) => write(() => bridgeCall('moduleClone', { id, refreshOnly: true })),
-    retryDuplicate: (id: string) => write(() => bridgeCall('moduleDuplicate', { id, refreshOnly: true })),
-    retryDelete: (id: string) => write(() => bridgeCall('moduleDelete', { id, refreshOnly: true })),
+    retryClone: (id: string) => write(() => bridgeCall(t, 'moduleClone', { id, refreshOnly: true })),
+    retryDuplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id, refreshOnly: true })),
+    retryDelete: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id, refreshOnly: true })),
     refresh: () => refresh(),
   }
 }

@@ -1,6 +1,7 @@
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope, ModuleVariablesSnapshot } from '../../shared/module-variables.ts'
 import type { BridgeResult } from './bridge-client.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest, refreshOnly, type DraftPublication } from './resource-track.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
@@ -44,13 +45,13 @@ export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving
 
 type Request = (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>
 
-export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request): Promise<void> {
+export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request, t: PromptToolTranslate): Promise<void> {
   const sequence = beginLatest(draft)
   draft.loading = true
   try {
     const result = await request({ scope: draft.scope, expectedModuleId: moduleId })
     if (!isLatest(draft, sequence)) return
-    if (!result.ok) throw new Error(result.message ?? result.code ?? '变量读取失败')
+    if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))
     const previous = draft.baseline, next = result.value
     const retainValues = previous !== undefined && !deepEqual(draft.variables, previous.variables)
     const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled
@@ -81,22 +82,24 @@ function accepted(baseline: VariablesBaseline, response: PublicationFields) {
 
 export async function retryModuleVariablesPublication(moduleId: string, baseline: VariablesBaseline,
   request: Request,
+  t: PromptToolTranslate,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
   if (!baseline.publicationPending) return { baseline }
   const result = await request({ ...refreshOnly(moduleId), scope: baseline.scope })
-  if (!result.ok) throw new Error(result.message ?? result.code ?? '模板变量刷新失败')
+  if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.refreshFailed'))
   return accepted(baseline, result.value)
 }
 
 export async function saveModuleVariables(moduleId: string, baseline: VariablesBaseline,
   desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
   request: Request,
+  t: PromptToolTranslate,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
   const variables = Object.fromEntries(Object.entries(desired.variables).filter(([key]) => key.trim().length > 0))
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
-  if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request) : { baseline }
+  if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
   const expectedRevisions = {
     ...(valuesChanged && Object.hasOwn(baseline.revisions, baseline.scope) ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
     ...(enabledChanged && Object.hasOwn(baseline.revisions, 'settings') ? { settings: baseline.revisions.settings } : {}),
@@ -107,7 +110,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
     ...(Object.keys(expectedRevisions).length === 0 ? {} : { expectedRevisions }),
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
   })
-  if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? '模板变量保存失败'), { code: result.code })
+  if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
   return accepted({
     scope: baseline.scope,
     variables: valuesChanged ? variables : baseline.variables,

@@ -2,6 +2,9 @@ import { PARAM_LABELS_EN, PARAM_LABELS_ZH } from '../shared/capabilities/param-l
 
 export const PARAMS_ZH = {
   ...PARAM_LABELS_ZH,
+  'param.readFailed': '模块 {moduleId} 参数读取失败：{reason}',
+  'param.saveFailed': '参数保存失败：{reason}',
+  'param.publishFailed': '参数发布重试失败：{reason}',
   'param.pathHint': '路径提示',
   'param.instructionHint.hint': '关闭时保留官方全文注入；开启后将晋升后待注入的指令转为路径阅读提示，已有历史正文不变。默认主会话与子代理首轮均保留全文，成功压缩后重新开始。其他启用模块的设置独立生效。',
   'param.kindHint': '自定义工具类型可填 {kinds}。按回车添加。',
@@ -54,6 +57,9 @@ export const PARAMS_ZH = {
 
 export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   ...PARAM_LABELS_EN,
+  'param.readFailed': 'Failed to load parameters for module {moduleId}: {reason}',
+  'param.saveFailed': 'Failed to save parameters: {reason}',
+  'param.publishFailed': 'Failed to retry parameter publication: {reason}',
   'param.pathHint': 'Path hint',
   'param.instructionHint.hint': 'Off preserves full official instruction injection. On converts pending instructions to path hints after promotion, without rewriting history. By default, both main sessions and subagents retain full text on the first request and restart after successful compaction. Other enabled modules apply their own settings independently.',
   'param.kindHint': 'Custom tool types include {kinds}. Press Enter to add.',

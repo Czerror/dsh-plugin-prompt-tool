@@ -1,3 +1,25 @@
+.sectionHeading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-3);
+}
+.sectionHeading > div { min-width: 0; flex: 1; }
+.sectionHeading h2 { margin: 0; color: var(--dsw-alias-label-primary); font: 500 13px/20px system-ui, sans-serif; overflow-wrap: anywhere; }
+.sectionHeading p { max-width: 66ch; color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; }
+.previewGroup { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.previewGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
+.previewList { max-height: 12rem; overflow-y: auto; margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 4px; }
+.previewList:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.previewItem { overflow-wrap: anywhere; }
+.previewLocation { display: block; font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
+
 .content { display: grid; gap: 16px; padding: 6px; font: 13px/20px system-ui, sans-serif; overflow-wrap: anywhere; }
 .heading { margin: 0; font: 500 13px/20px system-ui, sans-serif; }
 .avatar { width: 80px; height: 80px; object-fit: cover; border-radius: 8px; }

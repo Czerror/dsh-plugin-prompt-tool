@@ -3,7 +3,7 @@ import { deepEqual } from './dirty-state.ts'
 import { buildParamOverrides, EMPTY_PARAMS, paramSnapshot, readParamOverridesPatch, type ParamSnapshot } from './param-overrides.ts'
 import type { ParamsPort } from './store-ports.ts'
 import type { SerialTaskQueue } from './save-queue.ts'
-import { MODULE_PENDING_MESSAGE, NO_SUBJECT_MESSAGE } from './module-subject.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 import { acceptPublication, refreshOnly, mergeDraft, type DraftPublication } from './resource-track.ts'
 
 interface ParamEntry extends DraftPublication {
@@ -13,6 +13,7 @@ interface ParamEntry extends DraftPublication {
 }
 
 export interface ParamEditorDependencies {
+  t: PromptToolTranslate
   isPresent: (moduleId: string) => boolean
   declares: (moduleId: string) => boolean
   canEdit: (moduleId: string) => boolean
@@ -40,6 +41,7 @@ function acceptParams(entry: ParamEntry, incoming: ParamSnapshot) {
 const emptyEntry = (): ParamEntry => ({ values: { ...EMPTY_PARAMS }, baseline: { ...EMPTY_PARAMS }, loaded: false })
 
 export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
+  const { t } = deps
   const entries = new Map<string, ParamEntry>()
   const reading = new Set<string>()
   const global = emptyEntry()
@@ -57,10 +59,10 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     if (reading.has(moduleId)) return
     reading.add(moduleId)
     try {
-      const result = await bridgeCall('paramOverrides', {}, moduleId)
+      const result = await bridgeCall(t, 'paramOverrides', {}, moduleId)
       if (!deps.isPresent(moduleId) || entries.get(moduleId) !== entry || !deps.declares(moduleId)) return
       if (!result.ok) {
-        deps.showNotice('error', `模块 ${moduleId} 参数读取失败：` + (result.message ?? 'settings bridge unavailable'))
+        deps.showNotice('error', t('param.readFailed', { moduleId, reason: result.message ?? t('store.bridgeUnavailable') }))
         return
       }
       acceptParams(entry, paramSnapshot(readParamOverridesPatch(result.value.effective ?? result.value.overrides ?? {})))
@@ -70,18 +72,18 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
 
   const persist = async (target: { scope: 'global' } | { scope: 'module'; moduleId: string }): Promise<void> => {
     const editable = target.scope === 'global' ? deps.globalEnabled() : deps.canEdit(target.moduleId)
-    if (!editable) { deps.showNotice('error', NO_SUBJECT_MESSAGE); return }
+    if (!editable) { deps.showNotice('error', t('store.noSubject')); return }
     const entry = target.scope === 'global' ? global : entryOf(target.moduleId)
-    if (!entry.loaded) { deps.showNotice('error', MODULE_PENDING_MESSAGE); return }
+    if (!entry.loaded) { deps.showNotice('error', t('store.modulePending')); return }
     const refresh = deps.prepareRefresh(target.scope)
     await deps.enqueue(async () => {
       const submitted = entry.values
       const overrides = buildParamOverrides(submitted, entry.baseline)
       const result = target.scope === 'global'
-        ? await bridgeCall('paramOverrides', { overrides })
-        : await bridgeCall('paramOverrides', { overrides, expectedModuleId: target.moduleId }, target.moduleId)
+        ? await bridgeCall(t, 'paramOverrides', { overrides })
+        : await bridgeCall(t, 'paramOverrides', { overrides, expectedModuleId: target.moduleId }, target.moduleId)
       if (!result.ok) {
-        if (entry.values === submitted) deps.showNotice('error', '参数保存失败：' + (result.message ?? 'settings bridge unavailable'))
+        if (entry.values === submitted) deps.showNotice('error', t('param.saveFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return
       }
       entry.baseline = submitted
@@ -96,21 +98,21 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
   }
   const retryParamPublication = async (scope: 'module' | 'global', moduleId?: string): Promise<void> => {
     if (scope === 'module' && (moduleId === undefined || !deps.canEdit(moduleId))) {
-      deps.showNotice('error', NO_SUBJECT_MESSAGE)
+      deps.showNotice('error', t('store.noSubject'))
       return
     }
     const entry = scope === 'global' ? global : entryOf(moduleId ?? '')
     await deps.enqueue(async () => {
       if (!entry.publicationPending) return
       const result = scope === 'global'
-        ? await bridgeCall('paramOverrides', { refreshOnly: true })
-        : await bridgeCall('paramOverrides', refreshOnly(moduleId!), moduleId)
+        ? await bridgeCall(t, 'paramOverrides', { refreshOnly: true })
+        : await bridgeCall(t, 'paramOverrides', refreshOnly(moduleId!), moduleId)
       if (!result.ok) {
-        deps.showNotice('error', '参数发布重试失败：' + (result.message ?? 'settings bridge unavailable'))
+        deps.showNotice('error', t('param.publishFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return
       }
       const publication = acceptPublication(entry, result.value)
-      deps.showNotice(publication.pending ? 'error' : 'ok', publication.error ?? '参数发布已完成')
+      deps.showNotice(publication.pending ? 'error' : 'ok', publication.error ?? t(publication.pending ? 'publication.pending' : 'publication.done'))
       deps.changed()
     })
   }

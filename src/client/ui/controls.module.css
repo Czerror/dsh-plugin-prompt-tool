@@ -1,3 +1,20 @@
+.workspaceTheme, .templateModal, .templatePopover {
+  --pt-text: var(--dsw-alias-label-primary);
+  --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel, transparent));
+  --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
+  --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));
+}
+
+.workspaceTheme {
+  --pt-muted: color-mix(in srgb, var(--pt-text) 70%, var(--pt-panel));
+  --pt-hover: color-mix(in srgb, var(--pt-text) 10%, var(--pt-panel));
+  --pt-focus: color-mix(in srgb, var(--dsw-alias-state-business-primary) 85%, var(--pt-text));
+}
+
+.workspaceTheme [data-canvas-workspace] {
+  --pt-fill: color-mix(in srgb, var(--pt-text) 6%, var(--pt-floating-panel));
+}
+
 .visuallyHidden {
   position: absolute;
   width: 1px;
@@ -15,36 +32,6 @@
   gap: 12px;
 }
 
-.sectionHeading {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-3);
-}
-
-.sectionHeading > div { min-width: 0; flex: 1; }
-
-.sectionHeading h2,
-.sectionHeading h3 {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font: 500 13px/20px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-
-.sectionHeading p {
-  max-width: 66ch;
-  margin: 1px 0 0;
-  color: var(--dsw-alias-label-secondary);
-  font: 12px/18px system-ui, sans-serif;
-}
-
 .modalBackdrop {
   position: fixed;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0;
@@ -59,34 +46,31 @@
   backdrop-filter: none;
 }
 
-.templateModal {
+.templateModal, .templatePopover {
+  --pt-muted: color-mix(in srgb, var(--pt-text) 72%, var(--dsw-alias-bg-layer-2));
+  --pt-hover: var(--dsw-alias-interactive-bg-hover);
+  --pt-focus: var(--dsw-alias-state-business-primary, currentColor);
   display: flex;
-  width: min(440px, 100%);
-  max-height: calc(100dvh - 24px - var(--dsh-frame-chrome-top, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   flex-direction: column;
   overflow: hidden;
   border: 0;
   border-radius: 14px;
   background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
+  color: var(--pt-text);
   font: 12px/18px system-ui, sans-serif;
-  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent), 0 0 20px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--pt-text) 4%, transparent), 0 0 20px color-mix(in srgb, var(--pt-text) 5%, transparent);
+}
+
+.templateModal {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 24px - var(--dsh-frame-chrome-top, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
 .templatePopover {
   position: fixed;
   z-index: 1200;
-  display: flex;
   width: min(440px, calc(100vw - 24px));
   max-height: min(72dvh, calc(100dvh - 24px));
-  flex-direction: column;
-  overflow: hidden;
-  border: 0;
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-  font: 12px/18px system-ui, sans-serif;
-  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent), 0 0 20px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
 }
 .templateModalHead {
   display: flex;
@@ -495,20 +479,6 @@
   .segmentedFilter > button:focus-visible { outline: 2px solid Highlight; }
 }
 
-.spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  corner-shape: round;
-  animation: pt-spin .7s linear infinite;
-}
-
-@keyframes pt-spin { to { transform: rotate(360deg); } }
-
 .pillButton:focus-visible,
 .primaryPill:focus-visible,
 .directoryInput:focus-visible,
@@ -528,7 +498,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chevron,
-  .spinner,
   .pillButton,
   .primaryPill { transition: none; animation: none; }
 }
@@ -537,21 +506,6 @@
 .variableRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .variableRow .configInput { flex: 0 1 auto; }
 .variableRow .pillButton { flex: 0 0 auto; }
-
-.previewGroup { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.previewGroupTitle { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
-.previewList {
-  max-height: 12rem;
-  overflow-y: auto;
-  margin: 0;
-  padding-left: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.previewList:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.previewItem { overflow-wrap: anywhere; }
-.previewLocation { display: block; font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); }
 
 .configFieldError,
 .confirmError { margin: 0; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }

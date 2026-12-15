@@ -119,7 +119,7 @@ function AnchoredSelect(props: MenuSelectProps): ReactNode {
           }}
         >
           <span className={styles.menuSelectLabel}>
-            {selected?.label ?? (props.value.length > 0 ? props.value : props.placeholder ?? '（未选择）')}
+            {selected?.label ?? (props.value || props.placeholder || props.ariaLabel)}
           </span>
           <IconChevronDownOutlineRegular className={styles.menuSelectChevron} />
         </Button>

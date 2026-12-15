@@ -5,10 +5,12 @@ import { createRuleEditor, getRulesDraft } from './rule-drafts.ts'
 import { isWritableTarget } from './module-subject.ts'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { ModuleActions } from './module-actions.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 
 export type TemplateWriteResult = BridgeResult<RulesSnapshot> & { unconfirmed?: boolean; moduleEnabled?: boolean; moduleEnableError?: string; refreshError?: string; localConflict?: boolean }
 
 export function createTemplateRuleWriter(deps: {
+  t: PromptToolTranslate
   drafts: WorkspaceDrafts
   modules: () => readonly ModuleSummary[] | undefined
   changed: () => void
@@ -19,7 +21,7 @@ export function createTemplateRuleWriter(deps: {
 }) {
   return async (moduleId: string, rule: RuleDefinition, newlyCreated = false,
     onRetried?: (result: TemplateWriteResult) => void): Promise<TemplateWriteResult> => {
-    if (!newlyCreated && !isWritableTarget(deps.modules(), moduleId)) return { ok: false, code: 'module-readonly', message: '目标模块不可写' }
+    if (!newlyCreated && !isWritableTarget(deps.modules(), moduleId)) return { ok: false, code: 'module-readonly', message: deps.t('rules.targetReadOnly') }
     const draft = getRulesDraft(deps.drafts, moduleId)
     const module = deps.modules()?.find(candidate => candidate.id === moduleId)
     const declared = newlyCreated ? false : module?.declares?.includes('rules')
@@ -28,11 +30,11 @@ export function createTemplateRuleWriter(deps: {
       const committed = { ok: true as const, value, localConflict: draft.remote !== undefined }
       if (!newlyCreated) return committed
       const enabled = await deps.actions.enable(moduleId, true)
-      if (!enabled.ok) return { ...committed, moduleEnableError: enabled.message ?? enabled.code ?? 'module-enable-failed' }
+      if (!enabled.ok) return { ...committed, moduleEnableError: enabled.message ?? enabled.code ?? deps.t('store.enableFailed') }
       return { ...committed, moduleEnabled: true, ...(enabled.refreshError === undefined ? {} : { refreshError: enabled.refreshError }) }
     }
     const editor = createRuleEditor(moduleId, draft, {
-      request: body => bridgeCall('rules', body, moduleId), enqueue: (_id, task) => deps.enqueue(task),
+      t: deps.t, request: body => bridgeCall(deps.t, 'rules', body, moduleId), enqueue: (_id, task) => deps.enqueue(task),
       isCurrent: () => true, changed: deps.changed,
       onUnconfirmed: deps.reconcileRules,
       onRetriedCreate: async value => {

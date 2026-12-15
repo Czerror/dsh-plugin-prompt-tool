@@ -12,6 +12,7 @@ import {
   uploadBridge,
 } from './bridge-transport.ts'
 import { configurationChanged } from './bridge-mutations.ts'
+import type { PromptToolTranslate } from '../locales.ts'
 export { subscribeConfigurationChanges } from './bridge-mutations.ts'
 
 type BridgeKey = BridgeEndpointKey
@@ -28,22 +29,22 @@ type BridgeArgs<K extends BridgeKey> =
       ? [body?: BridgeRequestMap[K], ...BridgeSubjectArgs<K>]
       : [body: BridgeRequestMap[K], ...BridgeSubjectArgs<K>]
 
-export function bridgeCall<K extends BridgeKey>(endpoint: K, ...args: BridgeArgs<K>): Promise<BridgeResponse<K>>
-export function bridgeCall<K extends BridgeKey>(endpoint: K, ...args: [unknown?, string?]): Promise<BridgeResponse<K>> {
+export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint: K, ...args: BridgeArgs<K>): Promise<BridgeResponse<K>>
+export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint: K, ...args: [unknown?, string?]): Promise<BridgeResponse<K>> {
   const [body, subject] = args
   const blank = typeof subject !== 'string' || subject.trim().length === 0
   if (blank && BRIDGE_SUBJECT_POLICY[endpoint] === 'required') {
-    const missingSubject: BridgeResponse<K> = { ok: false, message: `端点 ${endpoint} 缺少模块主语，未发出请求` }
+    const missingSubject: BridgeResponse<K> = { ok: false, message: t('bridge.missingSubject', { endpoint }) }
     return Promise.resolve(missingSubject)
   }
-  return postBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(BRIDGE_ENDPOINTS[endpoint], body, blank ? undefined : subject).then(result => {
+  return postBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], body, blank ? undefined : subject).then(result => {
     if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
     return result
   })
 }
 
-export function bridgeUpload(file: Blob, fileName: string): Promise<BridgeResponse<'assetUpload'>> {
-  return uploadBridge<BridgeValueMap['assetUpload']>(BRIDGE_ENDPOINTS.assetUpload, file, fileName)
+export function bridgeUpload(t: PromptToolTranslate, file: Blob, fileName: string): Promise<BridgeResponse<'assetUpload'>> {
+  return uploadBridge<BridgeValueMap['assetUpload']>(t, BRIDGE_ENDPOINTS.assetUpload, file, fileName)
 }
 
 export { errorMessage } from './bridge-transport.ts'
