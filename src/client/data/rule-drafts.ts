@@ -291,8 +291,9 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       if (!isLatest(draft, sequence)) return false
       if (!result.ok) { clearFailure(); draft.retry = 'read'; draft.errorCode = result.code; draft.error = result.message ?? result.code ?? t('rules.readFailed'); return false }
       if (!validSnapshot(result.value)) { clearFailure(); draft.retry = 'read'; draft.error = t('rules.invalidRead'); return false }
-      publication(result.value)
-      return receive(result.value)
+      // A read reports publication status, not completion of a cross-module activation.
+      if (!draft.activationPending || !result.value.rules.some(rule => rule.id === draft.activationPending && rule.enabled !== false)) publication(result.value)
+      return receive(result.value, draft.retry === 'save')
     } catch (error) { if (isLatest(draft, sequence)) { clearFailure(); draft.retry = 'read'; draft.error = String(error) }; return false }
     finally { if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() } }
   }
@@ -380,7 +381,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const request = { expectedModuleId: moduleId, expectedRevisions, edits, ...(activateRuleId === undefined ? {} : { activateRuleId }),
       ...(compactEdit ? { compactEdit: true as const } : {}) }
     draft.busy = 'save'
-    if (!draft.retrySave || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
+    if (!draft.retrySave || draft.retrySave.target === target || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
     deps.changed()
     try {
       const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
@@ -391,7 +392,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         clearFailure()
         draft.retry = requiresRead(result) ? 'read' : 'save'
         draft.errorCode = result.code
-        if (draft.retry === 'save') draft.retrySave = { target, activateRuleId }
+        if (draft.retry === 'save') draft.retrySave = { target: edits.length ? target : new Set<string>(), activateRuleId }
         draft.error = result.message ?? result.code ?? t('rules.saveFailed')
         clearRevertedSave()
         return false
@@ -464,9 +465,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (draft.retryCreate) return draft.retryCreate()
     if (draft.retrySave) return submit(draft.retrySave)
     const activateRuleId = draft.activationPending
-    if (activateRuleId !== undefined) {
-      return submit({ activateRuleId, target: draft.entries.find(entry => !entry.deleted && entry.value.id === activateRuleId)?.key })
-    }
+    if (activateRuleId !== undefined) return submit({ activateRuleId, target: new Set() })
     return submit()
   }
   return { load, reconcile, patch, setEnabled, move, setComposing, add, remove,

@@ -12,7 +12,7 @@ export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly
   const identity = JSON.stringify([...new Set(moduleIds)].filter(Boolean))
   const ids = useMemo(() => JSON.parse(identity) as string[], [identity])
   const snapshot = useCallback(() => ids.reduce((revision, id) => revision + store.getDraftRevision(id), 0), [ids, store.getDraftRevision])
-  useSyncExternalStore(store.subscribe, snapshot, snapshot)
+  const revision = useSyncExternalStore(store.subscribe, snapshot, snapshot)
   const active = useRef(moduleIds)
   active.current = moduleIds
   useEffect(() => { active.current = moduleIds; return () => { active.current = [] } }, [identity])
@@ -25,9 +25,10 @@ export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly
       isCurrent: () => active.current.includes(moduleId), changed: () => store.publishDrafts(moduleId),
     }) }
   }), [identity, store.editorDrafts, store.enqueueRuleTask, store.publishDrafts, store.reconcileRules, t])
-  const pending = editors.filter(({ draft }) => !draft.loaded && !draft.retryCreate).map(({ moduleId }) => moduleId).join(',')
   useEffect(() => {
-    for (const { editor, draft } of editors) if (!draft.loaded && !draft.retryCreate) void editor.load()
-  }, [editors, pending])
+    for (const { editor, draft } of editors) {
+      if (!draft.loaded && !draft.busy && !draft.retryCreate && draft.retry !== 'read') void editor.load()
+    }
+  }, [editors, revision])
   return editors
 }

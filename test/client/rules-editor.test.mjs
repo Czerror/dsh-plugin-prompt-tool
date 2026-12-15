@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
 import { bridgeCall } from '../../src/client/data/bridge-client.ts'
-import { createRuleEditor, getRulesDraft, rulesDirty } from '../../src/client/data/rule-drafts.ts'
+import { createRuleEditor, getRulesDraft, invalidateRules, rulesDirty } from '../../src/client/data/rule-drafts.ts'
 import { createTemplateRuleWriter } from '../../src/client/data/template-rule-writer.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
@@ -156,8 +156,19 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
 
   assert.equal(await h.editor.submit({ activateRuleId: winner.value.id }), false)
   assert.equal(h.draft.error, 'activation rejected')
+  invalidateRules(h.draft, 'settings')
+  assert.equal(await h.editor.load(), true)
   assert.equal(await h.editor.retry(), false)
-  assert.deepEqual(h.calls.slice(2).map(body => [body.activateRuleId, body.edits]), [[alpha.id, []], [alpha.id, []]])
+  assert.deepEqual(h.calls.slice(2).map(body => [body.activateRuleId, body.edits]), [[alpha.id, []], [undefined, undefined], [alpha.id, []]])
+
+  h.editor.patch(disabled.key, { ...disabled.value, name: 'selected' })
+  await h.editor.submit({ target: new Set([disabled.key]) })
+  h.editor.patch(winner.key, { ...winner.value, name: 'hidden' })
+  invalidateRules(h.draft, 'settings')
+  assert.equal(await h.editor.load(), true)
+  assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a' })
+  await h.editor.retry()
+  assert.deepEqual(h.calls.at(-1).edits.map(edit => edit.previousId), [beta.id])
 })
 
 test('lost save receipt is reconciled by reading the original module and preserves later input', async () => {
