@@ -14,7 +14,7 @@ import { WATERFALL_POSITIONS } from '../trigger.ts'
 import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '../compile/execution-point.ts'
 import { conjunction, expandActions } from '../branch.ts'
 import { record } from '../registry/definitions.ts'
-import { hostControlDescriptor } from '../host-control-catalog.mjs'
+import { hostControlDescriptor } from '../host-control-catalog.ts'
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const hasSoulCondition = (node: unknown): boolean => node !== null && typeof node === 'object'

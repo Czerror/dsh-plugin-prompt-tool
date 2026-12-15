@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.mjs'
+import { SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.ts'
 import { createBridgeRuntime, type BridgeDeps } from './bridge-runtime.ts'
 import { registerDefinitions } from './routes/definitions.ts'
 import { registerDiagnostics } from './routes/diagnostics.ts'

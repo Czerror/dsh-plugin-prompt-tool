@@ -1,6 +1,6 @@
 import { failureReason } from './module-write.ts'
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
-import { validateDefinition } from '../engine/tool-definition.mjs'
+import { validateDefinition } from '../engine/tool-definition.ts'
 import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 

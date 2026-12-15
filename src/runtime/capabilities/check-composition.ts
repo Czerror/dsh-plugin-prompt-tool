@@ -1,5 +1,5 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { pluginKind, pluginOwner } from '../../engine/source-kind.ts'
+import { pluginKind, pluginOwner } from '../../engine/delivery.ts'
 import { identityOf } from '../../engine/delivery.ts'
 import { isDelegated } from '../../engine/shared.ts'
 import { completeRuleSections, hasSectionAppend, type CompiledRule, type RuleAudience } from '../../engine/rule-spec.ts'

@@ -10,7 +10,7 @@ const { default: Tools } = await import('@deepseek-ai/dsh-tools')
 const Native = await import('@deepseek-ai/dsh-tool-registry-native')
 const { default: Approval } = await import('@deepseek-ai/dsh-user-approval')
 import { compileRules } from '../../src/engine/rule-spec.ts'
-import { createRuleRuntime } from '../../src/engine/rule-runtime.mjs'
+import { createRuleRuntime } from '../../src/engine/rule-runtime.ts'
 
 test('文件读取服务缺失仅暂停依赖分支并保留独立正文', async t => {
   const root = new Context()

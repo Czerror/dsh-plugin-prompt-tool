@@ -8,7 +8,7 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
-import { SOUL_SELF_SERVICE } from '../engine/service-names.mjs'
+import { SOUL_SELF_SERVICE } from '../engine/service-names.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 type Observation = string | number | boolean | null | Observation[] | { [key: string]: Observation }

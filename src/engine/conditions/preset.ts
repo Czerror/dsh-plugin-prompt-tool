@@ -1,6 +1,6 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
 import type { ConditionContext } from './index.ts'
-import { importHostPackage } from '../host-package.mjs'
+import { importHostPackage } from '../host-package.ts'
 import { getService } from '../shared.ts'
 import { agentOf } from './subject.ts'
 import { UNAVAILABLE } from './availability.ts'

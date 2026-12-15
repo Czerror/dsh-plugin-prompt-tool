@@ -1,51 +1,30 @@
-import type { ActionStage, RuleExecutionPoint } from '../compile/execution-point.ts'
+import type { ActionStage } from '../compile/execution-point.ts'
+import type { Entry } from '../conditions/evaluation.ts'
+import type { createLayerRuntime } from '../layers.ts'
+import type { BoundEntry, BoundHandler, BoundText, RuleContributions } from '../runtime/bind-rule.ts'
 
-interface Order {
-  sequence: number
-  sourceModuleId: string
-  ruleIndex: number
-  ruleActionIndex: number
-}
+type Order = Pick<BoundEntry, 'sequence' | 'sourceModuleId' | 'ruleIndex' | 'ruleActionIndex'>
 
-interface Handler extends Order {
-  point: RuleExecutionPoint & { waterfallPosition: string }
-  handler: unknown
-}
-
-interface Contributions {
-  handlers: Handler[]
-  personas: Order[]
-  subagentParams: Order[]
-}
-
-interface TextHandler {
-  channel: string
-  handler: unknown
-  config: {
-    runtimePoint: Handler['point']
-    runtimeOrder: number
-    sourceModuleId: string
-    runtimeRuleIndex: number
-    ruleActionIndex?: number
-  }
-}
+export type DispatchEntry = Entry & Order & Pick<BoundHandler, 'point' | 'handler' | 'miss' | 'observe'>
+type Contributions = Pick<RuleContributions, 'handlers' | 'personas' | 'subagentParams'>
+type TextHandlers = ReturnType<ReturnType<typeof createLayerRuntime>['entries']>
 
 export const compareEntries = (a: Order, b: Order) =>
   a.sequence - b.sequence || a.sourceModuleId.localeCompare(b.sourceModuleId)
   || a.ruleIndex - b.ruleIndex || a.ruleActionIndex - b.ruleActionIndex
 
-export function scheduleActions(records: Iterable<Contributions>, layers: TextHandler[]) {
-  const points = new Map<string, { point: Handler['point']; handlers: Handler[] }>()
-  const stages = new Map<ActionStage, Handler[]>()
-  const personas: Order[] = []
-  const subagentParams: Order[] = []
-  const add = (entry: Handler) => {
+export function scheduleActions(records: Iterable<Contributions>, layers: TextHandlers) {
+  const points = new Map<string, { point: DispatchEntry['point']; handlers: DispatchEntry[] }>()
+  const stages = new Map<ActionStage, BoundHandler[]>()
+  const personas: Contributions['personas'] = []
+  const subagentParams: Contributions['subagentParams'] = []
+  const add = (entry: DispatchEntry) => {
     const { point } = entry
     for (const stage of point.stages) {
       if (!['tool-surface', 'tool-description', 'context-replacement', 'result-text'].includes(stage)) continue
       let entries = stages.get(stage)
       if (!entries) { entries = []; stages.set(stage, entries) }
-      entries.push(entry)
+      entries.push(entry as BoundHandler)
     }
     if (point.stages.includes('tool-surface')) return
     const key = JSON.stringify([point.channel, point.phase, point.waterfallPosition])
@@ -58,9 +37,10 @@ export function scheduleActions(records: Iterable<Contributions>, layers: TextHa
     for (const entry of record.personas) personas.push(entry)
     for (const entry of record.subagentParams) subagentParams.push(entry)
   }
-  for (const { channel, handler, config } of layers) {
+  for (const { channel, handler, config: source } of layers) {
+    const config = source as BoundText
     add({
-      point: { ...config.runtimePoint, channel }, handler,
+      point: { ...config.runtimePoint, channel }, handler: handler as DispatchEntry['handler'],
       sequence: config.runtimeOrder, sourceModuleId: config.sourceModuleId,
       ruleIndex: config.runtimeRuleIndex, ruleActionIndex: config.ruleActionIndex ?? 0,
     })

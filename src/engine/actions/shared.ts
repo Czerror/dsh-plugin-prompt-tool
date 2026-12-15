@@ -12,8 +12,8 @@ export interface Action extends Record<string, unknown> {
   config?: PromptConfig
   options?: {
     sourceId?: string
-    onOutcome?: import('../pre-step-source.mjs').PreStepOutcomeSink
-    promotion?: import('../pre-step-source.mjs').PreStepPromotion
+    onOutcome?: import('../pre-step-source.ts').PreStepOutcomeSink
+    promotion?: import('../pre-step-source.ts').PreStepPromotion
     prepend?: boolean
     layers?: string[]
   }

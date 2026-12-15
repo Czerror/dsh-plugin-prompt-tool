@@ -1,9 +1,10 @@
 import type { Action, BindAction, PromptConfigCompileOptions } from './shared.ts'
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { intercept } from '../execution/waterfall.ts'
 import { actionFailure, labelOf } from './shared.ts'
 import { subjectOf } from '../conditions/subject.ts'
 import { loadTemplate } from '../schema.ts'
-import { claimRequest, refusalRetryStream } from '../refusal-retry.mjs'
+import { claimRequest, refusalRetryStream } from '../refusal-retry.ts'
 
 export function retryTextOf(action: Action, plugin: string, promptConfigOptions?: PromptConfigCompileOptions) {
   const label = labelOf(action)
@@ -16,7 +17,7 @@ export function retryTextOf(action: Action, plugin: string, promptConfigOptions?
   return fromTemplate.length > 0 ? fromTemplate : (action.text ?? '')
 }
 
-async function* retryThrough(llm: import('@deepseek-ai/cordis').Context['llm'], options: import('@deepseek-ai/dsh-llm').GenerateOptions, retryText: string) {
+async function* retryThrough(llm: import('@deepseek-ai/cordis').Context['llm'], options: GenerateOptions, retryText: string) {
   const retryOptions: typeof options = { ...options, messages: [...options.messages, { role: 'user', content: [{ type: 'text', text: retryText }] }] }
   claimRequest(retryOptions)
   yield* llm.stream(retryOptions)
@@ -67,7 +68,7 @@ export function prepareRequestRetry(action: Action, plugin: string, promptConfig
   return (ctx, { on, collect, take, warnOnce }) => {
     const claim = claimRetryText(ctx, label, retryText, plugin, warnOnce)
     collect(claim.release)
-    const retry = intercept((options: import('@deepseek-ai/dsh-llm').GenerateOptions) => {
+    const retry = intercept<[GenerateOptions], AsyncIterable<StreamChunk>>((options) => {
       if (!claim.active() || options?.purpose !== undefined || options?.signal?.aborted) return
       let llm: typeof ctx.llm | undefined, admitted
       try {

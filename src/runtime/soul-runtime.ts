@@ -24,14 +24,14 @@ import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate
 import { readSoulPressure } from './soul-pressure.ts'
 import type { SoulPressure } from './soul-pressure.ts'
 import { createSoulReminder } from './soul-reminder.ts'
-import { recoveryObservationOf } from '../engine/generation-recovery.mjs'
-import type { RuleSoulReminder } from '../engine/rule-runtime.mjs'
+import { recoveryObservationOf } from '../engine/generation-recovery.ts'
+import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
 import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
-import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.mjs'
+import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.ts'
 
 export interface SoulRuntimeHooks {
   reminder: RuleSoulReminder

@@ -7,13 +7,13 @@ import type { Action, BindAction } from './shared.ts'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Context } from '@deepseek-ai/cordis'
 import { actionFailure, RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.ts'
-import { createAgentCapability } from '../agent-capability.mjs'
-import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.mjs'
+import { createAgentCapability } from '../agent-capability.ts'
+import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.ts'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
-import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.mjs'
-import { DISCOVERY_SERVICE } from '../service-names.mjs'
-import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.mjs'
-import { mcpToolOwner } from '../mcp-tool-owners.mjs'
+import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
+import { DISCOVERY_SERVICE } from '../service-names.ts'
+import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.ts'
+import { mcpToolOwner } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
 type Mask = ReturnType<typeof createMask>
@@ -28,16 +28,6 @@ interface Gate {
   loaders?: Map<string, Owner>
   admittedMcp?: Map<string, Owner>
 }
-interface Step {
-  status: string
-  candidates: Tools
-  projected: Tools
-  originalToolSet?: ToolSet
-  catalogComplete?: boolean
-  allowed?: Names
-  blocksTool?(name: string, exec?: ToolExecution): boolean
-}
-const stepFor = (context: unknown) => toolStepFor(context) as Step | undefined | null
 
 function parseDiscovery(action: Action, label: string, plugin: string) {
   const discovery = action.discovery
@@ -103,13 +93,13 @@ function officialMcpServer(definition?: ToolDefinition) {
   return server && definition.name === `mcp__${server}__load_tools` ? server : undefined
 }
 
-function isPrivateProgramBinding(step: Step, exec?: ToolExecution) {
+function isPrivateProgramBinding(step: ToolStep, exec?: ToolExecution) {
   if (!exec?.parent || !exec.definition || exec.schema?.name !== exec.name) return false
   if (step.candidates.has(exec.name) || exec.name.startsWith('mcp__')) return false
   const parent = currentToolExecution()
   if (!parent || parent.name === RUN_CODE || parent.token !== exec.parent.token) return false
   if (parent.agent !== exec.agent || parent.toolStep !== exec.toolStep || parent.rootCallId !== exec.rootCallId) return false
-  return step.projected.has(parent.name)
+  return step.projected?.has(parent.name) === true
     && (step.candidates.get(parent.name) === parent.definition || step.projected.get(parent.name) === parent.definition)
 }
 
@@ -140,7 +130,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
           const deny = mask.deny
           disposers.push(tools.guard((exec: ToolExecution & {toolSet?: unknown}) => {
             const toolName = exec?.name
-            const step = stepFor(exec)
+            const step = toolStepFor(exec)
             if (hasToolStep(exec?.toolStep ?? exec?.toolSet)) {
               if (step?.status !== 'sealed') return `${label}: tool step is pending or closed`
               return toolName !== RUN_CODE && step.blocksTool?.(toolName, exec) ? `${label}: tool is outside the sealed step` : undefined
@@ -186,7 +176,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     })
 
     const prepare = (context: SurfaceContext, available: Names, complete: boolean, definitions: Iterable<ToolDefinition>) => {
-      const step = stepFor(context)
+      const step = toolStepFor(context)
       const agent = context?.agent
       let unlocked: Set<string> | undefined
       if (discovery !== undefined) {
@@ -280,7 +270,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
       return blocks
     }
     const project = (assembled: Surface, context: SurfaceContext): Surface => {
-      const step = stepFor(context)
+      const step = toolStepFor(context)
       const sdkSection = assembled.sections?.find(section => section?.name === SDK_SECTION_NAME && typeof section.text === 'string')
       if (step === undefined && !Array.isArray(assembled.tools) && sdkSection === undefined) {
         deferToolWire(context, wire => project(wire, context) as PromptAssembly)
@@ -336,7 +326,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     }
     handler.prepareToolSurface = (context: SurfaceContext, candidates?: Names) => {
       if (prepared.has(context)) return prepared.get(context)
-      const step = stepFor(context)
+      const step = toolStepFor(context)
       if (step === undefined) return
       if (step === null) throw new TypeError('ambiguous tool step')
       const available = candidates ?? new Set((step.originalToolSet ?? context.toolSet!).view(context.agent).keys())

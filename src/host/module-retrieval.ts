@@ -7,8 +7,8 @@ import { modulePathExists } from './module-install.ts'
 import { declaredResourcePath, isProtectedDataPath, isTimelineSource } from './capability-resources.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
-import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.mjs'
-import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.mjs'
+import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
+import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }

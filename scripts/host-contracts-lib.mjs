@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import semver from 'semver'
 import ts from 'typescript'
-import { HOST_CAPABILITY_PACKAGES } from '../src/engine/host-package.mjs'
+import { HOST_CAPABILITY_PACKAGES } from '../src/engine/host-package.ts'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 

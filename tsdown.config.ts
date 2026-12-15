@@ -16,17 +16,21 @@ const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
 const CSS_RUNTIME = '\0prompt-tool-styles'
 
-const engineEntries = Object.fromEntries(globSync('src/engine/**/*.{ts,mjs}').map(file => [
-  file.split(sep).slice(1).join('/').replace(/\.(?:ts|mjs)$/, ''), file,
+const engineEntries = Object.fromEntries(globSync('src/engine/**/*.ts').map(file => [
+  file.split(sep).slice(1).join('/').slice(0, -3), file,
 ]))
 
 const engineAliases = {
   'conditions/operators': ['COMPOSITE_OPERATORS', 'anchor-match'],
   'conditions/scope': ['createScopePredicate', 'conditions/session'],
   'conditions/soul': ['createSoulPredicate', 'conditions/manifest'],
+  'dsh-home': ['resolveDshHome', 'path-safety'],
   'env-safety': ['SENSITIVE_ENV_RE, SAFE_ENV_KEYS', 'machine-paths'],
   'fixed-registration': ['isFixedRegistration', 'compile/execution-point'],
+  'generation-recovery-coordinator': ['recoveryCoordinator', 'generation-recovery'],
+  'generation-recovery-maintenance': ['recoveryCompactionOf', 'generation-recovery'],
   record: ['record', 'registry/definitions'],
+  'source-kind': ['pluginKind, pluginOwner, isPluginKind', 'delivery'],
   strategies: ['bindResolver', 'actions/content'],
   'strategy-ids': ['CONTEXT_ACTIVATION_STRATEGY', 'registry/definitions'],
 } as const

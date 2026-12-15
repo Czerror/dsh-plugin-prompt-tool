@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { resolveDshHome } from '../engine/dsh-home.mjs'
+import { resolveDshHome } from '../engine/path-safety.ts'
 
 export const dshHome = (): string => resolveDshHome()
 

@@ -12,7 +12,7 @@ const REQUIRED_DIRS = ['lib', 'engine', ...['modules', 'skills', 'templates'].fi
 const REQUIRED_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE']
 
 const SMOKE = `import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { statSync, writeFileSync } from 'node:fs'
 
 const retiredPaths = [
   './early',
@@ -58,8 +58,19 @@ for (const symbol of ['loadPromptTemplates', 'writeModule', 'userModulesDir']) {
 }
 const { compileRules, compileRulePlan, getRuleEditorMeta } = await import('dsh-plugin-prompt-tool/engine/rule-spec.mjs')
 const root = import.meta.resolve('dsh-plugin-prompt-tool/package.json')
-const physical = await import(new URL('./engine/rule-spec.mjs', root))
-assert.equal(physical.compileRulePlan, compileRulePlan)
+for (const id of ['rule-spec', 'schema', 'context-activation', 'actions/catalog', 'conditions/index', 'conditions/subject', 'host-control-catalog']) {
+  const path = 'engine/' + id + '.mjs'
+  const entry = await import('dsh-plugin-prompt-tool/' + path)
+  const legacy = await import(new URL(path, root))
+  assert.deepEqual(Object.keys(legacy), Object.keys(entry), path)
+  for (const key of Object.keys(entry)) assert.equal(legacy[key], entry[key], path + ':' + key)
+}
+const declarations = import.meta.resolve('dsh-plugin-prompt-tool/engine/rule-spec.d.mts')
+assert.ok(statSync(new URL(declarations)).isFile())
+const recovery = await import('dsh-plugin-prompt-tool/engine/generation-recovery.mjs')
+const maintenance = await import('dsh-plugin-prompt-tool/engine/generation-recovery-maintenance.mjs')
+assert.equal(typeof recovery.recoveryCompactionOf, 'function')
+assert.equal(maintenance.recoveryCompactionOf, recovery.recoveryCompactionOf)
 assert.ok(getRuleEditorMeta().predicates.length && getRuleEditorMeta().actions.length)
 const { TOOL_PRESENTATION_MODES } = await import('dsh-plugin-prompt-tool/engine/capabilities/options.mjs')
 assert.equal(plugin.SETTING_DEFINITIONS.mainToolMode.options, TOOL_PRESENTATION_MODES)

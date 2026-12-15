@@ -4,7 +4,7 @@ import { record } from '../registry/definitions.ts'
 import type { Action, BindAction, PromptConfigCompileOptions } from './shared.ts'
 import { actionFailure, NAME_LIST, requireString } from './shared.ts'
 import { interpolateVariables } from '../interpolate.ts'
-import { toolStepFor } from '../tool-scope.mjs'
+import { toolStepFor } from '../tool-scope.ts'
 import { addedSection, authorSectionName, bindStandaloneSections, filteredSections, isAddedSection } from '../sections.ts'
 
 interface Replacement { name: string; text: string; match?: string | readonly string[] }
@@ -17,18 +17,18 @@ interface Target extends Record<string, unknown> {
   sections?: { add?: AssembledSection[]; remove?: string[]; keep?: string[]; append?: {name: string; text: string; once?: boolean}[]; replace?: Replacement[] }
   contexts?: { replace?: Replacement[]; remove?: string[]; clear?: boolean; add?: PromptPresentation['contexts'] }
 }
-type Replacements = { contextReplacements?: Plan<Replacement>[] }
+export type Replacements = { contextReplacements?: Plan<Replacement>[] }
 type TextEntry = { name: string; text: string; retire?: boolean }
-type DescriptionPlan = Plan<{ name: string; text: string; match: string; parameter?: string }>
+export type DescriptionPlan = Plan<{ name: string; text: string; match: string; parameter?: string }>
 
-export function applyToolDescriptions(view: Map<string, Description>, plans: DescriptionPlan[] = [], observe?: (plan: DescriptionPlan, reason: string) => void, target = 'toolDescriptions') {
-  let result = view
+export function applyToolDescriptions<D extends Description, P extends DescriptionPlan>(view: ReadonlyMap<string, D>, plans: readonly P[] = [], observe?: (plan: P, reason: string) => void, target = 'toolDescriptions') {
+  let result: Map<string, D> | undefined
   const applied = new Set()
   for (const plan of plans) for (const entry of plan.entries) {
     const { plugin, warnOnce } = plan
     const key = JSON.stringify([entry.name, entry.parameter, entry.match, entry.text])
     if (applied.has(key)) continue
-    const definition = result.get(entry.name)
+    const definition = (result ?? view).get(entry.name)
     const node = entry.parameter === undefined ? definition : definition?.parameters?.properties?.[entry.parameter]
     const label = `${entry.name}${entry.parameter === undefined ? '' : `.${entry.parameter}`}`
     const text = node?.description
@@ -45,10 +45,10 @@ export function applyToolDescriptions(view: Map<string, Description>, plans: Des
     const next = entry.parameter === undefined ? { ...definition, description } : { ...definition,
       parameters: { ...definition.parameters, properties: { ...definition.parameters?.properties,
         [entry.parameter]: { ...node, description } } } }
-    if (result === view) result = new Map(view)
+    result ??= new Map(view)
     result.set(entry.name, next)
   }
-  return result
+  return result ?? view
 }
 
 function replaceEntries<T extends TextEntry>(list: T[], entries: readonly Replacement[] | undefined, target: string, plugin: string, warnOnce: WarnOnce, evidence = new WeakMap<object, {key:string; text: string}>()) {
@@ -86,7 +86,7 @@ function replaceEntries<T extends TextEntry>(list: T[], entries: readonly Replac
   return result
 }
 
-export function applyAcceptedContextReplacements(assembly: PromptPresentation, step?: Replacements) {
+export function applyAcceptedContextReplacements<T extends PromptPresentation>(assembly: T, step?: Replacements): T {
   let contexts = assembly.contexts
   const evidence = new WeakMap<object, { key: string; text: string }>()
   for (const plan of step?.contextReplacements ?? []) contexts = replaceEntries(contexts, plan.entries, 'contexts', plan.plugin, plan.warnOnce, evidence)
@@ -261,7 +261,7 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
           }
         }
       }
-      const step: (Replacements & {status: string}) | undefined | null = toolStepFor(context)
+      const step = toolStepFor(context)
       if (contextPlan !== undefined && step?.status === 'pending') (step.contextReplacements ??= []).push(contextPlan)
       return result
     } catch (error) {

@@ -1,16 +1,17 @@
 import type { VariableContext, VariableAdapter } from '../compile/prompt-config.ts'
 import type { WarnOnce } from '../shared.ts'
 import type { Action } from './shared.ts'
-import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
+import type { PromptPresentation, PromptSection } from '@deepseek-ai/dsh-system-prompt'
+import type { RuleOutcomeReport } from '../rule-runtime.ts'
 import { renderTemplate } from '../template-frame.ts'
 
 export interface PersonaEntry {
   id: string
   sourceModuleId: string
-  action: Action & { prefix?: string; suffix?: string; complete?: boolean; includeRuntimeContext?: boolean; stripDefaultIdentity?: keyof typeof IDENTITIES }
+  action: Action & { prefix?: string; suffix?: string; complete?: boolean; includeRuntimeContext?: boolean; stripDefaultIdentity?: keyof typeof IDENTITIES; retiredFields?: string[] }
   rule: { id: string; definitionRevision?: string; variables?: Record<string, string>; variablesEnabled?: boolean }
 }
-type Section = PromptAssembly['sections'][number]
+type Section = PromptPresentation['sections'][number]
 
 export const PERSONA_PREFIX = 'deployment:persona-prefix'
 const PERSONA_SUFFIX = 'deployment:persona-suffix'
@@ -31,7 +32,7 @@ export function validatePersonaAction(action: Action) {
   if (action.waterfallPosition !== undefined && action.waterfallPosition !== 'default') throw new TypeError('persona is prepared before assemble; waterfallPosition is not supported')
 }
 
-export function planPersonaActions(entries: PersonaEntry[], context: VariableContext, prompt: { getSectionOrder(position: string): number }, adapter: { inherited?(name: string): Section | undefined } | undefined, variableStore: VariableAdapter | undefined, warn: WarnOnce, preview = false) {
+export function planPersonaActions(entries: PersonaEntry[], context: VariableContext, prompt: { getSectionOrder(position: string): number }, adapter: { inherited?(name: string): PromptSection | undefined } | undefined, variableStore: VariableAdapter | undefined, warn: WarnOnce, preview = false) {
   const flags: Record<string, boolean> = {}
   for (const { action } of entries) for (const field of ['complete', 'includeRuntimeContext'] as const) {
     const value = action[field]
@@ -65,13 +66,13 @@ export function planPersonaActions(entries: PersonaEntry[], context: VariableCon
     identityEntries: entries.filter(entry => entry.action.stripDefaultIdentity !== undefined) }
 }
 
-export function stripPersonaIdentity(assembly: PromptAssembly, plan: ReturnType<typeof planPersonaActions>, report: ((event: Record<string, unknown>) => void) | undefined, agentId: string) {
+export function stripPersonaIdentity(assembly: PromptPresentation, plan: ReturnType<typeof planPersonaActions> | undefined, report: ((event: RuleOutcomeReport) => void) | undefined, agentId?: string) {
   let result = assembly
   for (const entry of plan?.identityEntries ?? []) {
     const target = entry.action.stripDefaultIdentity!
     const [name, identity] = IDENTITIES[target]
     const section = assembly.sections.find(value => value.name === name)
-    const matched = !(target === 'preset' && plan.customPrefix) && typeof section?.text === 'string' && (target === 'preset'
+    const matched = !(target === 'preset' && plan!.customPrefix) && typeof section?.text === 'string' && (target === 'preset'
       ? section.text.startsWith(identity) && /^(?:\s|$)/.test(section.text.slice(identity.length)) : section.text === identity)
     try { report?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${target}`, outcome: 'hit',
       identityOutcome: matched ? 'matched' : 'target-mismatch', definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId }) } catch {}

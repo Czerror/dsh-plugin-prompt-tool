@@ -1,7 +1,7 @@
 import type { Fields, ConditionInput, Predicate, ObservedEvent, ObservedSession } from '../compile/condition-tree.ts'
 import { MAX_TRACKED_SESSIONS, extractText, isDelegated } from '../shared.ts'
 import { SURFACE_MESSAGE_TYPES, currentEvents, historyEvents, viewRestricted } from '../history.ts'
-import { isSuccessfulCompactionEnd } from '../compaction-epoch.mjs'
+import { isSuccessfulCompactionEnd } from '../compaction-epoch.ts'
 import { sessionOf } from './subject.ts'
 import { boundOf, optionalBoolean } from './values.ts'
 
