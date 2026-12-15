@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [6.7.0] - 2026-12-15
+
+### 升级前检查
+
+- 技能搜索改为按模块和受众装配。未写 `capabilities` 的旧模块及 `skill-surface`、`tool-surface` 旧副本默认补齐，显式禁用仍生效。其他模块如需插件提供 `skill_search` 和 `skill_load`，且同一作用域没有其他来源，请启用 `plugin.skill-search`。仅在规则正文或工具白名单中写入工具名不会启用该能力。
+- 随包「工具面收窄」保留 OPS 0.5.8 的 PTC 目录查询和详情入口。已有副本如需使用，请在 `allow` 中补上 `ops_discover_tool` 和 `ops_tool_info`，保留原有的 `ops_discover_tools`。
+- 引擎和插件统一用 TypeScript 构建。脚本请通过 `dsh-plugin-prompt-tool/engine/<路径>.mjs` 导入，旧版模块技能直接读取的七个文件入口仍可用。独立加载入口 `engine/rule-engine.mjs` 及部分内部入口已移除，模块声明中的 `rule-engine` 仍有效。离线校验规则请从 `dsh-plugin-prompt-tool/engine/rule-spec.mjs` 导入 `compileRules`。
+
+### 规则、工作台与数据保护
+
+- 保存多份规则文件或删除规则时只替换 `rules/`，不再复制模块资产和私有数据。若交换中断导致规则目录缺失，只有一份交换备份且校验通过时才恢复它。备份损坏或有多份时保留现场；没有交换备份时才从 `module.yml` 重建。
+- 切回工作台时按需刷新可见内容，保留未提交的输入。修复规则改名或读取失败后重试可能误写未选草稿的问题。工具定义已保存但发布失败时，重试只重新发布。
+- 即使未启用 Soul 账本服务，通用模块文件工具也不能写入新旧账本路径。只有旧账本时继续沿用；新旧账本并存时，请先核对来源并迁移。
+
 ## [6.6.0] - 2026-12-13
 
 ### 升级前检查
