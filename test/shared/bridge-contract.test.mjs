@@ -412,6 +412,49 @@ test('模块目录扫描失败时刷新返回错误，只有空目录返回空�
   assert.equal((await response.json()).code, 'meta-unavailable')
 })
 
+test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试仍报告版本冲突', async t => {
+  process.env.DSH_HOME = tempDir('pt-rule-retry-')
+  t.after(() => { process.env.DSH_HOME = home })
+  const { host, baseUrl } = await startActivityWeb(t)
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+  const { registerInstructions } = await import('../../src/runtime/routes/instructions.ts')
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { enableTablePath, enabledModuleIds, resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
+  const { readModuleRules } = await import('../../src/host/module-rules.ts')
+  const root = userModulesDir(), id = 'retry-target', dir = join(root, id)
+  const rule = { id: 'one', then: [{ id: 'text', kind: 'inject-text', config: { text: 'one' } }] }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  restoreModuleRules(dir)
+  const before = readModuleRules(dir)
+  const assembly = createAgentAssembly(host, { moduleRoot: root, enabledModules: source => enabledModuleIds(root, source) })
+  const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(root, subject),
+    moduleGenerations: assembly.moduleGenerations, scheduleRuleAdoption: assembly.adoptAtNextRequest, rulesChanged: assembly.refresh })
+  t.after(runtime.attachSettingsScope(host))
+  for (const dispose of registerInstructions(runtime)) t.after(dispose)
+  const request = body => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules, {
+    method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
+    body: JSON.stringify({ expectedModuleId: id, ...body }), signal: AbortSignal.timeout(3000),
+  })
+  writeFileSync(enableTablePath(root), 'schemaVersion: 3\nenabled: [')
+  const saved = await request({ compactEdit: true, expectedRevisions: before.revisions,
+    edits: [{ previousId: rule.id, rule: { ...rule, name: 'saved' } }] })
+  assert.equal(saved.status, 200)
+  const { value } = await saved.json()
+  assert.equal(value.persisted, true)
+  assert.equal(value.publicationPending, true)
+  const current = readModuleRules(dir)
+  assert.equal(current.rules[0].name, 'saved')
+  assert.equal(current.definitionRevision, value.definitionRevision)
+  const retry = await request({ refreshOnly: true, expectedDefinitionRevision: before.definitionRevision })
+  assert.equal(retry.status, 409)
+  const conflict = await retry.json()
+  assert.equal(conflict.code, 'rules-conflict')
+  assert.equal(conflict.definitionRevision, current.definitionRevision)
+  assert.deepEqual(readModuleRules(dir), current)
+})
+
 test('能力替换要求完整版本，不能混用旧指令或重试发布', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')

@@ -291,7 +291,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         if (record.refreshOnly === true) {
           const committed = readModuleRules(dir)
           if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
-            tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
+            tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision })
             return
           }
           const publication = await publish(committed.definitionRevision, 'retry')
@@ -326,7 +326,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           createdRuleId ??= error.createdRuleId
           if (record.refreshOnly === true && error.code === 'rules-conflict') {
             const committed = readModuleRules(dir)
-            tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision, ...status(committed.definitionRevision) })
+            tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision })
             return
           }
           if (error.persisted) {
