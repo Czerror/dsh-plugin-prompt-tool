@@ -58,7 +58,7 @@ export function injectionConfigSpec(rule: {id: string; layer?: string}, action: 
     if (config.text !== undefined) config.text = strip(config.text)
     if (Array.isArray(config.texts)) config.texts = config.texts.map(strip)
     if (record(config.params) && typeof config.params.text === 'string') config.params = { ...config.params, text: strip(config.params.text) }
-  } else config.variables = { ...variables, ...(record(config.variables) ? config.variables : {}) }
+  } else config.variables = { ...variables }
   return config
 }
 

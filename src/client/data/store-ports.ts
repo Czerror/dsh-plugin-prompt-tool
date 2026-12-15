@@ -44,7 +44,7 @@ export interface ParamsPort {
 
 export interface VariablesPort {
   moduleVariables: (moduleId: string) => ModuleVariablesView
-  openModuleVariables: (moduleId: string, scope: ModuleVariableScope) => (() => void) | undefined
+  openModuleVariables: (moduleId: string, scope: ModuleVariableScope) => () => void
   setModuleVariablesScope: (moduleId: string, scope: ModuleVariableScope) => void
   setModuleVariables: (moduleId: string, value: Record<string, string>) => void
   setModuleVariablesEnabled: (moduleId: string, value: boolean) => void

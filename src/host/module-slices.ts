@@ -118,7 +118,6 @@ interface ModuleDefinitionValidationOptions {
 }
 
 function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void, validateRules = true, revisions?: RuleRevisions): Projection {
-  assertCanonicalRuleSource(source)
   const rules = (source.rules ?? []) as RuleDefinition[]
   const seen = new Set<string>()
   for (const rule of rules) {

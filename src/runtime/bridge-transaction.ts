@@ -74,7 +74,7 @@ function writeBridgeBodyTooLarge(res: ServerResponse, receivedBytes: number): vo
 /**
  * 返回 `undefined` 表示「事务已经结束」，调用方必须立即 return。
  */
-async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerResponse): Promise<{ body: unknown } | undefined> {
+async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const result = await readBridgeBody(req)
   if (result.tooLarge) {
     writeBridgeBodyTooLarge(res, result.receivedBytes)
@@ -88,7 +88,7 @@ async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerRespons
     writeBridgeJson(res, 400, { ok: false, code: 'bridge-request-invalid', message: 'request body must be an object' })
     return undefined
   }
-  return { body: result.body }
+  return result.body ?? {}
 }
 
 type BridgeBodyMode = 'json' | 'none' | 'event-stream'
@@ -124,12 +124,8 @@ export function bridgeTransaction(
       writeBridgeJson(res, 405, { ok: false, code: 'settings-not-exposed', message: 'method not allowed: ' + (req.method ?? '') })
       return
     }
-    let record: Record<string, unknown> = {}
-    if (mode === 'json') {
-      const parsed = await readBridgeBodyForHandler(req, res)
-      if (parsed === undefined) return
-      record = isRecord(parsed.body) ? parsed.body : {}
-    }
+    const record = mode === 'json' ? await readBridgeBodyForHandler(req, res) : {}
+    if (record === undefined) return
     let handled = false
     const tx: BridgeTransaction = {
       req,
