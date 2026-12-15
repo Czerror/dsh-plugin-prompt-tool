@@ -17,6 +17,7 @@ interface StoreSubscription {
 
 export interface ModuleFactsPort extends StoreSubscription {
   meta: EngineMeta
+  sectionDeclared(moduleId: string, ...sections: string[]): boolean
   fields: Fields
   getFields: () => Fields
 }
