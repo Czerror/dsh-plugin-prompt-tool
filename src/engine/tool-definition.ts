@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
-import { executableToolDefinition } from './tool-scope.ts'
+import { executableToolDefinition, type toolScopeSnapshot } from './tool-scope.ts'
 import { type ScopeKey, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { record } from './registry/definitions.ts'
 import { cordisRoot } from './shared.ts'
@@ -51,6 +51,8 @@ export function toolDependenciesReady(tools: unknown, definition: DelegatingTool
   if (definition?.[DELEGATE_TARGET] === undefined) return true
   return missingDependency(definition, name => executableToolDefinition(tools, name, agent, toolStep), seen ?? new Set()) === undefined
 }
+
+export type VisibilityObserver = (snapshot: ReturnType<typeof toolScopeSnapshot> | undefined, missing: ReturnType<typeof delegateDependencyLookup>) => void
 
 export function delegateDependencyLookup(visible: readonly ToolDefinition[]) {
   const definitions = new Map<string, DelegatingTool>(visible.map(tool => [tool.name, tool]))

@@ -4,8 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginContracts } from '../../engine/capabilities/options.ts'
 import { toolServiceName } from '../../engine/service-names.ts'
-import type { toolScopeSnapshot } from '../../engine/tool-scope.ts'
-import type { delegateDependencyLookup } from '../../engine/tool-definition.ts'
+import type { VisibilityObserver } from '../../engine/tool-definition.ts'
 import type { ModuleSpec } from '../../host/module-spec.ts'
 import type { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { inspectCustomTools } from '../../host/custom-tools.ts'
@@ -16,7 +15,6 @@ import type { CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import { prepareOfficial } from './official-provider.ts'
 
 export type CapabilityState = import('../../shared/bridge-contract.ts').CapabilityStatus['state']
-export type VisibilityObserver = (snapshot: ReturnType<typeof toolScopeSnapshot> | undefined, missing: ReturnType<typeof delegateDependencyLookup>) => void
 
 export type CapabilityMount = {
   agent: Agent

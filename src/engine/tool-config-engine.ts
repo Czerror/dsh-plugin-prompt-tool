@@ -6,11 +6,10 @@ import { parse as parseYaml } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
-import type { CapabilityMount } from '../runtime/capabilities/prepare-providers.ts'
 import { importHostPackage } from './host-package.ts'
 import { resolveRealWithin } from './path-safety.ts'
 import { record } from './registry/definitions.ts'
-import { type CustomToolDefinition, type DelegatingTool, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
+import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
 import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
@@ -213,7 +212,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
         run.signal?.addEventListener('abort', cancel, { once: true })
         if (run.signal?.aborted) cancel()
         const timeout = def.timeoutMs
-        if (timeout !== undefined && Number.isSafeInteger(timeout) && timeout > 0) {
+        if (timeout !== undefined) {
           killTimer = setTimeout(() => { timedOut = true; killShellTree(child) }, timeout)
         }
       })
@@ -327,12 +326,12 @@ function compileTool(ctx: Context, def: CustomToolDefinition, requireApproval: r
       schema: def.output.schema,
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     },
-    ...(def.timeoutMs !== undefined && Number.isSafeInteger(def.timeoutMs) && def.timeoutMs > 0 ? { timeoutMs: def.timeoutMs } : {}),
+    ...(def.timeoutMs !== undefined ? { timeoutMs: def.timeoutMs } : {}),
     execute: createExecute(ctx, def, requireApproval),
   }
 }
 
-function loadToolFiles(dirUrl: string, resourceRootUrl: URL | undefined) {
+function loadToolFiles(ctx: Context, dirUrl: string, resourceRootUrl: URL | undefined) {
   const resolved = isAbsolute(dirUrl)
     ? pathToFileURL(dirUrl).href
     : dirUrl
@@ -351,7 +350,13 @@ function loadToolFiles(dirUrl: string, resourceRootUrl: URL | undefined) {
   for (const entry of files) {
     const raw = readFileSync(join(localDir, entry.name), 'utf8')
     const parsed: unknown = /\.json$/i.test(entry.name) ? JSON.parse(raw) : parseYaml(raw, { logLevel: 'silent' })
-    if (record(parsed)) out.push(parsed)
+    if (!record(parsed)) continue
+    try {
+      validateDefinition(parsed)
+      out.push(parsed)
+    } catch (error) {
+      ctx.logger?.warn(`${name}: skipping tool ${JSON.stringify(parsed.id ?? parsed.name)}: ${error instanceof Error ? error.message : error}`)
+    }
   }
   return out
 }
@@ -379,18 +384,22 @@ export const configContract = {
   },
 }
 
-type ToolMount = Pick<CapabilityMount, 'observeVisibility' | 'report'> | { observeVisibility?: undefined; report?: undefined }
+type ToolMount = {
+  observeVisibility?(refresh: VisibilityObserver): void
+  report(state: 'waiting' | 'unavailable' | 'mounted', reason?: string): void
+} | { observeVisibility?: undefined; report?: undefined }
 
 export function apply(ctx: Context, config: unknown, { observeVisibility, report }: ToolMount = {}) {
   const source = configContract.parse(config, name)
   const { configsDir: dirName, requireApproval, resourceRoot: rawResourceRoot } = source
-  let definitions: (CustomToolDefinition | Record<string, unknown>)[] | undefined = Object.hasOwn(source, 'tools') ? source.tools : undefined
+  const inline = Object.hasOwn(source, 'tools')
+  let definitions = inline ? source.tools : undefined
   if (definitions === undefined) {
     const resourceRootUrl = rawResourceRoot === undefined
       ? undefined
       : new URL(rawResourceRoot.endsWith('/') ? rawResourceRoot : `${rawResourceRoot}/`)
     try {
-      definitions = loadToolFiles(dirName, resourceRootUrl)
+      definitions = loadToolFiles(ctx, dirName, resourceRootUrl)
     } catch (error) {
       ctx.logger?.warn(`${name}: cannot load ${dirName}: ${(error as { message?: unknown } | null)?.message ?? error}`)
       return
@@ -399,7 +408,6 @@ export function apply(ctx: Context, config: unknown, { observeVisibility, report
   const registered: Array<() => void> = []
   for (const def of definitions) {
     try {
-      validateDefinition(def)
       if (def.enabled === false) {
         ctx.logger?.info(`${name}: skipping disabled tool ${JSON.stringify(def.name)}`)
         continue
@@ -418,7 +426,7 @@ export function apply(ctx: Context, config: unknown, { observeVisibility, report
       })
       ctx.logger?.info(`${name}: registered custom tool ${def.name} (${def.execute.kind})`)
     } catch (error) {
-      if (Object.hasOwn(source, 'tools')) {
+      if (inline) {
         for (const off of registered.reverse()) off()
         throw error
       }
