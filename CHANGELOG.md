@@ -8,6 +8,7 @@
 
 ### 升级前检查
 
+- 升级前请保存草稿，升级后刷新工作台。自行接入 Bridge 的客户端请将 `/prompt-configs` 改为 `/instructions`，将 `/describe` 改为 `/bootstrap`。`/mutate` 已移除，部署设置请通过宿主设置修改。`/module-capability` 不再接受 `create-recipe`，请用 `create` 和 `capabilityId` 添加单项能力。
 - 技能搜索改为按模块和受众装配。未写 `capabilities` 的旧模块及 `skill-surface`、`tool-surface` 旧副本默认补齐，显式禁用仍生效。其他模块如需插件提供 `skill_search` 和 `skill_load`，且同一作用域没有其他来源，请启用 `plugin.skill-search`。仅在规则正文或工具白名单中写入工具名不会启用该能力。
 - 随包「工具面收窄」保留 OPS 0.5.8 的 PTC 目录查询和详情入口。已有副本如需使用，请在 `allow` 中补上 `ops_discover_tool` 和 `ops_tool_info`，保留原有的 `ops_discover_tools`。
 - 引擎和插件统一用 TypeScript 构建。脚本请通过 `dsh-plugin-prompt-tool/engine/<路径>.mjs` 导入，旧版模块技能直接读取的七个文件入口仍可用。独立加载入口 `engine/rule-engine.mjs` 及部分内部入口已移除，模块声明中的 `rule-engine` 仍有效。离线校验规则请从 `dsh-plugin-prompt-tool/engine/rule-spec.mjs` 导入 `compileRules`。
