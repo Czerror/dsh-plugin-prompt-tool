@@ -588,6 +588,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       getDraftRevision,
       publishDrafts,
       meta,
+      sectionDeclared,
       moduleContentRevision,
       loading,
       modelCatalog,

@@ -119,7 +119,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const failed = draft.retrySave
     if (!failed || rulesDirty(draft, failed.target)) return
     const target = failed.activateRuleId
-    if (target === undefined || draft.entries.some(entry => !entry.deleted && entry.value.id === target && entry.value.enabled === false)) clearFailure()
+    if (target === undefined || draft.entries.some(entry => !entry.deleted && entry.value.id === target && entry.value.enabled === false)) {
+      if (draft.retry === 'read') draft.retrySave = undefined
+      else clearFailure()
+    }
   }
   const changed = (): void => { clearRevertedSave(); deps.changed() }
   const publication = (snapshot: RulesSnapshot | CompactRulesSnapshot): void => {
@@ -286,15 +289,23 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (draft.loaded && !force) return true
     const sequence = beginLatest(draft)
     draft.busy = 'read'; deps.changed()
+    const readFailed = (message: string, code?: string): false => {
+      draft.retry = 'read'; draft.errorCode = code; draft.error = message
+      return false
+    }
     try {
       const result = await deps.request({ expectedModuleId: moduleId })
       if (!isLatest(draft, sequence)) return false
-      if (!result.ok) { clearFailure(); draft.retry = 'read'; draft.errorCode = result.code; draft.error = result.message ?? result.code ?? t('rules.readFailed'); return false }
-      if (!validSnapshot(result.value)) { clearFailure(); draft.retry = 'read'; draft.error = t('rules.invalidRead'); return false }
+      if (!result.ok) return readFailed(result.message ?? result.code ?? t('rules.readFailed'), result.code)
+      if (!validSnapshot(result.value)) return readFailed(t('rules.invalidRead'))
       // A read reports publication status, not completion of a cross-module activation.
       if (!draft.activationPending || !result.value.rules.some(rule => rule.id === draft.activationPending && rule.enabled !== false)) publication(result.value)
-      return receive(result.value, draft.retry === 'save')
-    } catch (error) { if (isLatest(draft, sequence)) { clearFailure(); draft.retry = 'read'; draft.error = String(error) }; return false }
+      if (!receive(result.value, !!draft.retrySave)) return false
+      if (draft.retry === 'read' && draft.retrySave) {
+        draft.retry = 'save'; draft.errorCode = undefined; draft.error = t('rules.saveFailed')
+      }
+      return true
+    } catch (error) { return isLatest(draft, sequence) && readFailed(String(error)) }
     finally { if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() } }
   }
   const patch = (key: string, value: RuleDefinition): void => {

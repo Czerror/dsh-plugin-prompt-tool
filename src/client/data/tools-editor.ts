@@ -48,24 +48,26 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     if (draft.refresh !== undefined) draft.refresh()
     else if (deps.isCurrent()) deps.changed()
   }
-  const loadFrom = async (request: NonNullable<ReturnType<ToolsEditorDependencies['reader']['load']>>): Promise<boolean> => {
+  const loadFrom = async (request: ReturnType<ToolsReader['load']>): Promise<boolean> => {
     const sequence = beginLatest(draft)
     const reading = draft.tools
     const result = await request
     if (!isLatest(draft, sequence)) return false
-    if (!result.ok) {
+    const edited = draft.tools !== reading || fieldsDiffer(draft)
+    if (result && !result.ok) {
+      if (draft.loaded && edited) return false
       draft.error = result.message ?? 'customTools.loadFailed'
       changed()
       return false
     }
-    if (draft.tools !== reading || fieldsDiffer(draft)) {
+    if (edited) {
       draft.error = ''
       draft.loaded = true
       changed()
       return true
     }
     const selected = draft.selected === undefined ? undefined : draft.tools[draft.selected]?.id
-    draft.tools = (result.value.customTools ?? []).map(asToolDraft)
+    draft.tools = (result?.value.customTools ?? []).map(asToolDraft)
     if (selected !== undefined) {
       const index = draft.tools.findIndex(tool => tool.id === selected)
       draft.selected = index < 0 ? undefined : index
@@ -80,14 +82,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     if (draft.saving) return false
     if (draft.loaded && !refresh) return true
     if (refresh && (draft.publicationPending || fieldsDiffer(draft) || !deepEqual(draft.tools, draft.saved))) return false
-    const request = deps.reader.load()
-    if (request === undefined) {
-      draft.loaded = true
-      draft.error = ''
-      changed()
-      return true
-    }
-    return loadFrom(request)
+    return loadFrom(deps.reader.load())
   }
   const mutate = (next: ToolDraft[]): void => {
     if (draft.saving) return
