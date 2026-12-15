@@ -5,7 +5,7 @@ import { CARDS_EN, CARDS_ZH } from './locales-cards.ts'
 import { TRIGGERS_EN, TRIGGERS_ZH } from './locales-triggers.ts'
 import { RULES_EN, RULES_ZH } from './locales-rules.ts'
 import { DIAGNOSTIC_EN, DIAGNOSTIC_ZH } from './locales-diagnostics.ts'
-import { CAPABILITY_CATALOG } from '../shared/capabilities/catalog.ts'
+import { CAPABILITY_CATALOG, CAPABILITY_VALIDATION_ZH } from '../shared/capabilities/catalog.ts'
 import { PROMPT_TOOL_NS } from '../shared/namespace.ts'
 
 export { PROMPT_TOOL_NS }
@@ -75,6 +75,7 @@ const ZH_CORE = {
   'capability.remove': '移除 {name}',
   'capability.options': '能力参数',
   'capability.invalidJson': '{option} 需要有效的 JSON 值',
+  ...CAPABILITY_VALIDATION_ZH,
   'capability.omitOptions': '此策略不接受参数。保存将移除该能力的参数。',
   'capability.tools': '目标工具',
   'capability.default': '使用默认值',
@@ -216,6 +217,12 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.remove': 'Remove {name}',
   'capability.options': 'Capability settings',
   'capability.invalidJson': '{option} requires a valid JSON value.',
+  'capability.invalid': '{field} is invalid.',
+  'capability.duplicate': '{field} declares {detail} more than once.',
+  'capability.legacyConflict': '{field} duplicates {detail} in modules.',
+  'capability.invalidTools': '{field}: Select a supported combination of tools for this capability.',
+  'capability.unsupportedOption': '{field} does not support the setting {detail}.',
+  'capability.invalidApproval': '{field} must be an array of valid execution types.',
   'capability.title.official.time-context': 'Time context',
   'capability.title.official.filesystem': 'File access',
   'capability.title.official.search': 'File search',

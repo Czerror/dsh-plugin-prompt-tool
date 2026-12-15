@@ -1,4 +1,4 @@
-import { capabilityDefinition, capabilityOptionKind, parseCapabilities, type CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
+import { capabilityDefinition, capabilityOptionKind, parseCapabilityDeclarations, type CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
 import type { ModuleCapabilitySnapshot } from '../../shared/bridge-contract.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 import { pendingPublication, beginLatest, isLatest, type Publication } from './resource-track.ts'
@@ -84,7 +84,7 @@ export class CapabilityEditor {
     if (!retry && (!owner || this.conflict)) return
     this.saved = false
     this.error = ''
-    const capabilities = owner && !retry ? parseCapabilities(owner.entries.map(row => declarationOf(row, t)), modules) : undefined
+    const capabilities = owner && !retry ? parseCapabilityDeclarations(owner.entries.map(row => declarationOf(row, t)), modules, t) : undefined
     this.writing = { revision, owner, capabilities }
     return this.writing
   }
