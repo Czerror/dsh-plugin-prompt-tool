@@ -1,5 +1,6 @@
 import { type ConfigField, bool, defineConfig, enumOf, int, passthrough, stringList, text } from '../fields.ts'
 
+export type { ConfigField as PluginField } from '../fields.ts'
 export const TOOL_PRESENTATION_MODES = Object.freeze(['native', 'ptc'])
 
 const bounded = (fallback: number, min: number, max: number): ConfigField<number> => ({

@@ -1,4 +1,4 @@
-interface Placement {
+export interface ConfigSequenceLike {
   id: string
   sequence?: number
   order?: number
@@ -9,7 +9,7 @@ interface Placement {
 
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
-export function compareConfigSequence(a: Placement, b: Placement) {
+export function compareConfigSequence(a: ConfigSequenceLike, b: ConfigSequenceLike) {
   const difference = (a.sequence ?? a.order ?? 0) - (b.sequence ?? b.order ?? 0)
   if (difference !== 0) return difference
   if (a.sourceModuleId === undefined && b.sourceModuleId === undefined) return 0
@@ -19,6 +19,6 @@ export function compareConfigSequence(a: Placement, b: Placement) {
     || compareText(a.id, b.id)
 }
 
-export function compareTextPlacement(a: Placement & {order: number}, b: Placement & {order: number}) {
+export function compareTextPlacement(a: ConfigSequenceLike & {order: number}, b: ConfigSequenceLike & {order: number}) {
   return a.order - b.order || compareConfigSequence(a, b)
 }

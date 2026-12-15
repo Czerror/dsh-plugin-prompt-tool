@@ -68,8 +68,9 @@ export function createCommandConfine() {
   }
 }
 
+export type CommandConfine = ReturnType<typeof createCommandConfine>
 const stateKey = Symbol.for('prompt-tool:command-confine')
-const host: typeof globalThis & { [stateKey]?: ReturnType<typeof createCommandConfine> } = globalThis
+const host: typeof globalThis & { [stateKey]?: CommandConfine } = globalThis
 export const commandConfineState = host[stateKey] ??= createCommandConfine()
 export async function installCommandConfine(ctx: Context) {
   const { LocalSandboxProvider } = await importHostPackage('@deepseek-ai/dsh-sandbox-local')

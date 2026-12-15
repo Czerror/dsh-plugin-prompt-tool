@@ -6,12 +6,13 @@ import { subjectOf } from './subject.ts'
 import { UNAVAILABLE } from './availability.ts'
 import { hostDependenciesAvailable } from './host-dependencies.ts'
 
-type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
-type Test = ((input: ConditionInput) => unknown) & { soulReminders?: Reminder[] }
+export type { Reminder }
+export type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
+export type Predicate = ((input: ConditionInput) => unknown) & { soulReminders?: Reminder[] }
 export interface Rule {
   id: string
   enabled?: boolean
-  when?: Test
+  when?: Predicate
   subagentAvailable?(entry: Entry, frame: RuleFrame): boolean
   resultTextAvailable?(entry: Entry, frame: RuleFrame): boolean
   hostDependencies?: Map<string, HostDependency[]>
@@ -21,10 +22,10 @@ export interface Entry {
   rule?: Rule
   action?: object
   ruleActionId?: string
-  actionWhen?: Test
+  actionWhen?: Predicate
   bypassRuleWhen?: boolean
 }
-type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
+export type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
 export interface RuleFrame {
   channel: string
   args: readonly unknown[]

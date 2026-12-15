@@ -140,6 +140,19 @@ try {
 
   writeFileSync(join(project, 'smoke.mjs'), SMOKE)
   process.stdout.write(run(`${quote(process.execPath)} smoke.mjs`, { cwd: project, encoding: 'utf8' }))
+  writeFileSync(join(project, 'consumer.mts'), `
+    import type { PluginField } from 'dsh-plugin-prompt-tool/engine/capabilities/options.mjs'
+    import type { CommandConfine } from 'dsh-plugin-prompt-tool/engine/command-confine.mjs'
+    import type { Outcome, Predicate, Reminder, Decision } from 'dsh-plugin-prompt-tool/engine/conditions/evaluation.mjs'
+    import type { Session, SessionEvent } from 'dsh-plugin-prompt-tool/engine/history.mjs'
+    import type { ConfigSequenceLike } from 'dsh-plugin-prompt-tool/engine/order.mjs'
+    import type { TemplateConfig, TemplateVariableStore } from 'dsh-plugin-prompt-tool/engine/template-frame.mjs'
+    import { compileRulePlan, getRuleEditorMeta, type RulePlan, type RuleEditorMeta } from 'dsh-plugin-prompt-tool/engine/rule-spec.mjs'
+    const plan: RulePlan = compileRulePlan([])
+    const meta: RuleEditorMeta = getRuleEditorMeta()
+  `)
+  execFileSync(process.execPath, [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--noEmit', '--strict',
+    '--skipLibCheck', '--module', 'nodenext', '--target', 'esnext', 'consumer.mts'], { cwd: project, windowsHide: true })
 } catch (error) {
   failures.push(String(error?.message ?? error))
   const output = [error?.stdout, error?.stderr].filter(Boolean).map(value => String(value)).join('\n')

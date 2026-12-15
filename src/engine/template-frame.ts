@@ -5,7 +5,8 @@ import { interpolateVariables, stripUnresolvedRefs } from './interpolate.ts'
 import type { PromptConfig, VariableAdapter, VariableContext, VariableSnapshot, CommitResult } from './compile/prompt-config.ts'
 import type { WarnOnce } from './shared.ts'
 
-type TemplateConfig = Pick<PromptConfig, 'id' | 'ruleId' | 'texts' | 'sourceModuleId' | 'variableStore'> & { variables?: Record<string, string> }
+export type { VariableAdapter as TemplateVariableStore }
+export type TemplateConfig = Pick<PromptConfig, 'id' | 'ruleId' | 'texts' | 'sourceModuleId' | 'variableStore'> & { variables?: Record<string, string> }
 interface TemplateOptions {
   variableStore?: VariableAdapter
   enabled?: boolean

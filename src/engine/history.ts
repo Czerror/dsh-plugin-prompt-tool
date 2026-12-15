@@ -1,5 +1,8 @@
 import type { PromptMessage } from './compile/prompt-config.ts'
 
+export type Session = import('@deepseek-ai/dsh-agent').Agent['session']
+export type SessionEvent = ReturnType<Session['snapshotEvents']>[number]
+
 interface HistoryEvent {
   seq: number
   type: string
