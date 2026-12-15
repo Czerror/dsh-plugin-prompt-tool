@@ -102,10 +102,11 @@ export function createModuleCapability(moduleDir: string, request: { action: 'cr
   if (!moduleCapability(id) || !entry) throw new Error(`未知引擎能力：${id}`)
   const snapshot = editableSnapshot(moduleDir)
   const { capabilities, modules } = declarations(snapshot)
-  if (modules.includes(id) || capabilities.some(row => row.use === entry.use)) {
+  const listed = capabilities.some(row => row.use === entry.use)
+  if (modules.includes(id) || (listed && snapshot.source.capabilities !== undefined)) {
     return { changed: false, addedModules: [], capabilityIds: [id] }
   }
-  writeCapabilities(snapshot, [...capabilities, { use: entry.use }], capabilities)
+  writeCapabilities(snapshot, listed ? capabilities : [...capabilities, { use: entry.use }], capabilities)
   return { changed: true, addedModules: [id], capabilityIds: [id] }
 }
 

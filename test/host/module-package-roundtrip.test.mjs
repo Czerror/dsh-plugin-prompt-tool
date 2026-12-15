@@ -32,12 +32,20 @@ const state = dir => readdirSync(dir).sort()
 
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
   const options = fixture('legacy-params', source('legacy-params', {
-    rules: [], layerSettings: { 'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' } },
+    rules: [], layerSettings: {
+      'agent-request': { modelTemperature: '0.3' }, 'pre-step': { instructionHintProjectTemplate: 'project' },
+      'tool-pipeline': { mainToolMode: 'native' },
+    },
   }))
   restoreModuleRules(options)
   const optionsBefore = readModuleCapabilities(options)
   assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.rules'))
+  assert.ok(optionsBefore.capabilities.some(entry => entry.use === 'plugin.presentation'))
   assert.ok(!optionsBefore.capabilities.some(entry => entry.use === 'plugin.instruction-hint' && entry.mode !== 'disable'))
+  const request = { action: 'create', capabilityId: 'present-as' }
+  assert.equal(createModuleCapability(options, request).changed, true)
+  assert.deepEqual(loadValidatedModuleDefinition(options).source.capabilities, optionsBefore.capabilities)
+  assert.equal(createModuleCapability(options, request).changed, false)
   const id = 'implicit-capabilities'
   const dir = fixture(id, source(id, {
     layerSettings: { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } },
