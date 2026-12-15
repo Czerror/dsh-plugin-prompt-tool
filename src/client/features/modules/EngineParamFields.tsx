@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
 import { IconTerminalOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
@@ -65,6 +65,8 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
 } & EngineParamSubject): ReactNode {
   const moduleId = subject.global === true ? undefined : subject.moduleId
   const isGlobal = subject.global === true
+  const { openParams } = store
+  useEffect(() => { if (isGlobal) return openParams() }, [isGlobal, openParams])
   const definition = ENGINE_PARAM_DEFINITIONS[param]
   const facts = isGlobal || moduleId === undefined ? undefined : moduleFactsOf(store.meta.modules, moduleId)
   const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(moduleId ?? '')[param]

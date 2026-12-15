@@ -121,16 +121,18 @@ function LayerSettingsContent(props: {
   const canEdit = moduleId !== undefined && canEditModule(store.fields, store.meta.modules, moduleId)
   const keyword = (props.keyword ?? '').trim().toLowerCase()
   const matches = (id: string): boolean => layerCardSearchText(id, t).includes(keyword)
-  const wantsVariables = assets.includes('variables')
-  const wantsParams = moduleSettings === undefined || params.length > 0 || capabilities.length > 0
+  const variables = moduleId !== undefined && assets.includes('variables') ? store.moduleVariables(moduleId) : undefined
+  const variableScope = variables && matches('variables') ? variables.scope : undefined
+  const wantsParams = params.some(matches)
+  const { openParams, openModuleVariables } = store
   useEffect(() => {
-    if (moduleId === undefined) return
-    if (wantsParams) store.ensureModuleParams(moduleId)
-    if (wantsVariables) store.ensureModuleVariables(moduleId)
-  }, [store, moduleId, wantsParams, wantsVariables])
+    if (moduleId !== undefined && wantsParams) return openParams(moduleId)
+  }, [openParams, moduleId, wantsParams])
+  useEffect(() => {
+    if (moduleId !== undefined && variableScope) return openModuleVariables(moduleId, variableScope)
+  }, [openModuleVariables, moduleId, variableScope])
   if (moduleId === undefined) return null
   if (params.length === 0 && capabilities.length === 0 && assets.length === 0 && pendingAdds.length === 0) return null
-  const variables = wantsVariables ? store.moduleVariables(moduleId) : undefined
   const afterDeclared = (): void => { void store.load({ silent: true }) }
   const capabilityList = capabilities.some(card => matches(card.id)) && (
     <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
@@ -201,7 +203,7 @@ function LayerSettingsContent(props: {
           {id === 'main-model' && <CurrentSessionModel store={store} t={t} />}
           {id === 'custom-tools' && (props.toolEditor ?? (
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
-              drafts={store.editorDrafts} disabled={!canEdit}
+              store={store} visible={matches(id)} disabled={!canEdit}
               onChooseTemplate={props.onChooseToolTemplate === undefined ? undefined : (anchor) => props.onChooseToolTemplate!(moduleId, anchor)}
               undeclared={undeclaredNow(id)} onDeclared={undeclaredNow(id) ? afterDeclared : undefined} />
           ))}

@@ -22,7 +22,7 @@ import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
 import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
-import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, type VariablesDraft } from './module-variables.ts'
+import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, variablesDirty, type VariablesDraft } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey, subjectDraftKey } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
@@ -90,6 +90,16 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     notify()
   }
   const editorDrafts = createWorkspaceDrafts()
+  const openEditors = new Map<object, Set<() => void>>()
+  const mountEditor: DraftsPort['mountEditor'] = (resource, refresh) => {
+    const views = openEditors.get(resource) ?? new Set<() => void>()
+    views.add(refresh)
+    openEditors.set(resource, views)
+    return () => {
+      views.delete(refresh)
+      if (!views.size) openEditors.delete(resource)
+    }
+  }
   let modelCatalog: Record<string, string[]> = {}
   let modelReasoning: Record<string, ModelReasoningView> = {}
   let hostDefaultModel: HostDefaultModel | undefined
@@ -222,11 +232,13 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     invalidate()
     if (variablesScopes.get(moduleId) === scope && draft.error) showNotice('error', draft.error)
   }
-  const ensureModuleVariables = (moduleId: string): void => {
-    const scope = variablesScopes.get(moduleId) ?? 'module'
+  const openModuleVariables: VariablesPort['openModuleVariables'] = (moduleId, scope) => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (draft === undefined || draft.baseline !== undefined || draft.loading) return
-    void refreshVariables(moduleId, scope)
+    if (!draft) return
+    if (!draft.baseline && !draft.loading) void refreshVariables(moduleId, scope)
+    return mountEditor(draft, () => {
+      if (!draft.loading && !draft.baseline?.publicationPending && !variablesDirty(draft)) void refreshVariables(moduleId, scope)
+    })
   }
   const setModuleVariablesScope = (moduleId: string, scope: ModuleVariableScope): void => {
     if ((variablesScopes.get(moduleId) ?? 'module') === scope) return
@@ -353,7 +365,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
 
   const paramDeps: ParamEditorDependencies = {
-    t,
+    t, mountEditor,
     isPresent: assembledModule,
     declares: moduleId => sectionDeclared(moduleId, 'params', 'layerSettings'),
     canEdit: editableSubject,
@@ -530,6 +542,8 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     if (resuming) {
       if (!consumers.size || document.visibilityState !== 'visible') return false
       if (!deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      // Multiple surfaces can display the same draft; only one mounted view needs to read it.
+      for (const views of openEditors.values()) views.values().next().value?.()
       for (const [id, draft] of editorDrafts.rules) {
         if (!draft.loaded || draft.busy || draft.pending || draft.retry || draft.publicationPending
           || draft.activationPending || draft.composing?.size || rulesDirty(draft)) continue
@@ -566,6 +580,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   function getSnapshot(): GlobalWorkspaceStore {
     return currentSnapshot ??= {
       editorDrafts,
+      mountEditor,
       api,
       fields,
       getFields,
@@ -588,7 +603,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       showNotice,
       persistParamOverrides: paramEditor.persistParamOverrides,
       moduleParamsOf: paramEditor.moduleParamsOf,
-      ensureModuleParams: paramEditor.ensureModuleParams,
+      openParams: paramEditor.openParams,
       setModuleParam: paramEditor.setModuleParam,
       globalParams: paramEditor.globalParams,
       globalParamsLoaded: paramEditor.globalParamsLoaded,
@@ -599,7 +614,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       enqueueRuleTask,
       reconcileRules,
       moduleVariables,
-      ensureModuleVariables,
+      openModuleVariables,
       setModuleVariablesScope,
       setModuleVariables,
       setModuleVariablesEnabled,
@@ -641,6 +656,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       loadSeq++
       metaSeq++
       listeners.clear()
+      openEditors.clear()
       contexts.clear()
       consumers.clear()
     },

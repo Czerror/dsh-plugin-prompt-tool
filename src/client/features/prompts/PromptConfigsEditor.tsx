@@ -85,7 +85,7 @@ export function TemplateVariablesModuleCard(props: {
           {overrides.length > 0 && <p className={styles.configFieldHint}>{t('variables.overridden', { names: overrides.join(t('variables.nameSeparator')) })}</p>}
           {inherited.length > 0 && <p className={styles.configFieldHint}>{t('variables.inherited', { names: inherited.join(t('variables.nameSeparator')) })}</p>}
         </>}
-        {props.loading ? (!props.error && <p className={styles.configFieldHint}>{t('variables.loading')}</p>)
+        {props.loading && count === 0 ? (!props.error && <p className={styles.configFieldHint}>{t('variables.loading')}</p>)
           : count === 0 ? <p className={styles.configFieldHint}>{t('variables.empty')}</p>
             : <VariablesEditor key={props.scope} t={t} value={props.templateVariables} disabled={disabled}
               onChange={(next) => { if (!disabled) props.setTemplateVariables(next ?? {}) }}

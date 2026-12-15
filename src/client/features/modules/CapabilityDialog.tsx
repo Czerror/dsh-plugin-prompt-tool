@@ -136,7 +136,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   enabled: boolean
   onClose: () => void
 }): ReactNode {
-  const { moduleActions, editorDrafts, subscribe, publishDrafts, getDraftRevision } = store
+  const { moduleActions, editorDrafts, subscribe, publishDrafts, getDraftRevision, mountEditor } = store
   const editor = capabilityEditor(editorDrafts, moduleId)
   const revision = () => getDraftRevision(moduleId)
   useSyncExternalStore(subscribe, revision, revision)
@@ -151,15 +151,23 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
     else if (error || saved || conflict) feedback.current?.focus()
   }, [busy, error, saved, conflict])
 
-  const load = useCallback(async (discard = false) => {
-    const finish = editor.beginRead(discard)
-    publishDrafts(moduleId)
+  const load = useCallback(async (discard = false, resuming = false) => {
+    const canRefresh = () => !editor.reading && !editor.writing && !editor.draft && !editor.publication?.pending
+    if (resuming && !canRefresh()) return
+    const before = editor.snapshot
+    const manual = resuming ? undefined : editor.beginRead(discard)
+    if (manual) publishDrafts(moduleId)
     const result = await moduleActions.readCapabilities(moduleId)
+    if (resuming && (editor.snapshot !== before || !canRefresh())) return
+    const finish = manual ?? editor.beginRead()
     if (result.ok && result.value.snapshot) finish(result.value.snapshot)
     else finish(undefined, result.ok ? t('card.operationFailed') : result.message ?? t('card.operationFailed'))
     publishDrafts(moduleId)
   }, [editor, moduleActions, moduleId, publishDrafts, t])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+    return mountEditor(editor, () => { void load(false, true) })
+  }, [editor, load, mountEditor])
 
   const rows = draft?.entries ?? baseline
   const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))

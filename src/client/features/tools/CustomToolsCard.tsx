@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button.tsx'
 import { IconAddOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import type { ToolsEditorDraft, WorkspaceDrafts } from '../../data/workspace-drafts.ts'
+import type { DraftsPort } from '../../data/store-ports.ts'
 import { createToolsEditor, createToolsEditorDraft, readCustomTools } from '../../data/tools-editor.ts'
 import { asRecord, CustomToolEditor, type ToolDraft } from './CustomToolEditor.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
@@ -19,69 +19,56 @@ function useCustomToolsEditor(props: {
   t: PromptToolTranslate
   onNotice: (kind: 'ok' | 'error', message: string) => void
   disabled?: boolean
-  moduleId?: string
-  drafts?: WorkspaceDrafts
+  moduleId: string
+  store: DraftsPort
+  visible: boolean
   onChooseTemplate?: (anchor: HTMLButtonElement) => void
   undeclared?: boolean
   onDeclared?: () => void
 }): { content: ReactNode } {
-  const { t } = props
-  const moduleId = props.moduleId
+  const { t, moduleId, visible } = props
+  const { editorDrafts, subscribe, getDraftRevision, publishDrafts, mountEditor } = props.store
   const undeclared = props.undeclared === true
-  const editor = useMemo((): ToolsEditorDraft => {
-    if (moduleId === undefined) return createToolsEditorDraft()
-    const retained = props.drafts?.tools.get(moduleId)
+  const editor = useMemo(() => {
+    const retained = editorDrafts.tools.get(moduleId)
     if (retained !== undefined) return retained
     const next = createToolsEditorDraft()
-    props.drafts?.tools.set(moduleId, next)
+    editorDrafts.tools.set(moduleId, next)
     return next
-  }, [props.drafts, moduleId])
-  const [tools, renderTools] = useState<ToolDraft[]>(editor.tools)
-  const [selectedIndex, renderSelected] = useState(editor.selected)
+  }, [editorDrafts, moduleId])
+  const revision = () => getDraftRevision(moduleId)
+  useSyncExternalStore(subscribe, revision, revision)
+  const refresh = useCallback(() => publishDrafts(moduleId), [publishDrafts, moduleId])
+  const { tools, selected: selectedIndex, saving, error: loadError, saveError } = editor
   const [deletedCount, recordDeletion] = useState(0)
-  const select = (index: number | undefined): void => { editor.selected = index; renderSelected(index) }
+  const select = (index: number | undefined): void => { editor.selected = index; refresh() }
   const toolList = useRef<HTMLUListElement>(null)
   const createButton = useRef<HTMLButtonElement>(null)
-  const [saving, setSaving] = useState(false)
-  const [loading, setLoading] = useState(!editor.loaded)
-  const [loadError, setLoadError] = useState(editor.error)
-  const [saveError, setSaveError] = useState(editor.saveError)
-  const [publication, setPublication] = useState({ pending: editor.publicationPending === true, error: editor.publicationError })
+  const loading = !editor.loaded
+  const publication = { pending: editor.publicationPending === true, error: editor.publicationError }
   const disabled = props.disabled === true || loading || loadError.length > 0
   const active = useRef(true)
-  const refreshRef = useRef<() => void>(() => {})
-  const owner = useMemo(() => createToolsEditor(moduleId ?? '', editor, {
-    reader: { load: () => readCustomTools(moduleId ?? '', undeclared, t) },
-    request: (body) => bridgeCall(t, 'customTools', body, moduleId ?? ''),
+  const owner = useMemo(() => createToolsEditor(moduleId, editor, {
+    reader: { load: () => readCustomTools(moduleId, undeclared, t) },
+    request: (body) => bridgeCall(t, 'customTools', body, moduleId),
     isCurrent: () => active.current,
-    changed: () => refreshRef.current(),
+    changed: refresh,
     onDeclared: props.onDeclared,
-  }), [editor, moduleId, undeclared, props.onDeclared, t])
-  const refresh = useCallback((): void => {
-    renderTools(editor.tools)
-    renderSelected(editor.selected)
-    setSaving(editor.saving)
-    setLoading(!editor.loaded)
-    setLoadError(editor.error)
-    setSaveError(editor.saveError)
-    setPublication({ pending: editor.publicationPending === true, error: editor.publicationError })
-  }, [editor])
-  refreshRef.current = refresh
+  }), [editor, moduleId, undeclared, props.onDeclared, refresh, t])
   useEffect(() => {
     active.current = true
     editor.refresh = refresh
-    refresh()
-    const cleanup = (): void => {
+    if (visible) void owner.load()
+    const release = visible ? mountEditor(editor, () => { if (editor.loaded) void owner.load(true) }) : undefined
+    return () => {
       active.current = false
+      release?.()
       if (editor.refresh === refresh) editor.refresh = undefined
     }
-    if (moduleId === undefined) return cleanup
-    void owner.load()
-    return cleanup
-  }, [editor, owner, refresh, moduleId])
+  }, [editor, owner, refresh, mountEditor, visible])
   const updateTools = (next: ToolDraft[]): void => { if (!disabled) owner.mutate(next) }
   const save = (): void => {
-    if (moduleId === undefined || disabled || editor.saving || deepEqual(editor.tools, editor.saved)) return
+    if (disabled || editor.saving || deepEqual(editor.tools, editor.saved)) return
     if (editor.tools.some(tool => Object.keys(asRecord(tool.parameters)).some(key => key.trim() === ''))) return
     if ([...editor.fields.values()].some((field) => field.error || field.text !== field.source)) {
       props.onNotice('error', t('customTools.invalidDraft'))
@@ -92,7 +79,7 @@ function useCustomToolsEditor(props: {
       props.onNotice(editor.publicationPending ? 'error' : 'ok', editor.publicationError ?? (editor.publicationPending ? t('publication.pending') : t('customTools.saved', { count: editor.saved.length })))
     }).catch(() => {})
   }
-  const autosave = useAutosave(moduleId ?? '', save)
+  const autosave = useAutosave(moduleId, save)
   const focusSelection = (): void => {
     requestAnimationFrame(() => {
       const target = toolList.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ?? createButton.current
@@ -148,7 +135,7 @@ function useCustomToolsEditor(props: {
       {props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.readonly')}</p>}
       {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
       {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button variant="outline"
-        aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load() }}>{t('customTools.retryButton')}</Button></p>}
+        aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load(true) }}>{t('customTools.retryButton')}</Button></p>}
       {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         retryButtonLabel={t('publication.retryButton')}
