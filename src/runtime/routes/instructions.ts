@@ -256,7 +256,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
       const moduleId = basename(dir)
       const status = (generation: string): RulePublicationFields => {
         const effectiveGenerations = runtime.deps.moduleGenerations?.(moduleId)
-        const failure = runtime.deps.publicationFailures?.().find(item => item.moduleId === moduleId
+        const failure = runtime.deps.publicationFailures?.(moduleId).find(item => item.moduleId === moduleId
           || (item.moduleId === undefined && effectiveGenerations?.some(agent => agent.generation !== generation)))
         return {
           ...(effectiveGenerations === undefined ? {} : { effectiveGenerations }),

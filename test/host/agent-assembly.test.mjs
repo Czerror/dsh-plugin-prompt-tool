@@ -731,6 +731,8 @@ test('热更新：空启用表到多模块、配置启停与拒绝后重试都�
   await assert.rejects(h.runtime.refresh(), /运行时配装更新失败/)
   assert.ok((await injected()).includes('HEALTHY-UPDATE'), '共享设置损坏不会阻止其他模块更新')
   assert.ok(h.runtime.publicationFailures().some(failure => failure.moduleId === undefined), '全量失败有诊断')
+  assert.deepEqual(h.runtime.publicationFailures('hot-a'), [], '成功模块不继承全量发布的失败摘要')
+  assert.deepEqual(h.runtime.publicationFailures('hot-b').map(failure => failure.moduleId), ['hot-b'])
   writeFileSync(settings, settingsText)
   writeModuleFixture('hot-b', {
     modules: ['rule-engine'], promptConfigs: [{ id: 'hot-b', text: 'RECOVERED-B', position: 'after-user' }],

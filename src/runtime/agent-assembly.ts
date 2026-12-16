@@ -31,7 +31,7 @@ export interface AgentAssemblyRuntime {
   refreshModule(moduleId: string, expectedGeneration?: string): Promise<void>
   schedule(moduleId?: string): void
   adoptAtNextRequest(moduleId: string, generation: string): boolean
-  publicationFailures(): PublicationFailure[]
+  publicationFailures(moduleId?: string): PublicationFailure[]
   moduleGenerations(moduleId: string): Array<{ agentId: string; generation?: string }>
   dispose(): Promise<void>
 }
@@ -610,7 +610,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (options.enabledModules().includes(moduleId)) deferredRules.add(moduleId)
       return true
     },
-    publicationFailures: () => publication.failures(),
+    publicationFailures: publication.failures,
     moduleGenerations: moduleId => {
       const enabled = options.enabledModules().includes(moduleId)
       return activeAgents().flatMap(agent => {

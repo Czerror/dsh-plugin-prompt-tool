@@ -57,7 +57,7 @@ export interface BridgeDeps {
   capabilityStatus?: (moduleId: string) => readonly CapabilityStatus[]
   moduleListChanged?: () => void | Promise<void>
   schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
-  publicationFailures?: () => readonly PublicationFailure[]
+  publicationFailures?: (moduleId?: string) => readonly PublicationFailure[]
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
   warn?: (message: string) => void
 }

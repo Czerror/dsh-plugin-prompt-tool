@@ -29,6 +29,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
   const ids = new Set<string>()
   const retries = new Set<string>()
   const errors = new Map<string | undefined, PublicationFailure>()
+  let summary: PublicationFailure | undefined
   let all = false, retryAll = false, active = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let timerDone: Promise<void> | undefined
@@ -49,27 +50,32 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
     if (id === undefined) { all = true; ids.clear() }
     else if (!all) ids.add(id)
   }
-  const clearChecked = (modules: readonly string[] | undefined, checkedAllAgents: boolean | void): void => {
-    if (modules === undefined || checkedAllAgents) errors.clear()
-    else for (const id of modules) errors.delete(id)
+  const clearChecked = (modules?: readonly string[]): void => {
+    if (modules === undefined) {
+      errors.clear()
+      summary = undefined
+    } else for (const id of modules) errors.delete(id)
   }
   const publish = async (modules: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<void> => {
     try {
       const complete = await options.publish(modules, retry, expected)
-      clearChecked(modules, complete)
+      clearChecked(complete ? undefined : modules)
     } catch (error) {
       if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
       const message = failureReason(error)
       const at = Date.now()
       if (error instanceof PartialPublicationError) {
-        clearChecked(modules, error.checkedAllAgents)
+        clearChecked(error.checkedAllAgents ? undefined : modules)
         for (const [moduleId, issues] of error.byModule) {
           errors.set(moduleId, { moduleId, message: issues.map(issue => issue.error.message).join('；'), at })
         }
+        if (modules === undefined && !error.byModule.has(undefined)) summary = { message, at }
       } else if (modules) {
         for (const moduleId of modules) errors.set(moduleId, { moduleId, message, at })
+      } else {
+        summary = undefined
+        errors.set(undefined, { message, at })
       }
-      if (modules === undefined) errors.set(undefined, { message, at })
       try { options.warn(message) } catch {}
       throw error
     }
@@ -117,13 +123,20 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
         await Promise.all([timerDone, running?.catch(() => {})])
       }
     },
-    failures(): PublicationFailure[] {
-      return active ? [...errors.values()].map(error => ({ ...error })) : []
+    failures(moduleId?: string): PublicationFailure[] {
+      if (!active) return []
+      if (moduleId !== undefined) {
+        const failure = errors.get(moduleId) ?? errors.get(undefined)
+        return failure ? [{ ...failure }] : []
+      }
+      const all = [...errors.values()].map(error => ({ ...error }))
+      if (summary) all.push({ ...summary })
+      return all
     },
     async dispose(): Promise<void> {
       active = false
       cancelTimer()
-      all = false; retryAll = false; ids.clear(); retries.clear(); errors.clear()
+      all = false; retryAll = false; ids.clear(); retries.clear(); clearChecked()
       await running?.catch(() => {})
     },
   }
