@@ -19,7 +19,7 @@ export function PublicationNotice(props: {
   if (publication === undefined || !publication.pending) return null
   return <p role="alert" className={className}>
     {publication.error ?? pendingLabel}
-    {onRetry !== undefined && <Button variant="outline" shape="pill" size="sm" disabled={disabled}
+    {onRetry !== undefined && <Button variant="outline" size="sm" disabled={disabled}
       aria-label={retryButtonLabel === undefined ? undefined : retryLabel} title={retryButtonLabel === undefined ? undefined : retryLabel}
       onClick={() => onRetry()}>{retryButtonLabel ?? retryLabel}</Button>}
   </p>

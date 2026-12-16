@@ -1,12 +1,35 @@
-.button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; cursor: pointer; color: var(--dsw-alias-label-primary); background: transparent; }
-.sm { height: 28px; border-radius: var(--dsw-radius-sm, 8px); padding: 0 10px; font: 12px/18px system-ui, sans-serif; }
-.md { height: 36px; border-radius: var(--dsw-radius-md, 12px); padding: 0 14px; font: 14px/22px system-ui, sans-serif; }
-.button:disabled { cursor: not-allowed; opacity: .4; }
-.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
+.button {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.sm { min-height: 28px; padding: 3px 10px; font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
+.md { min-height: 36px; padding: 5px 14px; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
+.button.icon { flex: none; width: 28px; padding: 0; }
+.button:is(:disabled, [aria-disabled=true]) { cursor: default; opacity: .45; }
+.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); font-weight: 500; }
 .primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-.ghost:hover:not(:disabled), .outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-.ghost:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
+.primary:active:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 80%, var(--dsw-alias-label-primary-foreground)); }
 .outline { border: .5px solid var(--dsw-alias-border-l3); }
+:is(.ghost, .outline):hover:not(:disabled, [aria-disabled=true]) { background: var(--dsw-alias-interactive-bg-hover); }
+:is(.ghost, .outline):active:not(:disabled, [aria-disabled=true]) { background: var(--dsw-alias-button-ghost-active-fill); }
+.button[data-danger] {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-primary));
+  border-color: color-mix(in srgb, currentColor 35%, var(--dsw-alias-border-l2));
+}
+.button[data-danger]:hover:not(:disabled) { border-color: currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }
+.button[data-danger]:active:not(:disabled) { background: color-mix(in srgb, currentColor 15%, transparent); }
 .button:focus-visible, .switch:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .switch { box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 999px; corner-shape: round; background: transparent; cursor: pointer; }
 .switchTrack { box-sizing: border-box; display: block; flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-border-l3); }
@@ -15,5 +38,5 @@
 .thumb { display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-switch-thumb); transition: transform 120ms ease; }
 .switch[aria-checked='true'] .thumb { background: var(--dsw-alias-bg-layer-1); transform: translateX(16px); }
 @media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
-@media (pointer: coarse) { .button, .switch { min-width: 44px; min-height: 44px; } }
+@media (pointer: coarse) { .button.icon { width: 44px; } .button, .switch { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .switchTrack { outline: 1px solid ButtonText; } .switch[aria-checked='true'] .switchTrack { background: Highlight; } .thumb, .switch[aria-checked='true'] .thumb { background: ButtonText; } }

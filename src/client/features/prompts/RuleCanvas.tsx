@@ -706,7 +706,8 @@ export function RuleCanvas(props: RuleCanvasProps) {
           data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
           data-emphasis={emphasis} data-action-hint={hint} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
           onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong data-route-title>{node.title}</strong></button>
-        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
+        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-overflow-hint=""
+          data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
           data-emphasis={emphasis} data-action-hint={hint} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')}
           style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
@@ -717,7 +718,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
         }} onPointerDown={event => begin(event, node)}>
           <small>{t(node.kind === 'action' ? 'canvas.action' : node.kind === 'group' ? 'canvas.group' : 'canvas.condition')}
             {node.ruleEntry && <b className={css.ruleEntry}>{t('canvas.ruleEntry')}</b>}
-          </small><strong>{node.title}</strong>{node.value && <span>{node.value}</span>}
+          </small><strong data-hint-text>{node.title}</strong>{node.value && <span data-hint-text>{node.value}</span>}
         </button>
       })}
       {props.children}

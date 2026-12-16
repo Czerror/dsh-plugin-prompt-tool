@@ -27,7 +27,7 @@ function ImportFileButton({ label, directory, onFiles }: {
         event.currentTarget.value = ''
         if (files.length > 0) onFiles(files)
       }} />
-    <Button shape="pill" variant="outline" size="md" onClick={() => input.current?.click()}>{label}</Button>
+    <Button variant="outline" size="md" onClick={() => input.current?.click()}>{label}</Button>
   </>
 }
 
@@ -68,15 +68,15 @@ export function ImportDialog(props: {
     closeLabel={t('assetImport.close')} onClose={close} size="wide" initialFocusRef={headingRef}
     footer={<>
       {complete ? <>
-        <Button shape="pill" variant="outline" size="md" onClick={close}>{t('assetImport.done')}</Button>
-        {flow.refreshError ? <Button shape="pill" variant="primary" size="md" onClick={flow.retryRefresh}>{t('assetImport.refresh')}</Button>
-          : resultLabel !== undefined && progress.imported > 0 ? <Button shape="pill" variant="primary" size="md" onClick={() => { props.onUse(resultLabel); close() }}>{t('assetImport.switch')}</Button> : null}
+        <Button variant="outline" size="md" onClick={close}>{t('assetImport.done')}</Button>
+        {flow.refreshError ? <Button variant="primary" size="md" onClick={flow.retryRefresh}>{t('assetImport.refresh')}</Button>
+          : resultLabel !== undefined && progress.imported > 0 ? <Button variant="primary" size="md" onClick={() => { props.onUse(resultLabel); close() }}>{t('assetImport.switch')}</Button> : null}
       </> : <>
-        {phase !== 'idle' && progress.total <= 1 && <Button shape="pill" variant="outline" size="md" disabled={busy} onClick={flow.cancel}>{t('assetImport.reselect')}</Button>}
-        {progress.total > 1 && <Button shape="pill" variant="outline" size="md" disabled={busy} onClick={flow.skip}>{t('assetImport.skip')}</Button>}
-        <Button shape="pill" variant="outline" size="md" disabled={busy} onClick={progress.total > 1 ? flow.end : close}>{t(progress.total > 1 ? 'assetImport.end' : 'common.cancel')}</Button>
-        {(phase === 'error' || phase === 'stale') ? <Button shape="pill" variant="primary" size="md" onClick={flow.repreview}>{t('assetImport.repreview')}</Button>
-          : phase !== 'idle' && <Button shape="pill" variant="primary" size="md" disabled={!ready} onClick={() => choices.overwrite ? setConfirming(true) : void flow.confirm()}>{confirmLabel}</Button>}
+        {phase !== 'idle' && progress.total <= 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.cancel}>{t('assetImport.reselect')}</Button>}
+        {progress.total > 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.skip}>{t('assetImport.skip')}</Button>}
+        <Button variant="outline" size="md" disabled={busy} onClick={progress.total > 1 ? flow.end : close}>{t(progress.total > 1 ? 'assetImport.end' : 'common.cancel')}</Button>
+        {(phase === 'error' || phase === 'stale') ? <Button variant="primary" size="md" onClick={flow.repreview}>{t('assetImport.repreview')}</Button>
+          : phase !== 'idle' && <Button variant="primary" size="md" disabled={!ready} onClick={() => choices.overwrite ? setConfirming(true) : void flow.confirm()}>{confirmLabel}</Button>}
       </>}
     </>}>
     <div className={css.content} aria-busy={phase === 'reading' || busy}>

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
 import { IconTerminalOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
+import { byLegacy } from '../../../shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, validateEngineParamValues } from '../../../shared/capabilities/setting-definitions.ts'
 import { SHARED_PARAM_KEYS, type SharedParamKey } from '../../data/prompt-tool-fields.ts'
 import { engineGroupParamKeys } from '../../../shared/capabilities/module-configuration.ts'
@@ -167,7 +168,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   const caption = shortLabel === undefined ? label : t(shortLabel)
   if (param === 'gitBashEnabled' || param === 'toolPresentationEnabled') {
     return <div data-param-key={param} data-param-kind={definition.kind} data-control="switch">
-      <h4>{bash && <IconTerminalOutlineRegular />}{caption}</h4>
+      <h4 tabIndex={0} data-action-hint={byLegacy.get(definition.card)?.use}>{bash && <IconTerminalOutlineRegular />}{caption}</h4>
       <span>{t(value === true ? 'customTools.enabled' : 'customTools.disabled')}</span>
       {control}
     </div>

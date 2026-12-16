@@ -481,7 +481,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {enableError && <p role="alert" className={css.error}>{t('moduleSwitcher.notice.enableFailed', { reason: enableError })}</p>}
     {enableRefreshFailed && <p role="alert" className={css.error}>{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
-      <Button variant="outline" shape="pill" size="sm" disabled={modulePending || order.busy}
+      <Button variant="outline" size="sm" disabled={modulePending || order.busy}
         aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(retryEnable) }}>{t('canvas.refresh')}</Button>}
     <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} retryButtonLabel={t('publication.retryButton')}
       disabled={modulePending || order.busy}
@@ -606,11 +606,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {feedback.publication && draft.publicationError && <p role="alert" className={css.error}>{draft.publicationError}</p>}
           {draft.error && draft.error !== feedback.issue && !draft.pending && !draft.remote &&
             <details className={css.ruleFailureDetails}><summary>{t('rules.errorReason')}</summary>{draft.error}</details>}
-          <Button variant="outline" shape="pill" disabled={draft.busy !== undefined}
+          <Button variant="outline" disabled={draft.busy !== undefined}
             onClick={() => retryRules({ moduleId: id, draft, editor }, feedback.activationTarget)}>{feedback.action}</Button>
-          {feedback.retrySavedVersion && <Button variant="outline" shape="pill" disabled={draft.busy !== undefined}
+          {feedback.retrySavedVersion && <Button variant="outline" disabled={draft.busy !== undefined}
             onClick={() => { void editor.retryPublication() }}>{t('publication.retry')}</Button>}
-          {(rulesDirty(draft) || draft.remote) && <Button variant="outline" shape="pill" disabled={draft.busy !== undefined}
+          {(rulesDirty(draft) || draft.remote) && <Button variant="outline" disabled={draft.busy !== undefined}
             aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
         </div>}
         {invalid && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
@@ -620,7 +620,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     <div role="status" className={ui.visuallyHidden}>{orderFeedback}</div>
     <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} retryButtonLabel={t('publication.retryButton')}
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
-    {props.createdHidden && <Button variant="outline" shape="pill" onClick={props.onShowCreated}>{t('rules.showCreated')}</Button>}
+    {props.createdHidden && <Button variant="outline" onClick={props.onShowCreated}>{t('rules.showCreated')}</Button>}
     {showList && <ul className={css.ruleList} ref={list} onScroll={event => {
       browse.rulesScroll = event.currentTarget.scrollTop
     }}>
@@ -746,7 +746,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       }}>
       <header className={css.inspectorHeading}>
         <div>
-          <h2 id={settingsTitleId} ref={settingsHeading} tabIndex={-1}>{settingsModule.name || settingsModule.id}</h2>
+          <h2 id={settingsTitleId} ref={settingsHeading} tabIndex={-1} data-overflow-hint="">
+            <span data-hint-text>{settingsModule.name || settingsModule.id}</span>
+          </h2>
           <small>{translateLabel(t, LAYER_LABEL_KEYS, activeSettings.layer)}</small>
         </div>
         <Button icon data-action-hint={activeSettings.layer === 'tool-pipeline' ? '' : undefined}

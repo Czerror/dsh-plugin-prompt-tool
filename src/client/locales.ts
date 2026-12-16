@@ -5,7 +5,7 @@ import { CARDS_EN, CARDS_ZH } from './locales-cards.ts'
 import { TRIGGERS_EN, TRIGGERS_ZH } from './locales-triggers.ts'
 import { RULES_EN, RULES_ZH } from './locales-rules.ts'
 import { DIAGNOSTIC_EN, DIAGNOSTIC_ZH } from './locales-diagnostics.ts'
-import { CAPABILITY_CATALOG, CAPABILITY_VALIDATION_ZH } from '../shared/capabilities/catalog.ts'
+import { byLegacy, CAPABILITY_CATALOG, CAPABILITY_VALIDATION_ZH } from '../shared/capabilities/catalog.ts'
 import { PROMPT_TOOL_NS } from '../shared/namespace.ts'
 
 export { PROMPT_TOOL_NS }
@@ -60,13 +60,14 @@ const ZH_CORE = {
   'moduleSwitcher.new': '新建模块',
   'capability.edit': '配置能力',
   'capability.catalog': '能力目录',
+  'capability.both': '主会话与子代理',
   'capability.preview.add': '新增',
   'capability.preview.update': '调整',
   'capability.preview.remove': '移除',
   'capability.total': '{count} 项变更',
   'capability.changes': '查看草稿变更',
   'capability.unsaved': '未保存',
-  'capability.legacy': '已有模块声明',
+  'capability.legacy': '原有声明',
   'capability.policy': '装配策略',
   'capability.ensure': '复用或补齐',
   'capability.inherit': '仅继承',
@@ -79,9 +80,9 @@ const ZH_CORE = {
   'capability.omitOptions': '此策略不接受参数。保存将移除该能力的参数。',
   'capability.tools': '目标工具',
   'capability.default': '使用默认值',
-  'capability.status': '实际装配状态',
-  'capability.noStatus': '尚无 Agent 的装配记录。',
-  'capability.inactive': '模块当前已停用，保存配置不会启用模块。',
+  'capability.status': '装配状态',
+  'capability.noStatus': '暂无装配记录',
+  'capability.inactive': '模块已停用，保存后仍停用。',
   'capability.saved': '已保存',
   'capability.conflict': '版本冲突',
   'capability.conflictHint': '草稿已保留。查看变更和磁盘版本。',
@@ -105,7 +106,7 @@ const ZH_CORE = {
   'moduleSwitcher.custom.detail': '默认模块 · 创建后保持关闭',
   'moduleSwitcher.name.title': '编辑模块名称',
   'moduleSwitcher.modelRuleConflict': '规则 {id} 占用了模型参数的规则 ID。即使停用该规则，对应的模型参数也不会生效。请修改规则 ID。',
-  'moduleSwitcher.capabilities': '模块能力包括 {ids}。停用模块可一并关闭。',
+  'moduleSwitcher.capabilities': '能力 · {ids}',
   'moduleSwitcher.moreAria': '{name} 的更多操作',
   'moduleSwitcher.name.edit': '改名',
   'moduleSwitcher.name.saved': '模块名称已保存',
@@ -137,8 +138,8 @@ const ZH_CORE = {
   'moduleSwitcher.notice.cloned': '已从内置模板新建模块 {id}',
   'moduleSwitcher.notice.refreshFailed': '模块操作已保存，但列表刷新失败；请重新打开工作台，不要重复操作。',
   'moduleSwitcher.notice.cloneFailed': '新建模块失败：{reason}',
-  'moduleSwitcher.notice.enabled': '模块 {id} 已启用（参与运行时装配）',
-  'moduleSwitcher.notice.disabled': '模块 {id} 已停用（退出运行时装配）',
+  'moduleSwitcher.notice.enabled': '{id} 已启用',
+  'moduleSwitcher.notice.disabled': '{id} 已停用',
   'moduleSwitcher.notice.enableFailed': '切换模块启用状态失败：{reason}',
 } as const
 
@@ -202,6 +203,7 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'moduleSwitcher.new': 'New module',
   'capability.edit': 'Configure capabilities',
   'capability.catalog': 'Capability catalog',
+  'capability.both': 'Main & subagents',
   'capability.preview.add': 'Added',
   'capability.preview.update': 'Changed',
   'capability.preview.remove': 'Removed',
@@ -209,7 +211,7 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.changes': 'View draft changes',
   'capability.unsaved': 'Unsaved',
   'capability.legacy': 'Existing module declarations',
-  'capability.policy': 'Assembly policy',
+  'capability.policy': 'Policy',
   'capability.ensure': 'Reuse or add',
   'capability.inherit': 'Inherit only',
   'capability.override': 'Override settings',
@@ -232,7 +234,7 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.title.official.present': 'File delivery',
   'capability.title.official.document': 'Document processing',
   'capability.title.official.subagent': 'Subagent delegation',
-  'capability.title.official.subagent-fork': 'Subagent delegation with session history',
+  'capability.title.official.subagent-fork': 'Fork subagent',
   'capability.title.official.subagent-control': 'Subagent coordination',
   'capability.title.official.ask-user': 'Ask the user',
   'capability.title.official.skill': 'Skills',
@@ -266,9 +268,9 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.omitOptions': 'This policy takes no settings. Saving will remove the settings for this capability.',
   'capability.tools': 'Target tools',
   'capability.default': 'Use default',
-  'capability.status': 'Actual assembly status',
-  'capability.noStatus': 'No agent has reported its status.',
-  'capability.inactive': 'This module is disabled. Saving settings will leave it disabled.',
+  'capability.status': 'Assembly status',
+  'capability.noStatus': 'No assembly records yet.',
+  'capability.inactive': 'Module stays disabled after saving.',
   'capability.saved': 'Saved',
   'capability.conflict': 'Version conflict',
   'capability.conflictHint': 'Your draft is safe. Review changes and the version on disk.',
@@ -292,7 +294,7 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'moduleSwitcher.custom.detail': 'Default module · stays disabled after creation',
   'moduleSwitcher.name.title': 'Edit module name',
   'moduleSwitcher.modelRuleConflict': 'Rule {id} overrides the corresponding model settings even when disabled. Rename the rule ID to apply those settings.',
-  'moduleSwitcher.capabilities': 'Module capabilities include {ids}. Disable the module to turn them off together.',
+  'moduleSwitcher.capabilities': 'Capabilities · {ids}',
   'moduleSwitcher.moreAria': 'More actions for {name}',
   'moduleSwitcher.name.edit': 'Rename',
   'moduleSwitcher.name.saved': 'Module name saved',
@@ -324,8 +326,8 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'moduleSwitcher.notice.cloned': 'Created module {id} from a built-in template',
   'moduleSwitcher.notice.refreshFailed': 'The module change is saved, but the list could not refresh. Reopen the workspace; do not repeat the operation.',
   'moduleSwitcher.notice.cloneFailed': 'Failed to create the module: {reason}',
-  'moduleSwitcher.notice.enabled': 'Module {id} enabled (takes part in runtime assembly)',
-  'moduleSwitcher.notice.disabled': 'Module {id} disabled (leaves runtime assembly)',
+  'moduleSwitcher.notice.enabled': '{id} enabled',
+  'moduleSwitcher.notice.disabled': '{id} disabled',
   'moduleSwitcher.notice.enableFailed': 'Failed to toggle the module enable state: {reason}',
 }
 
@@ -343,6 +345,11 @@ interface PromptToolLocaleRegistry {
 }
 
 export type PromptToolTranslate = Translate<PromptToolLocaleKey>
+
+export function capabilityLabel(id: string, t: PromptToolTranslate): string {
+  const definition = byLegacy.get(id)
+  return definition ? t(`capability.title.${definition.use}`) : id
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {

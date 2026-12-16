@@ -54,7 +54,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--dsw-radius-md, 12px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--pt-text);
   font: 12px/18px system-ui, sans-serif;
@@ -74,7 +74,7 @@
 }
 .templateModalHead {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: nowrap;
@@ -83,13 +83,9 @@
 }
 .templateModalWide { width: min(760px, 100%); }
 .dialogFooter { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
-.templateModalWide .dialogClose { min-height: 44px; min-width: 44px; }
-.templateModal[data-compact] .templateModalHead { padding: 6px 12px; align-items: center; }
+.templateModal[data-compact] .templateModalHead { padding: 8px 12px 8px 16px; }
 .templateModal[data-compact] .dialogFooter { padding: 8px 12px; gap: 6px; }
-@media (pointer: fine) {
-  .templateModal[data-compact] .dialogClose { min-height: 28px; min-width: 28px; }
-}
-.templateModalHead > strong { flex: 1 1 0; min-width: 0; font: 500 13px/20px system-ui, sans-serif; overflow-wrap: anywhere; }
+.templateModalHead > strong { flex: 1 1 0; min-width: 0; font: 600 15px/22px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 
 .dialogClose {
   flex: none;
@@ -101,16 +97,17 @@
   display: grid;
   gap: 8px;
   overflow-y: auto;
-  padding: 10px;
+  padding: 12px 16px;
+  overscroll-behavior: contain;
 }
 
 .templateModalItem {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 12px 14px;
+  padding: 8px 12px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -137,49 +134,6 @@
 .templateModalItem:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
-}
-
-.pillButton,
-.primaryPill {
-  appearance: none;
-  display: inline-flex;
-  box-sizing: border-box;
-  min-height: 36px;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-  corner-shape: round;
-  padding: 0 14px;
-  color: var(--dsw-alias-label-primary);
-  background: transparent;
-  cursor: pointer;
-  font: 14px/22px system-ui, sans-serif;
-  overflow-wrap: anywhere;
-  transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out;
-}
-
-.pillCompact { min-height: 28px; padding: 0 10px; font: 12px/18px system-ui, sans-serif; }
-.iconButton { flex: 0 0 auto; width: 28px; min-width: 28px; padding: 0; }
-
-.pillButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid); }
-.pillButton:disabled,
-.primaryPill:disabled { cursor: default; opacity: .4; }
-.primaryPill {
-  border-color: transparent;
-  color: var(--dsw-alias-label-primary-foreground);
-  background: var(--dsw-alias-button-primary-fill);
-}
-.primaryPill:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-
-.pillButton[data-danger] {
-  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary));
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 34%, var(--dsw-alias-border-l2));
-}
-.pillButton[data-danger]:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 54%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 
 .settingRowStack {
@@ -228,8 +182,8 @@
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
-.moduleIconButton:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-layer-1);
+.moduleIconButton:hover:not(:disabled, [aria-disabled=true]) {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 .moduleIconButton:focus-visible {
@@ -280,9 +234,8 @@
   gap: 4px;
   max-width: 100%;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-  corner-shape: round;
-  padding: 2px 9px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  padding: 2px 4px 2px 8px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-2);
   font: 12px/18px system-ui, sans-serif;
@@ -303,8 +256,7 @@
   flex: none;
   place-items: center;
   border: 0;
-  border-radius: 50%;
-  corner-shape: round;
+  border-radius: var(--dsw-radius-xs, 4px);
   padding: 0;
   color: var(--dsw-alias-label-tertiary);
   background: transparent;
@@ -336,7 +288,7 @@
 .inlineTags .tagInputField:focus-visible { outline: none; }
 .inlineTags .tagInput:has([aria-invalid=true]) { border-color: var(--pt-danger); }
 .inlineTags .tagChip { gap: 0; border-radius: 5px; padding: 0 0 0 6px; background: var(--pt-selected); }
-.inlineTags .tagChipRemove { color: var(--pt-muted); border-radius: 4px; }
+.inlineTags .tagChipRemove { color: var(--pt-muted); }
 .inlineTags .tagChipRemove:hover { color: var(--pt-danger); }
 .inlineTags .tagInputField { min-width: min(3em, 100%); min-height: 24px; padding: 2px 4px; }
 .inlineTags [role=alert] { grid-column: 1 / -1; }
@@ -405,7 +357,7 @@
   min-height: 32px;
   font: 14px/22px system-ui, sans-serif;
   color: var(--dsw-alias-label-primary);
-  border-radius: var(--dsw-radius-md, 12px);
+  border-radius: var(--dsw-radius-sm, 8px);
   padding: 4px 8px;
 }
 .configInput { width: min(100%, 15rem); max-width: min(100%, 15rem); }
@@ -432,12 +384,6 @@
 }
 
 .readOnly { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
-
-.pillButton[data-variant='secondary'] {
-  border-color: var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-primary);
-  background: transparent;
-}
 
 .menuSelect,
 .menuSelectOwner {
@@ -479,8 +425,6 @@
   .segmentedFilter > button:focus-visible { outline: 2px solid Highlight; }
 }
 
-.pillButton:focus-visible,
-.primaryPill:focus-visible,
 .directoryInput:focus-visible,
 .configInput:focus-visible,
 .configTextarea:focus-visible,
@@ -497,15 +441,13 @@
 
 
 @media (prefers-reduced-motion: reduce) {
-  .chevron,
-  .pillButton,
-  .primaryPill { transition: none; animation: none; }
+  .chevron { transition: none; animation: none; }
 }
 
 
 .variableRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .variableRow .configInput { flex: 0 1 auto; }
-.variableRow .pillButton { flex: 0 0 auto; }
+.variableRow > button { flex: none; }
 
 .configFieldError,
 .confirmError { margin: 0; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
@@ -516,14 +458,11 @@
   .inlineTags .tagInputField { min-width: min(44px, 100%); min-height: 44px; }
   .configInput,
   .directoryInput { min-width: 44px; height: 44px; min-height: 44px; }
-  .pillButton,
-  .primaryPill,
   .moduleIconButton,
   .tagChipRemove,
   .dialogClose,
   .configEnable,
   .menuSelectTrigger { min-width: 44px; min-height: 44px; }
-  .iconButton { width: 44px; }
   .configHeaderActions { flex-wrap: wrap; }
 }
 

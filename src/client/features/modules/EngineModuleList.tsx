@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../ui/Button.tsx'
 import type { ModuleActionsPort, ModuleFactsPort } from '../../data/store-ports.ts'
-import type { PromptToolTranslate } from '../../locales.ts'
+import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { canEditModule } from '../../data/module-subject.ts'
 import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
@@ -30,11 +30,11 @@ function CreateCommands({ label, trigger, items, onSelect }: {
     event.preventDefault()
     close()
   }}>
-    <Button ref={trigger} shape="pill" variant="outline" aria-expanded={open} aria-controls={open ? listId : undefined}
+    <Button ref={trigger} variant="outline" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => setOpen(!open)}>{label}</Button>
     {open && <ul id={listId} aria-label={label}>
       {items().map(item => <li key={item.id}>
-        <Button variant="outline" onClick={() => { close(); onSelect(item.id) }}>{item.label}</Button>
+        <Button variant="outline" data-action-hint={item.id} onClick={() => { close(); onSelect(item.id) }}>{item.label}</Button>
       </li>)}
     </ul>}
   </div>
@@ -65,7 +65,7 @@ export function ModuleCapabilityCreateMenu(props: {
   if (!hasCommands && !publication?.pending) return null
   return <div data-engine-create-layer={layer}>
     {hasCommands && <CreateCommands key={moduleId} label={t('modules.addCapability')} trigger={fallbackAnchor}
-      items={() => capabilities.map(({ id }) => ({ id, label: t('modules.addCapabilityItem', { id }) }))}
+      items={() => capabilities.map(({ id }) => ({ id, label: capabilityLabel(id, t) }))}
       onSelect={(id) => {
         void store.createModuleCapability(moduleId, id).then((result) => {
           if (!result.ok) return

@@ -66,12 +66,12 @@ export function TemplateVariablesModuleCard(props: {
             }} />
           </HintTooltip>}
           <span className={styles.configActions}>
-            {count === 0 && <Button ref={addRef} shape="pill" variant="outline" disabled={disabled} onClick={() => {
+            {count === 0 && <Button ref={addRef} variant="outline" disabled={disabled} onClick={() => {
               if (disabled) return
               props.setTemplateVariables({ '': '' })
               requestAnimationFrame(() => cardRef.current?.querySelector<HTMLInputElement>('input')?.focus())
             }}>{t('variables.add')}</Button>}
-            {count > 0 && <Button ref={deleteRef} shape="pill" variant="outline" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}>{t('variables.delete')}</Button>}
+            {count > 0 && <Button ref={deleteRef} variant="outline" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}>{t('variables.delete')}</Button>}
           </span>
         </span>
       </header>
@@ -127,7 +127,7 @@ function VariablesEditor(props: { t: PromptToolTranslate; value: Record<string, 
   return (
     <span className={styles.configFieldStack}>
       <span className={css.variableHeader}>
-        <Button shape="pill" variant="outline" size="md" disabled={props.disabled || entries.some(([key]) => key.trim() === '')}
+        <Button variant="outline" size="md" disabled={props.disabled || entries.some(([key]) => key.trim() === '')}
           onClick={() => commit([...entries, ['', '']])}>{t('variables.add')}</Button>
       </span>
       {entries.map(([key, value], index) => (
@@ -137,7 +137,7 @@ function VariablesEditor(props: { t: PromptToolTranslate; value: Record<string, 
             onChange={(e) => setEntry(index, e.target.value, value)} />
           <TextInput aria-label={t('variables.valueAria')} value={value} spellCheck={false} placeholder={t('variables.valuePlaceholder')} readOnly={props.disabled}
             onChange={(e) => commit(entries.map((entry, at): [string, string] => at === index ? [key, e.target.value] : entry))} />
-          <Button shape="pill" variant="outline" size="md" data-danger aria-label={t('variables.removeAria', { name: key || index })} disabled={props.disabled}
+          <Button variant="outline" size="md" data-danger aria-label={t('variables.removeAria', { name: key || index })} disabled={props.disabled}
             onClick={() => { if (duplicate?.key === key) setDuplicate(undefined); commit(entries.filter((_, at) => at !== index), props.onRemove) }}>{t('variables.delete')}</Button>
         </span>
       ))}

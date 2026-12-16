@@ -4,7 +4,7 @@ import { isModuleSettingsCard, LAYER_ASSET_SECTIONS, layerCards as cardsOfLayer,
 import type { PromptConfigDraft } from '../../../prompt-tool-types.ts'
 import type { DraftsPort, HostApiPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
 import { canEditModule, moduleDeclares } from '../../../data/module-subject.ts'
-import type { PromptToolLocaleKey, PromptToolTranslate } from '../../../locales.ts'
+import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } from '../../../locales.ts'
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
 import { Button } from '../../../ui/Button.tsx'
 import { IconTrashOutlineRegular } from '../../../ui/icons.tsx'
@@ -49,11 +49,11 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
     onClick: () => setConfirming(true),
   }
   return (
-    <li className={css.capabilityRow} data-layer-capability={capabilityId}>
-      <span>{compact ? capabilityId : t('modules.layer.capability', { id: capabilityId })}</span>
+    <li className={css.capabilityRow} data-layer-capability={capabilityId} data-action-hint={capabilityId} tabIndex={0}>
+      <span>{capabilityLabel(capabilityId, t)}</span>
       {editable && (compact
         ? <Button {...remove} icon data-danger data-action-hint=""><IconTrashOutlineRegular /></Button>
-        : <Button {...remove} shape="pill" variant="outline" size="md" data-danger>{t('modules.layer.remove')}</Button>)}
+        : <Button {...remove} variant="outline" size="md" data-danger>{t('modules.layer.remove')}</Button>)}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         onRetry={() => { void store.retryModuleCapability(moduleId).then((result) => setPublication(result.publication)) }} />
       {confirming && (
@@ -78,7 +78,7 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
 
 function layerCardSearchText(id: string, t: PromptToolTranslate): string {
   const label = CARD_LABEL_KEYS[id]
-  return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, label === undefined ? '' : t(label)].join(' ').toLowerCase()
+  return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, capabilityLabel(id, t), label === undefined ? '' : t(label)].join(' ').toLowerCase()
 }
 
 function LayerSettingsContent(props: {
@@ -114,7 +114,10 @@ function LayerSettingsContent(props: {
   const moduleSettings = props.moduleSettings
   const cards = moduleSettings === undefined ? allCards : allCards.filter((card) => isModuleSettingsCard(card, moduleSettings.toolsDeclared))
   const params = cards.filter((card) => card.kind === 'param').map((card) => card.id)
-  const capabilities = cards.filter(card => card.kind === 'capability' || card.kind === 'catalogCapability')
+  const capabilities = cards.filter(card => {
+    if (card.kind !== 'catalogCapability') return card.kind === 'capability'
+    return !params.includes(card.id) || (card.id !== 'tool-git-bash' && card.id !== 'present-as')
+  })
   const assets = cards.filter((card) => card.kind === 'asset' || (card.kind === 'add' && inCreateMode(card.id))).map((card) => card.id)
   const pendingAdds = cards.filter((card) => card.kind === 'add' && !creatingSection(card.id)).map((card) => card.id)
   const instanceId = `layer-${moduleId}-${layer}-${props.configId ?? 'standalone'}`
@@ -139,9 +142,10 @@ function LayerSettingsContent(props: {
       <h4 className={css.groupTitle}>{t(toolPipeline ? 'modules.layer.declaredTools' : 'modules.layer.assembled')}</h4>
       <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
         if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
-        const use = byLegacy.get(id)?.use ?? id
-        return <li key={id} className={css.capabilityRow} data-layer-capability={id}>
-          {toolPipeline ? use : t('modules.layer.capability', { id: use })}
+        const definition = byLegacy.get(id)
+        return <li key={id} className={css.capabilityRow} data-layer-capability={id}
+          tabIndex={definition ? 0 : undefined} data-action-hint={definition?.use}>
+          {capabilityLabel(id, t)}
         </li>
       })}</ul>
     </section>
@@ -155,7 +159,7 @@ function LayerSettingsContent(props: {
         <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
           <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}</h4>
           <p className={styles.configFieldHint}>{t('declare.createHint')}</p>
-          <Button shape="pill" size="sm" variant="outline" type="button" disabled={!canEdit}
+          <Button size="sm" variant="outline" type="button" disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
             aria-label={`${t('declare.add', { name: t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset') })} · ${t('rules.source', { module: moduleId })}`}
             onClick={() => setCreating(current => [...current, creatingKey(id)])}>

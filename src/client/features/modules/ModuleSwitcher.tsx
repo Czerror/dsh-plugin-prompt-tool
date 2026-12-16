@@ -7,7 +7,7 @@ import type { ModuleActions, ModuleActionResult } from '../../data/module-action
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
-import type { PromptToolTranslate } from '../../locales.ts'
+import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { OFFICIAL_RECIPE_ROWS } from '../../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
@@ -100,8 +100,8 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
       }} />
     {error !== undefined && <span id={errorId} className={styles.configFieldHint} role="alert">{error}</span>}
     <span className={styles.inlineControls}>
-      {error !== undefined && revision === undefined && <Button variant="outline" shape="pill" size="sm" disabled={busy} onClick={() => void reload()}>{t('moduleSwitcher.name.reload')}</Button>}
-      <Button ref={cancelRef} variant="outline" shape="pill" size="sm" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
+      {error !== undefined && revision === undefined && <Button variant="outline" size="sm" disabled={busy} onClick={() => void reload()}>{t('moduleSwitcher.name.reload')}</Button>}
+      <Button ref={cancelRef} variant="outline" size="sm" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
     </span>
     </div>
   </DialogSurface>
@@ -378,7 +378,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           <ModelRuleWarning key={id} store={store} t={t} moduleId={module.id} id={id} overridden={overridden} />)}
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
-          {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.join(', ') })}</p>}
+          {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.map(id => capabilityLabel(id, t)).join(' · ') })}</p>}
           {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
             <div className={css.count}><Button variant="outline" onClick={() => setCapabilityTarget(module.id)}>{t('capability.edit')}</Button></div>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
@@ -430,7 +430,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </HintTooltip>
           <HintTooltip label={t('moduleSwitcher.delete.hint')}>
             <button type="button" className={styles.moduleIconButton}
-              aria-label={t('moduleSwitcher.delete.aria', { name })}
+              data-danger aria-label={t('moduleSwitcher.delete.aria', { name })}
               onClick={() => setConfirmingDelete(module)}>
               <IconTrashOutlineRegular />
             </button>

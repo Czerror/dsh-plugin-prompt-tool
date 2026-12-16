@@ -38,8 +38,8 @@ export function ConfirmDialog(props: {
     initialFocusRef={cancelRef} returnFocusRef={props.returnFocusRef} closeLabel={props.cancelLabel} onClose={cancel}>
     {error !== undefined && <p className={styles.confirmError} role="alert">{error}</p>}
     <div className={styles.confirmActions} aria-busy={busy}>
-      <Button ref={cancelRef} shape="pill" variant="outline" size="md" aria-disabled={busy} onClick={cancel}>{props.cancelLabel}</Button>
-      <Button shape="pill" variant="outline" size="md" data-danger disabled={busy} onClick={() => { void confirm() }}>{props.confirmLabel}</Button>
+      <Button ref={cancelRef} variant="outline" size="md" aria-disabled={busy} onClick={cancel}>{props.cancelLabel}</Button>
+      <Button variant="outline" size="md" data-danger disabled={busy} onClick={() => { void confirm() }}>{props.confirmLabel}</Button>
     </div>
   </DialogSurface>
 }

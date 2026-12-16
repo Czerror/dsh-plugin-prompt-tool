@@ -70,35 +70,33 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   const definition = capabilityDefinition(row.use)
   const title = t(`capability.title.${row.use}`)
   const tools = row.tools ?? definition.tools
+  const hint = [title, row.use, definition.package, !definition.selectable && definition.tools.join(' · ')].filter(Boolean).join('\n')
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
   return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
-    <div className={css.heading}>
-      <strong>{title}</strong>
-      <span>{row.use}{definition.package && ' · ' + definition.package}</span>
-      <Button icon data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
-        <IconTrashOutlineRegular />
-      </Button>
-    </div>
+    <strong tabIndex={0} data-action-hint={hint}>{title}</strong>
+    <Button icon data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
+      <IconTrashOutlineRegular />
+    </Button>
     <div className={css.scope}>
-      <label>{t('form.section.scope')}
+      <label><span>{t('form.section.scope')}</span>
         <select value={row.audience ?? ''} onChange={event => update({ audience: event.target.value as CapabilityRow['audience'] || undefined })}>
-          <option value="">{t('persona.all')}</option>
+          <option value="">{t('capability.both')}</option>
           <option value="main">{t('audience.main')}</option>
           <option value="subagent">{t('audience.subagent')}</option>
         </select>
       </label>
-      <label>{t('capability.policy')}
+      <label><span>{t('capability.policy')}</span>
         <select value={row.mode ?? 'ensure'} onChange={event => update({ mode: event.target.value as CapabilityRow['mode'] })}>
           {definition.modes.map(mode => <option key={mode} value={mode}>{t(`capability.${mode}`)}</option>)}
         </select>
       </label>
     </div>
-    {definition.tools.length > 0 && <div role="group" aria-label={t('capability.tools')} className={css.tools}>
-      {definition.selectable ? definition.tools.map(tool => <label key={tool}>
+    {definition.selectable && definition.tools.length > 0 && <div role="group" aria-label={t('capability.tools')} className={css.tools}>
+      {definition.tools.map(tool => <label key={tool}>
         <input type="checkbox" checked={tools.includes(tool)} onChange={event => {
           const selected = event.target.checked ? [...tools, tool] : tools.filter(name => name !== tool)
           update({ tools: selected })
-        }} />{tool}</label>) : definition.tools.join(' · ')}
+        }} />{tool}</label>)}
     </div>}
     {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
     {configurable && definition.options.length > 0 && <details open={Object.keys(row.options).length > 0 || undefined}>
@@ -171,6 +169,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
 
   const rows = draft?.entries ?? baseline
   const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
+  const multipleAgents = snapshot?.status.some(entry => entry.agentId !== snapshot.status[0]?.agentId)
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
   const edit = (entries: CapabilityRow[], rebase = false) => {
@@ -224,34 +223,41 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
             catalog.current?.focus()
           }}>{t('capability.rebase')}</Button>}
         </DraftSummary>}
-        <div className={css.catalog}>
-          <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
-            {choices.map(item => <option key={item.use} value={item.use}>{t(`capability.title.${item.use}`)} · {item.use}</option>)}
-          </select>
-          <Button icon variant="outline" data-action-hint="" aria-label={t('modules.addCapability')} disabled={disabled || !selected} onClick={() => {
-            if (selected) edit([{ use: selected.use, options: {} }, ...rows])
-          }}><IconAddOutlineRegular /></Button>
+        <div className={css.layout}>
+          <div className={css.declarations}>
+            <div className={css.catalog}>
+              <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
+                {choices.map(item => <option key={item.use} value={item.use}>{t(`capability.title.${item.use}`)}</option>)}
+              </select>
+              <Button variant="outline" disabled={disabled || !selected} onClick={() => {
+                if (selected) edit([{ use: selected.use, options: {} }, ...rows])
+              }}><IconAddOutlineRegular />{t('modules.addCapability')}</Button>
+            </div>
+            {rows.length > 0 && <div className={css.columns} aria-hidden="true">
+              <span>{t('form.section.scope')}</span><span>{t('capability.policy')}</span>
+            </div>}
+            {rows.map((row, index) => <DeclarationFields key={row.use + index} t={t} row={row} disabled={disabled}
+              remove={() => { edit(rows.filter((_, i) => i !== index)); catalog.current?.focus() }}
+              update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))} />)}
+          </div>
+          <section className={css.status}>
+            <strong>{t('capability.status')}</strong>
+            {snapshot.status.length === 0 && <p>{t('capability.noStatus')}</p>}
+            {snapshot.status.map(({ agentId, state, source, use, tools, detail }, index) =>
+              <DiagnosticGroup key={`${agentId}:${use}:${index}`} level="record"
+                label={t(`capability.title.${use}`)} caption={multipleAgents ? agentId : undefined}
+                meta={<span className={css.state} data-state={state}>
+                  {t(state === 'conflict' ? 'capability.conflicted' : `capability.${state}`)}
+                </span>}>
+                {() => <>
+                  <p>{use} · {agentId}</p>
+                  {source && <p>{t('rules.source', { module: source })}</p>}
+                  {tools?.length ? <p>{t('capability.tools')} · {tools.join(', ')}</p> : null}
+                  {detail && <p>{detail}</p>}
+                </>}
+              </DiagnosticGroup>)}
+          </section>
         </div>
-        {rows.map((row, index) => <DeclarationFields key={row.use + index} t={t} row={row} disabled={disabled}
-          remove={() => { edit(rows.filter((_, i) => i !== index)); catalog.current?.focus() }}
-          update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))} />)}
-        <section className={css.status}>
-          <strong>{t('capability.status')}</strong>
-          {snapshot.status.length === 0 && <p>{t('capability.noStatus')}</p>}
-          {snapshot.status.map(({ agentId, state, source, use, tools, detail }, index) =>
-            <DiagnosticGroup key={`${agentId}:${use}:${index}`} level="record"
-              label={`${use} · ${agentId.length > 16 ? '…' + agentId.slice(-8) : agentId}`}
-              meta={<span className={css.state} data-state={state}>
-                {t(state === 'conflict' ? 'capability.conflicted' : `capability.${state}`)}
-              </span>}>
-              {() => <>
-                <p>{use} · {agentId}</p>
-                {source && <p>{t('rules.source', { module: source })}</p>}
-                {tools?.length ? <p>{t('capability.tools')} · {tools.join(', ')}</p> : null}
-                {detail && <p>{detail}</p>}
-              </>}
-            </DiagnosticGroup>)}
-        </section>
       </>}
     </div></HintTooltip>
   </DialogSurface>

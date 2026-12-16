@@ -245,7 +245,7 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'configs.batch.disableVisible': 'Disable',
   'configs.readOnly.disabled': 'Module writing is off. Enable it in the module settings.',
   'workspace.retry': 'Reload',
-  'configs.save': 'Save configurations',
+  'configs.save': 'Save',
   'configs.view.all': 'All',
   'worldBookDiag.empty': 'No context activation records yet (send a message matching a rule keyword first).',
   'worldBookDiag.truncated': 'Records exceed the limit; showing the first 200.',
