@@ -1,5 +1,6 @@
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
+import { deepEqual } from '../../data/dirty-state.ts'
 import { actionDetail, conditionSummary, isActionNode, isBranchNode, nodeList, valueText, type RuleNode } from './rule-steps.ts'
 import type { RuleCanvasEdge, RuleCanvasNode } from './RuleCanvas.tsx'
 import { triggerLabel } from './rule-labels.ts'
@@ -16,8 +17,73 @@ interface RuleCanvasProjection {
   nodes: RuleCanvasNode[]
   edges: RuleCanvasEdge[]
   descriptors: Map<string, RuleCanvasDescriptor>
+  idByPath: Map<string, string>
   targets: RuleCanvasTarget[]
 }
+
+export interface LibraryTarget extends RuleCanvasTarget {
+  nodeId: string
+  owner: object
+  slot: string
+  duplicate: boolean
+}
+
+function branchTitle(t: PromptToolTranslate, condition: RuleCondition | undefined): string {
+  const scope = condition?.scope
+  if (condition && Object.keys(condition).length === 1 && scope && typeof scope === 'object' && 'audience' in scope && Object.keys(scope).length === 1) {
+    if (scope.audience === 'main') return t('page.features.label')
+    if (scope.audience === 'subagent') return t('page.subagent.label')
+  }
+  return conditionSummary(t, condition)
+}
+
+export function libraryTargetOptions(graph: RuleCanvasProjection, rule: RuleDefinition, t: PromptToolTranslate): LibraryTarget[] {
+  const descriptorAt = (path: string) => graph.descriptors.get(graph.idByPath.get(path)!)
+  const counts = new Map<string, number>()
+  const targets: LibraryTarget[] = []
+  for (const target of graph.targets) {
+    if (target.executionPoint) continue
+    const parts = target.path.split(':')
+    const trail: string[] = []
+    let owner: object = rule, parent = 'if', offset = 0
+    while (parts[offset] !== 'if' && offset + 1 < parts.length) {
+      if (parts[offset] === 'else') trail.push(t('canvas.elseBranch'))
+      offset += 2
+      parent = parts.slice(0, offset).join(':')
+      const branch = descriptorAt(parent)
+      if (branch?.kind !== 'branch') break
+      owner = branch.value
+      trail.push(branchTitle(t, branch.value.if as RuleCondition | undefined))
+    }
+    if (owner === rule) trail.push(t('canvas.ruleEntry'))
+    if (target.kind !== 'condition') trail.push(target.label)
+    else for (let i = offset + 2; i < parts.length; i += 2) {
+      const child = descriptorAt(parts.slice(0, i + 1).join(':'))
+      if (child?.kind === 'condition' || child?.kind === 'group') trail.push(branchTitle(t, child.value))
+    }
+    const label = trail.join(' / ')
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+    const nodeId = graph.idByPath.get(target.path) ?? graph.idByPath.get(parent)!
+    targets.push({ ...target, label, nodeId, owner, slot: parts.slice(offset).join(':'), duplicate: false })
+  }
+  const seen = new Map<string, number>()
+  for (const target of targets) {
+    if (counts.get(target.label) === 1) continue
+    const index = (seen.get(target.label) ?? 0) + 1
+    seen.set(target.label, index)
+    target.label += ` · ${index}`
+    target.duplicate = true
+  }
+  return targets
+}
+
+export function resolveLibraryTarget(targets: readonly LibraryTarget[], selected: LibraryTarget): LibraryTarget | undefined {
+  const same = targets.find(target => target.slot === selected.slot && target.owner === selected.owner)
+  if (same || selected.duplicate) return same
+  const matching = targets.filter(target => target.slot === selected.slot && target.label === selected.label && deepEqual(target.owner, selected.owner))
+  return matching.length === 1 ? matching[0] : undefined
+}
+
 interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
 type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => { channel: string; phase: string; lifecycle?: string } | undefined
 
@@ -164,5 +230,6 @@ export function projectRuleCanvas(input: {
   }
   const offset = Math.max(0, 40 - Math.min(...nodes.map(node => node.x)))
   if (offset) for (const node of nodes) node.x += offset
-  return { nodes, edges, descriptors, targets }
+  const idByPath = new Map([...descriptors].filter(([id]) => !id.startsWith('lane:')).map(([id, descriptor]) => [descriptor.path, id]))
+  return { nodes, edges, descriptors, targets, idByPath }
 }

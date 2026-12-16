@@ -410,8 +410,8 @@
 .ruleList > li[data-group-end] { padding-block-end: 4px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .ruleList > li[data-group-end] + li { margin-block-start: 6px; }
 .ruleList > li:nth-child(n + 33):not([data-group-start]) { content-visibility: auto; contain-intrinsic-block-size: auto 36px; }
-.settingsGroup, .libraryGroup { border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); }
-.groupHeading, .librarySection button {
+.settingsGroup { border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); }
+.groupHeading {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -632,15 +632,24 @@
 .libraryExample { margin: 0; overflow-wrap: anywhere; color: var(--pt-muted); }
 .libraryHeading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 2px 5px; border-block-end: 0.5px solid var(--pt-border); }
 .libraryHeading strong { font-size: 14px; font-weight: 500; }
+@container rule-workspace (width < 56rem) {
+  .canvasSurface .ruleCanvas[data-node-open] .canvasLibrary:not([hidden]) { gap: 4px; }
+  .ruleCanvas[data-node-open] .libraryHeading { position: absolute; inset: 8px 8px auto auto; padding: 0; border: 0; }
+  .ruleCanvas[data-node-open] .libraryHeading strong { display: none; }
+  .ruleCanvas[data-node-open] .libraryHeading + div { inline-size: auto; margin-inline-end: 48px; }
+}
 .libraryBody { flex: 1 1 auto; min-block-size: 0; padding: 2px; overflow: auto; overscroll-behavior: contain; }
 .libraryGroup + .libraryGroup { margin-block-start: 6px; }
-.libraryGroup > div:not([hidden]) { display: grid; gap: 2px; padding: 4px; border-block-start: 0.5px solid var(--pt-border); }
-.librarySection { margin: 0; }
-.librarySection button { inline-size: 100%; border: 0; cursor: pointer; text-align: start; }
-.librarySection button[aria-expanded=false] { border-radius: 7px; }
-.librarySection button:hover:not([aria-disabled]) { background-color: var(--pt-hover); }
-.librarySection button[aria-disabled] { cursor: default; }
-.librarySection button[aria-expanded=false] svg { rotate: -90deg; }
+.libraryGroup > div { display: grid; gap: 2px; }
+.libraryGroup h4 { margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 500; color: var(--pt-muted); }
+.librarySection { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
+.librarySection button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-block-size: 31px; padding: 4px 2px; border: 0; border-radius: var(--dsw-radius-xs, 4px); background: transparent; color: var(--pt-muted); font: 400 13px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; cursor: pointer; }
+.librarySection button:hover { background: var(--pt-hover); color: var(--pt-text); }
+.librarySection button[aria-pressed=true] { background: var(--pt-segment); box-shadow: var(--pt-segment-shadow); color: var(--pt-text); font-weight: 600; }
+.libraryTarget button[aria-haspopup=listbox] > span { white-space: normal; overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .librarySection button[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
+}
 .libraryCount { color: var(--pt-muted); font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
 .canvasLibrary > * { flex: 0 0 auto; min-inline-size: 0; max-inline-size: 100%; }
 .canvasLibrary > .libraryBody { flex: 1 1 auto; }
