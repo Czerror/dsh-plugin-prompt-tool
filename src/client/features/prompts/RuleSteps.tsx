@@ -22,7 +22,7 @@ import { scopedRuleMeta } from '../../data/host-control-policy.ts'
 import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../engine/compile/execution-point.ts'
 import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
-import { projectRuleCanvas, type RuleCanvasTarget } from './rule-canvas-projection.ts'
+import { libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
 import {
   actionDetail, collectActionIds, conditionSummary, nodeList,
 } from './rule-steps.ts'
@@ -31,7 +31,7 @@ import css from './rules.module.css'
 type LibraryKind = 'condition' | 'action' | 'branch'
 type LibraryItem = { kind: LibraryKind; name: string; label: string; example?: Record<string, unknown> }
 
-function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled, selected, onSelect, payload, setDragPayload }: {
+function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled, selected, onSelect, onBrowse, payload, setDragPayload }: {
   t: PromptToolTranslate
   meta: RuleEditorMeta
   libraryOpen: boolean
@@ -40,11 +40,13 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
   disabled: boolean
   selected?: LibraryItem
   onSelect: (item: LibraryItem, trigger: HTMLButtonElement) => void
+  onBrowse: () => void
   payload: (kind: LibraryKind, name: string) => string
   setDragPayload: (data: string) => void
 }): ReactNode {
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState({ condition: true, action: false })
+  const [category, setCategory] = useState<'condition' | 'action'>('condition')
+  const [searchBoth, setSearchBoth] = useState(false)
   const branchLabel = t('rules.steps.branchLabel')
   const groups = useMemo(() => (['condition', 'action'] as const).map(kind => {
     const items: LibraryItem[] = (kind === 'condition' ? meta.predicates : meta.actions).map(entry => ({
@@ -55,30 +57,40 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
   }), [meta, t, branchLabel])
   if (!libraryOpen) return <section id={libraryId} className={css.canvasLibrary} data-canvas-obstacle="left" hidden />
   const filter = query.trim().toLowerCase()
+  const both = filter.length > 0 && searchBoth
   const visible = groups.map(group => ({
     ...group,
+    label: t(group.kind === 'condition' ? 'rules.libraryConditions' : 'rules.libraryActions'),
     items: filter ? group.items.filter(item => item.search.includes(filter)) : group.items,
   }))
+  const results = visible.filter(group => (both || group.kind === category) && group.items.length)
   return <section id={libraryId} className={css.canvasLibrary} data-canvas-obstacle="left" aria-label={t('rules.nodeLibrary')}>
     <header className={css.libraryHeading}>
       <strong>{t('rules.nodeLibrary')}</strong>
       <Button icon aria-label={t('rules.hideLibrary')} onClick={event => { event.stopPropagation(); onCloseLibrary() }}><IconCloseFillRegular /></Button>
     </header>
-    <SearchInput aria-label={t('rules.librarySearch')} placeholder={t('rules.librarySearch')} value={query} onChange={event => setQuery(event.target.value)} />
-    <div className={css.libraryBody}>
-      {filter && visible.every(group => group.items.length === 0) && <p role="status">{t('rules.libraryNoMatch')}</p>}
-      {visible.map(({ kind, items }) => {
-        const open = filter ? items.length > 0 : expanded[kind]
-        const label = t(kind === 'condition' ? 'rules.libraryConditions' : 'rules.libraryActions')
-        return <section key={kind} className={css.libraryGroup}>
-          <h4 className={css.librarySection}>
-            <button type="button" aria-expanded={open} aria-controls={`${libraryId}-${kind}`} aria-disabled={filter ? true : undefined}
-              onClick={() => { if (!filter) setExpanded({ ...expanded, [kind]: !expanded[kind] }) }}>
-              <IconChevronDownOutlineRegular /><span>{label}</span><span className={css.libraryCount}>{items.length}</span>
-            </button>
-          </h4>
-          <div id={`${libraryId}-${kind}`} hidden={!open}>
-            {open && items.map(({ item }) => <button key={`${item.kind}:${item.name}`} type="button" className={css.libraryItem}
+    <SearchInput aria-label={t('rules.librarySearch')} placeholder={t('rules.librarySearch')} value={query} onChange={event => {
+      onBrowse()
+      setQuery(event.target.value)
+      setSearchBoth(true)
+    }} />
+    <div className={css.librarySection} role="group" aria-label={t('rules.nodeLibrary')}>
+      {visible.map(({ kind, items, label }) => <button key={kind} type="button" aria-pressed={both || category === kind}
+        aria-controls={`${libraryId}-results`} onClick={() => {
+          onBrowse()
+          setSearchBoth(false)
+          setCategory(kind)
+        }}>
+        {label}<span className={css.libraryCount}>{items.length}</span>
+      </button>)}
+    </div>
+    <div className={css.libraryBody} id={`${libraryId}-results`} key={JSON.stringify([filter, both || category])}>
+      {!results.length && <p role="status">{t('rules.libraryNoMatch')}</p>}
+      {results.map(({ kind, items, label }) => {
+        return <section key={kind} className={css.libraryGroup} aria-label={label}>
+          {both && <h4>{label}</h4>}
+          <div>
+            {items.map(({ item }) => <button key={`${item.kind}:${item.name}`} type="button" className={css.libraryItem}
               data-library-kind={item.kind} draggable={!disabled} aria-pressed={selected?.kind === item.kind && selected.name === item.name}
               onDragStart={event => {
                 const data = payload(item.kind, item.name)
@@ -96,27 +108,30 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
   </section>
 }
 
-function LibraryProperties({ t, item, targets, disabled, onAdd }: {
-  t: PromptToolTranslate; item: LibraryItem; targets: readonly RuleCanvasTarget[]; disabled: boolean; onAdd: (targetId: string) => void
+function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
+  t: PromptToolTranslate; item: LibraryItem; targets: readonly LibraryTarget[]; disabled: boolean; onAdd: (targetId: string) => void
+  onPreview: (nodeId?: string) => void
 }): ReactNode {
-  const [targetId, setTargetId] = useState('')
-  const options = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const target of targets) counts.set(target.label, (counts.get(target.label) ?? 0) + 1)
-    return targets.map(target => ({ value: target.id, label: (counts.get(target.label) ?? 0) > 1 ? `${target.label} · ${target.path}` : target.label }))
-  }, [targets])
-  const target = options.some(option => option.value === targetId) ? targetId : options[0]?.value
+  const [selected, setSelected] = useState(() => targets.length === 1 ? targets[0] : undefined)
+  const [focused, setFocused] = useState<LibraryTarget>()
+  const target = selected && resolveLibraryTarget(targets, selected)
+  const preview = focused ? resolveLibraryTarget(targets, focused) : target
+  useLayoutEffect(() => { onPreview(preview?.nodeId); return () => onPreview(undefined) }, [onPreview, preview?.nodeId])
+  const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
     : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
     {options.length > 0 ? <AutoSaveSelection.Provider value={undefined}>
-      <FormField label={t('rules.libraryTarget')}><CanvasChoice t={t} ariaLabel={t('rules.libraryTarget')} value={target ?? ''}
-        options={options} onChange={setTargetId} disabled={disabled} /></FormField>
+      <FormField className={css.libraryTarget} label={t('rules.libraryTarget')} error={selected && !target ? t('rules.libraryTargetChanged') : undefined}>
+        <CanvasChoice t={t} ariaLabel={t('rules.libraryTarget')} value={target?.id ?? ''}
+          options={options} onChange={id => setSelected(targets.find(option => option.id === id))}
+          onOptionFocus={id => setFocused(targets.find(option => option.id === id))} disabled={disabled} />
+      </FormField>
     </AutoSaveSelection.Provider> : <p role="status">{t('rules.libraryNoTarget')}</p>}
     <Button className={css.stepAddSubmit} size="md" variant="primary" disabled={disabled || target === undefined}
-      aria-label={t('rules.libraryAdd')} onClick={() => { if (target !== undefined) onAdd(target) }}>{t('rules.addButton')}</Button>
+      aria-label={t('rules.libraryAdd')} onClick={() => { if (target) onAdd(target.id) }}>{t('rules.addButton')}</Button>
   </div>
 }
 
@@ -275,6 +290,7 @@ export function RuleStepsPanel(props: {
   const [creationTarget, setCreationTarget] = useState<{ nodeId: string; kind: 'branch' | 'else' }>()
   const [activeCreation, setActiveCreation] = useState(`${props.fieldKey}:then`)
   const [libraryItem, setLibraryItem] = useState<LibraryItem>()
+  const [libraryPreview, setLibraryPreview] = useState<string>()
   const libraryTrigger = useRef<HTMLButtonElement>(undefined)
   const lastDiagnosticFocus = useRef(props.diagnosticFocusToken)
   const [localSelectedNode, selectNode] = useState(props.nodeBrowse?.get(props.browseKey))
@@ -317,7 +333,7 @@ export function RuleStepsPanel(props: {
     return {
       graph,
       nodeById: new Map(graph.nodes.map(node => [node.id, node])),
-      idByPath: new Map([...graph.descriptors].filter(([id]) => !id.startsWith('lane:')).map(([id, descriptor]) => [descriptor.path, id])),
+      idByPath: graph.idByPath,
       targetById: new Map(graph.targets.map(target => [target.id, target])),
       top: graph.nodes.reduce((min, node) => Math.min(min, node.y), 0),
     }
@@ -629,7 +645,8 @@ export function RuleStepsPanel(props: {
     [props.instructionFiles, props.activeInstructionId, top])
 
   const libraryPayload = libraryDetail && payload(libraryDetail.kind, libraryDetail.name)
-  const libraryTargets = libraryPayload ? graph.targets.filter(target => canAdd(target.id, libraryPayload)) : []
+  const libraryOptions = useMemo(() => libraryDetail && libraryTargetOptions(graph, rule, t), [libraryDetail, graph, rule, t])
+  const libraryTargets = libraryPayload && libraryOptions ? libraryOptions.filter(target => canAdd(target.id, libraryPayload)) : []
   const inspectorTitle = libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
   const selectCanvasNode = (id: string): void => {
     closeLibraryDetail(false)
@@ -684,9 +701,9 @@ export function RuleStepsPanel(props: {
     {props.diagnosticActionId !== undefined && diagnosticNode === undefined && <p role="status">{t('diagnostics.targetUnavailable')}</p>}
     <div className={css.canvasLayout} data-library-open={libraryOpen || undefined}>
     <RuleLibrary t={t} meta={meta} libraryOpen={libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
-      selected={libraryDetail} onSelect={openLibraryDetail} disabled={disabled} payload={payload} setDragPayload={setDragPayload} />
+      selected={libraryDetail} onSelect={openLibraryDetail} onBrowse={() => closeLibraryDetail(false)} disabled={disabled} payload={payload} setDragPayload={setDragPayload} />
     <RuleCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} view={view}
-      activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
+      activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : libraryDetail ? libraryPreview : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
       onSelectInstruction={id => { closeLibraryDetail(false); props.onSelectInstruction(id) }}
       onViewChange={changeView} onSelect={selectCanvasNode} previewEdge={hoveredEdge ?? focusedEdge}
       onPaneClick={() => {
@@ -739,8 +756,8 @@ export function RuleStepsPanel(props: {
         })}
       </div>}
       <div className={css.inspectorBody} ref={propertyBody}>
-      {libraryDetail && libraryPayload && <LibraryProperties key={libraryPayload} t={t} item={libraryDetail} targets={libraryTargets} disabled={disabled}
-        onAdd={target => { closeLibraryDetail(false); add(target, libraryPayload) }} />}
+      {libraryDetail && libraryPayload && <LibraryProperties key={libraryPayload} t={t} item={libraryDetail} targets={libraryTargets} disabled={disabled} onPreview={setLibraryPreview}
+        onAdd={target => { closeLibraryDetail(libraryDetail.kind !== 'action'); add(target, libraryPayload) }} />}
       {!libraryDetail && shownNode === undefined && <p>{t('rules.chooseNode')}</p>}
       {selectedDescriptor?.kind === 'action' && <ActionFields key={selectedDescriptor.actionId} context={context} action={selectedDescriptor.value}
         path={`${props.fieldKey}:${selectedDescriptor.path}`} controls={meta.hostControls}
