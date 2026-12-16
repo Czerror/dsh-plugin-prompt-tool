@@ -77,7 +77,7 @@ export function planRuleBatch(
 export type BatchReceipt = {
   enabled: boolean
   total: number
-  members: Map<string, { keys: Set<string>; ids: string[] } | { publishing: number }>
+  members: Map<string, { keys: Set<string> } | { publishing: number }>
 }
 
 export function ruleBatchProgress(receipt: BatchReceipt, owners: readonly BatchOwner[]) {
@@ -91,18 +91,21 @@ export function ruleBatchProgress(receipt: BatchReceipt, owners: readonly BatchO
       else (remaining ??= new Map(receipt.members)).delete(moduleId)
       continue
     }
-    const { keys, ids } = member
+    const { keys } = member
     if (draft.saving?.target === keys) { busy = true; continue }
-    if (draft.pending?.target === keys) { unknown += ids.length; continue }
+    if (draft.pending?.target === keys) { unknown += keys.size; continue }
     const matches = new Set(draft.saved.filter(rule => (rule.enabled !== false) === receipt.enabled).map(rule => rule.id))
-    const missing = ids.filter(id => !matches.has(id)).length
+    let missing = keys.size
+    for (const entry of draft.entries) {
+      if (keys.has(entry.key) && entry.previousId !== null && matches.has(entry.previousId)) missing--
+    }
     unsaved += missing
-    if (draft.publicationPending) pending += ids.length - missing
+    if (draft.publicationPending) pending += keys.size - missing
     if (missing) {
       if (draft.retrySave?.target === keys || draft.remote) failed = true
     } else {
       remaining ??= new Map(receipt.members)
-      if (draft.publicationPending) remaining.set(moduleId, { publishing: ids.length })
+      if (draft.publicationPending) remaining.set(moduleId, { publishing: keys.size })
       else remaining.delete(moduleId)
     }
   }
