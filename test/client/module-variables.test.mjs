@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication, saveModuleVariables } from '../../src/client/data/module-variables.ts'
+import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication, saveModuleVariables, saveVariableRows, variableRow, variablesDirty } from '../../src/client/data/module-variables.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
@@ -53,6 +53,20 @@ test('变量 bridge 拒绝保留旧基线；已保存但发布失败只确认请
   assert.equal(desired.variables.name, 'typed during refresh')
 })
 
+test('改名留空或重名保留原键，其他行可保存空串和新值', async () => {
+  const original = { first: 'before', second: 'before', empty: 'before', name: 'before' }
+  const draft = createVariablesDraft('module')
+  await readVariablesDraft('module-a', draft, async () => result(original), t)
+  const [first, second, empty, name] = draft.rows
+  draft.rows = [{ ...first, name: '', value: 'first draft' }, { ...second, name: 'name' },
+    { ...empty, value: '' }, { ...name, value: 'after' }, variableRow('', 'new draft')]
+  const outgoing = []
+  await saveVariableRows('module-a', draft, draft.rows, draft.enabled, async body => { outgoing.push(body); return result(body.variables) }, t)
+  assert.deepEqual(outgoing[0].variables, { first: 'before', second: 'before', empty: '', name: 'after' })
+  assert.equal(variablesDirty(draft), true)
+  assert.deepEqual(draft.rows.map(row => row.value), ['first draft', 'before', '', 'after', 'new draft'])
+})
+
 test('不同变量草稿读取互不覆盖，迟到响应保留新读取和未保存空行', async () => {
   const calls = []
   const module = createVariablesDraft('module')
@@ -61,23 +75,23 @@ test('不同变量草稿读取互不覆盖，迟到响应保留新读取和未�
   let late
   const pending = readVariablesDraft('module-a', module, body => { calls.push(body); return new Promise(resolve => { late = resolve }) }, t)
   await readVariablesDraft('module-a', module, async body => { calls.push(body); return result({ name: 'sent', empty: '' }) }, t)
-  module.variables = { ...module.variables, '': '' }
+  module.rows.push(variableRow())
   await readVariablesDraft('module-a', global, async body => { calls.push(body); return result() }, t)
   late(result({ name: 'STALE' }))
   await pending
-  assert.deepEqual(module.variables, { name: 'sent', empty: '', '': '' })
-  assert.deepEqual(global.variables, { common: 'GLOBAL' })
-  assert.deepEqual(other.variables, {})
+  assert.deepEqual(module.rows.map(({ name, value }) => [name, value]), [['name', 'sent'], ['empty', ''], ['', '']])
+  assert.deepEqual(global.rows.map(({ name, value }) => [name, value]), [['common', 'GLOBAL']])
+  assert.deepEqual(other.rows, [])
   assert.deepEqual(calls.map(body => [body.expectedModuleId, body.scope]), [['module-a', 'module'], ['module-a', 'module'], ['module-a', 'global']])
   await readVariablesDraft('module-a', module, async () => result({ name: 'EXTERNAL' }), t)
-  assert.equal(module.variables.name, 'sent', '远端新值不覆盖本地未保存草稿')
-  assert.equal(Object.hasOwn(module.variables, ''), true, '新建空白行在后台读取后仍保留')
+  assert.equal(module.rows[0].value, 'sent', '远端新值不覆盖本地未保存草稿')
+  assert.equal(module.rows[2].name, '', '新建空白行在后台读取后仍保留')
   const outgoing = []
-  const saved = await saveModuleVariables('module-a', module.baseline, { variables: module.variables, enabled: true }, async body => { outgoing.push(body); return result({ name: 'sent', empty: '' }) }, t)
-  assert.equal(Object.hasOwn(module.variables, ''), true, '保存开关不删除用户待编辑的空白行')
+  const request = async body => { outgoing.push(body); return result(body.variables) }
+  await saveVariableRows('module-a', module, module.rows, true, request, t)
+  assert.equal(module.rows[2].name, '', '保存开关不删除用户待编辑的空白行')
   assert.equal(outgoing[0].variables, undefined, '只保存开关，空白行不误写也不触发清空变量')
-  module.baseline = saved.baseline
-  module.variables = { name: 'sent', empty: '', created: '' }
-  await saveModuleVariables('module-a', module.baseline, { variables: module.variables, enabled: true }, async body => { outgoing.push(body); return result(module.variables) }, t)
+  module.rows[2] = { ...module.rows[2], name: 'created' }
+  await saveVariableRows('module-a', module, module.rows, true, request, t)
   assert.deepEqual(outgoing[1].variables, { name: 'sent', empty: '', created: '' }, '命名完成的空字符串变量照常保存')
 })

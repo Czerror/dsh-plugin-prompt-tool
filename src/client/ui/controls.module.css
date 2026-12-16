@@ -460,9 +460,19 @@
 }
 
 
-.variableRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.variableRow .configInput { flex: 0 1 auto; }
-.variableRow > button { flex: none; }
+.variableRow {
+  display: grid;
+  grid-template-columns: min(30%, 12rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.variableRow .configInput { field-sizing: fixed; width: 100%; min-width: 0; max-width: none; }
+.variableRow .configFieldError { grid-column: 1 / -1; }
+@container variables (max-width: 380px) {
+  .variableRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .variableRow > button { grid-column: 2; grid-row: 1; }
+  .variableRow > input + input { grid-column: 1 / -1; }
+}
 
 .configFieldError,
 .confirmError { margin: 0; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }

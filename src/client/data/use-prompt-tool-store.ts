@@ -22,7 +22,10 @@ import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
 import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
-import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest, saveModuleVariables as saveModuleVariablesRequest, variablesDirty, type VariablesDraft } from './module-variables.ts'
+import {
+  createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest,
+  saveVariableRows, variableValues, variablesChanged, variablesDirty, type VariablesDraft,
+} from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
 import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
@@ -166,10 +169,10 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   let loadInFlight: Promise<Fields> | undefined
   let hasLoaded = false
   let draftVersion = 0
-  const setModuleVariables = (moduleId: string, next: Record<string, string>) => {
+  const setModuleVariables: VariablesPort['setModuleVariables'] = (moduleId, next) => {
     const draft = variablesDraftFor(moduleId, variablesScopes.get(moduleId) ?? 'module')
     draftVersion += 1
-    draft.variables = next
+    draft.rows = next
     invalidate()
     publishDrafts()
   }
@@ -235,7 +238,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     if ((variablesScopes.get(moduleId) ?? 'module') === scope) return
     variablesScopes.set(moduleId, scope)
     invalidate()
-    void refreshVariables(moduleId, scope)
+    if (!variablesDraftFor(moduleId, scope).saving) void refreshVariables(moduleId, scope)
   }
 
   let refreshModels = false
@@ -381,7 +384,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
   const paramEditor = createParamEditor(paramDeps)
 
-  const saveModuleVariables = async (moduleId: string, next?: Record<string, string>, enabledOverride?: boolean): Promise<boolean> => {
+  const saveModuleVariables: VariablesPort['saveModuleVariables'] = async (moduleId, action) => {
     if (!editableSubject(moduleId)) {
       showNotice('error', t('store.noSubject'))
       return false
@@ -392,26 +395,25 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       showNotice('error', t('store.modulePending'))
       return false
     }
-    const previousValues = draft.variables
-    const desired = { variables: { ...(next ?? draft.variables) }, enabled: enabledOverride ?? draft.enabled }
+    const { rows, enabled, latest } = draft
+    draft.saving += 1
+    invalidate()
     return moduleSaveQueue.enqueue(async () => {
-      draft.saving = true
-      invalidate()
       try {
+        if (latest !== draft.latest) return false
         const baseline = draft.baseline
-        if (!baseline) throw new Error(t('store.modulePending'))
-        const res = await saveModuleVariablesRequest(moduleId, baseline, desired, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
-        draft.baseline = res.baseline
-        if (next !== undefined && draft.variables === previousValues) draft.variables = { ...next }
-        draft.error = res.publicationError ?? ''
-        if ((variablesScopes.get(moduleId) ?? 'module') === scope) showPublication(readPublication(res.baseline), t('store.variablesSaved'))
-        return !res.baseline.publicationPending
+        await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
+        if (action === 'clear' && draft.rows === rows) draft.rows = []
+        if (draft.baseline && draft.baseline !== baseline && (variablesScopes.get(moduleId) ?? 'module') === scope) {
+          showPublication(readPublication(draft.baseline), t('store.variablesSaved'))
+        }
+        return action === 'clear' || !draft.baseline?.publicationPending
       } catch (error) {
         if (isVersionConflict(error)) await refreshVariables(moduleId, scope)
         draft.error = errorMessage(error)
         if ((variablesScopes.get(moduleId) ?? 'module') === scope) showNotice('error', draft.error)
         return false
-      } finally { draft.saving = false; invalidate(); publishDrafts() }
+      } finally { draft.saving -= 1; invalidate(); publishDrafts() }
     })
   }
 
@@ -439,9 +441,15 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   const moduleVariables = (moduleId: string): ModuleVariablesView => {
     const scope = variablesScopes.get(moduleId) ?? 'module'
     const draft = variablesDraftFor(moduleId, scope)
+    const { variables, issues, valid } = variableValues(draft)
     return {
       scope,
-      values: draft.variables,
+      rows: draft.rows,
+      savedRows: draft.savedRows,
+      issues,
+      values: variables,
+      saving: draft.saving > 0,
+      changed: variablesChanged(draft, valid),
       inherited: draft.snapshot?.global ?? {},
       enabled: draft.enabled,
       loading: draft.loading || draft.baseline === undefined,

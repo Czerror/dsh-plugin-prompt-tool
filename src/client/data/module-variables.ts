@@ -13,25 +13,66 @@ interface VariablesBaseline extends DraftPublication {
   revisions: Partial<ModuleVariableRevisions>
 }
 
+export interface VariableRow {
+  readonly id: number
+  readonly name: string
+  readonly value: string
+}
+
+let rowId = 0
+export const variableRow = (name = '', value = ''): VariableRow => ({ id: ++rowId, name, value })
+
 export interface VariablesDraft {
   scope: ModuleVariableScope
-  variables: Record<string, string>
+  rows: VariableRow[]
+  savedRows: Map<number, VariableRow>
   enabled: boolean
   baseline?: VariablesBaseline
   snapshot?: ModuleVariablesSnapshot
   loading: boolean
-  saving: boolean
+  saving: number
   error: string
   latest: number
 }
 
 export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft {
-  return { scope, variables: {}, enabled: true, loading: false, saving: false, error: '', latest: 0 }
+  return { scope, rows: [], savedRows: new Map(), enabled: true, loading: false, saving: 0, error: '', latest: 0 }
+}
+
+export function variableValues(draft: VariablesDraft, rows = draft.rows) {
+  const valid: VariableRow[] = []
+  const issues = new Map<number, 'duplicate' | 'unnamed'>()
+  const owners = new Map<string, number>()
+  for (const { id, name } of rows) {
+    const owner = owners.get(name)
+    if (!name.trim()) issues.set(id, 'unnamed')
+    else if (owner !== undefined) {
+      if (draft.savedRows.get(owner)?.name !== name) issues.set(owner, 'duplicate')
+      if (draft.savedRows.get(id)?.name !== name) issues.set(id, 'duplicate')
+    }
+    owners.set(name, id)
+  }
+  for (const id of issues.keys()) {
+    const saved = draft.savedRows.get(id)
+    if (saved === undefined) continue
+    const replacement = owners.get(saved.name)
+    if (replacement !== undefined) issues.set(replacement, 'duplicate')
+  }
+  for (const row of rows) {
+    const entry = issues.has(row.id) ? draft.savedRows.get(row.id) : row
+    if (entry) valid.push(entry)
+  }
+  return { variables: Object.fromEntries(valid.map(row => [row.name, row.value])), valid, issues }
 }
 
 export interface ModuleVariablesView {
   scope: ModuleVariableScope
+  rows: VariableRow[]
+  savedRows: ReadonlyMap<number, VariableRow>
+  issues: ReturnType<typeof variableValues>['issues']
   values: Record<string, string>
+  saving: boolean
+  changed: boolean
   inherited: Record<string, string>
   enabled: boolean
   loading: boolean
@@ -39,9 +80,21 @@ export interface ModuleVariablesView {
   publicationPending: boolean
 }
 
-export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving
-  || draft.baseline !== undefined && (!deepEqual(draft.variables, draft.baseline.variables)
-    || draft.scope === 'module' && draft.enabled !== draft.baseline.enabled)
+function rowsDirty(draft: VariablesDraft, rows: VariableRow[]): boolean {
+  return rows.length !== draft.savedRows.size || rows.some(row => {
+    const saved = draft.savedRows.get(row.id)
+    return saved?.name !== row.name || saved.value !== row.value
+  })
+}
+
+export function variablesChanged(draft: VariablesDraft, rows: VariableRow[]): boolean {
+  return rowsDirty(draft, rows)
+    || draft.scope === 'module' && draft.baseline !== undefined && draft.enabled !== draft.baseline.enabled
+}
+
+export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving > 0 || variablesChanged(draft, draft.rows)
+
+const indexRows = (rows: VariableRow[]) => new Map(rows.map(row => [row.id, row]))
 
 type Request = (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>
 
@@ -53,9 +106,12 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
     if (!isLatest(draft, sequence)) return
     if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))
     const previous = draft.baseline, next = result.value
-    const retainValues = previous !== undefined && !deepEqual(draft.variables, previous.variables)
+    const retainValues = previous !== undefined && rowsDirty(draft, draft.rows)
     const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled
-    if (!retainValues) draft.variables = { ...next[draft.scope] }
+    if (!retainValues && (!previous || !deepEqual(previous.variables, next[draft.scope]))) {
+      draft.rows = Object.entries(next[draft.scope]).map(([name, value]) => variableRow(name, value))
+      draft.savedRows = indexRows(draft.rows)
+    }
     if (!retainEnabled) draft.enabled = next.enabled
     draft.baseline = {
       scope: draft.scope, variables: retainValues ? previous.variables : { ...next[draft.scope] },
@@ -119,4 +175,15 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
       ...(valuesChanged ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
       ...(enabledChanged ? { settings: result.value.revisions.settings } : {}) },
   }, result.value)
+}
+
+export async function saveVariableRows(moduleId: string, draft: VariablesDraft, rows: VariableRow[], enabled: boolean,
+  request: Request, t: PromptToolTranslate,
+): Promise<void> {
+  if (!draft.baseline) throw new Error(t('store.modulePending'))
+  const { variables, valid } = variableValues(draft, rows)
+  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t)
+  draft.baseline = saved.baseline
+  draft.savedRows = indexRows(valid)
+  draft.error = saved.publicationError ?? ''
 }
