@@ -1,7 +1,35 @@
 .variableHeader {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 6px 10px;
+}
+
+.variableActions {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.variableList {
+  container: variables / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.variableRow {
+  display: grid;
+  grid-template-columns: min(30%, 12rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.variableRow > input { field-sizing: fixed; width: 100%; min-width: 0; max-width: none; }
+.variableRow > [role=alert] { grid-column: 1 / -1; }
+@container variables (max-width: 380px) {
+  .variableRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .variableRow > button { grid-column: 2; grid-row: 1; }
+  .variableRow > input + input { grid-column: 1 / -1; }
 }

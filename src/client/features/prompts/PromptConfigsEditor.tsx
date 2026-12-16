@@ -8,45 +8,54 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { useAutosave } from '../../data/use-autosave.ts'
+import { variableRow, type ModuleVariablesView, type VariableRow } from '../../data/module-variables.ts'
 import { TextInput } from '../../ui/TextInput.tsx'
 import css from './prompts.module.css'
 import styles from '../../ui/controls.module.css'
 
 export function TemplateVariablesModuleCard(props: {
   t: PromptToolTranslate
-  scope: ModuleVariableScope
+  variables: ModuleVariablesView
   onScopeChange: (scope: ModuleVariableScope) => void
-  inheritedVariables: Record<string, string>
-  loading: boolean
-  error?: string
-  templateVariables: Record<string, string>
-  setTemplateVariables: (value: Record<string, string>) => void
-  templateVariablesEnabled: boolean
+  setTemplateVariables: (rows: VariableRow[]) => void
   setTemplateVariablesEnabled: (value: boolean) => void
-  saveTemplateVariables: (next?: Record<string, string>, enabled?: boolean) => Promise<boolean | void>
-  publicationPending?: boolean
-  retryPublication?: () => Promise<boolean>
+  saveTemplateVariables: (action?: 'clear') => Promise<boolean>
+  retryPublication: () => Promise<boolean>
   disabled?: boolean
 }): ReactNode {
-  const t = props.t
+  const { t, variables } = props
+  const { scope, rows, savedRows, issues, enabled, loading, saving, changed, publicationPending, error } = variables
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const editorId = useId()
   const cardRef = useRef<HTMLElement>(null)
   const deleteRef = useRef<HTMLButtonElement>(null)
-  const count = Object.keys(props.templateVariables).length
-  const disabled = props.disabled || props.loading
-  const autosave = useAutosave(props.scope, () => {
-    if (!disabled && !confirmingDelete && !props.publicationPending && Object.keys(props.templateVariables).every(key => key.trim().length > 0)) void props.saveTemplateVariables()
-  })
-  const overrides = Object.keys(props.templateVariables).filter(key => Object.hasOwn(props.inheritedVariables, key))
-  const inherited = Object.keys(props.inheritedVariables).filter(key => !Object.hasOwn(props.templateVariables, key))
-  const enabled = props.templateVariablesEnabled
   const addRef = useRef<HTMLButtonElement>(null)
+  const count = rows.length
+  const disabled = props.disabled || loading
+  const autosave = useAutosave(scope, () => {
+    if (!disabled && !confirmingDelete && !publicationPending && (changed || saving)) void props.saveTemplateVariables()
+  })
+  const overrides = Object.keys(variables.values).filter(key => Object.hasOwn(variables.inherited, key))
+  const inherited = Object.keys(variables.inherited).filter(key => !Object.hasOwn(variables.values, key))
+  const focusRow = (row?: VariableRow) => requestAnimationFrame(() => {
+    if (!row) addRef.current?.focus()
+    else cardRef.current?.querySelector<HTMLInputElement>(`[data-variable-id="${row.id}"]`)?.focus()
+  })
   const clearAll = async (): Promise<void> => {
     if (disabled) return
-    if (await props.saveTemplateVariables({}) === false) throw new Error(t('variables.deleteFailed'))
+    if (!await props.saveTemplateVariables('clear')) throw new Error(t('variables.deleteFailed'))
     setConfirmingDelete(false)
-    requestAnimationFrame(() => addRef.current?.focus())
+    focusRow()
   }
+  const update = (row: VariableRow) => props.setTemplateVariables(rows.map(item => item.id === row.id ? row : item))
+  const remove = (index: number) => {
+    const next = rows.filter((_, at) => at !== index)
+    props.setTemplateVariables(next)
+    autosave.commit(() => { void props.saveTemplateVariables() })
+    focusRow(next[index] ?? next[index - 1])
+  }
+  const status = loading ? undefined : saving ? t('rules.saving')
+    : changed ? t('capability.unsaved') : issues.size ? t('variables.localDraft') : t('capability.saved')
   return (
     <article ref={cardRef} className={styles.moduleEmbedded}
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
@@ -54,95 +63,65 @@ export function TemplateVariablesModuleCard(props: {
       <header className={styles.moduleEmbeddedHeader}>
         <h4 className={styles.moduleEmbeddedTitle}>{t('variables.title')}</h4>
         <span className={styles.configMeta}>{t('variables.cardMeta', { count })}</span>
-        <span className={styles.configHeaderActions}>
-          <MenuSelect value={props.scope} ariaLabel={t('form.section.scope')} compact
+        <span className={styles.configMeta} role="status">{status}</span>
+        <span className={css.variableHeader}>
+          <MenuSelect value={scope} ariaLabel={t('form.section.scope')} compact
             options={[{ value: 'module', label: t('variables.scope.module') }, { value: 'global', label: t('variables.scope.global') }]}
             disabled={props.disabled || confirmingDelete} onChange={value => { autosave.flush(); props.onScopeChange(value as ModuleVariableScope) }} />
-          {props.scope === 'module' && <HintTooltip label={enabled ? t('variables.toggleDisable') : t('variables.toggleEnable')}>
-            <Switch label={t('variables.enableAria')} checked={enabled} disabled={disabled} onChange={(value) => {
-              if (disabled) return
+          {scope === 'module' && <HintTooltip label={enabled ? t('variables.toggleDisable') : t('variables.toggleEnable')}>
+            <Switch label={t('variables.enableAria')} checked={enabled} disabled={disabled} onChange={value => {
               props.setTemplateVariablesEnabled(value)
-              void props.saveTemplateVariables(undefined, value)
+              void props.saveTemplateVariables()
             }} />
           </HintTooltip>}
-          <span className={styles.configActions}>
-            {count === 0 && <Button ref={addRef} variant="outline" disabled={disabled} onClick={() => {
-              if (disabled) return
-              props.setTemplateVariables({ '': '' })
-              requestAnimationFrame(() => cardRef.current?.querySelector<HTMLInputElement>('input')?.focus())
-            }}>{t('variables.add')}</Button>}
-            {count > 0 && <Button ref={deleteRef} variant="outline" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}>{t('variables.delete')}</Button>}
+          <span className={css.variableActions}>
+            <Button ref={addRef} variant="outline" disabled={disabled} onClick={() => {
+              const row = variableRow()
+              props.setTemplateVariables([...rows, row])
+              focusRow(row)
+            }}>{t('variables.add')}</Button>
+            {count > 0 && <Button ref={deleteRef} variant="outline" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}>{t('variables.clearAll')}</Button>}
           </span>
         </span>
       </header>
-      {props.error && !props.publicationPending && <p role="alert" className={styles.configFieldHint}>{props.error}</p>}
-      <PublicationNotice publication={{ pending: props.publicationPending === true, error: props.publicationPending ? props.error : undefined }}
+      {error && !publicationPending && <p role="alert" className={styles.configFieldError}>{error}</p>}
+      <PublicationNotice publication={{ pending: publicationPending, error: publicationPending ? error : undefined }}
         pendingLabel={t('publication.pending')} retryLabel={t('workspace.retry')} disabled={props.disabled}
-        onRetry={props.retryPublication === undefined ? undefined : () => { void props.retryPublication?.() }} />
+        onRetry={() => { void props.retryPublication() }} />
       <div className={styles.moduleEmbeddedBody}>
-        {props.scope === 'global' ? <p className={styles.configFieldHint}>{t('variables.globalHint')}</p> : <>
+        {scope === 'global' ? <p className={styles.configFieldHint}>{t('variables.globalHint')}</p> : <>
           {!enabled && <p className={styles.configFieldHint}>{t('variables.disabledHint')}</p>}
           {overrides.length > 0 && <p className={styles.configFieldHint}>{t('variables.overridden', { names: overrides.join(t('variables.nameSeparator')) })}</p>}
           {inherited.length > 0 && <p className={styles.configFieldHint}>{t('variables.inherited', { names: inherited.join(t('variables.nameSeparator')) })}</p>}
         </>}
-        {props.loading && count === 0 ? (!props.error && <p className={styles.configFieldHint}>{t('variables.loading')}</p>)
+        {loading && count === 0 ? (!error && <p className={styles.configFieldHint}>{t('variables.loading')}</p>)
           : count === 0 ? <p className={styles.configFieldHint}>{t('variables.empty')}</p>
-            : <VariablesEditor key={props.scope} t={t} value={props.templateVariables} disabled={disabled}
-              onChange={(next) => { if (!disabled) props.setTemplateVariables(next ?? {}) }}
-              onRemove={(next) => {
-                if (disabled) return
-                const values = next ?? {}
-                props.setTemplateVariables(values)
-                autosave.commit(() => { void props.saveTemplateVariables(values) })
-              }} />}
+            : <div className={css.variableList}>
+              {rows.map((row, index) => {
+                const { id, name, value } = row
+                const saved = savedRows.get(id)?.name
+                const issue = issues.get(id)
+                const hint = issue === 'duplicate' ? t('variables.duplicateName')
+                  : issue === 'unnamed' && (saved || value) ? t('variables.nameRequired') : undefined
+                const hintId = `${editorId}-hint-${id}`
+                const removeName = issue ? saved : name
+                return <div key={id} className={css.variableRow}>
+                  <TextInput data-variable-id={id} aria-label={t('variables.nameAria')} value={name} spellCheck={false}
+                    placeholder={t('variables.namePlaceholder')} readOnly={disabled} aria-invalid={!!hint} aria-describedby={hint ? hintId : undefined}
+                    onChange={e => update({ ...row, name: e.target.value })} />
+                  <TextInput aria-label={t('variables.valueAria')} value={value} spellCheck={false} placeholder={t('variables.valuePlaceholder')}
+                    readOnly={disabled} onChange={e => update({ ...row, value: e.target.value })} />
+                  <Button variant="outline" data-danger disabled={disabled}
+                    aria-label={removeName ? t('variables.removeAria', { name: removeName }) : t('variables.removeDraftAria', { index: index + 1 })}
+                    onClick={() => remove(index)}>{t('variables.remove')}</Button>
+                  {hint && <span id={hintId} role="alert" className={styles.configFieldError}>{hint}</span>}
+                </div>
+              })}
+            </div>}
       </div>
-      {confirmingDelete && <ConfirmDialog title={t('variables.deleteTitle')} description={props.scope === 'global' ? t('variables.globalDeleteDescription') : t('variables.deleteDescription')}
+      {confirmingDelete && <ConfirmDialog title={t('variables.deleteTitle')} description={scope === 'global' ? t('variables.globalDeleteDescription') : t('variables.deleteDescription')}
         confirmLabel={t('variables.confirmClear')} cancelLabel={t('variables.cancel')} failureMessage={t('variables.deleteFailed')}
         returnFocusRef={deleteRef} onConfirm={clearAll} onCancel={() => setConfirmingDelete(false)} />}
     </article>
-  )
-}
-
-function VariablesEditor(props: { t: PromptToolTranslate; value: Record<string, string> | undefined; disabled?: boolean; onChange: (value: Record<string, string> | undefined) => void; onRemove?: (value: Record<string, string> | undefined) => void }): ReactNode {
-  const t = props.t
-  const values = props.value ?? {}
-  const duplicateErrorId = useId()
-  const [duplicate, setDuplicate] = useState<{ key: string; text: string }>()
-  const order = useRef(Object.keys(values))
-  order.current = [...order.current.filter(key => Object.hasOwn(values, key)), ...Object.keys(values).filter(key => !order.current.includes(key))]
-  const entries = order.current.map((key): [string, string] => [key, values[key]!])
-  const commit = (next: Array<[string, string]>, update = props.onChange) => {
-    order.current = [...new Set(next.map(([key]) => key))]
-    update(next.length > 0 ? Object.fromEntries(next) : undefined)
-  }
-  const setEntry = (index: number, key: string, value: string) => {
-    const previous = entries[index]![0]
-    if (key !== previous && Object.hasOwn(values, key)) {
-      setDuplicate({ key: previous, text: key })
-      return
-    }
-    setDuplicate(undefined)
-    commit(entries.map((entry, at): [string, string] => at === index ? [key, value] : entry))
-  }
-  return (
-    <span className={styles.configFieldStack}>
-      <span className={css.variableHeader}>
-        <Button variant="outline" size="md" disabled={props.disabled || entries.some(([key]) => key.trim() === '')}
-          onClick={() => commit([...entries, ['', '']])}>{t('variables.add')}</Button>
-      </span>
-      {entries.map(([key, value], index) => (
-        <span key={index} className={styles.variableRow}>
-          <TextInput aria-label={t('variables.nameAria')} value={duplicate?.key === key ? duplicate.text : key} spellCheck={false} placeholder={t('variables.namePlaceholder')} readOnly={props.disabled}
-            aria-invalid={duplicate?.key === key} aria-describedby={duplicate?.key === key ? duplicateErrorId : undefined}
-            onChange={(e) => setEntry(index, e.target.value, value)} />
-          <TextInput aria-label={t('variables.valueAria')} value={value} spellCheck={false} placeholder={t('variables.valuePlaceholder')} readOnly={props.disabled}
-            onChange={(e) => commit(entries.map((entry, at): [string, string] => at === index ? [key, e.target.value] : entry))} />
-          <Button variant="outline" size="md" data-danger aria-label={t('variables.removeAria', { name: key || index })} disabled={props.disabled}
-            onClick={() => { if (duplicate?.key === key) setDuplicate(undefined); commit(entries.filter((_, at) => at !== index), props.onRemove) }}>{t('variables.delete')}</Button>
-        </span>
-      ))}
-      {duplicate !== undefined && Object.hasOwn(values, duplicate.key) &&
-        <span id={duplicateErrorId} role="alert" className={styles.configFieldHint}>{t('variables.duplicateName')}</span>}
-    </span>
   )
 }

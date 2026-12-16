@@ -89,9 +89,6 @@
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .heading h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .list { min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
-.group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.group + .group { margin-block-start: 12px; }
-.group h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .optionGroup { display: grid; gap: 2px; }
 .optionGroup + .optionGroup { margin-block-start: 6px; border-block-start: 0.5px solid var(--pt-border); }
 .optionGroup h3 { margin: 6px 10px 2px; color: var(--pt-muted); font: 600 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }

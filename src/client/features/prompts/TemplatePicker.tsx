@@ -1,8 +1,7 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../../ui/Button.tsx'
 import { CanvasChoiceDialog } from '../../ui/CanvasChoice.tsx'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import css from '../../ui/CanvasChoice.module.css'
 import styles from '../../ui/controls.module.css'
 import type { PromptConfigTemplateEntry } from '../../prompt-tool-types.ts'
 
@@ -16,6 +15,15 @@ const TEMPLATE_LAYER_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'turn-stop': 'templates.layer.turn-stop',
   'subagent-start': 'templates.layer.subagent-start',
   'subagent-end': 'templates.layer.subagent-end',
+}
+
+function templateLabel(file: string, name: unknown, id: unknown): ReactNode {
+  const title = String(name || id || file)
+  const meta = [file, id].filter(item => item && item !== title).join(' · ')
+  return <>
+    <strong>{title}</strong>
+    {meta && <small>{meta}</small>}
+  </>
 }
 
 export function TemplatePicker(props: {
@@ -58,24 +66,22 @@ export function TemplatePicker(props: {
       }}>
         {visible.length === 0 && visibleTools.length === 0 && <p role="status">{t('choice.noMatch')}</p>}
         {[...groups.entries()].map(([groupLayer, items]) => (
-          <section key={groupLayer} className={css.group} aria-labelledby={`${id}-${groupLayer}`}>
+          <section key={groupLayer} className={styles.templateGroup} aria-labelledby={`${id}-${groupLayer}`}>
             <h3 id={`${id}-${groupLayer}`}>{layerTitle(groupLayer)}</h3>
             {items.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem} onClick={() => onPick(template)}>
-                <strong>{template.file}</strong>
-                <small>{template.spec.name ?? template.spec.id}</small>
+                {templateLabel(template.file, template.spec.name, template.spec.id)}
               </button>
             ))}
           </section>
         ))}
         {visibleTools.length > 0 && (
-          <section className={css.group} aria-labelledby={`${id}-tools`}>
+          <section className={styles.templateGroup} aria-labelledby={`${id}-tools`}>
             <h3 id={`${id}-tools`}>{toolsTitle}</h3>
             {visibleTools.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem}
                 onClick={() => onPickTool(template.spec)}>
-                <strong>{template.file}</strong>
-                <small>{String(template.spec.name ?? template.spec.id ?? '')}</small>
+                {templateLabel(template.file, template.spec.name, template.spec.id)}
               </button>
             ))}
           </section>
@@ -89,14 +95,10 @@ export interface TemplateTargetListEntry {
   name?: string
 }
 
-const newModuleIdPreview = (templateId: string, existingIds: readonly string[]): string =>
-  existingIds.includes(templateId) ? `${templateId}-2` : templateId
-
 export function TemplateTargetPicker(props: {
   t: PromptToolTranslate
+  template: PromptConfigTemplateEntry
   modules: readonly TemplateTargetListEntry[]
-  existingIds: readonly string[]
-  newModuleTemplate: string
   onPick: (moduleId: string, newlyCreated?: boolean) => void
   onCreate: () => Promise<string | undefined>
   onClose: () => void
@@ -106,47 +108,37 @@ export function TemplateTargetPicker(props: {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const visible = modules.filter(module => `${module.name ?? ''} ${module.id}`.toLowerCase().includes(needle))
-  const submitting = useRef(false)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [creating, setCreating] = useState<'idle' | 'busy' | 'failed'>('idle')
+  const busy = creating === 'busy'
   const submitNew = async (): Promise<void> => {
-    if (submitting.current) return
-    submitting.current = true
-    setBusy(true); setFailed(false)
-    try {
-      const created = await onCreate()
-      if (created === undefined) { setFailed(true); return }
-      onPick(created, true)
-    } catch {
-      setFailed(true)
-    } finally {
-      submitting.current = false
-      setBusy(false)
-    }
+    setCreating('busy')
+    const created = await onCreate()
+    if (created === undefined) setCreating('failed')
+    else onPick(created, true)
   }
-  const select = (moduleId: string): void => {
-    if (!submitting.current) onPick(moduleId)
-  }
-  return <CanvasChoiceDialog t={t} title={t('rules.create.title')} query={query} onQueryChange={setQuery} onClose={onClose}
-    onAccept={() => { if (visible.length === 1) select(visible[0]!.id) }}>
-    <div className={css.group}>
+  const { spec } = props.template
+  const footer = <section className={styles.templateCreate} aria-labelledby={id} data-template-new-module>
+    <div>
+      <h3 id={id}>{t('rules.create.new')}</h3>
+      <p className={styles.configFieldHint}>{t('rules.create.newHint')}</p>
+    </div>
+    <div className={styles.templateCreateButtons}>
+      <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" data-template-new-submit disabled={busy}
+        onClick={() => { void submitNew() }}>{t('rules.create.submit')}</Button>
+    </div>
+    {creating === 'failed' && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
+  </section>
+  return <CanvasChoiceDialog t={t} title={t('rules.create.title', { name: spec.name || spec.id })} query={query} onQueryChange={setQuery} onClose={onClose} footer={footer}
+    onAccept={() => { if (!busy && visible.length === 1) onPick(visible[0]!.id) }}>
+    <div className={styles.templateGroup}>
       {visible.length === 0 && <p role="status">{t(modules.length === 0 ? 'rules.create.none' : 'choice.noMatch')}</p>}
-      {visible.map(module => <button key={module.id} type="button" className={styles.templateModalItem} data-template-target={module.id}
-        disabled={busy} onClick={() => select(module.id)}>
-        <strong>{module.name ?? module.id}</strong>
-        <small>{module.id}</small>
+      {visible.map(module => <button key={module.id} type="button" className={`${styles.templateModalItem} ${styles.templateTarget}`} data-template-target={module.id}
+        disabled={busy} onClick={() => onPick(module.id)}>
+        <strong>{module.name || module.id}</strong>
+        <span>{t('rules.create.insert')}</span>
+        {module.name && module.name !== module.id && <small>{module.id}</small>}
       </button>)}
     </div>
-    <section className={css.group} aria-labelledby={id} data-template-new-module>
-      <h3 id={id}>{t('rules.create.new')}</h3>
-      <p className={styles.configFieldHint}>{t('rules.create.newHint', { id: newModuleIdPreview(props.newModuleTemplate, props.existingIds) })}</p>
-      {failed && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
-      <div className={styles.dialogFooter}>
-        <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" data-template-new-submit disabled={busy}
-          aria-label={t('rules.create.submit')} title={t('rules.create.submit')}
-          onClick={() => { void submitNew() }}>{t('rules.create.submitButton')}</Button>
-      </div>
-    </section>
   </CanvasChoiceDialog>
 }

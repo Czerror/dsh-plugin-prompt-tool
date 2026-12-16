@@ -6,7 +6,7 @@ import { configIdentityKey } from '../../../shared/module-config-order.ts'
 import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
-import { canEditModule, canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
+import { canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
@@ -31,6 +31,8 @@ import { InstructionFileInspector } from './InstructionFileInspector.tsx'
 import { InstructionCanvas, type CanvasInstructionFile } from './RuleCanvas.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
 import { RuleCard } from './RuleCard.tsx'
+import { includeRule } from '../../data/rule-batch.ts'
+import { RuleBatchMenu } from './RuleBatchMenu.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import { useTemplateCreate } from './useTemplatePicker.tsx'
 import ui from '../../ui/controls.module.css'
@@ -123,7 +125,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const [orderFeedback, setOrderFeedback] = useState('')
   const modules = store.meta.modules ?? []
-  const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
+  const moduleNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const { name, id } of modules) counts.set(name || id, (counts.get(name || id) ?? 0) + 1)
+    return new Map(modules.map(({ name, id }) =>
+      [id, name && name !== id && counts.get(name)! > 1 ? `${name} · ${id}` : name || id]))
+  }, [modules])
   const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
   const enabledModules = modules.filter(module => module.enabled === true)
   const enabledIds = new Set(enabledModules.map(module => module.id))
@@ -179,7 +186,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     browse.filter = value
     browse.publish()
   }
+  const created = useRef<string>(undefined)
   const select = (key: string | undefined): void => {
+    if (key !== created.current) created.current = undefined
     if (key !== expanded) setSettingsSelection(undefined)
     browse.expanded = key
     browse.publish()
@@ -225,6 +234,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticRow = rows.find(row => row.key === diagnosticKey)
   if (diagnosticRow && !entries.includes(diagnosticRow)) entries.push(diagnosticRow)
   entries.sort((a, b) => (orderByIdentity.get(a.identity)?.index ?? Number.MAX_SAFE_INTEGER) - (orderByIdentity.get(b.identity)?.index ?? Number.MAX_SAFE_INTEGER))
+  const ruleNames = new Map<string, Map<string, number>>()
+  if (showList) for (const { moduleId, entry } of entries) {
+    const name = entry.value.name || entry.value.id
+    const sources = ruleNames.get(name)
+    if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
+    else sources.set(moduleId, (sources.get(moduleId) ?? 0) + 1)
+  }
   const settingsModule = settingsSelection?.owner === store.editorDrafts && props.renderModuleSettings
     ? enabledModules.find(module => module.id === settingsSelection.moduleId && (!moduleFilter || module.id === moduleFilter)
       && module.broken === undefined && module.renderable !== false
@@ -244,41 +260,16 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const visible = missing.filter(layer => !query || name.includes(query)
       || props.layerCards?.(layer, module.id)?.some((card) => card.kind !== 'param'
         && isModuleSettingsCard(card, toolSettingsDeclared(module)) && card.searchText.includes(query)))
-    return visible.length === 0 ? [] : [{ moduleId: module.id, name: module.name || module.id, layers: visible }]
+    return visible.length === 0 ? [] : [{ moduleId: module.id, name: moduleNames.get(module.id), layers: visible }]
   })
-  const batchKeys = new Map<string, Set<string>>()
-  let enabledCount = 0
-  if (showList) for (const { moduleId, entry } of visibleRows) {
-    let keys = batchKeys.get(moduleId)
-    if (keys === undefined) batchKeys.set(moduleId, keys = new Set())
-    keys.add(entry.key)
-    if (entry.value.enabled !== false) enabledCount++
-  }
-  const canBatch = ({ moduleId: id, draft }: ModuleRuleEditor, writable: boolean): boolean =>
-    batchKeys.has(id) && writable && canSubmitRules(draft)
-  const batchDisabled = !owners.some(owner => canBatch(owner, !readOnly(owner.moduleId)))
-  const batchControls = useRef<HTMLDivElement>(null)
-  const deferredSave = useRef<{ moduleId: string; save: () => void }>(undefined)
-  const saveDeferred = (): void => {
-    const pending = deferredSave.current
-    deferredSave.current = undefined
-    if (pending && canEditModule(store.getFields(), store.meta.modules, pending.moduleId)) pending.save()
-  }
-  useLayoutEffect(() => {
-    if (showList) return saveDeferred
-  }, [showList])
-  const batchSetEnabled = (enabled: boolean): void => {
-    if (batchDisabled) return
-    const { modulesEnabled } = store.getFields()
-    const factsById = new Map(store.meta.modules?.map(module => [module.id, module.facts]))
-    const targets = owners.filter(owner => canBatch(owner, canEditSubject({ modulesEnabled, moduleFacts: factsById.get(owner.moduleId) })))
-    if (targets.length === 0) return
-    for (const { moduleId, editor } of targets) {
-      editor.setEnabled(batchKeys.get(moduleId)!, enabled)
-      if (deferredSave.current?.moduleId === moduleId) deferredSave.current = undefined
+  const pendingKeys = new Map<string, Set<string>>()
+  if (showList) for (const { moduleId, draft } of owners) {
+    const saved = new Map(draft.saved.map(rule => [rule.id, rule.enabled !== false]))
+    for (const entry of draft.entries) {
+      if (entry.previousId === null || saved.get(entry.previousId) !== (entry.value.enabled !== false) || hasRuleFields(draft, entry.key)) {
+        includeRule(pendingKeys, moduleId, entry.key)
+      }
     }
-    props.onRuleEdit?.()
-    for (const { moduleId, editor } of targets) void editor.submit({ target: batchKeys.get(moduleId)! })
   }
   const winnerBlocks = new Map<string, boolean>()
   const winnerBlocked = (draft: ModuleRuleEditor['draft']): boolean => !canSubmitRules(draft) || rulesDirty(draft)
@@ -324,11 +315,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     store,
     t,
     targets: writableModuleTargets(store.meta.modules).sort((a, b) => a.id.localeCompare(b.id)),
-    existingIds: (store.meta.modules ?? []).map(module => module.id),
     onCreated: (moduleId, configKey) => {
-      if (moduleFilter && moduleFilter !== moduleId) browse.moduleFilter = moduleId
-      if (!enabledIds.has(moduleId)) browse.allModules = true
-      select(configIdentityKey({ moduleId, configId: configKey }))
+      if (browse.moduleFilter || !enabledIds.has(moduleId)) browse.moduleFilter = moduleId
+      browse.diagnosticTarget = undefined
+      browse.diagnosticReturn = undefined
+      browse.sidebar = 'rules'
+      const key = configIdentityKey({ moduleId, configId: configKey })
+      created.current = key
+      openRule(key)
     },
   })
   const files = useMemo(() => fields.instructionCards.flatMap(config => {
@@ -374,21 +368,49 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const selectedButton = useRef<HTMLButtonElement>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
-  const lastButton = useRef<HTMLButtonElement | null>(null)
-  const focus = useRef<'list' | 'detail'>(undefined)
+  const focus = useRef<'list' | 'detail' | 'action' | 'row'>(undefined)
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
+  const openRule = (key: string): void => {
+    closeRightEditor()
+    if (key !== expanded) saveSelected.current?.()
+    focus.current = 'detail'
+    select(key)
+  }
+  const clearFilters = (): void => {
+    browse.filter = ''
+    browse.viewFilter = 'all'
+    browse.rulesScroll = 0
+  }
+  const resetFilters = (): void => {
+    clearFilters()
+    focus.current = 'list'
+    browse.publish()
+  }
+  const filtered = !!query || view !== 'all'
+  const outOfScope = selected && !visibleRows.includes(selected)
+  const loaded = owners.every(owner => owner.draft.loaded)
+  const empty = loaded && !entries.length && !moduleSettings.length
+  const noActive = !allModules && !moduleFilter && !enabledModules.length
+  const showReturn = outOfScope && (!empty || created.current === selected.key)
+  const offerTemplate = empty && !filtered && !noActive && !showReturn
+  const enteringModule = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    if (!loaded || !moduleFilter || enteringModule.current !== moduleFilter) return
+    enteringModule.current = undefined
+    if (empty && filtered) {
+      clearFilters()
+      browse.publish()
+    }
+  })
   useLayoutEffect(() => {
     if (browse.moduleNavigation !== undefined && store.meta.layers.length > 0) {
       const moduleId = browse.moduleNavigation
       browse.moduleNavigation = undefined
       if (modules.some(module => module.id === moduleId)) {
-        browse.filter = ''
-        browse.viewFilter = 'all'
         browse.diagnosticTarget = undefined
         dismissDrawer.current?.()
         focus.current = 'list'
-        lastButton.current = null
         changeModuleScope(`module:${moduleId}`)
         return
       }
@@ -397,37 +419,47 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (diagnosticTarget === undefined) handledDiagnostic.current = undefined
     else if (diagnosticKey !== undefined && handledDiagnostic.current !== diagnosticTarget) {
       closeRightEditor()
-      if (expanded !== diagnosticKey) select(diagnosticKey)
-      else {
-        handledDiagnostic.current = diagnosticTarget
-        if (diagnosticTarget.actionId === undefined || (detailHeading.current && getComputedStyle(detailHeading.current).visibility === 'hidden')) {
-          focus.current = 'detail'
-        }
-      }
+      if (expanded !== diagnosticKey) { select(diagnosticKey); return }
+      handledDiagnostic.current = diagnosticTarget
+      focus.current = diagnosticTarget.actionId ? 'action' : 'detail'
     }
     if (!showList) scrollRestored.current = false
     else if (list.current && !scrollRestored.current && entries.length > 0) {
       list.current.scrollTop = browse.rulesScroll ?? 0
       scrollRestored.current = true
     }
-    if (focus.current === 'detail' && detailHeading.current) {
-      if (getComputedStyle(detailHeading.current).visibility === 'hidden') selectedButton.current?.focus()
-      else detailHeading.current.focus({ preventScroll: true })
+    if ((focus.current === 'detail' || focus.current === 'action') && detailHeading.current) {
+      if (showList && getComputedStyle(detailHeading.current).visibility === 'hidden') {
+        closeList(false)
+        return
+      }
+      selectedButton.current?.scrollIntoView({ block: 'nearest' })
+      const selector = focus.current === 'action' ? '[data-node-inspector] h3' : '[data-rule-id] [data-rule-drawer-trigger]'
+      const target = workspace.current?.querySelector<HTMLElement>(selector)
+      ;(target?.getClientRects().length ? target : detailHeading.current).focus({ preventScroll: true })
       focus.current = undefined
-    } else if (focus.current === 'list') {
-      (lastButton.current?.isConnected && lastButton.current.getClientRects().length ? lastButton.current : workspaceHeading.current)?.focus({ preventScroll: true })
+    } else if (focus.current === 'list' || focus.current === 'row') {
+      const row = focus.current === 'row' && selectedButton.current
+      if (row) row.scrollIntoView({ block: 'nearest' })
+      ;(row || workspaceHeading.current)?.focus({ preventScroll: true })
       focus.current = undefined
     }
   })
   const changeModuleScope = (value: string, ruleKey?: string): void => {
     const nextModule = value.startsWith('module:') ? value.slice('module:'.length) : undefined
     const nextAll = value !== 'active'
-    if (nextModule !== undefined) closeRightEditor()
+    enteringModule.current = ruleKey === undefined ? nextModule : undefined
+    if (nextModule !== undefined) {
+      if (ruleKey !== undefined) clearFilters()
+      else browse.rulesScroll = 0
+      closeRightEditor()
+      browse.diagnosticTarget = undefined
+      browse.diagnosticReturn = undefined
+    }
     const leavesRule = expanded !== undefined && nextModule !== undefined && selectedRuleIdentity(expanded)?.[0] !== nextModule
     if (leavesRule || (ruleKey !== undefined && selected?.entry.key !== ruleKey)) saveSelected.current?.()
     if (!showList || ruleKey !== undefined) {
       focus.current = ruleKey === undefined ? 'list' : 'detail'
-      lastButton.current = null
     }
     browse.moduleFilter = nextModule
     browse.allModules = nextAll
@@ -444,8 +476,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const openList = (): void => {
     saveSelected.current?.()
-    lastButton.current = selectedButton.current
-    focus.current = 'list'
+    closeSettings(false)
+    focus.current = 'row'
     setSidebar('rules')
   }
   const closeList = (restoreFocus: boolean): void => {
@@ -565,22 +597,26 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </aside>
     <div id={listPaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={!showList}>
     <div className={css.ruleListHeader}>
-      <h2 ref={workspaceHeading} tabIndex={-1} className={css.workspaceHeading}>{t('rules.list')}</h2>
-      {create.toolbar}
+      <h2 ref={workspaceHeading} tabIndex={-1} className={css.workspaceHeading}>
+        {moduleFilter ? <button type="button" className={css.moduleFilter} data-overflow-hint=""
+          aria-label={t('rules.clearModule', { name: moduleNames.get(moduleFilter) ?? moduleFilter })} onClick={() => changeModuleScope('all')}>
+          <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
+        </button> : t('rules.list')}
+      </h2>
+      {!empty && !showReturn && view !== 'all' && <Button onClick={resetFilters}>{t('rules.clearFilters')}</Button>}
+      {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
     <div className={css.ruleFilters}>
-      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter} onChange={event => changeFilter(event.target.value)} />
-      <div ref={batchControls} className={ui.segmentedFilter} role="group" aria-label={t('rules.batchActions')}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) saveDeferred() }}>
-        <button type="button" data-batch="enable" aria-disabled={batchDisabled}
-          aria-label={t('rules.enableVisible')} data-action-hint="" aria-pressed={enabledCount > 0 && enabledCount === visibleRows.length}
-          onClick={() => batchSetEnabled(true)}>{t('configs.batch.enableVisible')}</button>
-        <button type="button" data-batch="disable" aria-disabled={batchDisabled}
-          aria-label={t('rules.disableVisible')} data-action-hint="" aria-pressed={visibleRows.length > 0 && enabledCount === 0}
-          onClick={() => batchSetEnabled(false)}>{t('configs.batch.disableVisible')}</button>
-      </div>
+      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter}
+        onChange={event => changeFilter(event.target.value)} onKeyDown={event => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !filtered || visibleRows.length !== 1) return
+          event.preventDefault()
+          openRule(visibleRows[0]!.key)
+        }} />
+      {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
+        rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
       <div className={css.ruleLayerFilter}>
         <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
           <option value="all">{t('rules.all')}</option>
@@ -594,8 +630,19 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
+    {showReturn && <div className={css.scopeFeedback}>
+      <span>{t('rules.outsideFilter')}</span>
+      <Button variant="outline" onClick={() => {
+        clearFilters()
+        created.current = undefined
+        if (!enabledIds.has(selected.moduleId)) browse.allModules = true
+        focus.current = 'row'
+        browse.publish()
+      }}>{t(created.current === selected.key ? 'rules.showCreated' : 'rules.returnCurrent')}</Button>
+    </div>}
     {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
       const invalid = hasRuleFields(draft)
+      const editingId = selected?.draft === draft && draft.fields.get(selected.entry.key + ':id')?.error
       if (!draft.error && !draft.pending && !draft.retryCreate && !draft.remote && !draft.publicationPending && !draft.activationPending && !invalid) return null
       const feedback = ruleFeedback(draft, editor, t)
       return <div key={id}>
@@ -613,7 +660,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {(rulesDirty(draft) || draft.remote) && <Button variant="outline" disabled={draft.busy !== undefined}
             aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
         </div>}
-        {invalid && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
+        {invalid && !editingId && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
       </div>
     })}
     {order.error && <p role="alert" className={css.error}>{order.error}</p>}
@@ -639,22 +686,24 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           }
         }
         const name = entry.value.name || entry.value.id
-        const state = t(entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
+        const unsaved = pendingKeys.get(id)?.has(entry.key)
+        const state = t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
         const startsGroup = entries[index - 1]?.moduleId !== id
+        const endsGroup = entries[index + 1]?.moduleId !== id
+        const sources = ruleNames.get(name)!
+        const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleNames.get(id) || sources.size > 1)
+        const repeated = sources.get(id)! > 1
+        const label = repeated ? `${name} · ${entry.value.id}` : name
         return <li key={key} data-module-id={id}
-          data-group-start={startsGroup || undefined} data-group-end={entries[index + 1]?.moduleId !== id || undefined}>
-          {startsGroup && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
+          data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
+          {heading && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
           <div className={css.ruleRow}>
-            <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
-              onClick={event => {
-                closeRightEditor()
-                if (key !== expanded) saveSelected.current?.()
-                lastButton.current = event.currentTarget
-                focus.current = 'detail'
-                select(key)
-              }}>
-              <strong data-hint-text>{name}</strong>
-              <small data-enabled={entry.value.enabled !== false}>{t(entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}</small>
+            <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
+              onClick={() => openRule(key)}>
+              <strong data-hint-text>{name}{repeated && <span className={css.ruleDisambiguator} data-hint-text>{entry.value.id}</span>}</strong>
+              <small data-enabled={!unsaved && entry.value.enabled !== false} data-unsaved={unsaved || undefined}>
+                {t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}
+              </small>
             </button>
             {showList && selectableWinner && <button type="button" className={css.ruleWinner}
               disabled={winnerDisabled}
@@ -679,7 +728,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         </li>
       })}
     </ul>}
-    {entries.length === 0 && moduleSettings.length === 0 && owners.every(owner => owner.draft.loaded) && <p>{t('rules.noMatch')}</p>}
+    {empty && !showReturn && <div className={css.scopeFeedback}>
+      <span>{t(noActive ? 'rules.noActive' : filtered ? 'rules.noMatch' : 'rules.noRules')}</span>
+      {noActive ? <Button variant="outline" onClick={() => {
+        clearFilters()
+        changeModuleScope('all')
+      }}>{t('rules.viewAll')}</Button>
+        : filtered ? <Button variant="outline" onClick={resetFilters}>{t('rules.clearFilters')}</Button>
+          : create.toolbar}
+    </div>}
     {props.beforeCards}
     {moduleSettings.length > 0 && <section className={css.settingsGroup}>
       <h3 className={css.groupHeading}>{t('rules.settings')}</h3>
@@ -711,12 +768,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {selected && <div className={css.ruleDetail}>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
-        deferSave={(target, save) => {
-          if (!(target instanceof Node) || !batchControls.current?.contains(target)
-            || !canBatch(selected, canEditModule(store.getFields(), store.meta.modules, selected.moduleId))) return false
-          deferredSave.current = { moduleId: selected.moduleId, save }
-          return true
-        }}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
         moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}

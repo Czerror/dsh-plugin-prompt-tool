@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
+import { assertRuleId } from '../../../engine/compile/rule-definition.ts'
 import type { RuleDefinition } from '../../../shared/rules.ts'
+import { isReservedRuleFileName } from '../../../shared/rules.ts'
 import type { RuleDiagnosticRecord } from '../../../shared/bridge-contract.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
@@ -36,7 +38,6 @@ export function RuleCard(props: {
   modulesEnabled: boolean
   diagnostics?: readonly RuleDiagnosticRecord[]
   leaveSave?: MutableRefObject<(() => void) | undefined>
-  deferSave?: (target: EventTarget | null, save: () => void) => boolean
   nodeBrowse?: Map<string, string>
   canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
   onBrowseChange?: () => void
@@ -59,6 +60,19 @@ export function RuleCard(props: {
 }): ReactNode {
   const { t, entry, editor, draft, moduleName, moduleEnabled, modulesEnabled } = props, rule = entry.value
   const ruleName = rule.name || rule.id
+  const idKey = entry.key + ':id'
+  const idDraft = draft.fields.get(idKey)
+  const idField = useRef<HTMLInputElement>(null)
+  const idIssue = (id: string) => {
+    if (!id.trim()) return t('rules.idRequired')
+    try { assertRuleId(id) } catch (error) {
+      if (!(error instanceof TypeError)) throw error
+      return t('rules.idInvalid')
+    }
+    if (isReservedRuleFileName(id)) return t('rules.idReserved')
+    const folded = id.toLowerCase()
+    if (draft.entries.some(other => !other.deleted && other.key !== entry.key && other.value.id.toLowerCase() === folded)) return t('rules.idTaken')
+  }
   const panelId = useId()
   const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
@@ -87,7 +101,26 @@ export function RuleCard(props: {
     return () => { observer.disconnect(); container?.style.removeProperty('--pt-canvas-top') }
   }, [])
   useLayoutEffect(() => {
-    if (drawer) surface.current?.querySelector<HTMLElement>('[data-rule-drawer] button')?.focus()
+    if (!drawer) return
+    const panel = surface.current?.querySelector<HTMLElement>('[data-rule-drawer]')
+    if (idField.current?.hasAttribute('aria-invalid')) idField.current.focus()
+    else panel?.querySelector('button')?.focus()
+    const canvas = surface.current?.querySelector<HTMLElement>('[data-config-panel="rule"]')
+    if (!panel || !canvas || drawer === 'identity') return
+    const node = canvas.querySelector<HTMLElement>('[data-rule-node]')
+    const dock = canvas.querySelector<HTMLElement>('[data-canvas-obstacle="bottom"]')
+    if (!node || !dock) return
+    const width = node.offsetWidth, height = node.offsetHeight
+    const sync = () => {
+      canvas.inert = canvas.clientWidth - panel.offsetWidth < width
+        && dock.getBoundingClientRect().top - panel.getBoundingClientRect().bottom < height
+    }
+    const observer = new ResizeObserver(sync)
+    observer.observe(canvas)
+    observer.observe(panel)
+    observer.observe(dock)
+    sync()
+    return () => { observer.disconnect(); canvas.inert = false }
   }, [drawer])
   useLayoutEffect(() => {
     if (!drawer) return
@@ -111,7 +144,7 @@ export function RuleCard(props: {
   const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
     if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
-  }, props.deferSave)
+  })
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
   const save = (): void => { if (draft.loaded) autosave.flush() }
   useLayoutEffect(() => {
@@ -162,7 +195,7 @@ export function RuleCard(props: {
   const fieldsPending = hasRuleFields(draft, entry.key)
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
     : draft.busy === 'save' && !feedback.publication ? t('rules.saving')
-    : fieldsPending ? t('rules.fieldsPending') : undefined)
+    : idDraft ? t('rules.dirtyShort') : fieldsPending ? t('rules.fieldsPending') : undefined)
   const saveText = saveStatus ?? (dirty ? t('rules.dirty') : feedback.publication ? undefined : t('rules.clean'))
   const saveLabel = saveStatus ?? t(dirty ? 'rules.dirtyShort' : 'rules.syncedShort')
   const drawerLabel = t(drawer === 'identity' ? 'rules.identityDetails' : drawer === 'properties' ? 'rules.ruleSettings' : 'rules.definition')
@@ -228,7 +261,7 @@ export function RuleCard(props: {
     onCompositionStart={() => { editor.setComposing(entry.key, true); autosave.onCompositionStart() }}
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
-    <header className={css.canvasTopbar} data-canvas-obstacle="top">
+    <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
       <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
         <button type="button" className={css.canvasIdentity}
           data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
@@ -242,7 +275,11 @@ export function RuleCard(props: {
           {!modulesEnabled && <small className={css.pausedState}>{t('rules.modulePaused')}</small>}
           <div className={css.canvasFeedback}>
             <div className={css.canvasFeedbackText} role="status" aria-atomic="true">
-              {saveText && <small className={css.canvasSaveState} data-clean={!saveStatus && !dirty || undefined}>{saveLabel}</small>}
+              {idDraft?.error && !feedback.issue ? <button type="button" className={css.canvasSaveState}
+                aria-label={t('rules.fixId')} data-rule-drawer-trigger data-action-hint="" onClick={event => {
+                  if (idField.current) idField.current.focus()
+                  else openDrawer('properties', event.currentTarget)
+                }}>{saveLabel}</button> : saveText && <small className={css.canvasSaveState} data-clean={!saveStatus && !dirty || undefined}>{saveLabel}</small>}
               {feedback.publication && <small className={`${css.canvasSaveState} ${css.canvasPublicationState}`}>{feedback.publication}</small>}
               {publicationError && <small className={css.canvasPublicationError} title={publicationError}>{publicationError}</small>}
             </div>
@@ -284,7 +321,19 @@ export function RuleCard(props: {
       {drawer === 'properties' && renderDrawer(<>
         <div className={css.settingsBody}>
           <div className={css.headerFields}>
-            <FormField label={t('rules.rename')}><TextInput value={rule.id} spellCheck={false} readOnly={disabled} onChange={event => patch({ id: event.target.value })} /></FormField>
+            <FormField label={t('rules.rename')} error={idDraft?.error}>
+              <TextInput ref={idField} value={idDraft?.text ?? rule.id} spellCheck={false} readOnly={disabled} onChange={event => {
+                const id = event.currentTarget.value
+                const error = idIssue(id)
+                if (error) {
+                  draft.fields.set(idKey, { source: rule.id, text: id, error })
+                  onDraft()
+                  return
+                }
+                draft.fields.delete(idKey)
+                patch({ id })
+              }} />
+            </FormField>
             <FormField label={t('rules.name')}><TextInput value={rule.name ?? ''} readOnly={disabled} onChange={event => patch({ name: event.target.value || undefined })} /></FormField>
           </div>
           <div className={css.headerFields}>
@@ -317,10 +366,10 @@ export function RuleCard(props: {
       {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={definitionKey} label={t('triggers.advanced')}
         invalidMessage={t('rules.definitionJson')} shape="object" value={rule} onChange={value => {
         const candidate = asTriggerRecord(value)
-        const error = typeof candidate.id !== 'string' ? t('rules.definitionId')
-          : !Array.isArray(candidate.then) ? t('rules.definitionThen')
+        const error = (typeof candidate.id === 'string' ? idIssue(candidate.id) : t('rules.definitionId'))
+          ?? (!Array.isArray(candidate.then) ? t('rules.definitionThen')
           : !candidate.then.every(isValidNode) ? t('rules.definitionNode', { branch: 'then' })
-          : !nodeList(candidate.else).every(isValidNode) ? t('rules.definitionNode', { branch: 'else' }) : undefined
+          : !nodeList(candidate.else).every(isValidNode) ? t('rules.definitionNode', { branch: 'else' }) : undefined)
         if (error) {
           const raw = draft.fields.get(definitionKey)
           if (raw) raw.error = error

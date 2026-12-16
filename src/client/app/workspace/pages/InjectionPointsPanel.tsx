@@ -185,21 +185,15 @@ function LayerSettingsContent(props: {
             <TemplateVariablesModuleCard
               key={moduleId}
               t={t}
-              scope={variables.scope}
+              variables={variables}
               onScopeChange={scope => store.setModuleVariablesScope(moduleId, scope)}
-              inheritedVariables={variables.inherited}
-              loading={variables.loading}
-              error={variables.error}
-              templateVariables={variables.values}
               setTemplateVariables={value => store.setModuleVariables(moduleId, value)}
-              templateVariablesEnabled={variables.enabled}
               setTemplateVariablesEnabled={value => store.setModuleVariablesEnabled(moduleId, value)}
-              saveTemplateVariables={async (next, enabled) => {
-                const saved = await store.saveModuleVariables(moduleId, next, enabled)
+              saveTemplateVariables={async action => {
+                const saved = await store.saveModuleVariables(moduleId, action)
                 if (saved && inCreateMode('variables')) afterDeclared()
                 return saved
               }}
-              publicationPending={variables.publicationPending}
               retryPublication={() => store.retryModuleVariablesPublication(moduleId)}
               disabled={!canEdit}
             />

@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import css from './HintTooltip.module.css'
 import { fitHintTooltipPosition, type HintTooltipPosition } from './hint-tooltip-position.ts'
@@ -8,11 +8,11 @@ const HOVER_DELAY_MS = 500
 
 interface HintAnchorProps {
   ref?: Ref<HTMLElement>
-  onMouseEnter?: MouseEventHandler
-  onMouseOver?: MouseEventHandler
-  onMouseOut?: MouseEventHandler
-  onMouseMove?: MouseEventHandler
-  onMouseLeave?: MouseEventHandler
+  onPointerEnter?: PointerEventHandler
+  onPointerOver?: PointerEventHandler
+  onPointerOut?: PointerEventHandler
+  onPointerMove?: PointerEventHandler
+  onPointerLeave?: PointerEventHandler
   onPointerDown?: PointerEventHandler
   onFocus?: FocusEventHandler
   onBlur?: FocusEventHandler
@@ -164,12 +164,19 @@ export function HintTooltip(props: HintProps): ReactNode {
     if (position === null || bubble.current === null) return
     const element = bubble.current
     const rect = element.getBoundingClientRect()
-    const fitted = fitHintTooltipPosition(position, rect, { width: window.innerWidth, height: window.innerHeight })
+    const source = delegatedTarget ?? anchor.current
+    const bar = source?.closest<HTMLElement>('[data-hint-below]')?.getBoundingClientRect()
+    const group = source?.closest<HTMLElement>('[role=group], [role=toolbar]')?.getBoundingClientRect()
+    const box = bar ? source?.getBoundingClientRect() : group
+    const fitted = fitHintTooltipPosition(box && (bar || box.height <= 64)
+      ? { kind: 'focus', below: !!bar, left: box.left, right: box.right, top: bar?.top ?? box.top, bottom: bar?.bottom ?? box.bottom }
+      : position, rect, { width: window.innerWidth, height: window.innerHeight })
     element.style.left = `${fitted.left}px`
     element.style.top = `${fitted.top}px`
-  }, [position, label])
+  }, [position, label, delegatedTarget])
 
-  const enter: MouseEventHandler = event => {
+  const enter: PointerEventHandler = event => {
+    if (event.pointerType === 'touch') return
     if (delegated) {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(HINT_SELECTOR) : null
       if (!target || !event.currentTarget.contains(target) || event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return
@@ -192,32 +199,34 @@ export function HintTooltip(props: HintProps): ReactNode {
     'aria-describedby': position === null || delegated
       ? source.props['aria-describedby']
       : [source.props['aria-describedby'], id].filter(Boolean).join(' '),
-    onMouseEnter: (event) => {
-      source.props.onMouseEnter?.(event)
+    onPointerEnter: (event) => {
+      source.props.onPointerEnter?.(event)
       if (!delegated) enter(event)
     },
-    onMouseOver: (event) => {
-      source.props.onMouseOver?.(event)
+    onPointerOver: (event) => {
+      source.props.onPointerOver?.(event)
       if (delegated) enter(event)
     },
-    onMouseOut: (event) => {
-      source.props.onMouseOut?.(event)
+    onPointerOut: (event) => {
+      source.props.onPointerOut?.(event)
       if (!delegated || !hoverTarget.current || event.relatedTarget instanceof Node && hoverTarget.current.contains(event.relatedTarget)) return
       leave()
     },
-    onMouseMove: (event) => {
-      source.props.onMouseMove?.(event)
-      if (delegated && !hoverTarget.current) return
+    onPointerMove: (event) => {
+      source.props.onPointerMove?.(event)
+      if (event.pointerType === 'touch' || (delegated && !hoverTarget.current)) return
       pointer.current = { x: event.clientX, y: event.clientY }
       if (position?.kind === 'pointer') setPosition({ kind: 'pointer', ...pointer.current })
     },
-    onMouseLeave: (event) => {
-      source.props.onMouseLeave?.(event)
+    onPointerLeave: (event) => {
+      source.props.onPointerLeave?.(event)
       if (!delegated) leave()
     },
     onPointerDown: (event) => {
       source.props.onPointerDown?.(event)
-      if (!delegated) pointerDownAt.current = Date.now()
+      pointerDownAt.current = Date.now()
+      hoverTarget.current = null
+      triggers.current.hover = false
       dismiss()
     },
     onFocus: (event) => {

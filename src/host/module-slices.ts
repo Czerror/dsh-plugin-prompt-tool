@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Document, isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml'
 import type { Alias, Scalar, YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
+import { isReservedRuleFileName } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 
@@ -54,8 +55,7 @@ export function assertRuleFileId(id: unknown): asserts id is string {
     if (error instanceof TypeError) throw new ModuleWriteError(error.message)
     throw error
   }
-  if (id.startsWith('_') || id.toLowerCase() === 'variables'
-    || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)) throw new ModuleWriteError(`规则标识是保留文件名：${String(id)}`)
+  if (isReservedRuleFileName(id)) throw new ModuleWriteError(`规则标识是保留文件名：${String(id)}`)
 }
 
 export function assertCanonicalRuleSource(source: unknown): asserts source is Record<string, unknown> {

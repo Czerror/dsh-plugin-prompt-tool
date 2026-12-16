@@ -38,6 +38,7 @@ interface RuleCanvasProps {
   instructionFiles?: readonly CanvasInstructionFile[]
   activeInstructionId?: string
   selectedNodeId?: string
+  revealToken?: object
   hasStoredView?: boolean
   edges?: readonly RuleCanvasEdge[]
   previewEdge?: RuleCanvasEdge
@@ -124,6 +125,14 @@ function revealCanvasNode(node: RuleCanvasNode, view: RuleCanvasView, spaces: re
     bestFit = fit
   }
   return nearest ?? view
+}
+
+function nodeVisible(node: RuleCanvasNode, view: RuleCanvasView, spaces: readonly CanvasRect[]): boolean {
+  if (node.region) return false
+  const point = view.positions[node.id] ?? node
+  const centerX = view.x + (point.x + (node.width ?? 216) / 2) * view.scale
+  const centerY = view.y + (point.y + (node.height ?? 112) / 2) * view.scale
+  return spaces.some(rect => centerX >= rect.left && centerX <= rect.right && centerY >= rect.top && centerY <= rect.bottom)
 }
 
 export function instructionNodes(files: readonly CanvasInstructionFile[], activeId: string | undefined, columns: number, beforeY?: number): RuleCanvasNode[] {
@@ -297,7 +306,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const firstFit = useRef(!props.hasStoredView)
   const userAdjustedView = useRef(Boolean(props.hasStoredView))
   const fitIncludedFiles = useRef(false)
-  const previousTarget = useRef<{ id?: string; ruleId?: string; area?: CanvasArea }>({})
+  const previousTarget = useRef<{ id?: string; ruleId?: string; area?: CanvasArea; positions?: RuleCanvasView['positions']; revealToken?: object }>({})
   const [instructionColumns, setInstructionColumns] = useState<number>()
   const columns = instructionColumns ?? clamp(Math.floor(((area?.stageWidth ?? 0) - 2 * CANVAS_GAP + FILE_GAP) / (FILE_WIDTH + FILE_GAP)), 1, 3)
   const fileNodes = useMemo(() => props.instructionFiles
@@ -487,6 +496,22 @@ export function RuleCanvas(props: RuleCanvasProps) {
     }
     adjustView(fit(area, false))
   }
+  const nodeAnchor = useCallback((id: string) => {
+    const node = byId.get(id) ?? fileNodes.find(item => item.id === id)
+    if (!node?.region) return node
+    const region = regions.get(id)
+    const title = region && measured.get(id)
+    return region && title ? { ...node, x: region.left + title.left, y: region.top + title.top,
+      width: title.right - title.left, height: title.bottom - title.top } : node
+  }, [byId, fileNodes, regions, measured])
+  const revealFocus = useCallback((target: Element | null) => {
+    if (!area || !(target instanceof HTMLElement) || !world.current?.contains(target) || !target.matches(':focus-visible')) return false
+    const anchor = target.dataset.ruleNode && nodeAnchor(target.dataset.ruleNode)
+    if (!anchor) return false
+    const next = revealCanvasNode(anchor, props.view, area.spaces, true)
+    if (next !== props.view) props.onViewChange(next)
+    return true
+  }, [area, nodeAnchor, props.view, props.onViewChange])
   useLayoutEffect(() => {
     if (!area || drag.current) return
     if (!userAdjustedView.current && (firstFit.current || (!fitIncludedFiles.current && fileNodes.length))
@@ -499,16 +524,28 @@ export function RuleCanvas(props: RuleCanvasProps) {
     }
     const id = props.activeInstructionId !== undefined ? `instruction:${props.activeInstructionId}` : selectedNodeId
     const previous = previousTarget.current
-    if (id === previous.id && selectedNodeId === previous.ruleId && area === previous.area) return
-    previousTarget.current = { id, ruleId: selectedNodeId, area }
-    if (props.activeInstructionId === undefined && previous.id?.startsWith('instruction:') && previous.ruleId === id) return
-    if (!id || (id === previous.id && previous.area?.spaces.every(old => area.spaces.some(rect => containsRect(rect, old))))) return
-    const node = props.activeInstructionId !== undefined ? fileNodes.find(item => item.id === id) : byId.get(id)
+    const positions = props.view.positions
+    const requested = props.revealToken !== undefined && props.revealToken !== previous.revealToken
+    if (id === previous.id && selectedNodeId === previous.ruleId && area === previous.area && positions === previous.positions
+      && props.revealToken === previous.revealToken) return
+    if (stage.current?.closest('[inert]')) return
+    previousTarget.current = { id, ruleId: selectedNodeId, area, positions, revealToken: props.revealToken }
+    const restoring = !id || id === previous.id || (!previous.area && userAdjustedView.current)
+      || (props.activeInstructionId === undefined && previous.id?.startsWith('instruction:') && previous.ruleId === id)
+    let node = id ? nodeAnchor(id) : undefined
+    if (restoring && !requested) {
+      if (revealFocus(document.activeElement) || area === previous.area) return
+      if (!node || (previous.area && !nodeVisible(node, props.view, previous.area.spaces))) {
+        const visible = (item: RuleCanvasNode) => nodeVisible(item, props.view, area.spaces)
+        if (props.nodes.some(visible) || fileNodes.some(visible)) return
+      }
+      node ??= props.nodes.find(item => item.ruleEntry) ?? fileNodes[0]
+    }
     if (!node) return
     const switchingNodes = previous.id === previous.ruleId && previous.id !== undefined && previous.id !== id && id === selectedNodeId
-    const next = revealCanvasNode(node, props.view, area.spaces, switchingNodes)
+    const next = revealCanvasNode(node, props.view, area.spaces, requested || restoring || switchingNodes)
     if (next !== props.view) props.onViewChange(next)
-  }, [area, byId, columns, fileNodes, fit, selectedNodeId, props.activeInstructionId, props.instructionFiles, props.nodes, props.onViewChange, props.view])
+  }, [area, columns, fileNodes, fit, nodeAnchor, revealFocus, selectedNodeId, props.revealToken, props.activeInstructionId, props.instructionFiles, props.nodes, props.onViewChange, props.view])
   const focusedNodeId = props.activeInstructionId === undefined ? selectedNodeId : undefined
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null
@@ -681,7 +718,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       event.preventDefault()
       adjustView({ ...props.view, x: props.view.x + offset[0], y: props.view.y + offset[1] })
     }}>
-    <div ref={world} className={css.world} data-depth={depth}
+    <div ref={world} className={css.world} data-depth={depth} onFocus={event => revealFocus(event.target)}
       data-link-focus={focus ? focus.previewNode ? 'preview' : 'active' : undefined}
       style={{ transform: `translate(${props.view.x}px, ${props.view.y}px) scale(${props.view.scale})` }}>
       {edges}
@@ -782,6 +819,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       </ul>}
       <div className={css.keysPanel} id={keysId} hidden={!keysOpen}>
         <p><kbd>↑ ↓ ← →</kbd> {t('canvas.pan')}</p><p><kbd>Shift</kbd> {t('canvas.panFast')}</p>
+        {props.onMove && <p>{t('canvas.nodeKeys')}</p>}
         <button type="button" onClick={() => {
           if (props.edges) adjustView({ scale: .8, x: 260, y: 110, positions: {} })
           else fitManually()

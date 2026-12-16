@@ -1,6 +1,6 @@
 export type HintTooltipPosition =
   | { kind: 'pointer'; x: number; y: number }
-  | { kind: 'focus'; left: number; right: number; top: number; bottom: number }
+  | { kind: 'focus'; below?: boolean; left: number; right: number; top: number; bottom: number }
 
 const clamp = (value: number, min: number, max: number): number =>
   max < min ? min : Math.min(Math.max(value, min), max)
@@ -12,18 +12,17 @@ export function fitHintTooltipPosition(
 ): { left: number; top: number } {
   const edge = 12
   const gap = 12
-  let left = position.kind === 'pointer' ? position.x + gap : position.right + 10
-  let top = position.kind === 'pointer' ? position.y + gap : (position.top + position.bottom - bubble.height) / 2
-  if (left + bubble.width > viewport.width - edge) {
-    left = position.kind === 'pointer' ? position.x - bubble.width - gap : position.left - bubble.width - 10
-    if (position.kind === 'focus' && left < edge) {
-      left = position.left
-      top = position.top - gap - bubble.height
-      if (top < edge) top = position.bottom + gap
-    }
-  }
-  if (top + bubble.height > viewport.height - edge && position.kind === 'pointer') {
-    top = position.y - bubble.height - gap
+  let left: number, top: number
+  if (position.kind === 'focus') {
+    left = (position.left + position.right - bubble.width) / 2
+    top = position.top - gap - bubble.height
+    const below = position.bottom + gap
+    if (top < edge || position.below && below + bubble.height <= viewport.height - edge) top = below
+  } else {
+    left = position.x + gap
+    top = position.y + gap
+    if (left + bubble.width > viewport.width - edge) left = position.x - bubble.width - gap
+    if (top + bubble.height > viewport.height - edge) top = position.y - bubble.height - gap
   }
   return {
     left: clamp(left, edge, viewport.width - edge - bubble.width),

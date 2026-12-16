@@ -9,7 +9,9 @@ import type { MenuSelectOption, MenuSelectProps } from './MenuSelect.tsx'
 import { SearchInput } from './SearchInput.tsx'
 import css from './CanvasChoice.module.css'
 
-export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccept, onClose, children }: {
+type CanvasChoiceProps = MenuSelectProps & { onOptionFocus?: (value?: string) => void }
+
+export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccept, onClose, children, footer }: {
   t: PromptToolTranslate
   id?: string
   title: string
@@ -18,6 +20,7 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
   onAccept?: () => void
   onClose: () => void
   children: ReactNode
+  footer?: ReactNode
 }): ReactNode {
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -69,11 +72,12 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
         onAccept?.()
       }} />
     <div className={css.list}>{children}</div>
+    {footer}
   </dialog>
 }
 
 function ChoiceOptions({ props, t, id, choose }: {
-  props: MenuSelectProps; t: PromptToolTranslate; id: string; choose: (value: string) => void
+  props: CanvasChoiceProps; t: PromptToolTranslate; id: string; choose: (value: string) => void
 }): ReactNode {
   const [query, setQuery] = useState('')
   const index = useMemo(() => props.options.map(option => ({
@@ -107,6 +111,7 @@ function ChoiceOptions({ props, t, id, choose }: {
         aria-labelledby={name ? `${id}-group-${position}` : undefined}>
         {name && <h3 id={`${id}-group-${position}`}>{name}</h3>}
         {options.map(option => <Button key={option.value} className={css.option} role="option" tabIndex={-1}
+          onFocus={() => props.onOptionFocus?.(option.value)} onBlur={() => props.onOptionFocus?.()}
           aria-selected={props.value === option.value} disabled={props.disabled || option.disabled} onClick={() => select(option)}>
           {option.label}
           {props.value === option.value && <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
@@ -118,7 +123,7 @@ function ChoiceOptions({ props, t, id, choose }: {
   </>
 }
 
-export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolTranslate }): ReactNode {
+export function CanvasChoice({ t, ...props }: CanvasChoiceProps & { t: PromptToolTranslate }): ReactNode {
   const id = useId()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -164,6 +169,7 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
       {!selected && <span id={unknownId} className={css.unknown}>{display}</span>}
       {props.options.map(option => <label key={option.value} className={css.radio}>
         <input type="radio" name={id} value={option.value} checked={props.value === option.value}
+          onFocus={() => props.onOptionFocus?.(option.value)} onBlur={() => props.onOptionFocus?.()}
           disabled={props.disabled || option.disabled} onChange={() => choose(option.value)} />
         <span>{option.label}</span>
       </label>)}
@@ -207,6 +213,7 @@ export function CanvasChoice({ t, ...props }: MenuSelectProps & { t: PromptToolT
     <div ref={panel} id={`${id}-panel`} popover="auto" className={css.dropdown} style={position ?? { visibility: 'hidden' }}
       onToggle={event => {
         if (event.newState === 'open') props.onOpen?.()
+        else props.onOptionFocus?.()
         setOpen(event.newState === 'open')
       }} onKeyDown={navigate}>
       {open && <ChoiceOptions props={props} t={t} id={id} choose={choose} />}

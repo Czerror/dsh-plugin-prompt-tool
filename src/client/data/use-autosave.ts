@@ -1,6 +1,6 @@
-import { useEffect, useRef, type FocusEvent } from 'react'
+import { useEffect, useRef } from 'react'
 
-export function useAutosave(identity: string, save: () => void, deferBlur?: (target: EventTarget | null, save: () => void) => boolean) {
+export function useAutosave(identity: string, save: () => void) {
   const frame = useRef<number>(undefined)
   const composing = useRef(false)
   const focused = useRef(false)
@@ -13,10 +13,9 @@ export function useAutosave(identity: string, save: () => void, deferBlur?: (tar
     pending.current = composing.current
     if (!composing.current) latest.current.save()
   }
-  const onBlur = (event?: FocusEvent): void => {
+  const onBlur = (): void => {
     focused.current = false
     cancel()
-    if (event && deferBlur?.(event.relatedTarget, flush)) return
     frame.current = requestAnimationFrame(() => { frame.current = undefined; if (!focused.current) flush() })
   }
   useEffect(() => {
