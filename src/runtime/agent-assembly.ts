@@ -9,7 +9,7 @@ import { failureReason, ModuleWriteError, rulesConflict, withModuleLock } from '
 import { createRuleDiagnosticsLedger, emptyRuleDiagnostics, type RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
-import { createPublicationQueue } from './publication/queue.ts'
+import { createPublicationQueue, PartialPublicationError, type PublicationIssue } from './publication/queue.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
 import type { PersonaCapture } from './persona-registration.ts'
 import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '../host/config-store.ts'
@@ -28,6 +28,7 @@ export interface AgentAssemblyRuntime {
   capabilityStatus(moduleId: string): CapabilityStatus[]
   ruleDiagnostics(): RuleDiagnosticsSnapshot
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
+  refreshModule(moduleId: string, expectedGeneration?: string): Promise<void>
   schedule(moduleId?: string): void
   adoptAtNextRequest(moduleId: string, generation: string): boolean
   publicationFailures(): PublicationFailure[]
@@ -167,7 +168,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     const live = targets.filter(agent => active && !disposed.has(agent))
     const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
       ids.includes(id) || mounts.currentFor(agent)?.moduleIds.includes(id)))
-    const failures: Error[] = []
+    const failures: PublicationIssue[] = []
     const definitions = readDefinitions(ids, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
       const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
@@ -213,7 +214,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         }
       } catch (error) {
         if (isBroken(error) || (error instanceof ModulePreparationError && !error.selection.ruleAudiences.size)) processCandidates.set(id, null)
-        failures.push(new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }))
+        failures.push({ moduleId: id, error: new Error(`模块 ${id}（进程）准备失败：${failureReason(error)}`, { cause: error }) })
       }
     }
     return { processCandidates, enabledProcessRules }
@@ -242,7 +243,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         await mount(agent, survivors, [], '', new Map(), current.dependencies)
       } catch (error) {
         await release(agent.id, agent)
-        failures.push(new Error(`Agent ${agent.id} 撤回失效模块时释放了装配：${failureReason(error)}`, { cause: error }))
+        failures.push({ error: new Error(`Agent ${agent.id} 撤回失效模块时释放了装配：${failureReason(error)}`, { cause: error }) })
       }
       if (!batchCurrent()) return false
     }
@@ -286,7 +287,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         }
         requireServices(item.services, name => agent.ctx.get(name) !== undefined)
         if (rejectedVersions.get(agent)?.get(id)?.has(version)) {
-          failures.push(new Error(`模块 ${id}（Agent ${agent.id}）上次发布失败：${rejectedVersions.get(agent)!.get(id)!.get(version)}`))
+          failures.push({ moduleId: id, error: new Error(`模块 ${id}（Agent ${agent.id}）上次发布失败：${rejectedVersions.get(agent)!.get(id)!.get(version)}`) })
           const fallback = good?.get(id)
           if (fallback !== undefined) prepared.push(fallback)
         } else {
@@ -299,7 +300,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
       catch (error) {
         if (error instanceof ModulePreparationError) selection = error.selection
-        failures.push(new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }))
+        failures.push({ moduleId: id, error: new Error(`模块 ${id}（Agent ${agent.id}）准备失败：${failureReason(error)}`, { cause: error }) })
         if (isBroken(error)) {
           for (const prior of [old, good?.get(id)]) if (prior) withdrawals.set(prior, null)
         } else {
@@ -326,7 +327,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
         catch (error) {
           await release(agent.id, agent)
-          failures.push(new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }))
+          failures.push({ error: new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }) })
         }
       }
     }
@@ -351,7 +352,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         const failed = candidate.prepared.filter(item => sourceIds.includes(item.moduleId))
         if (failed.length === 0) throw error
         for (const item of failed) {
-          failures.push(new Error(`模块 ${item.moduleId}（Agent ${candidate.agent.id}）发布失败：${failureReason(error)}`, { cause: error }))
+          failures.push({ moduleId: item.moduleId, error: new Error(`模块 ${item.moduleId}（Agent ${candidate.agent.id}）发布失败：${failureReason(error)}`, { cause: error }) })
           reject(candidate.agent, item, error)
         }
         candidate.prepared = candidate.prepared.flatMap(item => {
@@ -393,7 +394,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   }
 
   async function commitPublication(batch: Batch, { processCandidates }: ProcessPlan, candidates: Candidate[]) {
-    const { ids, batchCurrent, definitions, stamp, accept, observed, failures } = batch
+    const { ids, batchCurrent, definitions, stamp, accept, observed } = batch
     for (const [id, item] of processCandidates) {
       if (item === null && !processSources.has(id)) continue
       let accepted = false
@@ -415,7 +416,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     publicationDependencies = observed
     watchSources()
     for (const { prepared } of candidates) acceptGenerations(prepared, definitions)
-    if (failures.length > 0) throw new AggregateError(failures, failures.map(failureReason).join('；'))
     return true
   }
 
@@ -462,7 +462,9 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     }
     if (!active) return false
     if (!await commitPublication(batch, plan, candidates)) return active ? retryChanged() : false
-    return affected.length === live.length
+    const checkedAllAgents = affected.length === live.length
+    if (batch.failures.length > 0) throw new PartialPublicationError(batch.failures, checkedAllAgents)
+    return checkedAllAgents
   }
   const install = async (agent: Agent): Promise<void> => {
     knownAgents.add(agent)
@@ -487,6 +489,20 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   })
   const activeAgents = (): Agent[] => [...new Set<Agent>([...(ctx.get('agents')?.list() ?? []), ...knownAgents])]
     .filter(agent => !disposed.has(agent))
+  async function refresh(scope: 'batch' | 'module', moduleId?: string, expectedGeneration?: string) {
+    if (!active) throw new Error('运行时配装已释放')
+    try {
+      if (moduleId === undefined || expectedGeneration === undefined) await publication.flush(moduleId, true)
+      else await publication.flushVersion(moduleId, expectedGeneration)
+    } catch (error) {
+      if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
+      const causes = scope === 'module' && error instanceof PartialPublicationError && !error.byModule.has(undefined)
+        ? error.byModule.get(moduleId)?.map(issue => issue.error)
+        : [error]
+      if (!causes) return
+      throw new AggregateError(causes, `运行时配装更新失败：${causes.map(failureReason).join('；')}`)
+    }
+  }
   let lastReadError: string | undefined
   const ensureFresh = async (agent: Agent): Promise<void> => {
     if (!active || disposed.has(agent) || !knownAgents.has(agent)) return
@@ -605,16 +621,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         return [{ agentId: agent.id, ...(generation === undefined ? {} : { generation }) }]
       })
     },
-    refresh: async (moduleId, expectedGeneration) => {
-      if (!active) throw new Error('运行时配装已释放')
-      try {
-        if (moduleId === undefined || expectedGeneration === undefined) await publication.flush(moduleId, true)
-        else await publication.flushVersion(moduleId, expectedGeneration)
-      } catch (error) {
-        if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-        throw new AggregateError([error], `运行时配装更新失败：${failureReason(error)}`)
-      }
-    },
+    refresh: (id, generation) => refresh('batch', id, generation),
+    refreshModule: (id, generation) => refresh('module', id, generation),
     dispose,
   }
 }

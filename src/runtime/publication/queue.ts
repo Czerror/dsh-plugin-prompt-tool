@@ -2,6 +2,23 @@ import { createTargetQueue } from '../../shared/target-queue.ts'
 import type { PublicationFailure } from '../../shared/publication.ts'
 import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 
+export interface PublicationIssue {
+  moduleId?: string
+  error: Error
+}
+
+export class PartialPublicationError extends AggregateError {
+  readonly byModule: Map<string | undefined, PublicationIssue[]>
+  readonly checkedAllAgents: boolean
+
+  constructor(issues: PublicationIssue[], checkedAllAgents: boolean) {
+    const errors = issues.map(issue => issue.error)
+    super(errors, errors.map(failureReason).join('；'))
+    this.byModule = Map.groupBy(issues, issue => issue.moduleId)
+    this.checkedAllAgents = checkedAllAgents
+  }
+}
+
 interface PublicationQueueOptions {
   publish(moduleIds: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<boolean | void>
   warn(message: string): void
@@ -11,7 +28,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
   const serial = createTargetQueue()
   const ids = new Set<string>()
   const retries = new Set<string>()
-  const errors = new Map<string, PublicationFailure>()
+  const errors = new Map<string | undefined, PublicationFailure>()
   let all = false, retryAll = false, active = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let timerDone: Promise<void> | undefined
@@ -32,16 +49,27 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
     if (id === undefined) { all = true; ids.clear() }
     else if (!all) ids.add(id)
   }
+  const clearChecked = (modules: readonly string[] | undefined, checkedAllAgents: boolean | void): void => {
+    if (modules === undefined || checkedAllAgents) errors.clear()
+    else for (const id of modules) errors.delete(id)
+  }
   const publish = async (modules: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<void> => {
     try {
       const complete = await options.publish(modules, retry, expected)
-      if (modules === undefined || complete === true) errors.clear()
-      else for (const id of modules) errors.delete(id)
+      clearChecked(modules, complete)
     } catch (error) {
       if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
       const message = failureReason(error)
       const at = Date.now()
-      for (const id of modules ?? [undefined]) errors.set(id ?? '', { ...(id === undefined ? {} : { moduleId: id }), message, at })
+      if (error instanceof PartialPublicationError) {
+        clearChecked(modules, error.checkedAllAgents)
+        for (const [moduleId, issues] of error.byModule) {
+          errors.set(moduleId, { moduleId, message: issues.map(issue => issue.error.message).join('；'), at })
+        }
+      } else if (modules) {
+        for (const moduleId of modules) errors.set(moduleId, { moduleId, message, at })
+      }
+      if (modules === undefined) errors.set(undefined, { message, at })
       try { options.warn(message) } catch {}
       throw error
     }

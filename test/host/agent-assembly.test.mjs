@@ -561,6 +561,10 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   writeFileSync(template, '{')
   await assert.rejects(h.runtime.refresh('isolated-healthy'), /templateFile/)
   await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
+  assert.deepEqual(h.runtime.publicationFailures().map(failure => failure.moduleId), ['isolated-healthy'], '只标记模板损坏的模块')
+  await h.runtime.refreshModule('isolated-broken')
+  await h.runtime.refreshModule('isolated-broken', readModuleRules(invalid).definitionRevision)
+  await assert.rejects(h.runtime.refreshModule('isolated-healthy', readModuleRules(healthy).definitionRevision), /templateFile/)
   assert.deepEqual(await texts(agents[0]), ['USER', 'RECOVERED', 'TEMPLATE-CHANGED'])
   writeFileSync(template, JSON.stringify({ text: 'TEMPLATE-FIXED' }))
   const deadline = performance.now() + 3000

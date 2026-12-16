@@ -55,7 +55,8 @@ export function apply(ctx: Context, configIn: Config): void {
   let assembly: AgentAssemblyRuntime | undefined
   const getModelsState = (): ModelDetection => detectModels(ctx)
   const refreshModuleRuntime = async (id?: string, generation?: string): Promise<void> => {
-    await assembly?.refresh(id, generation)
+    if (id === undefined) await assembly?.refresh()
+    else await assembly?.refreshModule(id, generation)
   }
 
   const sessionActivities = installSessionActivities(ctx)
