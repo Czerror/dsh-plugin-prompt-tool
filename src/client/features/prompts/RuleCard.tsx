@@ -87,7 +87,25 @@ export function RuleCard(props: {
     return () => { observer.disconnect(); container?.style.removeProperty('--pt-canvas-top') }
   }, [])
   useLayoutEffect(() => {
-    if (drawer) surface.current?.querySelector<HTMLElement>('[data-rule-drawer] button')?.focus()
+    if (!drawer) return
+    const panel = surface.current?.querySelector<HTMLElement>('[data-rule-drawer]')
+    panel?.querySelector('button')?.focus()
+    const canvas = surface.current?.querySelector<HTMLElement>('[data-config-panel="rule"]')
+    if (!panel || !canvas || drawer === 'identity') return
+    const node = canvas.querySelector<HTMLElement>('[data-rule-node]')
+    const dock = canvas.querySelector<HTMLElement>('[data-canvas-obstacle="bottom"]')
+    if (!node || !dock) return
+    const width = node.offsetWidth, height = node.offsetHeight
+    const sync = () => {
+      canvas.inert = canvas.clientWidth - panel.offsetWidth < width
+        && dock.getBoundingClientRect().top - panel.getBoundingClientRect().bottom < height
+    }
+    const observer = new ResizeObserver(sync)
+    observer.observe(canvas)
+    observer.observe(panel)
+    observer.observe(dock)
+    sync()
+    return () => { observer.disconnect(); canvas.inert = false }
   }, [drawer])
   useLayoutEffect(() => {
     if (!drawer) return
