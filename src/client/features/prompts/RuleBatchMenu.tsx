@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { batchSize, includeRule, planRuleBatch, type RuleBatch } from '../../data/rule-batch.ts'
 import type { ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import type { ModuleFactsPort } from '../../data/store-ports.ts'
@@ -8,45 +8,57 @@ import { Menu, type MenuEntry } from '../../ui/Menu.tsx'
 import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import css from './rules.module.css'
 
-type BatchReceipt = { enabled: boolean; members: Map<string, string[]> }
+type BatchReceipt = {
+  enabled: boolean
+  selection?: string
+  total: number
+  members: Map<string, { keys: Set<string>; ids: string[] }>
+}
 
 function batchResult(receipt: BatchReceipt, owners: readonly ModuleRuleEditor[], t: PromptToolTranslate) {
-  let saved = 0, unsaved = 0, unknown = 0, pending = 0, busy = false
+  const remaining = new Map(receipt.members)
+  let unsaved = 0, unknown = 0, pending = 0, busy = false, failed = false
   for (const { draft, moduleId } of owners) {
-    const members = receipt.members.get(moduleId)
-    if (!members) continue
-    if (draft.saving) busy = true
-    if (draft.pending) { unknown += members.length; continue }
+    const member = receipt.members.get(moduleId)
+    if (!member) continue
+    const { keys, ids } = member
+    if (draft.saving?.target === keys) { busy = true; continue }
+    if (draft.pending?.target === keys) { unknown += ids.length; continue }
     const matches = new Set(draft.saved.filter(rule => (rule.enabled !== false) === receipt.enabled).map(rule => rule.id))
-    for (const id of members) {
-      if (!matches.has(id)) unsaved++
-      else {
-        saved++
-        if (draft.publicationPending) pending++
-      }
-    }
+    const missing = ids.filter(id => !matches.has(id)).length
+    unsaved += missing
+    if (draft.publicationPending) pending += ids.length - missing
+    if (!missing && !draft.publicationPending) remaining.delete(moduleId)
+    else if (draft.retrySave?.target === keys || draft.remote) failed = true
   }
-  const clean = !busy && !unknown && !pending && !owners.some(({ draft, moduleId }) => receipt.members.has(moduleId) && draft.error)
+  const saved = receipt.total - unsaved - unknown
+  const clean = !busy && !unknown && !pending && !failed
   const text = busy ? t('rules.saving') : [
     t('rules.batchSaved', { count: saved }),
     unsaved ? t('rules.batchUnsaved', { count: unsaved }) : '',
     unknown ? t('rules.batchUnknown', { count: unknown }) : '',
     pending ? t('rules.batchPublish', { count: pending }) : '',
   ].filter(Boolean).join(' · ')
-  return { text, clean }
+  return { text, clean, remaining }
 }
 
-export function RuleBatchMenu({ owners, rows, store, t, disabled, onEdit }: {
+export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onEdit }: {
   owners: readonly ModuleRuleEditor[]
   rows: readonly { moduleId: string; entry: { key: string } }[]
   store: ModuleFactsPort
   t: PromptToolTranslate
   disabled: boolean
+  selection?: string
   onEdit?: () => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
   const [receipt, setReceipt] = useState<BatchReceipt>()
   const result = receipt && batchResult(receipt, owners, t)
+  useLayoutEffect(() => {
+    if (!receipt || !result) return
+    if (result.clean && receipt.selection !== selection) setReceipt(undefined)
+    else if (result.remaining.size < receipt.members.size) setReceipt({ ...receipt, members: result.remaining })
+  }, [receipt, result, selection])
   useEffect(() => {
     if (!result?.clean) return
     const timer = window.setTimeout(() => setReceipt(undefined), 4000)
@@ -80,16 +92,16 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, onEdit }: {
       if (!current || current.size !== keys.size || [...keys].some(key => !current.has(key))) return
     }
     const enabled = id === 'enable'
-    const members = new Map<string, string[]>()
+    const members: BatchReceipt['members'] = new Map()
     for (const { moduleId, editor, draft } of owners) {
       const keys = targets.get(moduleId)
       if (!keys) continue
-      members.set(moduleId, draft.entries.filter(entry => keys.has(entry.key)).map(entry => entry.value.id))
+      members.set(moduleId, { keys, ids: draft.entries.filter(entry => keys.has(entry.key)).map(entry => entry.value.id) })
       editor.setEnabled(keys, enabled)
       void editor.submit({ target: keys })
     }
     onEdit?.()
-    setReceipt({ enabled, members })
+    setReceipt({ enabled, members, total: batchSize(targets), selection })
   }
   return <>
     <Menu open={!!preview} items={items} align="end" onClose={() => setOpen(false)} onSelect={apply}

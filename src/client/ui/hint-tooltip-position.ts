@@ -1,6 +1,6 @@
 export type HintTooltipPosition =
   | { kind: 'pointer'; x: number; y: number }
-  | { kind: 'focus'; left: number; right: number; top: number; bottom: number }
+  | { kind: 'focus'; below?: boolean; left: number; right: number; top: number; bottom: number }
 
 const clamp = (value: number, min: number, max: number): number =>
   max < min ? min : Math.min(Math.max(value, min), max)
@@ -16,7 +16,8 @@ export function fitHintTooltipPosition(
   if (position.kind === 'focus') {
     left = (position.left + position.right - bubble.width) / 2
     top = position.top - gap - bubble.height
-    if (top < edge) top = position.bottom + gap
+    const below = position.bottom + gap
+    if (top < edge || position.below && below + bubble.height <= viewport.height - edge) top = below
   } else {
     left = position.x + gap
     top = position.y + gap

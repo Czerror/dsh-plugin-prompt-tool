@@ -7,7 +7,6 @@ import type { TemplateEntry } from '../../../shared/bridge-contract.ts'
 import { readPublication } from '../../../shared/publication.ts'
 import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
-import { BLANK_MODULE_TEMPLATE } from '../../data/module-subject.ts'
 import { copyDisabledRule } from '../../data/rule-copy.ts'
 import { INJECTION_POINT_ORDER } from '../../../shared/capabilities/module-configuration.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
@@ -97,14 +96,13 @@ export function useTemplateCreate(props: {
   store: RuleEditingPort & NoticePort & DraftsPort & ModuleActionsPort
   t: PromptToolTranslate
   targets: readonly TemplateTargetListEntry[]
-  existingIds: readonly string[]
   onCreated: (moduleId: string, configKey: string) => void
 }): {
   toolbar: ReactNode
   dialogs: ReactNode
   openToolsForModule: (moduleId: string, anchor: HTMLButtonElement) => void
 } {
-  const { store, t, targets, existingIds, onCreated } = props
+  const { store, t, targets, onCreated } = props
   const toolModule = useRef<string>(undefined)
   const writeGeneration = useRef(0)
   useEffect(() => () => { writeGeneration.current++ }, [])
@@ -132,7 +130,7 @@ export function useTemplateCreate(props: {
       } else if (publication.pending) {
         store.showNotice('error', `${t('publication.pending')} ${publication.error ?? t('publication.retry')}`)
       } else {
-        store.showNotice('ok', t('templates.inserted', { id: createdRuleId }))
+        store.showNotice('ok', t('templates.inserted', { id: createdRuleId, module: moduleId }))
       }
     }
     finish(await store.createTemplateRule(moduleId, config, target.newlyCreated, finish))
@@ -166,8 +164,6 @@ export function useTemplateCreate(props: {
       toolTemplates={picker.toolsOnly ? picker.toolTemplates : undefined}
       onPick={picker.pickTemplate} onPickTool={pickToolTemplate} onClose={picker.closePicker} />}
     {picker.target && <TemplateTargetPicker t={t} template={picker.target} modules={targets}
-      existingIds={existingIds}
-      newModuleTemplate={BLANK_MODULE_TEMPLATE}
       onPick={(moduleId, newlyCreated) => picker.confirmTarget({ moduleId, newlyCreated })}
       onCreate={async () => {
         const generation = writeGeneration.current

@@ -4,6 +4,11 @@ import type { PublicationFields } from './publication.ts'
 
 export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../engine/compile/rule-definition.ts'
 
+export function isReservedRuleFileName(id: string): boolean {
+  return id.startsWith('_') || id.toLowerCase() === 'variables'
+    || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)
+}
+
 export interface RuleEdit {
   previousId: string | null
   rule: RuleDefinition | null

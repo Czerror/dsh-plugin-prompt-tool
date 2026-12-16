@@ -315,7 +315,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     store,
     t,
     targets: writableModuleTargets(store.meta.modules).sort((a, b) => a.id.localeCompare(b.id)),
-    existingIds: (store.meta.modules ?? []).map(module => module.id),
     onCreated: (moduleId, configKey) => {
       if (browse.moduleFilter || !enabledIds.has(moduleId)) browse.moduleFilter = moduleId
       browse.diagnosticTarget = undefined
@@ -382,6 +381,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     browse.filter = ''
     browse.viewFilter = 'all'
     browse.rulesScroll = 0
+  }
+  const resetFilters = (): void => {
+    clearFilters()
+    focus.current = 'list'
+    browse.publish()
   }
   const filtered = !!query || view !== 'all'
   const outOfScope = selected && !visibleRows.includes(selected)
@@ -598,6 +602,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
         </button> : t('rules.list')}
       </h2>
+      {!empty && !showReturn && view !== 'all' && <Button onClick={resetFilters}>{t('rules.clearFilters')}</Button>}
       {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
@@ -605,12 +610,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     <div className={css.ruleFilters}>
       <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter}
         onChange={event => changeFilter(event.target.value)} onKeyDown={event => {
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query || visibleRows.length !== 1) return
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !filtered || visibleRows.length !== 1) return
           event.preventDefault()
           openRule(visibleRows[0]!.key)
         }} />
       {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
-        rows={visibleRows} owners={owners} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
+        rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
       <div className={css.ruleLayerFilter}>
         <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
           <option value="all">{t('rules.all')}</option>
@@ -728,11 +733,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         clearFilters()
         changeModuleScope('all')
       }}>{t('rules.viewAll')}</Button>
-        : filtered ? <Button variant="outline" onClick={() => {
-          clearFilters()
-          focus.current = 'list'
-          browse.publish()
-        }}>{t('rules.clearFilters')}</Button>
+        : filtered ? <Button variant="outline" onClick={resetFilters}>{t('rules.clearFilters')}</Button>
           : create.toolbar}
     </div>}
     {props.beforeCards}

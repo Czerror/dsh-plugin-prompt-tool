@@ -373,7 +373,7 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   const dir = join(moduleRoot, 'module-a')
   mkdirSync(dir, { recursive: true })
   const original = { id: 'first', then: [{ id: 'reply', kind: 'stream-output' }] }
-  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', capabilities: [{ use: 'plugin.rules' }], rules: [original, beta] }))
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', capabilities: [{ use: 'plugin.rules' }], rules: [original, { ...original, id: 'second' }, beta] }))
   restoreModuleRules(dir)
   const request = ({ edits, expectedRevisions }) => {
     try {
@@ -386,12 +386,12 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   }
   const { editor, draft } = harness(request)
   assert.equal(await editor.load(), true)
-  const [first, second] = draft.entries
-  const target = new Set([first.key])
+  const [first, second, other] = draft.entries
+  const target = new Set([first.key, second.key])
   const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
     edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
   rename('concurrent')
-  editor.patch(second.key, { ...second.value, name: 'unsubmitted' })
+  editor.patch(other.key, { ...other.value, name: 'unsubmitted' })
   editor.setEnabled(target, false)
   assert.equal(await editor.submit({ target }), false)
   assert.equal(draft.errorCode, 'rules-conflict')
@@ -401,11 +401,14 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   assert.equal(await editor.retry(), true)
   assert.equal(editor.retryKind, 'save')
   assert.ok(draft.error)
+  assert.equal(await editor.submitRule(first.key), false, '切换规则时不单独重提失败批次中的一条')
+  assert.ok(draft.error)
   assert.equal(await editor.retry(), true)
-  const [saved, untouched] = readModuleRules(dir).rules
+  const [saved, peer, untouched] = readModuleRules(dir).rules
   assert.equal(saved.enabled, false)
+  assert.equal(peer.enabled, false)
   assert.equal(untouched.name, undefined)
-  assert.equal(draft.entries[1].value.name, 'unsubmitted')
+  assert.equal(draft.entries[2].value.name, 'unsubmitted')
 })
 
 test('批量启停只提交可改且状态有变化的筛选项，互斥冲突和隐藏赢家不被覆盖', () => {

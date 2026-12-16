@@ -79,13 +79,15 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     return () => { listeners.delete(listener) }
   }
   let queued = false
+  function flushNotifications() {
+    if (!queued) return
+    queued = false
+    for (const listener of listeners) listener()
+  }
   function notify() {
     if (disposed || queued) return
     queued = true
-    queueMicrotask(() => {
-      queued = false
-      for (const listener of listeners) listener()
-    })
+    queueMicrotask(flushNotifications)
   }
   let currentSnapshot: GlobalWorkspaceStore | undefined
   function invalidate() {
@@ -159,6 +161,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     if (moduleId === undefined) draftInvalidation += 1
     else moduleDraftRevisions.set(moduleId, (moduleDraftRevisions.get(moduleId) ?? 0) + 1)
     notify()
+    if (moduleId !== undefined && editorDrafts.rules.get(moduleId)?.composing?.size) flushNotifications()
   }
 
   let revision: number | undefined
@@ -175,6 +178,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     draft.rows = next
     invalidate()
     publishDrafts()
+    flushNotifications()
   }
   const setModuleVariablesEnabled = (moduleId: string, next: boolean) => {
     if ((variablesScopes.get(moduleId) ?? 'module') !== 'module') return
@@ -409,7 +413,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         const baseline = draft.baseline
         await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
         if (action === 'clear' && draft.rows === rows) draft.rows = []
-        if (draft.baseline && draft.baseline !== baseline && (variablesScopes.get(moduleId) ?? 'module') === scope) {
+        if (draft.baseline && draft.baseline !== baseline && (draft.baseline.publicationPending || openEditors.has(draft))) {
           showPublication(readPublication(draft.baseline), t('store.variablesSaved'))
         }
         return action === 'clear' || !draft.baseline?.publicationPending
@@ -438,7 +442,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       draft.baseline = result.baseline
       draft.error = result.publicationError ?? ''
       invalidate()
-      if ((variablesScopes.get(moduleId) ?? 'module') === scope) showPublication(readPublication(result.baseline), t('publication.done'))
+      if (result.baseline.publicationPending || openEditors.has(draft)) showPublication(readPublication(result.baseline), t('publication.done'))
       return !result.baseline.publicationPending
     }).catch(error => { showNotice('error', errorMessage(error)); return false })
   }

@@ -126,7 +126,22 @@
   overflow-wrap: anywhere;
 }
 
-.templateGroup { row-gap: 2px; }
+.templateCreate {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+.templateCreate h3 { margin: 0; font: 500 13px/20px system-ui, sans-serif; }
+.templateCreateButtons { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.templateCreate [role=alert] { flex-basis: 100%; }
+.templateGroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.templateGroup + .templateGroup { margin-block-start: 12px; }
+.templateGroup h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .templateGroup .templateModalItem {
   gap: 1px;
   padding: 7px 9px;
@@ -138,6 +153,8 @@
 .templateGroup .templateModalItem:focus-visible { outline-offset: -2px; }
 .templateModalItem.templateTarget {
   display: grid;
+  min-block-size: 44px;
+  padding-block: 5px;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 12px;
   align-items: center;

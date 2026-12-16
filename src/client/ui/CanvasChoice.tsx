@@ -11,7 +11,7 @@ import css from './CanvasChoice.module.css'
 
 type CanvasChoiceProps = MenuSelectProps & { onOptionFocus?: (value?: string) => void }
 
-export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccept, onClose, children }: {
+export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccept, onClose, children, footer }: {
   t: PromptToolTranslate
   id?: string
   title: string
@@ -20,6 +20,7 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
   onAccept?: () => void
   onClose: () => void
   children: ReactNode
+  footer?: ReactNode
 }): ReactNode {
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -71,6 +72,7 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
         onAccept?.()
       }} />
     <div className={css.list}>{children}</div>
+    {footer}
   </dialog>
 }
 

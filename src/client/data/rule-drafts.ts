@@ -33,7 +33,7 @@ export interface RulesDraft extends DraftPublication {
   loaded: boolean
   invalidated?: 'settings' | 'all'
   busy?: 'read' | 'save'
-  saving?: Promise<void>
+  saving?: { target?: RuleTarget; done: Promise<void> }
   error?: string
   errorCode?: string
   retry?: 'read' | 'save'
@@ -369,11 +369,13 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const key = typeof target === 'string' ? target : undefined
     if (key !== undefined && draft.saving) {
       const requested = draft.entries.find(entry => entry.key === key)
-      while (draft.saving) await draft.saving
+      while (draft.saving) await draft.saving.done
       const current = draft.entries.find(entry => entry.key === key)
       if (!requested || !current || !deepEqual(current.value, requested.value) || current.deleted !== requested.deleted) return false
     }
     if (!canSubmitRules(draft, key)) return false
+    const retryTarget = draft.retrySave?.target
+    if (key !== undefined && retryTarget && typeof retryTarget !== 'string' && retryTarget.has(key)) return false
     const selected = target === undefined ? draft.entries : draft.entries.filter(entry => targeted(target, entry.key))
     if (activateRuleId === undefined && draft.activationPending !== undefined
       && selected.some(entry => !entry.deleted && entry.value.id === draft.activationPending && entry.value.enabled !== false)) activateRuleId = draft.activationPending
@@ -385,7 +387,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (edits.length === 0 && activateRuleId === undefined) return target === undefined && draft.publicationPending ? retryPublication() : true
     const sequence = beginLatest(draft), entries = structuredClone(selected)
     const completed = Promise.withResolvers<void>()
-    draft.saving = completed.promise
+    draft.saving = { target, done: completed.promise }
     const compactEdit = activateRuleId === undefined && key !== undefined
       && edits.length === 1 && edits[0]!.previousId !== null && edits[0]!.rule !== null
       && edits[0]!.previousId === edits[0]!.rule.id && edits[0]!.settingsChanged !== true

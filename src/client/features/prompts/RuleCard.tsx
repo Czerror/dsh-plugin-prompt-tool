@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObj
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { assertRuleId } from '../../../engine/compile/rule-definition.ts'
 import type { RuleDefinition } from '../../../shared/rules.ts'
+import { isReservedRuleFileName } from '../../../shared/rules.ts'
 import type { RuleDiagnosticRecord } from '../../../shared/bridge-contract.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
@@ -68,7 +69,9 @@ export function RuleCard(props: {
       if (!(error instanceof TypeError)) throw error
       return t('rules.idInvalid')
     }
-    if (draft.entries.some(other => !other.deleted && other.key !== entry.key && other.value.id === id)) return t('rules.idTaken')
+    if (isReservedRuleFileName(id)) return t('rules.idReserved')
+    const folded = id.toLowerCase()
+    if (draft.entries.some(other => !other.deleted && other.key !== entry.key && other.value.id.toLowerCase() === folded)) return t('rules.idTaken')
   }
   const panelId = useId()
   const [confirming, setConfirming] = useState(false)
@@ -258,7 +261,7 @@ export function RuleCard(props: {
     onCompositionStart={() => { editor.setComposing(entry.key, true); autosave.onCompositionStart() }}
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
-    <header className={css.canvasTopbar} data-canvas-obstacle="top">
+    <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
       <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
         <button type="button" className={css.canvasIdentity}
           data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}

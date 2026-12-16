@@ -165,10 +165,11 @@ export function HintTooltip(props: HintProps): ReactNode {
     const element = bubble.current
     const rect = element.getBoundingClientRect()
     const source = delegatedTarget ?? anchor.current
-    const group = source?.closest<HTMLElement>('[role=group], [role=toolbar]')
-    const box = group?.getBoundingClientRect()
-    const fitted = fitHintTooltipPosition(box && box.height <= 64
-      ? { kind: 'focus', left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+    const bar = source?.closest<HTMLElement>('[data-hint-below]')?.getBoundingClientRect()
+    const group = source?.closest<HTMLElement>('[role=group], [role=toolbar]')?.getBoundingClientRect()
+    const box = bar ? source?.getBoundingClientRect() : group
+    const fitted = fitHintTooltipPosition(box && (bar || box.height <= 64)
+      ? { kind: 'focus', below: !!bar, left: box.left, right: box.right, top: bar?.top ?? box.top, bottom: bar?.bottom ?? box.bottom }
       : position, rect, { width: window.innerWidth, height: window.innerHeight })
     element.style.left = `${fitted.left}px`
     element.style.top = `${fitted.top}px`
