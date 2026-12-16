@@ -225,7 +225,22 @@
   outline-offset: 2px;
 }
 
-.tagInput[data-disabled] { opacity: .46; }
+.tagInput[data-disabled], .tagList[data-disabled] { opacity: .46; }
+
+.tagList { display: flex; flex-wrap: wrap; gap: 4px; min-inline-size: 0; padding-block: 4px 2px; }
+.tagList .tagInputField {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  margin-block-end: 2px;
+  padding: 4px 8px;
+  border: 0.5px solid var(--pt-border);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--pt-fill);
+}
+.tagList .tagInputField::placeholder { color: var(--pt-muted); opacity: 1; }
+.tagList .tagInputField:focus-visible { outline-offset: 0; }
+.tagList .tagChip { gap: 2px; padding: 0 0 0 6px; border: 0; border-radius: 5px; background: var(--pt-fill); }
 
 .tagChip {
   display: inline-flex;
@@ -288,8 +303,8 @@
 .inlineTags .tagInputField:focus-visible { outline: none; }
 .inlineTags .tagInput:has([aria-invalid=true]) { border-color: var(--pt-danger); }
 .inlineTags .tagChip { gap: 0; border-radius: 5px; padding: 0 0 0 6px; background: var(--pt-selected); }
-.inlineTags .tagChipRemove { color: var(--pt-muted); }
-.inlineTags .tagChipRemove:hover { color: var(--pt-danger); }
+:is(.inlineTags, .tagList) .tagChipRemove { color: var(--pt-muted); }
+:is(.inlineTags, .tagList) .tagChipRemove:hover { color: var(--pt-danger); }
 .inlineTags .tagInputField { min-width: min(3em, 100%); min-height: 24px; padding: 2px 4px; }
 .inlineTags [role=alert] { grid-column: 1 / -1; }
 
@@ -455,7 +470,7 @@
 .confirmActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
 
 @media (pointer: coarse) {
-  .inlineTags .tagInputField { min-width: min(44px, 100%); min-height: 44px; }
+  :is(.inlineTags, .tagList) .tagInputField { min-width: min(44px, 100%); min-height: 44px; }
   .configInput,
   .directoryInput { min-width: 44px; height: 44px; min-height: 44px; }
   .moduleIconButton,

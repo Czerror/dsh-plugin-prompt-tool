@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { PromptToolLocaleKey } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
 import { FormField } from '../../ui/FormField.tsx'
+import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
@@ -23,14 +24,22 @@ function patched(value: RecordValue, patch: RecordValue): RecordValue {
   return next
 }
 
-function NameList(props: FieldContext & { label: string; value: unknown; onChange: (value: unknown) => void }): ReactNode {
+function NameList(props: FieldContext & { toolList?: boolean; label: string; value: unknown; onChange: (value: unknown) => void }): ReactNode {
   if (props.value !== undefined && !names(props.value)) return <TriggerJsonField {...props} shape="array" />
-  return <TagInput label={props.label} value={props.value ?? []} disabled={props.disabled}
-    placeholder={props.t('rules.tokens.placeholder')} removeLabel={tag => props.t('rules.tokens.remove', { tag })} onChange={props.onChange} />
+  const { t, toolList, label } = props
+  const value = props.value ?? []
+  const editor = <TagInput label={label} value={value} compactList={toolList} disabled={props.disabled}
+    placeholder={t(toolList ? 'rules.surface.addTool' : 'rules.tokens.placeholder')}
+    removeLabel={tag => t('rules.tokens.remove', { tag })} onChange={props.onChange} />
+  if (!toolList) return editor
+  return <details className={`${css.propertySummary} ${css.toolNames}`}>
+    <summary>{label}<span>{t('rules.surface.toolCount', { count: value.length })}</span><IconChevronDownOutlineRegular /></summary>
+    {editor}
+  </details>
 }
 
-function Mode(props: { t: SurfaceProps['t']; label: string; value: string; options: [string, PromptToolLocaleKey][]; disabled?: boolean; onChange: (value: string) => void }): ReactNode {
-  return <FormField label={props.label}><MenuSelect compact ariaLabel={props.label} value={props.value} disabled={props.disabled}
+function Mode(props: { row?: boolean; t: SurfaceProps['t']; label: string; value: string; options: [string, PromptToolLocaleKey][]; disabled?: boolean; onChange: (value: string) => void }): ReactNode {
+  return <FormField className={props.row ? css.fieldRow : undefined} label={props.label}><MenuSelect compact ariaLabel={props.label} value={props.value} disabled={props.disabled}
     options={props.options.map(([value, label]) => ({ value, label: props.t(label) }))} onChange={props.onChange} /></FormField>
 }
 
@@ -90,19 +99,21 @@ export function VisibilityFields(props: SurfaceProps): ReactNode {
   const mode = value.allow !== undefined ? 'allow' : 'deny'
   const discovery = record(value.discovery) ? value.discovery : undefined
   return <>
-    <Mode {...props} label={t('rules.surface.toolMode')} value={mode} options={[['allow', 'rules.surface.allow'], ['deny', 'rules.surface.deny']]}
+    <Mode {...props} row label={t('rules.surface.toolMode')} value={mode} options={[['allow', 'rules.surface.allow'], ['deny', 'rules.surface.deny']]}
       onChange={next => { cleared(props.fields, `${props.fieldKey}:${next}`); patch({ [next]: value[next] ?? [] }) }} />
-    <NameList {...props} fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'allow' ? 'rules.surface.fixedTools' : 'rules.surface.deniedTools')}
+    <NameList {...props} key={mode} toolList fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'allow' ? 'rules.surface.fixedTools' : 'rules.surface.deniedTools')}
       value={value[mode]} onChange={next => patch({ [mode]: next })} />
-    <div className={css.surfaceSwitchRow}><span>{t('rules.surface.dynamic')}</span><Switch label={t('rules.surface.dynamic')} checked={discovery !== undefined} disabled={props.disabled}
-      onChange={enabled => patch({ discovery: enabled ? { tool: '', key: '' } : undefined })} /></div>
-    {discovery !== undefined && <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
-      <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={props.disabled}
-        placeholder={key === 'tool' ? 'tool_search' : 'toolNames'} value={String(discovery[key] ?? '')}
-        onChange={event => patch({ discovery: { ...discovery, [key]: event.target.value } })} />
-    </FormField>)}</div>}
-    <div className={css.surfaceSwitchRow}><span>{t('triggers.label.requireMatch')}</span><Switch label={t('triggers.label.requireMatch')} checked={value.requireMatch === true}
-      disabled={props.disabled || mode === 'deny'} onChange={next => patch({ requireMatch: next })} /></div>
+    <div className={css.visibilityOptions}>
+      <div className={css.surfaceSwitchRow}><span>{t('rules.surface.dynamic')}</span><Switch label={t('rules.surface.dynamic')} checked={discovery !== undefined} disabled={props.disabled}
+        onChange={enabled => patch({ discovery: enabled ? { tool: '', key: '' } : undefined })} /></div>
+      {discovery !== undefined && <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
+        <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={props.disabled}
+          placeholder={key === 'tool' ? 'tool_search' : 'toolNames'} value={String(discovery[key] ?? '')}
+          onChange={event => patch({ discovery: { ...discovery, [key]: event.target.value } })} />
+      </FormField>)}</div>}
+      <div className={css.surfaceSwitchRow}><span>{t('triggers.label.requireMatch')}</span><Switch label={t('triggers.label.requireMatch')} checked={value.requireMatch === true}
+        disabled={props.disabled || mode === 'deny'} onChange={next => patch({ requireMatch: next })} /></div>
+    </div>
     <RuleParameterFields {...props} omit={['id', 'kind', 'allow', 'deny', 'discovery', 'requireMatch']} />
   </>
 }

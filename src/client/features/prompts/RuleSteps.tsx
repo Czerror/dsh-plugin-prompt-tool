@@ -186,6 +186,7 @@ function ActionFields(props: {
   const { context, action } = props
   const { t } = context
   const entry = context.meta.actions.find(item => item.kind === action.kind)
+  const compact = action.kind === 'inject-text' || action.kind === 'tool-visibility'
   const host = action.kind === 'host-control'
   const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
   const fieldKey = `${props.path}:${action.id}`
@@ -203,8 +204,8 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        <FormField className={action.kind === 'inject-text' ? css.injectionRow : undefined} label={t('triggers.actionType')}>
-          <MenuSelect compact={action.kind === 'inject-text'} ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
+        <FormField className={compact ? css.fieldRow : undefined} label={t('triggers.actionType')}>
+          <MenuSelect compact={compact} ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
           options={props.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
           onChange={kind => {
             const next = props.choices.find(item => item.kind === kind)
