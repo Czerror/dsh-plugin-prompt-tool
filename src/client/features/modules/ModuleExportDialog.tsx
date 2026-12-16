@@ -78,9 +78,9 @@ export function ModuleExportDialog(props: {
   return <DialogSurface title={title}
     description={t('assetExport.writeBackImpact')} closeLabel={t('rules.closePanel', { name: title })} onClose={close}
     footer={<>
-      <Button ref={doneRef} shape="pill" variant="outline" size="md" disabled={phase === 'writing'} onClick={close}>{t(phase === 'done' ? 'assetImport.done' : 'common.cancel')}</Button>
-      {phase === 'error' ? <Button shape="pill" variant="primary" size="md" onClick={() => setRetry((value) => value + 1)}>{t('assetExport.preview')}</Button>
-        : phase !== 'done' && <Button shape="pill" variant="primary" size="md" disabled={!canSubmit} onClick={() => { void submit() }}>{t(only ? 'assetExport.writeBackOnly' : 'assetExport.writeBackAndExport')}</Button>}
+      <Button ref={doneRef} variant="outline" size="md" disabled={phase === 'writing'} onClick={close}>{t(phase === 'done' ? 'assetImport.done' : 'common.cancel')}</Button>
+      {phase === 'error' ? <Button variant="primary" size="md" onClick={() => setRetry((value) => value + 1)}>{t('assetExport.preview')}</Button>
+        : phase !== 'done' && <Button variant="primary" size="md" disabled={!canSubmit} onClick={() => { void submit() }}>{t(only ? 'assetExport.writeBackOnly' : 'assetExport.writeBackAndExport')}</Button>}
     </>}>
     <div className={shared.exportContent}>
       <p><code>{module.id}</code></p>

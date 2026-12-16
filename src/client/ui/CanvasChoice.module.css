@@ -68,6 +68,10 @@
 @keyframes reveal { from { opacity: .65; } }
 
 .dialog:modal {
+  position: fixed;
+  z-index: 1300;
+  inset: 0;
+  margin: auto;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -85,7 +89,7 @@
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .heading h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .list { min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
-.group { display: grid; gap: 4px; }
+.group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .group + .group { margin-block-start: 12px; }
 .group h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .optionGroup { display: grid; gap: 2px; }

@@ -234,7 +234,7 @@ export function RuleCard(props: {
           data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
           aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
           <strong data-hint-text>{ruleName}</strong>
-          <span data-hint-text>{moduleName}</span>
+          {moduleName !== ruleName && <span data-hint-text>{moduleName}</span>}
           <IconChevronDownOutlineRegular />
         </button>
         <div className={css.canvasStates}>
@@ -246,11 +246,11 @@ export function RuleCard(props: {
               {feedback.publication && <small className={`${css.canvasSaveState} ${css.canvasPublicationState}`}>{feedback.publication}</small>}
               {publicationError && <small className={css.canvasPublicationError} title={publicationError}>{publicationError}</small>}
             </div>
-            {feedback.action && <Button shape="pill" variant="outline" disabled={draft.busy !== undefined} aria-label={feedback.action}
+            {feedback.action && <Button variant="outline" disabled={draft.busy !== undefined} aria-label={feedback.action}
               onClick={() => props.onRetry(feedback.activationTarget)}>{feedback.action}</Button>}
-            {feedback.retrySavedVersion && <Button shape="pill" variant="outline" disabled={draft.busy !== undefined}
+            {feedback.retrySavedVersion && <Button variant="outline" disabled={draft.busy !== undefined}
               onClick={() => { void editor.retryPublication() }}>{t('publication.retry')}</Button>}
-            {(draft.pending || draft.remote) && <Button shape="pill" variant="outline" aria-label={t('triggers.discard')} title={t('triggers.discard')}
+            {(draft.pending || draft.remote) && <Button variant="outline" aria-label={t('triggers.discard')} title={t('triggers.discard')}
               disabled={draft.busy !== undefined} onClick={() => setDiscarding(true)}>{t('rules.discardButton')}</Button>}
           </div>
         </div>
@@ -308,9 +308,9 @@ export function RuleCard(props: {
           {props.renderSettings?.(rule, props.moduleId)}
         </div>
         <div className={css.settingsActions}>
-          <Button variant="outline" shape="pill" aria-label={t('rules.duplicate')} title={t('rules.duplicate')}
+          <Button variant="outline" aria-label={t('rules.duplicate')} title={t('rules.duplicate')}
             disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}><IconCopyOutlineRegular />{t('rules.duplicate')}</Button>
-          <Button variant="outline" shape="pill" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
+          <Button variant="outline" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
             disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}><IconTrashOutlineRegular />{t('rules.delete')}</Button>
         </div>
       </>)}

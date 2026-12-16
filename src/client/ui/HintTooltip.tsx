@@ -31,7 +31,7 @@ function delegatedLabel(anchor: HTMLElement): string | undefined {
   if (anchor.dataset.actionHint !== undefined) return anchor.dataset.actionHint || anchor.ariaLabel || undefined
   const fields = anchor.querySelectorAll<HTMLElement>('[data-hint-text]')
   for (const field of fields) {
-    if (field.scrollWidth > field.clientWidth || !field.getClientRects().length) {
+    if (field.scrollWidth > field.clientWidth || field.scrollHeight > field.clientHeight || !field.getClientRects().length) {
       return anchor.dataset.overflowHint || field.textContent
     }
   }

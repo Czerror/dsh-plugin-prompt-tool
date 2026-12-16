@@ -1,21 +1,23 @@
 .collection { display: grid; gap: 6px; min-inline-size: 0; font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
-.cards { display: grid; gap: 5px; min-inline-size: 0; }
+.cards { display: grid; gap: 2px; min-inline-size: 0; }
 .header, .filterRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .header h2 { flex: 1; margin: 0; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
 .header button, .collection .filterRow button { font-family: inherit; }
 .filterRow button[aria-pressed] { padding-inline: 5px; }
 .globalSwitch { display: flex; align-items: center; gap: 5px; }
-.card { min-inline-size: 0; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); overflow: hidden; color: var(--pt-text); }
-.card[data-active] { border-color: var(--pt-focus); }
+.card { min-inline-size: 0; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 8px); overflow: hidden; color: var(--pt-text); }
+.card:has(.details) { border-color: var(--pt-border); }
+.card[data-active] { border-color: color-mix(in srgb, var(--pt-focus) 48%, var(--pt-border)); }
 .row {
   display: flex;
   align-items: center;
   min-inline-size: 0;
   padding: 3px 8px 3px 2px;
-  background: var(--pt-fill);
+  background: transparent;
 }
 .row:hover, .row:has([aria-expanded=true]) { background-color: var(--dsw-alias-interactive-bg-hover); }
-.card[data-active] .row { box-shadow: inset 3px 0 var(--pt-focus); }
+.card[data-active] .row { background: color-mix(in srgb, var(--pt-focus) 8%, var(--pt-floating-panel)); }
+.card[data-active] .name { font-weight: 600; }
 .row > button:focus-visible { outline-offset: -2px; }
 .row > button[aria-expanded=false] svg, .rules svg { rotate: -90deg; }
 .name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 4px 6px 4px 2px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 400; text-align: start; cursor: pointer; }
@@ -24,7 +26,7 @@
 .switchLabel { flex: none; display: flex; align-items: center; }
 .details { border-block-start: 0.5px solid var(--pt-border); overflow-wrap: anywhere; }
 .description, .count { margin: 0; color: var(--pt-muted); }
-.description { padding: 8px; line-height: 19px; }
+.description { padding: 8px 10px; line-height: 18px; }
 .count { padding: 6px 10px; font-variant-numeric: tabular-nums; }
 .description + .count { border-block-start: 0.5px solid var(--pt-border); }
 .warning { margin: 0; padding-inline: 5px; color: var(--pt-warn); overflow-wrap: anywhere; }
@@ -38,6 +40,10 @@
 .rules button[aria-disabled=true] { color: var(--pt-muted); cursor: default; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px; border-block-start: 0.5px solid var(--pt-border); }
 .toolbar button { justify-content: center; }
+@media (pointer: fine) {
+  .toolbar button[data-danger] { margin-inline-start: auto; }
+}
+.toolbar button[data-danger]:hover { background: color-mix(in srgb, var(--pt-danger) 8%, transparent); color: var(--pt-danger); }
 @media (pointer: coarse) {
   .name, .rules button { min-block-size: 44px; }
   .toolbar { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; }
@@ -46,7 +52,6 @@
 .commands ul { display: grid; gap: 4px; inline-size: 100%; margin: 0; padding: 0; list-style: none; }
 .commands li button { inline-size: 100%; justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
-  .card[data-active] { border-color: Highlight; }
-  .card[data-active] .row { border-inline-start: 3px solid Highlight; }
+  .card[data-active] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -2px; }
   .rules button { border: 1px solid ButtonText; }
 }

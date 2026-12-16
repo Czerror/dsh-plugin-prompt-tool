@@ -765,7 +765,7 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
         || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
       <footer className={css.propertyFooter}>
-        <Button shape="pill" variant="outline" data-danger disabled={disabled || conditionSelection && !conditionRemoval(selectedDescriptor.path)}
+        <Button variant="outline" data-danger disabled={disabled || conditionSelection && !conditionRemoval(selectedDescriptor.path)}
           aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
             : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
           onClick={() => {

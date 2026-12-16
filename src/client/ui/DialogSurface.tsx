@@ -63,7 +63,7 @@ export function DialogSurface(props: {
           aria-label={props.closeLabel}
           onClick={props.onClose}
         >
-          {props.compact ? <IconCloseFillRegular /> : '×'}
+          <IconCloseFillRegular />
         </Button>
       </div>
       {props.description !== undefined && <p id={descriptionId} className={styles.confirmDescription}>{props.description}</p>}

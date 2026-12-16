@@ -56,7 +56,18 @@
 .shell[data-d-surface] .canvas { overflow: clip; scrollbar-gutter: auto; }
 .shell[data-d-surface] .canvas > .surfaceContent { position: relative; height: 100%; min-height: 0; padding: 0; background: radial-gradient(var(--pt-dot) .8px, transparent .8px) 0 0 / 20px 20px var(--pt-canvas); }
 .surfaceContent > section { height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.surfaceNotice { position: absolute; z-index: 25; inset: auto 12px 12px auto; max-inline-size: min(30rem, 45%); padding: 6px 10px; margin: 0; border-radius: var(--dsw-radius-sm); background: var(--pt-panel); color: var(--pt-muted); overflow-wrap: anywhere; }
+.surfaceNotice {
+  flex: none;
+  max-block-size: 20%;
+  overflow: auto;
+  padding: 6px 12px;
+  margin: 0;
+  border-block-start: 0.5px solid var(--pt-border);
+  background: var(--pt-panel);
+  color: var(--pt-muted);
+  overflow-wrap: anywhere;
+}
+.surfaceNotice[data-kind=error] { color: var(--pt-danger); }
 .surfaceFeedback { position: absolute; inset: 100px auto auto 24px; padding: 16px; background: var(--pt-panel); border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-md); }
 .canvas:has([data-rule-editor]) { overflow: clip; scrollbar-gutter: auto; }
 .canvas > div:has([data-rule-editor]) { height: 100%; padding: 0; }

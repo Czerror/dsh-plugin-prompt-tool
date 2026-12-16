@@ -62,7 +62,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
       <FormField label={t('rules.surface.entryText')}><textarea className={ui.configTextarea} aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
         value={String(entry.text ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, text: event.target.value } : item))} /></FormField>
     </div>)}
-    <div><Button variant="outline" shape="pill" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{label}</Button></div>
+    <div><Button variant="outline" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{label}</Button></div>
   </div>
 }
 

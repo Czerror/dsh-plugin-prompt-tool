@@ -142,8 +142,8 @@ export function TemplateTargetPicker(props: {
       <p className={styles.configFieldHint}>{t('rules.create.newHint', { id: newModuleIdPreview(props.newModuleTemplate, props.existingIds) })}</p>
       {failed && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
       <div className={styles.dialogFooter}>
-        <Button shape="pill" variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button shape="pill" variant="primary" data-template-new-submit disabled={busy}
+        <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" data-template-new-submit disabled={busy}
           aria-label={t('rules.create.submit')} title={t('rules.create.submit')}
           onClick={() => { void submitNew() }}>{t('rules.create.submitButton')}</Button>
       </div>

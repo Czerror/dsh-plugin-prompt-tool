@@ -92,7 +92,6 @@ function AnchoredSelect(props: MenuSelectProps): ReactNode {
         <Button
           ref={triggerRef}
           id={props.id}
-          shape="pill"
           variant="outline"
           size={compact ? 'sm' : 'md'}
           className={styles.menuSelectTrigger}
