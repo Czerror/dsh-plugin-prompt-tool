@@ -43,7 +43,7 @@ export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, 
 export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; defaults?: Record<string, unknown>; fieldOptions?: Record<string, string[]>; omit?: string[]; configOmit?: string[]; depth?: number; injectionGroup?: 'config' | 'params'; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
   const { t } = props
   const injectionConfig = props.injectionGroup === 'config'
-  const row = props.injectionGroup ? css.injectionRow : undefined
+  const row = props.injectionGroup ? css.fieldRow : undefined
   const values = Object.entries({ ...props.defaults, ...props.value }).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
     if (props.value.kind === 'tool-result' && props.value.action === 'edit-text' && key === 'text') return null

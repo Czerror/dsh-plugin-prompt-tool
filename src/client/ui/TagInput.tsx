@@ -16,7 +16,7 @@ type TagInputBaseProps = {
   onCommit?: () => void
 }
 type StringTagInputProps = TagInputBaseProps & { value: string; onChange: (value: string) => void }
-type ArrayTagInputProps = TagInputBaseProps & { value: string[]; onChange: (value: string[]) => void }
+type ArrayTagInputProps = TagInputBaseProps & { compactList?: boolean; value: string[]; onChange: (value: string[]) => void }
 type TagInputProps = StringTagInputProps | ArrayTagInputProps
 
 function isStringInput(props: TagInputProps): props is StringTagInputProps {
@@ -58,50 +58,49 @@ export function TagInput(props: TagInputProps): ReactNode {
     setDraft('')
   }
 
-  const control = (
-    <div className={styles.tagInput} data-disabled={disabled ? '' : undefined}>
-        {tags.map((tag, index) => (
-          <span key={`${index}-${tag}`} className={styles.tagChip}>
-            <span className={styles.tagChipText}>{tag}</span>
-            {!disabled && (
-              <button type="button" className={styles.tagChipRemove} aria-label={removeLabel(tag)}
-                data-action-hint={props.inlineLabel ? '' : undefined}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={(event) => {
-                  remove(tag)
-                  if (props.inlineLabel && event.detail === 0) input.current?.focus()
-                }}><IconCloseFillRegular /></button>
-            )}
-          </span>
-        ))}
-        <input
-          ref={input}
-          id={id}
-          data-action-hint={props.inlineLabel && hintMode === 'tooltip' && !props.error ? hint : undefined}
-          className={styles.tagInputField}
-          value={draft}
-          aria-label={label}
-          aria-invalid={props.error ? true : undefined}
-          aria-describedby={props.error ? `${id}-error` : undefined}
-          placeholder={tags.length === 0 || props.inlineLabel ? placeholder : undefined}
-          disabled={disabled}
-          spellCheck={false}
-          onCompositionStart={() => { composing.current = true }}
-          onCompositionEnd={() => { composing.current = false }}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (event.key === 'Enter' || (typeof value === 'string' && event.key === ',')) {
-              event.preventDefault()
-              commitDraft()
-            } else if (event.key === 'Backspace' && draft.length === 0 && tags.length > 0) {
-              remove(tags[tags.length - 1]!)
-            }
-          }}
-          onBlur={commitDraft}
-        />
-    </div>
-  )
+  const compactList = !isStringInput(props) && props.compactList
+  const editor = <input
+    ref={input}
+    id={id}
+    data-action-hint={props.inlineLabel && hintMode === 'tooltip' && !props.error ? hint : undefined}
+    className={styles.tagInputField}
+    value={draft}
+    aria-label={label}
+    aria-invalid={props.error ? true : undefined}
+    aria-describedby={props.error ? `${id}-error` : undefined}
+    placeholder={compactList || tags.length === 0 || props.inlineLabel ? placeholder : undefined}
+    disabled={disabled}
+    spellCheck={false}
+    onCompositionStart={() => { composing.current = true }}
+    onCompositionEnd={() => { composing.current = false }}
+    onChange={(event) => setDraft(event.target.value)}
+    onKeyDown={(event) => {
+      if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+      if (event.key === 'Enter' || (typeof value === 'string' && event.key === ',')) {
+        event.preventDefault()
+        commitDraft()
+      } else if (!compactList && event.key === 'Backspace' && draft.length === 0 && tags.length > 0) {
+        remove(tags[tags.length - 1]!)
+      }
+    }}
+    onBlur={commitDraft}
+  />
+  const chips = tags.map((tag, index) => (
+    <span key={`${index}-${tag}`} className={styles.tagChip}>
+      <span className={styles.tagChipText}>{tag}</span>
+      {!disabled && (
+        <button type="button" className={styles.tagChipRemove} aria-label={removeLabel(tag)}
+          data-action-hint={props.inlineLabel ? '' : undefined}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            remove(tag)
+            if ((props.inlineLabel || compactList) && event.detail === 0) input.current?.focus()
+          }}><IconCloseFillRegular /></button>
+      )}
+    </span>
+  ))
+  if (compactList) return <div className={styles.tagList} data-disabled={disabled ? '' : undefined}>{editor}{chips}</div>
+  const control = <div className={styles.tagInput} data-disabled={disabled ? '' : undefined}>{chips}{editor}</div>
   const field = (
     <div className={props.inlineLabel ? styles.inlineTags : styles.settingRowStack}>
       <span className={styles.settingCopy}><label htmlFor={id}><strong>{props.inlineLabel ?? label}</strong></label>{hint && hintMode !== 'tooltip' && <small>{hint}</small>}</span>

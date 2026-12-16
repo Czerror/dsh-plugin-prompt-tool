@@ -55,6 +55,7 @@
 .canvasSurface > .body { gap: 0; }
 .canvasSurface [data-config-panel=rule] { display: flex; padding: 0; }
 .canvasSurface .ruleCanvas { display: flex; }
+.canvasSurface .ruleCanvas:has(.toolNames) { container: tool-editor / size; }
 .canvasSurface .steps { display: flex; padding: 0; }
 .canvasSurface .canvasLayout { display: flex; }
 .canvasTopbar { position: absolute; inset: 68px 12px auto; z-index: 6; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; }
@@ -321,6 +322,9 @@
   .canvasSurface .ruleCanvas:not(:has([data-library-open])) > .ruleProperties:has(.connections) {
     inset-block-start: min(var(--pt-inspector-top), max(var(--pt-canvas-top, 68px) + 110px, 100% - 21rem));
   }
+  .canvasSurface .ruleCanvas:not(:has([data-library-open])) > .ruleProperties:has(.toolNames) {
+    inset-block-start: clamp(var(--pt-canvas-top, 68px), 100% - 20rem, max(32%, var(--pt-canvas-top, 68px) + 120px));
+  }
 }
 @container rule-workspace (width < 30rem) {
   .ruleWorkspace :global([data-instruction-inspector]),
@@ -549,8 +553,11 @@
 .surfaceHeading h5 { margin: 0; font: 500 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
 .surfaceSwitchRow { display: inline-flex; align-items: center; gap: 8px; min-width: 0; width: max-content; max-width: 100%; }
 .surfaceSwitchRow > span { min-width: 0; overflow-wrap: anywhere; }
-.surfaceColumns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
-.surfaceColumns > * { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.visibilityOptions { display: grid; gap: 8px; padding-block-start: 8px; border-block-start: 0.5px solid var(--pt-border); }
+.visibilityOptions .surfaceSwitchRow { width: 100%; justify-content: space-between; min-height: 28px; }
+.surfaceColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
+.surfaceColumns input[aria-labelledby] { min-inline-size: 0; padding-inline: 8px; }
+.surfaceColumns input::placeholder { color: var(--pt-muted); opacity: 1; }
 .surfaceEntry + .surfaceEntry { padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l2); }
 .ruleWorkspace[data-canvas-workspace] .ruleListPane .error { color: var(--pt-danger); }
 .error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
@@ -708,12 +715,12 @@
 .inspectorGroup + .inspectorGroup { margin-block-start: 4px; border-block-start: .5px solid var(--pt-border); }
 .inspectorGroup legend { padding: 0 8px 0 0; margin-block-end: 6px; color: var(--pt-text); font-size: 13px; font-weight: 500; }
 .inspectorGroup .toggle { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
-.inspectorBody .injectionRow { display: flex; flex-flow: row wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
-.injectionRow > :first-child { min-inline-size: min(5em, 100%); }
-.injectionRow > :nth-child(2) { flex: 1 1 max-content; min-inline-size: 0; max-inline-size: 100%; }
-.injectionRow > output { color: var(--pt-muted); line-height: 24px; }
-.injectionRow > input[aria-labelledby] { flex-basis: 8em; }
-.injectionRow > [role=alert] { flex-basis: 100%; }
+.inspectorBody .fieldRow { display: flex; flex-flow: row wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
+.fieldRow > :first-child { min-inline-size: min(5em, 100%); }
+.fieldRow > :nth-child(2) { flex: 1 1 max-content; min-inline-size: 0; max-inline-size: 100%; }
+.fieldRow > output { color: var(--pt-muted); line-height: 24px; }
+.fieldRow > input[aria-labelledby] { flex-basis: 8em; }
+.fieldRow > [role=alert] { flex-basis: 100%; }
 .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio]), textarea) {
   inline-size: 100%;
   max-inline-size: 100%;
@@ -733,8 +740,8 @@
 .inspectorBody textarea.inspectorPrompt { min-block-size: 6.5rem; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
 @media (pointer: fine) {
   .inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { min-block-size: 28px; }
-  .inspectorBody .injectionRow > :is(button[aria-haspopup=listbox], input[aria-labelledby]) { min-block-size: 32px; }
-  .injectionRow [role=radiogroup] > label { min-block-size: 26px; }
+  .inspectorBody .fieldRow > :is(button[aria-haspopup=listbox], input[aria-labelledby]) { min-block-size: 32px; }
+  .fieldRow [role=radiogroup] > label { min-block-size: 26px; }
 }
 .inspectorHeading h3 { margin: 0; overflow-wrap: anywhere; }
 .inspectorHeading small { display: block; overflow-wrap: anywhere; color: var(--pt-muted); }
@@ -742,9 +749,19 @@
 .inspectorBody > div:empty { display: none; }
 .propertySummary { align-self: stretch; color: var(--pt-muted); overflow-wrap: anywhere; border-block-start: 0.5px solid var(--pt-border); padding-block-start: 6px; }
 .propertySummary summary { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-block-size: 36px; padding: 6px 4px; border-radius: var(--dsw-radius-sm, 8px); cursor: pointer; list-style: none; font: 500 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
+.propertySummary:not([open]) > :not(summary) { display: none; }
+.toolNames[open] > summary { position: sticky; inset-block-start: -2px; z-index: 1; background: var(--pt-floating-panel); }
 .propertySummary summary:hover { background: var(--pt-hover); color: var(--pt-text); }
 .propertySummary summary:focus-visible { outline-offset: -2px; }
-.propertySummary[open] svg { transform: rotate(180deg); }
+.propertySummary[open]:not(.toolNames) > summary svg { transform: rotate(180deg); }
+.toolNames { padding-block-start: 4px; color: var(--pt-text); }
+.toolNames summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.toolNames summary svg { flex: none; color: var(--pt-muted); }
+.toolNames:not([open]) > summary svg { transform: rotate(-90deg); }
+.toolNames[open] :is(button, input) { scroll-margin-block-start: 3rem; }
+@container tool-editor (height < 42rem) {
+  .ruleProperties :is(.connections, .inspectorBody) { flex: none; overflow: visible; max-block-size: none; }
+}
 .propertySummary p { margin: 4px; }
 .propertySummary p:first-of-type { color: var(--pt-text); font-weight: 500; }
 .propertyFooter { display: flex; justify-content: flex-end; flex: none; padding-block-start: 10px; align-self: stretch; border-block-start: 0.5px solid var(--pt-border); }
