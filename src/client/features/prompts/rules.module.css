@@ -359,7 +359,18 @@
 .ruleDetail > button { align-self: flex-start; }
 .workspaceHeading { margin: 0; font: 500 14px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .ruleListHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.ruleListHeader .workspaceHeading { flex: 1; }
+.ruleListHeader .workspaceHeading { flex: 1; min-inline-size: 0; }
+.moduleFilter {
+  display: inline-flex; align-items: center; gap: 6px; max-inline-size: 100%; min-block-size: 28px;
+  padding: 2px 6px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill);
+  color: var(--pt-text); font: inherit; cursor: pointer;
+}
+.moduleFilter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moduleFilter svg { flex: none; color: var(--pt-muted); }
+.moduleFilter:hover { background: var(--pt-hover); }
+.scopeFeedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 2px; color: var(--pt-muted); }
+.scopeFeedback span { flex: 1 1 8rem; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .moduleFilter { min-block-size: 44px; } }
 .ruleListHeader > button[aria-haspopup=dialog] { border-color: var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); color: var(--pt-text); font-weight: 500; }
 .ruleListHeader > button[aria-haspopup=dialog]:hover:not(:disabled) { background: var(--pt-hover); }
 .ruleListPane:has(> .ruleList) { gap: 7px; }

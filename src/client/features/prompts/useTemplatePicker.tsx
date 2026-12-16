@@ -8,7 +8,7 @@ import { readPublication } from '../../../shared/publication.ts'
 import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
 import { BLANK_MODULE_TEMPLATE } from '../../data/module-subject.ts'
-import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
+import { copyDisabledRule } from '../../data/rule-copy.ts'
 import { INJECTION_POINT_ORDER } from '../../../shared/capabilities/module-configuration.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -24,13 +24,6 @@ interface TemplatePickerTarget {
   newlyCreated?: boolean
 }
 
-function createConfigFromTemplate(
-  entry: PromptConfigTemplateEntry,
-  configs: readonly RuleDefinition[],
-): RuleDefinition {
-  return copyDisabledRule(entry.spec, availableRuleId(entry.spec.id, configs.map(config => config.id)))
-}
-
 function useTemplatePicker(
   onPickConfig: (config: RuleDefinition, target: TemplatePickerTarget, file: string) => void,
   onNotice: (kind: 'ok' | 'error', message: string) => void,
@@ -39,20 +32,18 @@ function useTemplatePicker(
   templates: PromptConfigTemplateEntry[]
   toolTemplates: ToolTemplateEntry[]
   open: boolean
-  targetOpen: boolean
-  targetIntentId: number
+  target: PromptConfigTemplateEntry | undefined
   toolsOnly: boolean
   openPicker: (anchor: HTMLButtonElement, toolsOnly?: boolean) => void
   closePicker: () => void
   pickTemplate: (entry: PromptConfigTemplateEntry) => void
-  confirmTarget: (target: TemplatePickerTarget, configsAtTarget?: readonly RuleDefinition[], expectedIntentId?: number) => void
+  confirmTarget: (target: TemplatePickerTarget) => void
   cancelTarget: () => void
 } {
   const [templates, setTemplates] = useState<PromptConfigTemplateEntry[]>([])
   const [toolTemplates, setToolTemplates] = useState<ToolTemplateEntry[]>([])
   const [open, setOpen] = useState(false)
-  const [targetOpen, setTargetOpen] = useState(false)
-  const pendingEntry = useRef<PendingTemplate>(undefined)
+  const [pending, setPending] = useState<PendingTemplate>()
   const targetIntentRef = useRef(0)
   useEffect(() => () => { targetIntentRef.current++ }, [])
   const [toolsOnly, setToolsOnly] = useState(false)
@@ -88,24 +79,19 @@ function useTemplatePicker(
   const pickTemplate = (entry: PromptConfigTemplateEntry): void => {
     setOpen(false)
     const intentId = ++targetIntentRef.current
-    pendingEntry.current = { intentId, entry }
-    setTargetOpen(true)
+    setPending({ intentId, entry })
   }
 
-  const confirmTarget = (target: TemplatePickerTarget, configsAtTarget?: readonly RuleDefinition[], expectedIntentId?: number): void => {
-    const pending = pendingEntry.current
-    if (pending === undefined) return
-    if (expectedIntentId !== undefined && (expectedIntentId !== targetIntentRef.current || expectedIntentId !== pending.intentId)) return
+  const cancelTarget = (): void => { targetIntentRef.current++; setPending(undefined) }
+
+  const confirmTarget = (target: TemplatePickerTarget): void => {
+    if (!pending || pending.intentId !== targetIntentRef.current) return
     const { entry } = pending
-    pendingEntry.current = undefined
-    setTargetOpen(false)
-    const clone = createConfigFromTemplate(entry, configsAtTarget ?? [])
-    onPickConfig(clone, target, entry.file)
+    cancelTarget()
+    onPickConfig(copyDisabledRule(entry.spec, entry.spec.id), target, entry.file)
   }
 
-  const cancelTarget = (): void => { pendingEntry.current = undefined; targetIntentRef.current++; setTargetOpen(false) }
-
-  return { templates, toolTemplates, open, targetOpen, targetIntentId: targetIntentRef.current, toolsOnly, openPicker, closePicker, pickTemplate, confirmTarget, cancelTarget }
+  return { templates, toolTemplates, open, target: pending?.entry, toolsOnly, openPicker, closePicker, pickTemplate, confirmTarget, cancelTarget }
 }
 
 export function useTemplateCreate(props: {
@@ -136,12 +122,13 @@ export function useTemplateCreate(props: {
       }
       const createdRuleId = result.value.createdRuleId ?? config.id
       const publication = readPublication(result.value)
-      if (!result.localConflict) onCreated(moduleId, createdRuleId)
+      const entry = store.editorDrafts.rules.get(moduleId)?.entries.find(row => !row.deleted && row.previousId === createdRuleId)
+      if (!result.localConflict && entry) onCreated(moduleId, entry.key)
       if (result.moduleEnableError !== undefined) {
         store.showNotice('error', t('rules.create.enableFailed', { id: moduleId, reason: result.moduleEnableError }))
       } else if (result.refreshError !== undefined) {
         store.showNotice('error', t('rules.create.refreshFailed', { id: moduleId }))
-      } else if (result.localConflict) {
+      } else if (result.localConflict || !entry) {
         store.showNotice('error', t('rules.create.localConflict', { id: moduleId }))
       } else if (publication.pending) {
         store.showNotice('error', `${t('publication.pending')} ${publication.error ?? t('publication.retry')}`)
@@ -171,7 +158,7 @@ export function useTemplateCreate(props: {
     })
   }, [picker, store, t])
   const toolbar = <Button variant="outline" aria-haspopup="dialog"
-    aria-expanded={!picker.toolsOnly && (picker.open || picker.targetOpen)}
+    aria-expanded={!picker.toolsOnly && (picker.open || !!picker.target)}
     aria-label={t('modules.addTemplates')} data-action-hint=""
     onClick={event => picker.openPicker(event.currentTarget)}>{t('modules.addTemplatesButton')}</Button>
   const dialogs = <>
@@ -179,10 +166,10 @@ export function useTemplateCreate(props: {
       INJECTION_POINT_ORDER.includes(template.spec.layer ?? 'pre-step'))}
       toolTemplates={picker.toolsOnly ? picker.toolTemplates : undefined}
       onPick={picker.pickTemplate} onPickTool={pickToolTemplate} onClose={picker.closePicker} />}
-    {picker.targetOpen && <TemplateTargetPicker t={t} modules={targets}
+    {picker.target && <TemplateTargetPicker t={t} template={picker.target} modules={targets}
       existingIds={existingIds}
       newModuleTemplate={BLANK_MODULE_TEMPLATE}
-      onPick={(moduleId, newlyCreated) => picker.confirmTarget({ moduleId, newlyCreated }, undefined, picker.targetIntentId)}
+      onPick={(moduleId, newlyCreated) => picker.confirmTarget({ moduleId, newlyCreated })}
       onCreate={async () => {
         const generation = writeGeneration.current
         const moduleId = await store.createModule()

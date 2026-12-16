@@ -126,6 +126,14 @@
   overflow-wrap: anywhere;
 }
 
+.templateModalItem.templateTarget {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+}
+.templateTarget > span { grid-column: 2; grid-row: 1 / span 2; color: var(--pt-focus); }
+.templateTarget > small { grid-column: 1; }
 .templateModalItem:hover {
   border-color: var(--dsw-alias-border-l3);
   background: var(--dsw-alias-interactive-bg-hover);

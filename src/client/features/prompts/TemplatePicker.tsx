@@ -62,8 +62,8 @@ export function TemplatePicker(props: {
             <h3 id={`${id}-${groupLayer}`}>{layerTitle(groupLayer)}</h3>
             {items.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem} onClick={() => onPick(template)}>
-                <strong>{template.file}</strong>
-                <small>{template.spec.name ?? template.spec.id}</small>
+                <strong>{template.spec.name || template.spec.id}</strong>
+                <small>{template.file}</small>
               </button>
             ))}
           </section>
@@ -74,8 +74,8 @@ export function TemplatePicker(props: {
             {visibleTools.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem}
                 onClick={() => onPickTool(template.spec)}>
-                <strong>{template.file}</strong>
-                <small>{String(template.spec.name ?? template.spec.id ?? '')}</small>
+                <strong>{String(template.spec.name || template.spec.id || template.file)}</strong>
+                <small>{template.file}</small>
               </button>
             ))}
           </section>
@@ -94,6 +94,7 @@ const newModuleIdPreview = (templateId: string, existingIds: readonly string[]):
 
 export function TemplateTargetPicker(props: {
   t: PromptToolTranslate
+  template: PromptConfigTemplateEntry
   modules: readonly TemplateTargetListEntry[]
   existingIds: readonly string[]
   newModuleTemplate: string
@@ -127,14 +128,16 @@ export function TemplateTargetPicker(props: {
   const select = (moduleId: string): void => {
     if (!submitting.current) onPick(moduleId)
   }
-  return <CanvasChoiceDialog t={t} title={t('rules.create.title')} query={query} onQueryChange={setQuery} onClose={onClose}
+  const { spec } = props.template
+  return <CanvasChoiceDialog t={t} title={t('rules.create.title', { name: spec.name || spec.id })} query={query} onQueryChange={setQuery} onClose={onClose}
     onAccept={() => { if (visible.length === 1) select(visible[0]!.id) }}>
     <div className={css.group}>
       {visible.length === 0 && <p role="status">{t(modules.length === 0 ? 'rules.create.none' : 'choice.noMatch')}</p>}
-      {visible.map(module => <button key={module.id} type="button" className={styles.templateModalItem} data-template-target={module.id}
+      {visible.map(module => <button key={module.id} type="button" className={`${styles.templateModalItem} ${styles.templateTarget}`} data-template-target={module.id}
         disabled={busy} onClick={() => select(module.id)}>
-        <strong>{module.name ?? module.id}</strong>
-        <small>{module.id}</small>
+        <strong>{module.name || module.id}</strong>
+        <span>{t('rules.create.insert')}</span>
+        {module.name && module.name !== module.id && <small>{module.id}</small>}
       </button>)}
     </div>
     <section className={css.group} aria-labelledby={id} data-template-new-module>
@@ -145,7 +148,7 @@ export function TemplateTargetPicker(props: {
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" data-template-new-submit disabled={busy}
           aria-label={t('rules.create.submit')} title={t('rules.create.submit')}
-          onClick={() => { void submitNew() }}>{t('rules.create.submitButton')}</Button>
+          onClick={() => { void submitNew() }}>{t('rules.create.submit')}</Button>
       </div>
     </section>
   </CanvasChoiceDialog>

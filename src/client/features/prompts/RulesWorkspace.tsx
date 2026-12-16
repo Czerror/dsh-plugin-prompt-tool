@@ -304,9 +304,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     targets: writableModuleTargets(store.meta.modules).sort((a, b) => a.id.localeCompare(b.id)),
     existingIds: (store.meta.modules ?? []).map(module => module.id),
     onCreated: (moduleId, configKey) => {
-      if (moduleFilter && moduleFilter !== moduleId) browse.moduleFilter = moduleId
-      if (!enabledIds.has(moduleId)) browse.allModules = true
-      select(configIdentityKey({ moduleId, configId: configKey }))
+      if (browse.moduleFilter || !enabledIds.has(moduleId)) browse.moduleFilter = moduleId
+      browse.diagnosticTarget = undefined
+      browse.diagnosticReturn = undefined
+      browse.sidebar = 'rules'
+      const key = configIdentityKey({ moduleId, configId: configKey })
+      created.current = key
+      openRule(key)
     },
   })
   const files = useMemo(() => fields.instructionCards.flatMap(config => {
@@ -352,21 +356,34 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const selectedButton = useRef<HTMLButtonElement>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
-  const lastButton = useRef<HTMLButtonElement | null>(null)
-  const focus = useRef<'list' | 'detail'>(undefined)
+  const created = useRef<string>(undefined)
+  const focus = useRef<'list' | 'detail' | 'action' | 'row'>(undefined)
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
+  const openRule = (key: string): void => {
+    closeRightEditor()
+    if (key !== expanded) saveSelected.current?.()
+    focus.current = 'detail'
+    select(key)
+  }
+  const clearFilters = (): void => {
+    browse.filter = ''
+    browse.viewFilter = 'all'
+    browse.rulesScroll = 0
+  }
+  const filtered = !!query || view !== 'all'
+  const outOfScope = selected && !visibleRows.includes(selected)
+  const empty = !entries.length && !moduleSettings.length && owners.every(owner => owner.draft.loaded)
+  const noActive = !allModules && !moduleFilter && !enabledModules.length
+  const offerTemplate = empty && !filtered && !noActive && !outOfScope
   useLayoutEffect(() => {
     if (browse.moduleNavigation !== undefined && store.meta.layers.length > 0) {
       const moduleId = browse.moduleNavigation
       browse.moduleNavigation = undefined
       if (modules.some(module => module.id === moduleId)) {
-        browse.filter = ''
-        browse.viewFilter = 'all'
         browse.diagnosticTarget = undefined
         dismissDrawer.current?.()
         focus.current = 'list'
-        lastButton.current = null
         changeModuleScope(`module:${moduleId}`)
         return
       }
@@ -375,37 +392,45 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (diagnosticTarget === undefined) handledDiagnostic.current = undefined
     else if (diagnosticKey !== undefined && handledDiagnostic.current !== diagnosticTarget) {
       closeRightEditor()
-      if (expanded !== diagnosticKey) select(diagnosticKey)
-      else {
-        handledDiagnostic.current = diagnosticTarget
-        if (diagnosticTarget.actionId === undefined || (detailHeading.current && getComputedStyle(detailHeading.current).visibility === 'hidden')) {
-          focus.current = 'detail'
-        }
-      }
+      if (expanded !== diagnosticKey) { select(diagnosticKey); return }
+      handledDiagnostic.current = diagnosticTarget
+      focus.current = diagnosticTarget.actionId ? 'action' : 'detail'
     }
     if (!showList) scrollRestored.current = false
     else if (list.current && !scrollRestored.current && entries.length > 0) {
       list.current.scrollTop = browse.rulesScroll ?? 0
       scrollRestored.current = true
     }
-    if (focus.current === 'detail' && detailHeading.current) {
-      if (getComputedStyle(detailHeading.current).visibility === 'hidden') selectedButton.current?.focus()
-      else detailHeading.current.focus({ preventScroll: true })
+    if ((focus.current === 'detail' || focus.current === 'action') && detailHeading.current) {
+      if (showList && getComputedStyle(detailHeading.current).visibility === 'hidden') {
+        closeList(false)
+        return
+      }
+      selectedButton.current?.scrollIntoView({ block: 'nearest' })
+      const selector = focus.current === 'action' ? '[data-node-inspector] h3' : '[data-rule-id] [data-rule-drawer-trigger]'
+      const target = workspace.current?.querySelector<HTMLElement>(selector)
+      ;(target?.getClientRects().length ? target : detailHeading.current).focus({ preventScroll: true })
       focus.current = undefined
-    } else if (focus.current === 'list') {
-      (lastButton.current?.isConnected && lastButton.current.getClientRects().length ? lastButton.current : workspaceHeading.current)?.focus({ preventScroll: true })
+    } else if (focus.current === 'list' || focus.current === 'row') {
+      const row = focus.current === 'row' && selectedButton.current
+      if (row) row.scrollIntoView({ block: 'nearest' })
+      ;(row || workspaceHeading.current)?.focus({ preventScroll: true })
       focus.current = undefined
     }
   })
   const changeModuleScope = (value: string, ruleKey?: string): void => {
     const nextModule = value.startsWith('module:') ? value.slice('module:'.length) : undefined
     const nextAll = value !== 'active'
-    if (nextModule !== undefined) closeRightEditor()
+    if (nextModule !== undefined) {
+      clearFilters()
+      closeRightEditor()
+      browse.diagnosticTarget = undefined
+      browse.diagnosticReturn = undefined
+    }
     const leavesRule = expanded !== undefined && nextModule !== undefined && selectedRuleIdentity(expanded)?.[0] !== nextModule
     if (leavesRule || (ruleKey !== undefined && selected?.entry.key !== ruleKey)) saveSelected.current?.()
     if (!showList || ruleKey !== undefined) {
       focus.current = ruleKey === undefined ? 'list' : 'detail'
-      lastButton.current = null
     }
     browse.moduleFilter = nextModule
     browse.allModules = nextAll
@@ -422,8 +447,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const openList = (): void => {
     saveSelected.current?.()
-    lastButton.current = selectedButton.current
-    focus.current = 'list'
+    closeSettings(false)
+    focus.current = 'row'
     setSidebar('rules')
   }
   const closeList = (restoreFocus: boolean): void => {
@@ -543,13 +568,23 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </aside>
     <div id={listPaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={!showList}>
     <div className={css.ruleListHeader}>
-      <h2 ref={workspaceHeading} tabIndex={-1} className={css.workspaceHeading}>{t('rules.list')}</h2>
-      {create.toolbar}
+      <h2 ref={workspaceHeading} tabIndex={-1} className={css.workspaceHeading}>
+        {moduleFilter ? <button type="button" className={css.moduleFilter} data-overflow-hint=""
+          aria-label={t('rules.clearModule', { name: moduleNames.get(moduleFilter) ?? moduleFilter })} onClick={() => changeModuleScope('all')}>
+          <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
+        </button> : t('rules.list')}
+      </h2>
+      {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
     <div className={css.ruleFilters}>
-      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter} onChange={event => changeFilter(event.target.value)} />
+      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter}
+        onChange={event => changeFilter(event.target.value)} onKeyDown={event => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query || visibleRows.length !== 1) return
+          event.preventDefault()
+          openRule(visibleRows[0]!.key)
+        }} />
       {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
         rows={visibleRows} owners={owners} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
       <div className={css.ruleLayerFilter}>
@@ -565,6 +600,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
+    {outOfScope && <div className={css.scopeFeedback}>
+      <span>{t('rules.outsideFilter')}</span>
+      <Button variant="outline" onClick={() => {
+        clearFilters()
+        if (!enabledIds.has(selected.moduleId)) browse.allModules = true
+        focus.current = 'row'
+        browse.publish()
+      }}>{t(created.current === selected.key ? 'rules.showCreated' : 'rules.returnCurrent')}</Button>
+    </div>}
     {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
       const invalid = hasRuleFields(draft)
       if (!draft.error && !draft.pending && !draft.retryCreate && !draft.remote && !draft.publicationPending && !draft.activationPending && !invalid) return null
@@ -618,13 +662,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {startsGroup && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
           <div className={css.ruleRow}>
             <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
-              onClick={event => {
-                closeRightEditor()
-                if (key !== expanded) saveSelected.current?.()
-                lastButton.current = event.currentTarget
-                focus.current = 'detail'
-                select(key)
-              }}>
+              onClick={() => openRule(key)}>
               <strong data-hint-text>{name}</strong>
               <small data-enabled={!unsaved && entry.value.enabled !== false} data-unsaved={unsaved || undefined}>
                 {t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}
@@ -653,7 +691,16 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         </li>
       })}
     </ul>}
-    {entries.length === 0 && moduleSettings.length === 0 && owners.every(owner => owner.draft.loaded) && <p>{t('rules.noMatch')}</p>}
+    {empty && !outOfScope && <div className={css.scopeFeedback}>
+      <span>{t(filtered ? 'rules.noMatch' : noActive ? 'rules.noActive' : 'rules.noRules')}</span>
+      {filtered ? <Button variant="outline" onClick={() => {
+        clearFilters()
+        focus.current = 'list'
+        browse.publish()
+      }}>{t('rules.clearFilters')}</Button>
+        : noActive ? <Button variant="outline" onClick={() => changeModuleScope('all')}>{t('rules.viewAll')}</Button>
+          : create.toolbar}
+    </div>}
     {props.beforeCards}
     {moduleSettings.length > 0 && <section className={css.settingsGroup}>
       <h3 className={css.groupHeading}>{t('rules.settings')}</h3>
