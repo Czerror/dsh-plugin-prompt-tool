@@ -10,7 +10,8 @@ import { createTemplateRuleWriter } from '../../src/client/data/template-rule-wr
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
-import { planRuleBatch } from '../../src/client/data/rule-batch.ts'
+import { planRuleBatch, ruleBatchProgress } from '../../src/client/data/rule-batch.ts'
+import { acceptPublication } from '../../src/client/data/resource-track.ts'
 import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
 
@@ -409,6 +410,17 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   assert.equal(peer.enabled, false)
   assert.equal(untouched.name, undefined)
   assert.equal(draft.entries[2].value.name, 'unsubmitted')
+
+  const owners = [{ moduleId: 'module-a', draft }]
+  const receipt = { enabled: false, total: 2, members: new Map([['module-a', { keys: target, ids: [saved.id, peer.id] }]]) }
+  acceptPublication(draft, { persisted: true, publicationError: 'pending' })
+  const pending = ruleBatchProgress(receipt, owners)
+  assert.deepEqual([pending.saved, pending.pending], [2, 2])
+  editor.setEnabled(new Set([first.key]), true)
+  assert.equal(await editor.submitRule(first.key), true)
+  const after = ruleBatchProgress({ ...receipt, members: pending.remaining }, owners)
+  assert.deepEqual([after.saved, after.unsaved, after.pending], [2, 0, 0])
+  assert.equal(readModuleRules(dir).rules[0].enabled, true)
 })
 
 test('批量启停只提交可改且状态有变化的筛选项，互斥冲突和隐藏赢家不被覆盖', () => {

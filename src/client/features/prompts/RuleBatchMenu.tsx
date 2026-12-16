@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { batchSize, includeRule, planRuleBatch, type RuleBatch } from '../../data/rule-batch.ts'
+import { batchSize, includeRule, planRuleBatch, ruleBatchProgress, type BatchReceipt, type RuleBatch } from '../../data/rule-batch.ts'
 import type { ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import type { ModuleFactsPort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -8,31 +8,8 @@ import { Menu, type MenuEntry } from '../../ui/Menu.tsx'
 import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import css from './rules.module.css'
 
-type BatchReceipt = {
-  enabled: boolean
-  selection?: string
-  total: number
-  members: Map<string, { keys: Set<string>; ids: string[] }>
-}
-
 function batchResult(receipt: BatchReceipt, owners: readonly ModuleRuleEditor[], t: PromptToolTranslate) {
-  const remaining = new Map(receipt.members)
-  let unsaved = 0, unknown = 0, pending = 0, busy = false, failed = false
-  for (const { draft, moduleId } of owners) {
-    const member = receipt.members.get(moduleId)
-    if (!member) continue
-    const { keys, ids } = member
-    if (draft.saving?.target === keys) { busy = true; continue }
-    if (draft.pending?.target === keys) { unknown += ids.length; continue }
-    const matches = new Set(draft.saved.filter(rule => (rule.enabled !== false) === receipt.enabled).map(rule => rule.id))
-    const missing = ids.filter(id => !matches.has(id)).length
-    unsaved += missing
-    if (draft.publicationPending) pending += ids.length - missing
-    if (!missing && !draft.publicationPending) remaining.delete(moduleId)
-    else if (draft.retrySave?.target === keys || draft.remote) failed = true
-  }
-  const saved = receipt.total - unsaved - unknown
-  const clean = !busy && !unknown && !pending && !failed
+  const { saved, unsaved, pending, unknown, busy, clean, remaining } = ruleBatchProgress(receipt, owners)
   const text = busy ? t('rules.saving') : [
     t('rules.batchSaved', { count: saved }),
     unsaved ? t('rules.batchUnsaved', { count: unsaved }) : '',
@@ -52,12 +29,12 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   onEdit?: () => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const [receipt, setReceipt] = useState<BatchReceipt>()
+  const [receipt, setReceipt] = useState<BatchReceipt & { selection?: string }>()
   const result = receipt && batchResult(receipt, owners, t)
   useLayoutEffect(() => {
     if (!receipt || !result) return
     if (result.clean && receipt.selection !== selection) setReceipt(undefined)
-    else if (result.remaining.size < receipt.members.size) setReceipt({ ...receipt, members: result.remaining })
+    else if (result.remaining !== receipt.members) setReceipt({ ...receipt, members: result.remaining })
   }, [receipt, result, selection])
   useEffect(() => {
     if (!result?.clean) return
