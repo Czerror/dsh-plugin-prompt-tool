@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { HintTooltip } from './HintTooltip.tsx'
 import { IconCloseFillRegular } from './icons.tsx'
 import styles from './controls.module.css'
@@ -32,6 +32,17 @@ export function TagInput(props: TagInputProps): ReactNode {
   const [draft, setDraft] = useState('')
   const composing = useRef(false)
   const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const focusAfterRemoval = useRef<number>(undefined)
+  useLayoutEffect(() => {
+    const index = focusAfterRemoval.current
+    if (index === undefined) return
+    focusAfterRemoval.current = undefined
+    const buttons = list.current?.querySelectorAll('button')
+    const target = buttons?.[Math.min(index, buttons.length - 1)] ?? input.current
+    target?.focus()
+  }, [value])
+
   const tags = typeof value === 'string' ? value.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0) : value
 
   const change = (next: string[]) => {
@@ -93,13 +104,14 @@ export function TagInput(props: TagInputProps): ReactNode {
           data-action-hint={props.inlineLabel ? '' : undefined}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
+            if (compactList && event.detail === 0) focusAfterRemoval.current = index
             remove(tag)
-            if ((props.inlineLabel || compactList) && event.detail === 0) input.current?.focus()
+            if (props.inlineLabel && event.detail === 0) input.current?.focus()
           }}><IconCloseFillRegular /></button>
       )}
     </span>
   ))
-  if (compactList) return <div className={styles.tagList} data-disabled={disabled ? '' : undefined}>{editor}{chips}</div>
+  if (compactList) return <div ref={list} className={styles.tagList} data-disabled={disabled ? '' : undefined}>{editor}{chips}</div>
   const control = <div className={styles.tagInput} data-disabled={disabled ? '' : undefined}>{chips}{editor}</div>
   const field = (
     <div className={props.inlineLabel ? styles.inlineTags : styles.settingRowStack}>
