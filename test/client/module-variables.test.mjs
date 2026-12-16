@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isolatedHome } from '../fixtures/host-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication, saveModuleVariables, saveVariableRows, variableRow, variablesDirty } from '../../src/client/data/module-variables.ts'
@@ -55,14 +58,22 @@ test('变量 bridge 拒绝保留旧基线；已保存但发布失败只确认请
 
 test('改名留空或重名保留原键，其他行可保存空串和新值', async () => {
   const original = { first: 'before', second: 'before', empty: 'before', name: 'before' }
+  const { moduleRoot } = isolatedHome('pt-row-save-')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { readModuleVariables, editModuleVariables } = await import('../../src/host/module-variables.ts')
+  const dir = join(moduleRoot, 'module-a')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', variables: original }))
+  restoreModuleRules(dir)
   const draft = createVariablesDraft('module')
-  await readVariablesDraft('module-a', draft, async () => result(original), t)
+  const request = async ({ scope, variables, expectedRevisions }) => ({ ok: true, value: variables
+    ? editModuleVariables(dir, { scope, values: variables, expectedRevisions }) : readModuleVariables(dir) })
+  await readVariablesDraft('module-a', draft, request, t)
   const [first, second, empty, name] = draft.rows
   draft.rows = [{ ...first, name: '', value: 'first draft' }, { ...second, name: 'name' },
     { ...empty, value: '' }, { ...name, value: 'after' }, variableRow('', 'new draft')]
-  const outgoing = []
-  await saveVariableRows('module-a', draft, draft.rows, draft.enabled, async body => { outgoing.push(body); return result(body.variables) }, t)
-  assert.deepEqual(outgoing[0].variables, { first: 'before', second: 'before', empty: '', name: 'after' })
+  await saveVariableRows('module-a', draft, draft.rows, draft.enabled, request, t)
+  assert.deepEqual(readModuleVariables(dir).module, { first: 'before', second: 'before', empty: '', name: 'after' })
   assert.equal(variablesDirty(draft), true)
   assert.deepEqual(draft.rows.map(row => row.value), ['first draft', 'before', '', 'after', 'new draft'])
 })

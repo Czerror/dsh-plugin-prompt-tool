@@ -38,6 +38,7 @@ interface RuleCanvasProps {
   instructionFiles?: readonly CanvasInstructionFile[]
   activeInstructionId?: string
   selectedNodeId?: string
+  revealToken?: object
   hasStoredView?: boolean
   edges?: readonly RuleCanvasEdge[]
   previewEdge?: RuleCanvasEdge
@@ -305,7 +306,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
   const firstFit = useRef(!props.hasStoredView)
   const userAdjustedView = useRef(Boolean(props.hasStoredView))
   const fitIncludedFiles = useRef(false)
-  const previousTarget = useRef<{ id?: string; ruleId?: string; area?: CanvasArea; positions?: RuleCanvasView['positions'] }>({})
+  const previousTarget = useRef<{ id?: string; ruleId?: string; area?: CanvasArea; positions?: RuleCanvasView['positions']; revealToken?: object }>({})
   const [instructionColumns, setInstructionColumns] = useState<number>()
   const columns = instructionColumns ?? clamp(Math.floor(((area?.stageWidth ?? 0) - 2 * CANVAS_GAP + FILE_GAP) / (FILE_WIDTH + FILE_GAP)), 1, 3)
   const fileNodes = useMemo(() => props.instructionFiles
@@ -524,15 +525,17 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const id = props.activeInstructionId !== undefined ? `instruction:${props.activeInstructionId}` : selectedNodeId
     const previous = previousTarget.current
     const positions = props.view.positions
-    if (id === previous.id && selectedNodeId === previous.ruleId && area === previous.area && positions === previous.positions) return
+    const requested = props.revealToken !== undefined && props.revealToken !== previous.revealToken
+    if (id === previous.id && selectedNodeId === previous.ruleId && area === previous.area && positions === previous.positions
+      && props.revealToken === previous.revealToken) return
     if (stage.current?.closest('[inert]')) return
-    previousTarget.current = { id, ruleId: selectedNodeId, area, positions }
+    previousTarget.current = { id, ruleId: selectedNodeId, area, positions, revealToken: props.revealToken }
     const restoring = !id || id === previous.id || (!previous.area && userAdjustedView.current)
       || (props.activeInstructionId === undefined && previous.id?.startsWith('instruction:') && previous.ruleId === id)
     let node = id ? nodeAnchor(id) : undefined
-    if (restoring) {
+    if (restoring && !requested) {
       if (revealFocus(document.activeElement) || area === previous.area) return
-      if (!node || !previous.area || !nodeVisible(node, props.view, previous.area.spaces)) {
+      if (!node || (previous.area && !nodeVisible(node, props.view, previous.area.spaces))) {
         const visible = (item: RuleCanvasNode) => nodeVisible(item, props.view, area.spaces)
         if (props.nodes.some(visible) || fileNodes.some(visible)) return
       }
@@ -540,9 +543,9 @@ export function RuleCanvas(props: RuleCanvasProps) {
     }
     if (!node) return
     const switchingNodes = previous.id === previous.ruleId && previous.id !== undefined && previous.id !== id && id === selectedNodeId
-    const next = revealCanvasNode(node, props.view, area.spaces, restoring || switchingNodes)
+    const next = revealCanvasNode(node, props.view, area.spaces, requested || restoring || switchingNodes)
     if (next !== props.view) props.onViewChange(next)
-  }, [area, columns, fileNodes, fit, nodeAnchor, revealFocus, selectedNodeId, props.activeInstructionId, props.instructionFiles, props.nodes, props.onViewChange, props.view])
+  }, [area, columns, fileNodes, fit, nodeAnchor, revealFocus, selectedNodeId, props.revealToken, props.activeInstructionId, props.instructionFiles, props.nodes, props.onViewChange, props.view])
   const focusedNodeId = props.activeInstructionId === undefined ? selectedNodeId : undefined
   const edgeGeometry = useMemo(() => {
     if (!props.edges?.length) return null

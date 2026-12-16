@@ -126,6 +126,16 @@
   overflow-wrap: anywhere;
 }
 
+.templateGroup { row-gap: 2px; }
+.templateGroup .templateModalItem {
+  gap: 1px;
+  padding: 7px 9px;
+  border-color: transparent;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+}
+.templateGroup .templateModalItem:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.templateGroup .templateModalItem:focus-visible { outline-offset: -2px; }
 .templateModalItem.templateTarget {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -317,18 +327,10 @@
 .inlineTags [role=alert] { grid-column: 1 / -1; }
 
 
-.configHeaderActions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 0 0 auto;
-  margin-left: auto;
-}
 .configMeta { font: 12px/18px system-ui, sans-serif; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .chevron { flex: none; color: var(--dsw-alias-label-secondary); transition: transform 150ms ease-in-out; }
 .chevronOpen { transform: rotate(180deg); }
 
-.configActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 
 .configForm {
   display: flex;
@@ -457,30 +459,11 @@
   outline-offset: 2px;
 }
 
-@container workspace (max-width: 620px) {
-  .configActions { width: 100%; }
-  .configActions { justify-content: flex-end; }
-}
-
 
 @media (prefers-reduced-motion: reduce) {
   .chevron { transition: none; animation: none; }
 }
 
-
-.variableRow {
-  display: grid;
-  grid-template-columns: min(30%, 12rem) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 8px;
-}
-.variableRow .configInput { field-sizing: fixed; width: 100%; min-width: 0; max-width: none; }
-.variableRow .configFieldError { grid-column: 1 / -1; }
-@container variables (max-width: 380px) {
-  .variableRow { grid-template-columns: minmax(0, 1fr) auto; }
-  .variableRow > button { grid-column: 2; grid-row: 1; }
-  .variableRow > input + input { grid-column: 1 / -1; }
-}
 
 .configFieldError,
 .confirmError { margin: 0; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary)); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
@@ -496,7 +479,6 @@
   .dialogClose,
   .configEnable,
   .menuSelectTrigger { min-width: 44px; min-height: 44px; }
-  .configHeaderActions { flex-wrap: wrap; }
 }
 
 @media (forced-colors: active) {

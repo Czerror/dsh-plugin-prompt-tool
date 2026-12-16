@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isolatedHome } from '../fixtures/host-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
@@ -361,6 +364,48 @@ test('rules bridge: queued save and in-flight read survive leaving the view with
   assert.equal(await loading, true)
   assert.equal(delayed.draft.loaded, true)
   assert.equal(delayed.draft.revisions.rules.alpha, 'read-after-leave')
+})
+
+test('批量写入遇到版本冲突，重读确认后仅重试原目标，保留其他草稿', async () => {
+  const { moduleRoot } = isolatedHome('pt-batch-retry-')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
+  const dir = join(moduleRoot, 'module-a')
+  mkdirSync(dir, { recursive: true })
+  const original = { id: 'first', then: [{ id: 'reply', kind: 'stream-output' }] }
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', capabilities: [{ use: 'plugin.rules' }], rules: [original, beta] }))
+  restoreModuleRules(dir)
+  const request = ({ edits, expectedRevisions }) => {
+    try {
+      const saved = edits ? editModuleRules(dir, { edits, expectedRevisions }) : readModuleRules(dir)
+      return { ok: true, value: { ...saved, meta: getRuleEditorMeta() } }
+    } catch (error) {
+      if (error.code !== 'rules-conflict') throw error
+      return { ok: false, code: error.code, message: error.message }
+    }
+  }
+  const { editor, draft } = harness(request)
+  assert.equal(await editor.load(), true)
+  const [first, second] = draft.entries
+  const target = new Set([first.key])
+  const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
+    edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
+  rename('concurrent')
+  editor.patch(second.key, { ...second.value, name: 'unsubmitted' })
+  editor.setEnabled(target, false)
+  assert.equal(await editor.submit({ target }), false)
+  assert.equal(draft.errorCode, 'rules-conflict')
+  assert.equal(await editor.retry(), false)
+  assert.equal(readModuleRules(dir).rules[0].name, 'concurrent')
+  rename()
+  assert.equal(await editor.retry(), true)
+  assert.equal(editor.retryKind, 'save')
+  assert.ok(draft.error)
+  assert.equal(await editor.retry(), true)
+  const [saved, untouched] = readModuleRules(dir).rules
+  assert.equal(saved.enabled, false)
+  assert.equal(untouched.name, undefined)
+  assert.equal(draft.entries[1].value.name, 'unsubmitted')
 })
 
 test('批量启停只提交可改且状态有变化的筛选项，互斥冲突和隐藏赢家不被覆盖', () => {

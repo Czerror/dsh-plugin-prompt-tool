@@ -18,6 +18,15 @@ const TEMPLATE_LAYER_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'subagent-end': 'templates.layer.subagent-end',
 }
 
+function templateLabel(file: string, name: unknown, id: unknown): ReactNode {
+  const title = String(name || id || file)
+  const meta = [file, id].filter(item => item && item !== title).join(' · ')
+  return <>
+    <strong>{title}</strong>
+    {meta && <small>{meta}</small>}
+  </>
+}
+
 export function TemplatePicker(props: {
   t: PromptToolTranslate
   templates: PromptConfigTemplateEntry[]
@@ -58,24 +67,22 @@ export function TemplatePicker(props: {
       }}>
         {visible.length === 0 && visibleTools.length === 0 && <p role="status">{t('choice.noMatch')}</p>}
         {[...groups.entries()].map(([groupLayer, items]) => (
-          <section key={groupLayer} className={css.group} aria-labelledby={`${id}-${groupLayer}`}>
+          <section key={groupLayer} className={`${css.group} ${styles.templateGroup}`} aria-labelledby={`${id}-${groupLayer}`}>
             <h3 id={`${id}-${groupLayer}`}>{layerTitle(groupLayer)}</h3>
             {items.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem} onClick={() => onPick(template)}>
-                <strong>{template.spec.name || template.spec.id}</strong>
-                <small>{template.file}</small>
+                {templateLabel(template.file, template.spec.name, template.spec.id)}
               </button>
             ))}
           </section>
         ))}
         {visibleTools.length > 0 && (
-          <section className={css.group} aria-labelledby={`${id}-tools`}>
+          <section className={`${css.group} ${styles.templateGroup}`} aria-labelledby={`${id}-tools`}>
             <h3 id={`${id}-tools`}>{toolsTitle}</h3>
             {visibleTools.map((template) => (
               <button key={template.file} type="button" className={styles.templateModalItem}
                 onClick={() => onPickTool(template.spec)}>
-                <strong>{String(template.spec.name || template.spec.id || template.file)}</strong>
-                <small>{template.file}</small>
+                {templateLabel(template.file, template.spec.name, template.spec.id)}
               </button>
             ))}
           </section>
@@ -131,7 +138,7 @@ export function TemplateTargetPicker(props: {
   const { spec } = props.template
   return <CanvasChoiceDialog t={t} title={t('rules.create.title', { name: spec.name || spec.id })} query={query} onQueryChange={setQuery} onClose={onClose}
     onAccept={() => { if (visible.length === 1) select(visible[0]!.id) }}>
-    <div className={css.group}>
+    <div className={`${css.group} ${styles.templateGroup}`}>
       {visible.length === 0 && <p role="status">{t(modules.length === 0 ? 'rules.create.none' : 'choice.noMatch')}</p>}
       {visible.map(module => <button key={module.id} type="button" className={`${styles.templateModalItem} ${styles.templateTarget}`} data-template-target={module.id}
         disabled={busy} onClick={() => select(module.id)}>

@@ -125,7 +125,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const [orderFeedback, setOrderFeedback] = useState('')
   const modules = store.meta.modules ?? []
-  const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name || module.id])), [modules])
+  const moduleNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const { name, id } of modules) counts.set(name || id, (counts.get(name || id) ?? 0) + 1)
+    return new Map(modules.map(({ name, id }) =>
+      [id, name && name !== id && counts.get(name)! > 1 ? `${name} · ${id}` : name || id]))
+  }, [modules])
   const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
   const enabledModules = modules.filter(module => module.enabled === true)
   const enabledIds = new Set(enabledModules.map(module => module.id))
@@ -181,7 +186,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     browse.filter = value
     browse.publish()
   }
+  const created = useRef<string>(undefined)
   const select = (key: string | undefined): void => {
+    if (key !== created.current) created.current = undefined
     if (key !== expanded) setSettingsSelection(undefined)
     browse.expanded = key
     browse.publish()
@@ -227,6 +234,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticRow = rows.find(row => row.key === diagnosticKey)
   if (diagnosticRow && !entries.includes(diagnosticRow)) entries.push(diagnosticRow)
   entries.sort((a, b) => (orderByIdentity.get(a.identity)?.index ?? Number.MAX_SAFE_INTEGER) - (orderByIdentity.get(b.identity)?.index ?? Number.MAX_SAFE_INTEGER))
+  const ruleNames = new Map<string, Map<string, number>>()
+  if (showList) for (const { moduleId, entry } of entries) {
+    const name = entry.value.name || entry.value.id
+    const sources = ruleNames.get(name)
+    if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
+    else sources.set(moduleId, (sources.get(moduleId) ?? 0) + 1)
+  }
   const settingsModule = settingsSelection?.owner === store.editorDrafts && props.renderModuleSettings
     ? enabledModules.find(module => module.id === settingsSelection.moduleId && (!moduleFilter || module.id === moduleFilter)
       && module.broken === undefined && module.renderable !== false
@@ -246,14 +260,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const visible = missing.filter(layer => !query || name.includes(query)
       || props.layerCards?.(layer, module.id)?.some((card) => card.kind !== 'param'
         && isModuleSettingsCard(card, toolSettingsDeclared(module)) && card.searchText.includes(query)))
-    return visible.length === 0 ? [] : [{ moduleId: module.id, name: module.name || module.id, layers: visible }]
+    return visible.length === 0 ? [] : [{ moduleId: module.id, name: moduleNames.get(module.id), layers: visible }]
   })
   const pendingKeys = new Map<string, Set<string>>()
-  for (const { moduleId, draft } of owners) {
-    if (!draft.error && !draft.pending && !draft.saving) continue
+  if (showList) for (const { moduleId, draft } of owners) {
     const saved = new Map(draft.saved.map(rule => [rule.id, rule.enabled !== false]))
     for (const entry of draft.entries) {
-      if (entry.previousId !== null && saved.get(entry.previousId) !== (entry.value.enabled !== false)) {
+      if (entry.previousId === null || saved.get(entry.previousId) !== (entry.value.enabled !== false) || hasRuleFields(draft, entry.key)) {
         includeRule(pendingKeys, moduleId, entry.key)
       }
     }
@@ -356,7 +369,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const selectedButton = useRef<HTMLButtonElement>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
-  const created = useRef<string>(undefined)
   const focus = useRef<'list' | 'detail' | 'action' | 'row'>(undefined)
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
@@ -375,7 +387,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const outOfScope = selected && !visibleRows.includes(selected)
   const empty = !entries.length && !moduleSettings.length && owners.every(owner => owner.draft.loaded)
   const noActive = !allModules && !moduleFilter && !enabledModules.length
-  const offerTemplate = empty && !filtered && !noActive && !outOfScope
+  const showReturn = outOfScope && (!empty || created.current === selected.key)
+  const offerTemplate = empty && !filtered && !noActive && !showReturn
+  const enteringModule = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    if (!moduleFilter || enteringModule.current !== moduleFilter || !owners.every(owner => owner.draft.loaded)) return
+    enteringModule.current = undefined
+    if (empty && filtered) {
+      clearFilters()
+      browse.publish()
+    }
+  })
   useLayoutEffect(() => {
     if (browse.moduleNavigation !== undefined && store.meta.layers.length > 0) {
       const moduleId = browse.moduleNavigation
@@ -421,8 +443,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const changeModuleScope = (value: string, ruleKey?: string): void => {
     const nextModule = value.startsWith('module:') ? value.slice('module:'.length) : undefined
     const nextAll = value !== 'active'
+    enteringModule.current = ruleKey === undefined ? nextModule : undefined
     if (nextModule !== undefined) {
-      clearFilters()
+      if (ruleKey !== undefined) clearFilters()
+      browse.rulesScroll = 0
       closeRightEditor()
       browse.diagnosticTarget = undefined
       browse.diagnosticReturn = undefined
@@ -600,10 +624,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
-    {outOfScope && <div className={css.scopeFeedback}>
+    {showReturn && <div className={css.scopeFeedback}>
       <span>{t('rules.outsideFilter')}</span>
       <Button variant="outline" onClick={() => {
         clearFilters()
+        created.current = undefined
         if (!enabledIds.has(selected.moduleId)) browse.allModules = true
         focus.current = 'row'
         browse.publish()
@@ -611,6 +636,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>}
     {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
       const invalid = hasRuleFields(draft)
+      const editingId = selected?.draft === draft && draft.fields.get(selected.entry.key + ':id')?.error
       if (!draft.error && !draft.pending && !draft.retryCreate && !draft.remote && !draft.publicationPending && !draft.activationPending && !invalid) return null
       const feedback = ruleFeedback(draft, editor, t)
       return <div key={id}>
@@ -628,7 +654,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {(rulesDirty(draft) || draft.remote) && <Button variant="outline" disabled={draft.busy !== undefined}
             aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
         </div>}
-        {invalid && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
+        {invalid && !editingId && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
       </div>
     })}
     {order.error && <p role="alert" className={css.error}>{order.error}</p>}
@@ -657,13 +683,18 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const unsaved = pendingKeys.get(id)?.has(entry.key)
         const state = t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
         const startsGroup = entries[index - 1]?.moduleId !== id
+        const endsGroup = entries[index + 1]?.moduleId !== id
+        const sources = ruleNames.get(name)!
+        const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleNames.get(id) || sources.size > 1)
+        const repeated = sources.get(id)! > 1
+        const label = repeated ? `${name} · ${entry.value.id}` : name
         return <li key={key} data-module-id={id}
-          data-group-start={startsGroup || undefined} data-group-end={entries[index + 1]?.moduleId !== id || undefined}>
-          {startsGroup && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
+          data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
+          {heading && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
           <div className={css.ruleRow}>
-            <button type="button" data-overflow-hint="" aria-label={`${t('rules.editNamed', { name })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
+            <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
               onClick={() => openRule(key)}>
-              <strong data-hint-text>{name}</strong>
+              <strong data-hint-text>{name}{repeated && <span className={css.ruleDisambiguator} data-hint-text>{entry.value.id}</span>}</strong>
               <small data-enabled={!unsaved && entry.value.enabled !== false} data-unsaved={unsaved || undefined}>
                 {t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}
               </small>
@@ -691,14 +722,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         </li>
       })}
     </ul>}
-    {empty && !outOfScope && <div className={css.scopeFeedback}>
-      <span>{t(filtered ? 'rules.noMatch' : noActive ? 'rules.noActive' : 'rules.noRules')}</span>
-      {filtered ? <Button variant="outline" onClick={() => {
+    {empty && !showReturn && <div className={css.scopeFeedback}>
+      <span>{t(noActive ? 'rules.noActive' : filtered ? 'rules.noMatch' : 'rules.noRules')}</span>
+      {noActive ? <Button variant="outline" onClick={() => {
         clearFilters()
-        focus.current = 'list'
-        browse.publish()
-      }}>{t('rules.clearFilters')}</Button>
-        : noActive ? <Button variant="outline" onClick={() => changeModuleScope('all')}>{t('rules.viewAll')}</Button>
+        changeModuleScope('all')
+      }}>{t('rules.viewAll')}</Button>
+        : filtered ? <Button variant="outline" onClick={() => {
+          clearFilters()
+          focus.current = 'list'
+          browse.publish()
+        }}>{t('rules.clearFilters')}</Button>
           : create.toolbar}
     </div>}
     {props.beforeCards}

@@ -66,7 +66,7 @@
 .canvasIdentity:hover { background: var(--pt-hover); }
 .canvasIdentity[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-text); }
 .canvasIdentity:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
-.canvasIdentity > span, .canvasIdentity strong, .ruleChoice strong, .groupHeading span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvasIdentity > span, .canvasIdentity strong, .ruleChoice strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvasIdentity strong { max-inline-size: 24rem; color: var(--pt-text); font: 400 14px/22px var(--dsw-font-family, system-ui, sans-serif); }
 .canvasIdentity > span { max-inline-size: 15rem; padding-inline-start: 10px; border-inline-start: 0.5px solid var(--pt-border-strong); }
 .canvasIdentity svg { flex: none; }
@@ -139,6 +139,8 @@
 .moduleState[data-enabled=true] { color: var(--pt-success); background: color-mix(in srgb, var(--pt-success) 10%, var(--pt-panel)); }
 .canvasStates .pausedState { color: var(--pt-warn); background: color-mix(in srgb, var(--pt-warn) 10%, var(--pt-panel)); }
 .canvasSaveState::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; border-radius: 50%; corner-shape: round; background: var(--pt-warn); }
+button.canvasSaveState { justify-self: start; border: 0; padding: 2px 0; min-block-size: 24px; background: transparent; font: inherit; color: var(--pt-warn); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
 .canvasSaveState[data-clean]::before { background: var(--pt-success); }
 .commandCluster { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; min-block-size: 44px; max-inline-size: 100%; margin-inline-start: auto; padding: 4px 6px; }
 .ruleEnable { display: inline-flex; align-items: center; gap: 6px; padding-inline: 4px 6px; min-block-size: 28px; white-space: nowrap; cursor: pointer; }
@@ -417,11 +419,12 @@
   border-inline: 0.5px solid var(--pt-border);
   background: var(--dsw-alias-bg-layer-1);
 }
-.ruleList > li[data-group-start] { padding-block-start: 0; border-block-start: 0.5px solid var(--pt-border); border-start-start-radius: 8px; border-start-end-radius: 8px; }
+.ruleList > li[data-group-start] { padding-block-start: 4px; border-block-start: 0.5px solid var(--pt-border); border-start-start-radius: 8px; border-start-end-radius: 8px; }
 .ruleList > li[data-group-end] { padding-block-end: 4px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .ruleList > li[data-group-end] + li { margin-block-start: 6px; }
 .ruleList > li:nth-child(n + 33):not([data-group-start]) { content-visibility: auto; contain-intrinsic-block-size: auto 36px; }
-.settingsGroup { border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); }
+.settingsGroup { min-inline-size: 0; border-block-start: 0.5px solid var(--pt-border); }
+.settingsGroup .groupHeading { border: 0; background: transparent; color: var(--pt-muted); font-size: 12px; }
 .groupHeading {
   display: flex;
   align-items: center;
@@ -438,7 +441,7 @@
   overflow-wrap: anywhere;
 }
 .groupHeading { border-block-end: 0.5px solid var(--pt-border); }
-.ruleList .groupHeading { margin: 0 -4px 4px; }
+.ruleList .groupHeading { margin: -4px -4px 4px; }
 .ruleRow { display: flex; align-items: center; border-radius: 5px; }
 .ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
 .ruleRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -446,6 +449,7 @@
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 0; }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
+.ruleDisambiguator { display: block; font-size: 12px; line-height: 16px; color: var(--pt-muted); white-space: normal; overflow-wrap: anywhere; }
 .ruleList .ruleChoice small { font-size: 11px; line-height: 16px; }
 .ruleList .ruleChoice small[data-unsaved] { color: var(--pt-warn); }
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }
@@ -511,6 +515,8 @@
 }
 .headerFields > div > span:first-child { font: inherit; color: var(--pt-muted); overflow-wrap: anywhere; }
 .headerFields > div > p { grid-column: 2; color: var(--pt-muted); }
+.headerFields > div > p[role=alert] { color: var(--pt-danger); }
+.headerFields input[aria-invalid=true]:not([type=radio]) { border-color: var(--pt-danger); }
 .headerFields :is(input:not([type=radio]), button[aria-haspopup]) {
   inline-size: 100%;
   max-inline-size: 100%;
@@ -654,7 +660,7 @@
 .libraryGroup > div { display: grid; gap: 2px; }
 .libraryGroup h4 { margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 500; color: var(--pt-muted); }
 .librarySection { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
-.librarySection button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-block-size: 31px; padding: 4px 2px; border: 0; border-radius: var(--dsw-radius-xs, 4px); background: transparent; color: var(--pt-muted); font: 400 13px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; cursor: pointer; }
+.librarySection button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-block-size: 31px; padding: 4px 2px; border: 0; border-radius: 5px; background: transparent; color: var(--pt-muted); font: 400 13px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; cursor: pointer; }
 .librarySection button:hover { background: var(--pt-hover); color: var(--pt-text); }
 .librarySection button[aria-pressed=true] { background: var(--pt-segment); box-shadow: var(--pt-segment-shadow); color: var(--pt-text); font-weight: 600; }
 .libraryTarget button[aria-haspopup=listbox] > span { white-space: normal; overflow-wrap: anywhere; }

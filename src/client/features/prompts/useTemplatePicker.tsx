@@ -18,14 +18,13 @@ type ToolTemplateEntry = TemplateEntry<Record<string, unknown>>
 
 type PendingTemplate = { intentId: number; entry: PromptConfigTemplateEntry }
 
-
 interface TemplatePickerTarget {
   moduleId: string
   newlyCreated?: boolean
 }
 
 function useTemplatePicker(
-  onPickConfig: (config: RuleDefinition, target: TemplatePickerTarget, file: string) => void,
+  onPickConfig: (config: RuleDefinition, target: TemplatePickerTarget) => void,
   onNotice: (kind: 'ok' | 'error', message: string) => void,
   t: PromptToolTranslate,
 ): {
@@ -88,7 +87,7 @@ function useTemplatePicker(
     if (!pending || pending.intentId !== targetIntentRef.current) return
     const { entry } = pending
     cancelTarget()
-    onPickConfig(copyDisabledRule(entry.spec, entry.spec.id), target, entry.file)
+    onPickConfig(copyDisabledRule(entry.spec, entry.spec.id), target)
   }
 
   return { templates, toolTemplates, open, target: pending?.entry, toolsOnly, openPicker, closePicker, pickTemplate, confirmTarget, cancelTarget }
@@ -109,7 +108,7 @@ export function useTemplateCreate(props: {
   const toolModule = useRef<string>(undefined)
   const writeGeneration = useRef(0)
   useEffect(() => () => { writeGeneration.current++ }, [])
-  const writeInto = useCallback(async (target: TemplatePickerTarget, config: RuleDefinition, file: string): Promise<void> => {
+  const writeInto = useCallback(async (target: TemplatePickerTarget, config: RuleDefinition): Promise<void> => {
     const { moduleId } = target
     const generation = writeGeneration.current
     const finish = (result: TemplateWriteResult): void => {
@@ -133,12 +132,12 @@ export function useTemplateCreate(props: {
       } else if (publication.pending) {
         store.showNotice('error', `${t('publication.pending')} ${publication.error ?? t('publication.retry')}`)
       } else {
-        store.showNotice('ok', t('templates.inserted', { file, id: createdRuleId }))
+        store.showNotice('ok', t('templates.inserted', { id: createdRuleId }))
       }
     }
     finish(await store.createTemplateRule(moduleId, config, target.newlyCreated, finish))
   }, [onCreated, store, t])
-  const picker = useTemplatePicker((config, target, file) => { void writeInto(target, config, file) }, store.showNotice, t)
+  const picker = useTemplatePicker((config, target) => { void writeInto(target, config) }, store.showNotice, t)
   const cancelTarget = useCallback(() => {
     writeGeneration.current++
     picker.cancelTarget()

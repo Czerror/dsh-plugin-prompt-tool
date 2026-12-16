@@ -190,7 +190,11 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     for (const draft of editorDrafts.rules.values()) if (draft.pending) void draft.pending.read()
   }
 
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
   const showNotice = (kind: 'ok' | 'error', message: string) => {
+    if (disposed) return
+    clearTimeout(noticeTimer)
+    if (kind === 'ok' && message) noticeTimer = setTimeout(clearNotice, 4000)
     notice = message
     noticeKind = kind
     invalidate()
@@ -202,6 +206,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
 
   const clearNotice = () => {
+    clearTimeout(noticeTimer)
     notice = ''
     invalidate()
   }
@@ -648,6 +653,7 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     },
     dispose() {
       disposed = true
+      clearTimeout(noticeTimer)
       loadSeq++
       metaSeq++
       listeners.clear()

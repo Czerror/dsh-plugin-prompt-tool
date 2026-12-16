@@ -130,7 +130,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     acceptPublication(draft, snapshot)
   }
   const conflict = (snapshot: RulesSnapshot): false => {
-    clearFailure()
+    draft.errorCode = undefined
     draft.remote = snapshot; draft.retry = 'read'; draft.error = t('rules.conflict'); draft.loaded = true
     return false
   }
@@ -231,8 +231,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         return true
       }
       draft.pending = undefined
+      draft.retrySave = { target: pending.target, activateRuleId: request.activateRuleId }
       if (deepEqual(saved.revisions, draft.revisions)) {
-        draft.retrySave = { target: pending.target, activateRuleId: request.activateRuleId }
         draft.retry = 'save'; draft.error = t('rules.canRetry')
         clearRevertedSave()
       } else {
@@ -403,7 +403,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         clearFailure()
         draft.retry = requiresRead(result) ? 'read' : 'save'
         draft.errorCode = result.code
-        if (draft.retry === 'save') draft.retrySave = { target: edits.length ? target : new Set<string>(), activateRuleId }
+        draft.retrySave = { target: edits.length ? target : new Set<string>(), activateRuleId }
         draft.error = result.message ?? result.code ?? t('rules.saveFailed')
         clearRevertedSave()
         return false

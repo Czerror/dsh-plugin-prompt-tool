@@ -703,6 +703,7 @@ export function RuleStepsPanel(props: {
     <RuleLibrary t={t} meta={meta} libraryOpen={libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
       selected={libraryDetail} onSelect={openLibraryDetail} onBrowse={() => closeLibraryDetail(false)} disabled={disabled} payload={payload} setDragPayload={setDragPayload} />
     <RuleCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} view={view}
+      revealToken={diagnosticNode && diagnosticNode === shownNode ? props.diagnosticFocusToken : undefined}
       activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : libraryDetail ? libraryPreview : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
       onSelectInstruction={id => { closeLibraryDetail(false); props.onSelectInstruction(id) }}
       onViewChange={changeView} onSelect={selectCanvasNode} previewEdge={hoveredEdge ?? focusedEdge}

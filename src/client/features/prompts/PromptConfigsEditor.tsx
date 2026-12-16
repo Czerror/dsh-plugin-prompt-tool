@@ -105,7 +105,7 @@ export function TemplateVariablesModuleCard(props: {
                   : issue === 'unnamed' && (saved || value) ? t('variables.nameRequired') : undefined
                 const hintId = `${editorId}-hint-${id}`
                 const removeName = issue ? saved : name
-                return <div key={id} className={styles.variableRow}>
+                return <div key={id} className={css.variableRow}>
                   <TextInput data-variable-id={id} aria-label={t('variables.nameAria')} value={name} spellCheck={false}
                     placeholder={t('variables.namePlaceholder')} readOnly={disabled} aria-invalid={!!hint} aria-describedby={hint ? hintId : undefined}
                     onChange={e => update({ ...row, name: e.target.value })} />
