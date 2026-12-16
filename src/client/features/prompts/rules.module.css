@@ -365,6 +365,10 @@
 .ruleListPane:has(> .ruleList) { gap: 7px; }
 .ruleListPane :is(button, input), .canvasLibrary input { font-family: inherit; }
 .ruleFilters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(98px, auto); align-items: center; gap: 6px; }
+.batchMenu { justify-content: flex-end; }
+.batchMenu > button { inline-size: 100%; min-block-size: 32px; gap: 6px; }
+.batchMenu > button[aria-expanded=true] { background: var(--pt-selected); }
+.batchResult { grid-column: 1 / -1; grid-row: 3; margin: 0; color: var(--pt-muted); overflow-wrap: anywhere; }
 .ruleFilters > [role=group] { display: grid; grid-template-columns: repeat(2, 1fr); position: relative; }
 .ruleFilters > [role=group]::before {
   content: "";
@@ -381,7 +385,6 @@
 .ruleFilters > [role=group]:has(> [aria-pressed=true]:last-child)::before { transform: translateX(calc(100% + 2px)); }
 .ruleFilters > [role=group] > button { position: relative; min-block-size: 26px; }
 .ruleFilters > [role=group] > button[aria-pressed=true] { background: transparent; box-shadow: none; }
-.ruleFilters > [role=group] > button[aria-disabled=true] { opacity: .55; cursor: default; }
 @media (prefers-reduced-motion: no-preference) {
   .ruleFilters > [role=group]::before { transition: transform 140ms ease-out, opacity 100ms; }
 }
@@ -433,6 +436,7 @@
 .ruleList .ruleChoice { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 0; }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
 .ruleList .ruleChoice small { font-size: 11px; line-height: 16px; }
+.ruleList .ruleChoice small[data-unsaved] { color: var(--pt-warn); }
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }
 .ruleList .ruleChoice small[data-enabled=true]::before { border-color: var(--pt-success); background: var(--pt-success); }
 .ruleChoice small { min-inline-size: 0; overflow-wrap: anywhere; color: var(--pt-muted); }

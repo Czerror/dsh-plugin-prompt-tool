@@ -7,6 +7,7 @@ import { createTemplateRuleWriter } from '../../src/client/data/template-rule-wr
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
+import { planRuleBatch } from '../../src/client/data/rule-batch.ts'
 import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
 
@@ -360,4 +361,26 @@ test('rules bridge: queued save and in-flight read survive leaving the view with
   assert.equal(await loading, true)
   assert.equal(delayed.draft.loaded, true)
   assert.equal(delayed.draft.revisions.rules.alpha, 'read-after-leave')
+})
+
+test('批量启停只提交可改且状态有变化的筛选项，互斥冲突和隐藏赢家不被覆盖', () => {
+  const owner = (moduleId, rules) => {
+    const draft = getRulesDraft(createWorkspaceDrafts(), moduleId)
+    Object.assign(draft, snapshot(rules), { loaded: true, saved: rules,
+      entries: rules.map(value => ({ key: value.id, previousId: value.id, value })) })
+    return { moduleId, draft }
+  }
+  const modules = ['a', 'b', 'readonly'].map(id => ({ id, enabled: true, facts: { editable: id !== 'readonly' } }))
+  const a = owner('a', [alpha, beta, { id: 'visible', enabled: false }, { id: 'hidden', enabled: false },
+    { id: 'peer', groupScope: 'cross-module', group: 'shared', exclusive: true }])
+  const b = owner('b', [{ ...alpha, enabled: false }, beta, { id: 'other', enabled: false, groupScope: 'cross-module', group: 'shared' }])
+  const readonly = owner('readonly', [alpha])
+  const selected = new Map([['a', new Set(['beta', 'visible'])], ['b', new Set(['alpha', 'beta', 'other'])], ['readonly', new Set(['alpha'])]])
+  const plan = planRuleBatch([a, b, readonly], selected, modules, true)
+  assert.deepEqual(plan.enable, new Map([['a', new Set(['visible'])]]))
+  assert.equal(plan.skipped, 4)
+  assert.equal(plan.disable.size, 0)
+  assert.equal(planRuleBatch([a, b], selected, modules, false).enable.size, 0)
+  selected.set('a', new Set(['alpha']))
+  assert.deepEqual(planRuleBatch([a, b], selected, modules, true).disable, new Map([['a', new Set(['alpha'])]]))
 })

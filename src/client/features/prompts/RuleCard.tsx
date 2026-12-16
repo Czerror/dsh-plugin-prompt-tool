@@ -36,7 +36,6 @@ export function RuleCard(props: {
   modulesEnabled: boolean
   diagnostics?: readonly RuleDiagnosticRecord[]
   leaveSave?: MutableRefObject<(() => void) | undefined>
-  deferSave?: (target: EventTarget | null, save: () => void) => boolean
   nodeBrowse?: Map<string, string>
   canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
   onBrowseChange?: () => void
@@ -111,7 +110,7 @@ export function RuleCard(props: {
   const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
     if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
-  }, props.deferSave)
+  })
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
   const save = (): void => { if (draft.loaded) autosave.flush() }
   useLayoutEffect(() => {
