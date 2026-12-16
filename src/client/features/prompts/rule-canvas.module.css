@@ -97,7 +97,8 @@
   color: var(--pt-muted);
   box-shadow: none;
 }
-.node:focus-visible, .region:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
+.node:focus-visible, .region:focus-visible strong { outline: 2px solid var(--pt-focus); outline-offset: 3px; }
+.region:focus-visible { outline: none; }
 .node small {
   position: absolute;
   inset: 7px 12px auto;
