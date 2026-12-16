@@ -29,8 +29,7 @@
 .actions, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .actions { margin-inline-start: auto; gap: 4px; }
 .actions button { block-size: auto; min-block-size: 28px; }
-.layout, .declarations { display: grid; min-inline-size: 0; align-content: start; gap: 12px; }
-.layout { grid-template-columns: minmax(0, 1fr); }
+.layout, .declarations { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; align-content: start; gap: 12px; }
 .declarations { container: declarations / inline-size; gap: 0; }
 .catalog { margin-block-end: 10px; display: flex; gap: 8px; align-items: end; }
 .catalog button { flex: none; min-block-size: 30px; }
@@ -48,12 +47,13 @@
 }
 .columns { display: none; }
 .entry > strong, .status > strong { font-size: 13px; font-weight: 600; line-height: 20px; }
-.entry > strong { cursor: help; }
+.entry > strong { cursor: help; overflow-wrap: anywhere; }
 .entry > button { color: var(--pt-muted); }
 .entry > button:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 .entry > :is(.scope, .tools, p, details) { grid-column: 1 / -1; }
+.scope select, .fields :is(select, input) { inline-size: 100%; }
 .scope, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 6px 8px; }
-.scope label, .fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--pt-muted); }
+.scope label, .fields label { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--pt-muted); }
 .entry summary { cursor: pointer; min-block-size: 28px; align-content: center; font-weight: 500; }
 .entry details[open] .fields { padding-block: 6px; }
 .fields { align-items: end; }
@@ -87,7 +87,7 @@
 }
 @container capabilities (width < 22rem) {
   .scope { grid-template-columns: minmax(0, 1fr); }
-  .scope label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; }
+  .scope label { grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); align-items: center; }
 }
 .state { display: inline-block; padding: 1px 6px; border-radius: 5px; color: var(--pt-muted); background: color-mix(in srgb, currentColor 9%, transparent); }
 .state:is([data-state=mounted], [data-state=inherited], [data-state=saved]) { color: var(--pt-success); }

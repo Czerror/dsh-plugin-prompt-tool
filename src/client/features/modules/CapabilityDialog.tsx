@@ -70,7 +70,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   const definition = capabilityDefinition(row.use)
   const title = t(`capability.title.${row.use}`)
   const tools = row.tools ?? definition.tools
-  const hint = [row.use, definition.package, !definition.selectable && definition.tools.join(' · ')].filter(Boolean).join('\n')
+  const hint = [title, row.use, definition.package, !definition.selectable && definition.tools.join(' · ')].filter(Boolean).join('\n')
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
   return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
     <strong tabIndex={0} data-action-hint={hint}>{title}</strong>
@@ -80,7 +80,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
     <div className={css.scope}>
       <label><span>{t('form.section.scope')}</span>
         <select value={row.audience ?? ''} onChange={event => update({ audience: event.target.value as CapabilityRow['audience'] || undefined })}>
-          <option value="">{t('persona.all')}</option>
+          <option value="">{t('capability.both')}</option>
           <option value="main">{t('audience.main')}</option>
           <option value="subagent">{t('audience.subagent')}</option>
         </select>
@@ -245,7 +245,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
             {snapshot.status.length === 0 && <p>{t('capability.noStatus')}</p>}
             {snapshot.status.map(({ agentId, state, source, use, tools, detail }, index) =>
               <DiagnosticGroup key={`${agentId}:${use}:${index}`} level="record"
-                label={t(`capability.title.${use}`)} caption={multipleAgents ? agentId : undefined} hint={`${use}\n${agentId}`}
+                label={t(`capability.title.${use}`)} caption={multipleAgents ? agentId : undefined}
                 meta={<span className={css.state} data-state={state}>
                   {t(state === 'conflict' ? 'capability.conflicted' : `capability.${state}`)}
                 </span>}>
