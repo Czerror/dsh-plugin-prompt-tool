@@ -63,10 +63,10 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
     const targets = preview[id]
     const enabled = id === 'enable'
     const members: BatchReceipt['members'] = new Map()
-    for (const { moduleId, editor, draft } of owners) {
+    for (const { moduleId, editor } of owners) {
       const keys = targets.get(moduleId)
       if (!keys) continue
-      members.set(moduleId, { keys, ids: draft.entries.filter(entry => keys.has(entry.key)).map(entry => entry.value.id) })
+      members.set(moduleId, { keys })
       editor.setEnabled(keys, enabled)
       void editor.submit({ target: keys })
     }

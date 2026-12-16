@@ -73,7 +73,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
       } else if (modules) {
         for (const moduleId of modules) errors.set(moduleId, { moduleId, message, at })
       } else {
-        summary = undefined
+        clearChecked()
         errors.set(undefined, { message, at })
       }
       try { options.warn(message) } catch {}

@@ -389,6 +389,8 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   assert.equal(await editor.load(), true)
   const [first, second, other] = draft.entries
   const target = new Set([first.key, second.key])
+  const owners = [{ moduleId: 'module-a', draft }]
+  const receipt = { enabled: false, total: 2, members: new Map([['module-a', { keys: target }]]) }
   const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
     edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
   rename('concurrent')
@@ -404,15 +406,15 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   assert.ok(draft.error)
   assert.equal(await editor.submitRule(first.key), false, '切换规则时不单独重提失败批次中的一条')
   assert.ok(draft.error)
+  editor.patch(first.key, { ...draft.entries[0].value, id: 'renamed' })
   assert.equal(await editor.retry(), true)
   const [saved, peer, untouched] = readModuleRules(dir).rules
+  assert.equal(saved.id, 'renamed')
   assert.equal(saved.enabled, false)
   assert.equal(peer.enabled, false)
   assert.equal(untouched.name, undefined)
   assert.equal(draft.entries[2].value.name, 'unsubmitted')
 
-  const owners = [{ moduleId: 'module-a', draft }]
-  const receipt = { enabled: false, total: 2, members: new Map([['module-a', { keys: target, ids: [saved.id, peer.id] }]]) }
   acceptPublication(draft, { persisted: true, publicationError: 'pending' })
   const pending = ruleBatchProgress(receipt, owners)
   assert.deepEqual([pending.saved, pending.pending], [2, 2])
