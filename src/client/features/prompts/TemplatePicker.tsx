@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../../ui/Button.tsx'
 import { CanvasChoiceDialog } from '../../ui/CanvasChoice.tsx'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
@@ -108,26 +108,13 @@ export function TemplateTargetPicker(props: {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const visible = modules.filter(module => `${module.name ?? ''} ${module.id}`.toLowerCase().includes(needle))
-  const submitting = useRef(false)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [creating, setCreating] = useState<'idle' | 'busy' | 'failed'>('idle')
+  const busy = creating === 'busy'
   const submitNew = async (): Promise<void> => {
-    if (submitting.current) return
-    submitting.current = true
-    setBusy(true); setFailed(false)
-    try {
-      const created = await onCreate()
-      if (created === undefined) { setFailed(true); return }
-      onPick(created, true)
-    } catch {
-      setFailed(true)
-    } finally {
-      submitting.current = false
-      setBusy(false)
-    }
-  }
-  const select = (moduleId: string): void => {
-    if (!submitting.current) onPick(moduleId)
+    setCreating('busy')
+    const created = await onCreate()
+    if (created === undefined) setCreating('failed')
+    else onPick(created, true)
   }
   const { spec } = props.template
   const footer = <section className={styles.templateCreate} aria-labelledby={id} data-template-new-module>
@@ -140,14 +127,14 @@ export function TemplateTargetPicker(props: {
       <Button variant="primary" data-template-new-submit disabled={busy}
         onClick={() => { void submitNew() }}>{t('rules.create.submit')}</Button>
     </div>
-    {failed && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
+    {creating === 'failed' && <p role="alert" className={styles.confirmError}>{t('rules.create.failed')}</p>}
   </section>
   return <CanvasChoiceDialog t={t} title={t('rules.create.title', { name: spec.name || spec.id })} query={query} onQueryChange={setQuery} onClose={onClose} footer={footer}
-    onAccept={() => { if (visible.length === 1) select(visible[0]!.id) }}>
+    onAccept={() => { if (!busy && visible.length === 1) onPick(visible[0]!.id) }}>
     <div className={styles.templateGroup}>
       {visible.length === 0 && <p role="status">{t(modules.length === 0 ? 'rules.create.none' : 'choice.noMatch')}</p>}
       {visible.map(module => <button key={module.id} type="button" className={`${styles.templateModalItem} ${styles.templateTarget}`} data-template-target={module.id}
-        disabled={busy} onClick={() => select(module.id)}>
+        disabled={busy} onClick={() => onPick(module.id)}>
         <strong>{module.name || module.id}</strong>
         <span>{t('rules.create.insert')}</span>
         {module.name && module.name !== module.id && <small>{module.id}</small>}

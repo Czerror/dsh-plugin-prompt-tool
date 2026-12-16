@@ -389,13 +389,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const filtered = !!query || view !== 'all'
   const outOfScope = selected && !visibleRows.includes(selected)
-  const empty = !entries.length && !moduleSettings.length && owners.every(owner => owner.draft.loaded)
+  const loaded = owners.every(owner => owner.draft.loaded)
+  const empty = loaded && !entries.length && !moduleSettings.length
   const noActive = !allModules && !moduleFilter && !enabledModules.length
   const showReturn = outOfScope && (!empty || created.current === selected.key)
   const offerTemplate = empty && !filtered && !noActive && !showReturn
   const enteringModule = useRef<string>(undefined)
   useLayoutEffect(() => {
-    if (!moduleFilter || enteringModule.current !== moduleFilter || !owners.every(owner => owner.draft.loaded)) return
+    if (!loaded || !moduleFilter || enteringModule.current !== moduleFilter) return
     enteringModule.current = undefined
     if (empty && filtered) {
       clearFilters()
@@ -450,7 +451,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     enteringModule.current = ruleKey === undefined ? nextModule : undefined
     if (nextModule !== undefined) {
       if (ruleKey !== undefined) clearFilters()
-      browse.rulesScroll = 0
+      else browse.rulesScroll = 0
       closeRightEditor()
       browse.diagnosticTarget = undefined
       browse.diagnosticReturn = undefined

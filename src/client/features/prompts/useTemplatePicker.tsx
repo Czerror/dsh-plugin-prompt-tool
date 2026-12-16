@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { bridgeCall, errorMessage } from '../../data/bridge-client.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { PromptConfigTemplateEntry } from '../../prompt-tool-types.ts'
 import type { RuleDefinition } from '../../../shared/rules.ts'
-import type { TemplateEntry } from '../../../shared/bridge-contract.ts'
+import type { BridgeValueMap } from '../../../shared/bridge-contract.ts'
 import { readPublication } from '../../../shared/publication.ts'
 import type { DraftsPort, ModuleActionsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import type { TemplateWriteResult } from '../../data/template-rule-writer.ts'
@@ -13,84 +13,7 @@ import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from './TemplatePicker.tsx'
 
-type ToolTemplateEntry = TemplateEntry<Record<string, unknown>>
-
-type PendingTemplate = { intentId: number; entry: PromptConfigTemplateEntry }
-
-interface TemplatePickerTarget {
-  moduleId: string
-  newlyCreated?: boolean
-}
-
-function useTemplatePicker(
-  onPickConfig: (config: RuleDefinition, target: TemplatePickerTarget) => void,
-  onNotice: (kind: 'ok' | 'error', message: string) => void,
-  t: PromptToolTranslate,
-): {
-  templates: PromptConfigTemplateEntry[]
-  toolTemplates: ToolTemplateEntry[]
-  open: boolean
-  target: PromptConfigTemplateEntry | undefined
-  toolsOnly: boolean
-  openPicker: (anchor: HTMLButtonElement, toolsOnly?: boolean) => void
-  closePicker: () => void
-  pickTemplate: (entry: PromptConfigTemplateEntry) => void
-  confirmTarget: (target: TemplatePickerTarget) => void
-  cancelTarget: () => void
-} {
-  const [templates, setTemplates] = useState<PromptConfigTemplateEntry[]>([])
-  const [toolTemplates, setToolTemplates] = useState<ToolTemplateEntry[]>([])
-  const [open, setOpen] = useState(false)
-  const [pending, setPending] = useState<PendingTemplate>()
-  const targetIntentRef = useRef(0)
-  useEffect(() => () => { targetIntentRef.current++ }, [])
-  const [toolsOnly, setToolsOnly] = useState(false)
-
-  const loadTemplates = async (): Promise<void> => {
-    if (templates.length > 0) return
-    try {
-      const res = await bridgeCall(t, 'templates')
-      if (!res.ok) {
-        onNotice('error', t('templates.loadFailed', { reason: res.message ?? t('store.bridgeUnavailable') }))
-        return
-      }
-      if (!Array.isArray(res.value.templates)) {
-        onNotice('error', t('templates.emptyList'))
-        return
-      }
-      setTemplates(res.value.templates)
-      setToolTemplates(res.value.toolTemplates ?? [])
-    } catch (error) {
-      onNotice('error', t('templates.loadFailed', { reason: errorMessage(error) }))
-    }
-  }
-
-  const openPicker = (trigger: HTMLButtonElement, toolsOnly = false): void => {
-    trigger.focus({ preventScroll: true })
-    setToolsOnly(toolsOnly)
-    setOpen(true)
-    void loadTemplates()
-  }
-
-  const closePicker = (): void => setOpen(false)
-
-  const pickTemplate = (entry: PromptConfigTemplateEntry): void => {
-    setOpen(false)
-    const intentId = ++targetIntentRef.current
-    setPending({ intentId, entry })
-  }
-
-  const cancelTarget = (): void => { targetIntentRef.current++; setPending(undefined) }
-
-  const confirmTarget = (target: TemplatePickerTarget): void => {
-    if (!pending || pending.intentId !== targetIntentRef.current) return
-    const { entry } = pending
-    cancelTarget()
-    onPickConfig(copyDisabledRule(entry.spec, entry.spec.id), target)
-  }
-
-  return { templates, toolTemplates, open, target: pending?.entry, toolsOnly, openPicker, closePicker, pickTemplate, confirmTarget, cancelTarget }
-}
+type Picker = { kind: 'rules' } | { kind: 'tools'; moduleId: string } | { kind: 'target'; template: PromptConfigTemplateEntry }
 
 export function useTemplateCreate(props: {
   store: RuleEditingPort & NoticePort & DraftsPort & ModuleActionsPort
@@ -103,23 +26,36 @@ export function useTemplateCreate(props: {
   openToolsForModule: (moduleId: string, anchor: HTMLButtonElement) => void
 } {
   const { store, t, targets, onCreated } = props
-  const toolModule = useRef<string>(undefined)
-  const writeGeneration = useRef(0)
-  useEffect(() => () => { writeGeneration.current++ }, [])
-  const writeInto = useCallback(async (target: TemplatePickerTarget, config: RuleDefinition): Promise<void> => {
-    const { moduleId } = target
-    const generation = writeGeneration.current
+  const [picker, setPicker] = useState<Picker>()
+  const [catalog, setCatalog] = useState<BridgeValueMap['templates']>()
+  const generation = useRef(0)
+  useEffect(() => () => { generation.current++ }, [])
+
+  const openPicker = async (anchor: HTMLButtonElement, moduleId?: string) => {
+    anchor.focus({ preventScroll: true })
+    setPicker(moduleId === undefined ? { kind: 'rules' } : { kind: 'tools', moduleId })
+    if (catalog) return
+    const result = await bridgeCall(t, 'templates')
+    if (!result.ok) {
+      store.showNotice('error', t('templates.loadFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
+    } else if (!Array.isArray(result.value?.templates) || !Array.isArray(result.value.toolTemplates)) {
+      store.showNotice('error', t('templates.emptyList'))
+    } else setCatalog(result.value)
+  }
+
+  const writeInto = async (moduleId: string, spec: RuleDefinition, newlyCreated?: boolean) => {
+    setPicker(undefined)
+    const request = generation.current
     const finish = (result: TemplateWriteResult): void => {
-      if (writeGeneration.current !== generation) return
+      if (generation.current !== request) return
       if (!result.ok) {
         const reason = result.message ?? result.code
         store.showNotice('error', result.unconfirmed ? t('rules.savePending')
           : [t('rules.create.writeFailed', { id: moduleId }), reason].filter(Boolean).join(' · '))
         return
       }
-      const createdRuleId = result.value.createdRuleId ?? config.id
       const publication = readPublication(result.value)
-      const entry = store.editorDrafts.rules.get(moduleId)?.entries.find(row => !row.deleted && row.previousId === createdRuleId)
+      const entry = store.editorDrafts.rules.get(moduleId)?.entries.find(row => !row.deleted && row.previousId === result.value.createdRuleId)
       if (!result.localConflict && entry) onCreated(moduleId, entry.key)
       if (result.moduleEnableError !== undefined) {
         store.showNotice('error', t('rules.create.enableFailed', { id: moduleId, reason: result.moduleEnableError }))
@@ -130,48 +66,40 @@ export function useTemplateCreate(props: {
       } else if (publication.pending) {
         store.showNotice('error', `${t('publication.pending')} ${publication.error ?? t('publication.retry')}`)
       } else {
-        store.showNotice('ok', t('templates.inserted', { id: createdRuleId, module: moduleId }))
+        store.showNotice('ok', t('templates.inserted', { id: entry.value.id, module: moduleId }))
       }
     }
-    finish(await store.createTemplateRule(moduleId, config, target.newlyCreated, finish))
-  }, [onCreated, store, t])
-  const picker = useTemplatePicker((config, target) => { void writeInto(target, config) }, store.showNotice, t)
-  const cancelTarget = useCallback(() => {
-    writeGeneration.current++
-    picker.cancelTarget()
-  }, [picker])
-  const openToolsForModule = useCallback((moduleId: string, anchor: HTMLButtonElement): void => {
-    toolModule.current = moduleId
-    picker.openPicker(anchor, true)
-  }, [picker])
-  const pickToolTemplate = useCallback((spec: Record<string, unknown>): void => {
-    const moduleId = toolModule.current
-    picker.closePicker()
-    if (moduleId === undefined) return
+    finish(await store.createTemplateRule(moduleId, copyDisabledRule(spec, spec.id), newlyCreated, finish))
+  }
+
+  const pickTool = (spec: Record<string, unknown>) => {
+    if (picker?.kind !== 'tools') return
+    const { moduleId } = picker
+    setPicker(undefined)
     void insertToolTemplateIntoDraft(store.editorDrafts, moduleId, spec, t).then((result) => {
       if (result === 'duplicate') store.showNotice('error', t('customTools.duplicateId', { id: String(spec.id ?? '') }))
       else if (result === 'failed') store.showNotice('error', t('customTools.loadFailed'))
       else store.showNotice('ok', t('customTools.templateInserted', { id: String(spec.id ?? '') }))
     })
-  }, [picker, store, t])
+  }
+
   const toolbar = <Button variant="outline" aria-haspopup="dialog"
-    aria-expanded={!picker.toolsOnly && (picker.open || !!picker.target)}
+    aria-expanded={picker?.kind === 'rules' || picker?.kind === 'target'}
     aria-label={t('modules.addTemplates')} data-action-hint=""
-    onClick={event => picker.openPicker(event.currentTarget)}>{t('modules.addTemplatesButton')}</Button>
-  const dialogs = <>
-    {picker.open && <TemplatePicker t={t} templates={picker.toolsOnly ? [] : picker.templates.filter(template =>
-      INJECTION_POINT_ORDER.includes(template.spec.layer ?? 'pre-step'))}
-      toolTemplates={picker.toolsOnly ? picker.toolTemplates : undefined}
-      onPick={picker.pickTemplate} onPickTool={pickToolTemplate} onClose={picker.closePicker} />}
-    {picker.target && <TemplateTargetPicker t={t} template={picker.target} modules={targets}
-      onPick={(moduleId, newlyCreated) => picker.confirmTarget({ moduleId, newlyCreated })}
+    onClick={event => { void openPicker(event.currentTarget) }}>{t('modules.addTemplatesButton')}</Button>
+  const dialogs = picker?.kind === 'target'
+    ? <TemplateTargetPicker t={t} template={picker.template} modules={targets}
+      onPick={(moduleId, newlyCreated) => { void writeInto(moduleId, picker.template.spec, newlyCreated) }}
       onCreate={async () => {
-        const generation = writeGeneration.current
+        const request = generation.current
         const moduleId = await store.createModule()
-        if (generation !== writeGeneration.current) return undefined
-        return moduleId
+        return request === generation.current ? moduleId : undefined
       }}
-      onClose={cancelTarget} />}
-  </>
-  return { toolbar, dialogs, openToolsForModule }
+      onClose={() => { generation.current++; setPicker(undefined) }} />
+    : picker && <TemplatePicker t={t}
+      templates={picker.kind === 'rules' && catalog ? catalog.templates.filter(template =>
+        INJECTION_POINT_ORDER.includes(template.spec.layer ?? 'pre-step')) : []}
+      toolTemplates={picker.kind === 'tools' ? catalog?.toolTemplates : undefined}
+      onPick={template => setPicker({ kind: 'target', template })} onPickTool={pickTool} onClose={() => setPicker(undefined)} />
+  return { toolbar, dialogs, openToolsForModule: (id, anchor) => { void openPicker(anchor, id) } }
 }

@@ -26,22 +26,20 @@ export function planRuleBatch(
   type Group = { exclusive: boolean; active: number; additions: [string, string][]; peers?: string }
   const groups = new Map<string, Group>()
   const modulesById = new Map(modules.map(module => [module.id, module]))
-  const drafts = new Map(owners.map(owner => [owner.moduleId, owner.draft]))
-  const missingPeers = modules.some(module => module.enabled && (module.declares === undefined || module.declares.includes('rules'))
-    && !drafts.get(module.id)?.loaded)
-  const unavailable = new Set<string>()
-  let skipped = 0
+  const loadedIds = new Set(owners.filter(owner => owner.draft.loaded).map(owner => owner.moduleId))
+  const missingPeers = modules.some(module => module.enabled && module.declares?.includes('rules') !== false && !loadedIds.has(module.id))
+  let skipped = 0, unavailable = 0
   for (const { moduleId, draft } of owners) {
     const module = modulesById.get(moduleId)
     const selected = visible.get(moduleId)
     const writable = canEditSubject({ modulesEnabled, moduleFacts: module?.facts })
       && canSubmitRules(draft) && !draft.error && !draft.publicationPending && !draft.activationPending
     const entries = new Map(draft.entries.map(entry => [entry.previousId, entry]))
-    if (selected && (!writable || draft.entries.some(entry => entry.previousId === null && selected.has(entry.key)))) unavailable.add(moduleId)
+    let available = 0
     for (const rule of draft.saved) {
       const entry = entries.get(rule.id)
-      const candidate = writable && entry && !entry.deleted && selected?.has(entry.key) && deepEqual(entry.value, rule)
-      if (!candidate && entry && selected?.has(entry.key)) unavailable.add(moduleId)
+      const candidate = writable && entry && selected?.has(entry.key) && deepEqual(entry.value, rule)
+      if (candidate) available++
       const enabled = rule.enabled !== false
       if (candidate && enabled) includeRule(disable, moduleId, entry.key)
       if (!rule.group) {
@@ -64,6 +62,7 @@ export function planRuleBatch(
         else group.additions.push([moduleId, entry.key])
       }
     }
+    if (selected && available < selected.size) unavailable++
   }
   for (const { exclusive, active, additions, peers } of groups.values()) {
     if (!additions.length) continue
@@ -72,7 +71,7 @@ export function planRuleBatch(
     if ((exclusive || shared && shared.exclusive) && active + additions.length + peerCount > 1) skipped += additions.length
     else for (const [id, key] of additions) includeRule(enable, id, key)
   }
-  return { enable, disable, skipped, unavailable: unavailable.size }
+  return { enable, disable, skipped, unavailable }
 }
 
 export type BatchReceipt = {

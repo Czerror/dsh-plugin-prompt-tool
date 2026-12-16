@@ -41,15 +41,13 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
     const timer = window.setTimeout(() => setReceipt(undefined), 4000)
     return () => window.clearTimeout(timer)
   }, [receipt, result?.clean])
-  const plan = () => {
+  const locked = disabled || !rows.length
+  const items: MenuEntry[] = []
+  let preview: ReturnType<typeof planRuleBatch> | undefined
+  if (open && !locked) {
     const visible: RuleBatch = new Map()
     for (const { moduleId, entry } of rows) includeRule(visible, moduleId, entry.key)
-    return planRuleBatch(owners, visible, store.meta.modules ?? [], store.getFields().modulesEnabled)
-  }
-  const locked = disabled || !rows.length
-  const preview = open && !locked ? plan() : undefined
-  const items: MenuEntry[] = []
-  if (preview) {
+    preview = planRuleBatch(owners, visible, store.meta.modules ?? [], store.getFields().modulesEnabled)
     for (const id of ['enable', 'disable'] as const) {
       const targets = preview[id]
       const label = targets.size ? t(id === 'enable' ? 'rules.batchEnable' : 'rules.batchDisable',
@@ -62,12 +60,7 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   const apply = (id: string) => {
     setOpen(false)
     if (!preview || (id !== 'enable' && id !== 'disable')) return
-    const targets = preview[id], fresh = plan()[id]
-    if (!targets.size || fresh.size !== targets.size) return
-    for (const [owner, keys] of targets) {
-      const current = fresh.get(owner)
-      if (!current || current.size !== keys.size || [...keys].some(key => !current.has(key))) return
-    }
+    const targets = preview[id]
     const enabled = id === 'enable'
     const members: BatchReceipt['members'] = new Map()
     for (const { moduleId, editor, draft } of owners) {
