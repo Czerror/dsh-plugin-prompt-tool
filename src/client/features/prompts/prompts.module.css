@@ -1,7 +1,21 @@
 .variableHeader {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 6px 10px;
+}
+
+.variableActions {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.variableList {
+  container: variables / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
