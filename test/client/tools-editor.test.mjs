@@ -6,8 +6,35 @@ import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDec
 import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
+import { toolAllowRemoval, toolDiscovery } from '../../src/client/features/prompts/tool-visibility.ts'
+import { createMask } from '../../src/engine/actions/shared.ts'
+import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.ts'
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
+
+test('移除保留限制须解除依赖，空保留名单仍限权，移除后继续执行排除名单', () => {
+  const action = { id: 'gate', kind: 'tool-visibility', allow: [], deny: ['read'], extension: 1 }
+  const rule = { id: 'sample', then: [action] }
+  const blocks = item => createMask(item, item.id, 'test').blocks
+  const removed = toolAllowRemoval(rule, action)
+  assert.equal(blocks(action)('list'), true)
+  assert.equal(blocks(removed)('list'), false)
+  assert.equal(blocks(removed)('read'), true)
+  assert.equal(removed.extension, 1)
+  assert.doesNotThrow(() => prepareToolVisibility(toolAllowRemoval(rule, { ...action, deny: undefined }), 'test'))
+  assert.equal(toolAllowRemoval(rule, { ...action, requireMatch: true }), 'options')
+  assert.equal(toolAllowRemoval(rule, { ...action, discovery: { kind: 'tools' } }), 'options')
+  const catalog = { kind: 'inject-text', id: 'notice', config: { fill: 'tool-catalog', params: { action: 'gate' } } }
+  assert.equal(toolAllowRemoval({ ...rule, else: [{ if: {}, then: [catalog] }] }, action), 'catalog')
+})
+
+test('重新开启按需解锁可通过引擎校验，留空可选项不覆盖默认值或其他字段', () => {
+  const action = { kind: 'tool-visibility', id: 'gate', allow: [] }
+  assert.doesNotThrow(() => prepareToolVisibility({ ...action, discovery: toolDiscovery() }, 'test'))
+  const discovery = toolDiscovery({ tool: 'custom', key: 'names', future: true })
+  assert.deepEqual(toolDiscovery({ ...discovery, key: '' }), { kind: 'tools', tool: 'custom', future: true })
+  assert.deepEqual(toolDiscovery({ ...discovery, tool: ' ' }), { kind: 'tools', key: 'names', future: true })
+})
 
 test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
   const inspect = definition => {

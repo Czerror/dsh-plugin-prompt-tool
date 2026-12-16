@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react'
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { RuleDefinition } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey } from '../../locales.ts'
+import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
+import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
@@ -10,6 +13,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import { RuleParameterFields, cleared, type FieldContext } from './RuleFields.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { CloseButton } from './RuleStepCard.tsx'
+import { toolAllowRemoval, toolDiscovery } from './tool-visibility.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
@@ -28,18 +32,13 @@ function NameList(props: FieldContext & { toolList?: boolean; label: string; val
   if (props.value !== undefined && !names(props.value)) return <TriggerJsonField {...props} shape="array" />
   const { t, toolList, label } = props
   const value = props.value ?? []
-  const editor = <TagInput label={label} value={value} compactList={toolList} disabled={props.disabled}
+  return <TagInput label={label} value={value} compactList={toolList} disabled={props.disabled}
     placeholder={t(toolList ? 'rules.surface.addTool' : 'rules.tokens.placeholder')}
     removeLabel={tag => t('rules.tokens.remove', { tag })} onChange={props.onChange} />
-  if (!toolList) return editor
-  return <details className={`${css.propertySummary} ${css.toolNames}`}>
-    <summary>{label}<span>{t('rules.surface.toolCount', { count: value.length })}</span><IconChevronDownOutlineRegular /></summary>
-    {editor}
-  </details>
 }
 
-function Mode(props: { row?: boolean; t: SurfaceProps['t']; label: string; value: string; options: [string, PromptToolLocaleKey][]; disabled?: boolean; onChange: (value: string) => void }): ReactNode {
-  return <FormField className={props.row ? css.fieldRow : undefined} label={props.label}><MenuSelect compact ariaLabel={props.label} value={props.value} disabled={props.disabled}
+function Mode(props: { t: SurfaceProps['t']; label: string; value: string; options: [string, PromptToolLocaleKey][]; disabled?: boolean; onChange: (value: string) => void }): ReactNode {
+  return <FormField label={props.label}><MenuSelect compact ariaLabel={props.label} value={props.value} disabled={props.disabled}
     options={props.options.map(([value, label]) => ({ value, label: props.t(label) }))} onChange={props.onChange} /></FormField>
 }
 
@@ -93,26 +92,94 @@ function TextSurfaceFields(props: SurfaceProps & { target: 'sections' | 'context
   </>
 }
 
-export function VisibilityFields(props: SurfaceProps): ReactNode {
-  const { t, value } = props
-  const patch = (change: RecordValue): void => props.onChange(patched(value, change))
-  const mode = value.allow !== undefined ? 'allow' : 'deny'
+type VisibilityProps = SurfaceProps & { rule: RuleDefinition }
+
+function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNode {
+  const { t, value, list, disabled } = props
+  const tools = value[list]
+  const label = t(list === 'allow' ? 'rules.surface.fixedTools' : 'rules.surface.deniedTools')
+  const count = tools === undefined ? t('rules.surface.notSet')
+    : !names(tools) ? t('rules.surface.invalidList')
+    : list === 'allow' && !tools.length ? t('rules.surface.emptyAllow')
+    : t('rules.surface.toolCount', { count: tools.length })
+  const summary = useRef<HTMLElement>(null)
+  const save = useContext(AutoSaveSelection)
+  const [confirm, setConfirm] = useState<'remove' | 'empty'>()
+  const removal = useMemo(() => list === 'allow' && tools !== undefined && !disabled ? toolAllowRemoval(props.rule, value) : undefined,
+    [list, tools, disabled, props.rule, value])
+  const action = t(confirm === 'empty' ? 'rules.surface.clearLast' : 'rules.surface.removeAllow')
+  const fieldKey = `${props.fieldKey}:${list}`
+  return <details className={`${css.propertySummary} ${css.toolNames}`}>
+    <summary ref={summary}>{label}<span>{count}</span><IconChevronDownOutlineRegular /></summary>
+    <NameList {...props} toolList fieldKey={fieldKey} label={label} value={tools} onChange={next => {
+      if (list === 'allow' && names(next) && next.length === 0 && names(tools) && tools.length) setConfirm('empty')
+      else props.onChange({ ...value, [list]: next })
+    }} />
+    {typeof removal === 'string' ? <small>{t(removal === 'catalog' ? 'rules.surface.linkedCatalog' : 'rules.surface.linkedOptions')}</small>
+      : removal && <Button data-danger onClick={() => setConfirm('remove')}>{t('rules.surface.removeAllow')}</Button>}
+    {confirm && !disabled && <ConfirmDialog title={action}
+      description={t(confirm === 'empty' ? 'rules.surface.clearLastHint' : 'rules.surface.removeAllowHint')}
+      confirmLabel={action} cancelLabel={t('triggers.cancel')}
+      returnFocusRef={summary} onCancel={() => setConfirm(undefined)} onConfirm={() => {
+        const next = confirm === 'remove' ? removal : { ...value, allow: [] }
+        if (typeof next !== 'object') return
+        cleared(props.fields, fieldKey)
+        props.onChange(next)
+        if (save) queueMicrotask(save)
+      }} />}
+  </details>
+}
+
+function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode {
+  const { t, value, disabled, fields, hasAllow } = props
+  const fieldKey = `${props.fieldKey}:discovery`
+  const enabled = value.discovery !== undefined
   const discovery = record(value.discovery) ? value.discovery : undefined
+  const invalid = enabled && (discovery?.kind !== 'tools' || [discovery.tool, discovery.key].some(name => name !== undefined && (typeof name !== 'string' || !name.length)))
+  const [confirm, setConfirm] = useState(false)
+  const [previous, setPrevious] = useState<{ fields: FieldContext['fields']; fieldKey: string; discovery: RecordValue }>()
+  const restore = previous?.fields === fields && previous.fieldKey === fieldKey ? previous.discovery : undefined
+  const save = useContext(AutoSaveSelection)
+  const update = (next: unknown): void => props.onChange(patched(value, { discovery: next }))
   return <>
-    <Mode {...props} row label={t('rules.surface.toolMode')} value={mode} options={[['allow', 'rules.surface.allow'], ['deny', 'rules.surface.deny']]}
-      onChange={next => { cleared(props.fields, `${props.fieldKey}:${next}`); patch({ [next]: value[next] ?? [] }) }} />
-    <NameList {...props} key={mode} toolList fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'allow' ? 'rules.surface.fixedTools' : 'rules.surface.deniedTools')}
-      value={value[mode]} onChange={next => patch({ [mode]: next })} />
+    <div className={css.surfaceSwitchRow}><span>{t('rules.surface.dynamic')}</span><Switch label={t('rules.surface.dynamic')} checked={enabled}
+      disabled={disabled || (!hasAllow && !enabled)} onChange={on => {
+        if (on) { update(restore ?? toolDiscovery()); setPrevious(undefined) }
+        else if (invalid || discovery && Object.keys(discovery).length > 1) setConfirm(true)
+        else update(undefined)
+      }} /></div>
+    {!hasAllow && <small>{t('rules.surface.needsAllow')}</small>}
+    {!enabled && restore && hasAllow && <small>{t('rules.surface.restoreDiscovery')}</small>}
+    {invalid ? <>
+      <div className={css.error} role="alert">{t('rules.surface.invalidDiscovery')}</div>
+      <TriggerJsonField {...props} fieldKey={fieldKey} label={t('rules.surface.dynamic')} shape="object" value={value.discovery} onChange={update} />
+    </> : discovery && <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
+      <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={disabled}
+        placeholder={key === 'tool' ? 'tool_search' : 'toolNames'} value={String(discovery[key] ?? '')}
+        onChange={event => update(toolDiscovery({ ...discovery, [key]: event.target.value }))} />
+    </FormField>)}</div>}
+    {confirm && !disabled && <ConfirmDialog title={t('rules.surface.disableDiscovery')}
+      description={t(invalid ? 'rules.surface.resetDiscovery' : 'rules.surface.disableDiscoveryHint')}
+      confirmLabel={t('rules.surface.disableDiscovery')} cancelLabel={t('triggers.cancel')} onCancel={() => setConfirm(false)} onConfirm={() => {
+        if (discovery && !invalid) setPrevious({ fields, fieldKey, discovery })
+        cleared(fields, fieldKey)
+        update(undefined)
+        if (save) queueMicrotask(save)
+      }} />}
+  </>
+}
+
+export function VisibilityFields(props: VisibilityProps): ReactNode {
+  const { t, value } = props
+  const hasAllow = names(value.allow)
+  return <>
+    <ToolNames {...props} list="allow" />
+    <ToolNames {...props} list="deny" />
     <div className={css.visibilityOptions}>
-      <div className={css.surfaceSwitchRow}><span>{t('rules.surface.dynamic')}</span><Switch label={t('rules.surface.dynamic')} checked={discovery !== undefined} disabled={props.disabled}
-        onChange={enabled => patch({ discovery: enabled ? { tool: '', key: '' } : undefined })} /></div>
-      {discovery !== undefined && <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
-        <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={props.disabled}
-          placeholder={key === 'tool' ? 'tool_search' : 'toolNames'} value={String(discovery[key] ?? '')}
-          onChange={event => patch({ discovery: { ...discovery, [key]: event.target.value } })} />
-      </FormField>)}</div>}
+      {hasAllow && names(value.deny) && value.deny.length > 0 && <small>{t('rules.surface.denyFirst')}</small>}
+      <DiscoveryFields {...props} hasAllow={hasAllow} />
       <div className={css.surfaceSwitchRow}><span>{t('triggers.label.requireMatch')}</span><Switch label={t('triggers.label.requireMatch')} checked={value.requireMatch === true}
-        disabled={props.disabled || mode === 'deny'} onChange={next => patch({ requireMatch: next })} /></div>
+        disabled={props.disabled || (!hasAllow && value.requireMatch !== true)} onChange={next => props.onChange({ ...value, requireMatch: next })} /></div>
     </div>
     <RuleParameterFields {...props} omit={['id', 'kind', 'allow', 'deny', 'discovery', 'requireMatch']} />
   </>
