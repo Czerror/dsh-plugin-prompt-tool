@@ -57,9 +57,7 @@ export function DiagnosticsPanel(props: {
   }, [returnTarget, returnKey, onReturnFocus, snapshot.records])
 
   const count = snapshot.diagnosedAt === undefined ? undefined : snapshot.records.length
-  const summary = snapshot.status === 'error'
-    ? (count === undefined ? t('diagnostics.rulesFailed') : `${count} · ${t('diagnostics.rulesFailed')}`)
-    : count
+  const summary = count !== undefined && snapshot.status === 'error' ? t('diagnostics.previousCount', { count }) : count
   return <DiagnosticGroup label={t('diagnostics.rules')} meta={summary} open={expanded}
     onToggle={() => setOpen(!expanded)} triggerRef={sectionButton}>
     {() => <>

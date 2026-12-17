@@ -35,10 +35,10 @@ export function ContextActivationDiagnosticsCard(props: {
 }): ReactNode {
   const { snapshot, t } = props
   const count = snapshot?.diagnosedAt === undefined ? undefined : snapshot.records.length
+  const summary = count !== undefined && snapshot?.error !== undefined ? t('diagnostics.previousCount', { count }) : count
   const warning = props.sessionId === undefined ? t('diagnostics.noSessionShort')
-    : snapshot?.error !== undefined ? t('diagnostics.contextFailed')
       : snapshot?.truncated ? t('diagnostics.truncatedShort') : undefined
-  const meta = [count, warning].filter(value => value !== undefined).join(' · ') || undefined
+  const meta = [summary, warning].filter(value => value !== undefined).join(' · ') || undefined
   return <DiagnosticGroup label={t('diagnostics.context')} meta={meta}>
     {() => <>
       {props.sessionId === undefined ? <p className={css.notice}>{t('diagnostics.noSession')}</p>
