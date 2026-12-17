@@ -405,7 +405,7 @@ function worldBookControls({ note, noteInfo }: Conversion, sourceId: string,
   const entryCodes: string[] = []
   if (filterNames.length > 0 || filterTags.length > 0) {
     entryCodes.push('character-filter-unsupported')
-    note('st-worldbook-character-filter', 'ST 角色/标签过滤在本项目不受支持：该条目会对所有角色生效', { entryId: sourceId, field: 'characterFilter' })
+    note('st-worldbook-character-filter', '角色和标签过滤失效，启用后任意角色均可能命中', { entryId: sourceId, field: 'characterFilter' })
   }
   if (position === 4) {
     entryCodes.push('depth-collapsed')
@@ -510,12 +510,12 @@ function addDepthAndGreetings({ body, extensions, clean, variables, inject, reco
       id: 'st-depth-prompt', name: '角色深度提示词', strategy: 'static', enabled: false, order,
       text: depthPromptText, layer: 'pre-step', mergeMode: 'merged', role: ST_PRE_STEP_ROLE,
       position: 'before-all', dedupe: 'none',
-      params: { source: { format: 'sillytavern', id: 'extensions.depth_prompt', original: { field: 'extensions.depth_prompt', depth: depthPromptSource?.depth ?? 4, role: depthPromptSource?.role ?? 0 } } },
+      params: { source: { format: 'sillytavern', id: 'extensions.depth_prompt', original: { field: 'extensions.depth_prompt', depth: depthPromptSource?.depth ?? 4, role: depthPromptSource?.role ?? 'system' } } },
     })
     recordEntry({ sourceId: 'extensions.depth_prompt', sourceIndex: 0, targetId: 'st-depth-prompt',
       layer: 'pre-step', order, role: ST_PRE_STEP_ROLE, position: 'before-all',
-      classification: 'degraded', codes: ['depth-prompt-group-only'] })
-    noteInfo('st-depth-prompt', 'ST 角色深度提示词只在群聊自动注入：本项目保留为默认禁用的 pre-step 配置，可由用户手动启用', { entryId: 'st-depth-prompt', field: 'extensions.depth_prompt' })
+      classification: 'degraded', codes: ['depth-collapsed', 'disabled'] })
+    noteInfo('st-depth-prompt', '角色深度提示词默认停用。启用后以 user 插入消息批开头，不按原深度投递。', { entryId: 'st-depth-prompt', field: 'extensions.depth_prompt' })
   }
   const firstMes = clean(bodyText('first_mes'))
   if (firstMes.length > 0) {
@@ -577,7 +577,8 @@ function addPresetPrompts({ inject, recordEntry, sequence, order, droppedMarkers
     const id = rawId.length > 0 && !/^[0-9a-f-]{36}$/i.test(rawId) ? rawId : `st-prompt-${index + 1}`
     const stRole = typeof prompt.role === 'string' ? prompt.role : 'system'
     const preStep = stRole !== 'system'
-    const role = preStep ? ST_PRE_STEP_ROLE : 'system'
+    const injectionPosition = prompt.injection_position ?? 0
+    const position = injectionPosition === 0 ? 'before-all' : 'after-user'
     const roleDowngraded = preStep && stRole !== 'user'
     const systemPromptFlag = prompt.system_prompt === true
     const rank = ((rawId.length > 0 ? orderIndex.get(rawId) : undefined) ?? (ordered ? orderIndex.size + index : index)) * 10
@@ -590,7 +591,7 @@ function addPresetPrompts({ inject, recordEntry, sequence, order, droppedMarkers
       ...(preStep ? {} : { order: SYSTEM_SECTION_SLOT }),
       text: content,
       params: { source: { format: 'sillytavern', id: sourceId, original: {
-        position: prompt.injection_position ?? 0, depth: prompt.injection_depth ?? 4,
+        position: injectionPosition, depth: prompt.injection_depth ?? 4,
         order: prompt.injection_order ?? 100, role: stRole,
         ...(Array.isArray(prompt.injection_trigger) ? { triggers: prompt.injection_trigger } : {}),
         ...(systemPromptFlag ? { systemPrompt: true } : {}),
@@ -604,7 +605,7 @@ function addPresetPrompts({ inject, recordEntry, sequence, order, droppedMarkers
       codes.push(ST_ROLE_DOWNGRADE_CODE)
       noteInfo('st-prompt-role', 'DSH pre-step 只接受 user 角色：ST prompt 的 assistant/model 角色降级为 user，原角色保留在 source.original.role', { entryId: sourceId, field: 'role' })
     }
-    if (prompt.injection_position === 1) {
+    if (injectionPosition === 1) {
       codes.push('depth-collapsed')
       note('st-prompt-depth', 'ST prompt 深度注入暂按 DSH 插入点降级，原 position/depth/order/role 保留在 source.original', { entryId: sourceId, field: 'injection_position' })
     }
@@ -621,15 +622,15 @@ function addPresetPrompts({ inject, recordEntry, sequence, order, droppedMarkers
         layer: 'pre-step',
         mergeMode: 'merged',
         role: ST_PRE_STEP_ROLE,
-        position: prompt.injection_position === 0 ? 'before-all' : 'after-user',
+        position,
         dedupe: 'none',
       })
     }
     sequence.set(id, rank)
     recordEntry({ sourceId, sourceIndex: index, targetId: id,
       layer: preStep ? 'pre-step' : 'system-section', order: base.order,
-      role: preStep ? role : undefined,
-      position: preStep ? (prompt.injection_position === 0 ? 'before-all' : 'after-user') : undefined,
+      role: preStep ? ST_PRE_STEP_ROLE : undefined,
+      position: preStep ? position : undefined,
       classification: codes.includes('depth-collapsed') || codes.includes('generation-trigger') || roleDowngraded ? 'degraded' : 'equivalent',
       codes })
   }
