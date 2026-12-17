@@ -555,6 +555,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .condition > button { align-self: flex-start; }
 .status { margin: 0; color: var(--pt-muted); font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .surfaceFields, .surfaceSection, .surfaceGroup, .surfaceEntry { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+.entryEditors { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.entryEditors > :not(.surfaceGroup), .entryEditors > .surfaceGroup:has(.surfaceEntry) { flex: 1 1 100%; }
 .surfaceSection + .surfaceSection { padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l2); }
 .surfaceHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .surfaceHeading > :first-child { min-width: 0; overflow-wrap: anywhere; }

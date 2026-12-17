@@ -70,6 +70,7 @@ function outline(path: string) {
 export const IconUploadOutlineRegular = outline("M8 10V2m-3 3 3-3 3 3M2 10v2.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V10")
 export const IconTemplateOutlineRegular = outline("M2.5 3A1.5 1.5 0 0 1 4 1.5h8A1.5 1.5 0 0 1 13.5 3v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13zM3 5.5h10M6.5 6v8M9 8h2m-2 2.5h2")
 export const IconLocateOutlineRegular = outline("M13 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM8 1v3m0 8v3M1 8h3m8 0h3M9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z")
+export const IconReplaceOutlineRegular = outline("M2 5h12m-3-3 3 3-3 3M14 11H2m3-3-3 3 3 3")
 export const IconPublishOutlineRegular = outline("M2 2.75 14.25 8 2 13.25 3.5 8 2 2.75ZM3.5 8h6")
 export const IconSaveOutlineRegular = outline("M2 3.5A1.5 1.5 0 0 1 3.5 2H11l3 3v7.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5zM5 2v4h5V2M5 14V9h6v5")
 export const IconSettingsOutlineRegular = outline("M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7M5 2.5v3M9 6.5v3M4 10.5v3")

@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconUnlockOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconReplaceOutlineRegular, IconUnlockOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
@@ -71,7 +71,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
       <FormField label={t('rules.surface.entryText')}><textarea className={ui.configTextarea} aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
         value={String(entry.text ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, text: event.target.value } : item))} /></FormField>
     </div>)}
-    <div><Button icon aria-label={label} data-action-hint="" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}><IconAddOutlineRegular /></Button></div>
+    <div><Button icon aria-label={label} data-action-hint="" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{key === 'replace' ? <IconReplaceOutlineRegular /> : <IconAddOutlineRegular />}</Button></div>
   </div>
 }
 
@@ -87,8 +87,10 @@ function TextSurfaceFields(props: SurfaceProps & { target: 'sections' | 'context
     }} />
     {(mode === 'keep' || mode === 'remove') && <NameList {...props} fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'keep' ? 'rules.surface.keptNames' : 'rules.surface.removedNames')}
       value={value[mode]} onChange={next => props.onChange({ ...value, [mode]: next })} />}
-    {mode !== 'clear' && <AddedEntries {...props} />}
-    {mode !== 'clear' && <AddedEntries {...props} entryKey="replace" />}
+    {mode !== 'clear' && <div className={css.entryEditors}>
+      <AddedEntries {...props} />
+      <AddedEntries {...props} entryKey="replace" />
+    </div>}
     <RuleParameterFields {...props} omit={target === 'sections' ? ['keep', 'remove', 'add', 'replace'] : ['clear', 'remove', 'add', 'replace']} />
   </>
 }
