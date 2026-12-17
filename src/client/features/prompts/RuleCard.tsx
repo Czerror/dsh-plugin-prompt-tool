@@ -15,7 +15,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
 import {
-  IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconDefinitionOutlineRegular,
+  IconTreeOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconDefinitionOutlineRegular,
   IconCheckOutlineRegular, IconPublishOutlineRegular, IconRefreshOutlineRegular, IconSaveOutlineRegular, IconSearchOutlineRegular,
   IconSettingsOutlineRegular, IconTrashOutlineRegular, IconUndoOutlineRegular,
 } from '../../ui/icons.tsx'
@@ -59,8 +59,9 @@ export function RuleCard(props: {
   source?: string
   moduleId: string
   moduleName: string
+  sameNameInModule: boolean
+  sameNameAcrossModules: boolean
   moduleEnabled: boolean
-  modulesEnabled: boolean
   diagnostics?: readonly RuleDiagnosticRecord[]
   leaveSave?: MutableRefObject<(() => void) | undefined>
   nodeBrowse?: Map<string, string>
@@ -83,8 +84,9 @@ export function RuleCard(props: {
   onRetry: (activationTarget?: string) => void
   renderSettings?: (rule: RuleDefinition, moduleId: string) => ReactNode
 }): ReactNode {
-  const { t, entry, editor, draft, moduleName, moduleEnabled, modulesEnabled } = props, rule = entry.value
+  const { t, entry, editor, draft, moduleName, moduleEnabled } = props, rule = entry.value
   const ruleName = rule.name || rule.id
+  const qualifier = [props.sameNameAcrossModules && moduleName, props.sameNameInModule && rule.id].filter(Boolean).join(' · ')
   const idKey = entry.key + ':id'
   const idDraft = draft.fields.get(idKey)
   const idField = useRef<HTMLInputElement>(null)
@@ -267,8 +269,7 @@ export function RuleCard(props: {
       </div>
       <dl className={css.identityDetails}>
         <dt>{t('rules.moduleParticipation')}</dt>
-        <dd>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}
-          {!modulesEnabled && <span className={css.pausedState}>{t('rules.modulePaused')}</span>}</dd>
+        <dd>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</dd>
         <dt>{t('rules.ruleState')}</dt><dd>{t(rule.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')}</dd>
         <dt>{t('rules.saveStateLabel')}</dt><dd>{saveText ?? t('rules.clean')}
           {draft.retry === 'read' && draft.error && !draft.remote && draft.error !== publicationError && <div>{draft.error}</div>}
@@ -287,17 +288,17 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
-      <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
+      <div className={css.contextCluster} data-compact={!fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
         <button type="button" className={css.canvasIdentity}
-          data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
+          data-action-hint={`${t('rules.structure')} · ${ruleName}\n${moduleName} · ${rule.id}`}
+          aria-description={`${t('rules.structure')} · ${summary}`}
           aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
-          <strong data-hint-text>{ruleName}</strong>
-          {moduleName !== ruleName && <span data-hint-text>{moduleName}</span>}
-          <IconChevronDownOutlineRegular />
+          <IconTreeOutlineRegular />
+          <strong>{ruleName}</strong>
+          {qualifier ? <span className={css.ruleQualifier}>{qualifier}</span> : moduleName !== ruleName && <span>{moduleName}</span>}
         </button>
         <div className={css.canvasStates}>
           <small className={css.moduleState} data-enabled={moduleEnabled}>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</small>
-          {!modulesEnabled && <small className={css.pausedState}>{t('rules.modulePaused')}</small>}
           <div className={css.canvasFeedback}>
             <div className={css.canvasFeedbackText} role="status" aria-atomic="true">
               {idDraft?.error && !feedback.issue ? <button type="button" className={css.canvasSaveState}

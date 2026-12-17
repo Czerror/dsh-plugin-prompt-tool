@@ -21,7 +21,7 @@ dsh --profile web
 
 1. 从主区、会话或右侧栏打开「提示词工具」。在「模块」中新建模块，或导入 YAML、JSON、目录、ZIP、SillyTavern 预设、角色卡或世界书。导入前核对目标和转换报告。
 2. 在「规则列表」选择「添加内置规则」，再选择规则和目标模块。要让提示跟随真实用户输入，选择前置步骤 `pre-step` 和 `after-user`，填写正文，按需限定主会话或子代理。没有真实用户输入的批次会跳过。
-3. 确认规则已启用、所属模块参与运行、全局开关已开启。批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。
+3. 在 DSH 的插件管理中启用「提示词工具」，确认所属模块和规则已启用。批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。升级后旧版插件内的总开关不再生效，若需暂停整个插件，请在 DSH 中停用。
 4. 确认保存和发布结果，再发送符合条件的消息。运行诊断，按模块、规则或动作定位画布节点。已写盘但发布失败时重试发布，避免重复提交。
 
 在「模块」中展开目标模块，打开「配置能力」。从目录选择工具、作用范围和装配策略。首次编辑旧模块时，目录会列出原先自动启用的能力。使用目录的模块需保留「规则」才能运行规则。移除能力会保留定义和参数。保存后核对各 Agent 的实际状态。默认复用预设已有工具，缺失时尝试补齐。新增工具从下次捕获的步骤生效。
@@ -42,7 +42,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 
 - Expand a module and choose **Configure capabilities** to select tools, audience and settings. Save and check each Agent’s status. The default policy reuses existing tools and supplies missing ones when their dependencies are ready. Changes apply to newly captured steps.
 - Check `engines` in [package.json](package.json). [Upgrade notes](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md) cover older hosts. Add `dsh-plugin-prompt-tool` in the plugin manager, enable it, and restart the profile if prompted. For the CLI, use the [installation commands](#安装) with your profile name.
-- Open **Prompt Tool**. Create or import a module, review the preview, and add an injection template. Choose `pre-step` and `after-user` to place text after a real user message. Set the audience, then enable the rule, module, and global switch.
+- Open **Prompt Tool**. Create or import a module, review the preview, and add a built-in rule. Choose `pre-step` and `after-user` to place text after a real user message. Set the audience, then enable the module and rule. DSH Plugin Manager now controls the entire plugin. To keep it paused after upgrading, disable it there.
 - Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
 - Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition before relying on `module.yml` for recovery. Only a missing directory triggers a full restore. Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review variables and attachments before sharing.
 - Updates preserve existing modules. User instruction files, knowledge access, and persistent learning require separate authorization. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.

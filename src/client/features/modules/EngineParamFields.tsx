@@ -71,8 +71,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   const definition = ENGINE_PARAM_DEFINITIONS[param]
   const facts = isGlobal || moduleId === undefined ? undefined : moduleFactsOf(store.meta.modules, moduleId)
   const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(moduleId ?? '')[param]
-  const disabled = !store.fields.modulesEnabled
-    || (isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true)
+  const disabled = isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true
   const draftKey = paramDraftKey(isGlobal ? 'global' : moduleId!, param)
   const getDraftRevision = store.getDraftRevision
   useSyncExternalStore(store.subscribe, getDraftRevision, getDraftRevision)

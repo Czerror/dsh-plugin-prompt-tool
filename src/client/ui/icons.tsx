@@ -82,5 +82,7 @@ export const IconClearFilterOutlineRegular = outline("M7 13.5V9L1.5 3h13L10 8M10
 export const IconBatchOutlineRegular = outline("M4.5 2H12a2 2 0 0 1 2 2v7.5M3.5 5H10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4.5 9.5 6 11l2.8-3")
 export const IconUndoOutlineRegular = outline("M6 2.5 2 6l4 3.5M2 6h8a4 4 0 1 1 0 8H7")
 export const IconCheckOutlineRegular = outline("m2.5 8.5 3.5 3.4 7.5-8")
+export const IconPlayOutlineRegular = outline("M4 2.5 13 8l-9 5.5Z")
+export const IconTreeOutlineRegular = outline("M2 1.75h4v3.5H2zM4 5.25v7.25h5M4 8h5M9 6.25h5v3.5H9zM9 10.75h5v3.5H9z")
 export const IconLegendOutlineRegular = outline("M2 2h3v3H2zM8 3.5h6M2 8h3m3 0h6M2 11h3v3H2zM8 12.5h6")
 export const IconUnlockOutlineRegular = outline("M5 7V5a3.5 3.5 0 0 1 7 0M4.5 7h7A1.5 1.5 0 0 1 13 8.5v4a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.5v-4A1.5 1.5 0 0 1 4.5 7ZM8 10v1.5")

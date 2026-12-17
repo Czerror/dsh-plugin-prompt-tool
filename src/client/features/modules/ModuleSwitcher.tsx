@@ -1,7 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { isVersionConflict } from '../../data/resource-track.ts'
-import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import {
   IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular,
   IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineRegular,
@@ -137,7 +136,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   onBrowse: (moduleId: string, ruleKey?: string) => void
 }): ReactNode {
   const { store, t, open } = props
-  const modulesEnabled = usePromptToolFields(store, value => value.modulesEnabled)
   const { getEnableState } = store.moduleActions
   const enableState = useSyncExternalStore(store.subscribe, getEnableState, getEnableState)
   const modules = store.meta.modules ?? []
@@ -176,9 +174,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     preview: (request) => previewAsset('importModulePackage', request, t),
     commit: async (preview) => {
       const targetId = preview.summary?.targetId
-      if (preview.overwrite && targetId !== undefined) {
-        if (poolDirty(store.editorDrafts, targetId)) return { ok: false, message: t('assetImport.draftBlocked') }
-        if (store.dirtySwitches) return { ok: false, message: t('assetImport.draftBlocked') }
+      if (preview.overwrite && targetId !== undefined && poolDirty(store.editorDrafts, targetId)) {
+        return { ok: false, message: t('assetImport.draftBlocked') }
       }
       return commitAsset('importModulePackage', preview, t)
     },
@@ -278,20 +275,15 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         <Button icon variant="primary" aria-label={t('moduleSwitcher.new')} data-action-hint="" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}><IconAddOutlineRegular /></Button>
         <Button icon aria-label={t('assetImport.moduleTitle')} data-action-hint="" aria-haspopup="dialog" onClick={() => setImportOpen(true)}><IconUploadOutlineRegular /></Button>
       </div>
-      {props.search}
       <div className={css.filterRow}>
+        {props.search}
         <div ref={filtersRef} className={styles.segmentedFilter} role="group" aria-label={t('rules.moduleFilter')}>
           {[
             { value: 'all', label: t('configs.view.all') }, { value: 'on', label: t('moduleSwitcher.enabled') }, { value: 'off', label: t('rules.moduleDisabled') },
           ].map(option => <button key={option.value} type="button"
             aria-pressed={option.value === status} onClick={() => setStatus(option.value)}>{option.label}</button>)}
         </div>
-        <label className={css.globalSwitch}>
-          <span>{t('modules.globalSwitch')}</span>
-          <Switch checked={modulesEnabled} label={t('modules.globalSwitch')} onChange={() => store.toggle()} />
-        </label>
       </div>
-      {!modulesEnabled && <p className={css.warning}>{t('configs.readOnly.disabled')}</p>}
       {props.feedback}
       {store.meta.moduleWarnings?.map(message => <p key={message} role="alert" className={css.warning}>{message}</p>)}
       {publicationRetry && <PublicationNotice publication={{ pending: true, error: publicationRetry.error }}
@@ -316,8 +308,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         onClose={() => { flow.cancel(); setImportOpen(false) }} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} writeBack={exportTarget.writeBack} onClose={() => setExportTarget(undefined)} />}
       {capabilityTarget && <CapabilityDialog key={capabilityTarget} moduleId={capabilityTarget} t={t} store={store}
-        enabled={modulesEnabled && modules.some(module => module.id === capabilityTarget && module.enabled)}
-        editable={modulesEnabled && modules.some(module => module.id === capabilityTarget && module.user && module.facts?.editable)}
+        enabled={modules.some(module => module.id === capabilityTarget && module.enabled)}
+        editable={modules.some(module => module.id === capabilityTarget && module.user && module.facts?.editable)}
         onClose={() => setCapabilityTarget(undefined)} />}
       {deleteTarget && <ConfirmDialog title={t('card.deleteTitle', { name: deleteTarget.name || deleteTarget.id })}
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
@@ -382,9 +374,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
-        {modulesEnabled && enabled && module.modelRuleOverrides && Object.entries(module.modelRuleOverrides).map(([id, overridden]) =>
+        {enabled && module.modelRuleOverrides && Object.entries(module.modelRuleOverrides).map(([id, overridden]) =>
           <ModelRuleWarning key={id} store={store} t={t} moduleId={module.id} id={id} overridden={overridden} />)}
-        {expanded && <div className={css.details}>
+        {expanded && <div className={`${css.details} ${styles.disclosureBody}`}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.map(id => capabilityLabel(id, t)).join(' · ') })}</p>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>

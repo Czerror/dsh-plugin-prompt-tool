@@ -23,8 +23,7 @@ function makeHarness(otherServices = {}, logger = undefined) {
   const sctx = {
     on: () => () => {},
     settings: {
-      describe: () => [{ ns: 'prompt-tool', value: { promptText: 'P' }, base: {} }],
-      mutate: async () => {},
+      describe: () => [],
     },
     webServer: { register: table.register },
     agents: {
@@ -45,7 +44,6 @@ function makeHarness(otherServices = {}, logger = undefined) {
 function register(bridgeDeps = {}) {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
-    ns: 'prompt-tool',
     models: () => ({ available: true, providers: ['deepseek-official'] }),
     ...bridgeDeps,
   })
@@ -385,7 +383,7 @@ async function startActivityWeb(t) {
     ctx.effect(() => current.registerProducer(producer.producer))
   } })
   const mountBridge = () => host.plugin({ apply(ctx) {
-    registerSettingsBridge(ctx, { ns: 'prompt-tool', models: () => ({ available: true, providers: [] }) })
+    registerSettingsBridge(ctx, { models: () => ({ available: true, providers: [] }) })
   } })
   const bridge = await mountBridge()
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
@@ -398,7 +396,7 @@ test('模块目录扫描失败时刷新返回错误，只有空目录返回空�
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
   const { registerMeta } = await import('../../src/runtime/routes/meta.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
-  const runtime = createBridgeRuntime({ ns: 'prompt-tool' })
+  const runtime = createBridgeRuntime({})
   t.after(runtime.attachSettingsScope(host))
   for (const dispose of registerMeta(runtime)) t.after(dispose)
   const refresh = () => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.meta, { method: 'POST' })
@@ -429,7 +427,7 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   restoreModuleRules(dir)
   const before = readModuleRules(dir)
   const assembly = createAgentAssembly(host, { moduleRoot: root, enabledModules: source => enabledModuleIds(root, source) })
-  const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(root, subject),
+  const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(root, subject),
     moduleGenerations: assembly.moduleGenerations, scheduleRuleAdoption: assembly.adoptAtNextRequest, rulesChanged: assembly.refresh })
   t.after(runtime.attachSettingsScope(host))
   for (const dispose of registerInstructions(runtime)) t.after(dispose)
@@ -466,7 +464,7 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [] }))
   restoreModuleRules(dir)
-  const runtime = createBridgeRuntime({ ns: 'prompt-tool', moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
+  const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
   t.after(runtime.attachSettingsScope(host))
   for (const dispose of registerDefinitions(runtime)) t.after(dispose)
   const request = async (body, status = 200, endpoint = BRIDGE_ENDPOINTS.moduleCapability) => {

@@ -57,7 +57,7 @@ export function ModuleCapabilityCreateMenu(props: {
   const publication = receipt?.moduleId === moduleId ? receipt.publication : undefined
   const fallbackAnchor = useRef<HTMLButtonElement>(null)
   const modules = store.meta.modules
-  const editable = canEditModule(store.fields, modules, moduleId)
+  const editable = canEditModule(modules, moduleId)
   const capabilities = useMemo(() => editable
     ? layerCards(modules, layer, moduleId, excludeCapabilities).filter(card => card.kind === 'missingCapability')
     : [], [editable, modules, layer, moduleId, excludeCapabilities])

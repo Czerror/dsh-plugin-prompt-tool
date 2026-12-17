@@ -136,7 +136,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   registerSoulStateTools(root, host, undefined, () => variables, () => owner)
   registerModuleFileTools(root, host, () => owner)
   await root.plugin({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
-    registerTuiCommand(scope, 'test', () => ({}), () => ({}), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
+    registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
   const signal = new AbortController().signal

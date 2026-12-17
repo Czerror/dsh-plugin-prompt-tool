@@ -175,13 +175,6 @@ export interface ModuleCapabilitySnapshot {
   status: readonly CapabilityStatus[]
 }
 
-export interface BridgeSettingsView {
-  ns: string
-  value: unknown
-  base?: unknown
-  revision: number
-}
-
 export interface ModelReasoningView {
   known: boolean
   efforts: Array<{ id: string; name: string; description?: string }>
@@ -346,7 +339,7 @@ export interface TemplateEntry<T> {
 
 export interface BridgeValueMap {
   meta: BridgeMetaSection
-  bootstrap: BridgeSettingsView
+  bootstrap: { moduleId?: string }
   models: { modelCatalog: Record<string, string[]> }
   modelReasoning: { reasoning: ModelReasoningView }
   templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }

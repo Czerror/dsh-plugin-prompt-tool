@@ -69,7 +69,7 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   let owner = await openSoulKnowledge(facility, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
   await ctx.plugin(commands.default); ctx.provide('settings', {})
   await ctx.plugin({ name: 'upgrade-command-test', inject: ['commands'], apply(scope) {
-    registerTuiCommand(scope, 'test', () => ({}), () => ({}), async () => ({}), target => target === id ? dir : '', undefined, async () => { refreshes++ }, () => owner)
+    registerTuiCommand(scope, () => [], () => ({}), async () => ({}), target => target === id ? dir : '', undefined, async () => { refreshes++ }, () => owner)
   } })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
   await new Promise(resolve => setImmediate(resolve))
@@ -192,7 +192,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await ctx.plugin(commands.default)
   ctx.provide('settings', {})
   await ctx.plugin({ name: 'knowledge-command-test', inject: ['commands'], apply(scope) {
-    registerTuiCommand(scope, 'test', () => ({}), () => ({}), async () => ({}), id => id === 'alice' ? f.dir : '', undefined, undefined, () => owner)
+    registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? f.dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
   await ctx.plugin(MemorySessionDataService)

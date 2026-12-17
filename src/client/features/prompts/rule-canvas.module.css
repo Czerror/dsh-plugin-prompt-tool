@@ -232,7 +232,7 @@
   .inKey::before, .outKey::before { margin-inline-end: 7px; }
   .legend::before { display: none; }
 }
-@media (pointer: coarse) { .dock button { min-block-size: 44px; } }
+@media (pointer: coarse) { .dock button { min-inline-size: 44px; min-block-size: 44px; } }
 @container viewport (width < 56rem) { .world { width: 900px; } }
 @media (prefers-reduced-motion: no-preference) {
   .dock button, .instructionCard { transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out; }

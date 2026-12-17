@@ -6,15 +6,6 @@ import styles from '../../ui/controls.module.css'
 import type { PromptConfigTemplateEntry } from '../../prompt-tool-types.ts'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
 
-function templateLabel(file: string, name: unknown, id: unknown): ReactNode {
-  const title = String(name || id || file)
-  const meta = [file, id].filter(item => item && item !== title).join(' · ')
-  return <>
-    <strong>{title}</strong>
-    {meta && <small>{meta}</small>}
-  </>
-}
-
 export function TemplatePicker(props: {
   t: PromptToolTranslate
   title: string
@@ -28,6 +19,15 @@ export function TemplatePicker(props: {
   const id = useId()
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
+  const choice = (file: string, name: unknown, id: unknown, select: () => void) => {
+    const title = String(name || id || file)
+    const showFile = needle && file.toLowerCase().includes(needle) && !title.toLowerCase().includes(needle)
+    const detail = showFile ? file : id && id !== title ? String(id) : undefined
+    return <button key={file} type="button" className={styles.templateModalItem} title={file} aria-description={file} onClick={select}>
+      <strong>{title}</strong>
+      {detail && <small>{detail}</small>}
+    </button>
+  }
   const layerTitle = (value: string) => translateLabel(t, LAYER_LABEL_KEYS, value)
   const visible = templates.filter(({ file, spec }) => {
     const layer = spec.layer ?? 'pre-step'
@@ -54,21 +54,12 @@ export function TemplatePicker(props: {
         {[...groups.entries()].map(([groupLayer, items]) => (
           <section key={groupLayer} className={styles.templateGroup} aria-labelledby={`${id}-${groupLayer}`}>
             <h3 id={`${id}-${groupLayer}`}>{layerTitle(groupLayer)}</h3>
-            {items.map((template) => (
-              <button key={template.file} type="button" className={styles.templateModalItem} onClick={() => onPick(template)}>
-                {templateLabel(template.file, template.spec.name, template.spec.id)}
-              </button>
-            ))}
+            {items.map(template => choice(template.file, template.spec.name, template.spec.id, () => onPick(template)))}
           </section>
         ))}
         {visibleTools.length > 0 && (
           <div className={styles.templateGroup}>
-            {visibleTools.map((template) => (
-              <button key={template.file} type="button" className={styles.templateModalItem}
-                onClick={() => onPickTool(template.spec)}>
-                {templateLabel(template.file, template.spec.name, template.spec.id)}
-              </button>
-            ))}
+            {visibleTools.map(({ file, spec }) => choice(file, spec.name, spec.id, () => onPickTool(spec)))}
           </div>
         )}
     </CanvasChoiceDialog>

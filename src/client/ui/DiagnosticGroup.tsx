@@ -26,8 +26,8 @@ export function DiagnosticGroup(props: {
       <span className={css.label} data-hint-text>{props.label}
         {props.caption && <small className={css.caption} data-hint-text>{props.caption}</small>}
       </span>
-      {props.meta !== undefined && <span className={css.meta}>{props.meta}</span>}
+      {props.meta !== undefined && <span className={css.meta} data-hint-text>{props.meta}</span>}
     </button>
-    {open && <div id={id} className={css.content}>{props.children()}</div>}
+    {open && <div id={id} className={`${css.content} ${ui.disclosureBody}`}>{props.children()}</div>}
   </div>
 }

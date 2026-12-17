@@ -4,9 +4,8 @@ import type { InjectionPoint } from '../../../shared/capabilities/module-configu
 import type { ModuleConfigOrderEntry } from '../../../shared/module-config-order.ts'
 import { configIdentityKey } from '../../../shared/module-config-order.ts'
 import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
-import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
-import { canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
+import { moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
@@ -17,7 +16,7 @@ import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
 import { isModuleSettingsCard, moduleSettingsLayers, toolSettingsDeclared, type LayerCardView } from '../../data/layer-cards.ts'
 import type { PromptConfigDraft } from '../../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { CanvasChoiceContext } from '../../ui/MenuSelect.tsx'
+import { CanvasChoiceContext, MenuSelect } from '../../ui/MenuSelect.tsx'
 import { SearchInput } from '../../ui/SearchInput.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
@@ -102,7 +101,7 @@ interface RulesWorkspaceProps {
 }
 
 export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
-  const { store, t, browse } = props, fields = usePromptToolFields(store, value => value)
+  const { store, t, browse } = props
 
   const workspace = useRef<HTMLDivElement>(null)
   const saveInstruction = useRef<() => void>(undefined)
@@ -172,9 +171,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   ownersRef.current = owners
   const revisions = JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
   const [discard, setDiscard] = useState<string>()
-  const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module =>
-    canEditSubject({ modulesEnabled: fields.modulesEnabled, moduleFacts: module.facts })).map(module => module.id)),
-  [fields.modulesEnabled, store.meta.modules])
+  const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module => module.facts?.editable).map(module => module.id)), [store.meta.modules])
   const readOnly = (id: string): boolean => !writableIds.has(id)
   const needsOrderBlock = (draft: ModuleRuleEditor['draft']): boolean =>
     draft.busy !== undefined || draft.pending !== undefined || draft.remote !== undefined || rulesDirty(draft)
@@ -238,7 +235,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   if (diagnosticRow && !entries.includes(diagnosticRow)) entries.push(diagnosticRow)
   entries.sort((a, b) => (orderByIdentity.get(a.identity)?.index ?? Number.MAX_SAFE_INTEGER) - (orderByIdentity.get(b.identity)?.index ?? Number.MAX_SAFE_INTEGER))
   const ruleNames = new Map<string, Map<string, number>>()
-  if (showList) for (const { moduleId, entry } of entries) {
+  for (const { moduleId, entry } of rows) {
     const name = entry.value.name || entry.value.id
     const sources = ruleNames.get(name)
     if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
@@ -328,17 +325,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       openRule(key)
     },
   })
-  const files = useMemo(() => fields.instructionCards.flatMap(config => {
+  const files = useMemo(() => store.instructionCards.flatMap(config => {
     const id = instructionFileIdOf(config)
     if (id === undefined) return []
     const path = String(config.params?.displayPath ?? config.params?.file ?? '')
     const name = store.instructionPolicy.policy.files?.[id]?.name || path.split(/[\\/]/).pop() || config.name || id
     const summary = t(config.params?.scope === 'global' ? 'rules.globalInstruction' : 'rules.workspaceInstruction')
     return [{ id, path, name, summary, enabled: config.enabled !== false && config.agentControl?.enabled !== false } satisfies CanvasInstructionFile]
-  }), [fields.instructionCards, store.instructionPolicy.policy, t])
+  }), [store.instructionCards, store.instructionPolicy.policy, t])
   const contextId = files.length ? store.getInstructionPool().contextId : null
   const activeFile = fileSelection?.owner === store.getInstructionPool && fileSelection.contextId === contextId
-    ? fields.instructionCards.find(config => instructionFileIdOf(config) === fileSelection.id) : undefined
+    ? store.instructionCards.find(config => instructionFileIdOf(config) === fileSelection.id) : undefined
   const activeFileId = activeFile && instructionFileIdOf(activeFile)
   const closeInstruction = (restoreFocus: boolean): void => {
     if (!activeFileId) return
@@ -364,6 +361,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const fileInspector = activeFile && <InstructionFileInspector key={activeFileId} store={store} t={t} config={activeFile}
     leaveSave={saveInstruction} renderInstructionSettings={props.renderInstructionSettings} onClose={closeInstruction} />
   const selected = rows.find(row => row.key === expanded)
+  const selectedSources = selected && ruleNames.get(selected.entry.value.name || selected.entry.value.id)
   useEffect(() => {
     if (moduleNavigation === undefined && expanded === undefined && entries[0]) select(entries[0].key)
   })
@@ -620,14 +618,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         }} />
       {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
         rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
-      <div className={css.ruleLayerFilter}>
-        <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
-          <option value="all">{t('rules.all')}</option>
-          <option value="context-activation">{t('rules.worldBook')}</option>
-          {store.meta.layers.map(layer => <option key={layer} value={layer}>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</option>)}
-        </select>
-        <IconChevronDownOutlineRegular />
-      </div>
+      <MenuSelect compact className={css.ruleLayerFilter} ariaLabel={t('rules.layerFilter')} value={view}
+        options={[
+          { value: 'all', label: t('rules.all') },
+          { value: 'context-activation', label: t('rules.worldBook') },
+          ...store.meta.layers.map(value => ({ value, label: translateLabel(t, LAYER_LABEL_KEYS, value) })),
+        ]} onChange={props.onViewFilterChange} />
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
         <button type="button" aria-label={t('rules.participatingModules')} data-action-hint="" aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
         <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
@@ -716,7 +712,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
               onClick={event => {
                 event.stopPropagation()
                 const module = store.meta.modules?.find(item => item.id === id)
-                if (module?.enabled !== true || !canEditSubject({ modulesEnabled: store.getFields().modulesEnabled, moduleFacts: module.facts })
+                if (module?.enabled !== true || module.facts?.editable !== true
                   || getEnableState().busy || order.busy) return
                 if (pendingWinner) {
                   if (draft.busy === undefined && draft.activationPending === entry.value.id
@@ -774,7 +770,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
-        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}
+        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId}
+        sameNameInModule={(selectedSources?.get(selected.moduleId) ?? 0) > 1}
+        sameNameAcrossModules={(selectedSources?.size ?? 0) > 1}
+        moduleEnabled={enabledIds.has(selected.moduleId)}
         onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={browse.ruleNodes} canvasBrowse={browse.ruleCanvas} onBrowseChange={browse.publish}
         libraryOpen={libraryOpen} libraryId={libraryId} onCloseLibrary={() => {
           setSidebar('hidden')

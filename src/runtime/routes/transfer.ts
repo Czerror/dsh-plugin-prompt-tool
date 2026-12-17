@@ -24,7 +24,7 @@ function uploadFileName(req: IncomingMessage): string {
 }
 
 type TransferRuntime = Pick<BridgeRuntime,
-  'deps' | 'register' | 'descriptor' | 'assetSources' | 'finishModuleChange' | 'schedulePublication'>
+  'deps' | 'register' | 'assetSources' | 'finishModuleChange' | 'schedulePublication'>
 
 export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
   return [
@@ -81,7 +81,6 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
           return
         }
         const installed = await installModulePackage(userModulesDir(), preview, request.params)
-        runtime.descriptor.invalidate()
         const publication = await runtime.schedulePublication(installed.id, 'installed')
         tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })
       } catch (error) {

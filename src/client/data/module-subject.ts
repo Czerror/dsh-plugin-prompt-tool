@@ -1,12 +1,6 @@
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
 import { isModuleId } from '../../shared/module-ids.ts'
-import type { Fields } from './prompt-tool-fields.ts'
-
-type SubjectFields = Pick<Fields, 'modulesEnabled'> & { moduleFacts?: ModuleFacts }
-
-export const canEditSubject = (fields: SubjectFields): boolean =>
-  fields.modulesEnabled === true && fields.moduleFacts?.editable === true
 
 export const paramDraftKey = (owner: string, param: string): string => `${owner}:param:${param}`
 
@@ -25,10 +19,9 @@ export const moduleDeclares = (
 }
 
 export const canEditModule = (
-  fields: Pick<Fields, 'modulesEnabled'>,
   modules: readonly ModuleSummary[] | undefined,
   moduleId: string,
-): boolean => canEditSubject({ modulesEnabled: fields.modulesEnabled, moduleFacts: moduleFactsOf(modules, moduleId) })
+): boolean => moduleFactsOf(modules, moduleId)?.editable === true
 
 const isWritableTargetModule = (module: ModuleSummary): boolean =>
   isModuleId(module.id) && module.user === true && module.renderable !== false && module.broken === undefined

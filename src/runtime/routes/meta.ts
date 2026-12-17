@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { loadPromptTemplates, loadToolTemplates } from '../../host/templates.ts'
 import { readInstructions } from './instructions.ts'
 import { failureReason } from '../../host/module-write.ts'
@@ -14,18 +15,13 @@ import {
 } from '../bridge-runtime.ts'
 
 type MetaRuntime = Pick<BridgeRuntime,
-  'scope' | 'register' | 'gate' | 'descriptor' | 'loadEngineMeta' | 'collectBootstrapExtras' | 'readParamOverrides' | 'variableView'>
+  'scope' | 'register' | 'gate' | 'loadEngineMeta' | 'collectBootstrapExtras' | 'readParamOverrides' | 'variableView'>
 
 export function registerMeta(runtime: MetaRuntime): Array<() => void> {
   return [
     runtime.register(BRIDGE_ENDPOINTS.bootstrap, { handle: async (tx) => {
       const dir = runtime.gate(tx, 'bootstrap').inspect()
       if (dir === undefined) return
-      const { descriptor, entries } = runtime.descriptor.read()
-      if (descriptor === undefined) {
-        tx.write(404, { ok: false, code: 'settings-not-exposed', message: 'prompt-tool settings namespace is not registered' })
-        return
-      }
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
@@ -34,14 +30,14 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
       try {
         const deployment = readGlobalLayerSettingsSafe(userModulesDir())
         const meta = await runtime.loadEngineMeta(deployment)
-        const extras = await runtime.collectBootstrapExtras(dir, entries, deployment)
+        const extras = await runtime.collectBootstrapExtras(dir, deployment)
         const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
         const variables = dir.length > 0 && declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled'])
           ? runtime.variableView(dir)
           : undefined
         tx.write(200, {
           ok: true,
-          value: runtime.descriptor.forTarget(descriptor, dir),
+          value: dir ? { moduleId: basename(dir) } : {},
           meta: { meta },
           overrides: { overrides: dir.length > 0 ? runtime.readParamOverrides(dir) : {} },
           globalParams: deployment.params,

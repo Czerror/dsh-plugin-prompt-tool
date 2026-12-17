@@ -58,9 +58,8 @@ function makeHarness(cwdBySession, stat = async () => undefined) {
     on: () => () => {},
     agents: { list: () => [] },
     settings: {
-      describe: () => [{ ns: 'prompt-tool', value: {}, base: {}, revision: 3 }],
+      describe: () => [],
       get: () => undefined,
-      mutate: async () => {},
     },
     webServer: { register: ({ path, handler }) => { handlers.set(path, handler); return () => {} } },
     get: (name) => name === 'agents'
@@ -72,7 +71,6 @@ function makeHarness(cwdBySession, stat = async () => undefined) {
   }
   const ctx = { inject: (_deps, cb) => cb(sctx) }
   registerSettingsBridge(ctx, {
-    ns: 'prompt-tool',
     models: () => ({ available: true, providers: [] }),
   })
   const call = async (endpoint, body, overrides) => {

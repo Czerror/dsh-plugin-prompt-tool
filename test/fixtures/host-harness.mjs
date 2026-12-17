@@ -128,14 +128,12 @@ export function handlerTable() {
   }
 }
 
-/** @typedef {{ ns: string, value: unknown, base?: unknown, revision?: number }} SettingsDescriptor */
-
 /**
  * @typedef {object} HostScope
  * @property {(event: string, listener: (...args: unknown[]) => unknown) => () => void} on
  * @property {{ list: () => unknown[], get: (id: string) => unknown }} agents
  * @property {(name: string) => unknown} get
- * @property {{ describe: () => SettingsDescriptor[], mutate: (ns: string, ops: unknown[], expectedRevision?: number) => Promise<void> }} settings
+ * @property {{ describe: () => unknown[] }} settings
  * @property {{ register: (route: BridgeRoute) => () => void }} webServer
  * @property {(fn: () => void | (() => void)) => void} effect
  */
@@ -143,9 +141,6 @@ export function handlerTable() {
 /**
  * @typedef {object} HostContextOptions
  * @property {() => unknown} [get]
- * @property {() => SettingsDescriptor[]} [describe]
- * @property {(ns: string, ops: unknown[], expectedRevision?: number) => Promise<void>} [mutate]
- * @property {Record<string, unknown>} [value]
  * @property {(fn: () => void | (() => void)) => void} [effect]
  */
 
@@ -158,10 +153,7 @@ export function makeHostContext(options = {}) {
     on: () => () => {},
     agents: { list: () => [], get: () => undefined },
     get: options.get ?? (() => undefined),
-    settings: {
-      describe: options.describe ?? (() => [{ ns: 'prompt-tool', value: options.value ?? {}, base: {} }]),
-      mutate: options.mutate ?? (async () => {}),
-    },
+    settings: { describe: () => [] },
     webServer: { register: ({ path, handler }) => { handlers.set(path, handler); return () => { handlers.delete(path) } } },
     effect: options.effect ?? ((fn) => fn()),
   }

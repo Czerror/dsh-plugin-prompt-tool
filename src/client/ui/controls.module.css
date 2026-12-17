@@ -48,6 +48,16 @@
   outline-offset: -2px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .disclosureBody,
+  :is(.workspaceTheme, .templateModal, .templatePopover) details[open] > :not(summary) {
+    animation: disclosureIn 140ms ease-out;
+  }
+}
+@keyframes disclosureIn {
+  from { opacity: .55; translate: 0 -2px; }
+}
+
 .foldCard {
   min-inline-size: 0;
   overflow: clip;
@@ -209,7 +219,17 @@
 .templateGroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .templateGroup + .templateGroup { margin-block-start: 12px; }
 .templateGroup h3, .builtinHeading { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
-.templateGroup .templateModalItem { gap: 1px; padding: 7px 9px; }
+.templateGroup .templateModalItem { gap: 1px 8px; padding: 6px 9px; }
+.templateGroup .templateModalItem:not(.templateTarget) {
+  flex-flow: row wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  min-block-size: 34px;
+}
+.templateGroup .templateModalItem > :is(strong, small) { min-inline-size: 0; }
+@media (pointer: coarse) {
+  .templateGroup .templateModalItem:not(.templateTarget), .templateModalList > .templateModalItem { min-block-size: 44px; }
+}
 .templateModalItem.templateTarget {
   display: grid;
   min-block-size: 44px;
