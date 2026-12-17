@@ -184,7 +184,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
     creation={props.creation} path={props.fieldKey} label={t('configList.create')} disabled={props.disabled}>
     <FormField label={t('rules.steps.addConditionType')}>
       <MenuSelect ariaLabel={t('rules.steps.addConditionType')} value={selected?.kind ?? ''} disabled={props.disabled || selected === undefined}
-        options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind === 'tool' ? 'toolReady' : item.kind) }))} onChange={setAddKind} />
+        options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddKind} />
     </FormField>
     <Button icon data-action-hint="" variant="primary" className={css.stepAddSubmit} aria-label={t('rules.addCondition')} disabled={props.disabled || selected === undefined} onClick={() => {
       if (!selected || value === undefined) return
