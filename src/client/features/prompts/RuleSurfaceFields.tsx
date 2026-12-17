@@ -183,8 +183,10 @@ export function VisibilityFields(props: VisibilityProps): ReactNode {
   const { t, value } = props
   const hasAllow = names(value.allow)
   return <>
-    <ToolNames {...props} list="allow" />
-    <ToolNames {...props} list="deny" />
+    <div className={css.toolLists}>
+      <ToolNames {...props} list="allow" />
+      <ToolNames {...props} list="deny" />
+    </div>
     <div className={css.visibilityOptions}>
       <DiscoveryFields {...props} hasAllow={hasAllow} />
       <HintTooltip label={t('rules.surface.requireMatchHint')}>

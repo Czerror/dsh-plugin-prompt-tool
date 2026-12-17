@@ -192,18 +192,16 @@ interface StepContext {
 function ActionFields(props: {
   context: StepContext
   action: RuleAction
-  path: string
+  fieldKey: string
+  entry?: RuleEditorMeta['actions'][number]
   choices: RuleEditorMeta['actions']
   controls: RuleEditorMeta['hostControls']
   onChange: (action: RuleAction) => void
 }): ReactNode {
-  const { context, action } = props
+  const { context, action, entry, fieldKey } = props
   const { t } = context
-  const entry = context.meta.actions.find(item => item.kind === action.kind)
-  const compact = action.kind === 'inject-text' || action.kind === 'tool-visibility'
   const host = action.kind === 'host-control'
   const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
-  const fieldKey = `${props.path}:${action.id}`
   const layer = injectionLayer(action.config, context.rule.layer) ?? DEFAULT_INJECTION_LAYER
   const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
   const policy = context.engineMeta.layerFieldPolicies[layer]
@@ -218,15 +216,6 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        <FormField className={compact ? css.fieldRow : undefined} label={t('triggers.actionType')}>
-          <MenuSelect compact={compact} ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
-          options={props.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
-          onChange={kind => {
-            const next = props.choices.find(item => item.kind === kind)
-            if (next === undefined) return
-            cleared(context.fields, fieldKey)
-            props.onChange(actionDraft(next, action.id, context.rule, context.meta))
-          }} /></FormField>
         {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
           value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}
           disabled={context.disabled || !props.controls?.length || !props.choices.some(item => item.kind === action.kind)}
@@ -340,7 +329,7 @@ export function RuleStepsPanel(props: {
   const [dragPayload, setDragPayload] = useState('')
   const propertyId = useId()
   const structureHeading = useRef<HTMLHeadingElement>(null)
-  const propertyHeading = useRef<HTMLHeadingElement>(null)
+  const propertyHeading = useRef<HTMLDivElement>(null)
   const propertyBody = useRef<HTMLDivElement>(null)
   const focusPane = useRef<'structure' | 'properties'>(undefined)
   const handledDiagnosticNode = useRef<string>(undefined)
@@ -453,8 +442,7 @@ export function RuleStepsPanel(props: {
   const nodeTitle = shown?.title
   const nodeIdentity = shown?.region ? shown.value : selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
     : selectedDescriptor?.kind === 'branch' ? t('rules.steps.branchLabel')
-      : selectedDescriptor?.kind === 'condition' ? t('rules.libraryConditions')
-        : selectedDescriptor?.kind === 'group' ? t('canvas.group') : undefined
+      : selectedDescriptor?.kind === 'group' ? t('canvas.group') : undefined
   const payload = (kind: LibraryKind, name: string): string => JSON.stringify({ rule: props.browseKey, kind, name })
   const parsePayload = (text: string): { kind: LibraryKind; name: string } | undefined => {
     try {
@@ -647,7 +635,16 @@ export function RuleStepsPanel(props: {
   const libraryPayload = libraryDetail && payload(libraryDetail.kind, libraryDetail.name)
   const libraryOptions = useMemo(() => libraryDetail && libraryTargetOptions(graph, rule, t), [libraryDetail, graph, rule, t])
   const libraryTargets = libraryPayload && libraryOptions ? libraryOptions.filter(target => canAdd(target.id, libraryPayload)) : []
-  const inspectorTitle = libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
+  const inspectorTitle = selectedDescriptor?.kind === 'condition'
+    ? t(shown?.ruleEntry ? 'canvas.ruleEntry' : 'canvas.condition')
+    : libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
+  const actionEditor = selectedDescriptor?.kind === 'action' ? {
+    action: selectedDescriptor.value,
+    entry: meta.actions.find(item => item.kind === selectedDescriptor.value.kind),
+    choices: actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2),
+    fieldKey: `${props.fieldKey}:${selectedDescriptor.path}:${selectedDescriptor.actionId}`,
+    onChange: (action: RuleAction) => changeAt(selectedDescriptor.path, action),
+  } : undefined
   const selectCanvasNode = (id: string): void => {
     closeLibraryDetail(false)
     props.onCanvasInteract()
@@ -738,7 +735,19 @@ export function RuleStepsPanel(props: {
     </div>
     <section className={css.ruleProperties} data-node-inspector data-canvas-obstacle="right" aria-labelledby={`${propertyId}-heading`}>
       <header className={css.inspectorHeading}>
-        <div><h3 id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} data-overflow-hint={inspectorTitle}><span data-hint-text>{inspectorTitle}</span></h3>
+        <div>
+          <div className={css.inspectorTitle} role="heading" aria-level={3} aria-label={inspectorTitle}
+            id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} data-overflow-hint={inspectorTitle}>
+            {actionEditor?.entry && actionEditor.choices.length > 1
+              ? <MenuSelect compact className={css.actionType} aria-describedby={`${propertyId}-heading`} ariaLabel={t('triggers.actionType')} value={actionEditor.action.kind}
+                disabled={disabled} options={actionEditor.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
+                onChange={kind => {
+                  const next = actionEditor.choices.find(item => item.kind === kind)!
+                  cleared(context.fields, actionEditor.fieldKey)
+                  actionEditor.onChange(actionDraft(next, actionEditor.action.id, rule, meta))
+                }} />
+              : <span data-hint-text>{inspectorTitle}</span>}
+          </div>
           {nodeIdentity && <small data-overflow-hint={nodeIdentity}
             data-action-hint={selectedDescriptor?.kind === 'group' && !shown?.region ? selectedDescriptor.path : undefined}
             tabIndex={selectedDescriptor?.kind === 'action' || selectedDescriptor?.kind === 'group' ? 0 : undefined}>
@@ -786,10 +795,7 @@ export function RuleStepsPanel(props: {
       {libraryDetail && libraryPayload && <LibraryProperties key={libraryPayload} t={t} item={libraryDetail} targets={libraryTargets} disabled={disabled} onPreview={setLibraryPreview}
         onAdd={target => { closeLibraryDetail(libraryDetail.kind !== 'action'); add(target, libraryPayload) }} />}
       {!libraryDetail && shownNode === undefined && <p>{t('rules.chooseNode')}</p>}
-      {selectedDescriptor?.kind === 'action' && <ActionFields key={selectedDescriptor.actionId} context={context} action={selectedDescriptor.value}
-        path={`${props.fieldKey}:${selectedDescriptor.path}`} controls={meta.hostControls}
-        choices={actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2)}
-        onChange={action => changeAt(selectedDescriptor.path, action)} />}
+      {actionEditor && <ActionFields key={actionEditor.action.id} context={context} {...actionEditor} controls={meta.hostControls} />}
       {selectedDescriptor?.kind === 'group' && /(?:^|:)(then|else)$/.test(selectedDescriptor.path) &&
         shownNode && renderScope(selectedDescriptor.path, shownNode)}
       {selectedDescriptor && (selectedDescriptor.kind === 'condition' || selectedDescriptor.kind === 'group' && selectedDescriptor.path.includes('if')) &&

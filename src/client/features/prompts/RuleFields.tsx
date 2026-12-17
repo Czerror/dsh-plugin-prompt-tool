@@ -221,7 +221,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
     props.onChange(selected === undefined ? undefined : structuredClone(selected.example))
   }
   return <div className={css.condition} data-rule-condition={props.fieldKey}>
-    <FormField label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
+    <FormField className={css.fieldRow} label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
       options={[{ value: '', label: t('triggers.unconditional'), disabled: props.required }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
       onChange={selectKind} /></FormField>
     {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div> : entry && <div className={css.fields}>

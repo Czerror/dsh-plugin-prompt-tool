@@ -1,5 +1,10 @@
 .fold { min-inline-size: 0; color: var(--pt-text); }
-.fold[data-level=section] { border-block-start: 1px solid var(--pt-border); padding-block-start: 4px; }
+.fold[data-level=section] {
+  padding: 2px 4px;
+  border: var(--pt-group-border);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--pt-group-bg);
+}
 .summary { box-sizing: border-box; display: flex; align-items: center; gap: 6px; inline-size: 100%; min-inline-size: 0; min-block-size: 32px; padding: 4px 7px; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .fold[data-level=section] > .summary { min-block-size: 34px; font-weight: 600; }
 .fold[data-level=group] > .summary { font-weight: 600; }
@@ -24,7 +29,7 @@
 .batch > .fold > .summary .meta { display: flex; gap: 7px; align-items: center; }
 .batch .meta > strong { font-variant-numeric: tabular-nums; color: var(--pt-text); }
 .batch > .fold > .summary .meta > span { border-inline-start: 1px solid var(--pt-border-strong); padding-inline-start: 7px; overflow: hidden; text-overflow: ellipsis; }
-.batch > .fold > .content { padding: 4px 0; }
+.batch > .fold > .content { padding: 4px; }
 .filters { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; margin-block-end: 2px; }
 .filters > :first-child { grid-column: 1 / -1; }
 .filters input[type=search] { border-radius: var(--dsw-radius-sm, 8px); min-block-size: 30px; height: 30px; border-color: var(--pt-border); background: var(--pt-fill); }

@@ -1,5 +1,7 @@
 .workspaceTheme, .templateModal, .templatePopover {
   --pt-text: var(--dsw-alias-label-primary);
+  --pt-group-bg: var(--dsw-alias-bg-base);
+  --pt-group-border: 1px solid var(--dsw-alias-border-l2);
   --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel, transparent));
   --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
   --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));

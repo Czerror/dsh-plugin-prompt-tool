@@ -42,6 +42,7 @@
 .trigger[aria-expanded=true] svg { color: var(--pt-accent); rotate: 180deg; }
 .dropdown:popover-open {
   position: fixed;
+  z-index: 1300;
   inset: auto;
   margin: 0;
   display: flex;
