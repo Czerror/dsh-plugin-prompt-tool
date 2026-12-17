@@ -48,8 +48,6 @@
 .columns { display: none; }
 .entry > strong, .status > strong { font-size: 13px; font-weight: 600; line-height: 20px; }
 .entry > strong { cursor: help; overflow-wrap: anywhere; }
-.entry > button { color: var(--pt-muted); }
-.entry > button:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 .entry > :is(.scope, .tools, p, details) { grid-column: 1 / -1; }
 .scope select, .fields :is(select, input) { inline-size: 100%; }
 .scope, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 6px 8px; }

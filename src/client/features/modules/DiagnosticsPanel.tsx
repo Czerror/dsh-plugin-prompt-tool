@@ -3,6 +3,8 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import type { RuleDiagnosticsSnapshot, RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import type { RuleDiagnosticRecord } from '../../../shared/bridge-contract.ts'
 import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
+import { Button } from '../../ui/Button.tsx'
+import { IconLocateOutlineRegular } from '../../ui/icons.tsx'
 import css from '../../ui/diagnostics.module.css'
 
 const recordKey = ({ moduleId, ruleId, channel, actionId, agentId }: Pick<RuleDiagnosticRecord, 'moduleId' | 'ruleId' | 'channel' | 'actionId' | 'agentId'>): string =>
@@ -98,13 +100,16 @@ export function DiagnosticsPanel(props: {
               const { ruleId, channel, actionId, agentId, hit, miss, unavailable, error } = record
               const identity = [moduleId, ruleId, actionId, channel, agentId].filter(Boolean).join(' / ')
               return <>
-                <p className={css.reason}>{identity}</p>
+                <p className={css.facts}>
+                  <span>{identity}</span>
+                  {moduleId !== undefined && onLocate && <Button icon ref={key === returnKey ? returnButton : undefined}
+                    data-action-hint={t('diagnostics.locate')} aria-label={`${t('diagnostics.locate')} ${identity}`}
+                    onClick={() => onLocate({ moduleId, ruleId, channel, actionId, agentId })}>
+                    <IconLocateOutlineRegular />
+                  </Button>}
+                </p>
                 <p className={css.facts}>{t('diagnostics.record', { hit, miss, unavailable, error })}</p>
                 {record.reason !== undefined && <p className={css.reason}>{record.reason}</p>}
-                {moduleId !== undefined && onLocate && <button type="button" className={css.locate} ref={key === returnKey ? returnButton : undefined}
-                  aria-label={`${t('diagnostics.locate')} ${identity}`} onClick={() => onLocate({ moduleId, ruleId, channel, actionId, agentId })}>
-                  {t('diagnostics.locate')}
-                </button>}
               </>
             }}
           </DiagnosticGroup>

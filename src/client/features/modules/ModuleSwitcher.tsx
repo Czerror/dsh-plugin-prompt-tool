@@ -2,7 +2,11 @@ import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore
 import { useAutosave } from '../../data/use-autosave.ts'
 import { isVersionConflict } from '../../data/resource-track.ts'
 import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
-import { IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconFolderOpenOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
+import {
+  IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular,
+  IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineRegular,
+  IconTrashOutlineRegular, IconUploadOutlineRegular, IconWriteBackOutlineRegular,
+} from '../../ui/icons.tsx'
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
@@ -100,7 +104,9 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
       }} />
     {error !== undefined && <span id={errorId} className={styles.configFieldHint} role="alert">{error}</span>}
     <span className={styles.inlineControls}>
-      {error !== undefined && revision === undefined && <Button variant="outline" size="sm" disabled={busy} onClick={() => void reload()}>{t('moduleSwitcher.name.reload')}</Button>}
+      {error !== undefined && revision === undefined && <HintTooltip label={t('moduleSwitcher.name.reload')}>
+        <Button icon aria-label={t('moduleSwitcher.name.reload')} disabled={busy} onClick={() => void reload()}><IconRefreshOutlineRegular /></Button>
+      </HintTooltip>}
       <Button ref={cancelRef} variant="outline" size="sm" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
     </span>
     </div>
@@ -269,8 +275,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       {open && <div className={css.collection}>
       <div className={css.header}>
         <h2>{t('rules.sidebarModules')}</h2>
-        <Button variant="primary" aria-label={t('moduleSwitcher.new')} title={t('moduleSwitcher.new')} onClick={() => setPickerOpen(true)}>{t('configList.create')}</Button>
-        <Button variant="outline" aria-label={t('assetImport.moduleTitle')} title={t('assetImport.moduleTitle')} onClick={() => setImportOpen(true)}>{t('canvas.import')}</Button>
+        <Button icon variant="primary" aria-label={t('moduleSwitcher.new')} data-action-hint="" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}><IconAddOutlineRegular /></Button>
+        <Button icon aria-label={t('assetImport.moduleTitle')} data-action-hint="" aria-haspopup="dialog" onClick={() => setImportOpen(true)}><IconUploadOutlineRegular /></Button>
       </div>
       {props.search}
       <div className={css.filterRow}>
@@ -359,7 +365,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
         <div className={css.row}>
-          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded}
+          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded} data-action-hint=""
             onClick={() => setExpandedModule(expanded ? undefined : module.id)}>
             <IconChevronDownOutlineRegular />
           </Button>
@@ -379,8 +385,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         {expanded && <div className={css.details}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.map(id => capabilityLabel(id, t)).join(' · ') })}</p>}
-          {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
-            <div className={css.count}><Button variant="outline" onClick={() => setCapabilityTarget(module.id)}>{t('capability.edit')}</Button></div>}
           <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""
@@ -389,52 +393,38 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
               <IconChevronDownOutlineRegular />
             </button></li>)}</ul>}
           <div className={css.toolbar}>
-          <HintTooltip label={t('moduleSwitcher.name.edit')}>
-            <button type="button" className={styles.moduleIconButton}
-              aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled}
-              style={renameDisabled ? { cursor: 'default', opacity: 0.4 } : undefined}
+            <Button icon data-action-hint="" aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled}
               onClick={renameDisabled ? undefined : () => setNameTarget(module)}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="m2 14 .75-3.25L11 2.5a1.77 1.77 0 0 1 2.5 2.5l-8.25 8.25L2 14Zm7.75-10.25 2.5 2.5" stroke="currentColor" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </HintTooltip>
-          <HintTooltip label={t('assetExport.writeBackOnly')}>
-            <button type="button" className={styles.moduleIconButton} aria-label={t('assetExport.writeBackOnly')}
+              <IconEditOutlineRegular />
+            </Button>
+            {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
+              <Button icon data-action-hint="" aria-label={t('capability.edit')} aria-haspopup="dialog" onClick={() => setCapabilityTarget(module.id)}>
+                <IconSettingsOutlineRegular />
+              </Button>}
+            <Button icon data-action-hint="" aria-label={t('assetExport.writeBackOnly')}
               onClick={() => setExportTarget({ id: module.id, name, writeBack: 'only' })}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M5 13.5H3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h6l3 3v1M9 1.5v3h3M4.5 7H8M6.75 14l.5-2.25 5.25-5.25a1.06 1.06 0 0 1 1.5 1.5l-5.25 5.25L6.75 14Zm4.75-6.5 1.5 1.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </HintTooltip>
-          <HintTooltip label={t('moduleSwitcher.export')}>
-            <button type="button" className={styles.moduleIconButton}
+              <IconWriteBackOutlineRegular />
+            </Button>
+            <Button icon data-action-hint={t('moduleSwitcher.export')}
               aria-label={t('moduleSwitcher.export.aria', { name })}
               onClick={() => setExportTarget({ id: module.id, name, writeBack: 'export' })}>
               <IconDownloadOutlineRegular />
-            </button>
-          </HintTooltip>
-          <HintTooltip label={t('moduleSwitcher.duplicate.label')}>
-            <button type="button" className={styles.moduleIconButton}
+            </Button>
+            <Button icon data-action-hint={t('moduleSwitcher.duplicate.label')}
               aria-label={t('moduleSwitcher.duplicate.aria', { name })}
               onClick={() => void duplicateModule(module.id)}>
               <IconCopyOutlineRegular />
-            </button>
-          </HintTooltip>
-          <HintTooltip label={t('moduleSwitcher.open.label')}>
-            <button type="button" className={styles.moduleIconButton}
+            </Button>
+            <Button icon data-action-hint={t('moduleSwitcher.open.label')}
               aria-label={t('moduleSwitcher.open.aria', { name })}
               onClick={() => void openLocation(module.id)}>
               <IconFolderOpenOutlineRegular />
-            </button>
-          </HintTooltip>
-          <HintTooltip label={t('moduleSwitcher.delete.hint')}>
-            <button type="button" className={styles.moduleIconButton}
+            </Button>
+            <Button icon data-action-hint={t('moduleSwitcher.delete.hint')}
               data-danger aria-label={t('moduleSwitcher.delete.aria', { name })}
               onClick={() => setConfirmingDelete(module)}>
               <IconTrashOutlineRegular />
-            </button>
-          </HintTooltip>
+            </Button>
           </div>
         </div>}
       </article>

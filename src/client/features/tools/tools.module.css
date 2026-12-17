@@ -19,12 +19,6 @@
   font: var(--pt-section-heading);
 }
 .toolPanel h4 svg { color: var(--pt-muted); }
-.toolPanel > .customToolActions button { gap: 4px; padding-inline: 7px; }
-.toolPanel > .customToolActions button[aria-haspopup=dialog] {
-  background: var(--pt-floating-panel);
-  border-color: var(--pt-border);
-  font: inherit;
-}
 .toolHint { margin: 0; color: var(--pt-muted); font: inherit; overflow-wrap: anywhere; }
 .customToolsFields,
 .customToolForm {

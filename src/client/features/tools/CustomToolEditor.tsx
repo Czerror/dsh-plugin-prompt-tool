@@ -74,13 +74,13 @@ function ParameterRowsEditor(props: { t: PromptToolTranslate; value: ToolDraft |
     <div className={`${styles.configFieldStack} ${styles.parameters}`}>
       <div className={styles.customToolActions}>
         <span className={styles.configFieldLabel}>{t('toolEditor.params.label')} <span className={styles.toolCount}>{rows.length}</span></span>
-        <Button ref={addButton} aria-label={t('toolEditor.params.add')} data-action-hint=""
+        <Button icon ref={addButton} aria-label={t('toolEditor.params.add')} data-action-hint=""
           disabled={disabled || rows.some(([key]) => key.trim() === '')}
           onClick={event => {
             if (event.detail === 0) focusAfterEdit.current = { index: rows.length, trigger: event.currentTarget }
             commit([...rows, ['', { type: 'string' }]])
           }}>
-          <IconAddOutlineRegular />{t('toolEditor.params.addButton')}
+          <IconAddOutlineRegular />
         </Button>
         {rows.length === 1 && removeButton(rows[0]![0], 0)}
       </div>

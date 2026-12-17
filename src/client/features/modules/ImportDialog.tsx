@@ -4,6 +4,8 @@ import type { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts
 import type { PromptToolTranslate } from '../../locales.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { HintTooltip } from '../../ui/HintTooltip.tsx'
+import { IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconUploadOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
@@ -27,7 +29,9 @@ function ImportFileButton({ label, directory, onFiles }: {
         event.currentTarget.value = ''
         if (files.length > 0) onFiles(files)
       }} />
-    <Button variant="outline" size="md" onClick={() => input.current?.click()}>{label}</Button>
+    <Button variant="outline" size="md" onClick={() => input.current?.click()}>
+      {directory ? <IconFolderOpenOutlineRegular /> : <IconUploadOutlineRegular />}{label}
+    </Button>
   </>
 }
 
@@ -69,13 +73,17 @@ export function ImportDialog(props: {
     footer={<>
       {complete ? <>
         <Button variant="outline" size="md" onClick={close}>{t('assetImport.done')}</Button>
-        {flow.refreshError ? <Button variant="primary" size="md" onClick={flow.retryRefresh}>{t('assetImport.refresh')}</Button>
+        {flow.refreshError ? <HintTooltip label={t('assetImport.refresh')}>
+          <Button icon variant="primary" size="md" aria-label={t('assetImport.refresh')} onClick={flow.retryRefresh}><IconRefreshOutlineRegular /></Button>
+        </HintTooltip>
           : resultLabel !== undefined && progress.imported > 0 ? <Button variant="primary" size="md" onClick={() => { props.onUse(resultLabel); close() }}>{t('assetImport.switch')}</Button> : null}
       </> : <>
         {phase !== 'idle' && progress.total <= 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.cancel}>{t('assetImport.reselect')}</Button>}
         {progress.total > 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.skip}>{t('assetImport.skip')}</Button>}
         <Button variant="outline" size="md" disabled={busy} onClick={progress.total > 1 ? flow.end : close}>{t(progress.total > 1 ? 'assetImport.end' : 'common.cancel')}</Button>
-        {(phase === 'error' || phase === 'stale') ? <Button variant="primary" size="md" onClick={flow.repreview}>{t('assetImport.repreview')}</Button>
+        {(phase === 'error' || phase === 'stale') ? <HintTooltip label={t('assetImport.repreview')}>
+          <Button icon variant="primary" size="md" aria-label={t('assetImport.repreview')} onClick={flow.repreview}><IconRefreshOutlineRegular /></Button>
+        </HintTooltip>
           : phase !== 'idle' && <Button variant="primary" size="md" disabled={!ready} onClick={() => choices.overwrite ? setConfirming(true) : void flow.confirm()}>{confirmLabel}</Button>}
       </>}
     </>}>

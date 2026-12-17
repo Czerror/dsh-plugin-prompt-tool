@@ -9,7 +9,7 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { Button } from '../../ui/Button.tsx'
 import css from './capabilities.module.css'
@@ -74,7 +74,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
   return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
     <strong tabIndex={0} data-action-hint={hint}>{title}</strong>
-    <Button icon data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
+    <Button icon data-danger data-action-hint="" aria-label={t('capability.remove', { name: title })} onClick={remove}>
       <IconTrashOutlineRegular />
     </Button>
     <div className={css.scope}>
@@ -205,7 +205,9 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
       <HintTooltip label={t('moduleSwitcher.name.reload')}>
         <Button icon aria-label={t('moduleSwitcher.name.reload')} disabled={busy} onClick={() => void load()}><IconRefreshOutlineRegular /></Button>
       </HintTooltip>
-      <Button variant="primary" disabled={disabled || !!writing || conflict || !draft} onClick={() => void submit()}>{t('configs.save')}</Button>
+      <HintTooltip label={t('configs.save')}>
+        <Button icon variant="primary" aria-label={t('configs.save')} disabled={disabled || !!writing || conflict || !draft} onClick={() => void submit()}><IconSaveOutlineRegular /></Button>
+      </HintTooltip>
     </>}>
     <HintTooltip delegated><div ref={body} tabIndex={-1} className={css.body} aria-busy={busy}>
       {error && <p ref={feedback} tabIndex={-1} role="alert">{error}</p>}
@@ -229,9 +231,9 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
               <select ref={catalog} aria-label={t('capability.catalog')} disabled={disabled} value={selected?.use ?? ''} onChange={event => setSelection(event.target.value)}>
                 {choices.map(item => <option key={item.use} value={item.use}>{t(`capability.title.${item.use}`)}</option>)}
               </select>
-              <Button variant="outline" disabled={disabled || !selected} onClick={() => {
+              <Button icon aria-label={t('modules.addCapability')} data-action-hint="" disabled={disabled || !selected} onClick={() => {
                 if (selected) edit([{ use: selected.use, options: {} }, ...rows])
-              }}><IconAddOutlineRegular />{t('modules.addCapability')}</Button>
+              }}><IconAddOutlineRegular /></Button>
             </div>
             {rows.length > 0 && <div className={css.columns} aria-hidden="true">
               <span>{t('form.section.scope')}</span><span>{t('capability.policy')}</span>

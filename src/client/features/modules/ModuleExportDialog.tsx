@@ -4,6 +4,8 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { bridgeCall, errorMessage } from '../../data/bridge-client.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { HintTooltip } from '../../ui/HintTooltip.tsx'
+import { IconRefreshOutlineRegular } from '../../ui/icons.tsx'
 import shared from '../../ui/controls.module.css'
 
 export function ModuleExportDialog(props: {
@@ -79,7 +81,9 @@ export function ModuleExportDialog(props: {
     description={t('assetExport.writeBackImpact')} closeLabel={t('rules.closePanel', { name: title })} onClose={close}
     footer={<>
       <Button ref={doneRef} variant="outline" size="md" disabled={phase === 'writing'} onClick={close}>{t(phase === 'done' ? 'assetImport.done' : 'common.cancel')}</Button>
-      {phase === 'error' ? <Button variant="primary" size="md" onClick={() => setRetry((value) => value + 1)}>{t('assetExport.preview')}</Button>
+      {phase === 'error' ? <HintTooltip label={t('assetExport.preview')}>
+        <Button icon variant="primary" size="md" aria-label={t('assetExport.preview')} onClick={() => setRetry((value) => value + 1)}><IconRefreshOutlineRegular /></Button>
+      </HintTooltip>
         : phase !== 'done' && <Button variant="primary" size="md" disabled={!canSubmit} onClick={() => { void submit() }}>{t(only ? 'assetExport.writeBackOnly' : 'assetExport.writeBackAndExport')}</Button>}
     </>}>
     <div className={shared.exportContent}>

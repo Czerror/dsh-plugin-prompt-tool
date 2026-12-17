@@ -3,7 +3,7 @@ import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
-import { IconAddOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconRefreshOutlineRegular, IconTemplateOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { DraftsPort, ModuleFactsPort } from '../../data/store-ports.ts'
@@ -121,21 +121,21 @@ function useCustomToolsEditor(props: {
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
       <div className={styles.customToolActions}>
         <h4><IconToolsOutlineRegular />{t('customTools.aria')}{!loading && !loadError && <span className={styles.toolCount}>{tools.length}</span>}</h4>
-        <Button ref={createButton} disabled={disabled || saving} data-action-hint=""
+        <Button icon ref={createButton} disabled={disabled || saving} data-action-hint=""
           aria-label={t('main.newBlankTool')} onClick={createTool}>
-          <IconAddOutlineRegular />{t('configList.create')}
+          <IconAddOutlineRegular />
         </Button>
-        {props.onChooseTemplate !== undefined && <Button variant="outline" disabled={disabled || saving}
+        {props.onChooseTemplate !== undefined && <Button icon disabled={disabled || saving}
           aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
-          onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}>{t('main.addToolTemplateButton')}</Button>}
+          onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}><IconTemplateOutlineRegular /></Button>}
       </div>
       {!props.disabled && !loading && !loadError && <p className={styles.toolHint}>
         {t(undeclared ? 'customTools.firstSave' : 'customTools.hint')}
       </p>}
       {props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.readonly')}</p>}
       {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
-      {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button variant="outline"
-        aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load(true) }}>{t('customTools.retryButton')}</Button></p>}
+      {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button icon
+        aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load(true) }}><IconRefreshOutlineRegular /></Button></p>}
       {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         retryButtonLabel={t('publication.retryButton')}
