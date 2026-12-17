@@ -34,6 +34,6 @@
 .files li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-variant-numeric: tabular-nums; }
 .files span:last-child { flex-shrink: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.content summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
+.content summary { min-block-size: 44px; }
 .content :focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 @media (max-width: 640px) { .fields { grid-template-columns: minmax(0, 1fr); } .files li { flex-direction: column; gap: 4px; } }

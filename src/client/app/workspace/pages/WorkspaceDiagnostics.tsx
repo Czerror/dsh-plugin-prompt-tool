@@ -26,7 +26,9 @@ export function WorkspaceDiagnostics(props: {
       : context?.error !== undefined ? t('diagnostics.contextFailed')
         : sessionId !== undefined && snapshot.diagnosedAt !== undefined && !context ? t('diagnostics.contextPending') : undefined
   const time = snapshot.diagnosedAt === undefined ? undefined : new Date(snapshot.diagnosedAt)
-  const lastRun = time && t('diagnostics.ready', { time: time.toLocaleString() })
+  const ruleTime = time?.toLocaleString()
+  const contextTime = context?.diagnosedAt === undefined ? undefined : new Date(context.diagnosedAt).toLocaleString()
+  const lastRun = ruleTime && t('diagnostics.ready', { time: ruleTime })
   return <section className={css.card} aria-label={t('diagnostics.title')}>
       <header className={css.header}>
         <h2>{t('rules.sidebarDiagnostics')}</h2>
@@ -46,7 +48,8 @@ export function WorkspaceDiagnostics(props: {
           t={t} onLocate={props.onLocate} returnTarget={restoreBatch ? props.returnTarget : undefined} onReturnFocus={props.onReturnFocus} />}
         <DiagnosticsPanel snapshot={snapshot} t={t} onLocate={props.onLocate}
           returnTarget={props.returnTarget?.preStep ? undefined : props.returnTarget} onReturnFocus={props.onReturnFocus} />
-        <ContextActivationDiagnosticsCard key={sessionId} snapshot={context} sessionId={sessionId} t={t} />
+        <ContextActivationDiagnosticsCard key={sessionId} snapshot={context} sessionId={sessionId}
+          lastRun={contextTime !== ruleTime ? contextTime : undefined} t={t} />
       </div>
     </section>
 }

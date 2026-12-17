@@ -30,6 +30,7 @@ function ContextRecordsByStage({ records, t }: { records: ContextRecords; t: Pro
 export function ContextActivationDiagnosticsCard(props: {
   snapshot: RuleDiagnosticsSnapshot['context']
   sessionId?: string
+  lastRun?: string
   t: PromptToolTranslate
 }): ReactNode {
   const { snapshot, t } = props
@@ -41,11 +42,13 @@ export function ContextActivationDiagnosticsCard(props: {
   return <DiagnosticGroup label={t('diagnostics.context')} meta={meta}>
     {() => <>
       {props.sessionId === undefined ? <p className={css.notice}>{t('diagnostics.noSession')}</p>
-        : <p className={css.facts}>{t('diagnostics.session')} · {props.sessionId}</p>}
+        : <p className={css.session} tabIndex={0} data-overflow-hint={props.sessionId}>
+          <span data-hint-text>{t('diagnostics.session')} · {props.sessionId}</span>
+        </p>}
       {props.sessionId !== undefined && !snapshot && <p className={css.notice}>{t('diagnostics.contextPending')}</p>}
       {snapshot?.error !== undefined && <p className={css.notice}>{t('worldBookDiag.failed', { reason: snapshot.error })}</p>}
       {snapshot?.diagnosedAt !== undefined && <>
-        <p className={css.notice}>{t('diagnostics.ready', { time: new Date(snapshot.diagnosedAt).toLocaleString() })}</p>
+        {props.lastRun && <p className={css.notice}>{t('diagnostics.ready', { time: props.lastRun })}</p>}
         {snapshot.records.length === 0 ? <p className={css.notice}>{t('worldBookDiag.empty')}</p>
           : <ContextRecordsByStage records={snapshot.records} t={t} />}
       </>}

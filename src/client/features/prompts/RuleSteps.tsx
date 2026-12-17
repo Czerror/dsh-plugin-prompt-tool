@@ -808,7 +808,7 @@ export function RuleStepsPanel(props: {
       {selectedDescriptor?.kind === 'unknown' && <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} value={selectedDescriptor.value} shape="object"
         fieldKey={`${props.fieldKey}:${selectedDescriptor.path}`} label={t(conditionSelection ? 'triggers.conditionJson' : 'rules.rawAction')} onChange={value => changeAt(selectedDescriptor.path, value)} /></>}
       {!libraryDetail && <details className={css.propertySummary}>
-        <summary>{t('rules.ruleOverview')}<IconChevronDownOutlineRegular className={ui.chevron} /></summary>
+        <summary><IconChevronDownOutlineRegular className={ui.chevron} />{t('rules.ruleOverview')}</summary>
         <p>{rule.name || rule.id}</p>
         <p>{conditionSummary(t, rule.if)}</p>
       </details>}

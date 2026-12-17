@@ -5,7 +5,7 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconUploadOutlineRegular } from '../../ui/icons.tsx'
+import { IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconUploadOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
@@ -123,8 +123,8 @@ export function ImportDialog(props: {
             {choices.overwrite && <div>{t('assetImport.existing')}<MenuSelect value={choices.targetId ?? ''} ariaLabel={t('assetImport.existing')} disabled={busy} onChange={(targetId) => updateChoices({ targetId })} options={props.targets.map((target) => ({ value: target.id, label: `${target.name} · ${target.id}` }))} /></div>}
           </fieldset>
           <p>{t(choices.overwrite ? 'assetImport.moduleReplace' : 'assetImport.newHint')}</p>
-          <details><summary>{t('assetImport.files', { count: summary.files.length })}</summary><ul className={css.files}>{summary.files.map((file) => <li key={file.path}><span>{file.path}</span><span>{file.bytes} B · {t(choices.overwrite ? 'assetImport.replace' : 'assetImport.add')}</span></li>)}</ul></details>
-          {summary.warnings.length > 0 && <details open><summary>{t('assetImport.warnings')}</summary><ul>{summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
+          <details><summary><IconChevronDownOutlineRegular />{t('assetImport.files', { count: summary.files.length })}</summary><ul className={css.files}>{summary.files.map((file) => <li key={file.path}><span>{file.path}</span><span>{file.bytes} B · {t(choices.overwrite ? 'assetImport.replace' : 'assetImport.add')}</span></li>)}</ul></details>
+          {summary.warnings.length > 0 && <details open><summary><IconChevronDownOutlineRegular />{t('assetImport.warnings')}</summary><ul>{summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
         </>}
         {(preview !== undefined || flow.candidates !== undefined) && <ImportPreviewCard t={t} report={preview?.report}
           groupCharacterId={choices.promptOrderCharacterId ?? preview?.groupCharacterId} candidates={flow.candidates}

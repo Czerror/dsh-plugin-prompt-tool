@@ -56,10 +56,6 @@ export function DiagnosticsPanel(props: {
     return () => cancelAnimationFrame(frame)
   }, [returnTarget, returnKey, onReturnFocus, snapshot.records])
 
-  const status = snapshot.busy ? t('diagnostics.running')
-    : snapshot.status === 'idle' ? t('diagnostics.never')
-      : snapshot.status === 'stale' ? t('diagnostics.stale')
-        : snapshot.status === 'error' ? t('diagnostics.error', { error: snapshot.error ?? '' }) : undefined
   const count = snapshot.diagnosedAt === undefined ? undefined : snapshot.records.length
   const summary = snapshot.status === 'error'
     ? (count === undefined ? t('diagnostics.rulesFailed') : `${count} · ${t('diagnostics.rulesFailed')}`)
@@ -67,10 +63,9 @@ export function DiagnosticsPanel(props: {
   return <DiagnosticGroup label={t('diagnostics.rules')} meta={summary} open={expanded}
     onToggle={() => setOpen(!expanded)} triggerRef={sectionButton}>
     {() => <>
-      {status !== undefined && <p className={css.notice} role="status">{status}</p>}
+      {snapshot.status === 'error' && snapshot.error && <p className={css.notice} role="status">{t('diagnostics.error', { error: snapshot.error })}</p>}
       {snapshot.diagnosedAt !== undefined && <>
         <p className={css.facts}>
-          <span>{t('diagnostics.ready', { time: new Date(snapshot.diagnosedAt).toLocaleString() })}</span>
           <span>{snapshot.configs === undefined ? t('diagnostics.configsUnavailable') : t('diagnostics.configs', snapshot.configs)}</span>
           <span>{t('diagnostics.unavailable', { count: snapshot.unavailableCount })}</span>
         </p>
@@ -100,7 +95,7 @@ export function DiagnosticsPanel(props: {
               const { ruleId, channel, actionId, agentId, hit, miss, unavailable, error } = record
               const identity = [moduleId, ruleId, actionId, channel, agentId].filter(Boolean).join(' / ')
               return <>
-                <p className={css.facts}>
+                <p className={css.recordHeading}>
                   <span>{identity}</span>
                   {moduleId !== undefined && onLocate && <Button icon ref={key === returnKey ? returnButton : undefined}
                     data-action-hint={t('diagnostics.locate')} aria-label={`${t('diagnostics.locate')} ${identity}`}
@@ -108,7 +103,12 @@ export function DiagnosticsPanel(props: {
                     <IconLocateOutlineRegular />
                   </Button>}
                 </p>
-                <p className={css.facts}>{t('diagnostics.record', { hit, miss, unavailable, error })}</p>
+                <p className={css.recordCounts}>
+                  <span>{t('diagnostics.hits', { count: hit })}</span>
+                  <span>{t('diagnostics.misses', { count: miss })}</span>
+                  <span>{t('diagnostics.unavailable', { count: unavailable })}</span>
+                  <span>{t('diagnostics.errors', { count: error })}</span>
+                </p>
                 {record.reason !== undefined && <p className={css.reason}>{record.reason}</p>}
               </>
             }}

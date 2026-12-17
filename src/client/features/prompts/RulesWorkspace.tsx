@@ -655,7 +655,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {feedback.publication && <p role="status">{feedback.publication}</p>}
           {feedback.publication && draft.publicationError && <p role="alert" className={css.error}>{draft.publicationError}</p>}
           {draft.error && draft.error !== feedback.issue && !draft.pending && !draft.remote &&
-            <details className={css.ruleFailureDetails}><summary>{t('rules.errorReason')}</summary>{draft.error}</details>}
+            <details className={css.ruleFailureDetails}><summary><IconChevronDownOutlineRegular />{t('rules.errorReason')}</summary>{draft.error}</details>}
           <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback}
             onRetry={target => retryRules({ moduleId: id, draft, editor }, target)} />
           {(rulesDirty(draft) || draft.remote) && <Button icon data-danger disabled={draft.busy !== undefined}

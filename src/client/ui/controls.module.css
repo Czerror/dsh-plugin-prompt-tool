@@ -1,10 +1,77 @@
 .workspaceTheme, .templateModal, .templatePopover {
   --pt-text: var(--dsw-alias-label-primary);
+  --pt-row-bg: light-dark(var(--dsw-static-neutral-bluish-75), var(--dsw-alias-bg-layer-2));
+  --pt-row-hover: var(--dsw-alias-interactive-bg-active);
+  --pt-row-radius: 6px;
+  --pt-row-stripe: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 60%, transparent);
+  --pt-section-bg: light-dark(var(--dsw-alias-bg-layer-1), var(--dsw-alias-bg-layer-2));
+  --pt-row-transition: none;
   --pt-group-bg: var(--dsw-alias-bg-base);
   --pt-group-border: 1px solid var(--dsw-alias-border-l2);
   --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel, transparent));
   --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
   --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspaceTheme, .templateModal, .templatePopover {
+    --pt-row-transition: background-color var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease-in-out);
+  }
+}
+
+:is(.workspaceTheme, .templateModal, .templatePopover) summary,
+.templateModalItem {
+  border-radius: var(--pt-row-radius);
+  background: var(--pt-row-bg);
+  transition: var(--pt-row-transition);
+}
+:is(.workspaceTheme, .templateModal, .templatePopover) summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 6px 8px;
+  cursor: pointer;
+  list-style: none;
+
+  > svg:first-child { flex: none; color: var(--pt-muted); }
+  &::-webkit-details-marker { display: none; }
+}
+:is(.workspaceTheme, .templateModal, .templatePopover) details:not([open]) > summary > svg:first-child {
+  transform: rotate(-90deg);
+}
+:where(.workspaceTheme, .templateModal, .templatePopover) summary:is(:hover, :focus-visible),
+.templateModalItem:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--pt-row-hover);
+}
+:is(.workspaceTheme, .templateModal, .templatePopover) details > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.foldCard {
+  min-inline-size: 0;
+  overflow: clip;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--pt-section-bg);
+}
+.foldCard > :is(summary, button[aria-expanded]) {
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pt-text);
+  font-weight: 600;
+}
+.foldCard > :is(summary, button[aria-expanded]) > svg {
+  inline-size: 12px;
+}
+.foldCard > :is(summary, button[aria-expanded]):is(:hover, :focus-visible, [aria-expanded=true]),
+.foldCard[open] > summary {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+@media (pointer: coarse) {
+  :is(.workspaceTheme, .templateModal, .templatePopover) details > summary { min-block-size: 44px; }
 }
 
 .workspaceTheme {
@@ -97,7 +164,7 @@
 }
 .templateModalList {
   display: grid;
-  gap: 8px;
+  gap: 3px;
   overflow-y: auto;
   padding: 12px 16px;
   overscroll-behavior: contain;
@@ -108,9 +175,7 @@
   flex-direction: column;
   gap: 3px;
   padding: 8px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
@@ -141,18 +206,10 @@
 .templateCreate h3 { margin: 0; font: 500 13px/20px system-ui, sans-serif; }
 .templateCreateButtons { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 .templateCreate [role=alert] { flex-basis: 100%; }
-.templateGroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.templateGroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .templateGroup + .templateGroup { margin-block-start: 12px; }
 .templateGroup h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
-.templateGroup .templateModalItem {
-  gap: 1px;
-  padding: 7px 9px;
-  border-color: transparent;
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: transparent;
-}
-.templateGroup .templateModalItem:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.templateGroup .templateModalItem:focus-visible { outline-offset: -2px; }
+.templateGroup .templateModalItem { gap: 1px; padding: 7px 9px; }
 .templateModalItem.templateTarget {
   display: grid;
   min-block-size: 44px;
@@ -163,15 +220,7 @@
 }
 .templateTarget > span { grid-column: 2; grid-row: 1 / span 2; color: var(--pt-focus); }
 .templateTarget > small { grid-column: 1; }
-.templateModalItem:hover {
-  border-color: var(--dsw-alias-border-l3);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.templateModalItem:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
+.templateModalItem:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 
 .settingRowStack {
   display: flex;
@@ -487,4 +536,4 @@
 .exportOption { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .exportOption span { display: grid; gap: 6px; }
 .exportOption small { color: var(--dsw-alias-label-secondary); }
-.exportContent summary { min-height: 44px; cursor: pointer; align-content: center; }
+.exportContent summary { min-block-size: 44px; }

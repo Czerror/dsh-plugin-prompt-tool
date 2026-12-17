@@ -120,7 +120,7 @@
   font-weight: 500;
 }
 .ruleOutline [data-branch] > button::before { border-color: var(--branch-color); }
-.ruleOutline .outlineLink:is(:hover, [aria-current]) { background: var(--pt-hover); color: var(--pt-text); }
+.ruleOutline .outlineLink:is(:hover, :focus-visible, [aria-current]) { background: var(--pt-row-hover); color: var(--pt-text); }
 .outlineLink:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 @media (pointer: coarse) { .outlineLink { min-block-size: 44px; } }
 .canvasStates { display: flex; align-items: center; gap: 6px; min-inline-size: 0; color: var(--pt-muted); overflow-wrap: anywhere; }
@@ -427,9 +427,19 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   border-block-end: 0.5px solid var(--pt-border);
 }
 .ruleList .groupHeading { margin: -3px -3px 3px; }
-.ruleRow { display: flex; align-items: center; border-radius: 5px; }
-.ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
-.ruleRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ruleRow { display: flex; align-items: center; border-radius: var(--pt-row-radius); }
+.ruleRow, .moduleSettingsList .ruleChoice, .libraryItem, .inspectorNodeRow, .outlineLink {
+  transition: var(--pt-row-transition);
+}
+.ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow,
+.moduleSettingsList > :where(li:nth-child(even)) .ruleChoice,
+.libraryGroup > div > :where(.libraryItem:nth-child(even)),
+.inspectorNodeRow:where(:nth-child(even of .inspectorNodeRow)),
+.ruleOutline :where(li:nth-child(even)) > .outlineLink { background-color: var(--pt-row-stripe); }
+.ruleRow:is(:hover, :has(:focus-visible)),
+.inspectorNodeRow:is(:hover, :has(:focus-visible)),
+.moduleSettingsList .ruleChoice:is(:hover, :focus-visible),
+.libraryItem:is(:hover, :focus-visible) { background-color: var(--pt-row-hover); }
 .ruleRow:has(> .ruleChoice[aria-current]) { background: var(--pt-selected); outline: 1px solid var(--pt-border-strong); outline-offset: -1px; }
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 30px; padding: 3px 6px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 0; }
@@ -441,7 +451,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }
 .ruleList .ruleChoice small[data-enabled=true]::before { border-color: var(--pt-success); background: var(--pt-success); }
 .ruleChoice small { min-inline-size: 0; overflow-wrap: anywhere; color: var(--pt-muted); }
-.moduleSettingsList .ruleChoice:hover { background: var(--pt-hover); }
 .moduleSettingsList .ruleChoice[aria-current] { background: var(--pt-selected); border-color: var(--pt-border-strong); }
 .ruleMove, .ruleWinner { display: grid; place-items: center; flex: none; inline-size: 27px; block-size: 28px; padding: 0; border: 0; border-radius: 4px; color: var(--pt-muted); background: transparent; font: inherit; cursor: pointer; }
 .ruleMove svg { stroke-width: 1.5; }
@@ -481,9 +490,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   padding: 10px;
   gap: 8px;
 }
-.headerFields, .settingsGroup, .connections, .toolLists, .visibilityOptions, .surfaceSection,
-.inspectorGroup, .inspectorBody > .condition, .inspectorBody .propertySummary:not(.toolNames),
-.personaGroup {
+.settingsGroup, .surfaceSection, .inspectorGroup, .inspectorBody > .condition {
   border: var(--pt-group-border);
   border-radius: var(--dsw-radius-sm, 8px);
   background: var(--pt-group-bg);
@@ -492,7 +499,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   display: grid;
   gap: 8px;
   flex: none;
-  padding: 10px;
+  padding: 2px 4px;
   font: 13px/20px var(--dsw-font-family, system-ui, sans-serif);
 }
 .headerFields > div {
@@ -515,7 +522,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   border: 1px solid var(--pt-border-strong);
   border-radius: 6px;
   color: var(--pt-text);
-  background: var(--pt-floating-panel);
+  background: var(--pt-row-bg);
   font: inherit;
 }
 .headerFields :is(input, button[aria-haspopup]):focus-visible { outline-offset: 0; }
@@ -557,16 +564,16 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .surfaceFields, .surfaceSection, .surfaceGroup, .surfaceEntry { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
 .entryEditors { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
 .entryEditors > :not(.surfaceGroup), .entryEditors > .surfaceGroup:has(.surfaceEntry) { flex: 1 1 100%; }
-.toolLists { padding: 2px 8px; }
+.toolLists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .surfaceFields { gap: 8px; }
-.personaGroup { display: grid; min-inline-size: 0; }
-.surfaceSection, .inspectorBody > .condition, .personaGroup { padding: 8px; gap: 8px; }
+.personaGroup { display: grid; min-inline-size: 0; gap: 8px; padding: 2px 4px; }
+.surfaceSection, .inspectorBody > .condition { padding: 8px; gap: 8px; }
 .surfaceHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .surfaceHeading > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .surfaceHeading h5 { margin: 0; font: 500 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
 .surfaceSwitchRow { display: inline-flex; align-items: center; gap: 8px; min-width: 0; width: max-content; max-width: 100%; }
 .surfaceSwitchRow > span { min-width: 0; overflow-wrap: anywhere; }
-.visibilityOptions { display: grid; gap: 8px; padding: 8px 10px; }
+.visibilityOptions { display: grid; gap: 8px; padding: 0 4px; }
 .visibilityOptions > small { display: block; color: var(--pt-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .visibilityOptions .surfaceSwitchRow { width: 100%; justify-content: space-between; min-height: 28px; }
 .surfaceColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
@@ -641,7 +648,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .canvasLibrary > * { flex: 0 0 auto; min-inline-size: 0; max-inline-size: 100%; }
 .canvasLibrary > .libraryBody { flex: 1 1 auto; }
 .libraryItem { display: flex; gap: 10px; align-items: center; inline-size: 100%; min-block-size: 30px; padding: 5px 10px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; }
-.libraryItem:hover { background: var(--pt-hover); }
 .libraryItem[aria-pressed=true] { background: color-mix(in srgb, var(--pt-condition) 12%, var(--pt-floating-panel)); color: var(--pt-condition); }
 .librarySection button:focus-visible, .libraryItem:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .libraryItem::before { content: ""; flex: none; inline-size: 9px; block-size: 9px; border: 1.5px solid var(--pt-then); border-radius: 2px; }
@@ -669,7 +675,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   min-block-size: 40px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 3px 6px;
+  padding: 0 4px;
 }
 .connections section {
   display: grid;
@@ -681,8 +687,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .connections [data-link=then] { --direction: var(--pt-then); }
 .connections [data-link=else] { --direction: var(--pt-else); }
 .connections [data-link=order] { --direction: var(--pt-order); }
-.connections section + section { margin-block-start: 4px; }
-.connections h4 { margin: 0 0 0 4px; color: var(--pt-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
+.connections section + section { margin-block-start: 2px; }
+.connections h4 { margin: 0 0 0 8px; color: var(--pt-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
 .connections button {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -705,7 +711,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .connections strong { font-size: 13px; line-height: 19px; font-weight: 500; }
 .connections small { color: var(--pt-muted); font-size: 12px; line-height: 17px; }
 .connections button[data-preview] {
-  background: color-mix(in srgb, var(--direction) 9%, var(--pt-floating-panel));
+  background: var(--pt-row-hover);
   color: var(--direction);
 }
 .ruleProperties .connections button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
@@ -714,10 +720,11 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .inspectorBody { display: flex; flex: 1 1 auto; flex-direction: column; align-items: stretch; gap: 8px; min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 4px; }
 .inspectorFields { display: grid; gap: 8px; min-inline-size: 0; }
-.inspectorNodeRow { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
+.inspectorNodeRow { display: flex; align-items: center; gap: 4px; min-inline-size: 0; border-radius: var(--pt-row-radius); }
 .inspectorNodeRow .inspectorNodeLink { flex: 1; min-inline-size: 0; min-block-size: 34px; height: auto; justify-content: flex-start; padding: 6px 8px; text-align: start; overflow-wrap: anywhere; gap: 9px; background: transparent; color: var(--pt-text); font: 500 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
 .inspectorNodeLink svg { flex: none; rotate: -90deg; color: var(--pt-muted); }
-.inspectorNodeRow .inspectorNodeLink:hover { background: var(--pt-hover); }
+.inspectorNodeRow .inspectorNodeLink:hover:enabled { background: transparent; }
+.inspectorNodeRow .inspectorNodeLink:focus-visible { outline-offset: -2px; }
 .inspectorBody .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .inspectorGroup { min-inline-size: 0; margin: 0; padding: 8px; }
 .inspectorBody .inspectorGroup { gap: 6px; }
@@ -754,27 +761,32 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .inspectorHeading small { display: block; overflow-wrap: anywhere; color: var(--pt-muted); }
 .inspectorHeading button { flex: none; }
 .inspectorBody > div:empty { display: none; }
-.propertySummary { align-self: stretch; color: var(--pt-muted); overflow-wrap: anywhere; padding-inline: 6px; }
-.propertySummary summary { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-block-size: 36px; padding: 6px 4px; border-radius: var(--dsw-radius-sm, 8px); cursor: pointer; list-style: none; font: 500 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
+.propertySummary { align-self: stretch; color: var(--pt-muted); overflow-wrap: anywhere; }
+.propertySummary > summary { font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
 .propertySummary:not([open]) > :not(summary) { display: none; }
-.toolNames[open] > summary { position: sticky; inset-block-start: -2px; z-index: 1; background: var(--pt-group-bg); }
-.propertySummary summary:hover { background: var(--pt-hover); color: var(--pt-text); }
-.propertySummary summary:focus-visible { outline-offset: -2px; }
-.propertySummary[open]:not(.toolNames) > summary svg { transform: rotate(180deg); }
-.toolNames { padding: 0; color: var(--pt-text); }
+.propertySummary[open] > summary,
+.propertySummary > summary:is(:hover, :focus-visible) { color: var(--pt-text); }
+.propertySummary > p { margin-block: 2px 4px; margin-inline: 30px 8px; }
+.propertySummary > p:first-of-type { color: var(--pt-text); font-weight: 500; }
+
+.toolNames { color: var(--pt-text); }
+.toolNames > summary { font-size: 13px; line-height: 19px; }
+.toolNames[open] > summary {
+  position: sticky;
+  inset-block-start: -2px;
+  z-index: 1;
+  background: linear-gradient(var(--dsw-alias-interactive-bg-hover) 0 0) var(--pt-section-bg);
+}
+.toolNames > div { padding: 6px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
 .toolNames summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
-.toolNames > button { margin-block-start: 4px; }
-.toolNames summary svg { flex: none; color: var(--pt-muted); }
-.toolNames:not([open]) > summary svg { transform: rotate(-90deg); }
+.toolNames > div > button { margin-block-start: 4px; }
 .toolNames[open] :is(button, input) { scroll-margin-block-start: 3rem; }
 @container tool-editor (height < 42rem) {
   .ruleProperties :is(.connections, .inspectorBody) { flex: none; overflow: visible; max-block-size: none; }
 }
-.propertySummary p { margin: 4px; }
-.propertySummary p:first-of-type { color: var(--pt-text); font-weight: 500; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .moduleScope > button, .canvasIdentity, .compactCommand, .ruleRow, .libraryItem, .propertySummary summary {
+  .moduleScope > button, .canvasIdentity, .compactCommand {
     transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
   }
   .canvasIdentity svg { transition: rotate 140ms ease-out; }
@@ -788,7 +800,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   from { opacity: .85; }
 }
 @media (pointer: coarse) {
-  .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit, .propertySummary summary, .compactCommand { min-block-size: 44px; }
+  .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit, .compactCommand { min-block-size: 44px; }
   .inspectorNodeRow .inspectorNodeLink, .connections button { min-block-size: 44px; }
   .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button, .libraryItem, .moduleSettingsList .ruleChoice { min-block-size: 44px; }

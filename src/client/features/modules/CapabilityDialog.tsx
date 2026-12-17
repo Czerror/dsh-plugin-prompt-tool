@@ -100,7 +100,7 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
     </div>}
     {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
     {configurable && definition.options.length > 0 && <details open={Object.keys(row.options).length > 0 || undefined}>
-      <summary>{t('capability.options')}</summary>
+      <summary><IconChevronDownOutlineRegular />{t('capability.options')}</summary>
       <div className={css.fields}>
         {definition.options.map(key => {
           const kind = capabilityOptionKind(definition, key)
