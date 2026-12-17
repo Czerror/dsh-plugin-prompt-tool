@@ -431,7 +431,8 @@ test('模块文件工具：读三处根、缺失为空、追加文本与 JSON �
   assert.ok(read, '必须注册文件读取工具')
   assert.ok(append, '必须注册文件追加工具')
 
-  await assert.rejects(read.execute({ path: 'memory.md' }, {}), /没有声明模块目标/, '不声明模块就不挑一个')
+  assert.ok(read.parameters.required.includes('moduleId'))
+  await assert.rejects(read.execute({ path: 'memory.md' }, {}), /moduleId/, '缺少模块标识时由宿主拒绝')
   assert.deepEqual(await read.execute({ moduleId: 'alice', path: 'memory.md' }, {}), { path: 'memory.md', content: '', bytes: 0 })
   assert.deepEqual(await read.execute({ moduleId: 'alice', path: 'assets/knowledge.md' }, {}),
     { path: 'assets/knowledge.md', content: 'KNOWLEDGE', bytes: 9 })

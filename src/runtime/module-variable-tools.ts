@@ -12,7 +12,7 @@ import type { SessionVariableOwner } from '../host/session-variables.ts'
 export function registerModuleVariableTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, sessions?: () => SessionVariableOwner | undefined): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.variables,
-    description: '读写持久变量：scope=session 按来源模块和真实当前会话隔离，读取按会话→模块→全局回落；scope=module 按模块→全局；scope=global 仅全局。list/get 返回来源与版本；set 必须显式 value，空串保留，delete 删除后回落。写入携 expectedRevisions。session 需要宿主 storageDomain，不接受指定其他会话；soul.mark 是限长短状态，更新时间由宿主记录。',
+    description: '读写持久变量。scope=session 按目标模块和当前会话隔离，依次读取会话、模块、全局变量。scope=module 依次读取模块和全局变量。scope=global 仅读取全局变量。list 和 get 返回来源与版本。写入时将 revisions 传给 expectedRevisions。set 必须提供 value，空串有效。delete 删除当前范围的值后按上述顺序回查。session 需要宿主 storageDomain，不能指定其他会话。会话变量 soul.mark 用于记录短状态，宿主记录更新时间。',
     parameters: {
       moduleId: MODULE_ID_PARAM,
       scope: { type: 'string', enum: ['global', 'module', 'session'], required: true },
@@ -47,7 +47,7 @@ export function registerModuleVariableTools(ctx: Context, host: Pick<ModuleToolH
         if (typeof args.key !== 'string') throw new ModuleWriteError('变量操作需要 key')
         assertVariableValues({ [args.key]: '' })
       }
-      if (args.action === 'set' && typeof args.value !== 'string') throw new ModuleWriteError('set 必须显式提供字符串 value；空串是有效值')
+      if (args.action === 'set' && typeof args.value !== 'string') throw new ModuleWriteError('set 必须提供字符串 value，允许空串')
       if (writing && args.expectedRevisions === undefined) throw new ModuleWriteError('写变量必须提供 expectedRevisions')
       exec.signal.throwIfAborted()
       const target = host.target(exec, args.moduleId)

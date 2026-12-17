@@ -23,7 +23,12 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
     })
     const offTool = toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulLedger,
-    description: '读取、追加或逐项收口模块账本。重要决定、长期反馈、完成事项和保留问题应实际调用记录；未写入不得声称记住，pending只表示待整理。作者时间与受控来源由真实会话提供；promise 仅当前 lead 可写/收口，shelved 原作者或当前 lead 可收口。close 用 targetId、completed/cancelled 和非空 reason；ref 是证据出处。pending/open/pending-review 视图支持版本游标分页。lead 必须用户指定并附 ref。',
+    description: [
+      '读取、追加或逐项收口目标模块的账本。重要决定、长期反馈、完成事项和保留问题应实际写入，未写入不得声称已记住。作者、时间和受控来源由真实会话提供。',
+      'list 默认读取最近的历史记录。view=pending 列出未收口的 promise 和 shelved，包含 open 和 pending-review。这三个视图支持分页，保持筛选条件和 limit 不变，将 nextCursor 传给 cursor。',
+      'append 需传 type，text 和概要二选一。ref 填证据出处。只有用户明确指定主导会话并提供依据时才可写入 lead，须附 ref。写入结果中 derived.state=pending 表示已保存、待整理。',
+      'close 需传 targetId、outcome（completed 或 cancelled）和非空 reason。只有当前 lead 可写入或收口 promise。shelved 可由原作者或当前 lead 收口。',
+    ].join('\n'),
     parameters: {
       moduleId: MODULE_ID_PARAM,
       action: { type: 'string', enum: ['list', 'append', 'close'], required: true },
@@ -62,7 +67,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           const owner = ctx.get?.(SOUL_SELF_SERVICE) as { committed?: (id: string, agent: Agent) => { state: string } } | undefined
           const derived = exec.agent && owner?.committed?.(target.id, exec.agent)
           return { ...result, ...(derived ? { derived } : {}) }
-        } catch { return { ...result, derived: { state: 'failed', error: '账本已提交；派生状态通知失败，请用soul_state check核对，勿重放写入。' } } }
+        } catch { return { ...result, derived: { state: 'failed', error: '账本已保存，通知失败。用 soul_state check 核对，勿重复写入。' } } }
       }
       if (args.action === 'close') {
         if (args.type !== undefined || args.text !== undefined || args['概要'] !== undefined || args.feel !== undefined || args.limit !== undefined || args.view !== undefined || args.cursor !== undefined) throw new Error('收口不接受追加或读取字段')

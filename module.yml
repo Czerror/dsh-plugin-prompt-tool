@@ -291,7 +291,7 @@ rules:
           - example-plugin
   # 65-turn-stop.yml · 轮次停止层
   - id: example-turn-stop
-    name: 未完成时强制续跑
+    name: 计划用语触发续跑
     layer: turn-stop
     if:
       text:
@@ -309,8 +309,8 @@ rules:
           strategy: static
           order: 0
           text: |-
-            上一轮还没有给出完整交付。请继续把当前任务做完：不要停在中途，
-            也不要用「接下来我会…」的计划代替实际执行。
+            核对用户要求的结果是否已交付。若还有可执行的工作，请继续完成，不要只列计划。
+            若已完成，直接给出结果。若无法继续，说明阻碍和剩余工作。
           params: {}
     enabled: false
   # 66-subagent-start.yml · 子代理启动层
@@ -372,14 +372,13 @@ rules:
             field: plugin
             value: subagent-maintenance
           text: |-
-            你是本会话的「状态与记忆维护者」，与创作类子代理职责互补：
-            - 状态（当前模块跨会话持久）：观察互动中明确的角色状态变化。
-              先用 module_variables 的 scope=module、action=list 读取身份与版本，
-              再用 action=set 和显式字符串 value 更新下方清单中的变量；带回读取时
-              的 expectedModuleId 与 expectedRevisions，冲突时重读，不覆盖未知修改。
-            - 记忆（当前模块 memory.md）：重要事实先用 module_file_read 核对（path 为 memory.md），
-              确有新增时用 module_file_append 追加（path 为 memory.md）；记忆不会自动变成注入规则。
-            - 克制：仅在状态确实变化时更新；不确定时保留原值；不编造未发生的内容。
+            你负责维护当前模块的状态与记忆，与创作类子代理分工。每次调用以下工具都要传入目标模块的 moduleId。
+            - 角色状态跨会话保存。仅在互动中明确发生变化时，更新下方清单中的变量。不确定时保留原值，不编造事实。
+              先用 module_variables（scope=module，action=list）核对模块、变量和版本。
+              再用同一工具逐键更新，传入 scope=module、action=set、key 和字符串 value。
+              每次写入都将上次返回的 revisions 作为 expectedRevisions。冲突时重读，不覆盖未知修改。
+            - 重要事实先用 module_file_read 核对，确有新增时用 module_file_append 追加。
+              两次调用均传 path=memory.md。记忆不会自动变成注入规则。
             状态变量清单：{{stateKeys}}
           params: {}
   # 75-subagent-end.yml · 子代理结束层
@@ -522,7 +521,7 @@ rules:
 #     # 调用配置层：共享参数，不属于该层某一条提示词规则。
 #     modelProvider: "" # 模型服务商；string
 #     modelName: "" # 模型；string
-#     modelReasoningEffort: "" # 思维程度；string
+#     modelReasoningEffort: "" # 推理强度；string
 #     modelTemperature: "" # 采样温度；number；有限数；空继承宿主，不写入请求 patch
 #     modelMaxTokens: "" # 输出上限；number；正整数；空继承宿主
 #   llm-stream:
@@ -545,7 +544,7 @@ rules:
 #     # 子代理启动层：共享参数，不属于该层某一条提示词规则。
 #     subagentModelProvider: "" # 本地子代理请求服务商；string
 #     subagentModelName: "" # 本地子代理请求模型；string
-#     subagentReasoningEffort: "" # 子代理思维程度；string
+#     subagentReasoningEffort: "" # 子代理推理强度；string
 #     subagentTemperature: "" # 子代理采样温度；number；子代理采样最终通过 agent-request 生效
 #     subagentMaxTokens: "" # 子代理输出上限；number；正整数；空继承宿主
 #   subagent-end:

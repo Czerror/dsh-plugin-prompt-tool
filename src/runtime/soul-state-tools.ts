@@ -25,7 +25,16 @@ export function registerSoulStateTools(ctx: Context, host: Pick<ModuleToolHost, 
   }
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulState,
-    description: '读取真实当前会话Soul状态或只读运行诊断；check显式includeUpgrade=true才展开完整升级文件候选。mark记录短状态及时间，需要status版本，首次null；标记时间不代表实际活动，不关闭账本事项。阶段收尾consolidate提交text、已登记条目/来源refs及生成前knowledge.consolidationRevision作为expectedRevision；只整理新增材料，不额外调用模型；published才生效，candidate仅保存未生效。learn提交text、layer、正式条目ref和knowledge.learningRevision作为expectedRevision；明确长期用户反馈可标basis=explicit-long-term，推断用inference，refs补充独立经历的条目/已发布摘要；assessment含decision(adopt/candidate)、reason(采纳/替代/保留及反证处理依据)、unresolved(是否尚有未解反证)、counterRefs(反证引用数组)。至少两次独立真实经历、同范围且有理由采纳无未解反证才生效；同源摘要不能重复计数，不能将推断称为用户意见或将局部经历推广全局，不确定保留candidate。核心/锁定变化仅候选，交用户knowledge命令确认；可用previous声明同层学习替换，不能自报确认或作者。assist在当前根用户回合共享预算内请求一次无工具辅助整理，立即返回排队状态；status查看生成、发布、取消、失败和预算，不接受自报来源或用量。',
+    description: [
+      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。',
+      'check 只读诊断。仅知识库未绑定时可用 includeUpgrade=true 查看完整升级候选。',
+      'mark 用 text 记录短状态，expectedRevision 取 status 返回的 revision，无版本时传 null。记录时间不代表实际活动时间，也不关闭账本事项。',
+      'consolidate 在阶段结束时提交 text 和 refs，expectedRevision 取生成前的 knowledge.consolidationRevision。refs 至少包含一条待整理正式记录的 entryId，可补充已授权来源或已发布摘要。本次 refs 未含待整理条目时返回 no-work。只整理新增材料，不额外调用模型。published 表示已生效，candidate 仅表示已保存。',
+      'learn 提交 text 和 layer，在 ref 中填写正式记录的 entryId。expectedRevision 取 knowledge.learningRevision。previous 可指定要替换的同范围、同层学习条目 ID。核心和锁定项仅保存为候选，由用户通过 /prompt-tool knowledge 确认。不能自行指定作者或确认。',
+      '明确的长期用户反馈可标 basis=explicit-long-term，符合条件时一条即可自动采纳。推断用 basis=inference，可用 refs 补充正式条目或已发布摘要。推断自动采纳须有同范围至少两次独立经历支持，评估为 adopt 且无未解反证。同源摘要不重复计数。不得把推断称为用户意见，也不得将局部经历推广到全局。',
+      'assessment 包含 decision（adopt 或 candidate）、reason（采纳、替代或保留的依据及反证处理）、unresolved（是否有未解反证）和 counterRefs（反证引用数组）。不确定时保留 candidate。',
+      'assist 在当前根用户回合的共享预算内请求一次无工具辅助整理，立即返回请求状态。不接受自报来源或用量。',
+    ].join('\n'),
     parameters: {
       moduleId: MODULE_ID_PARAM, action: { type: 'string', enum: ['status', 'mark', 'check', 'consolidate', 'learn', 'assist'], required: true },
       layer: { type: 'string', enum: ['expression', 'judgment', 'experience', 'core', 'locked'] }, ref: { type: 'string' }, previous: { type: 'string' },
@@ -68,7 +77,7 @@ export function registerSoulStateTools(ctx: Context, host: Pick<ModuleToolHost, 
         if (args.text !== undefined || args.expectedRevision !== undefined || args.refs !== undefined || !exec.agent || !assisted?.requestAssisted) throw new Error('辅助整理只接受当前真实会话和模块，不接受自报材料或预算')
         return { sessionId, assistedConsolidation: await assisted.requestAssisted(target.id, exec.agent) as Observation }
       }
-      if (args.refs !== undefined && args.action !== 'consolidate') throw new Error('只有整理接受来源引用')
+      if (args.refs !== undefined && args.action !== 'consolidate') throw new Error('refs 仅限学习或整理')
       if (args.action === 'consolidate') {
         const owner = knowledge?.()
         if (!owner) throw new Error('知识库持久状态不可用')

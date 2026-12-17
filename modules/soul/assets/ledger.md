@@ -1,14 +1,18 @@
 # 账本：只追加
 
-打开只能往后加：**不改、不删、不重排**。写入用 `soul_ledger`（moduleId: soul，action: append）；宿主在模块锁内核对身份与主导资格，再追加一行。
+打开只能往后加：**不改、不删、不重排**。写入用 `soul_ledger`（moduleId 填来源模块的实际目录名，action: append）；宿主在模块锁内核对身份与主导资格，再追加一行。
 
-**记录落点**：事件／承诺／未结进本账本的一句话索引；较长材料、可复用方法和项目决定依据进已授权本地知识库，通过 `soul_state consolidate` 提交正式来源引用和生成前 `knowledge.consolidationRevision`。同一事实只有一个权威来源，其余位置只留引用。可重建事实读磁盘。新闭环默认未接入，升级不能替代用户接入与持续记忆授权。
+**记录归属**　事件、承诺和未结事项在账本中只写一句话索引。较长材料、可复用方法和项目决定依据存入已授权的本地知识库。同一事实只有一个权威来源，其余位置只留引用。可重建的事实从磁盘读取。知识库默认未接入，升级不能替代用户接入与持续记忆授权。
 
-明确长期反馈、重要决定和完成事项及时调用本工具记录，使用返回的正式条目引用；长期反馈或独立多证据支持的调整调用 `soul_state learn`，版本用生成前 `knowledge.learningRevision`，不使用用户绑定操作的 `knowledge.binding.revision`。候选不等于已采纳，未实际调用不能称已记住。新会话先读有效SELF，必要时检索回取证据，未知往事不编造。
+明确长期反馈、重要决定和完成事项及时用 `soul_ledger` 记录。追加时的 `ref` 是证据出处，登记成功后返回的 `reference.entryId` 是正式条目 ID。若已保存但登记失败，按返回提示恢复，不重复追加。
+
+有明确长期反馈或多次独立经历支持调整时，调用 `soul_state` 的 `learn`，将正式条目 ID 作为 `ref`。用 `consolidate` 整理新增材料时，在 `refs` 数组中至少列出一个待整理条目的 ID，可补充已授权的来源 ID。两项操作使用相同的 `moduleId`，`expectedRevision` 分别取生成前的 `knowledge.learningRevision` 和 `knowledge.consolidationRevision`。`knowledge.binding.revision` 用于用户绑定与授权操作。
+
+候选尚未采纳，未实际调用不能称已记住。新会话先读有效 SELF，必要时检索并回取证据，未知往事不编造。
 
 **八种 type**：fact（发生什么）、gain（得到什么）、loss（失去/发现缺什么）、shelved（搁置的活，未结清单的唯一真相）、promise（对用户的承诺，只有主导能写）、persona（对自己的修正）、container（会话退场交接）、lead（主导权，最后一条 lead 的署名者）。
 
-**六个字段**：t（现在）、by（谁写的）、type、概要（一句话索引，不写长文；兼容旧 text）、ref（出处，强烈建议）、feel（当时的感受，条件）。t、by 由真实执行会话生成，不可通过参数代写；概要与 text 二选一。
+**追加字段**　必填 `type`，用 `概要` 或兼容字段 `text` 之一写一句话索引。强烈建议附 `ref` 说明出处。可用 `feel` 记录当时感受。宿主根据真实执行会话填写时间 `t` 和作者 `by`，不可通过参数代写。
 
 `lead` 必须附用户指定主导的 ref，并经正式审批。`promise` 仅最后 lead 署名的会话可写；通用 `module_file_append` 不允许写新旧账本名。读取用 action: list，检索与原文回取用 `module_search`／`module_open`；默认不读取其他历史会话。
 

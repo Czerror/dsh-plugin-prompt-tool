@@ -13,12 +13,22 @@ import type { ModuleSpec } from './module-spec.ts'
 import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
 
-const ASSET_BASELINES: Record<string, string> = {
-  'assets/tools.md': '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
-  'assets/ledger.md': 'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
+const ASSET_BASELINES: Record<string, readonly string[]> = {
+  'assets/tools.md': [
+    '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
+    'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
+  ],
+  'assets/ledger.md': [
+    'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
+    '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',
+  ],
 }
 
-const RULE_IDS = ['soul-ledger-open', 'soul-check']
+const RULE_BASELINES: Record<string, string> = {
+  'soul-ledger-open': '5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76',
+  'soul-check': '622f1301257f3588c2165abbd10f772daa81da5b5e81ebca4c0f9fd1a5bac430',
+}
+const RULE_IDS = Object.keys(RULE_BASELINES)
 const VARIABLE_IDS = ['ledger_open', 'ledger_seq']
 const BASELINE = `rules:
   - id: soul-check
@@ -88,7 +98,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
     const before = index < 0 ? null : decodeAssetFile(result.files[index]!).toString('utf8')
     const normalized = (text: string) => text.replaceAll('\r\n', '\n')
     if (before !== null && normalized(before) === normalized(content)) continue
-    if (before !== null && revisionOf(normalized(before)) !== ASSET_BASELINES[path]) {
+    if (before !== null && !ASSET_BASELINES[path]?.includes(revisionOf(normalized(before)))) {
       result.conflicts.push(`${path}: 用户已修改资产，请先审阅并解决差异`)
       continue
     }
@@ -163,9 +173,11 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
     if (current.length !== 1 || !isMap(current[0]) || !isMap(old) || !isMap(fresh)) { conflicts.push(`${id}: 目标规则缺失或重复`); continue }
     const node = current[0], before = node.toJSON() as Rule
     const oldValue = old.toJSON() as Rule, freshValue = fresh.toJSON() as Rule
-    if (behavior(knownShape(before, freshValue) as Rule) === behavior(freshValue)) continue
-    if (behavior(knownShape(before, oldValue) as Rule) !== behavior(oldValue)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
-    const after = mergeValue(before, oldValue, freshValue) as Rule
+    const currentBehavior = behavior(knownShape(before, freshValue) as Rule)
+    if (currentBehavior === behavior(freshValue)) continue
+    const previousSeed = revisionOf(currentBehavior) === RULE_BASELINES[id]
+    if (!previousSeed && behavior(knownShape(before, oldValue) as Rule) !== behavior(oldValue)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
+    const after = mergeValue(before, previousSeed ? freshValue : oldValue, freshValue) as Rule
     ;(expected.rules as Rule[])[sourceRules.items.indexOf(node)] = after
     patchNode(document!, node, after)
     changes.push({ id, before, after })

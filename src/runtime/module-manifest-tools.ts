@@ -12,7 +12,7 @@ type ManifestAction = (typeof ACTIONS)[number]
 export function registerModuleManifestTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.manifest,
-    description: '执行 moduleId 声明模块的 assets/manifest.yml：next 返回第一条缺失，check 返回全部检查结果，apply 建目录并只落缺失文件。from 只读 assets/，其余只写 data/；不覆盖、不删除。',
+    description: '执行目标模块的 assets/manifest.yml。next 依次检查 dirs、files 和 checks，返回首个未通过项。check 仅返回 checks 的全部检查结果。apply 在 data/ 下补齐缺失的目录和文件，不覆盖、不删除。from 只能引用 assets/ 下的文件。',
     parameters: {
       moduleId: MODULE_ID_PARAM,
       action: { type: 'string', enum: [...ACTIONS], required: true },

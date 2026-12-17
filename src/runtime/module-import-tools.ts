@@ -12,7 +12,11 @@ const IMPORT_TOOL_FIELDS = new Set<string>(ASSET_IMPORT_FIELD_KEYS.filter(key =>
 export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHost, 'root' | 'rebuild'>): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.import,
-    description: '导入原生模块、SillyTavern 预设、角色卡或独立世界书。先 preview=true 获取来源、顺序组、降级报告与版本凭据；完成选择后带原始 files、凭据并设置 preview=false 提交。默认同名另存，不自动启用。路径仅是上传包内相对路径，不读取任意磁盘文件。',
+    description: [
+      '导入原生模块、SillyTavern 预设、角色卡或独立世界书。files 中的路径相对于包根目录，不读取本机路径。targetId 指定目标模块 ID。省略 targetId 时，ID 冲突默认另存。覆盖已有模块须设 overwrite=true。导入不会自动启用模块。',
+      '先用 preview=true 预览。按提示用 sourceKind 选择来源类型、用 promptOrderCharacterId 选择顺序组，再预览并核对目标 ID 和转换报告。',
+      '返回 ready 后保留原 files 和全部选择，将 sourceDigest 传给 expectedSourceDigest，previewRevision 传给 expectedPreviewRevision，再用 preview=false 提交。',
+    ].join('\n'),
     parameters: {
       files: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
         path: { type: 'string', required: true }, content: { type: 'string', required: true }, encoding: { type: 'string', enum: ['utf8', 'base64'] },

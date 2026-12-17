@@ -2,7 +2,7 @@ id: skill-surface
 name: 技能面收窄（拦截全量技能目录）
 version: 1.0.0
 engineCompat: ">=0.4.2"
-description: 拦掉 dsh-tool-skill 注入的全量技能目录（source.kind = skill-catalog），保留真实技能正文，并提醒模型在工作前通过 skill_search / skill_load 按需发现与加载适用技能。
+description: 过滤 dsh-tool-skill 注入的全量技能目录（source.kind = skill-catalog），保留已加载的技能正文。提醒模型在工作前按可用工具搜索并加载适用技能。
 meta:
   source: manual
 capabilities:
@@ -24,4 +24,4 @@ rules:
           strategy: static
           position: after-all
           dedupe: session
-          text: 开始工作前，先用 skill_search 搜索相关工作技能。准备就绪以适用技能（如有）的正文已在当前上下文并按其要求开展工作为准；已有正文可复用，其余由 skill_load 从下一次模型请求起注入。名称与简介只用于判断适用性，无适用项可继续任务，技能不可用的结论须有返回结果支持。
+          text: 开始工作前，若当前提供 skill_search，先搜索相关技能。名称和简介只用于判断适用性。复用当前上下文中的适用技能正文。缺少正文且提供 skill_load 时，按准确注册名加载，在下一次模型请求中确认正文已注入，再按其要求工作。无适用技能时继续任务。缺少工具时说明相应限制。只有返回结果证实技能不可用时，才能作此判断。

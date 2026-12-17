@@ -44,7 +44,7 @@ export function summarizeCatalog(schemas: readonly Pick<ToolDefinition, 'name'>[
   const head = sorted.slice(0, MAX_GROUPS)
   const tail = sorted.slice(MAX_GROUPS)
   const parts = head.map(([key, count]) => `${key}(${count})`)
-  if (tail.length > 0) parts.push(`其他 ${tail.length} 组(${tail.reduce((sum, [, n]) => sum + n, 0)})`)
+  if (tail.length > 0) parts.push(`${tail.length} other groups (${tail.reduce((sum, [, n]) => sum + n, 0)} tools)`)
   return { total: [...counts.values()].reduce((sum, n) => sum + n, 0), text: parts.join(' ') }
 }
 
@@ -68,9 +68,9 @@ export function renderMatches(scored: ReturnType<typeof scoreTools>, query: stri
     query,
     limit: MAX_RESULTS,
     noun: 'tools',
-    emptyText: `No tools match "${query}". An empty result only means no tool matched your keywords — if you need a specific tool, unlock it directly by exact name, e.g. tool_search({"toolNames":["web_search"]}).`,
+    emptyText: `No visible non-MCP tools matched "${query}". Try a more specific keyword or request an unlock by exact name.`,
     lineOf: ({ schema, name, exact }) => `- ${name}${exact ? ' (exact)' : ''}: ${String(schema?.description ?? '').split('\n')[0]!.slice(0, DESC_LIMIT)}`,
-    footer: 'Search matches are catalog candidates, not callable declarations. Exact names are unlocked with tool_search({"toolNames": ["<exact name>"]}); readiness is confirmed by the updated tool declarations (tools:sdk in PTC) on the next model request.',
+    footer: 'Request access with tool_search({"toolNames":["<exact name>"]}). Check the next model request for the tool declaration (tools:sdk in PTC).',
   })
 }
 
@@ -84,15 +84,11 @@ export function createToolSearchDefinition(ctx: Context, options: {
   return {
     name: options.tool ?? 'tool_search',
     description: [
-      'Discover catalog tools and submit exact names for unlocking on the next model request.',
-      '',
-      `Common resident tools: ${resident.join(', ')}. This tool discovers and unlocks non-MCP catalog entries.`,
-      '',
-      '`query` searches names and descriptions; 1-2 short keywords work best. No arguments returns catalog group counts (`<prefix>_*(count) ...`). Search results only establish discovery.',
-      `\`${unlockKey}\` submits exact names for unlocking from the NEXT model request, without waiting for another user message. The session retains these names, subject to tool availability and visibility rules.`,
-      '',
-      'For MCP tools, use the official server loader when configured for on-demand loading. Eager MCP tools follow the static allow list.',
-      'A needed tool is ready when the updated tool declarations (tools:sdk in PTC) include it on the next model request. Neither a search match nor an unlock receipt establishes readiness; absence from the current declarations does not establish nonexistence. An empty search only means the keywords did not match. Completion of a tool operation requires its actual result and the evidence the task calls for.',
+      'Find non-MCP tools by name or description. Omit arguments for catalog group counts.',
+      `Common resident tools: ${resident.join(', ')}.`,
+      `Submit exact names in \`${unlockKey}\` for the next model request. No new user message is needed. Session unlocks remain subject to availability and visibility rules.`,
+      'Check the updated declarations (tools:sdk in PTC) before calling a tool. Search results and receipts do not grant access. Check the actual result before reporting completion.',
+      'Use the official server loader for on-demand MCP tools. Eager MCP tools follow the static allow list.',
     ].join('\n'),
     parameters: toJsonSchema({
       query: { type: 'string', required: false, description: 'search keywords (e.g. "web", "subagent", "github")' },
@@ -100,7 +96,7 @@ export function createToolSearchDefinition(ctx: Context, options: {
         type: 'array',
         required: false,
         items: { type: 'string' },
-        description: 'exact tool names to unlock for the next request',
+        description: 'Exact non-MCP tool names to request',
       },
     }),
     output: {
@@ -113,7 +109,7 @@ export function createToolSearchDefinition(ctx: Context, options: {
       const unlock = requested.filter(name => !name.startsWith('mcp__'))
       const lines = []
       if (requested.length !== unlock.length) lines.push('MCP names were ignored. Use the official server loader where configured, or use a static allow entry for eager MCP tools.')
-      if (unlock.length > 0) lines.push(`Unlocked for the next request: ${unlock.join(', ')}. Confirm readiness in the updated tool declarations (tools:sdk in PTC) on the next model request; this receipt does not verify tool existence or availability.`)
+      if (unlock.length > 0) lines.push(`Unlock requested: ${unlock.join(', ')}. Check the next model request for the tool declarations (tools:sdk in PTC). Existence and availability are unverified.`)
       if (query.length === 0 && requested.length > 0) return { text: lines.join('\n') }
       let schemas
       try {
@@ -127,9 +123,9 @@ export function createToolSearchDefinition(ctx: Context, options: {
         const summary = summarizeCatalog(schemas)
         lines.push(
           summary.total === 0
-            ? 'The catalog is empty — nothing to unlock.'
+            ? 'No non-MCP tools are visible in this catalog.'
             : `Catalog groups (${summary.total} tools): ${summary.text}`,
-          'Search with `query`, or unlock by exact name with `toolNames`.',
+          `Search with query or request exact names with ${unlockKey}.`,
         )
         return { text: lines.join('\n') }
       }

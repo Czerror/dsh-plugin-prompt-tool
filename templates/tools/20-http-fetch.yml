@@ -8,7 +8,8 @@ parameters:
     description: 请求 URL
   method:
     type: string
-    description: 请求方法（默认 GET）
+    required: true
+    description: 请求方法，如 GET
 output:
   schema:
     type: object

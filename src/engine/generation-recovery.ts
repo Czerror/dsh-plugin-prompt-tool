@@ -118,7 +118,9 @@ export function apply(ctx: Context, raw: unknown, options: RecoveryOptions = {})
             }
           }
           if (!valid()) return
-          const text = '上一轮输出因异常重复或仅有推理而未完成。请停止重复，检查已完成的工作，并给出有效结果或明确说明阻塞原因。'
+          const reason = candidate.reason === 'empty-final-step' ? '上一步没有可见输出。'
+            : candidate.reason === 'silent-reasoning' ? '上一步推理过长，未输出正文。' : '上一步输出重复。'
+          const text = reason + '请检查已完成的工作，避免重复操作，给出结果或说明阻塞原因。'
             + (lifetime ? '\n维护压缩已完成。' : '')
           agent.followup(pluginMessage('generation-recovery', text, '恢复异常生成'))
           observe('enqueued')

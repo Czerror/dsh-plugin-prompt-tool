@@ -39,7 +39,7 @@ export function readSoulState(moduleDir: string, sessionId: string, owner: Sessi
 
 export async function markSoulState(moduleDir: string, sessionId: string, input: { text: unknown; expectedRevision: unknown }, signal?: AbortSignal, owner?: SessionVariableOwner, assertAuthorized?: () => void): Promise<SoulState> {
   if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 512 || Buffer.byteLength(input.text) > 2048) throw new Error('mark长度须为1–512字符且不超过2048字节')
-  if (input.expectedRevision !== null && (typeof input.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedRevision))) throw new Error('mark需要当前expectedRevision，首次为null')
+  if (input.expectedRevision !== null && (typeof input.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedRevision))) throw new Error('expectedRevision 须用 status 返回的 revision，无版本时传 null')
   if (!owner) throw new Error('会话变量持久化依赖不可用，不能写入mark')
   const state = await owner.edit(moduleDir, sessionId, { changes: { 'soul.mark': input.text }, expectedRevision: input.expectedRevision }, { signal, assertAuthorized })
   return { revision: state.revision, mark: { text: state.variables['soul.mark']!, recordedAt: state.updatedAt['soul.mark']! } }
