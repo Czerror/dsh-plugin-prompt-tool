@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-prompt-tool",
-  "version": "6.7.0",
+  "version": "6.8.0",
   "packageManager": "pnpm@11.28.5",
   "description": "通过 DSH 的公开接口增强提示词、工具和会话行为，用规则与模块管理条件、执行时机和作用范围。",
   "license": "MIT",
