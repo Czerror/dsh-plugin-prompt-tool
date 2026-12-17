@@ -411,7 +411,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleList { display: flex; flex: 0 1 auto; min-block-size: min(4rem, 20vh); max-block-size: 100dvh; flex-direction: column; margin: 0; padding: 1px; overflow: auto; list-style: none; }
 .ruleList:empty { display: none; }
 .ruleList > li { flex: none; min-inline-size: 0; padding-block: 1px; }
-.ruleList > li:not(:first-child):has(.groupHeading) { margin-block-start: 6px; border-block-start: 1px solid var(--pt-border); }
+.ruleList > li:not(:first-child):has(.groupHeading),
+.ruleList > li:not([data-group-start]) + li[data-group-start] { margin-block-start: 6px; border-block-start: 1px solid var(--pt-border); }
 .ruleList > li:nth-child(n + 33):not([data-group-start]) { content-visibility: auto; contain-intrinsic-block-size: auto 36px; }
 .settingsGroup { min-inline-size: 0; border-block-start: 0.5px solid var(--pt-border); }
 .groupHeading {
@@ -663,12 +664,13 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .libraryCount { color: var(--pt-muted); font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
 .canvasLibrary > * { flex: 0 0 auto; min-inline-size: 0; max-inline-size: 100%; }
 .canvasLibrary > .libraryBody { flex: 1 1 auto; }
-.libraryItem { display: flex; gap: 8px; align-items: center; inline-size: 100%; min-block-size: 30px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; }
+.libraryItem { display: flex; gap: 10px; align-items: center; inline-size: 100%; min-block-size: 30px; padding: 5px 10px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; }
 .libraryItem:hover { background: var(--pt-hover); }
 .libraryItem[aria-pressed=true] { background: color-mix(in srgb, var(--pt-condition) 12%, var(--pt-floating-panel)); color: var(--pt-condition); }
 .librarySection button:focus-visible, .libraryItem:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
-.libraryIcon { display: grid; place-items: center; flex: none; inline-size: 16px; color: var(--pt-muted); }
-.conditionMark { inline-size: 9px; block-size: 9px; border: 1px solid currentColor; rotate: 45deg; }
+.libraryItem::before { content: ""; flex: none; inline-size: 9px; block-size: 9px; border: 1.5px solid var(--pt-then); border-radius: 2px; }
+.libraryItem[data-library-kind=condition]::before { border-color: var(--pt-else); border-radius: 0; rotate: 45deg; }
+.libraryItem[data-library-kind=branch]::before { border-color: var(--pt-condition); border-radius: 50%; }
 .canvasLibrary .libraryItem strong { font-weight: 400; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .ruleProperties .inspectorHeading h3 { min-inline-size: 0; margin: 0; font: 600 15px/21px var(--dsw-font-family, system-ui, sans-serif); }
 .ruleProperties .inspectorHeading small { min-inline-size: 0; flex: 0 1 auto; max-inline-size: 52%; font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); }

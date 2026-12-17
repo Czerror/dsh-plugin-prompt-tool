@@ -91,6 +91,10 @@ export function resolveLibraryTarget(targets: readonly LibraryTarget[], selected
 interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
 type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => RuleExecutionPoint | undefined
 
+export function executionPointKey(point: RuleExecutionPoint): string {
+  return `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}`
+}
+
 export function projectRuleCanvas(input: {
   rule: RuleDefinition
   meta: RuleEditorMeta
@@ -150,7 +154,7 @@ export function projectRuleCanvas(input: {
       if (isActionNode(item)) {
         const point = input.resolveExecution(item, rule)
         const execution = point === undefined ? `unknown:${nodePath}`
-          : `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}`
+          : executionPointKey(point)
         const id = `action:${item.id}`
         const lane = byPoint.get(execution) ?? { point, sequence: [] }
         lane.sequence.push({ id, index }); byPoint.set(execution, lane)

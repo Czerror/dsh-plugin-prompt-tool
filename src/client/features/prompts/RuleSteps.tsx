@@ -8,7 +8,7 @@ import { CanvasChoice } from '../../ui/CanvasChoice.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { SearchInput } from '../../ui/SearchInput.tsx'
-import { IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular } from '../../ui/icons.tsx'
+import { IconChevronDownOutlineRegular, IconCloseFillRegular } from '../../ui/icons.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import ui from '../../ui/controls.module.css'
@@ -22,7 +22,7 @@ import { scopedRuleMeta } from '../../data/host-control-policy.ts'
 import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../engine/compile/execution-point.ts'
 import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
-import { libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
+import { executionPointKey, libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
 import {
   actionDetail, collectActionIds, conditionSummary, nodeList,
 } from './rule-steps.ts'
@@ -98,7 +98,6 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
                 event.dataTransfer.effectAllowed = 'copy'
                 event.dataTransfer.setData('application/x-prompt-tool-rule-node', data)
               }} onDragEnd={() => setDragPayload('')} onClick={event => onSelect(item, event.currentTarget)}>
-              <span className={css.libraryIcon} data-library-kind={kind} aria-hidden="true">{kind === 'condition' ? <span className={css.conditionMark} /> : <IconCopyOutlineRegular />}</span>
               <strong>{item.label}</strong>
             </button>)}
           </div>
@@ -477,7 +476,7 @@ export function RuleStepsPanel(props: {
     if (!entry || ((rule.if !== undefined || target.path.includes(':')) && !entry.supportsWhen)) return false
     if (!target.executionPoint) return true
     const point = ruleExecutionPoint(actionDraft(entry, 'candidate', rule, meta), rule, meta)
-    return !!point && `${point.channel}\u0000${point.phase}\u0000${point.lifecycle ?? 'event'}` === target.executionPoint
+    return !!point && executionPointKey(point) === target.executionPoint
   }
   const add = (id: string, text: string): void => {
     if (!canAdd(id, text)) return
