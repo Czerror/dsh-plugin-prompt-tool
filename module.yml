@@ -508,10 +508,10 @@ rules:
 #     instructionHint: false # 指令路径提示；boolean
 #     instructionHintPromoteOn: "" # 指令提示晋升触发；string；either | tool-call | assistant-message
 #     instructionHintIncludeSubagents: true # 指令提示包含子代理；boolean
-#     instructionHintProjectTemplate: "" # 项目文件提示模板；string
-#     instructionHintGlobalTemplate: "" # 全局文件提示模板；string
-#     instructionHintSuffixTemplate: "" # 附加提示模板；string
-#     instructionHintMessageTemplate: "" # 消息提示模板；string
+#     instructionHintProjectTemplate: "" # 项目文件提示文本；string
+#     instructionHintGlobalTemplate: "" # 全局文件提示文本；string
+#     instructionHintSuffixTemplate: "" # 附加提示文本；string
+#     instructionHintMessageTemplate: "" # 消息提示文本；string
 #   system-section:
 #     # 系统段层：共享参数，不属于该层某一条提示词规则。
 #     {}
