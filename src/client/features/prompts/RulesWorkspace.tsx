@@ -16,7 +16,7 @@ import { ruleFacts, type RuleFacts } from '../../data/rule-facts.ts'
 import { isModuleSettingsCard, moduleSettingsLayers, toolSettingsDeclared, type LayerCardView } from '../../data/layer-cards.ts'
 import type { PromptConfigDraft } from '../../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
-import { CanvasChoiceContext } from '../../ui/MenuSelect.tsx'
+import { CanvasChoiceContext, MenuSelect } from '../../ui/MenuSelect.tsx'
 import { SearchInput } from '../../ui/SearchInput.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
@@ -235,7 +235,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   if (diagnosticRow && !entries.includes(diagnosticRow)) entries.push(diagnosticRow)
   entries.sort((a, b) => (orderByIdentity.get(a.identity)?.index ?? Number.MAX_SAFE_INTEGER) - (orderByIdentity.get(b.identity)?.index ?? Number.MAX_SAFE_INTEGER))
   const ruleNames = new Map<string, Map<string, number>>()
-  if (showList) for (const { moduleId, entry } of entries) {
+  for (const { moduleId, entry } of rows) {
     const name = entry.value.name || entry.value.id
     const sources = ruleNames.get(name)
     if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
@@ -361,6 +361,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const fileInspector = activeFile && <InstructionFileInspector key={activeFileId} store={store} t={t} config={activeFile}
     leaveSave={saveInstruction} renderInstructionSettings={props.renderInstructionSettings} onClose={closeInstruction} />
   const selected = rows.find(row => row.key === expanded)
+  const selectedSources = selected && ruleNames.get(selected.entry.value.name || selected.entry.value.id)
   useEffect(() => {
     if (moduleNavigation === undefined && expanded === undefined && entries[0]) select(entries[0].key)
   })
@@ -617,14 +618,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         }} />
       {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
         rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
-      <div className={css.ruleLayerFilter}>
-        <select aria-label={t('rules.layerFilter')} value={view} onChange={event => props.onViewFilterChange(event.currentTarget.value)}>
-          <option value="all">{t('rules.all')}</option>
-          <option value="context-activation">{t('rules.worldBook')}</option>
-          {store.meta.layers.map(layer => <option key={layer} value={layer}>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</option>)}
-        </select>
-        <IconChevronDownOutlineRegular />
-      </div>
+      <MenuSelect compact className={css.ruleLayerFilter} ariaLabel={t('rules.layerFilter')} value={view}
+        options={[
+          { value: 'all', label: t('rules.all') },
+          { value: 'context-activation', label: t('rules.worldBook') },
+          ...store.meta.layers.map(value => ({ value, label: translateLabel(t, LAYER_LABEL_KEYS, value) })),
+        ]} onChange={props.onViewFilterChange} />
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
         <button type="button" aria-label={t('rules.participatingModules')} data-action-hint="" aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
         <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
@@ -771,7 +770,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
-        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)}
+        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId}
+        sameNameInModule={(selectedSources?.get(selected.moduleId) ?? 0) > 1}
+        sameNameAcrossModules={(selectedSources?.size ?? 0) > 1}
+        moduleEnabled={enabledIds.has(selected.moduleId)}
         onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={browse.ruleNodes} canvasBrowse={browse.ruleCanvas} onBrowseChange={browse.publish}
         libraryOpen={libraryOpen} libraryId={libraryId} onCloseLibrary={() => {
           setSidebar('hidden')

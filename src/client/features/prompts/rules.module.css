@@ -70,7 +70,8 @@
 .canvasIdentity strong { max-inline-size: 24rem; color: var(--pt-text); font: 400 14px/22px var(--dsw-font-family, system-ui, sans-serif); }
 .canvasIdentity > span { max-inline-size: 15rem; padding-inline-start: 10px; border-inline-start: 0.5px solid var(--pt-border-strong); }
 .canvasIdentity svg { flex: none; }
-.canvasIdentity[aria-expanded=true] svg { rotate: 180deg; }
+.canvasIdentity > .ruleQualifier { max-inline-size: 24rem; }
+.canvasIdentity[aria-expanded=true] svg { color: var(--pt-condition); }
 .canvasSurface .definitionDrawer[data-rule-drawer=identity] {
   inline-size: min(360px, calc(100% - 24px));
   overflow: hidden;
@@ -279,8 +280,18 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
     .contextCluster, .commandCluster { min-block-size: 54px; }
   }
 }
+@container rule-workspace (width < 54rem) {
+  .canvasIdentity:has(.ruleQualifier) {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 0 5px;
+    padding-block: 1px;
+  }
+  .canvasIdentity:has(.ruleQualifier) strong { line-height: 18px; }
+  .canvasIdentity > .ruleQualifier { grid-column: 2; padding: 0; border: 0; max-inline-size: none; font: 12px/16px var(--dsw-font-family, system-ui, sans-serif); }
+}
 @container rule-workspace (width < 760px) {
-  .canvasIdentity > span { display: none; }
+  .canvasIdentity > span:not(.ruleQualifier) { display: none; }
 }
 @container rule-workspace (680px <= width < 760px) {
   .headerActions::after { display: none; }
@@ -289,6 +300,28 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   .canvasTopbar { flex-direction: column; align-items: stretch; gap: 4px; }
   .contextCluster { max-inline-size: none; }
   .commandCluster { justify-content: flex-start; margin-inline-start: 0; }
+  .canvasTopbar:has(.contextCluster[data-compact]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 4px;
+    border: 1px solid var(--pt-floating-border);
+    border-radius: var(--dsw-radius-sm, 8px);
+    background: var(--pt-floating-panel);
+    pointer-events: auto;
+  }
+  .contextCluster[data-compact], .contextCluster[data-compact] + .commandCluster {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .contextCluster[data-compact] { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+  .contextCluster[data-compact] + .commandCluster { padding: 0; gap: 0; }
+  .contextCluster[data-compact] .canvasStates { flex-wrap: wrap; padding-inline: 6px; gap: 2px 6px; }
+  .contextCluster[data-compact] .canvasIdentity { min-block-size: 28px; padding: 2px 6px; }
+  .contextCluster[data-compact] .moduleState { padding: 0; background: transparent; }
+  .contextCluster[data-compact] + .commandCluster .headerActions::after { display: none; }
 }
 @container rule-workspace (width < 39rem) {
   .ruleCanvas:has(.overviewBody) .canvasLibrary:not([hidden]) { visibility: hidden; }
@@ -384,14 +417,18 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 @media (prefers-reduced-motion: no-preference) {
   .ruleFilters > [role=group]::before { transition: transform 140ms ease-out, opacity 100ms; }
 }
-.ruleLayerFilter { position: relative; flex: 1; min-inline-size: 0; }
-.ruleLayerFilter svg { position: absolute; inset-inline-end: 8px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; color: var(--pt-muted); }
 .ruleListPane input[type=search], .canvasLibrary input[type=search] { height: 32px; padding-inline-end: 8px; border-radius: var(--dsw-radius-sm, 8px); }
 .ruleListPane input[type=search]:not(:focus), .canvasLibrary input[type=search]:not(:focus) { background: var(--pt-fill); border-color: var(--pt-border); }
 .ruleFailureDetails { overflow-wrap: anywhere; }
-.ruleLayerFilter select { appearance: none; inline-size: 100%; min-block-size: 32px; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); padding-inline: 9px 26px; color: var(--pt-text); background: var(--pt-fill); font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif); text-overflow: ellipsis; cursor: pointer; }
-.ruleLayerFilter select:hover { border-color: var(--pt-border-strong); }
-.ruleLayerFilter select:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
+.ruleFilters .ruleLayerFilter {
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding-inline: 9px;
+  background: var(--pt-fill);
+  color: var(--pt-text);
+  font-weight: 500;
+}
+.ruleFilters .ruleLayerFilter:focus-visible { outline-offset: 0; }
 .ruleList { display: flex; flex: 0 1 auto; min-block-size: min(4rem, 20vh); max-block-size: 100dvh; flex-direction: column; margin: 0; padding: 1px; overflow: auto; list-style: none; }
 .ruleList:empty { display: none; }
 .ruleList > li {
@@ -455,7 +492,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
 @media (pointer: coarse) {
-  .ruleLayerFilter select, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }
+  .ruleFilters .ruleLayerFilter, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }
   .ruleList :is(.ruleMove, .ruleWinner, .ruleChoice) { min-block-size: 44px; }
   .ruleMove, .ruleWinner { inline-size: 44px; }
 }
@@ -606,8 +643,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   .error { color: CanvasText; }
   .moduleScope > button[aria-pressed=true], .compactCommand[aria-expanded=true], .libraryItem[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
   .ruleRow:has(> .ruleChoice[aria-current]) { outline: 1px solid Highlight; outline-offset: -1px; }
-  .ruleLayerFilter select { appearance: auto; padding-inline: 6px; }
-  .ruleLayerFilter svg { display: none; }
 }
 
 @media (pointer: coarse) {
@@ -782,7 +817,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   .moduleScope > button, .canvasIdentity, .compactCommand {
     transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
   }
-  .canvasIdentity svg { transition: rotate 140ms ease-out; }
   .ruleListPane:not([hidden]), .moduleSettingsInspector,
   .canvasSurface :is(.definitionDrawer, .ruleProperties, .canvasLibrary:not([hidden])) {
     animation: panelAppear 140ms ease-out;
@@ -793,7 +827,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   from { opacity: .85; }
 }
 @media (pointer: coarse) {
-  .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit, .compactCommand { min-block-size: 44px; }
+  .stepAdd > .stepAddToggle, .stepAddBody .stepAddModes > button, .stepAddSubmit,
+  .commandCluster .compactCommand, .contextCluster[data-compact] .canvasIdentity { min-block-size: 44px; }
   .inspectorNodeRow .inspectorNodeLink, .connections button { min-block-size: 44px; }
   .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button, .libraryItem, .moduleSettingsList .ruleChoice { min-block-size: 44px; }
