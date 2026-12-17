@@ -31,11 +31,11 @@ export function renderMatches(scored: readonly { skill: SkillSummary; name: stri
     limit: MAX_RESULTS,
     noun: 'skills',
     emptyText: complete
-      ? `No skills match "${query}" — no skill matched your keywords; skill_load still loads any exact name in the registry, and calling skill_search with no arguments lists every visible skill.`
+      ? `No visible skills matched "${query}". Try a different keyword or load an exact name with skill_load.`
       : `Skill discovery did not complete, so nothing can be concluded about "${query}". Retry skill_search before treating a skill as unavailable.`,
     lineOf: ({ skill, name, exact }) => `- ${name}${exact ? ' (exact)' : ''}: ${String(skill?.description ?? '').split('\n')[0]}`,
     warnings: complete ? [] : ['Skill discovery is incomplete; these results may be partial.'],
-    footer: 'Names and descriptions establish relevance, not loaded instructions. skill_load({"name": "<exact name>"}) makes the body available on the next model request; readiness requires its instructions in the current context.',
+    footer: 'Use skill_load({"name":"<exact name>"}) for missing instructions. Follow them once visible in context.',
   })
 }
 
@@ -49,12 +49,9 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
   const disposeSearch = ctx.tools.register({
     name: 'skill_search',
     description: [
-      'Before starting work, search for skills relevant to the task. Results contain names and short descriptions for judging relevance; applicable skill instructions must be loaded into the current context and followed.',
-      '',
-      'skill_load loads any exact name in the registry, so a skill the search did not surface still loads by its name.',
-      '',
-      '`query` searches skill names and descriptions (Chinese keywords work). No arguments lists visible skills, with truncation and the matching total marked.',
-      'When no skill applies, continue the task. A conclusion that a skill is unavailable needs a confirming result; an empty keyword match or incomplete discovery is insufficient.',
+      'Find relevant skills before starting work. Reuse instructions already in context. Load applicable skills by exact name with skill_load.',
+      `Search names, descriptions and usage hints with query. Omit query to list up to ${MAX_RESULTS} visible skills.`,
+      'Continue if none apply. An empty or incomplete search does not prove a skill is unavailable.',
     ].join('\n'),
     parameters: toJsonSchema({
       query: { type: 'string', required: false, description: 'search keywords (e.g. "pdf", "obsidian", "代码审查")' },
@@ -87,7 +84,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
 
   const disposeLoad = ctx.tools.register({
     name: 'skill_load',
-    description: 'Load the full instructions of ONE skill by its exact registered name for the next model request. An applicable skill is ready when its body is present in the current context; a search match or load receipt alone is insufficient. Follow the loaded instructions when working. The name may come from skill_search, the skill list, or the user; any exact name in the registry works. Already visible instructions are reused without another injection.',
+    description: 'Load one skill by exact name for the next model request. The skill must allow model invocation and have a nonempty body. Reuse visible instructions. Follow them when they appear in context.',
     parameters: toJsonSchema({
       name: { type: 'string', required: true, description: 'exact skill name (kebab-case, as registered)' },
     }),
@@ -101,7 +98,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
         if (agent === undefined) return { text: 'skill_load requires an agent context.' }
         const name = typeof args?.name === 'string' ? args.name.trim() : ''
         if (name.length === 0) {
-          return { text: 'skill_load needs an exact skill name — call it with one, or run skill_search with no arguments to list every visible skill.' }
+          return { text: `Provide an exact skill name. Without a query, skill_search lists up to ${MAX_RESULTS} visible skills.` }
         }
         const options = {
           scope: agent,
@@ -124,7 +121,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
         }
         // shortcut: 同批重复 skill_load 尚不可从持久历史看见；需要时按当前步骤去重。
         if (skillLoadedInContext(agent.session, name)) {
-          return { text: `Skill "${name}" is already loaded in this context — its instructions are above (or earlier in this session), so nothing was injected again. Follow them without another load; if the user explicitly asks to reload it, let them re-send it as a /${name} gesture.` }
+          return { text: `Skill "${name}" is already in context. Reuse its instructions. For an explicit reload, ask the user to invoke /${name} again.` }
         }
         if (!isModelInvocable(skill)) return { text: `Skill "${name}" is not available for model invocation.` }
         if (skill.content.trim().length === 0) {

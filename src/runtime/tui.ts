@@ -34,13 +34,13 @@ function renderTuiStatus(enabledModules: readonly string[], modelsAvailable: boo
   const paramBoolean = (key: string): boolean => (params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue) === true
   const lines = [
     '提示词工具状态',
-    `module                  ${moduleId ?? '（未声明模块目标：用 module <模块id> 声明）'}`,
+    `module                  ${moduleId ?? '（用 module <ID> 选择模块）'}`,
     `enabledModules          ${enabledModules.length ? enabledModules.join('、') : '（无）'}`,
     ...TUI_PARAM_SWITCHES.map(key => {
       return `${key.padEnd(22)}${onOff(paramBoolean(key))}  ${key}（模块）`
     }),
     `  modelsAvailable         ${modelsAvailable ? '是' : '否（未检测到模型服务商）'}`,
-    '行为规则（条件 → 动作）:',
+    '规则（条件 → 动作）',
   ]
   for (const rule of rules) {
     lines.push(`${('config ' + rule.id).padEnd(22)}${onOff(rule.enabled !== false)}  ${rule.then.map(action => action.kind).join(' → ')}`)
@@ -96,15 +96,15 @@ export function registerTuiCommand(
   const upgradePreviews = new Map<string, { owner: SoulKnowledgeOwner; revision: string | null; preview: string }>()
   ctx.commands.register({
     name: 'prompt-tool',
-    description: '提示词工具：查看模块状态，调整模块参数和规则',
-    input: { hint: 'status | module [模块id] | knowledge <JSON> | upgrade <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <模块id>] config <id> [on/off/toggle]' },
+    description: '查看状态，管理模块、规则和知识库',
+    input: { hint: 'status | module [ID] | knowledge <JSON> | upgrade <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <ID>] config <ID> [on/off/toggle]' },
     handler: async (invocation): Promise<CommandResult> => {
       const upgradeInput = /^upgrade\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
       if (upgradeInput) {
         try {
           const request = JSON.parse(upgradeInput[1]!) as Record<string, unknown>
           if (!request || Object.keys(request).some(key => !['moduleId', 'action', 'expectedRevision', 'expectedSourceDigest', 'expectedPreviewRevision'].includes(key))
-            || typeof request.moduleId !== 'string' || !['preview', 'confirm'].includes(String(request.action))) throw new Error('升级必须显式声明模块moduleId和action=preview|confirm')
+            || typeof request.moduleId !== 'string' || !['preview', 'confirm'].includes(String(request.action))) throw new Error('须填 moduleId 和 action=preview|confirm')
           const directory = getModuleDirectory?.(request.moduleId)
           if (!directory || !refreshModule) throw new Error('升级模块或重建入口不可用')
           invocation.signal.throwIfAborted()
@@ -121,7 +121,7 @@ export function registerTuiCommand(
             upgradePreviews.set(previewKey, { owner, revision: current.binding?.revision ?? null, preview: preview.previewRevision })
             return { kind: 'success', text: JSON.stringify({ ...candidate, files: undefined, expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision, summary: preview.summary }) }
           }
-          if (request.expectedRevision !== candidate.expectedRevision || typeof request.expectedSourceDigest !== 'string' || typeof request.expectedPreviewRevision !== 'string') throw new Error('升级预览已过期或缺少确认凭据，请重新预览')
+          if (request.expectedRevision !== candidate.expectedRevision || typeof request.expectedSourceDigest !== 'string' || typeof request.expectedPreviewRevision !== 'string') throw new Error('升级预览已过期或缺少确认字段，请重新预览')
           const confirmed = upgradePreviews.get(previewKey)
           if (!confirmed || confirmed.owner !== owner || confirmed.preview !== request.expectedPreviewRevision) throw new Error('升级预览已失效，请重新预览')
           const installed = await owner.upgrade(directory, candidate.files, { ...choices, expectedSourceDigest: request.expectedSourceDigest, expectedPreviewRevision: request.expectedPreviewRevision }, confirmed.revision, invocation.signal)
@@ -136,14 +136,14 @@ export function registerTuiCommand(
       if (knowledgeInput) {
         try {
           const request = JSON.parse(knowledgeInput[1]!) as SoulKnowledgeRequest
-          if (!request || typeof request.moduleId !== 'string') throw new Error('知识库操作必须显式声明moduleId')
+          if (!request || typeof request.moduleId !== 'string') throw new Error('请指定 moduleId')
           const directory = getModuleDirectory?.(request.moduleId), owner = knowledge?.()
           if (!directory || !owner) throw new Error('模块或知识库持久状态不可用')
           invocation.signal.throwIfAborted()
           const result = request.action === 'preview' ? await owner.preview(directory, request, invocation.signal)
             : request.action === 'confirm' ? await owner.confirm(directory, request, invocation.signal)
               : request.action === 'status' ? { ...owner.status(directory), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } } : await owner.manage(directory, request, invocation.agent.session.id, invocation.signal)
-          if (!result) throw new Error('知识库action无效')
+          if (!result) throw new Error('action 无效')
           return { kind: 'success', text: JSON.stringify(result) }
         } catch (error) { return { kind: 'error', text: `知识库操作拒绝：${String((error as Error).message)}` } }
       }
@@ -151,7 +151,7 @@ export function registerTuiCommand(
       if (dataImport) {
         try {
           const request = JSON.parse(dataImport[1]!) as ModuleDataImportRequest
-          if (!request || typeof request.moduleId !== 'string') throw new Error('数据导入必须显式声明 moduleId')
+          if (!request || typeof request.moduleId !== 'string') throw new Error('导入须指定 moduleId')
           const dir = getModuleDirectory?.(request.moduleId)
           if (!dir) throw new Error('未找到模块：' + request.moduleId)
           const result = request.expectedRevision === undefined ? previewModuleDataImport(dir, request) : applyModuleDataImport(dir, request)
@@ -162,17 +162,15 @@ export function registerTuiCommand(
       }
       const usage = (): CommandResult => ({
         kind: 'error',
-        text: '用法：/prompt-tool status\n' +
-          `      /prompt-tool on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
-          '      /prompt-tool module <模块id>（声明本次会话主语，随后命令都作用在它上面）\n' +
-          '      /prompt-tool module（显示当前声明）\n' +
-          '      /prompt-tool knowledge <JSON>（显式moduleId；action=preview|confirm|status；确认须带预览expectedRevision）\n' +
-          '      /prompt-tool upgrade <JSON>（moduleId、action=preview|confirm；确认原样带回三份expected凭据，不改变知识库授权）\n' +
-          '      /prompt-tool data-import <JSON>（moduleId + sourceDirectory/paths 或 initialize:true；预览后带 expectedRevision 应用，只补缺失）\n' +
-          '      /prompt-tool module <模块id> on|off|toggle <模块参数>（单条命令前声明并执行）\n' +
-          '      /prompt-tool config <id>（id 可含空格）\n' +
-          '      /prompt-tool config <id> on|off|toggle\n' +
-          '模块参数与规则读写要先声明主语（`module <模块id>`，可写在单条命令前覆盖）；没有声明就没有目标。',
+        text: '用法 /prompt-tool <命令>\n' +
+          '  status 查看状态\n' +
+          '  module [ID] 查看或选择模块。参数和规则命令也可加 module <ID> 切换目标。\n' +
+          `  on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
+          '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
+          '以下命令接 JSON，必填 moduleId\n' +
+          '  knowledge 的 action 可用 status、preview、confirm、sources、source-preview、source-confirm、project、enable、disable、revoke、learning-list、learning-confirm、learning-withdraw、learning-forget。confirm 用预览的 revision 作为 expectedRevision。\n' +
+          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。保留授权。\n' +
+          '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
       const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)
       const sessionKey = invocation.agent?.id ?? ''
@@ -181,14 +179,14 @@ export function registerTuiCommand(
       if (declares && inlineId === undefined) {
         const current = sessionSubjects.get(sessionKey)
         return { kind: 'success', text: current === undefined
-          ? '未声明模块目标：用 /prompt-tool module <模块id> 声明本次会话的主语'
-          : `本次会话主语：${current}` }
+          ? '请用 /prompt-tool module <ID> 选择模块'
+          : `目标模块：${current}` }
       }
       const tokens = declares ? raw.slice(2) : raw
       const declared = declares ? inlineId : sessionSubjects.get(sessionKey)
       const moduleDir = declared === undefined ? '' : (getModuleDirectory?.(declared) ?? '')
       const noTarget = (): CommandResult => ({ kind: 'error', text: declared === undefined
-        ? '没有声明模块目标：用 /prompt-tool module <模块id> 声明本次会话主语，或写成 /prompt-tool module <模块id> …'
+        ? '请先用 /prompt-tool module <ID> 选择模块，或在命令前加 module <ID>'
         : `未找到模块 ${declared}：模块目录不存在或不可用` })
       if (declares && (declared === undefined || moduleDir.length === 0)) return noTarget()
       const commitSubject = (): void => { if (declares && declared !== undefined) sessionSubjects.set(sessionKey, declared) }
@@ -218,14 +216,14 @@ export function registerTuiCommand(
         const detection = getModelsState()
         const catalog = await getModelCatalog()
         const providersLine = detection.available
-          ? `检测到的模型服务商: ${detection.providers.join(', ') || '（无）'}`
+          ? `模型服务商：${detection.providers.join('、') || '（无）'}`
           : `未检测到模型服务商。providers=[${detection.providers.join(', ') || '空'}] error=${detection.error ?? '无'}`
         const catalogEntries = Object.entries(catalog)
         const modelsLine = catalogEntries.length > 0
-          ? `检测到的模型名: ${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('；')}`
-          : '未检测到模型名（adapter 未公布或查询失败）'
+          ? `模型：${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('，')}`
+          : '无模型名称（未提供或查询失败）'
         const knowledgeStatus = moduleDir ? knowledge?.()?.status(moduleDir) : undefined
-        return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库：' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON：moduleId、action=preview|confirm|status>' }) }
+        return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库\n' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }) }
       }
       if (tokens[0] === 'config') {
         const { id, action } = parseIdentifierAndAction(
@@ -237,7 +235,7 @@ export function registerTuiCommand(
         commitSubject()
         const current = rules.find(rule => rule.id === id)
         if (current === undefined) {
-          return { kind: 'error', text: `未找到规则 ${id}；用 /prompt-tool module ${declared} status 查看全部 id。` }
+          return { kind: 'error', text: `未找到规则 ${id}，用 /prompt-tool module ${declared} status 查看 ID` }
         }
         if (action === undefined) return { kind: 'success', text: renderConfigDetail(id, rules) }
         const next = parseTuiBoolean(action, current.enabled !== false)

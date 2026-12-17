@@ -257,7 +257,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   }
   const status = (directory: string, verifiedModuleStamp?: string): ReturnType<SoulKnowledgeOwner['status']> => {
     assertActive()
-    const current = table.get(revisionOf(key(directory))), entry = '/prompt-tool knowledge <JSON：moduleId、action=preview|confirm|status>'
+    const current = table.get(revisionOf(key(directory))), entry = '/prompt-tool knowledge <JSON>'
     if (!current) return { state: 'unbound', entry }
     try {
       assertIdentity(directory, current, verifiedModuleStamp)

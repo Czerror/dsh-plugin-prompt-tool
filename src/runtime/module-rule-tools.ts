@@ -31,7 +31,7 @@ export function registerModuleRuleTools(ctx: Context, host: ModuleToolHost): () 
   const fiber = ctx.inject(['tools'], toolsCtx => {
     const read = toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.rulesRead,
-      description: '读取 moduleId 声明模块的完整原始规则树、按域版本和引擎动作/条件目录。编辑前先读取；保留未修改的条件、then/else、动作与参数。',
+      description: '读取目标模块的完整规则树、各部分版本 revisions 及引擎动作和条件目录。编辑前先读取，保留未修改的条件、then/else、动作和参数。',
       parameters: { moduleId: MODULE_ID_PARAM },
       output: { schema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       execute: async (args, exec) => {
@@ -43,7 +43,12 @@ export function registerModuleRuleTools(ctx: Context, host: ModuleToolHost): () 
     }))
     const edit = toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.rulesEdit,
-      description: '按 moduleId 声明的模块和读取时的 expectedRevisions 提交完整规则事务。edits 每项含 previousId、完整 rule，可选 settingsChanged；rule=null 明确删除整规则。关闭规则标记 settingsChanged，启用用 activateRuleId。validateOnly 只校验；返回 activationPending 时用返回版本和该 activateRuleId 重试选择，不重放 edits；仅运行发布失败用 refreshOnly。',
+      description: [
+        '编辑目标模块的规则。将读取结果的 revisions 传给 expectedRevisions。validateOnly=true 只校验。',
+        'edits 每项传原规则 ID previousId 和完整 rule。新增用 previousId=null，删除用 rule=null。修改已有规则的 enabled、group、groupScope 或 exclusive 时传 settingsChanged=true，否则保留原设置。',
+        '用 activateRuleId 启用规则。互斥组会停用同组其他规则，跨模块组还会影响其他已启用模块。',
+        '返回 activationPending 时，用返回的 revisions 和该规则 ID 重试启用。仅发布失败时用 refreshOnly=true 重试发布。两种重试都不再提交 edits。',
+      ].join('\n'),
       parameters: {
         moduleId: MODULE_ID_PARAM,
         expectedRevisions: { type: 'object', additionalProperties: true, required: true },

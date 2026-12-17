@@ -28,6 +28,65 @@ const [{ default: Llm, LlmAdapter }, { default: Agents }, { default: Sessions },
   import('@deepseek-ai/dsh-subagent-spawn-in-process'), import('@deepseek-ai/dsh-tool-subagent'),
 ])
 
+test('ST 角色与预设转入 pre-step 后按 user 持久化，重载仍可继续对话', async t => {
+  const { convertStToModuleWithReport } = await import('../../src/host/sillytavern.ts')
+  const { createUserMessage } = await peer('@deepseek-ai/dsh-llm')
+  const home = mkdtempSync(join(tmpdir(), 'pt-st-'))
+  const root = new Context()
+  let handle
+  t.after(async () => {
+    await handle?.dispose()
+    await root.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: home })
+  for (const service of [SessionDataPersisted, Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(service)
+  const requests = []
+  class Model extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id } }
+    async *stream(request) {
+      requests.push(request.messages)
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  root.llm.registerAdapter(['fixture'], new Model())
+  const agentOptions = { provider: 'fixture', model: 'local' }
+  handle = await root.agents.create({ sessionId: 'st', meta: { cwd: home }, agentOptions })
+  const turn = async (agent, text) => {
+    agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    assert.equal(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason.kind, 'completed')
+  }
+  const { spec: card } = convertStToModuleWithReport({ data: {
+    name: 'ST', first_mes: 'GREETING', alternate_greetings: ['ALTERNATE'], mes_example: '<START>\n{{char}}: EXAMPLE',
+    extensions: { depth_prompt: { prompt: 'DEPTH' } },
+    character_book: { entries: [{ id: 1, constant: true, content: 'LORE', extensions: { role: 2, position: 4 } }] },
+  } }, 'card')
+  const { spec: preset } = convertStToModuleWithReport({ prompts: [
+    { identifier: 'intro', role: 'assistant', content: 'INTRO' },
+  ] }, 'preset')
+  const rules = [...card.rules, ...preset.rules]
+  const runtime = createRuleRuntime(handle.agent.ctx, { agent: handle.agent })
+  runtime.replace([{ moduleId: 'st', rules: compileRules(rules.map(rule => ({ ...rule, enabled: true }))) }])
+  await turn(handle.agent, 'first')
+  runtime.dispose()
+  await handle.dispose()
+  handle = await root.agents.resume({ resumeSessionId: 'st', agentOptions })
+  const restored = handle.agent.session.snapshotEvents().filter(event => event.type === 'user/message')
+  assert.ok(restored.every(event => event.data.role === 'user'))
+  await turn(handle.agent, 'second')
+  assert.equal(requests.length, 2)
+  const text = requests[1].filter(m => m.role === 'user').flatMap(m => m.content.map(block => block.text)).join('\n')
+  for (const value of ['GREETING', 'ALTERNATE', 'EXAMPLE', 'DEPTH', 'LORE', 'INTRO', 'second']) assert.ok(text.includes(value), value)
+  const depth = card.rules.find(rule => rule.id === 'st-depth-prompt')
+  assert.equal(depth.enabled, false)
+  assert.equal(depth.then[0].config.params.source.original.role, 'system')
+  assert.equal(preset.rules[0].then[0].config.position, 'before-all')
+})
+
 test('连续记录沿真实消息和工具执行，重放不增原文，旧历史与关闭后材料不纳入', { timeout: 30000 }, async t => {
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-record-'))
   const dir = join(home, 'modules', 'alice')

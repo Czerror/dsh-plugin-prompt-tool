@@ -204,8 +204,10 @@ test('规则工具主语来自参数：不声明拒绝且候选只作提示，�
 
   const missing = await f.call('module_rules_read')
   assert.equal(missing.isError, true)
-  assert.match(missing.error.message, /没有声明模块目标/)
-  assert.match(missing.error.message, /subject-other/, '拒绝文案列出可选模块')
+  assert.match(missing.error.message, /moduleId/)
+  const blank = await f.call('module_rules_read', { moduleId: ' ' })
+  assert.equal(blank.isError, true)
+  assert.match(blank.error.message, /subject-other/, '空白目标仍拒绝并列出可选模块')
   assert.equal((await f.call('module_rules_edit', { expectedRevisions: {}, edits: [] })).isError, true)
 
   const declared = await f.success('module_rules_read', { moduleId: 'subject-other' })

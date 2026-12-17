@@ -122,7 +122,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 重要决定、完成事项或长期反馈及时用 soul_ledger 记录索引；需要既有证据时用当前可用的 module_search/module_open 回取；需操作细节且 module_file_read 已提供时，按模块授权读取本模块 assets/tools.md。
+            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 module_search 和 module_open 检索并回取原文。需要操作细节且提供了 module_file_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
@@ -145,7 +145,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 重要决定、完成事项或长期反馈需记录，既有证据需回取时，先用 tool_search 检索 Soul 工具，确认工具可用后再调用；需操作细节且 module_file_read 已提供时，按模块授权读取本模块 assets/tools.md，不把检索或解锁当作记录或回取成功。
+          text: 需要记录重要决定、完成事项或长期反馈，或回取既有证据时，先用 tool_search 检索 Soul 工具，按准确名称请求解锁。确认工具已列入更新后的声明，再用当前来源模块的实际 ID 作为 moduleId 调用。需要操作细节且提供了 module_file_read 时，按授权读取本模块的 assets/tools.md。只有实际记录或回取成功后才能报告成功。
 
   - id: soul-tools-unavailable
     name: Soul 工具不可用
@@ -168,7 +168,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 当前未提供 Soul 记录或发现工具；需要记录重要决定、完成事项或回取既有证据时说明此限制，不声称已记录或已回取。
+          text: 当前未提供 soul_ledger 和 tool_search。需要记录重要决定、完成事项或长期反馈时，说明记录受限。需要回取证据时，按当前可用工具处理，无法回取时说明限制。未实际记录或回取，不得声称成功。
 
   - id: soul-core-sub
     name: 子代理硬线
@@ -330,7 +330,6 @@ rules:
             自检四问：压缩后丢掉的东西还能按指针找回吗？现在是不是在错误的前提上继续推理？「还能更好」和「没做完」分得开吗？本轮有什么值得进账本，且尚未记录、已有出处并归账本唯一所有？
 
   # 状态规则：变量谓词在挂载期按来源模块（soul）读取有效值。
-  # 工具主语写死 moduleId: soul；模块被复制或改名后需要同步这些正文。
   - id: soul-plan
     name: 计划纪律（首轮，未写计划时）
     enabled: true
@@ -360,10 +359,10 @@ rules:
           order: 124
           role: user
           text: |-
-            先定一步计划再动手：用 module_variables（moduleId: soul，scope: module，action: list）读取 plan_step 与 plan_at，
-            写入时 action: set，key 为 plan_step 或 plan_at，value 为一行「下一步 + 判据」，带回读取到的 expectedRevisions；计划变了就覆盖，不要留旧计划当真相。
-            连续三步没有进展时停下来重写计划，而不是继续加动作。
-            需要看装配进度时先 module_manifest（moduleId: soul）action=next，再决定改计划还是先装配。
+            动手前先定一步计划。以下操作的 moduleId 填当前来源模块的实际 ID。调用 module_variables 时传 scope=module。
+            用 action=list 读取 plan_step 和 plan_at。用 action=set 逐键更新，key 为 plan_step 或 plan_at，value 为一行写明下一步和判据的字符串。
+            每次写入都将上次返回的 revisions 作为 expectedRevisions。计划变化时覆盖旧值。连续三步没有进展时，停下来重写计划。
+            需要核对装配进度时，先调用 module_manifest（action=next），再决定改计划还是先装配。
 
   - id: soul-scaffold
     name: 书房装配（首轮，未装配时）
@@ -394,11 +393,11 @@ rules:
           order: 125
           role: user
           text: |-
-            书房还没装配：先 module_manifest（moduleId: soul）action=next 看第一条缺失，
-            再 action=check 看已有文件的状况，最后由用户决定是否 action=apply。
-            AGENTS.md 落在 data/AGENTS.md（模板 assets/templates/agents-template.md），已存在不覆盖，
-            它不是工作区指令文件；apply 只建目录、只落缺失文件，已存在的一律不碰；
-            装配完成后把 scaffold_done 置为 true。
+            尚未标记书房装配完成。以下工具的 moduleId 填当前来源模块的实际 ID。
+            用 module_manifest 的 action=next 定位首个缺失、类型不符或检查失败的项目。再用 action=check 核对账本。
+            由用户决定是否执行 action=apply。它只补建清单中的缺失目录和模板文件，不覆盖、不删除，也不创建账本。
+            assets/templates/agents-template.md 只用于生成模块内的 data/AGENTS.md，不改工作区指令文件。
+            装配完成后，用 module_variables（scope=module，action=list）读取最新版本。保持同一作用域，传入 action=set、key=scaffold_done 和字符串 value="true"，将返回的 revisions 作为 expectedRevisions。
 
   - id: soul-check
     name: 检查失败处置
@@ -416,8 +415,8 @@ rules:
           strategy: static
           order: 247
           text: |-
-            清单检查当前有未通过项：先 module_manifest（moduleId: soul）action=check 看文件明细，再 soul_state（moduleId: soul）action=check 看SELF、索引和运行证据。
-            文件齐全不代表SELF已投递或能力已运行；明确哪项失败、证据和下一步，修复后重查，不以手写变量替代检查。
+            账本未通过清单检查。先用 module_manifest 查看失败明细，再用 soul_state 核对 SELF 实际投递、索引和运行证据。两次调用均用 action=check，moduleId 填当前来源模块的实际 ID。
+            文件齐全不足以证明 SELF 已投递或能力已运行。说明失败项、证据和下一步。修复后重查，不以手写变量替代检查。
 
   - id: soul-ledger-open
     name: 未结账本提醒
@@ -440,7 +439,7 @@ rules:
           order: 126
           role: user
           text: |-
-            核对未结或历史事项时，先用 soul_ledger（moduleId: soul，action: list，view: pending）分页核对稳定 id。
+            核对未结或历史事项时，先用 soul_ledger（moduleId 填当前来源模块的实际 ID，action: list，view: pending）分页核对稳定 id。
             明确完成或取消时，action: close，targetId: 该 id，outcome: completed/cancelled，reason: 非空依据；ref 仍表示出处。
             promise 仅当前 lead 收口；shelved 允许原作者或当前 lead。执行者可提交证据，不替主导确认承诺。
             暂时搁置仍是未结，不猜测历史已完成，不手工修改计数。仅主会话按集合变化或成功压缩提醒一次。

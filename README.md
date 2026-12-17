@@ -15,22 +15,28 @@ dsh plugin --profile web add dsh-plugin-prompt-tool
 dsh --profile web
 ```
 
-宿主及 Node.js 版本要求见 [package.json](package.json) 的 `engines`。使用旧版宿主时请先核对[兼容与升级说明](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md)。启动器中如有 `dsh-plugin-prompt-tool/early` 预加载项，升级时移除该项。
+宿主及 Node.js 版本要求见 [package.json](package.json) 的 `engines`。使用旧版宿主时请先核对[兼容与升级说明](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md)。升级时移除启动器中的 `dsh-plugin-prompt-tool/early` 预加载项（如有）。旧版插件内的总开关已失效。要暂停插件，请在 DSH 插件管理中停用。
 
 ## 试一条规则
 
 1. 从主区、会话或右侧栏打开「提示词工具」。在「模块」中新建模块，或导入 YAML、JSON、目录、ZIP、SillyTavern 预设、角色卡或世界书。导入前核对目标和转换报告。
 2. 在「规则列表」选择「添加内置规则」，再选择规则和目标模块。要让提示跟随真实用户输入，选择前置步骤 `pre-step` 和 `after-user`，填写正文，按需限定主会话或子代理。没有真实用户输入的批次会跳过。
-3. 在 DSH 的插件管理中启用「提示词工具」，确认所属模块和规则已启用。批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。升级后旧版插件内的总开关不再生效，若需暂停整个插件，请在 DSH 中停用。
+3. 启用目标模块和新添加的规则。
 4. 确认保存和发布结果，再发送符合条件的消息。运行诊断，按模块、规则或动作定位画布节点。已写盘但发布失败时重试发布，避免重复提交。
 
-在「模块」中展开目标模块，打开「配置能力」。从目录选择工具、作用范围和装配策略。首次编辑旧模块时，目录会列出原先自动启用的能力。使用目录的模块需保留「规则」才能运行规则。移除能力会保留定义和参数。保存后核对各 Agent 的实际状态。默认复用预设已有工具，缺失时尝试补齐。新增工具从下次捕获的步骤生效。
+批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。
+
+在「模块」中展开目标模块，打开「配置能力」。选择工具、作用范围和装配策略。首次编辑旧模块时，目录会列出原先自动启用的能力。使用目录的模块需保留「规则」才能运行规则。移除能力会保留定义和参数。
+
+保存后核对各 Agent 的装配状态。默认复用预设已有工具，缺失时尝试补齐。新增工具从下一次捕获的步骤生效。
 
 在终端用 `/prompt-tool module <模块ID> status` 查看状态并将该模块设为当前 Agent 后续命令的默认目标。编辑前可用 `/prompt-tool module` 核对。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[引擎源码](src/engine/)核对当前支持的能力。
 
 ## 数据与权限
 
-已安装模块位于 `$DSH_HOME/.prompt-tool/modules/<id>/`。日常编辑写入 `rules/`，外部手改后刷新工作台。要更新恢复用的 `module.yml`，请选择「回写 module.yml」或「回写并导出」。仅整个 `rules/` 缺失时才从根文件恢复。单个文件损坏时先备份，再就地修复。
+已安装模块位于 `$DSH_HOME/.prompt-tool/modules/<id>/`。日常编辑写入 `rules/`，外部手改后刷新工作台。要更新恢复用的 `module.yml`，请选择「回写 module.yml」或「回写并导出」。
+
+仅整个 `rules/` 缺失时才自动恢复。优先恢复唯一且有效的交换备份，没有备份时才从 `module.yml` 重建。备份无效或有多份时保留现场。单个文件损坏时先备份，再就地修复。
 
 升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。知识库接入与持续记忆需另行确认。
 
@@ -44,7 +50,8 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Check `engines` in [package.json](package.json). [Upgrade notes](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md) cover older hosts. Add `dsh-plugin-prompt-tool` in the plugin manager, enable it, and restart the profile if prompted. For the CLI, use the [installation commands](#安装) with your profile name.
 - Open **Prompt Tool**. Create or import a module, review the preview, and add a built-in rule. Choose `pre-step` and `after-user` to place text after a real user message. Set the audience, then enable the module and rule. DSH Plugin Manager now controls the entire plugin. To keep it paused after upgrading, disable it there.
 - Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
-- Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition before relying on `module.yml` for recovery. Only a missing directory triggers a full restore. Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review variables and attachments before sharing.
+- Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition to keep `module.yml` up to date. If the entire `rules/` directory is missing, recovery uses a single valid swap backup first. Multiple or invalid backups stop recovery. Only when no backup exists does recovery use `module.yml`.
+- Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
 - Updates preserve existing modules. User instruction files, knowledge access, and persistent learning require separate authorization. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

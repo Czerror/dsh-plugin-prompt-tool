@@ -127,7 +127,7 @@ export function renderRows<T>(rows: readonly T[], { limit, noun, lineOf, emptyTe
   const truncated = limit !== undefined && rows.length > limit
   const lines = [`Matching ${noun} (${matches.length}${truncated ? ` of ${rows.length}` : ''}):`]
   for (const row of matches) lines.push(lineOf!(row))
-  if (truncated) lines.push(`(truncated at ${limit} — add tokens to narrow the query)`)
+  if (truncated) lines.push(`(first ${limit} matches shown — try an exact name or a more specific keyword)`)
   for (const warning of warnings) lines.push(warning)
   if (footer !== undefined && footer.length > 0) lines.push(footer)
   return lines

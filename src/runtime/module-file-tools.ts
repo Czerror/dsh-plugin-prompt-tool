@@ -10,7 +10,7 @@ import { resolveModuleReadPath } from '../host/module-file-path.ts'
 const PATH_PARAM = {
   type: 'string',
   required: true,
-  description: '模块内相对路径。读取允许 memory.md、assets/、data/；追写允许 memory.md 与 data/。',
+  description: '相对于目标模块目录的文件路径。',
 } as const
 
 export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
@@ -18,7 +18,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
     const disposers = [
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileRead,
-        description: '读取 moduleId 声明模块的私有文件：memory.md、assets/ 知识资产、data/ 账本。assets/ 优先用户文件，缺失才读同名内置模块。每次读取最新内容，缺失为空，超过 1 MiB 或非 UTF-8 明确报错。文件不会自动注入规则。',
+        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。受管资料须在当前会话获授权。绑定知识库后，账本请用 soul_ledger 读取，本工具也不能读取 SELF 诊断快照。文件不会自动注入规则。',
         parameters: { moduleId: MODULE_ID_PARAM, path: PATH_PARAM },
         output: {
           schema: {
@@ -51,7 +51,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
       })),
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileAppend,
-        description: '向 moduleId 声明模块的 memory.md 或 data/ 文件追加一行。content 是纯文本；entry 是任意 JSON 对象，序列化为一行。两者只能给一个；assets/ 只读。空白文本不写入，不修改规则，也不重新装配。',
+        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/ 和受管知识资料不能追加。追加账本请用 soul_ledger。操作不修改规则，也不重新装配模块。',
         parameters: {
           moduleId: MODULE_ID_PARAM,
           path: PATH_PARAM,

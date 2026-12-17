@@ -28,7 +28,7 @@ function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExec
   try {
     disposers.push(tools.register(defineTool({
         name: MODULE_TOOL_NAMES.search,
-        description: '搜索 moduleId 声明模块已授权的文件、账本或历史会话。结果中的 reference 可交 module_open 回取相同原文。',
+        description: '检索目标模块已授权的文件、账本或会话。默认搜索须提供非空 query，最长 1024 字符。mode=timeline 可省略 query，仅此模式支持 since、until 和 cursor。limit 为 1–50 的整数，默认 20。翻页时保持查询条件和 limit 不变，将 nextCursor 传给 cursor。将命中项的 reference 原样交给 module_open 可读取对应原文。',
         parameters: { moduleId: MODULE_ID_PARAM, query: { type: 'string' }, mode: { type: 'string', enum: ['search', 'timeline'] }, since: { type: 'string' }, until: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
         execute: async (args, exec) => {
@@ -42,7 +42,7 @@ function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExec
       })))
     disposers.push(tools.register(defineTool({
         name: MODULE_TOOL_NAMES.open,
-        description: '回取 module_search 返回的引用。每次重新检查来源授权与版本；引用不是访问凭据。',
+        description: '读取 module_search 命中项对应的原文。使用相同的 moduleId，原样传入 reference。每次读取都重新核验来源授权与版本，引用本身不授予访问权限。',
         parameters: { moduleId: MODULE_ID_PARAM, reference: { type: 'object', additionalProperties: true, required: true } },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
         execute: async (args, exec) => {

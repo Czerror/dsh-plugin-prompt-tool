@@ -15,7 +15,8 @@ export interface ModuleToolHost {
 
 export const MODULE_ID_PARAM = {
   type: 'string',
-  description: '本次读写的模块 id（模块存储根下 module.yml 所在目录名）。不传即没有目标，直接拒绝——本工具不会替你挑一个模块。',
+  required: true,
+  description: '目标模块的 ID，即模块存储根目录下的模块目录名。',
 } as const
 
 export function resolveModuleToolTarget(
@@ -26,8 +27,8 @@ export function resolveModuleToolTarget(
     const agent = exec.agent
     const candidates = agent === undefined ? [] : moduleIdsOf(agent.id)
     throw new Error(candidates.length === 0
-      ? '没有声明模块目标：请在 moduleId 参数里指定要读写的模块 id'
-      : `没有声明模块目标：请在 moduleId 参数里指定要读写的模块 id（本 Agent 已启用：${candidates.join('、')}）`)
+      ? '请在 moduleId 中填写目标模块的 ID。'
+      : `请在 moduleId 中填写目标模块的 ID。当前 Agent 已启用的模块有 ${candidates.join('、')}。`)
   }
   return { id, root, dir: assertModuleDirectory(root, id) }
 }
