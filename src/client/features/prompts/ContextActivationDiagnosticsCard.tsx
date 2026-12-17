@@ -30,22 +30,25 @@ function ContextRecordsByStage({ records, t }: { records: ContextRecords; t: Pro
 export function ContextActivationDiagnosticsCard(props: {
   snapshot: RuleDiagnosticsSnapshot['context']
   sessionId?: string
+  lastRun?: string
   t: PromptToolTranslate
 }): ReactNode {
   const { snapshot, t } = props
   const count = snapshot?.diagnosedAt === undefined ? undefined : snapshot.records.length
+  const summary = count !== undefined && snapshot?.error !== undefined ? t('diagnostics.previousCount', { count }) : count
   const warning = props.sessionId === undefined ? t('diagnostics.noSessionShort')
-    : snapshot?.error !== undefined ? t('diagnostics.contextFailed')
       : snapshot?.truncated ? t('diagnostics.truncatedShort') : undefined
-  const meta = [count, warning].filter(value => value !== undefined).join(' · ') || undefined
+  const meta = [summary, warning].filter(value => value !== undefined).join(' · ') || undefined
   return <DiagnosticGroup label={t('diagnostics.context')} meta={meta}>
     {() => <>
       {props.sessionId === undefined ? <p className={css.notice}>{t('diagnostics.noSession')}</p>
-        : <p className={css.facts}>{t('diagnostics.session')} · {props.sessionId}</p>}
+        : <p className={css.session} tabIndex={0} data-overflow-hint={props.sessionId}>
+          <span data-hint-text>{t('diagnostics.session')} · {props.sessionId}</span>
+        </p>}
       {props.sessionId !== undefined && !snapshot && <p className={css.notice}>{t('diagnostics.contextPending')}</p>}
       {snapshot?.error !== undefined && <p className={css.notice}>{t('worldBookDiag.failed', { reason: snapshot.error })}</p>}
       {snapshot?.diagnosedAt !== undefined && <>
-        <p className={css.notice}>{t('diagnostics.ready', { time: new Date(snapshot.diagnosedAt).toLocaleString() })}</p>
+        {props.lastRun && <p className={css.notice}>{t('diagnostics.ready', { time: props.lastRun })}</p>}
         {snapshot.records.length === 0 ? <p className={css.notice}>{t('worldBookDiag.empty')}</p>
           : <ContextRecordsByStage records={snapshot.records} t={t} />}
       </>}

@@ -4,4 +4,4 @@
 .stamp { min-inline-size: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .header .run { margin-inline-start: auto; }
 .notice { margin: 0; color: var(--pt-warn); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
-.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }

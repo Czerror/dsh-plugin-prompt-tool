@@ -5,7 +5,7 @@ import { bridgeCall, errorMessage } from '../../data/bridge-client.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { IconRefreshOutlineRegular } from '../../ui/icons.tsx'
+import { IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '../../ui/icons.tsx'
 import shared from '../../ui/controls.module.css'
 
 export function ModuleExportDialog(props: {
@@ -100,7 +100,7 @@ export function ModuleExportDialog(props: {
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className={shared.confirmError}>{error}</p>}
       {phase === 'done' && <p role="status">{t(only ? 'assetExport.written' : 'assetExport.downloaded')}</p>}
       {!only && preview && <>
-        <details><summary>{t('assetImport.files', { count: preview.files?.length ?? 0 })}</summary><ul>{preview.files?.map((file) => <li key={file.path}>{file.path} · {file.bytes} B</li>)}</ul></details>
+        <details><summary><IconChevronDownOutlineRegular />{t('assetImport.files', { count: preview.files?.length ?? 0 })}</summary><ul>{preview.files?.map((file) => <li key={file.path}>{file.path} · {file.bytes} B</li>)}</ul></details>
         <p>{t('assetExport.boundary')}</p>
       </>}
     </div>

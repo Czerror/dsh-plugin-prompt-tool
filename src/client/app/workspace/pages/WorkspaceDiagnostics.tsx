@@ -26,14 +26,17 @@ export function WorkspaceDiagnostics(props: {
       : context?.error !== undefined ? t('diagnostics.contextFailed')
         : sessionId !== undefined && snapshot.diagnosedAt !== undefined && !context ? t('diagnostics.contextPending') : undefined
   const time = snapshot.diagnosedAt === undefined ? undefined : new Date(snapshot.diagnosedAt)
-  const lastRun = time && t('diagnostics.ready', { time: time.toLocaleString() })
+  const showRules = time !== undefined || snapshot.status === 'error'
+  const ruleTime = time?.toLocaleString()
+  const contextTime = context?.diagnosedAt === undefined ? undefined : new Date(context.diagnosedAt).toLocaleString()
+  const lastRun = ruleTime && t('diagnostics.ready', { time: ruleTime })
   return <section className={css.card} aria-label={t('diagnostics.title')}>
       <header className={css.header}>
         <h2>{t('rules.sidebarDiagnostics')}</h2>
         <span className={css.stamp} role="status" aria-atomic="true" data-action-hint={lastRun}>
           <StatusDot tone={message ? 'warning' : time && !snapshot.busy ? 'success' : 'neutral'} />
           {snapshot.busy ? t('diagnostics.running') : time ? <time aria-label={lastRun} dateTime={time.toISOString()}>{time.toLocaleTimeString(undefined, { hourCycle: 'h23' })}</time>
-            : t('diagnostics.never')}
+            : !message && t('diagnostics.never')}
         </span>
         <Button className={css.run} icon data-action-hint="" aria-label={t(snapshot.busy ? 'diagnostics.running' : 'diagnostics.run')}
           aria-busy={snapshot.busy} disabled={snapshot.busy} onClick={() => { void props.diagnostics.run(sessionId) }}>
@@ -41,12 +44,13 @@ export function WorkspaceDiagnostics(props: {
         </Button>
       </header>
       {message && <p className={css.notice} role="status">{message}</p>}
-      <div className={css.groups}>
+      {(showRules || context) && <div className={css.groups}>
         {context?.preStep && <PreStepPanel key={`batch:${sessionId}`} batch={context.preStep} sessionId={context.sessionId}
           t={t} onLocate={props.onLocate} returnTarget={restoreBatch ? props.returnTarget : undefined} onReturnFocus={props.onReturnFocus} />}
-        <DiagnosticsPanel snapshot={snapshot} t={t} onLocate={props.onLocate}
-          returnTarget={props.returnTarget?.preStep ? undefined : props.returnTarget} onReturnFocus={props.onReturnFocus} />
-        <ContextActivationDiagnosticsCard key={sessionId} snapshot={context} sessionId={sessionId} t={t} />
-      </div>
+        {showRules && <DiagnosticsPanel snapshot={snapshot} t={t} onLocate={props.onLocate}
+          returnTarget={props.returnTarget?.preStep ? undefined : props.returnTarget} onReturnFocus={props.onReturnFocus} />}
+        <ContextActivationDiagnosticsCard key={sessionId} snapshot={context} sessionId={sessionId}
+          lastRun={contextTime !== ruleTime ? contextTime : undefined} t={t} />
+      </div>}
     </section>
 }

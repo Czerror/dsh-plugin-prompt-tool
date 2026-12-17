@@ -118,15 +118,17 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
     : list === 'deny' && names(value.allow) ? t('rules.surface.denyHint') : undefined
   const action = t(confirm === 'empty' ? 'rules.surface.clearLast' : 'rules.surface.removeAllow')
   const fieldKey = `${props.fieldKey}:${list}`
-  return <details className={`${css.propertySummary} ${css.toolNames}`}>
+  return <details className={`${css.propertySummary} ${css.toolNames} ${ui.foldCard}`}>
     <summary ref={summary} data-action-hint={list === 'allow' && names(tools) && !tools.length ? removeHint : undefined}>
-      {label}<span>{count}</span><IconChevronDownOutlineRegular />
+      <IconChevronDownOutlineRegular className={ui.chevron} />{label}<span>{count}</span>
     </summary>
-    <NameList {...props} toolList removeHint={removeHint} fieldKey={fieldKey} label={label} value={tools} onChange={next => {
-      if (list === 'allow' && names(next) && next.length === 0 && names(tools) && tools.length) setConfirm('empty')
-      else props.onChange({ ...value, [list]: next })
-    }} />
-    {typeof removal === 'object' && <Button icon data-danger aria-label={t('rules.surface.removeAllow')} data-action-hint="" onClick={() => setConfirm('remove')}><IconUnlockOutlineRegular /></Button>}
+    <div>
+      <NameList {...props} toolList removeHint={removeHint} fieldKey={fieldKey} label={label} value={tools} onChange={next => {
+        if (list === 'allow' && names(next) && next.length === 0 && names(tools) && tools.length) setConfirm('empty')
+        else props.onChange({ ...value, [list]: next })
+      }} />
+      {typeof removal === 'object' && <Button icon data-danger aria-label={t('rules.surface.removeAllow')} data-action-hint="" onClick={() => setConfirm('remove')}><IconUnlockOutlineRegular /></Button>}
+    </div>
     {confirm && !disabled && <ConfirmDialog title={action}
       description={t(confirm === 'empty' ? 'rules.surface.clearLastHint' : 'rules.surface.removeAllowHint')}
       confirmLabel={action} cancelLabel={t('triggers.cancel')}

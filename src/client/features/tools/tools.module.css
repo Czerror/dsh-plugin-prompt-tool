@@ -36,6 +36,8 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+.customToolList :where(li:nth-child(even)) .customToolChoice { background: var(--pt-row-stripe); }
+.customToolList .customToolChoice:is(:hover, :focus-visible):enabled { background: var(--pt-row-hover); }
 .customToolChoice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
 .customToolChoice small { color: var(--pt-muted); font-size: 12px; }
 .customToolChoice > small { flex: none; max-width: 50%; }
@@ -57,7 +59,7 @@
   small { color: color-mix(in srgb, var(--pt-text) 82%, var(--pt-selected)); }
 }
 .toolPanel .customToolList .customToolChoice:focus-visible,
-.jsonField summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
+.jsonField summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .customToolActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .customToolActions > :first-child { margin-inline-end: auto; overflow-wrap: anywhere; }
 .toolCount { color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -123,20 +125,7 @@
 }
 .jsonRow { padding-block-start: 4px; }
 .jsonRow + .jsonRow { padding-block-start: 0; }
-.jsonField summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding-inline: 4px 8px;
-  border-radius: 5px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-  list-style: none;
-  &::-webkit-details-marker { display: none; }
-  svg { flex: none; color: var(--pt-muted); rotate: -90deg; }
-  &:hover { background: var(--pt-hover); }
-}
+.jsonField summary { overflow-wrap: anywhere; }
 .jsonBadge { flex: none; margin-inline-start: auto; color: var(--pt-muted); }
 .jsonField summary[aria-describedby] .jsonBadge {
   color: var(--pt-danger);
@@ -151,7 +140,6 @@
     background: currentColor;
   }
 }
-.jsonField[open] summary svg { rotate: none; }
 .jsonField[open] textarea { display: block; min-height: 88px; margin-block: 4px; font-family: ui-monospace, monospace; }
 .parameters + [data-control=number] { padding-block-start: 6px; }
 @media (pointer: fine) {
@@ -159,7 +147,7 @@
 }
 @media (pointer: coarse) {
   .parameterRow { --control-height: 44px; }
-  .toolPanel :is(input, button), .jsonField summary { min-block-size: 44px; }
+  .toolPanel :is(input, button) { min-block-size: 44px; }
   .toolPanel .customToolActions button, .toolPanel .parameterRow button { min-inline-size: 44px; }
 }
 @media (forced-colors: active) {

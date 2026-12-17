@@ -62,7 +62,7 @@ export function TemplateVariablesModuleCard(props: {
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
       <header className={styles.moduleEmbeddedHeader}>
-        <h4 className={styles.moduleEmbeddedTitle}>{t('variables.title')}</h4>
+        <h4 className={styles.moduleEmbeddedTitle}>{t(scope === 'global' ? 'variables.globalTitle' : 'variables.title')}</h4>
         <span className={styles.configMeta}>{t('variables.cardMeta', { count })}</span>
         <span className={styles.configMeta} role="status">{status}</span>
         <span className={css.variableHeader}>
@@ -120,7 +120,7 @@ export function TemplateVariablesModuleCard(props: {
               })}
             </div>}
       </div>
-      {confirmingDelete && <ConfirmDialog title={t('variables.deleteTitle')} description={scope === 'global' ? t('variables.globalDeleteDescription') : t('variables.deleteDescription')}
+      {confirmingDelete && <ConfirmDialog title={t(scope === 'global' ? 'variables.globalDeleteTitle' : 'variables.deleteTitle')} description={scope === 'global' ? t('variables.globalDeleteDescription') : t('variables.deleteDescription')}
         confirmLabel={t('variables.confirmClear')} cancelLabel={t('variables.cancel')} failureMessage={t('variables.deleteFailed')}
         returnFocusRef={deleteRef} onConfirm={clearAll} onCancel={() => setConfirmingDelete(false)} />}
     </article>

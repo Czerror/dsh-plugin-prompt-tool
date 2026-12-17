@@ -338,7 +338,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
             <strong>{t('moduleSwitcher.custom.title')}</strong>
             <small>{t('moduleSwitcher.custom.detail')}</small>
           </button>
-          {templates.length === 0 && <p className={styles.configFieldHint}>{t('moduleSwitcher.dialog.noTemplates')}</p>}
+          {templates.length > 0
+            ? <h3 className={styles.builtinHeading}>{t('moduleSwitcher.dialog.builtins')}</h3>
+            : <p className={styles.configFieldHint}>{t('moduleSwitcher.dialog.noTemplates')}</p>}
           {templates.map((template) => (
             <HintTooltip key={template.id} label={t('moduleSwitcher.template.hint', { id: template.id })}>
               <button type="button" className={styles.templateModalItem} disabled={creating} onClick={() => void cloneModule(template.id)}>

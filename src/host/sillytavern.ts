@@ -653,7 +653,7 @@ function registerVariables({ rules, variables, note }: Conversion) {
     }
     return missing
   }
-  const KEY_MACRO_MESSAGE = '世界书触发键含未解析的 ST 宏：已登记为空占位，在「模板变量」中赋值后该键才会命中'
+  const KEY_MACRO_MESSAGE = '世界书触发键含未解析的 ST 宏：已登记为空占位，在「模块变量」中赋值后该键才会命中'
   let hasActivation = false
   for (const { config } of ruleInjections(rules)) {
     const { params } = config

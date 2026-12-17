@@ -73,7 +73,8 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
 
 function layerCardSearchText(id: string, t: PromptToolTranslate): string {
   const label = CARD_LABEL_KEYS[id]
-  return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, capabilityLabel(id, t), label === undefined ? '' : t(label)].join(' ').toLowerCase()
+  return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, capabilityLabel(id, t), label === undefined ? '' : t(label),
+    id === 'variables' ? t('variables.globalTitle') : ''].join(' ').toLowerCase()
 }
 
 function LayerSettingsContent(props: {
@@ -165,6 +166,7 @@ function LayerSettingsContent(props: {
         </section>
       })}
       {toolPipeline && capabilityList}
+      {wantsParams && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>
@@ -177,7 +179,7 @@ function LayerSettingsContent(props: {
       ))}
       {!toolPipeline && capabilityList}
       {assets.map((id) => (
-        <section key={id} hidden={!matches(id)} className={css.asset} data-layer-asset={id} aria-label={t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
+        <section key={id} hidden={!matches(id)} className={css.asset} data-layer-asset={id} aria-label={t(id === 'variables' && variableScope === 'global' ? 'variables.globalTitle' : CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
           {id === 'variables' && variables !== undefined && (
             <TemplateVariablesModuleCard
               key={moduleId}

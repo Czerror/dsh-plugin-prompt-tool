@@ -20,7 +20,8 @@
 }
 .draft { container: draft / inline-size; }
 .draftBar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.draftBar .changeToggle { height: auto; min-block-size: 28px; padding: 4px; }
+.draftBar .changeToggle { height: auto; min-block-size: 28px; padding: 4px 8px; border-radius: var(--pt-row-radius); background: var(--pt-row-bg); }
+.draftBar .changeToggle:is(:hover, :focus-visible):enabled { background: var(--pt-row-hover); }
 .changeToggle[aria-expanded=false] svg { rotate: -90deg; }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--pt-muted); }
 .counts b { color: var(--pt-text); font-variant-numeric: tabular-nums; }
@@ -58,7 +59,7 @@
 .scope select, .fields :is(select, input) { inline-size: 100%; }
 .scope, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 6px 8px; }
 .scope label, .fields label { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--pt-muted); }
-.entry summary { cursor: pointer; min-block-size: 28px; align-content: center; font-weight: 500; }
+.entry summary { font-weight: 500; }
 .entry details[open] .fields { padding-block: 6px; }
 .fields { align-items: end; }
 @container declarations (width >= 26rem) {
@@ -96,5 +97,5 @@
 .state[data-state=saved] { justify-self: start; }
 .state:is([data-state=waiting], [data-state=conflict], [data-state=unavailable]) { color: var(--pt-warn); }
 @media (pointer: coarse) {
-  .body select, .catalog button, .fields input, .tools label, .entry summary, .body .draftBar button { min-block-size: 44px; }
+  .body select, .catalog button, .fields input, .tools label, .body .draftBar button { min-block-size: 44px; }
 }

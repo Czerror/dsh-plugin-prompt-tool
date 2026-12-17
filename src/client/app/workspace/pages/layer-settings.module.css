@@ -11,7 +11,12 @@
   min-width: 0;
 }
 
-.group, .asset:not([data-layer-asset='custom-tools']) {
+.group:is([data-layer-capabilities], [data-layer-param-group='tool-config-engine']) {
+  padding: 2px 4px;
+}
+
+.group[data-layer-param-group]:not([data-layer-param-group='tool-config-engine']),
+.asset:not([data-layer-asset='custom-tools']) {
   padding: 8px;
   border: var(--pt-group-border);
   border-radius: var(--dsw-radius-sm, 8px);
@@ -30,6 +35,7 @@
 .group:is([hidden], :has(> .paramFields:empty)),
 .asset:is([hidden], :empty) { display: none; }
 
+.paramsTitle { margin: 2px 4px 0; font: 600 13px/18px var(--dsw-font-family, system-ui, sans-serif); }
 .groupTitle {
   margin: 0 0 8px;
   color: var(--dsw-alias-label-primary);

@@ -1,35 +1,53 @@
 .fold { min-inline-size: 0; color: var(--pt-text); }
-.fold[data-level=section] {
-  padding: 2px 4px;
-  border: var(--pt-group-border);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--pt-group-bg);
+.summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: var(--pt-row-radius);
+  color: inherit;
+  background: transparent;
+  transition: var(--pt-row-transition);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
 }
-.summary { box-sizing: border-box; display: flex; align-items: center; gap: 6px; inline-size: 100%; min-inline-size: 0; min-block-size: 32px; padding: 4px 7px; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
-.fold[data-level=section] > .summary { min-block-size: 34px; font-weight: 600; }
-.fold[data-level=group] > .summary { font-weight: 600; }
-.fold[data-level=record] { border-radius: var(--dsw-radius-sm, 8px); }
-.fold[data-level=record]:has(> .summary[aria-expanded=true]) { background: var(--pt-fill); }
-.fold[data-level=section] > .summary[aria-expanded=true],
-.fold[data-level=record] > .summary[aria-expanded=true] .label { color: var(--pt-condition); }
-.summary:hover { background: var(--pt-hover); }
-.summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
-.summary > svg { flex: none; color: var(--pt-muted); rotate: -90deg; }
-.summary[aria-expanded=true] > svg { rotate: 0deg; }
+.fold[data-level=group] > .summary { font-weight: 500; }
+.fold:where([data-level=record], [data-level=group]) { border-radius: var(--pt-row-radius); }
+.fold[data-level=record]:nth-child(even of .fold),
+.fold[data-level=group]:nth-child(even of .fold) > .summary:not(:hover, :focus-visible) { background: var(--pt-row-stripe); }
+.fold[data-level=record]:has(> .summary[aria-expanded=true]) { background: var(--pt-row-hover); }
+.summary:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
+.fold > .summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
+.summary > svg { flex: none; color: var(--pt-muted); }
+.summary[aria-expanded=false] > svg { transform: rotate(-90deg); }
 .label, .meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .label { flex: 1; min-inline-size: 0; }
-.meta { max-inline-size: 45%; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.content { display: grid; gap: 3px; min-inline-size: 0; padding: 2px 0 5px 8px; }
-.fold[data-level=record] > .content { padding: 4px 8px 8px 18px; }
+.meta { max-inline-size: 45%; font-weight: 400; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-inline-size: 0; padding: 2px 6px 5px 18px; }
+.fold[data-level=section] > .content { padding: 4px 6px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+.content > :is(.facts, .session, .notice) { padding: 2px 6px; }
+.fold[data-level=record] > .content { margin: 0 6px 6px 26px; padding: 6px 8px; gap: 4px; background: var(--dsw-alias-bg-layer-1); border-radius: var(--pt-row-radius); }
+.fold[data-level=record] > .content > .facts { padding: 0; }
+.recordHeading, .recordCounts { display: grid; align-items: center; gap: 2px 8px; margin: 0; overflow-wrap: anywhere; }
+.recordHeading { grid-template-columns: minmax(0, 1fr) auto; user-select: text; }
+.recordCounts { grid-template-columns: repeat(2, minmax(0, 1fr)); font-variant-numeric: tabular-nums; color: var(--pt-muted); }
 .facts, .reason, .notice { margin: 0; color: var(--pt-muted); overflow-wrap: anywhere; font: 12px/18px system-ui, sans-serif; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-@media (pointer: coarse) { .summary { min-block-size: 44px; } }
+.session { min-inline-size: 0; margin: 0; color: var(--pt-muted); user-select: text; }
+.session > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 
 .batch { min-inline-size: 0; }
 .batch > .fold > .summary .meta { display: flex; gap: 7px; align-items: center; }
 .batch .meta > strong { font-variant-numeric: tabular-nums; color: var(--pt-text); }
 .batch > .fold > .summary .meta > span { border-inline-start: 1px solid var(--pt-border-strong); padding-inline-start: 7px; overflow: hidden; text-overflow: ellipsis; }
-.batch > .fold > .content { padding: 4px; }
 .filters { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; margin-block-end: 2px; }
 .filters > :first-child { grid-column: 1 / -1; }
 .filters input[type=search] { border-radius: var(--dsw-radius-sm, 8px); min-block-size: 30px; height: 30px; border-color: var(--pt-border); background: var(--pt-fill); }
@@ -39,7 +57,6 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px 10px 24px;
 }
 .caption { display: block; font: 12px/16px var(--dsw-font-family, system-ui, sans-serif); color: var(--pt-muted); text-overflow: ellipsis; overflow: hidden; }
 .outcome { --state: var(--pt-muted); display: inline-flex; align-items: center; gap: 5px; color: var(--state); font-size: 12px; font-weight: 500; }
@@ -60,9 +77,10 @@
 .details dt { color: var(--pt-muted); }
 .details dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .explanation { margin: 0; font-size: 12px; line-height: 18px; color: var(--pt-muted); overflow-wrap: anywhere; }
-.batch .jump { grid-column: 2; justify-self: end; color: var(--pt-condition); }
+.batch .jump { grid-column: 2; justify-self: end; }
+.batch .jump, .recordHeading button { color: var(--pt-condition); }
 @media (pointer: coarse) {
-  .batch .fold > .summary, .filters input[type=search], .batch .jump { min-block-size: 44px; }
+  .fold[data-level] > .summary, .filters input[type=search], .batch .jump { min-block-size: 44px; }
 }
 @media (forced-colors: active) {
   .summary[aria-expanded=true] { outline: 1px solid Highlight; outline-offset: -1px; }
