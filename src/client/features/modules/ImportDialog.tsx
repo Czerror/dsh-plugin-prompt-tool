@@ -63,11 +63,18 @@ export function ImportDialog(props: {
   useEffect(() => { setConfirming(false) }, [preview?.previewRevision, phase])
   useEffect(() => { setImageFailed(false) }, [flow.sourceImage])
   const fromCharacter = summary?.kind === 'native-character' || summary?.kind === 'st-character'
-  const confirmLabel = choices.overwrite === true ? t('assetImport.update') : t(fromCharacter ? 'assetImport.createFromCharacter' : 'assetImport.createModule')
-  if (confirming) return <ConfirmDialog title={t('assetImport.overwriteTitle', { name: summary?.targetName ?? choices.targetName ?? '' })}
-    description={t('assetImport.moduleReplace')}
-    confirmLabel={confirmLabel} cancelLabel={t('assetImport.back')}
-    onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); void flow.confirm() }} />
+  const replacing = choices.overwrite && summary?.exists
+  const impact = t(fromCharacter ? 'assetImport.newHint' : 'assetImport.moduleReplace')
+  const confirmLabel = replacing ? t('assetImport.update') : t(fromCharacter ? 'assetImport.createFromCharacter' : 'assetImport.createModule')
+  if (confirming && summary) {
+    const { targetId, targetName } = summary
+    const previous = props.targets.find(target => target.id === targetId)?.name || targetId
+    const target = previous === targetId ? targetId : `${previous} · ${targetId}`
+    const name = previous === targetName ? target : `${target} → ${targetName}`
+    return <ConfirmDialog title={replacing ? t('assetImport.overwriteTitle', { name }) : confirmLabel} description={replacing ? impact : name}
+      confirmLabel={confirmLabel} cancelLabel={t('assetImport.back')}
+      onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); void flow.confirm() }} />
+  }
   return <DialogSurface title={t('assetImport.moduleTitle')}
     closeLabel={t('assetImport.close')} onClose={close} size="wide" initialFocusRef={headingRef}
     footer={<>
@@ -122,8 +129,8 @@ export function ImportDialog(props: {
             <label className={css.option}><input type="radio" name={`${id}-target`} checked={choices.overwrite === true} disabled={props.targets.length === 0} onChange={() => updateChoices({ overwrite: true, targetId: props.targets[0]?.id })} />{t('assetImport.existing')}</label>
             {choices.overwrite && <div>{t('assetImport.existing')}<MenuSelect value={choices.targetId ?? ''} ariaLabel={t('assetImport.existing')} disabled={busy} onChange={(targetId) => updateChoices({ targetId })} options={props.targets.map((target) => ({ value: target.id, label: `${target.name} · ${target.id}` }))} /></div>}
           </fieldset>
-          <p>{t(choices.overwrite ? 'assetImport.moduleReplace' : 'assetImport.newHint')}</p>
-          <details><summary><IconChevronDownOutlineRegular />{t('assetImport.files', { count: summary.files.length })}</summary><ul className={css.files}>{summary.files.map((file) => <li key={file.path}><span>{file.path}</span><span>{file.bytes} B · {t(choices.overwrite ? 'assetImport.replace' : 'assetImport.add')}</span></li>)}</ul></details>
+          {replacing && <p>{impact}</p>}
+          <details><summary><IconChevronDownOutlineRegular />{t('assetImport.files', { count: summary.files.length })}</summary><ul className={css.files}>{summary.files.map((file) => <li key={file.path}><span>{file.path}</span><span>{file.bytes} B · {t(replacing ? 'assetImport.replace' : 'assetImport.add')}</span></li>)}</ul></details>
           {summary.warnings.length > 0 && <details open><summary><IconChevronDownOutlineRegular />{t('assetImport.warnings')}</summary><ul>{summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
         </>}
         {(preview !== undefined || flow.candidates !== undefined) && <ImportPreviewCard t={t} report={preview?.report}
