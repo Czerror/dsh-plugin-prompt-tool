@@ -283,9 +283,8 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
           }
         }
         if (previousDraftVersion !== draftVersion) return
-        setModelCatalog(boot.modelCatalog ?? {})
         hostDefaultModel = boot.hostDefaultModel
-        invalidate()
+        setModelCatalog(boot.modelCatalog ?? {})
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.reloadModules()
         for (const moduleId of variablesScopes.keys()) {
