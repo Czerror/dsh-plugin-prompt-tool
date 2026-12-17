@@ -26,6 +26,7 @@ export function WorkspaceDiagnostics(props: {
       : context?.error !== undefined ? t('diagnostics.contextFailed')
         : sessionId !== undefined && snapshot.diagnosedAt !== undefined && !context ? t('diagnostics.contextPending') : undefined
   const time = snapshot.diagnosedAt === undefined ? undefined : new Date(snapshot.diagnosedAt)
+  const showRules = time !== undefined || snapshot.status === 'error'
   const ruleTime = time?.toLocaleString()
   const contextTime = context?.diagnosedAt === undefined ? undefined : new Date(context.diagnosedAt).toLocaleString()
   const lastRun = ruleTime && t('diagnostics.ready', { time: ruleTime })
@@ -43,11 +44,11 @@ export function WorkspaceDiagnostics(props: {
         </Button>
       </header>
       {message && <p className={css.notice} role="status">{message}</p>}
-      {(time || snapshot.status === 'error') && <div className={css.groups}>
+      {(showRules || context) && <div className={css.groups}>
         {context?.preStep && <PreStepPanel key={`batch:${sessionId}`} batch={context.preStep} sessionId={context.sessionId}
           t={t} onLocate={props.onLocate} returnTarget={restoreBatch ? props.returnTarget : undefined} onReturnFocus={props.onReturnFocus} />}
-        <DiagnosticsPanel snapshot={snapshot} t={t} onLocate={props.onLocate}
-          returnTarget={props.returnTarget?.preStep ? undefined : props.returnTarget} onReturnFocus={props.onReturnFocus} />
+        {showRules && <DiagnosticsPanel snapshot={snapshot} t={t} onLocate={props.onLocate}
+          returnTarget={props.returnTarget?.preStep ? undefined : props.returnTarget} onReturnFocus={props.onReturnFocus} />}
         <ContextActivationDiagnosticsCard key={sessionId} snapshot={context} sessionId={sessionId}
           lastRun={contextTime !== ruleTime ? contextTime : undefined} t={t} />
       </div>}
