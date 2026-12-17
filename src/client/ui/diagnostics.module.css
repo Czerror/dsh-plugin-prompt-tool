@@ -8,7 +8,7 @@
 .fold[data-level=section] > .summary[aria-expanded=true],
 .fold[data-level=record] > .summary[aria-expanded=true] .label { color: var(--pt-condition); }
 .summary:hover { background: var(--pt-hover); }
-.summary:focus-visible, .locate:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
+.summary:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .summary > svg { flex: none; color: var(--pt-muted); rotate: -90deg; }
 .summary[aria-expanded=true] > svg { rotate: 0deg; }
 .label, .meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -17,9 +17,8 @@
 .content { display: grid; gap: 3px; min-inline-size: 0; padding: 2px 0 5px 8px; }
 .fold[data-level=record] > .content { padding: 4px 8px 8px 18px; }
 .facts, .reason, .notice { margin: 0; color: var(--pt-muted); overflow-wrap: anywhere; font: 12px/18px system-ui, sans-serif; }
-.facts { display: flex; flex-wrap: wrap; gap: 2px 8px; }
-.locate { justify-self: start; min-block-size: 26px; padding: 2px 8px; border: 0.5px solid var(--pt-border-strong); border-radius: 4px; background: var(--pt-selected); color: inherit; font: 12px/18px system-ui, sans-serif; cursor: pointer; }
-@media (pointer: coarse) { .summary, .locate { min-block-size: 44px; } }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+@media (pointer: coarse) { .summary { min-block-size: 44px; } }
 
 .batch { min-inline-size: 0; }
 .batch > .fold > .summary .meta { display: flex; gap: 7px; align-items: center; }
@@ -52,10 +51,11 @@
   margin: 0;
   font: 12px/18px var(--dsw-font-family, system-ui, sans-serif);
 }
+.details:has(+ .jump) { grid-column: 1; }
 .details dt { color: var(--pt-muted); }
 .details dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .explanation { margin: 0; font-size: 12px; line-height: 18px; color: var(--pt-muted); overflow-wrap: anywhere; }
-.batch .jump { grid-column: 2; justify-self: end; color: var(--pt-text); border-color: var(--pt-border-strong); }
+.batch .jump { grid-column: 2; justify-self: end; color: var(--pt-condition); }
 @media (pointer: coarse) {
   .batch .fold > .summary, .filters input[type=search], .batch .jump { min-block-size: 44px; }
 }

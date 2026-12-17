@@ -48,7 +48,6 @@ const ZH_CORE = {
 
   'main.addToolTemplate': '添加工具模板…',
   'main.newBlankTool': '新建空白工具',
-  'main.addToolTemplateButton': '模板',
   'configList.create': '新建',
 
   'modules.globalSwitch': '全局开关',
@@ -191,7 +190,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
 
   'main.addToolTemplate': 'Add tool template…',
   'main.newBlankTool': 'New blank tool',
-  'main.addToolTemplateButton': 'Template',
   'configList.create': 'New',
 
   'modules.globalSwitch': 'Global switch',

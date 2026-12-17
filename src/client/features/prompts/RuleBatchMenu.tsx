@@ -5,7 +5,7 @@ import type { ModuleFactsPort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Menu, type MenuEntry } from '../../ui/Menu.tsx'
-import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
+import { IconBatchOutlineRegular, IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import css from './rules.module.css'
 
 function batchResult(receipt: BatchReceipt, owners: readonly ModuleRuleEditor[], t: PromptToolTranslate) {
@@ -76,8 +76,8 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   return <>
     <Menu open={!!preview} items={items} align="end" onClose={() => setOpen(false)} onSelect={apply}
       className={css.batchMenu} anchor={<Button variant="outline" disabled={locked} aria-expanded={!!preview}
-        aria-haspopup="menu" aria-label={t('rules.batchActions')} onClick={() => setOpen(!open)}>
-        {t('rules.batchShort')}<IconChevronDownOutlineRegular />
+        aria-haspopup="menu" aria-label={t('rules.batchActions')} data-action-hint={preview ? undefined : ''} onClick={() => setOpen(!open)}>
+        <IconBatchOutlineRegular /><IconChevronDownOutlineRegular />
       </Button>} />
     {result && <p role="status" className={css.batchResult}>{result.text}</p>}
   </>

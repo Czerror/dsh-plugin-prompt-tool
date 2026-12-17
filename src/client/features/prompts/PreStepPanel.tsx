@@ -3,6 +3,7 @@ import type { PreStepDiagnostics } from '../../../engine/compile/diagnostics.ts'
 import type { PreStepView, RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
+import { IconLocateOutlineRegular } from '../../ui/icons.tsx'
 import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
 import { SearchInput } from '../../ui/SearchInput.tsx'
 import controls from '../../ui/controls.module.css'
@@ -75,10 +76,10 @@ export function PreStepPanel(props: {
                   <dt>{t('diagnostics.channel')}</dt><dd>agent/pre-step</dd>
                 </dl>
                 {result !== 'included' && <p className={css.explanation}>{t(`diagnostics.reason.${result}`)}</p>}
-                {onLocate && <Button ref={button} className={css.jump} variant="outline"
+                {onLocate && <Button ref={button} className={css.jump} icon data-action-hint={t('diagnostics.jump')}
                   aria-label={`${t('diagnostics.jump')} ${moduleId} / ${ruleId} / ${actionId} / agent/pre-step`}
                   onClick={() => onLocate({ moduleId, ruleId, actionId, channel: 'agent/pre-step', preStep: { sessionId, query, view } })}>
-                  {t('diagnostics.jump')}
+                  <IconLocateOutlineRegular />
                 </Button>}
               </>}
             </DiagnosticGroup>

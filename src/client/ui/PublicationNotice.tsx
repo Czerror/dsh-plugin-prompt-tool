@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button } from './Button.tsx'
+import { HintTooltip } from './HintTooltip.tsx'
+import { IconPublishOutlineRegular } from './icons.tsx'
 
 interface PublicationView {
   pending: boolean
@@ -11,16 +13,15 @@ export function PublicationNotice(props: {
   onRetry?: () => void
   pendingLabel: string
   retryLabel: string
-  retryButtonLabel?: string
   disabled?: boolean
   className?: string
 }): ReactNode {
-  const { publication, onRetry, pendingLabel, retryLabel, retryButtonLabel, disabled, className } = props
+  const { publication, onRetry, pendingLabel, retryLabel, disabled, className } = props
   if (publication === undefined || !publication.pending) return null
   return <p role="alert" className={className}>
     {publication.error ?? pendingLabel}
-    {onRetry !== undefined && <Button variant="outline" size="sm" disabled={disabled}
-      aria-label={retryButtonLabel === undefined ? undefined : retryLabel} title={retryButtonLabel === undefined ? undefined : retryLabel}
-      onClick={() => onRetry()}>{retryButtonLabel ?? retryLabel}</Button>}
+    {onRetry !== undefined && <HintTooltip label={retryLabel}>
+      <Button icon disabled={disabled} aria-label={retryLabel} onClick={onRetry}><IconPublishOutlineRegular /></Button>
+    </HintTooltip>}
   </p>
 }

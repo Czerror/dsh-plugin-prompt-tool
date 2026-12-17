@@ -11,6 +11,7 @@ import { copyDisabledRule } from '../../data/rule-copy.ts'
 import { INJECTION_POINT_ORDER } from '../../../shared/capabilities/module-configuration.ts'
 import { insertToolTemplateIntoDraft } from '../../data/tools-editor.ts'
 import { Button } from '../../ui/Button.tsx'
+import { IconTemplateOutlineRegular } from '../../ui/icons.tsx'
 import { TemplatePicker, TemplateTargetPicker, type TemplateTargetListEntry } from './TemplatePicker.tsx'
 
 type Picker = { kind: 'rules' } | { kind: 'tools'; moduleId: string } | { kind: 'target'; template: PromptConfigTemplateEntry }
@@ -83,10 +84,10 @@ export function useTemplateCreate(props: {
     })
   }
 
-  const toolbar = <Button variant="outline" aria-haspopup="dialog"
+  const toolbar = <Button icon aria-haspopup="dialog"
     aria-expanded={picker?.kind === 'rules' || picker?.kind === 'target'}
     aria-label={t('modules.addTemplates')} data-action-hint=""
-    onClick={event => { void openPicker(event.currentTarget) }}>{t('modules.addTemplatesButton')}</Button>
+    onClick={event => { void openPicker(event.currentTarget) }}><IconTemplateOutlineRegular /></Button>
   const dialogs = picker?.kind === 'target'
     ? <TemplateTargetPicker t={t} template={picker.template} modules={targets}
       onPick={(moduleId, newlyCreated) => { void writeInto(moduleId, picker.template.spec, newlyCreated) }}

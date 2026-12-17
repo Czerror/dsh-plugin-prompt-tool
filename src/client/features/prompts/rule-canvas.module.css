@@ -193,7 +193,7 @@
 .edgeNotices:focus-visible { outline: 2px solid var(--pt-focus); }
 .edgeNotices [data-emphasis=active] { font-weight: 500; }
 .keysPanel kbd { padding: 2px 6px; border: 0.5px solid var(--pt-border); border-radius: 5px; background: var(--pt-fill); font: 12px/16px ui-monospace, monospace; white-space: nowrap; }
-.keysPanel button { margin-top: 6px; inline-size: 100%; background: var(--pt-fill); }
+.keysPanel button { margin-top: 6px; background: var(--pt-fill); }
 .dock button[aria-expanded=true], .dock button:not([aria-disabled=true]):active { background: var(--pt-selected); color: var(--pt-accent); }
 @media (hover: hover) {
   .node:not([data-emphasis=selected]):hover { border-color: var(--pt-accent); }

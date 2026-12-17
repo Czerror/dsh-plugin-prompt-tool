@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../../locales.ts'
+import { IconLegendOutlineRegular, IconUndoOutlineRegular } from '../../ui/icons.tsx'
 import { EdgeFlow } from './EdgeFlow.tsx'
 import { createRouteFinder, layoutRoutePorts, roundedRoute, type RoutePoint, type RouteSegment } from './rule-canvas-routing.ts'
 import css from './rule-canvas.module.css'
@@ -799,7 +800,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
       <span className={css.dockSeparator} role="separator" aria-orientation="vertical" />
       <button type="button" ref={keysButton} aria-label={t('canvas.keys')} data-action-hint={keysOpen ? undefined : ''}
         aria-expanded={keysOpen} aria-controls={keysId} onClick={() => setPanel(keysOpen ? undefined : 'keys')}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5h16v9H2zM5 8.5h1m2 0h1m2 0h1m2 0h1m-9 3h8"/></svg></button>
-      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => setPanel(legendOpen ? undefined : 'legend')}>{t('canvas.legend')}</button>}
+      {props.edges && <button type="button" ref={legendButton} className={css.legendToggle} aria-label={t('canvas.legend')} data-action-hint={legendOpen ? undefined : ''} aria-controls={legendId} aria-expanded={legendOpen} onClick={() => setPanel(legendOpen ? undefined : 'legend')}><IconLegendOutlineRegular /></button>}
       {!!edgeGeometry?.notices.length && <button type="button" ref={edgeNoticeButton} className={css.edgeNoticeButton}
         data-action-hint={edgeNoticeOpen ? undefined : t('canvas.edgeNotices', { count: edgeGeometry.notices.length })} aria-expanded={edgeNoticeOpen} aria-controls={edgeNoticeId}
         onClick={() => setPanel(edgeNoticeOpen ? undefined : 'notices')}>{t('canvas.edgeNoticesShort', { count: edgeGeometry.notices.length })}</button>}
@@ -820,11 +821,11 @@ export function RuleCanvas(props: RuleCanvasProps) {
       <div className={css.keysPanel} id={keysId} hidden={!keysOpen}>
         <p><kbd>↑ ↓ ← →</kbd> {t('canvas.pan')}</p><p><kbd>Shift</kbd> {t('canvas.panFast')}</p>
         {props.onMove && <p>{t('canvas.nodeKeys')}</p>}
-        <button type="button" onClick={() => {
+        <button type="button" aria-label={t('canvas.reset')} data-action-hint="" onClick={() => {
           if (props.edges) adjustView({ scale: .8, x: 260, y: 110, positions: {} })
           else fitManually()
           setPanel(undefined); keysButton.current?.focus()
-        }}>{t('canvas.reset')}</button>
+        }}><IconUndoOutlineRegular /></button>
       </div>
       {props.edges && <div className={css.legend} id={legendId} data-open={legendOpen || undefined} aria-label={t('canvas.legend')}>
         <span className={css.condition}><i />{t('canvas.condition')}</span><span className={css.then}><i />THEN</span><span className={css.else}><i />ELSE</span>

@@ -7,7 +7,7 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import type { PromptConfigDraft } from '../../prompt-tool-types.ts'
 import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
-import { IconCloseFillRegular } from '../../ui/icons.tsx'
+import { IconCloseFillRegular, IconRefreshOutlineRegular } from '../../ui/icons.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import css from './instruction-file-inspector.module.css'
 
@@ -71,10 +71,10 @@ export function InstructionFileInspector({ store, t, config, renderInstructionSe
       </label>
       {renderInstructionSettings?.(config)}
       <span className={css.fileStatus} role="status" aria-atomic="true">{status}</span>
-      {isReadOnly && <Button ref={reloadButton} variant="outline" disabled={config.contentSaving}
-        onClick={() => { if (config.contentDirty) setConfirmReload(true); else void store.reloadInstructionFile(fileId) }}>{t('card.reloadFile')}</Button>}
-      {!isReadOnly && config.contentDirty && config.contentMessage && <Button variant="outline" disabled={config.contentSaving}
-        onClick={autosave.flush}>{t('workspace.retry')}</Button>}
+      {isReadOnly && <Button ref={reloadButton} icon data-action-hint="" aria-label={t('card.reloadFile')} disabled={config.contentSaving}
+        onClick={() => { if (config.contentDirty) setConfirmReload(true); else void store.reloadInstructionFile(fileId) }}><IconRefreshOutlineRegular /></Button>}
+      {!isReadOnly && config.contentDirty && config.contentMessage && <Button icon data-action-hint="" aria-label={t('workspace.retry')} disabled={config.contentSaving}
+        onClick={autosave.flush}><IconRefreshOutlineRegular /></Button>}
     </div>
     {controlled && <p>{t('card.agentControl', { rules: config.agentControl?.controlRules.length ? ' · ' + config.agentControl.controlRules.join(', ') : '' })}</p>}
     {config.contentMessage && <p role="alert">{config.contentMessage}</p>}

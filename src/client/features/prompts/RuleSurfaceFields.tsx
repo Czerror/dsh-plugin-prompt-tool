@@ -6,14 +6,14 @@ import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
-import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconUnlockOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { RuleParameterFields, cleared, type FieldContext } from './RuleFields.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
-import { CloseButton } from './RuleStepCard.tsx'
+import { RemoveButton } from './RuleStepCard.tsx'
 import { toolAllowRemoval, toolDiscovery } from './tool-visibility.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
@@ -55,7 +55,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
     {(entries as RecordValue[] | undefined)?.map((entry, index) => <div key={index} className={css.surfaceEntry}>
       <div className={css.surfaceHeading}><FormField label={t('rules.surface.entryName')}><TextInput aria-label={t('rules.surface.entryName')} readOnly={props.disabled}
         value={String(entry.name ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, name: event.target.value } : item))} /></FormField>
-        <CloseButton label={t('rules.surface.removeEntry', { index: index + 1 })} disabled={props.disabled}
+        <RemoveButton label={t('rules.surface.removeEntry', { index: index + 1 })} disabled={props.disabled}
           onClick={() => set((entries as RecordValue[]).filter((_, at) => at !== index))} /></div>
       {props.toolDescription && <FormField label={t('rules.surface.parameter')} hint={t('rules.surface.parameterHint')} hintMode="tooltip"><TextInput aria-label={t('rules.surface.parameter')} readOnly={props.disabled}
         value={String(entry.parameter ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? patched(item, { parameter: event.target.value === '' ? undefined : event.target.value }) : item))} /></FormField>}
@@ -71,7 +71,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
       <FormField label={t('rules.surface.entryText')}><textarea className={ui.configTextarea} aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
         value={String(entry.text ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, text: event.target.value } : item))} /></FormField>
     </div>)}
-    <div><Button variant="outline" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{label}</Button></div>
+    <div><Button icon aria-label={label} data-action-hint="" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}><IconAddOutlineRegular /></Button></div>
   </div>
 }
 
@@ -124,7 +124,7 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
       if (list === 'allow' && names(next) && next.length === 0 && names(tools) && tools.length) setConfirm('empty')
       else props.onChange({ ...value, [list]: next })
     }} />
-    {typeof removal === 'object' && <Button data-danger onClick={() => setConfirm('remove')}>{t('rules.surface.removeAllow')}</Button>}
+    {typeof removal === 'object' && <Button icon data-danger aria-label={t('rules.surface.removeAllow')} data-action-hint="" onClick={() => setConfirm('remove')}><IconUnlockOutlineRegular /></Button>}
     {confirm && !disabled && <ConfirmDialog title={action}
       description={t(confirm === 'empty' ? 'rules.surface.clearLastHint' : 'rules.surface.removeAllowHint')}
       confirmLabel={action} cancelLabel={t('triggers.cancel')}

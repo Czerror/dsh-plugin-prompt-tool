@@ -138,7 +138,6 @@ function useCustomToolsEditor(props: {
         aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load(true) }}><IconRefreshOutlineRegular /></Button></p>}
       {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
-        retryButtonLabel={t('publication.retryButton')}
         disabled={saving}
         onRetry={() => { void owner.retryPublication().then((result) => {
           if (!active.current) return

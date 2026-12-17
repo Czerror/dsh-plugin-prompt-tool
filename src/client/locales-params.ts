@@ -34,7 +34,6 @@ export const PARAMS_ZH = {
   'modules.group.tool-git-bash': 'Git Bash',
 
   'modules.addTemplates': '添加注入模板',
-  'modules.addTemplatesButton': '模板',
   'modules.addCapability': '添加能力',
   'modules.group.str-replace-editor': '编辑器',
   'modules.group.tool-config-engine': '工具配置',
@@ -87,7 +86,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.group.tool-git-bash': 'Git Bash',
 
   'modules.addTemplates': 'Add injection template',
-  'modules.addTemplatesButton': 'Template',
   'modules.addCapability': 'Add capability',
   'modules.group.str-replace-editor': 'Editor',
   'modules.group.tool-config-engine': 'Tool config',
