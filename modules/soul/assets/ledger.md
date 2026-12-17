@@ -10,13 +10,13 @@
 
 候选尚未采纳，未实际调用不能称已记住。新会话先读有效 SELF，必要时检索并回取证据，未知往事不编造。
 
-**八种 type**：fact（发生什么）、gain（得到什么）、loss（失去/发现缺什么）、shelved（搁置的活，未结清单的唯一真相）、promise（对用户的承诺，只有主导能写）、persona（对自己的修正）、container（会话退场交接）、lead（主导权，最后一条 lead 的署名者）。
+**可追加的八种 `type`**　fact（事实）、gain（收获）、loss（损失或缺口）、shelved（搁置事项）、promise（对用户的承诺，只有主导能写）、persona（对自己的修正）、container（会话退场交接）、lead（主导权，最后一条 lead 的署名者）。
 
 **追加字段**　必填 `type`，用 `概要` 或兼容字段 `text` 之一写一句话索引。强烈建议附 `ref` 说明出处。可用 `feel` 记录当时感受。宿主根据真实执行会话填写时间 `t` 和作者 `by`，不可通过参数代写。
 
 `lead` 必须附用户指定主导的 ref，并经正式审批。`promise` 仅最后 lead 署名的会话可写；通用 `module_file_append` 不允许写新旧账本名。读取用 action: list，检索与原文回取用 `module_search`／`module_open`；默认不读取其他历史会话。
 
-没有 ref 的 fact，三个月后读到只能选择相信或不信——两条都不对。
+**历史与现状**　`t` 记录写入时间。引用旧 `fact` 判断现状时，先核对原文和后续变更。缺少 `ref` 时按概要检索。完成或取消后，原条目仍保留在历史中。查当前待办用 `pending` 视图，它只列出授权范围内尚无对应 `close` 的 `promise` 和 `shelved`。
 
 **逐项收口**：`action: list, view: pending` 包含新未结与历史待核对，条目 `id` 是宿主稳定引用；分页游标随账本变化失效，失效后重读。`action: close` 必填 `targetId`、`outcome: completed/cancelled` 和非空 `reason`；`ref` 仍是证据出处。完成与取消均追加 close 事件，不改原行。promise 仅当前 lead 收口，shelved 原作者或当前 lead 可收口；同结果重复不追加，换结果拒绝。执行者只能给依据，不能替主导确认承诺。
 
