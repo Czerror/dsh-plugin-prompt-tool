@@ -69,18 +69,15 @@ export function PreStepPanel(props: {
               open={selected === id} onToggle={() => select(selected === id ? undefined : id)}
               meta={<span className={css.outcome} data-result={result}>{t(`diagnostics.batch.${result}`)}</span>}>
               {() => <>
-                <dl className={css.details}>
-                  <dt>{t('diagnostics.module')}</dt><dd>{moduleId}</dd>
-                  <dt>{t('diagnostics.rule')}</dt><dd>{ruleId}</dd>
-                  <dt>{t('diagnostics.action')}</dt><dd>{actionId}</dd>
-                  <dt>{t('diagnostics.channel')}</dt><dd>agent/pre-step</dd>
-                </dl>
-                {result !== 'included' && <p className={css.explanation}>{t(`diagnostics.reason.${result}`)}</p>}
-                {onLocate && <Button ref={button} className={css.jump} icon data-action-hint={t('diagnostics.jump')}
-                  aria-label={`${t('diagnostics.jump')} ${moduleId} / ${ruleId} / ${actionId} / agent/pre-step`}
-                  onClick={() => onLocate({ moduleId, ruleId, actionId, channel: 'agent/pre-step', preStep: { sessionId, query, view } })}>
-                  <IconLocateOutlineRegular />
-                </Button>}
+                <div className={css.recordHeading}>
+                  <span><small>{t('diagnostics.channel')}</small> agent/pre-step</span>
+                  {onLocate && <Button ref={button} icon data-action-hint={t('diagnostics.jump')}
+                    aria-label={`${t('diagnostics.jump')} ${moduleId} / ${ruleId} / ${actionId} / agent/pre-step`}
+                    onClick={() => onLocate({ moduleId, ruleId, actionId, channel: 'agent/pre-step', preStep: { sessionId, query, view } })}>
+                    <IconLocateOutlineRegular />
+                  </Button>}
+                </div>
+                {result !== 'included' && <p className={css.reason}>{t(`diagnostics.reason.${result}`)}</p>}
               </>}
             </DiagnosticGroup>
           })}

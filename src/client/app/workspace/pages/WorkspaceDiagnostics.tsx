@@ -6,7 +6,7 @@ import { PreStepPanel } from '../../../features/prompts/PreStepPanel.tsx'
 import { DiagnosticsPanel } from '../../../features/modules/DiagnosticsPanel.tsx'
 import { StatusDot } from '../../../ui/StatusDot.tsx'
 import { Button } from '../../../ui/Button.tsx'
-import { IconRefreshOutlineRegular } from '../../../ui/icons.tsx'
+import { IconPlayOutlineRegular, IconRefreshOutlineRegular } from '../../../ui/icons.tsx'
 import css from './diagnostics.module.css'
 
 export function WorkspaceDiagnostics(props: {
@@ -26,6 +26,8 @@ export function WorkspaceDiagnostics(props: {
       : context?.error !== undefined ? t('diagnostics.contextFailed')
         : sessionId !== undefined && snapshot.diagnosedAt !== undefined && !context ? t('diagnostics.contextPending') : undefined
   const time = snapshot.diagnosedAt === undefined ? undefined : new Date(snapshot.diagnosedAt)
+  const empty = snapshot.status === 'ready' && !message && !snapshot.records.length
+    && !context?.records.length && !context?.preStep?.records.length
   const showRules = time !== undefined || snapshot.status === 'error'
   const ruleTime = time?.toLocaleString()
   const contextTime = context?.diagnosedAt === undefined ? undefined : new Date(context.diagnosedAt).toLocaleString()
@@ -40,10 +42,11 @@ export function WorkspaceDiagnostics(props: {
         </span>
         <Button className={css.run} icon data-action-hint="" aria-label={t(snapshot.busy ? 'diagnostics.running' : 'diagnostics.run')}
           aria-busy={snapshot.busy} disabled={snapshot.busy} onClick={() => { void props.diagnostics.run(sessionId) }}>
-          <IconRefreshOutlineRegular />
+          {time || message ? <IconRefreshOutlineRegular /> : <IconPlayOutlineRegular />}
         </Button>
       </header>
       {message && <p className={css.notice} role="status">{message}</p>}
+      {empty && <p className={css.empty} role="status">{t('diagnostics.noRuleRecords')}</p>}
       {(showRules || context) && <div className={css.groups}>
         {context?.preStep && <PreStepPanel key={`batch:${sessionId}`} batch={context.preStep} sessionId={context.sessionId}
           t={t} onLocate={props.onLocate} returnTarget={restoreBatch ? props.returnTarget : undefined} onReturnFocus={props.onReturnFocus} />}

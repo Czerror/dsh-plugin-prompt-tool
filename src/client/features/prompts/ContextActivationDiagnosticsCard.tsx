@@ -21,7 +21,7 @@ function ContextRecordsByStage({ records, t }: { records: ContextRecords; t: Pro
     const group = groups.get(stage)
     return group && <DiagnosticGroup key={stage} level="group" label={t(`worldBookDiag.stage.${stage}`)} meta={group.length}>
       {() => group.map((record, index) => <DiagnosticGroup key={`${index}:${record.id}`} level="record" label={record.id}>
-        {() => <><p className={css.facts}>{record.id}</p><p className={css.reason}>{record.reason}</p></>}
+        {() => <p className={css.reason}>{record.reason}</p>}
       </DiagnosticGroup>)}
     </DiagnosticGroup>
   })

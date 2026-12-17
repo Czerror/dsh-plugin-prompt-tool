@@ -21,6 +21,9 @@
 .card[data-active] .name { font-weight: 600; }
 .card .row > button:focus-visible { outline-offset: -2px; }
 .row > button[aria-expanded=false] svg, .rules svg { rotate: -90deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .row > button[aria-expanded] svg { transition: rotate 140ms ease-out; }
+}
 .name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 4px 6px 4px 2px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 400; text-align: start; cursor: pointer; }
 .name span, .rules span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .name[aria-disabled=true] { cursor: default; color: var(--pt-muted); }

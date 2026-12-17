@@ -68,7 +68,6 @@ export function DiagnosticsPanel(props: {
           <span>{t('diagnostics.unavailable', { count: snapshot.unavailableCount })}</span>
         </p>
         {snapshot.dropped > 0 && <p className={css.notice}>{t('diagnostics.dropped', { count: snapshot.dropped })}</p>}
-        {snapshot.records.length === 0 && <p className={css.notice}>{t('diagnostics.noRuleRecords')}</p>}
       </>}
       {[...groups].map(([moduleId, records]) => <DiagnosticGroup key={JSON.stringify([moduleId])}
         label={moduleId ?? t('diagnostics.unknownModule')} meta={records.length} level="group"
@@ -81,8 +80,9 @@ export function DiagnosticsPanel(props: {
         })}>
         {() => records.map(record => {
           const key = recordKey(record)
+          const isOpen = openRecords.has(key) || key === returnKey
           return <DiagnosticGroup key={key} label={record.actionId ? `${record.ruleId} / ${record.actionId}` : record.ruleId}
-            meta={<span title={record.channel}>{record.channel}</span>} level="record" open={openRecords.has(key) || key === returnKey}
+            meta={isOpen ? undefined : record.channel} level="record" open={isOpen}
             onToggle={() => setOpenRecords(current => {
               const next = new Set(current)
               if (next.has(key)) next.delete(key)
@@ -94,7 +94,7 @@ export function DiagnosticsPanel(props: {
               const identity = [moduleId, ruleId, actionId, channel, agentId].filter(Boolean).join(' / ')
               return <>
                 <p className={css.recordHeading}>
-                  <span>{identity}</span>
+                  <span>{[channel, agentId].filter(Boolean).join(' · ')}</span>
                   {moduleId !== undefined && onLocate && <Button icon ref={key === returnKey ? returnButton : undefined}
                     data-action-hint={t('diagnostics.locate')} aria-label={`${t('diagnostics.locate')} ${identity}`}
                     onClick={() => onLocate({ moduleId, ruleId, channel, actionId, agentId })}>

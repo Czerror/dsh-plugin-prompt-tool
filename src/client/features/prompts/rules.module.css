@@ -492,7 +492,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
 @media (pointer: coarse) {
-  .ruleFilters .ruleLayerFilter, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }
+  .batchMenu > button, .ruleFilters .ruleLayerFilter, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }
   .ruleList :is(.ruleMove, .ruleWinner, .ruleChoice) { min-block-size: 44px; }
   .ruleMove, .ruleWinner { inline-size: 44px; }
 }
