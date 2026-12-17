@@ -389,11 +389,6 @@ export function RuleStepsPanel(props: {
     ] as const
   }, [graph, shownNode])
   useLayoutEffect(() => {
-    setHoveredEdge(undefined)
-    setFocusedEdge(undefined)
-    propertyBody.current?.scrollTo(0, 0)
-  }, [shownNode])
-  useLayoutEffect(() => {
     if (inspectingOther || !libraryOpen || lastDiagnosticFocus.current !== props.diagnosticFocusToken) setLibraryItem(undefined)
     lastDiagnosticFocus.current = props.diagnosticFocusToken
   }, [inspectingOther, libraryOpen, props.diagnosticFocusToken])
@@ -645,6 +640,11 @@ export function RuleStepsPanel(props: {
     fieldKey: `${props.fieldKey}:${selectedDescriptor.path}:${selectedDescriptor.actionId}`,
     onChange: (action: RuleAction) => changeAt(selectedDescriptor.path, action),
   } : undefined
+  useLayoutEffect(() => {
+    setHoveredEdge(undefined)
+    setFocusedEdge(undefined)
+    propertyBody.current?.scrollTo(0, 0)
+  }, [shownNode, actionEditor?.action.kind])
   const selectCanvasNode = (id: string): void => {
     closeLibraryDetail(false)
     props.onCanvasInteract()
