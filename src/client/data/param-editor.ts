@@ -19,7 +19,6 @@ export interface ParamEditorDependencies {
   isPresent: (moduleId: string) => boolean
   declares: (moduleId: string) => boolean
   canEdit: (moduleId: string) => boolean
-  globalEnabled: () => boolean
   hasRawDraft: (moduleId: string) => boolean
   enqueue: SerialTaskQueue['enqueue']
   changed: () => void
@@ -76,8 +75,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
   }
 
   const persist = async (target: { scope: 'global' } | { scope: 'module'; moduleId: string }): Promise<void> => {
-    const editable = target.scope === 'global' ? deps.globalEnabled() : deps.canEdit(target.moduleId)
-    if (!editable) { deps.showNotice('error', t('store.noSubject')); return }
+    if (target.scope === 'module' && !deps.canEdit(target.moduleId)) { deps.showNotice('error', t('store.noSubject')); return }
     const entry = target.scope === 'global' ? global : entryOf(target.moduleId)
     if (!entry.loaded) { deps.showNotice('error', t('store.modulePending')); return }
     const refresh = deps.prepareRefresh(target.scope)

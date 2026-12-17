@@ -1,16 +1,9 @@
-import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PromptToolTranslate } from '../locales.ts'
 import type { EngineMeta } from '../prompt-tool-types.ts'
 import type { PromptToolHostApi } from './host-api.ts'
 import { bridgeCall, errorMessage } from './bridge-client.ts'
 import { readPublication } from '../../shared/publication.ts'
-import {
-  EMPTY_FIELDS,
-  EMPTY_META,
-  fieldsFromView,
-  type Fields,
-  type HostDefaultModel,
-} from './prompt-tool-fields.ts'
+import { EMPTY_META, type HostDefaultModel } from './prompt-tool-fields.ts'
 import { deepEqual, shouldReloadAfterModuleSave } from './dirty-state.ts'
 import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
@@ -27,7 +20,6 @@ import {
   saveVariableRows, variableValues, variablesChanged, variablesDirty, type VariablesDraft,
 } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
-import { modulesEnabledOps } from '../../shared/module-settings.ts'
 import { modelChoiceValue } from './model-choice.ts'
 import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type {
@@ -42,11 +34,6 @@ import type {
   RuleEditingPort,
   VariablesPort,
 } from './store-ports.ts'
-
-export interface PromptToolSettingsTransport {
-  scope: ConfigForm<Record<string, unknown>>
-  saved(): void
-}
 
 import type { ModuleVariablesView } from './module-variables.ts'
 
@@ -64,13 +51,13 @@ export type PromptToolStore =
 
 
 type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
-  load(options?: { silent?: boolean; sessionId?: string }): Promise<Fields>
+  load(options?: { silent?: boolean; sessionId?: string }): Promise<void>
   instructionsFor(sessionId?: string): ReturnType<typeof createWorkspaceInstructions>
   openWorkspace(sessionId?: string): Promise<void>
   releaseInstructions(sessionId?: string): void
 }
 
-export function createPromptToolStore(api: PromptToolHostApi, settings: PromptToolSettingsTransport, t: PromptToolTranslate) {
+export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTranslate) {
   const consumers = new Map<string | undefined, number>()
   let disposed = false
   const listeners = new Set<() => void>()
@@ -108,7 +95,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   let modelCatalog: Record<string, string[]> = {}
   let modelReasoning: Record<string, ModelReasoningView> = {}
   let hostDefaultModel: HostDefaultModel | undefined
-  let fields = EMPTY_FIELDS
   let meta = EMPTY_META
   let moduleContentRevision = 0
   const publishMeta = (next: EngineMeta, refreshContents = true) => {
@@ -126,10 +112,9 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       ? { ...candidate, declares: [...(candidate.declares ?? []), section] }
       : candidate) })
   }
-  let savedModulesEnabled = EMPTY_FIELDS.modulesEnabled
   const variablesScopes = new Map<string, ModuleVariableScope>()
   const editableSubject = (moduleId: string): boolean =>
-    canEditModule({ modulesEnabled: fields.modulesEnabled }, meta.modules, moduleId)
+    canEditModule(meta.modules, moduleId)
   const assembledModule = (moduleId: string): boolean =>
     (meta.modules ?? []).some((module) => module.id === moduleId)
   const sectionDeclared = (moduleId: string, ...sections: readonly string[]): boolean =>
@@ -146,11 +131,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   let loading = false
   let notice = ''
   let noticeKind: 'ok' | 'error' = 'ok'
-  const publishFields = (next: Fields) => {
-    fields = next
-    invalidate()
-  }
-  const getFields = () => fields
   let draftRevision = 0
   const moduleDraftRevisions = new Map<string, number>()
   let draftInvalidation = 0
@@ -164,12 +144,10 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     if (moduleId !== undefined && editorDrafts.rules.get(moduleId)?.composing?.size) flushNotifications()
   }
 
-  let revision: number | undefined
-  const saveQueue = createSerialTaskQueue()
   const moduleSaveQueue = createSerialTaskQueue()
   let loadSeq = 0
   let metaSeq = 0
-  let loadInFlight: Promise<Fields> | undefined
+  let loadInFlight: Promise<void> | undefined
   let hasLoaded = false
   let draftVersion = 0
   const setModuleVariables: VariablesPort['setModuleVariables'] = (moduleId, next) => {
@@ -278,9 +256,9 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
   }
 
   const load = async (options?: { silent?: boolean; sessionId?: string }) => {
-    if (!consumers.size) return fields
+    if (!consumers.size) return
     if (loadInFlight) return loadInFlight
-    const operation = (async (): Promise<Fields> => {
+    const operation = (async (): Promise<void> => {
       const seq = ++loadSeq
       const metaRequest = ++metaSeq
       const previousDraftVersion = draftVersion
@@ -291,30 +269,24 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         const instructionSnapshot = instructionEditor?.getPool()
         const policySnapshot = instructionEditor?.getPolicy()
         const boot = await bridgeCall(t, 'bootstrap', sessionId === undefined ? {} : { sessionId })
-        if (seq !== loadSeq) return EMPTY_FIELDS
+        if (seq !== loadSeq) return
         if (!boot.ok) {
           showNotice('error', t('store.bootFailed', { reason: boot.message ?? t('store.bridgeUnavailable') }))
-          return EMPTY_FIELDS
+          return
         }
         if (boot.meta !== undefined && metaRequest === metaSeq) publishMeta(boot.meta.meta)
         if (instructionEditor && policySnapshot && consumers.has(sessionId) && contexts.get(sessionId)?.editor === instructionEditor) {
           const policyRes = await bridgeCall(t, 'instructionsPolicy')
-          if (seq !== loadSeq) return EMPTY_FIELDS
+          if (seq !== loadSeq) return
           if (instructionEditor.getPool() === instructionSnapshot && contexts.get(sessionId)?.editor === instructionEditor) {
             contexts.get(sessionId)!.ingest({ instructions: boot.instructions, promptConfigs: boot.promptConfigs, policyResult: policyRes, expectPolicy: policySnapshot })
           }
         }
-        const fieldsChanged = previousDraftVersion !== draftVersion
-        if (!fieldsChanged) {
-          setModelCatalog(boot.modelCatalog ?? {})
-          hostDefaultModel = boot.hostDefaultModel
-          const next = fieldsFromView(boot.value)
-          publishFields(next)
-          savedModulesEnabled = next.modulesEnabled
-          revision = boot.value.revision
-          if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
-        }
-        if (fieldsChanged) return fields
+        if (previousDraftVersion !== draftVersion) return
+        setModelCatalog(boot.modelCatalog ?? {})
+        hostDefaultModel = boot.hostDefaultModel
+        invalidate()
+        if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.reloadModules()
         for (const moduleId of variablesScopes.keys()) {
           if (!assembledModule(moduleId)) variablesScopes.delete(moduleId)
@@ -330,10 +302,9 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
         if (pendingPublication) showNotice('error', pendingPublication)
         else clearNotice()
         hasLoaded = true
-        return fields
       } catch (error) {
         if (seq === loadSeq && previousDraftVersion === draftVersion) showNotice('error', t('store.readFailed', { reason: errorMessage(error) }))
-        return EMPTY_FIELDS
+        return
       } finally {
         if (seq === loadSeq && !options?.silent) { loading = false; invalidate() }
       }
@@ -372,7 +343,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     isPresent: assembledModule,
     declares: moduleId => sectionDeclared(moduleId, 'params', 'layerSettings'),
     canEdit: editableSubject,
-    globalEnabled: () => fields.modulesEnabled,
     hasRawDraft: moduleId => [...editorDrafts.fields].some(([key, field]) => ownsParamDraftKey(key, moduleId) && (field.text !== field.source || field.error !== '')),
     enqueue: task => moduleSaveQueue.enqueue(task),
     changed: invalidate,
@@ -467,36 +437,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
     }
   }
 
-  const toggle = () => {
-    const modulesEnabled = !fields.modulesEnabled
-    const version = ++draftVersion
-    publishFields({ ...fields, modulesEnabled })
-    void saveQueue.enqueue(async () => {
-      if (disposed) return
-      const ops = modulesEnabledOps(modulesEnabled)
-      const expected = revision ?? settings.scope.getSnapshot().revision
-      try {
-        const accepted = await settings.scope.mutate(ops, expected)
-        if (disposed) return
-        // ConfigForm refreshes its mirror before reporting a rejected write.
-        const latest = settings.scope.getSnapshot()
-        revision = latest.revision
-        if (!accepted) {
-          if (latest.status === 'ready') savedModulesEnabled = fieldsFromView(latest).modulesEnabled
-          throw new Error(t('settings.saveRejected'))
-        }
-        settings.saved()
-        savedModulesEnabled = modulesEnabled
-        invalidate()
-        if (draftVersion === version) void load({ silent: true })
-      } catch (error) {
-        if (disposed || fields.modulesEnabled !== modulesEnabled) return
-        publishFields({ ...fields, modulesEnabled: savedModulesEnabled })
-        showNotice('error', errorMessage(error))
-      }
-    })
-  }
-
   const changeModuleCapability = (moduleId: string, action: 'create' | 'remove', id: string): Promise<{ ok: boolean; publication?: Publication }> => {
     if (!editableSubject(moduleId)) {
       showNotice('error', t('store.noSubject'))
@@ -585,8 +525,6 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       editorDrafts,
       mountEditor,
       api,
-      fields,
-      getFields,
       subscribe,
       getDraftRevision,
       publishDrafts,
@@ -624,14 +562,12 @@ export function createPromptToolStore(api: PromptToolHostApi, settings: PromptTo
       setModuleVariablesEnabled,
       saveModuleVariables,
       retryModuleVariablesPublication,
-      toggle,
       createModuleCapability,
       removeModuleCapability,
       retryModuleCapability,
       createModule,
       moduleActions,
       createTemplateRule: templateWriter,
-      dirtySwitches: fields.modulesEnabled !== savedModulesEnabled,
     }
   }
   return {

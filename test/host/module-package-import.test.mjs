@@ -21,7 +21,6 @@ function makeHarness() {
 function register() {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
-    ns: 'prompt-tool',
     models: () => ({ available: true, providers: [] }),
   })
   return handlers

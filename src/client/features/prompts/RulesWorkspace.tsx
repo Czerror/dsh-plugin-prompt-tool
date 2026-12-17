@@ -4,9 +4,8 @@ import type { InjectionPoint } from '../../../shared/capabilities/module-configu
 import type { ModuleConfigOrderEntry } from '../../../shared/module-config-order.ts'
 import { configIdentityKey } from '../../../shared/module-config-order.ts'
 import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
-import { usePromptToolFields } from '../../data/use-prompt-tool-fields.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
-import { canEditSubject, moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
+import { moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
@@ -102,7 +101,7 @@ interface RulesWorkspaceProps {
 }
 
 export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
-  const { store, t, browse } = props, fields = usePromptToolFields(store, value => value)
+  const { store, t, browse } = props
 
   const workspace = useRef<HTMLDivElement>(null)
   const saveInstruction = useRef<() => void>(undefined)
@@ -172,9 +171,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   ownersRef.current = owners
   const revisions = JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
   const [discard, setDiscard] = useState<string>()
-  const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module =>
-    canEditSubject({ modulesEnabled: fields.modulesEnabled, moduleFacts: module.facts })).map(module => module.id)),
-  [fields.modulesEnabled, store.meta.modules])
+  const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module => module.facts?.editable).map(module => module.id)), [store.meta.modules])
   const readOnly = (id: string): boolean => !writableIds.has(id)
   const needsOrderBlock = (draft: ModuleRuleEditor['draft']): boolean =>
     draft.busy !== undefined || draft.pending !== undefined || draft.remote !== undefined || rulesDirty(draft)
@@ -328,17 +325,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       openRule(key)
     },
   })
-  const files = useMemo(() => fields.instructionCards.flatMap(config => {
+  const files = useMemo(() => store.instructionCards.flatMap(config => {
     const id = instructionFileIdOf(config)
     if (id === undefined) return []
     const path = String(config.params?.displayPath ?? config.params?.file ?? '')
     const name = store.instructionPolicy.policy.files?.[id]?.name || path.split(/[\\/]/).pop() || config.name || id
     const summary = t(config.params?.scope === 'global' ? 'rules.globalInstruction' : 'rules.workspaceInstruction')
     return [{ id, path, name, summary, enabled: config.enabled !== false && config.agentControl?.enabled !== false } satisfies CanvasInstructionFile]
-  }), [fields.instructionCards, store.instructionPolicy.policy, t])
+  }), [store.instructionCards, store.instructionPolicy.policy, t])
   const contextId = files.length ? store.getInstructionPool().contextId : null
   const activeFile = fileSelection?.owner === store.getInstructionPool && fileSelection.contextId === contextId
-    ? fields.instructionCards.find(config => instructionFileIdOf(config) === fileSelection.id) : undefined
+    ? store.instructionCards.find(config => instructionFileIdOf(config) === fileSelection.id) : undefined
   const activeFileId = activeFile && instructionFileIdOf(activeFile)
   const closeInstruction = (restoreFocus: boolean): void => {
     if (!activeFileId) return
@@ -716,7 +713,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
               onClick={event => {
                 event.stopPropagation()
                 const module = store.meta.modules?.find(item => item.id === id)
-                if (module?.enabled !== true || !canEditSubject({ modulesEnabled: store.getFields().modulesEnabled, moduleFacts: module.facts })
+                if (module?.enabled !== true || module.facts?.editable !== true
                   || getEnableState().busy || order.busy) return
                 if (pendingWinner) {
                   if (draft.busy === undefined && draft.activationPending === entry.value.id
@@ -774,7 +771,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
-        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)} modulesEnabled={fields.modulesEnabled}
+        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId} moduleEnabled={enabledIds.has(selected.moduleId)}
         onDuplicate={() => duplicate(selected, selected.entry.value)} leaveSave={saveSelected} nodeBrowse={browse.ruleNodes} canvasBrowse={browse.ruleCanvas} onBrowseChange={browse.publish}
         libraryOpen={libraryOpen} libraryId={libraryId} onCloseLibrary={() => {
           setSidebar('hidden')

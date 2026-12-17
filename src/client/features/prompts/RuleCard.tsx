@@ -60,7 +60,6 @@ export function RuleCard(props: {
   moduleId: string
   moduleName: string
   moduleEnabled: boolean
-  modulesEnabled: boolean
   diagnostics?: readonly RuleDiagnosticRecord[]
   leaveSave?: MutableRefObject<(() => void) | undefined>
   nodeBrowse?: Map<string, string>
@@ -83,7 +82,7 @@ export function RuleCard(props: {
   onRetry: (activationTarget?: string) => void
   renderSettings?: (rule: RuleDefinition, moduleId: string) => ReactNode
 }): ReactNode {
-  const { t, entry, editor, draft, moduleName, moduleEnabled, modulesEnabled } = props, rule = entry.value
+  const { t, entry, editor, draft, moduleName, moduleEnabled } = props, rule = entry.value
   const ruleName = rule.name || rule.id
   const idKey = entry.key + ':id'
   const idDraft = draft.fields.get(idKey)
@@ -267,8 +266,7 @@ export function RuleCard(props: {
       </div>
       <dl className={css.identityDetails}>
         <dt>{t('rules.moduleParticipation')}</dt>
-        <dd>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}
-          {!modulesEnabled && <span className={css.pausedState}>{t('rules.modulePaused')}</span>}</dd>
+        <dd>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</dd>
         <dt>{t('rules.ruleState')}</dt><dd>{t(rule.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')}</dd>
         <dt>{t('rules.saveStateLabel')}</dt><dd>{saveText ?? t('rules.clean')}
           {draft.retry === 'read' && draft.error && !draft.remote && draft.error !== publicationError && <div>{draft.error}</div>}
@@ -287,7 +285,7 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
-      <div className={css.contextCluster} data-compact={modulesEnabled && !fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
+      <div className={css.contextCluster} data-compact={!fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
         <button type="button" className={css.canvasIdentity}
           data-overflow-hint={`${ruleName}\n${moduleName}\n${props.moduleId} / ${rule.id} · ${summary}`}
           aria-expanded={drawer === 'identity'} data-rule-drawer-trigger onClick={event => openDrawer('identity', event.currentTarget)}>
@@ -297,7 +295,6 @@ export function RuleCard(props: {
         </button>
         <div className={css.canvasStates}>
           <small className={css.moduleState} data-enabled={moduleEnabled}>{t(moduleEnabled ? 'rules.moduleIsEnabled' : 'rules.moduleIsDisabled')}</small>
-          {!modulesEnabled && <small className={css.pausedState}>{t('rules.modulePaused')}</small>}
           <div className={css.canvasFeedback}>
             <div className={css.canvasFeedbackText} role="status" aria-atomic="true">
               {idDraft?.error && !feedback.issue ? <button type="button" className={css.canvasSaveState}

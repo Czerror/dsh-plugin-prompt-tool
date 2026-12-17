@@ -4,12 +4,11 @@ import { install as installStyles } from 'virtual:prompt-tool-styles'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { createPromptToolStore, type PromptToolSettingsTransport } from './data/use-prompt-tool-store.ts'
+import { createPromptToolStore } from './data/use-prompt-tool-store.ts'
 import { createSessionModelFace } from './data/session-model-face.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
 import { subscribeConfigurationChanges } from './data/bridge-client.ts'
@@ -25,7 +24,6 @@ import { PROMPT_TOOL_NS } from '../shared/namespace.ts'
 export const inject = [
   'locale',
   'slots',
-  'configForms',
   'connection',
   'uiWorkspace',
   'uiSession',
@@ -42,11 +40,6 @@ export function apply(ctx: ClientContext): void {
   const diagnostics = createRuleDiagnosticsSession(t)
   const connection = ctx.get('connection') as ConnectionHandle
   ctx.effect(() => subscribeConfigurationChanges(() => diagnostics.invalidate()))
-  const scope = ctx.configForms.get<Record<string, unknown>>(PROMPT_TOOL_NS)
-  const settings: PromptToolSettingsTransport = {
-    scope,
-    saved: () => diagnostics.invalidate(),
-  }
   const sessionApi = (sessionId?: string): PromptToolHostApi => {
     const currentSessionId = () => sessionId
     const subscribeCurrent = () => () => {}
@@ -92,7 +85,7 @@ export function apply(ctx: ClientContext): void {
     const stop = ctx.uiSession.adapter.current.subscribe(sync)
     return () => { stop(); stopRetention?.(); mainListeners.clear() }
   })
-  const store = createPromptToolStore(sessionApi(), settings, t)
+  const store = createPromptToolStore(sessionApi(), t)
   ctx.effect(() => () => { diagnostics.dispose(); store.dispose() })
   ctx.effect(() => ctx.on('connection/reset', () => {
     diagnostics.invalidate()

@@ -29,8 +29,7 @@ function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: Native
   const context = global.instructionsFor(sessionId)
   const revision = useSyncExternalStore(global.subscribe, context.snapshot, context.snapshot)
   const editor = context.editor
-  const cards = useMemo(() => editor.projectCards(), [editor, revision])
-  const fields = useMemo(() => ({ ...global.fields, instructionCards: cards }), [global.fields, cards])
+  const instructionCards = useMemo(() => editor.projectCards(), [editor, revision])
   const { openWorkspace, releaseInstructions, load } = global
   const reload = useCallback((options?: { silent?: boolean }) => load({ ...options, sessionId }), [load, sessionId])
   useEffect(() => {
@@ -38,11 +37,11 @@ function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: Native
     return () => releaseInstructions(sessionId)
   }, [openWorkspace, releaseInstructions, sessionId])
   const store = useMemo<PromptToolStore>(() => ({
-    ...global, api, fields, load: reload, getFields: () => fields,
+    ...global, api, instructionCards, load: reload,
     getInstructionPool: editor.getPool, patchInstructionText: editor.patchText,
     persistInstructionFiles: editor.saveFiles, reloadInstructionFile: editor.reloadFile,
     instructionPolicy: editor.getPolicy(), updateInstructionPolicy: editor.updatePolicy,
-  }), [global, api, fields, reload, editor])
+  }), [global, api, instructionCards, reload, editor])
   return <PromptWorkspace
     store={store} sessionId={sessionId} browse={owner.browse}
     diagnostics={owner.diagnostics} t={owner.t}

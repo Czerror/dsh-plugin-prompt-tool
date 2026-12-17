@@ -2,8 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 import { basename, join } from 'node:path'
 import { getEngineMeta } from '../engine/schema.ts'
-import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
-import { PARAM_KEYS, readModulesEnabled } from '../config.ts'
+import type {} from '@deepseek-ai/dsh-settings'
+import { PARAM_KEYS } from '../config.ts'
 import { peekModelCatalog, type ModelDetection } from './models.ts'
 import type { ModuleDeployment } from '../host/config-store.ts'
 import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
@@ -45,7 +45,6 @@ import {
 } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
-  ns: string
   models: () => ModelDetection
   moduleDirectory?: (moduleId?: string) => string
   overridesChanged?: (moduleId?: string) => void | Promise<void>
@@ -141,7 +140,6 @@ export function readBridgeFiles(files: unknown): AssetFile[] {
   return entries
 }
 
-const asRecord = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {}
 
 export const declaresAny = (declares: Set<string>, sections: readonly string[]): boolean =>
   sections.some(section => declares.has(section))
@@ -165,11 +163,6 @@ export interface BridgeRuntime {
   registerWebRoute(scope: Context, endpoint: string, spec: BridgeRouteSpec): () => void
   registerAgentRoute(endpoint: string, spec: BridgeRouteSpec): () => void
   gate(tx: BridgeTransaction, key: BridgeEndpointKey): GateHandle
-  readonly descriptor: {
-    read(): { descriptor: SettingsDescriptor | undefined; entries?: SettingsDescriptor[] }
-    forTarget(descriptor: SettingsDescriptor, dir: string): SettingsDescriptor
-    invalidate(): void
-  }
   readonly assetSources: ReturnType<typeof createAssetSources>
   readonly capabilityQueue: SerialQueue
   readonly moduleOrderQueue: SerialQueue
@@ -179,7 +172,7 @@ export interface BridgeRuntime {
   schedulePublication(moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields>
   writeModuleOrderError(write: BridgeWrite, error: unknown): void
   loadEngineMeta(deployment?: ModuleDeployment): Promise<EngineMeta>
-  collectBootstrapExtras(activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
+  collectBootstrapExtras(activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
   readParamOverrides(dir: string): Record<string, unknown>
   readParamEffective(dir: string): Record<string, unknown>
   variableView(dir: string): ModuleVariablesSnapshot
@@ -188,14 +181,9 @@ export interface BridgeRuntime {
 }
 
 export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
-  const { ns } = deps
-
   let scopeRef: Context | undefined
   let agentScopeRef: Context | undefined
   let uploads: ReturnType<typeof createAssetSources> | undefined
-  let cachedDescriptor: SettingsDescriptor | undefined
-  let cachedAt = 0
-  const DESCRIPTOR_TTL_MS = 30_000
   const pendingVariableSettings = new Map<string, string>()
 
   const attached = <T>(value: T | undefined, label: string): T => {
@@ -207,8 +195,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
 
   const attachSettingsScope = (scope: Context): (() => void) => {
     scopeRef = scope
-    cachedDescriptor = undefined
-    cachedAt = 0
     const sources = createAssetSources(join(storageRoot(), 'uploads'))
     uploads = sources
     return sources.dispose
@@ -272,24 +258,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   const registerWebRoute = (scope: Context, endpoint: string, spec: BridgeRouteSpec): (() => void) =>
     scope.webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
 
-  const readDescriptor = (): ReturnType<BridgeRuntime['descriptor']['read']> => {
-    const now = Date.now()
-    if (cachedDescriptor !== undefined && now - cachedAt < DESCRIPTOR_TTL_MS) return { descriptor: cachedDescriptor }
-    const entries = settingsContext().settings.describe({ redactSecrets: true })
-    cachedDescriptor = entries.find((entry) => String(entry.ns) === String(ns))
-    cachedAt = now
-    return { descriptor: cachedDescriptor, entries }
-  }
-  const descriptorForTarget = (descriptor: SettingsDescriptor, dir: string): SettingsDescriptor => {
-    const value = { ...asRecord(descriptor.value) }
-    value.modulesEnabled = readModulesEnabled(value)
-    if (dir.length > 0) value.moduleId = basename(dir)
-    return { ...descriptor, value }
-  }
-  const invalidateDescriptor = (): void => {
-    cachedDescriptor = undefined
-  }
-
   const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<EngineMeta> => {
     const meta: EngineMeta = { ...getEngineMeta(), editorGroups: ENGINE_EDITOR_GROUP_MAP }
     meta.modules = listModules(userModulesDir(), deployment)
@@ -297,7 +265,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     const warnings: string[] = []
     const globalLayerError = deployment.error
     if (globalLayerError !== undefined) {
-      warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令卡的全局开关暂不可用）：${globalLayerError}`)
+      warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令文件的共享参数暂不可用）：${globalLayerError}`)
     }
     if (warnings.length > 0) meta.moduleWarnings = warnings
     const publicationFailures = deps.publicationFailures?.()
@@ -305,11 +273,11 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     return meta
   }
 
-  const collectBootstrapExtras = async (activeDir: string, entries: SettingsDescriptor[] | undefined, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
+  const collectBootstrapExtras = async (activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
     const detection = deps.models()
     let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
     try {
-      const selection = (entries ?? settingsContext().settings.describe()).find((entry) => String(entry.ns) === 'agent-default-model')?.value as
+      const selection = settingsContext().settings.describe({ redactSecrets: true }).find((entry) => String(entry.ns) === 'agent-default-model')?.value as
         { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | undefined
       if (selection !== null && typeof selection === 'object') {
         const record = selection as Record<string, unknown>
@@ -401,7 +369,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     register: (endpoint, spec) => registerWebRoute(settingsContext(), endpoint, spec),
     registerAgentRoute: (endpoint, spec) => registerWebRoute(agentContext(), endpoint, spec),
     gate: gateFor,
-    descriptor: { read: readDescriptor, forTarget: descriptorForTarget, invalidate: invalidateDescriptor },
     get assetSources() { return attached(uploads, 'settings') },
     capabilityQueue: createSerialQueue(),
     moduleOrderQueue: createSerialQueue(),

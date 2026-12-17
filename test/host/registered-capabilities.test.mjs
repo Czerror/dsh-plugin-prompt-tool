@@ -57,7 +57,7 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
   ]) assert.throws(() => resolveModuleFacts({ id: 'fixture', capabilities: [entry] }, {}), TypeError)
 })
 
-test('显式能力遵守模块和全局开关，按受众使用各自的工具呈现配置', async () => {
+test('显式能力遵守模块参数与共享层参数，按受众使用各自的工具呈现配置', async () => {
   const spec = {
     id: 'fixture',
     globalParams: { instructionHint: false },

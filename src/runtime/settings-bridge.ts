@@ -14,7 +14,7 @@ import type { SessionActivitiesService } from './session-activities.ts'
 export function registerSettingsBridge(
   ctx: Context,
   deps: BridgeDeps,
-): { invalidateDescriptor: () => void } {
+): void {
   const runtime = createBridgeRuntime(deps)
 
   ctx.inject(['settings', 'webServer'], (sctx: Context) => {
@@ -56,6 +56,4 @@ export function registerSettingsBridge(
       }
     }, 'prompt-tool: session activities bridge')
   })
-
-  return { invalidateDescriptor: () => runtime.descriptor.invalidate() }
 }

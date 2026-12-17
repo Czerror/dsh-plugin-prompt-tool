@@ -47,7 +47,7 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   if (open && !locked) {
     const visible: RuleBatch = new Map()
     for (const { moduleId, entry } of rows) includeRule(visible, moduleId, entry.key)
-    preview = planRuleBatch(owners, visible, store.meta.modules ?? [], store.getFields().modulesEnabled)
+    preview = planRuleBatch(owners, visible, store.meta.modules ?? [])
     for (const id of ['enable', 'disable'] as const) {
       const targets = preview[id]
       const label = targets.size ? t(id === 'enable' ? 'rules.batchEnable' : 'rules.batchDisable',

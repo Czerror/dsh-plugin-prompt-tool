@@ -84,7 +84,6 @@
 .identityDetails { display: grid; grid-template-columns: fit-content(37%) minmax(0, 1fr); gap: 6px 14px; margin: 12px 0; padding-block: 12px; border-block: 0.5px solid var(--dsw-alias-border-l2); }
 .identityDetails dt { color: var(--pt-muted); }
 .identityDetails dd { margin: 0; }
-.identityDetails .pausedState { display: inline-block; margin-inline-start: 6px; color: inherit; border: 0.5px solid var(--dsw-alias-border-l4); }
 .overviewError { color: var(--pt-danger); }
 .ruleOutline h4 { margin: 0 0 6px; font-size: 13px; }
 .ruleOutline ol { list-style: none; margin: 0; padding: 0; }
@@ -135,9 +134,8 @@
 .canvasPublicationError { color: var(--pt-danger); }
 .canvasFeedback button { flex: none; }
 .canvasPublicationState { color: var(--pt-warn); }
-.moduleState, .pausedState { padding: 1px 6px; border-radius: 5px; background: var(--pt-fill); }
+.moduleState { padding: 1px 6px; border-radius: 5px; background: var(--pt-fill); }
 .moduleState[data-enabled=true] { color: var(--pt-success); background: color-mix(in srgb, var(--pt-success) 10%, var(--pt-panel)); }
-.canvasStates .pausedState { color: var(--pt-warn); background: color-mix(in srgb, var(--pt-warn) 10%, var(--pt-panel)); }
 .canvasSaveState::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; border-radius: 50%; corner-shape: round; background: var(--pt-warn); }
 button.canvasSaveState { justify-self: start; border: 0; padding: 2px 0; min-block-size: 24px; background: transparent; font: inherit; color: var(--pt-warn); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }

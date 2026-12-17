@@ -1,5 +1,5 @@
-import type { EngineMeta } from '../prompt-tool-types.ts'
-import type { Fields, HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
+import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
+import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
@@ -18,8 +18,6 @@ interface StoreSubscription {
 export interface ModuleFactsPort extends StoreSubscription {
   meta: EngineMeta
   sectionDeclared(moduleId: string, ...sections: string[]): boolean
-  fields: Fields
-  getFields: () => Fields
 }
 
 export interface DraftsPort extends StoreSubscription {
@@ -53,6 +51,7 @@ export interface VariablesPort {
 }
 
 export interface InstructionFilesPort {
+  instructionCards: PromptConfigDraft[]
   getInstructionPool: () => InstructionDraftPool
   patchInstructionText: (fileId: string, text: string) => void
   persistInstructionFiles: (fileIds?: readonly string[]) => Promise<boolean>
@@ -76,18 +75,16 @@ interface ModuleCapabilityResult {
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
   createModule: () => Promise<string | undefined>
-  toggle: () => void
   createModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   retryModuleCapability: (moduleId: string) => Promise<ModuleCapabilityResult>
-  dirtySwitches: boolean
 }
 
 export interface NoticePort {
   notice: string
   noticeKind: 'ok' | 'error'
   showNotice: (kind: 'ok' | 'error', message: string) => void
-  load: (options?: { silent?: boolean }) => Promise<Fields>
+  load: (options?: { silent?: boolean }) => Promise<void>
   loading: boolean
 }
 

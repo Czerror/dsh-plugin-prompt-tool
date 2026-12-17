@@ -42,7 +42,7 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
   const [confirming, setConfirming] = useState(false)
   const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const editable = canEditModule(store.fields, store.meta.modules, moduleId)
+  const editable = canEditModule(store.meta.modules, moduleId)
   const removeTitle = t('modules.layer.removeTitle', { id: capabilityId })
   return (
     <li className={css.capabilityRow} data-layer-capability={capabilityId} data-action-hint={capabilityId} tabIndex={0}>
@@ -117,7 +117,7 @@ function LayerSettingsContent(props: {
   const assets = cards.filter((card) => card.kind === 'asset' || (card.kind === 'add' && inCreateMode(card.id))).map((card) => card.id)
   const pendingAdds = cards.filter((card) => card.kind === 'add' && !creatingSection(card.id)).map((card) => card.id)
   const instanceId = `layer-${moduleId}-${layer}-${props.configId ?? 'standalone'}`
-  const canEdit = moduleId !== undefined && canEditModule(store.fields, store.meta.modules, moduleId)
+  const canEdit = moduleId !== undefined && canEditModule(store.meta.modules, moduleId)
   const keyword = (props.keyword ?? '').trim().toLowerCase()
   const matches = (id: string): boolean => layerCardSearchText(id, t).includes(keyword)
   const variables = moduleId !== undefined && assets.includes('variables') ? store.moduleVariables(moduleId) : undefined

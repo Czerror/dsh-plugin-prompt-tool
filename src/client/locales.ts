@@ -21,7 +21,6 @@ const ZH_CORE = {
   'choice.noMatch': '没有匹配的选项',
   'choice.empty': '未选择',
 
-  'settings.saveRejected': '设置未保存。请检查权限或重读后重试。',
   'bridge.missingSubject': '端点 {endpoint} 缺少模块主语，未发出请求',
   'bridge.empty': '桥接接口返回空响应（HTTP {status}）',
   'bridge.notJson': '桥接接口返回非 JSON 响应（HTTP {status}：{preview}）',
@@ -50,7 +49,6 @@ const ZH_CORE = {
   'main.newBlankTool': '新建空白工具',
   'configList.create': '新建',
 
-  'modules.globalSwitch': '全局开关',
   'moduleOrder.unavailable': '排序服务不可用',
   'moduleOrder.readFailed': '读取排序失败：{reason}',
   'moduleOrder.saveFailed': '排序保存失败，调整已保留：{reason}',
@@ -164,7 +162,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'choice.noMatch': 'No matching options',
   'choice.empty': 'No selection',
 
-  'settings.saveRejected': 'Settings not saved. Check permissions or reload and retry.',
   'bridge.missingSubject': 'No module was specified for {endpoint}. The request was not sent.',
   'bridge.empty': 'The settings bridge returned an empty response (HTTP {status}).',
   'bridge.notJson': 'The settings bridge returned a non-JSON response (HTTP {status}: {preview}).',
@@ -193,7 +190,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'main.newBlankTool': 'New blank tool',
   'configList.create': 'New',
 
-  'modules.globalSwitch': 'Global switch',
   'moduleOrder.unavailable': 'The ordering service is unavailable',
   'moduleOrder.readFailed': 'Unable to read order: {reason}',
   'moduleOrder.saveFailed': 'Unable to save order. Your changes are retained: {reason}',

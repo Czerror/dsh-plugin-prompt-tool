@@ -4,7 +4,7 @@
 .header h2 { flex: 1; margin: 0; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
 .header button, .collection .filterRow button { font-family: inherit; }
 .filterRow button[aria-pressed] { padding-inline: 5px; }
-.globalSwitch { display: flex; align-items: center; gap: 5px; }
+.filterRow > :first-child { flex: 1 1 8rem; min-inline-size: 0; }
 .card { min-inline-size: 0; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 8px); overflow: hidden; color: var(--pt-text); }
 .card:has(.details) { border-color: var(--dsw-alias-border-l2); background: var(--pt-section-bg); }
 .card[data-active]:has(.details) { border-color: color-mix(in srgb, var(--pt-focus) 48%, var(--pt-border)); }

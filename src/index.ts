@@ -11,13 +11,8 @@ import { installModuleCapabilities } from './runtime/capabilities/module-tool-pr
 import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
 import { registerTuiCommand } from './runtime/tui.ts'
-import { registerTuiSettingsSection, settingsNamespace } from './runtime/tui-settings.ts'
 import { ensureModuleSeed } from './host/module-catalog.ts'
 import { moduleDirExists } from './host/module-dirs.ts'
-import {
-  Config,
-  readModulesEnabled,
-} from './config.ts'
 import { modulesDir } from './host/paths.ts'
 import { enabledModuleIds, resolveRequestedModuleDir } from './host/config-store.ts'
 import { ensureSkillSeed } from './host/skill-seed.ts'
@@ -43,15 +38,12 @@ function warn(ctx: Context, message: string): void {
   }
 }
 
-export function apply(ctx: Context, configIn: Config): void {
+export function apply(ctx: Context): void {
   ctx.effect(() => installRegistryRoots(ctx))
   ctx.effect(() => installMcpToolOwners(ctx))
   ctx.effect(() => installOfficialToolLimitOwners(ctx))
-  const settingsNs = settingsNamespace(ctx)
   ensureModuleSeed(modulesDir(), message => warn(ctx, message))
   ensureSkillSeed()
-  const modulesEnabled = () => readModulesEnabled({ modulesEnabled: configIn.modulesEnabled?.get() })
-  let enabled = modulesEnabled()
   let assembly: AgentAssemblyRuntime | undefined
   const getModelsState = (): ModelDetection => detectModels(ctx)
   const refreshModuleRuntime = async (id?: string, generation?: string): Promise<void> => {
@@ -62,8 +54,7 @@ export function apply(ctx: Context, configIn: Config): void {
   const sessionActivities = installSessionActivities(ctx)
   ctx.provide(SESSION_ACTIVITIES_SERVICE, sessionActivities)
 
-  const settingsBridge = registerSettingsBridge(ctx, {
-    ns: settingsNs,
+  registerSettingsBridge(ctx, {
     models: getModelsState,
     moduleDirectory: (subject) => resolveRequestedModuleDir(modulesDir(), subject),
     overridesChanged: refreshModuleRuntime,
@@ -86,7 +77,6 @@ export function apply(ctx: Context, configIn: Config): void {
 
   ctx.effect(() => ctx.on('llm/adapters-updated', () => invalidateModelCatalog(ctx)))
 
-  registerTuiSettingsSection(ctx, settingsNs)
   const moduleToolHost: ModuleToolHost = {
     root: modulesDir(),
     target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
@@ -95,11 +85,7 @@ export function apply(ctx: Context, configIn: Config): void {
   const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   registerTuiCommand(
     ctx,
-    settingsNs,
-    () => ({
-      modulesEnabled: modulesEnabled(),
-      enabledModules: enabledModuleIds(modulesDir()).filter(id => moduleDirExists(modulesDir(), id)),
-    }),
+    () => enabledModuleIds(modulesDir()).filter(id => moduleDirExists(modulesDir(), id)),
     getModelsState,
     () => listAdvertisedModels(ctx),
     moduleId => resolveRequestedModuleDir(modulesDir(), moduleId),
@@ -110,15 +96,6 @@ export function apply(ctx: Context, configIn: Config): void {
     refreshModuleRuntime,
     knowledge,
   )
-
-  let needsInitialApply = true
-  const applyState = async (): Promise<void> => {
-    const next = modulesEnabled()
-    if (!needsInitialApply && enabled === next) return
-    needsInitialApply = false
-    enabled = next
-    await assembly?.refresh()
-  }
 
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
@@ -132,9 +109,7 @@ export function apply(ctx: Context, configIn: Config): void {
       const mounted = createAgentAssembly(actx, {
         moduleRoot: modulesDir(),
         sessionVariables,
-        enabledModules: source => enabled
-          ? enabledModuleIds(modulesDir(), source)
-          : [],
+        enabledModules: source => enabledModuleIds(modulesDir(), source),
         personaCapture,
         warn: (message) => warn(ctx, message),
       })
@@ -148,19 +123,8 @@ export function apply(ctx: Context, configIn: Config): void {
     yield () => agentsFiber.dispose()
   }, 'prompt-tool persona and assembly')
 
-  const applyConfig = (): void => {
-    settingsBridge.invalidateDescriptor()
-    void applyState().catch((error) => warn(ctx, `prompt-tool: applyState failed: ${error instanceof Error ? error.message : String(error)}`))
-  }
-  applyConfig()
-  ctx.effect(() => ctx.on('loader/volatile-update', applyConfig))
-
   ctx.inject(['settings'], (sctx: Context) => {
     sctx.effect(() => sctx.settings.configure({ auto: false }, ctx.fiber))
-    sctx.effect(() => sctx.on('settings/document-updated', (ns) => {
-      if (String(ns) === settingsNs) applyConfig()
-    }), 'prompt-tool: follow settings documents')
-    settingsBridge.invalidateDescriptor()
   })
 }
 
