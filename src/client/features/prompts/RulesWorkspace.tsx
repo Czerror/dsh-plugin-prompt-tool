@@ -690,17 +690,22 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const state = t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
         const startsGroup = entries[index - 1]?.moduleId !== id
         const endsGroup = entries[index + 1]?.moduleId !== id
+        const moduleName = moduleNames.get(id) ?? id
+        const standalone = startsGroup && endsGroup
         const sources = ruleNames.get(name)!
-        const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleNames.get(id) || sources.size > 1)
-        const repeated = sources.get(id)! > 1
-        const label = repeated ? `${name} · ${entry.value.id}` : name
-        return <li key={key} data-module-id={id}
-          data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
-          {heading && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
+        const source = standalone && !moduleFilter && (moduleName !== name || sources.size > 1) ? moduleName : undefined
+        const ruleId = sources.get(id)! > 1 ? entry.value.id : undefined
+        const subtitle = [source, ruleId].filter(Boolean).join(' · ')
+        const label = ruleId ? `${name} · ${ruleId}` : name
+        return <li key={key} data-module-id={id} data-group-start={startsGroup || undefined}>
+          {startsGroup && !standalone && !moduleFilter && <div className={css.groupHeading}>{moduleName}</div>}
           <div className={css.ruleRow}>
-            <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
+            <button type="button" data-overflow-hint={[name, subtitle].filter(Boolean).join('\n')} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
               onClick={() => openRule(key)}>
-              <strong data-hint-text>{name}{repeated && <span className={css.ruleDisambiguator} data-hint-text>{entry.value.id}</span>}</strong>
+              <span className={css.ruleTitle}>
+                <strong data-hint-text>{name}</strong>
+                {subtitle && <span className={css.ruleSource} data-hint-text>{subtitle}</span>}
+              </span>
               <small data-enabled={!unsaved && entry.value.enabled !== false} data-unsaved={unsaved || undefined}>
                 {t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}
               </small>

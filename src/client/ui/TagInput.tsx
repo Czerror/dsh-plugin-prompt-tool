@@ -101,7 +101,7 @@ export function TagInput(props: TagInputProps): ReactNode {
       <span className={styles.tagChipText}>{tag}</span>
       {!disabled && (
         <button type="button" className={styles.tagChipRemove} aria-label={removeLabel(tag)}
-          data-action-hint={props.inlineLabel ? '' : undefined}
+          data-action-hint={compactList && hint ? `${removeLabel(tag)}\n${hint}` : compactList || props.inlineLabel ? '' : undefined}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
             if (compactList && event.detail === 0) focusAfterRemoval.current = index
@@ -111,7 +111,7 @@ export function TagInput(props: TagInputProps): ReactNode {
       )}
     </span>
   ))
-  if (compactList) return <div ref={list} className={styles.tagList} data-disabled={disabled ? '' : undefined}>{editor}{chips}</div>
+  if (compactList) return <div ref={list} className={styles.tagList} data-hint-side data-disabled={disabled ? '' : undefined}>{editor}{chips}</div>
   const control = <div className={styles.tagInput} data-disabled={disabled ? '' : undefined}>{chips}{editor}</div>
   const field = (
     <div className={props.inlineLabel ? styles.inlineTags : styles.settingRowStack}>

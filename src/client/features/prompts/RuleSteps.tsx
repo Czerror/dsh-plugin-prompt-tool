@@ -446,15 +446,16 @@ export function RuleStepsPanel(props: {
     scopeConditional ? meta.actions.filter(action => action.supportsWhen) : meta.actions
 
   const selectedDescriptor = shownNode === undefined ? undefined : graph.descriptors.get(shownNode)
+  const shown = shownNode === undefined ? undefined : nodeById.get(shownNode)
   const conditionSelection = selectedDescriptor?.path.split(':').includes('if') === true
   const nestedCondition = conditionSelection && /:(?:all|any|notAny|not):\d+$/.test(selectedDescriptor!.path)
   const elseSelection = selectedDescriptor?.kind === 'group' && /(?:^|:)else$/.test(selectedDescriptor.path)
-    && shownNode !== undefined && !nodeById.get(shownNode)?.region
-  const nodeTitle = shownNode === undefined ? undefined : nodeById.get(shownNode)?.title
-  const nodeIdentity = selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
+    && !shown?.region
+  const nodeTitle = shown?.title
+  const nodeIdentity = shown?.region ? shown.value : selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
     : selectedDescriptor?.kind === 'branch' ? t('rules.steps.branchLabel')
       : selectedDescriptor?.kind === 'condition' ? t('rules.libraryConditions')
-        : selectedDescriptor?.kind === 'unknown' ? t('rules.steps.unknown') : selectedDescriptor?.path
+        : selectedDescriptor?.kind === 'group' ? t('canvas.group') : undefined
   const payload = (kind: LibraryKind, name: string): string => JSON.stringify({ rule: props.browseKey, kind, name })
   const parsePayload = (text: string): { kind: LibraryKind; name: string } | undefined => {
     try {
@@ -718,8 +719,13 @@ export function RuleStepsPanel(props: {
     </div>
     <section className={css.ruleProperties} data-node-inspector data-canvas-obstacle="right" aria-labelledby={`${propertyId}-heading`}>
       <header className={css.inspectorHeading}>
-        <div><h3 id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} title={inspectorTitle}>{inspectorTitle}</h3>
-          {nodeIdentity && <small>{selectedDescriptor?.kind === 'action' && 'ID '}{nodeIdentity}</small>}</div>
+        <div><h3 id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} data-overflow-hint={inspectorTitle}><span data-hint-text>{inspectorTitle}</span></h3>
+          {nodeIdentity && <small data-overflow-hint={nodeIdentity}
+            data-action-hint={selectedDescriptor?.kind === 'group' && !shown?.region ? selectedDescriptor.path : undefined}
+            tabIndex={selectedDescriptor?.kind === 'action' || selectedDescriptor?.kind === 'group' ? 0 : undefined}>
+            <span data-hint-text>{selectedDescriptor?.kind === 'action' && 'ID '}{nodeIdentity}</span>
+          </small>}
+        </div>
         <Button icon aria-label={t('rules.closePanel', { name: inspectorTitle })} onClick={() => {
           if (libraryDetail) closeLibraryDetail(true)
           else { focusPane.current = 'structure'; select(undefined) }
@@ -731,13 +737,13 @@ export function RuleStepsPanel(props: {
           const outgoing = direction === 'outgoing'
           const label = t(outgoing ? 'canvas.outgoing' : 'canvas.incoming')
           return <section key={direction} data-direction={direction} aria-label={label}>
-            <h4>{label} · {edges.length}</h4>
+            <h4>{label}{edges.length > 1 && ` · ${edges.length}`}</h4>
             {edges.map(edge => {
               const target = nodeById.get(outgoing ? edge.to : edge.from)!
               const omitBranchLabel = target.id.startsWith('scope:') && graph.descriptors.get(edge.to)?.kind !== 'unknown'
               const detail = target.kind === 'action' ? target.noticeIdentity : target.value
               const subtitle = [!omitBranchLabel && edge.label, target.ruleEntry && t('canvas.ruleEntry'), detail].filter(Boolean).join(' · ')
-              return <button key={target.id} type="button" data-neighbor={target.id} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
+              return <button key={target.id} type="button" data-neighbor={target.id} data-link={edge.kind} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
                 onPointerMove={event => { if (event.pointerType !== 'touch' && hoveredEdge !== edge) setHoveredEdge(edge) }}
                 onPointerLeave={() => setHoveredEdge(undefined)}
                 onFocus={event => {

@@ -13,7 +13,7 @@
 .ruleWorkspace[data-canvas-workspace] { position: relative; display: flex; block-size: 100%; min-block-size: 0; background: radial-gradient(var(--pt-dot) .8px, transparent .8px) 0 0 / 20px 20px var(--pt-stage); color: var(--pt-text); }
 .moduleScope { position: absolute; z-index: 11; inset: 12px auto auto 12px; display: flex; align-items: center; gap: 2px; max-inline-size: calc(100% - 24px); padding: 4px; border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); box-shadow: var(--pt-floating-shadow); }
 .moduleScope > button { position: relative; display: grid; place-items: center; inline-size: 34px; min-block-size: 34px; padding: 0; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); cursor: pointer; font: inherit; }
-.moduleScope > button[aria-pressed=true] { color: var(--pt-text); background: var(--pt-selected); }
+.moduleScope > button[aria-pressed=true] { color: var(--pt-condition); background: color-mix(in srgb, var(--pt-condition) 12%, var(--pt-floating-panel)); }
 .moduleScope > button:hover:not(:disabled, [aria-pressed=true]) { color: var(--pt-text); background: var(--pt-hover); }
 .moduleScope > button:disabled { cursor: not-allowed; opacity: .4; }
 .moduleScope > button:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
@@ -310,7 +310,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 @container rule-workspace (width < 36rem) {
   .canvasSurface .ruleProperties { padding: 8px 10px; gap: 6px; }
   .ruleProperties .inspectorHeading { padding-block: 0 6px; }
-  .ruleProperties .inspectorHeading > div { max-block-size: 44px; }
   .ruleProperties .propertyFooter { padding-block-start: 6px; }
   .identityDetails { gap: 3px 10px; margin: 8px 0; padding-block: 6px; }
   .overviewIdentity { gap: 0; }
@@ -322,7 +321,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   }
   .canvasSurface .definitionDrawer[data-rule-drawer=identity] { inset-block-start: max(var(--pt-canvas-top, 110px), 42%); }
   .canvasSurface .ruleCanvas:not(:has([data-library-open])) > .ruleProperties:has(.connections) {
-    inset-block-start: min(var(--pt-inspector-top), max(var(--pt-canvas-top, 68px) + 110px, 100% - 21rem));
+    inset-block-start: min(var(--pt-inspector-top), max(var(--pt-canvas-top, 68px) + 136px, 100% - 31rem));
   }
   .canvasSurface .ruleCanvas:not(:has([data-library-open])) > .ruleProperties:has(.toolNames) {
     inset-block-start: clamp(var(--pt-canvas-top, 68px), 100% - 20rem, max(32%, var(--pt-canvas-top, 68px) + 120px));
@@ -411,51 +410,42 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleLayerFilter select:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
 .ruleList { display: flex; flex: 0 1 auto; min-block-size: min(4rem, 20vh); max-block-size: 100dvh; flex-direction: column; margin: 0; padding: 1px; overflow: auto; list-style: none; }
 .ruleList:empty { display: none; }
-.ruleList > li {
-  display: block;
-  flex: none;
-  min-inline-size: 0;
-  padding: 2px 4px;
-  border-inline: 0.5px solid var(--pt-border);
-  background: var(--dsw-alias-bg-layer-1);
-}
-.ruleList > li[data-group-start] { padding-block-start: 4px; border-block-start: 0.5px solid var(--pt-border); border-start-start-radius: 8px; border-start-end-radius: 8px; }
-.ruleList > li[data-group-end] { padding-block-end: 4px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
-.ruleList > li[data-group-end] + li { margin-block-start: 6px; }
+.ruleList > li { flex: none; min-inline-size: 0; padding-block: 1px; }
+.ruleList > li:not(:first-child):has(.groupHeading) { margin-block-start: 6px; border-block-start: 1px solid var(--pt-border); }
 .ruleList > li:nth-child(n + 33):not([data-group-start]) { content-visibility: auto; contain-intrinsic-block-size: auto 36px; }
 .settingsGroup { min-inline-size: 0; border-block-start: 0.5px solid var(--pt-border); }
-.settingsGroup .groupHeading { border: 0; background: transparent; color: var(--pt-muted); font-size: 12px; }
 .groupHeading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-inline-size: 0;
-  min-block-size: 31px;
-  padding: 6px 9px;
   margin: 0;
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
-  background: var(--pt-fill);
-  color: var(--pt-text);
-  font: 400 13px/18px var(--dsw-font-family, system-ui, sans-serif);
+  padding: 8px 8px 4px;
+  color: var(--pt-muted);
+  font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif);
   overflow-wrap: anywhere;
 }
-.groupHeading { border-block-end: 0.5px solid var(--pt-border); }
-.ruleList .groupHeading { margin: -4px -4px 4px; }
-.ruleRow { display: flex; align-items: center; border-radius: 5px; }
-.ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow { background: color-mix(in srgb, var(--pt-fill) 60%, transparent); }
-.ruleRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.ruleRow:has(> .ruleChoice[aria-current]) { background: var(--pt-selected); outline: 1px solid var(--pt-border-strong); outline-offset: -1px; }
+.ruleRow { display: flex; align-items: center; border-radius: var(--dsw-radius-sm, 8px); }
+.ruleRow:hover { background: var(--pt-hover); }
+.ruleRow:has(> .ruleChoice[aria-current]) {
+  background: color-mix(in srgb, var(--pt-condition) 12%, var(--pt-floating-panel));
+  color: color-mix(in srgb, var(--pt-condition) 85%, var(--pt-text));
+}
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 36px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 0; }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
-.ruleDisambiguator { display: block; font-size: 12px; line-height: 16px; color: var(--pt-muted); white-space: normal; overflow-wrap: anywhere; }
-.ruleList .ruleChoice small { font-size: 11px; line-height: 16px; }
+.ruleTitle { display: grid; min-inline-size: 0; gap: 1px; }
+.ruleTitle strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ruleChoice[aria-current] strong { font-weight: 600; }
+.ruleSource { font: 400 12px/16px var(--dsw-font-family, system-ui, sans-serif); color: var(--pt-muted); overflow-wrap: anywhere; }
+.ruleList .ruleChoice small { font-size: 12px; line-height: 18px; }
 .ruleList .ruleChoice small[data-unsaved] { color: var(--pt-warn); }
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }
 .ruleList .ruleChoice small[data-enabled=true]::before { border-color: var(--pt-success); background: var(--pt-success); }
 .ruleChoice small { min-inline-size: 0; overflow-wrap: anywhere; color: var(--pt-muted); }
-.groupHeading:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .moduleSettingsList .ruleChoice:hover { background: var(--pt-hover); }
 .moduleSettingsList .ruleChoice[aria-current] { background: var(--pt-selected); border-color: var(--pt-border-strong); }
 .ruleMove, .ruleWinner { display: grid; place-items: center; flex: none; inline-size: 27px; block-size: 28px; padding: 0; border: 0; border-radius: 4px; color: var(--pt-muted); background: transparent; font: inherit; cursor: pointer; }
@@ -467,6 +457,9 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .ruleRow:not(:hover, :focus-within, :has([aria-current])) .ruleMove { opacity: 0; }
+}
 @media (pointer: coarse) {
   .ruleLayerFilter select, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }
   .ruleList :is(.ruleMove, .ruleWinner, .ruleChoice) { min-block-size: 44px; }
@@ -474,7 +467,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .ruleCanvas { display: grid; position: relative; gap: 12px; min-width: 0; }
 .ruleCanvas[data-node-open] > .steps, .ruleCanvas:not([data-node-open]) > .ruleProperties { display: none; }
-.ruleProperties { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.ruleProperties { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .ruleProperties > div { align-self: stretch; min-width: 0; }
 .canvasLibrary { padding: 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-2); max-block-size: 24rem; overflow: auto; }
 .canvasLayout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
@@ -575,7 +568,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .surfaceSwitchRow { display: inline-flex; align-items: center; gap: 8px; min-width: 0; width: max-content; max-width: 100%; }
 .surfaceSwitchRow > span { min-width: 0; overflow-wrap: anywhere; }
 .visibilityOptions { display: grid; gap: 8px; padding-block-start: 8px; border-block-start: 0.5px solid var(--pt-border); }
-.visibilityOptions > small, .toolNames > small { display: block; color: var(--pt-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.visibilityOptions > small { display: block; color: var(--pt-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .visibilityOptions .surfaceSwitchRow { width: 100%; justify-content: space-between; min-height: 28px; }
 .surfaceColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
 .surfaceColumns input[aria-labelledby] { min-inline-size: 0; padding-inline: 8px; }
@@ -671,22 +664,24 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .canvasLibrary > * { flex: 0 0 auto; min-inline-size: 0; max-inline-size: 100%; }
 .canvasLibrary > .libraryBody { flex: 1 1 auto; }
 .libraryItem { display: flex; gap: 8px; align-items: center; inline-size: 100%; min-block-size: 30px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; }
-.libraryItem:nth-child(odd) { background: var(--pt-fill); }
 .libraryItem:hover { background: var(--pt-hover); }
-.libraryItem[aria-pressed=true] { background: var(--pt-selected); color: var(--pt-text); }
+.libraryItem[aria-pressed=true] { background: color-mix(in srgb, var(--pt-condition) 12%, var(--pt-floating-panel)); color: var(--pt-condition); }
 .librarySection button:focus-visible, .libraryItem:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .libraryIcon { display: grid; place-items: center; flex: none; inline-size: 16px; color: var(--pt-muted); }
 .conditionMark { inline-size: 9px; block-size: 9px; border: 1px solid currentColor; rotate: 45deg; }
 .canvasLibrary .libraryItem strong { font-weight: 400; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.ruleProperties .inspectorHeading h3 { font-size: 15px; font-weight: 600; line-height: 21px; }
-.ruleProperties .inspectorHeading small { font-size: 12px; line-height: 17px; }
-.ruleProperties .inspectorHeading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.inspectorHeading { display: flex; flex: none; align-items: flex-start; justify-content: space-between; inline-size: 100%; gap: 8px; padding: 2px 2px 10px; border-block-end: 0.5px solid var(--pt-border); }
-.inspectorHeading > div { min-inline-size: 0; max-block-size: 4rem; overflow: auto; overscroll-behavior: contain; }
+.ruleProperties .inspectorHeading h3 { min-inline-size: 0; margin: 0; font: 600 15px/21px var(--dsw-font-family, system-ui, sans-serif); }
+.ruleProperties .inspectorHeading small { min-inline-size: 0; flex: 0 1 auto; max-inline-size: 52%; font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
+.ruleProperties .inspectorHeading span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ruleProperties .inspectorHeading :is(h3, small):focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
+.ruleProperties .inspectorHeading > div { display: flex; align-items: baseline; gap: 8px; }
+.inspectorHeading { display: flex; flex: none; align-items: center; justify-content: space-between; inline-size: 100%; gap: 8px; padding: 0 2px 8px 4px; border-block-end: 0.5px solid var(--pt-border); }
+.inspectorHeading > div { min-inline-size: 0; }
 .ruleProperties .inspectorBody { min-block-size: 64px; }
 
 .connections {
   flex: none;
+  --direction: var(--pt-condition);
   max-block-size: min(35%, 17rem);
   min-block-size: 40px;
   overflow: auto;
@@ -695,14 +690,15 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   border-block-end: 0.5px solid var(--pt-border);
 }
 .connections section {
-  --direction: light-dark(#007b9a, #56cff2);
   display: grid;
   grid-template-columns: minmax(4.5em, max-content) minmax(0, 1fr);
-  align-items: baseline;
+  align-items: center;
   gap: 2px 6px;
 }
 .connections section button { grid-column: 2; }
-.connections [data-direction=incoming] { --direction: light-dark(#7342c4, #bd9eff); }
+.connections [data-link=then] { --direction: var(--pt-then); }
+.connections [data-link=else] { --direction: var(--pt-else); }
+.connections [data-link=order] { --direction: var(--pt-order); }
 .connections section + section { margin-block-start: 4px; }
 .connections h4 { margin: 0 0 0 4px; color: var(--pt-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
 .connections button {
@@ -768,13 +764,12 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { inline-size: auto; }
 .inspectorBody :is(input, textarea, button[aria-haspopup]):focus-visible { outline-offset: 0; }
 .inspectorBody .fields textarea { min-block-size: 5rem; }
-.inspectorBody textarea.inspectorPrompt { min-block-size: 6.5rem; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
+.inspectorBody textarea.inspectorPrompt { min-block-size: 5rem; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
 @media (pointer: fine) {
   .inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { min-block-size: 28px; }
   .inspectorBody .fieldRow > :is(button[aria-haspopup=listbox], input[aria-labelledby]) { min-block-size: 32px; }
   .fieldRow [role=radiogroup] > label { min-block-size: 26px; }
 }
-.inspectorHeading h3 { margin: 0; overflow-wrap: anywhere; }
 .inspectorHeading small { display: block; overflow-wrap: anywhere; color: var(--pt-muted); }
 .inspectorHeading button { flex: none; }
 .inspectorBody > div:empty { display: none; }
@@ -787,7 +782,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .propertySummary[open]:not(.toolNames) > summary svg { transform: rotate(180deg); }
 .toolNames { padding-block-start: 4px; color: var(--pt-text); }
 .toolNames summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
-.toolNames > :is(button, small) { margin-block-start: 4px; }
+.toolNames > button { margin-block-start: 4px; }
 .toolNames summary svg { flex: none; color: var(--pt-muted); }
 .toolNames:not([open]) > summary svg { transform: rotate(-90deg); }
 .toolNames[open] :is(button, input) { scroll-margin-block-start: 3rem; }
