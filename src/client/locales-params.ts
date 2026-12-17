@@ -6,8 +6,8 @@ export const PARAMS_ZH = {
   'param.saveFailed': '参数保存失败：{reason}',
   'param.publishFailed': '参数发布重试失败：{reason}',
   'param.pathHint': '路径提示',
-  'param.instructionHint.hint': '关闭时保留官方全文注入；开启后将晋升后待注入的指令转为路径阅读提示，已有历史正文不变。默认主会话与子代理首轮均保留全文，成功压缩后重新开始。其他启用模块的设置独立生效。',
-  'param.kindHint': '自定义工具类型可填 {kinds}。按回车添加。',
+  'param.instructionHint.hint': '关闭时注入全文。开启后，晋升后的待注入指令改用路径提示，历史不变。主会话与子代理默认首轮保留全文，成功压缩后重新计轮。各模块独立生效。',
+  'param.kindHint': '可选 {kinds}。按回车添加。',
   'param.approval': '执行前审批',
   'param.addKind': '添加',
   'param.removeKind': '移除 {tag} 的审批要求',
@@ -15,14 +15,14 @@ export const PARAMS_ZH = {
   'param.executable': '程序路径',
   'param.autoDetect': '自动查找 Bash',
   'param.defaultValue': '默认值',
-  'param.timeoutMs': '超时时间',
+  'param.timeoutMs': '超时',
   'param.positiveInteger': '必须是正整数',
   'param.maxOutputBytes': '输出上限',
   'param.milliseconds': '毫秒',
   'param.bytes': '字节',
   'param.promotionTrigger': '晋升触发',
 
-  'param.hint': '{param}：{label}。空文本/列表回落模块默认；保存后用于后续 generation。',
+  'param.hint': '{label}（{param}）。空文本或空列表沿用模块默认值。保存后用于后续生成。',
   'param.inheritPresetDefault': '继承',
   'param.option.either': '工具调用或助手消息',
   'param.option.tool-call': '工具调用',
@@ -47,10 +47,10 @@ export const PARAMS_ZH = {
   'modules.layer.asset': '模块资产',
   'modules.layer.remove': '移除',
   'modules.layer.removeTitle': '移除「{id}」能力？',
-  'modules.layer.removeDesc': '从该模块移除该能力：模块声明与行配置一起移除，它的参数不再生效；其他能力与本层配置不受影响。',
+  'modules.layer.removeDesc': '将移除本模块的能力声明和行配置，相关参数失效。其他能力和本层配置不变。',
 
   'declare.add': '添加{name}',
-  'declare.createHint': '该模块尚未声明这一节；用下面的编辑器创建第一项并保存，服务端随即建立声明。',
+  'declare.createHint': '保存首项后自动声明。',
 }
 
 export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
@@ -59,8 +59,8 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'param.saveFailed': 'Failed to save parameters: {reason}',
   'param.publishFailed': 'Failed to retry parameter publication: {reason}',
   'param.pathHint': 'Path hint',
-  'param.instructionHint.hint': 'Off preserves full official instruction injection. On converts pending instructions to path hints after promotion, without rewriting history. By default, both main sessions and subagents retain full text on the first request and restart after successful compaction. Other enabled modules apply their own settings independently.',
-  'param.kindHint': 'Custom tool types include {kinds}. Press Enter to add.',
+  'param.instructionHint.hint': 'Off inserts full text. After promotion, enabled modules replace pending instructions with path hints. History stays intact. Main sessions and subagents default to full text on the first turn and restart after successful compaction. Modules apply independently.',
+  'param.kindHint': 'Choose from {kinds}. Press Enter to add.',
   'param.approval': 'Approval',
   'param.addKind': 'Add',
   'param.removeKind': 'Remove approval requirement for {tag}',
@@ -75,7 +75,7 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'param.bytes': 'bytes',
   'param.promotionTrigger': 'Promotion trigger',
 
-  'param.hint': '{param}: {label}. Empty text or list falls back to the module default; used for later generations once saved.',
+  'param.hint': '{label} ({param}). Empty text or lists use the module default. Applies to future generations after saving.',
   'param.inheritPresetDefault': 'Inherit module default',
   'param.option.either': 'Tool call or assistant message',
   'param.option.tool-call': 'Tool call',
@@ -100,8 +100,8 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.layer.asset': 'Module assets of this layer',
   'modules.layer.remove': 'Remove capability',
   'modules.layer.removeTitle': 'Remove the "{id}" capability?',
-  'modules.layer.removeDesc': 'Removes this capability from its module: the module declaration and its row config go away and its parameters stop applying; other capabilities and this layer configs are unaffected.',
+  'modules.layer.removeDesc': 'Removes the declaration and row settings from this module. Its parameters stop applying. Other capabilities and layer settings stay unchanged.',
 
   'declare.add': 'Add {name}',
-  'declare.createHint': 'This module does not declare this section yet; create the first item in the editor below and save — the server then establishes the declaration.',
+  'declare.createHint': 'Saving the first item declares this section.',
 }

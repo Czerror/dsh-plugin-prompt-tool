@@ -74,7 +74,7 @@ export function PreStepPanel(props: {
                   <dt>{t('diagnostics.action')}</dt><dd>{actionId}</dd>
                   <dt>{t('diagnostics.channel')}</dt><dd>agent/pre-step</dd>
                 </dl>
-                <p className={css.explanation}>{t(`diagnostics.reason.${result}`)}</p>
+                {result !== 'included' && <p className={css.explanation}>{t(`diagnostics.reason.${result}`)}</p>}
                 {onLocate && <Button ref={button} className={css.jump} variant="outline"
                   aria-label={`${t('diagnostics.jump')} ${moduleId} / ${ruleId} / ${actionId} / agent/pre-step`}
                   onClick={() => onLocate({ moduleId, ruleId, actionId, channel: 'agent/pre-step', preStep: { sessionId, query, view } })}>

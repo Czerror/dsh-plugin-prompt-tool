@@ -55,7 +55,7 @@
 .details dt { color: var(--pt-muted); }
 .details dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .explanation { margin: 0; font-size: 12px; line-height: 18px; color: var(--pt-muted); overflow-wrap: anywhere; }
-.batch .jump { justify-self: end; color: var(--pt-text); border-color: var(--pt-border-strong); }
+.batch .jump { grid-column: 2; justify-self: end; color: var(--pt-text); border-color: var(--pt-border-strong); }
 @media (pointer: coarse) {
   .batch .fold > .summary, .filters input[type=search], .batch .jump { min-block-size: 44px; }
 }

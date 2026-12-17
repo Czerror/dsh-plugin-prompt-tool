@@ -7,7 +7,7 @@ import styles from '../../ui/controls.module.css'
 
 export function ModulePersonaCard(props: { t: PromptToolTranslate; action: RuleAction; disabled?: boolean; onChange: (action: RuleAction) => void }): ReactNode {
   const { t, action, disabled } = props
-  const id = useId()
+  const inheritanceHint = useId()
   const patch = (field: string, value: string | number | boolean | undefined): void => {
     const next = { ...action }
     if (value === undefined) delete next[field]
@@ -15,7 +15,7 @@ export function ModulePersonaCard(props: { t: PromptToolTranslate; action: RuleA
     props.onChange(next)
   }
   return <div className={styles.configForm} data-persona-action={action.id}>
-    <FormField label={t('persona.identity.label')} hint={t('persona.identity.hint')}>
+    <FormField label={t('persona.identity.label')} hintMode="tooltip" hint={t('persona.identity.hint')}>
       <MenuSelect compact ariaLabel={t('persona.identity.label')} disabled={disabled} value={String(action.stripDefaultIdentity ?? '')}
         options={[{ value: '', label: t('persona.identity.keep') }, { value: 'preset', label: t('persona.identity.preset') }, { value: 'harness', label: t('persona.identity.harness') }]}
         onChange={value => patch('stripDefaultIdentity', value || undefined)} />
@@ -30,12 +30,12 @@ export function ModulePersonaCard(props: { t: PromptToolTranslate; action: RuleA
         value={action[field] === undefined ? 'inherit' : 'custom'}
         options={[{ value: 'inherit', label: t('persona.inherit') }, { value: 'custom', label: t('persona.custom') }]}
         onChange={value => patch(field, value === 'inherit' ? undefined : '')} />
-      <textarea className={styles.configTextarea} aria-label={t(`persona.${field}.aria`)} aria-describedby={`${id}-${field}-hint`} spellCheck={false}
+      <textarea className={styles.configTextarea} aria-label={t(`persona.${field}.aria`)} aria-describedby={inheritanceHint} spellCheck={false}
         value={String(action[field] ?? '')} readOnly={disabled || action[field] === undefined}
         placeholder={action[field] === undefined ? t('persona.inheritedText', { field: t(`persona.${field}.label`) }) : undefined}
         onChange={event => patch(field, event.target.value)} />
-      <p id={`${id}-${field}-hint`} className={styles.configFieldHint}>{t(`persona.${field}.hint`)}</p>
     </FormField>)}
+    <p id={inheritanceHint} className={styles.configFieldHint}>{t('persona.inheritanceHint')}</p>
     {(['complete', 'includeRuntimeContext'] as const).map(field => {
       const key = field === 'complete' ? 'complete' : 'runtimeContext'
       return <FormField key={field} label={t(`persona.${key}.label`)} hint={t(`persona.${key}.hint`)}>
