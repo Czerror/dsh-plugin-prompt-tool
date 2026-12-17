@@ -9,6 +9,9 @@ export function triggerLabel(t: PromptToolTranslate, name: string): string {
 export function ruleFieldOptions(t: PromptToolTranslate, kind: string, field: string, options?: Record<string, string[]>): { value: string; label: string }[] | undefined {
   const values = field === 'waterfallPosition' ? ['default', 'outermost'] : options?.[field]
   return values?.map(value => {
+    if (kind === 'phase' && field === 'promoteOn' && (value === 'tool-call' || value === 'assistant-message' || value === 'either')) {
+      return { value, label: t(`param.option.${value}`) }
+    }
     const name = kind === 'count' && field === 'of' && value === 'turn' ? 'turn-count'
       : kind === 'variable' && field === 'scope' && value === 'session' ? 'session-variable' : value
     const key = `triggers.option.${name}` as PromptToolLocaleKey

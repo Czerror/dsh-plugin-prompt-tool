@@ -73,7 +73,7 @@ export function InstructionFileInspector({ store, t, config, renderInstructionSe
       <span className={css.fileStatus} role="status" aria-atomic="true">{status}</span>
       {isReadOnly && <Button ref={reloadButton} icon data-action-hint="" aria-label={t('card.reloadFile')} disabled={config.contentSaving}
         onClick={() => { if (config.contentDirty) setConfirmReload(true); else void store.reloadInstructionFile(fileId) }}><IconRefreshOutlineRegular /></Button>}
-      {!isReadOnly && config.contentDirty && config.contentMessage && <Button icon data-action-hint="" aria-label={t('workspace.retry')} disabled={config.contentSaving}
+      {!isReadOnly && config.contentDirty && config.contentMessage && <Button icon data-action-hint="" aria-label={t('rules.retrySave')} disabled={config.contentSaving}
         onClick={autosave.flush}><IconRefreshOutlineRegular /></Button>}
     </div>
     {controlled && <p>{t('card.agentControl', { rules: config.agentControl?.controlRules.length ? ' · ' + config.agentControl.controlRules.join(', ') : '' })}</p>}
