@@ -143,7 +143,7 @@ button.canvasSaveState { justify-self: start; border: 0; padding: 2px 0; min-blo
 button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
 .canvasSaveState[data-clean]::before { background: var(--pt-success); }
 .commandCluster { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; min-block-size: 44px; max-inline-size: 100%; margin-inline-start: auto; padding: 4px 6px; }
-.ruleEnable { display: inline-flex; align-items: center; gap: 6px; padding-inline: 4px 6px; min-block-size: 28px; white-space: nowrap; cursor: pointer; }
+.ruleEnable { display: inline-flex; align-items: center; padding-inline: 4px; min-block-size: 32px; cursor: pointer; }
 .ruleEnable:has(button:disabled) { cursor: default; }
 .headerActions::after { content: ""; block-size: 18px; margin-inline-end: 4px; border-inline-end: 0.5px solid var(--pt-border); }
 .commandCluster .compactCommand { min-inline-size: 34px; min-block-size: 32px; }
@@ -275,7 +275,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   .canvasIdentity { padding-inline: 6px; }
   .canvasIdentity > span { padding-inline-start: 6px; }
   .commandCluster { padding-inline: 4px; }
-  .ruleEnable { gap: 4px; padding-inline: 2px; }
+  .ruleEnable { padding-inline: 2px; }
   @media (pointer: coarse) {
     .canvasTopbar { --panel-nav-width: 238px; }
     .contextCluster, .commandCluster { min-block-size: 54px; }
@@ -286,11 +286,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 @container rule-workspace (680px <= width < 760px) {
   .headerActions::after { display: none; }
-  @media (pointer: coarse) {
-    .ruleEnable { display: grid; justify-items: center; }
-    .ruleEnable > button { grid-area: 1 / 1; align-items: start; padding-block-start: 2px; }
-    .ruleEnable > span { grid-area: 1 / 1; align-self: end; pointer-events: none; }
-  }
 }
 @container rule-workspace (width < 680px) and (width < 43rem) {
   .canvasTopbar { flex-direction: column; align-items: stretch; gap: 4px; }

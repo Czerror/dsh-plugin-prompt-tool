@@ -15,7 +15,7 @@ export const CARDS_ZH = {
   'customTools.saveFailed': '保存失败',
   'customTools.saved': '已保存 {count} 个工具',
   'customTools.duplicateId': '工具 id 已存在：{id}',
-  'customTools.templateInserted': '已插入工具模板 {id}',
+  'customTools.templateInserted': '已添加工具 {id}',
 
   'toolEditor.params.label': '工具参数',
   'toolEditor.params.empty': '暂无参数',
@@ -192,7 +192,7 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
   'customTools.saveFailed': 'Save failed',
   'customTools.saved': 'Saved {count} tools.',
   'customTools.duplicateId': 'Tool id already exists: {id}',
-  'customTools.templateInserted': 'Inserted tool template {id}',
+  'customTools.templateInserted': 'Added tool {id}',
 
   'toolEditor.params.label': 'Tool parameters',
   'toolEditor.params.empty': 'No parameters',

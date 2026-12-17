@@ -216,7 +216,7 @@ export function RuleCard(props: {
   const feedback = ruleFeedback(draft, editor, t)
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const dirty = rulesDirty(draft, entry.key)
-  const enableRuleLabel = t('rules.enableRuleLabel')
+  const ruleEnabled = rule.enabled !== false
   const fieldsPending = hasRuleFields(draft, entry.key)
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
     : draft.busy === 'save' && !feedback.publication ? t('rules.saving')
@@ -316,12 +316,13 @@ export function RuleCard(props: {
       </div>
       <div className={css.commandCluster}>
         <span className={css.headerActions} data-rule-header-actions>
-          <label className={css.ruleEnable}>
-            <AutoSaveSelection.Provider value={undefined}><Switch label={enableRuleLabel} checked={rule.enabled !== false} disabled={disabled || fieldsPending} onChange={enabled => {
-              patch({ enabled }); void editor.submitRule(entry.key, enabled ? { activateRuleId: rule.id } : {}).then(() => { if (enabled) props.onActivate?.() })
-            }} /></AutoSaveSelection.Provider>
-            <span>{t('configs.batch.enableVisible')}</span>
-          </label>
+          <HintTooltip label={t(ruleEnabled ? 'rules.switchOn' : 'rules.switchOff')}>
+            <label className={css.ruleEnable}>
+              <AutoSaveSelection.Provider value={undefined}><Switch label={t('rules.enableRuleLabel')} checked={ruleEnabled} disabled={disabled || fieldsPending} onChange={enabled => {
+                patch({ enabled }); void editor.submitRule(entry.key, enabled ? { activateRuleId: rule.id } : {}).then(() => { if (enabled) props.onActivate?.() })
+              }} /></AutoSaveSelection.Provider>
+            </label>
+          </HintTooltip>
         </span>
         <Button icon className={css.compactCommand} aria-label={t('rules.ruleSettings')} data-action-hint=""
           aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>

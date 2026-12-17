@@ -35,6 +35,7 @@
 .group:is([hidden], :has(> .paramFields:empty)),
 .asset:is([hidden], :empty) { display: none; }
 
+.paramsTitle { margin: 2px 4px 0; font: 600 13px/18px var(--dsw-font-family, system-ui, sans-serif); }
 .groupTitle {
   margin: 0 0 8px;
   color: var(--dsw-alias-label-primary);

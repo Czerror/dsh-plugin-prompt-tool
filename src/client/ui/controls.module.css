@@ -208,7 +208,7 @@
 .templateCreate [role=alert] { flex-basis: 100%; }
 .templateGroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .templateGroup + .templateGroup { margin-block-start: 12px; }
-.templateGroup h3 { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.templateGroup h3, .builtinHeading { margin: 4px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .templateGroup .templateModalItem { gap: 1px; padding: 7px 9px; }
 .templateModalItem.templateTarget {
   display: grid;

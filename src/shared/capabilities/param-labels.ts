@@ -22,10 +22,10 @@ export const PARAM_LABELS_ZH = {
   'param.gitBashMaxOutputBytes': 'Git Bash 最大输出字节数',
   'param.instructionHintPromoteOn': '指令提示晋升触发',
   'param.instructionHintIncludeSubagents': '指令提示包含子代理',
-  'param.instructionHintProjectTemplate': '项目文件提示模板',
-  'param.instructionHintGlobalTemplate': '全局文件提示模板',
-  'param.instructionHintSuffixTemplate': '附加提示模板',
-  'param.instructionHintMessageTemplate': '消息提示模板',
+  'param.instructionHintProjectTemplate': '项目文件提示文本',
+  'param.instructionHintGlobalTemplate': '全局文件提示文本',
+  'param.instructionHintSuffixTemplate': '附加提示文本',
+  'param.instructionHintMessageTemplate': '消息提示文本',
 } satisfies Record<`param.${EngineParamKey}`, string>
 
 export const PARAM_LABELS_EN: Record<keyof typeof PARAM_LABELS_ZH, string> = {
@@ -50,8 +50,8 @@ export const PARAM_LABELS_EN: Record<keyof typeof PARAM_LABELS_ZH, string> = {
   'param.gitBashMaxOutputBytes': 'Git Bash maximum output bytes',
   'param.instructionHintPromoteOn': 'Instruction hint promotion trigger',
   'param.instructionHintIncludeSubagents': 'Include subagents in instruction hints',
-  'param.instructionHintProjectTemplate': 'Project file hint template',
-  'param.instructionHintGlobalTemplate': 'Global file hint template',
-  'param.instructionHintSuffixTemplate': 'Appended hint template',
-  'param.instructionHintMessageTemplate': 'Message hint template',
+  'param.instructionHintProjectTemplate': 'Project file hint text',
+  'param.instructionHintGlobalTemplate': 'Global file hint text',
+  'param.instructionHintSuffixTemplate': 'Appended hint text',
+  'param.instructionHintMessageTemplate': 'Message hint text',
 }

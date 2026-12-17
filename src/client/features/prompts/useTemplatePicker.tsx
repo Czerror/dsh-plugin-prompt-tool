@@ -32,15 +32,17 @@ export function useTemplateCreate(props: {
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [])
 
+  const catalogTitle = (tools: boolean) => t(tools ? 'templates.group.tools' : 'templates.aria')
   const openPicker = async (anchor: HTMLButtonElement, moduleId?: string) => {
     anchor.focus({ preventScroll: true })
     setPicker(moduleId === undefined ? { kind: 'rules' } : { kind: 'tools', moduleId })
     if (catalog) return
+    const name = catalogTitle(moduleId !== undefined)
     const result = await bridgeCall(t, 'templates')
     if (!result.ok) {
-      store.showNotice('error', t('templates.loadFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
+      store.showNotice('error', t('templates.loadFailed', { name, reason: result.message ?? t('store.bridgeUnavailable') }))
     } else if (!Array.isArray(result.value?.templates) || !Array.isArray(result.value.toolTemplates)) {
-      store.showNotice('error', t('templates.emptyList'))
+      store.showNotice('error', t('templates.emptyList', { name }))
     } else setCatalog(result.value)
   }
 
@@ -97,7 +99,7 @@ export function useTemplateCreate(props: {
         return request === generation.current ? moduleId : undefined
       }}
       onClose={() => { generation.current++; setPicker(undefined) }} />
-    : picker && <TemplatePicker t={t}
+    : picker && <TemplatePicker t={t} title={catalogTitle(picker.kind === 'tools')}
       templates={picker.kind === 'rules' && catalog ? catalog.templates.filter(template =>
         INJECTION_POINT_ORDER.includes(template.spec.layer ?? 'pre-step')) : []}
       toolTemplates={picker.kind === 'tools' ? catalog?.toolTemplates : undefined}

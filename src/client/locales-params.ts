@@ -33,7 +33,8 @@ export const PARAMS_ZH = {
   'modules.group.instruction-hint': '指令路径提示',
   'modules.group.tool-git-bash': 'Git Bash',
 
-  'modules.addTemplates': '添加注入模板',
+  'modules.addTemplates': '添加内置规则',
+  'modules.params': '模块参数',
   'modules.addCapability': '添加能力',
   'modules.group.str-replace-editor': '编辑器',
   'modules.group.tool-config-engine': '工具配置',
@@ -85,7 +86,8 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.group.instruction-hint': 'Instruction path hints',
   'modules.group.tool-git-bash': 'Git Bash',
 
-  'modules.addTemplates': 'Add injection template',
+  'modules.addTemplates': 'Add built-in rule',
+  'modules.params': 'Module parameters',
   'modules.addCapability': 'Add capability',
   'modules.group.str-replace-editor': 'Editor',
   'modules.group.tool-config-engine': 'Tool config',

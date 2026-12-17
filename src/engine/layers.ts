@@ -190,7 +190,7 @@ function officialChannelText(text: string, label: string, registry: Pick<Registr
   const result = stripUnresolvedRefs(rewriteOfficialAliases(text, registry.alias), registry.registered)
   if (result.stripped.length > 0) {
     const samples = [...new Set(result.stripped)].slice(0, 3).join(' ')
-    warnOnce(`${name}: ${label} 剥离了 ${result.stripped.length} 处无法解析的引用（${samples}）——请在模板变量里登记，或改用本项目宏语法 {{roll::1d6}}`)
+    warnOnce(`${name}: ${label} 剥离了 ${result.stripped.length} 处无法解析的引用（${samples}）——请在「模块变量」中登记，或改用本项目宏语法 {{roll::1d6}}`)
   }
   return result.text
 }
