@@ -7,7 +7,7 @@ import { canEditModule, moduleDeclares } from '../../../data/module-subject.ts'
 import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } from '../../../locales.ts'
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
 import { Button } from '../../../ui/Button.tsx'
-import { IconTrashOutlineRegular } from '../../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconTrashOutlineRegular } from '../../../ui/icons.tsx'
 import { PublicationNotice } from '../../../ui/PublicationNotice.tsx'
 import { EngineParamField, EngineParamFields, editorGroupSearchText } from '../../../features/modules/EngineParamFields.tsx'
 import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModuleList.tsx'
@@ -37,28 +37,23 @@ type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
   & ModuleActionsPort & NoticePort & ModelsPort & HostApiPort
 
 
-function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string; compact: boolean }): ReactNode {
-  const { store, t, moduleId, capabilityId, compact } = props
+function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
+  const { store, t, moduleId, capabilityId } = props
   const [confirming, setConfirming] = useState(false)
   const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const editable = canEditModule(store.fields, store.meta.modules, moduleId)
-  const remove = {
-    ref: buttonRef,
-    'aria-label': t('modules.layer.removeTitle', { id: capabilityId }),
-    onClick: () => setConfirming(true),
-  }
+  const removeTitle = t('modules.layer.removeTitle', { id: capabilityId })
   return (
     <li className={css.capabilityRow} data-layer-capability={capabilityId} data-action-hint={capabilityId} tabIndex={0}>
       <span>{capabilityLabel(capabilityId, t)}</span>
-      {editable && (compact
-        ? <Button {...remove} icon data-danger data-action-hint=""><IconTrashOutlineRegular /></Button>
-        : <Button {...remove} variant="outline" size="md" data-danger>{t('modules.layer.remove')}</Button>)}
+      {editable && <Button icon ref={buttonRef} data-danger aria-label={removeTitle} data-action-hint={t('modules.layer.remove')}
+        onClick={() => setConfirming(true)}><IconTrashOutlineRegular /></Button>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         onRetry={() => { void store.retryModuleCapability(moduleId).then((result) => setPublication(result.publication)) }} />
       {confirming && (
         <ConfirmDialog
-          title={t('modules.layer.removeTitle', { id: capabilityId })}
+          title={removeTitle}
           description={t('modules.layer.removeDesc')}
           confirmLabel={t('toolEditor.confirmRemove')}
           cancelLabel={t('toolEditor.cancel')}
@@ -141,7 +136,7 @@ function LayerSettingsContent(props: {
     <section className={css.group} data-layer-capabilities={layer} aria-label={t('modules.layer.assembled')}>
       <h4 className={css.groupTitle}>{t(toolPipeline ? 'modules.layer.declaredTools' : 'modules.layer.assembled')}</h4>
       <ul className={css.capabilities}>{capabilities.filter(card => matches(card.id)).map(({ id, kind }) => {
-        if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} compact={toolPipeline} />
+        if (kind !== 'catalogCapability') return <LayerCapabilityRow key={id} store={store} t={t} moduleId={moduleId} capabilityId={id} />
         const definition = byLegacy.get(id)
         return <li key={id} className={css.capabilityRow} data-layer-capability={id}
           tabIndex={definition ? 0 : undefined} data-action-hint={definition?.use}>
@@ -155,18 +150,20 @@ function LayerSettingsContent(props: {
       {moduleSettings === undefined && <div className={css.actions}>
         <ModuleCapabilityCreateMenu store={store} t={t} layer={layer} moduleId={moduleId} excludeCapabilities={excluded} onCreated={props.onCreated} />
       </div>}
-      {pendingAdds.map((id) => (
-        <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
-          <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}</h4>
+      {pendingAdds.map(id => {
+        const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
+        const label = t('declare.add', { name })
+        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name}>
+          <h4 className={css.groupTitle}>{name}</h4>
           <p className={styles.configFieldHint}>{t('declare.createHint')}</p>
-          <Button size="sm" variant="outline" type="button" disabled={!canEdit}
+          <Button icon data-action-hint={label} disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
-            aria-label={`${t('declare.add', { name: t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset') })} · ${t('rules.source', { module: moduleId })}`}
+            aria-label={`${label} · ${t('rules.source', { module: moduleId })}`}
             onClick={() => setCreating(current => [...current, creatingKey(id)])}>
-            {t('declare.add', { name: t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset') })}
+            <IconAddOutlineRegular />
           </Button>
         </section>
-      ))}
+      })}
       {toolPipeline && capabilityList}
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}

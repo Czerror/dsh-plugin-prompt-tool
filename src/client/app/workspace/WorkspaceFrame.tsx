@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import type { ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
+import { HintTooltip } from '../../ui/HintTooltip.tsx'
+import { IconRefreshOutlineRegular } from '../../ui/icons.tsx'
 import ui from '../../ui/controls.module.css'
 import css from './PromptWorkspace.module.css'
 
@@ -22,7 +24,7 @@ export function WorkspaceFrame(props: {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) dismissSuccess()
       }}>
       <div className={css.surfaceContent} tabIndex={-1} data-workspace-page="features">
-        {loadFailed ? <div className={css.surfaceFeedback}><p role="status">{store.notice}</p><Button variant="outline" onClick={() => void store.load()}>{t('workspace.retry')}</Button></div>
+        {loadFailed ? <div className={css.surfaceFeedback}><p role="status">{store.notice}</p><HintTooltip label={t('workspace.retry')}><Button icon aria-label={t('workspace.retry')} onClick={() => void store.load()}><IconRefreshOutlineRegular /></Button></HintTooltip></div>
           : loadingInitial ? <div className={css.surfaceFeedback} role="status" aria-busy="true">{t('app.loading')}</div> : props.children}
       </div>
     </main>

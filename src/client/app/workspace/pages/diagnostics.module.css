@@ -1,14 +1,7 @@
-.card { display: grid; gap: 6px; min-inline-size: 0; container-type: inline-size; }
+.card { display: grid; gap: 6px; min-inline-size: 0; }
 .header { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
 .header h2 { margin: 0; color: var(--pt-text); font: 600 14px/20px var(--dsw-font-family, system-ui, sans-serif); }
 .stamp { min-inline-size: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.header .run { margin-inline-start: auto; flex: none; padding: 0 8px; gap: 5px; color: var(--pt-text); background: var(--pt-fill); border-radius: var(--dsw-radius-sm, 8px); font-weight: 500; }
-.header .run:hover:not(:disabled) { background: var(--pt-selected); }
+.header .run { margin-inline-start: auto; }
 .notice { margin: 0; color: var(--pt-warn); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
-@container (width < 290px) {
-  .header { gap: 8px; }
-  .header .run { min-inline-size: 30px; }
-  .run span { display: none; }
-}
-.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
-@media (pointer: coarse) { .header .run { min-width: 44px; min-height: 44px; } }
+.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

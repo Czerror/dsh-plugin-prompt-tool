@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import css from './HintTooltip.module.css'
 import { fitHintTooltipPosition, type HintTooltipPosition } from './hint-tooltip-position.ts'
@@ -14,6 +14,7 @@ interface HintAnchorProps {
   onPointerMove?: PointerEventHandler
   onPointerLeave?: PointerEventHandler
   onPointerDown?: PointerEventHandler
+  onKeyDownCapture?: KeyboardEventHandler
   onFocus?: FocusEventHandler
   onBlur?: FocusEventHandler
   'aria-describedby'?: string
@@ -165,12 +166,20 @@ export function HintTooltip(props: HintProps): ReactNode {
     const element = bubble.current
     const rect = element.getBoundingClientRect()
     const source = delegatedTarget ?? anchor.current
-    const bar = source?.closest<HTMLElement>('[data-hint-below]')?.getBoundingClientRect()
-    const group = source?.closest<HTMLElement>('[role=group], [role=toolbar]')?.getBoundingClientRect()
-    const box = bar ? source?.getBoundingClientRect() : group
-    const fitted = fitHintTooltipPosition(box && (bar || box.height <= 64)
-      ? { kind: 'focus', below: !!bar, left: box.left, right: box.right, top: bar?.top ?? box.top, bottom: bar?.bottom ?? box.bottom }
-      : position, rect, { width: window.innerWidth, height: window.innerHeight })
+    const bounds = source?.closest<HTMLElement>('[data-hint-below], [data-hint-side], [role=group], [role=toolbar]')
+    const box = bounds?.getBoundingClientRect()
+    let placement = position
+    if (bounds && box && source) {
+      const target = source.getBoundingClientRect()
+      if (bounds.hasAttribute('data-hint-side')) {
+        placement = { kind: 'focus', sideY: (target.top + target.bottom) / 2, left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+      } else if (bounds.hasAttribute('data-hint-below')) {
+        placement = { kind: 'focus', below: true, left: target.left, right: target.right, top: box.top, bottom: box.bottom }
+      } else if (box.height <= 64) {
+        placement = { kind: 'focus', left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+      }
+    }
+    const fitted = fitHintTooltipPosition(placement, rect, { width: window.innerWidth, height: window.innerHeight })
     element.style.left = `${fitted.left}px`
     element.style.top = `${fitted.top}px`
   }, [position, label, delegatedTarget])
@@ -221,6 +230,10 @@ export function HintTooltip(props: HintProps): ReactNode {
     onPointerLeave: (event) => {
       source.props.onPointerLeave?.(event)
       if (!delegated) leave()
+    },
+    onKeyDownCapture: event => {
+      source.props.onKeyDownCapture?.(event)
+      if (event.key === 'Tab') pointerDownAt.current = 0
     },
     onPointerDown: (event) => {
       source.props.onPointerDown?.(event)

@@ -1,5 +1,7 @@
 .workspaceTheme, .templateModal, .templatePopover {
   --pt-text: var(--dsw-alias-label-primary);
+  --pt-group-bg: var(--dsw-alias-bg-base);
+  --pt-group-border: 1px solid var(--dsw-alias-border-l2);
   --pt-fill: color-mix(in srgb, var(--pt-text) 5%, var(--pt-panel, transparent));
   --pt-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--pt-text));
   --pt-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 60%, var(--pt-text));
@@ -203,29 +205,6 @@
 .rowGroup { min-width: 0; }
 
 .moduleNameEditor { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; gap: 4px; }
-.moduleIconButton {
-  position: relative;
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  border: 0;
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: 8px;
-  padding: 6px;
-  background: none;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-.moduleIconButton:hover:not(:disabled, [aria-disabled=true]) {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-.moduleIconButton:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
-
 .configEnable {
   display: inline-flex;
   position: relative;
@@ -491,7 +470,6 @@
   :is(.inlineTags, .tagList) .tagInputField { min-width: min(44px, 100%); min-height: 44px; }
   .configInput,
   .directoryInput { min-width: 44px; height: 44px; min-height: 44px; }
-  .moduleIconButton,
   .tagChipRemove,
   .dialogClose,
   .configEnable,

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { IconAddOutlineRegular, IconClearListOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import type { ModuleVariableScope } from '../../../shared/module-variables.ts'
@@ -75,18 +76,18 @@ export function TemplateVariablesModuleCard(props: {
             }} />
           </HintTooltip>}
           <span className={css.variableActions}>
-            <Button ref={addRef} variant="outline" disabled={disabled} onClick={() => {
+            <Button ref={addRef} icon aria-label={t('variables.add')} data-action-hint="" disabled={disabled} onClick={() => {
               const row = variableRow()
               props.setTemplateVariables([...rows, row])
               focusRow(row)
-            }}>{t('variables.add')}</Button>
-            {count > 0 && <Button ref={deleteRef} variant="outline" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}>{t('variables.clearAll')}</Button>}
+            }}><IconAddOutlineRegular /></Button>
+            {count > 0 && <Button ref={deleteRef} icon aria-label={t('variables.clearAll')} data-action-hint="" disabled={disabled} data-danger onClick={() => setConfirmingDelete(true)}><IconClearListOutlineRegular /></Button>}
           </span>
         </span>
       </header>
       {error && !publicationPending && <p role="alert" className={styles.configFieldError}>{error}</p>}
       <PublicationNotice publication={{ pending: publicationPending, error: publicationPending ? error : undefined }}
-        pendingLabel={t('publication.pending')} retryLabel={t('workspace.retry')} disabled={props.disabled}
+        pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} disabled={props.disabled}
         onRetry={() => { void props.retryPublication() }} />
       <div className={styles.moduleEmbeddedBody}>
         {scope === 'global' ? <p className={styles.configFieldHint}>{t('variables.globalHint')}</p> : <>
@@ -111,9 +112,9 @@ export function TemplateVariablesModuleCard(props: {
                     onChange={e => update({ ...row, name: e.target.value })} />
                   <TextInput aria-label={t('variables.valueAria')} value={value} spellCheck={false} placeholder={t('variables.valuePlaceholder')}
                     readOnly={disabled} onChange={e => update({ ...row, value: e.target.value })} />
-                  <Button variant="outline" data-danger disabled={disabled}
+                  <Button icon data-action-hint="" data-danger disabled={disabled}
                     aria-label={removeName ? t('variables.removeAria', { name: removeName }) : t('variables.removeDraftAria', { index: index + 1 })}
-                    onClick={() => remove(index)}>{t('variables.remove')}</Button>
+                    onClick={() => remove(index)}><IconTrashOutlineRegular /></Button>
                   {hint && <span id={hintId} role="alert" className={styles.configFieldError}>{hint}</span>}
                 </div>
               })}

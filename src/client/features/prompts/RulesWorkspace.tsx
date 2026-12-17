@@ -25,12 +25,15 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { ModulePickerCards } from '../modules/ModuleSwitcher.tsx'
 import type { ConfigPageBrowse, WorkspaceSidebar } from '../../app/workspace/workspace-browse-state.ts'
-import { IconChevronDownOutlineRegular, IconCloseFillRegular } from '../../ui/icons.tsx'
+import {
+  IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconClearFilterOutlineRegular, IconCloseFillRegular,
+  IconLocateOutlineRegular, IconRefreshOutlineRegular, IconUndoOutlineRegular,
+} from '../../ui/icons.tsx'
 import { ActivityIcon, BlocksIcon, LibraryBigIcon, ListChecksIcon, PanelLeftCloseIcon } from './canvas-sidebar-icons.tsx'
 import { InstructionFileInspector } from './InstructionFileInspector.tsx'
 import { InstructionCanvas, type CanvasInstructionFile } from './RuleCanvas.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
-import { RuleCard } from './RuleCard.tsx'
+import { RuleCard, RuleRetryActions } from './RuleCard.tsx'
 import { includeRule } from '../../data/rule-batch.ts'
 import { RuleBatchMenu } from './RuleBatchMenu.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
@@ -434,7 +437,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         return
       }
       selectedButton.current?.scrollIntoView({ block: 'nearest' })
-      const selector = focus.current === 'action' ? '[data-node-inspector] h3' : '[data-rule-id] [data-rule-drawer-trigger]'
+      const selector = focus.current === 'action' ? '[data-node-inspector] [role=heading]' : '[data-rule-id] [data-rule-drawer-trigger]'
       const target = workspace.current?.querySelector<HTMLElement>(selector)
       ;(target?.getClientRects().length ? target : detailHeading.current).focus({ preventScroll: true })
       focus.current = undefined
@@ -513,9 +516,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {enableError && <p role="alert" className={css.error}>{t('moduleSwitcher.notice.enableFailed', { reason: enableError })}</p>}
     {enableRefreshFailed && <p role="alert" className={css.error}>{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
-      <Button variant="outline" size="sm" disabled={modulePending || order.busy}
-        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(retryEnable) }}>{t('canvas.refresh')}</Button>}
-    <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} retryButtonLabel={t('publication.retryButton')}
+      <Button icon disabled={modulePending || order.busy}
+        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(retryEnable) }}><IconRefreshOutlineRegular /></Button>}
+    <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={modulePending || order.busy}
       onRetry={() => { void withEnableFocus(retryEnable) }} />
   </div>
@@ -603,7 +606,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
         </button> : t('rules.list')}
       </h2>
-      {!empty && !showReturn && view !== 'all' && <Button onClick={resetFilters}>{t('rules.clearFilters')}</Button>}
+      {!empty && !showReturn && view !== 'all' && <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>}
       {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
@@ -632,13 +635,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>
     {showReturn && <div className={css.scopeFeedback}>
       <span>{t('rules.outsideFilter')}</span>
-      <Button variant="outline" onClick={() => {
+      <Button icon data-action-hint="" aria-label={t(created.current === selected.key ? 'rules.showCreated' : 'rules.returnCurrent')} onClick={() => {
         clearFilters()
         created.current = undefined
         if (!enabledIds.has(selected.moduleId)) browse.allModules = true
         focus.current = 'row'
         browse.publish()
-      }}>{t(created.current === selected.key ? 'rules.showCreated' : 'rules.returnCurrent')}</Button>
+      }}><IconLocateOutlineRegular /></Button>
     </div>}
     {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
       const invalid = hasRuleFields(draft)
@@ -653,21 +656,19 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {feedback.publication && draft.publicationError && <p role="alert" className={css.error}>{draft.publicationError}</p>}
           {draft.error && draft.error !== feedback.issue && !draft.pending && !draft.remote &&
             <details className={css.ruleFailureDetails}><summary>{t('rules.errorReason')}</summary>{draft.error}</details>}
-          <Button variant="outline" disabled={draft.busy !== undefined}
-            onClick={() => retryRules({ moduleId: id, draft, editor }, feedback.activationTarget)}>{feedback.action}</Button>
-          {feedback.retrySavedVersion && <Button variant="outline" disabled={draft.busy !== undefined}
-            onClick={() => { void editor.retryPublication() }}>{t('publication.retry')}</Button>}
-          {(rulesDirty(draft) || draft.remote) && <Button variant="outline" disabled={draft.busy !== undefined}
-            aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}>{t('rules.discardButton')}</Button>}
+          <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback}
+            onRetry={target => retryRules({ moduleId: id, draft, editor }, target)} />
+          {(rulesDirty(draft) || draft.remote) && <Button icon data-danger disabled={draft.busy !== undefined}
+            aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}><IconUndoOutlineRegular /></Button>}
         </div>}
         {invalid && !editingId && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
       </div>
     })}
     {order.error && <p role="alert" className={css.error}>{order.error}</p>}
     <div role="status" className={ui.visuallyHidden}>{orderFeedback}</div>
-    <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} retryButtonLabel={t('publication.retryButton')}
+    <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
-    {props.createdHidden && <Button variant="outline" onClick={props.onShowCreated}>{t('rules.showCreated')}</Button>}
+    {props.createdHidden && <Button icon aria-label={t('rules.showCreated')} data-action-hint="" onClick={props.onShowCreated}><IconLocateOutlineRegular /></Button>}
     {showList && <ul className={css.ruleList} ref={list} onScroll={event => {
       browse.rulesScroll = event.currentTarget.scrollTop
     }}>
@@ -690,17 +691,20 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const state = t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.rowDisabled' : 'rules.rowEnabled')
         const startsGroup = entries[index - 1]?.moduleId !== id
         const endsGroup = entries[index + 1]?.moduleId !== id
+        const moduleName = moduleNames.get(id) ?? id
         const sources = ruleNames.get(name)!
-        const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleNames.get(id) || sources.size > 1)
-        const repeated = sources.get(id)! > 1
-        const label = repeated ? `${name} · ${entry.value.id}` : name
-        return <li key={key} data-module-id={id}
-          data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
-          {heading && <div className={css.groupHeading} data-overflow-hint="" tabIndex={0}><span data-hint-text>{moduleNames.get(id) ?? id}</span></div>}
+        const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleName || sources.size > 1)
+        const ruleId = sources.get(id)! > 1 ? entry.value.id : undefined
+        const label = ruleId ? `${name} · ${ruleId}` : name
+        return <li key={key} data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
+          {heading && <div className={css.groupHeading}>{moduleName}</div>}
           <div className={css.ruleRow}>
             <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
               onClick={() => openRule(key)}>
-              <strong data-hint-text>{name}{repeated && <span className={css.ruleDisambiguator} data-hint-text>{entry.value.id}</span>}</strong>
+              <span className={css.ruleTitle}>
+                <strong data-hint-text>{name}</strong>
+                {ruleId && <span className={css.ruleDisambiguator} data-hint-text>{ruleId}</span>}
+              </span>
               <small data-enabled={!unsaved && entry.value.enabled !== false} data-unsaved={unsaved || undefined}>
                 {t(unsaved ? 'rules.dirtyShort' : entry.value.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}
               </small>
@@ -722,7 +726,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
                   if (rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
                   retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
                 }
-              }}>{pendingWinner ? '↻' : '✓'}</button>}
+              }}>{pendingWinner ? <IconRefreshOutlineRegular /> : <IconCheckOutlineRegular />}</button>}
             {showList && moveButtons(row.identity, orderEntry, `${id} / ${name}`)}
           </div>
         </li>
@@ -734,7 +738,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         clearFilters()
         changeModuleScope('all')
       }}>{t('rules.viewAll')}</Button>
-        : filtered ? <Button variant="outline" onClick={resetFilters}>{t('rules.clearFilters')}</Button>
+        : filtered ? <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>
           : create.toolbar}
     </div>}
     {props.beforeCards}
@@ -763,7 +767,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {!selected && files.length === 0 && !panelOpen && <div className={css.emptyCanvas}
       onClick={event => { if (event.target === event.currentTarget) closeSettings(false) }}>
       <h2>{t('rules.noOpenRule')}</h2>
-      <Button variant="outline" aria-label={t('rules.list')} aria-controls={listPaneId} onClick={openList}>{t('rules.sidebarRules')}</Button>
+      <Button icon data-action-hint="" aria-label={t('rules.list')} aria-controls={listPaneId} onClick={openList}><ListChecksIcon /></Button>
     </div>}
     {selected && <div className={css.ruleDetail}>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>

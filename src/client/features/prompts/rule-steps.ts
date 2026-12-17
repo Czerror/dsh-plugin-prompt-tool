@@ -89,6 +89,18 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
   return parts.join(' · ')
 }
 
+export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
+  if (action.kind === 'inject-text') {
+    const config = asRecord(action.config)
+    if (typeof config.text === 'string' && config.text.trim()) return textLead(config.text)
+  }
+  if (action.kind !== 'tool-visibility') return actionDetail(t, action.config)
+  return [
+    Array.isArray(action.allow) && `${t('rules.surface.fixedTools')} ${action.allow.length || t('rules.surface.emptyAllow')}`,
+    Array.isArray(action.deny) && `${t('rules.surface.deniedTools')} ${action.deny.length}`,
+  ].filter(Boolean).join(' · ')
+}
+
 export function countNodes(nodes: readonly RuleNode[]): { actions: number; branches: number } {
   return nodes.reduce((total, node) => {
     if (!isBranchNode(node)) return { actions: total.actions + 1, branches: total.branches }

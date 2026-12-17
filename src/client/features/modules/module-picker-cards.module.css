@@ -7,7 +7,7 @@
 .globalSwitch { display: flex; align-items: center; gap: 5px; }
 .card { min-inline-size: 0; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 8px); overflow: hidden; color: var(--pt-text); }
 .card:has(.details) { border-color: var(--pt-border); }
-.card[data-active] { border-color: color-mix(in srgb, var(--pt-focus) 48%, var(--pt-border)); }
+.card[data-active]:has(.details) { border-color: color-mix(in srgb, var(--pt-focus) 48%, var(--pt-border)); }
 .row {
   display: flex;
   align-items: center;
@@ -38,15 +38,10 @@
 .rules li:nth-child(even) button { background: color-mix(in srgb, var(--pt-fill) 55%, transparent); }
 .rules button:hover:not([aria-disabled=true]), .rules button:focus-visible { background: var(--pt-hover); }
 .rules button[aria-disabled=true] { color: var(--pt-muted); cursor: default; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px; border-block-start: 0.5px solid var(--pt-border); }
-.toolbar button { justify-content: center; }
-@media (pointer: fine) {
-  .toolbar button[data-danger] { margin-inline-start: auto; }
-}
-.toolbar button[data-danger]:hover { background: color-mix(in srgb, var(--pt-danger) 8%, transparent); color: var(--pt-danger); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 5px 6px; border-block-start: 0.5px solid var(--pt-border); }
+.toolbar button[data-danger] { margin-inline-start: auto; }
 @media (pointer: coarse) {
   .name, .rules button { min-block-size: 44px; }
-  .toolbar { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; }
 }
 .commands { display: grid; gap: 6px; justify-items: start; min-inline-size: 0; }
 .commands ul { display: grid; gap: 4px; inline-size: 100%; margin: 0; padding: 0; list-style: none; }

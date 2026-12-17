@@ -5,14 +5,15 @@ import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { FormField } from '../../ui/FormField.tsx'
-import { IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
+import { HintTooltip } from '../../ui/HintTooltip.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconReplaceOutlineRegular, IconUnlockOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { RuleParameterFields, cleared, type FieldContext } from './RuleFields.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
-import { CloseButton } from './RuleStepCard.tsx'
+import { RemoveButton } from './RuleStepCard.tsx'
 import { toolAllowRemoval, toolDiscovery } from './tool-visibility.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
@@ -28,11 +29,11 @@ function patched(value: RecordValue, patch: RecordValue): RecordValue {
   return next
 }
 
-function NameList(props: FieldContext & { toolList?: boolean; label: string; value: unknown; onChange: (value: unknown) => void }): ReactNode {
+function NameList(props: FieldContext & { toolList?: boolean; removeHint?: string; label: string; value: unknown; onChange: (value: unknown) => void }): ReactNode {
   if (props.value !== undefined && !names(props.value)) return <TriggerJsonField {...props} shape="array" />
   const { t, toolList, label } = props
   const value = props.value ?? []
-  return <TagInput label={label} value={value} compactList={toolList} disabled={props.disabled}
+  return <TagInput label={label} value={value} compactList={toolList} hint={props.removeHint} disabled={props.disabled}
     placeholder={t(toolList ? 'rules.surface.addTool' : 'rules.tokens.placeholder')}
     removeLabel={tag => t('rules.tokens.remove', { tag })} onChange={props.onChange} />
 }
@@ -54,7 +55,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
     {(entries as RecordValue[] | undefined)?.map((entry, index) => <div key={index} className={css.surfaceEntry}>
       <div className={css.surfaceHeading}><FormField label={t('rules.surface.entryName')}><TextInput aria-label={t('rules.surface.entryName')} readOnly={props.disabled}
         value={String(entry.name ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, name: event.target.value } : item))} /></FormField>
-        <CloseButton label={t('rules.surface.removeEntry', { index: index + 1 })} disabled={props.disabled}
+        <RemoveButton label={t('rules.surface.removeEntry', { index: index + 1 })} disabled={props.disabled}
           onClick={() => set((entries as RecordValue[]).filter((_, at) => at !== index))} /></div>
       {props.toolDescription && <FormField label={t('rules.surface.parameter')} hint={t('rules.surface.parameterHint')} hintMode="tooltip"><TextInput aria-label={t('rules.surface.parameter')} readOnly={props.disabled}
         value={String(entry.parameter ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? patched(item, { parameter: event.target.value === '' ? undefined : event.target.value }) : item))} /></FormField>}
@@ -70,7 +71,7 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
       <FormField label={t('rules.surface.entryText')}><textarea className={ui.configTextarea} aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
         value={String(entry.text ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, text: event.target.value } : item))} /></FormField>
     </div>)}
-    <div><Button variant="outline" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{label}</Button></div>
+    <div><Button icon aria-label={label} data-action-hint="" disabled={props.disabled} onClick={() => set([...(entries as RecordValue[] | undefined ?? []), { name: '', text: '', ...(props.toolDescription || props.skillDescription ? { match: '' } : {}) }])}>{key === 'replace' ? <IconReplaceOutlineRegular /> : <IconAddOutlineRegular />}</Button></div>
   </div>
 }
 
@@ -86,8 +87,10 @@ function TextSurfaceFields(props: SurfaceProps & { target: 'sections' | 'context
     }} />
     {(mode === 'keep' || mode === 'remove') && <NameList {...props} fieldKey={`${props.fieldKey}:${mode}`} label={t(mode === 'keep' ? 'rules.surface.keptNames' : 'rules.surface.removedNames')}
       value={value[mode]} onChange={next => props.onChange({ ...value, [mode]: next })} />}
-    {mode !== 'clear' && <AddedEntries {...props} />}
-    {mode !== 'clear' && <AddedEntries {...props} entryKey="replace" />}
+    {mode !== 'clear' && <div className={css.entryEditors}>
+      <AddedEntries {...props} />
+      <AddedEntries {...props} entryKey="replace" />
+    </div>}
     <RuleParameterFields {...props} omit={target === 'sections' ? ['keep', 'remove', 'add', 'replace'] : ['clear', 'remove', 'add', 'replace']} />
   </>
 }
@@ -107,16 +110,23 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
   const [confirm, setConfirm] = useState<'remove' | 'empty'>()
   const removal = useMemo(() => list === 'allow' && tools !== undefined && !disabled ? toolAllowRemoval(props.rule, value) : undefined,
     [list, tools, disabled, props.rule, value])
+  const removeHint = removal === 'catalog' ? t('rules.surface.linkedCatalog')
+    : removal === 'options' ? t('rules.surface.linkedOptions', { options: [
+      value.discovery !== undefined && t('rules.surface.dynamic'),
+      value.requireMatch === true && t('triggers.label.requireMatch'),
+    ].filter(Boolean).join(t('rules.steps.listSeparator')) })
+    : list === 'deny' && names(value.allow) ? t('rules.surface.denyHint') : undefined
   const action = t(confirm === 'empty' ? 'rules.surface.clearLast' : 'rules.surface.removeAllow')
   const fieldKey = `${props.fieldKey}:${list}`
   return <details className={`${css.propertySummary} ${css.toolNames}`}>
-    <summary ref={summary}>{label}<span>{count}</span><IconChevronDownOutlineRegular /></summary>
-    <NameList {...props} toolList fieldKey={fieldKey} label={label} value={tools} onChange={next => {
+    <summary ref={summary} data-action-hint={list === 'allow' && names(tools) && !tools.length ? removeHint : undefined}>
+      {label}<span>{count}</span><IconChevronDownOutlineRegular />
+    </summary>
+    <NameList {...props} toolList removeHint={removeHint} fieldKey={fieldKey} label={label} value={tools} onChange={next => {
       if (list === 'allow' && names(next) && next.length === 0 && names(tools) && tools.length) setConfirm('empty')
       else props.onChange({ ...value, [list]: next })
     }} />
-    {typeof removal === 'string' ? <small>{t(removal === 'catalog' ? 'rules.surface.linkedCatalog' : 'rules.surface.linkedOptions')}</small>
-      : removal && <Button data-danger onClick={() => setConfirm('remove')}>{t('rules.surface.removeAllow')}</Button>}
+    {typeof removal === 'object' && <Button icon data-danger aria-label={t('rules.surface.removeAllow')} data-action-hint="" onClick={() => setConfirm('remove')}><IconUnlockOutlineRegular /></Button>}
     {confirm && !disabled && <ConfirmDialog title={action}
       description={t(confirm === 'empty' ? 'rules.surface.clearLastHint' : 'rules.surface.removeAllowHint')}
       confirmLabel={action} cancelLabel={t('triggers.cancel')}
@@ -173,13 +183,19 @@ export function VisibilityFields(props: VisibilityProps): ReactNode {
   const { t, value } = props
   const hasAllow = names(value.allow)
   return <>
-    <ToolNames {...props} list="allow" />
-    <ToolNames {...props} list="deny" />
+    <div className={css.toolLists}>
+      <ToolNames {...props} list="allow" />
+      <ToolNames {...props} list="deny" />
+    </div>
     <div className={css.visibilityOptions}>
-      {hasAllow && names(value.deny) && value.deny.length > 0 && <small>{t('rules.surface.denyFirst')}</small>}
       <DiscoveryFields {...props} hasAllow={hasAllow} />
-      <div className={css.surfaceSwitchRow}><span>{t('triggers.label.requireMatch')}</span><Switch label={t('triggers.label.requireMatch')} checked={value.requireMatch === true}
-        disabled={props.disabled || (!hasAllow && value.requireMatch !== true)} onChange={next => props.onChange({ ...value, requireMatch: next })} /></div>
+      <HintTooltip label={t('rules.surface.requireMatchHint')}>
+        <div className={css.surfaceSwitchRow} data-hint-side>
+          <span>{t('triggers.label.requireMatch')}</span>
+          <Switch label={t('triggers.label.requireMatch')} checked={value.requireMatch === true}
+            disabled={props.disabled || (!hasAllow && value.requireMatch !== true)} onChange={next => props.onChange({ ...value, requireMatch: next })} />
+        </div>
+      </HintTooltip>
     </div>
     <RuleParameterFields {...props} omit={['id', 'kind', 'allow', 'deny', 'discovery', 'requireMatch']} />
   </>

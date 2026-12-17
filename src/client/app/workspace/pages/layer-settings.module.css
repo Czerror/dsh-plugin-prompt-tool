@@ -3,17 +3,19 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   container: layer-settings / inline-size;
 }
 
-.group {
+.group, .asset {
   min-width: 0;
 }
 
-.settings > :not([hidden], :empty) ~ :is(.group, .asset) {
-  padding-top: 12px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+.group, .asset:not([data-layer-asset='custom-tools']) {
+  padding: 8px;
+  border: var(--pt-group-border);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--pt-group-bg);
 }
 
 .actions {
@@ -24,8 +26,9 @@
   gap: 8px;
 }
 
-.group[hidden],
-.asset[hidden] { display: none; }
+.actions:empty,
+.group:is([hidden], :has(> .paramFields:empty)),
+.asset:is([hidden], :empty) { display: none; }
 
 .groupTitle {
   margin: 0 0 8px;
@@ -95,12 +98,18 @@
 .capabilityRow > button { justify-self: end; }
 .capabilityRow[data-action-hint] { cursor: help; }
 .capabilityRow:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
-.asset { min-width: 0; }
+.asset[data-layer-asset-add] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+}
+.asset[data-layer-asset-add] :is(h4, p) { margin: 0; }
+.asset[data-layer-asset-add] button { grid-area: 1 / 2 / 3; }
 
 .settings[data-layer-settings-content='tool-pipeline'] {
   --pt-label-width: min(6rem, 29cqi);
   --pt-section-heading: 600 14px/20px var(--dsw-font-family, system-ui, sans-serif);
-  gap: 12px;
   :is(input, textarea)::placeholder { opacity: 1; color: var(--pt-muted); }
   .groupTitle { color: var(--pt-muted); font-size: 12px; line-height: 18px; margin: 0; }
   .capabilities { flex-flow: row wrap; gap: 6px; }

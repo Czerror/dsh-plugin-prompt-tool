@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../ui/Button.tsx'
+import { IconAddOutlineRegular } from '../../ui/icons.tsx'
 import type { ModuleActionsPort, ModuleFactsPort } from '../../data/store-ports.ts'
 import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { canEditModule } from '../../data/module-subject.ts'
@@ -30,8 +31,8 @@ function CreateCommands({ label, trigger, items, onSelect }: {
     event.preventDefault()
     close()
   }}>
-    <Button ref={trigger} variant="outline" aria-expanded={open} aria-controls={open ? listId : undefined}
-      onClick={() => setOpen(!open)}>{label}</Button>
+    <Button icon ref={trigger} aria-label={label} data-action-hint="" aria-expanded={open} aria-controls={open ? listId : undefined}
+      onClick={() => setOpen(!open)}><IconAddOutlineRegular /></Button>
     {open && <ul id={listId} aria-label={label}>
       {items().map(item => <li key={item.id}>
         <Button variant="outline" data-action-hint={item.id} onClick={() => { close(); onSelect(item.id) }}>{item.label}</Button>

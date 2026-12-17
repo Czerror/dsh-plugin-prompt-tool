@@ -59,3 +59,28 @@ export const IconFolderOpenOutlineRegular = (props: IconProps) => <svg width="16
 export const IconDownloadOutlineRegular = (props: IconProps) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
   <path d="M8 1.95317V10.0469 M4.25 6.29688L8 10.0469L11.75 6.29688 M1.5 10.0469V13.158C1.5 13.3937 1.60536 13.6198 1.79289 13.7865C1.98043 13.9532 2.23478 14.0469 2.5 14.0469H13.5C13.7652 14.0469 14.0196 13.9532 14.2071 13.7865C14.3946 13.6198 14.5 13.3937 14.5 13.158V10.0469" stroke="currentColor" />
 </svg>
+
+function outline(path: string) {
+  return function OutlineIcon(props: IconProps) {
+    return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={path} /></svg>
+  }
+}
+
+export const IconUploadOutlineRegular = outline("M8 10V2m-3 3 3-3 3 3M2 10v2.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V10")
+export const IconTemplateOutlineRegular = outline("M2.5 3A1.5 1.5 0 0 1 4 1.5h8A1.5 1.5 0 0 1 13.5 3v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13zM3 5.5h10M6.5 6v8M9 8h2m-2 2.5h2")
+export const IconLocateOutlineRegular = outline("M13 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM8 1v3m0 8v3M1 8h3m8 0h3M9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z")
+export const IconReplaceOutlineRegular = outline("M2 5h12m-3-3 3 3-3 3M14 11H2m3-3-3 3 3 3")
+export const IconPublishOutlineRegular = outline("M2 2.75 14.25 8 2 13.25 3.5 8 2 2.75ZM3.5 8h6")
+export const IconSaveOutlineRegular = outline("M2 3.5A1.5 1.5 0 0 1 3.5 2H11l3 3v7.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5zM5 2v4h5V2M5 14V9h6v5")
+export const IconSettingsOutlineRegular = outline("M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7M5 2.5v3M9 6.5v3M4 10.5v3")
+export const IconDefinitionOutlineRegular = outline("m5.5 4.5-3.5 3.5 3.5 3.5m5-7 3.5 3.5-3.5 3.5m-1-8-3 9")
+export const IconEditOutlineRegular = outline("m2 14 .75-3.25L11 2.5a1.77 1.77 0 0 1 2.5 2.5l-8.25 8.25L2 14Zm7.75-10.25 2.5 2.5")
+export const IconWriteBackOutlineRegular = outline("M5 13.5H3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h6l3 3v1M9 1.5v3h3M4.5 7H8M6.75 14l.5-2.25 5.25-5.25a1.06 1.06 0 0 1 1.5 1.5l-5.25 5.25L6.75 14Zm4.75-6.5 1.5 1.5")
+export const IconClearListOutlineRegular = outline("M2 3.5h12M2 8h6m-6 4.5h4.5M9 9l5 5m0-5-5 5")
+export const IconClearFilterOutlineRegular = outline("M7 13.5V9L1.5 3h13L10 8M10 10l4 4m0-4-4 4")
+export const IconBatchOutlineRegular = outline("M4.5 2H12a2 2 0 0 1 2 2v7.5M3.5 5H10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4.5 9.5 6 11l2.8-3")
+export const IconUndoOutlineRegular = outline("M6 2.5 2 6l4 3.5M2 6h8a4 4 0 1 1 0 8H7")
+export const IconCheckOutlineRegular = outline("m2.5 8.5 3.5 3.4 7.5-8")
+export const IconLegendOutlineRegular = outline("M2 2h3v3H2zM8 3.5h6M2 8h3m3 0h6M2 11h3v3H2zM8 12.5h6")
+export const IconUnlockOutlineRegular = outline("M5 7V5a3.5 3.5 0 0 1 7 0M4.5 7h7A1.5 1.5 0 0 1 13 8.5v4a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.5v-4A1.5 1.5 0 0 1 4.5 7ZM8 10v1.5")

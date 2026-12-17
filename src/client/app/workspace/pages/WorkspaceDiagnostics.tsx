@@ -6,6 +6,7 @@ import { PreStepPanel } from '../../../features/prompts/PreStepPanel.tsx'
 import { DiagnosticsPanel } from '../../../features/modules/DiagnosticsPanel.tsx'
 import { StatusDot } from '../../../ui/StatusDot.tsx'
 import { Button } from '../../../ui/Button.tsx'
+import { IconRefreshOutlineRegular } from '../../../ui/icons.tsx'
 import css from './diagnostics.module.css'
 
 export function WorkspaceDiagnostics(props: {
@@ -31,15 +32,12 @@ export function WorkspaceDiagnostics(props: {
         <h2>{t('rules.sidebarDiagnostics')}</h2>
         <span className={css.stamp} role="status" aria-atomic="true" data-action-hint={lastRun}>
           <StatusDot tone={message ? 'warning' : time && !snapshot.busy ? 'success' : 'neutral'} />
-          {time ? <time aria-label={lastRun} dateTime={time.toISOString()}>{time.toLocaleTimeString(undefined, { hourCycle: 'h23' })}</time>
-            : snapshot.busy ? t('diagnostics.running') : t('diagnostics.never')}
+          {snapshot.busy ? t('diagnostics.running') : time ? <time aria-label={lastRun} dateTime={time.toISOString()}>{time.toLocaleTimeString(undefined, { hourCycle: 'h23' })}</time>
+            : t('diagnostics.never')}
         </span>
-        <Button className={css.run} variant="ghost" aria-label={t(snapshot.busy ? 'diagnostics.running' : 'diagnostics.run')}
+        <Button className={css.run} icon data-action-hint="" aria-label={t(snapshot.busy ? 'diagnostics.running' : 'diagnostics.run')}
           aria-busy={snapshot.busy} disabled={snapshot.busy} onClick={() => { void props.diagnostics.run(sessionId) }}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M13.4 7A5.5 5.5 0 1 0 13 10.4M13.4 3.3V7H9.7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span>{t(snapshot.busy ? 'diagnostics.running' : 'diagnostics.run')}</span>
+          <IconRefreshOutlineRegular />
         </Button>
       </header>
       {message && <p className={css.notice} role="status">{message}</p>}

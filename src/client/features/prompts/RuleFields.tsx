@@ -10,6 +10,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { IconAddOutlineRegular } from '../../ui/icons.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel, ruleFieldOptions } from './rule-labels.ts'
@@ -185,7 +186,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
       <MenuSelect ariaLabel={t('rules.steps.addConditionType')} value={selected?.kind ?? ''} disabled={props.disabled || selected === undefined}
         options={meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind === 'tool' ? 'toolReady' : item.kind) }))} onChange={setAddKind} />
     </FormField>
-    <Button variant="primary" size="md" className={css.stepAddSubmit} aria-label={t('rules.addCondition')} disabled={props.disabled || selected === undefined} onClick={() => {
+    <Button icon data-action-hint="" variant="primary" className={css.stepAddSubmit} aria-label={t('rules.addCondition')} disabled={props.disabled || selected === undefined} onClick={() => {
       if (!selected || value === undefined) return
       if (composite) {
         props.expanded.set(viewKey(props.fieldKey + ':' + kind + ':' + children.length), true)
@@ -196,7 +197,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
         props.expanded.set(viewKey(props.fieldKey + ':all:1'), true)
         props.onChange({ all: [value, structuredClone(selected.example)] })
       }
-    }}>{t('rules.addButton')}</Button>
+    }}><IconAddOutlineRegular /></Button>
   </StepAdd>
   const selectKind = (next: string): void => {
     if (value !== undefined && meta.composites.includes(next)) {
@@ -220,7 +221,7 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
     props.onChange(selected === undefined ? undefined : structuredClone(selected.example))
   }
   return <div className={css.condition} data-rule-condition={props.fieldKey}>
-    <FormField label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
+    <FormField className={css.fieldRow} label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
       options={[{ value: '', label: t('triggers.unconditional'), disabled: props.required }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
       onChange={selectKind} /></FormField>
     {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div> : entry && <div className={css.fields}>

@@ -1,7 +1,8 @@
+import type { RuleExecutionPoint } from '../../../engine/compile/execution-point.ts'
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
-import { actionDetail, conditionSummary, isActionNode, isBranchNode, nodeList, valueText, type RuleNode } from './rule-steps.ts'
+import { actionSummary, conditionSummary, isActionNode, isBranchNode, nodeList, valueText, type RuleNode } from './rule-steps.ts'
 import type { RuleCanvasEdge, RuleCanvasNode } from './RuleCanvas.tsx'
 import { triggerLabel } from './rule-labels.ts'
 
@@ -28,13 +29,16 @@ export interface LibraryTarget extends RuleCanvasTarget {
   duplicate: boolean
 }
 
-function branchTitle(t: PromptToolTranslate, condition: RuleCondition | undefined): string {
+function scopeTitle(t: PromptToolTranslate, condition: RuleCondition | undefined): string | undefined {
   const scope = condition?.scope
   if (condition && Object.keys(condition).length === 1 && scope && typeof scope === 'object' && 'audience' in scope && Object.keys(scope).length === 1) {
     if (scope.audience === 'main') return t('page.features.label')
     if (scope.audience === 'subagent') return t('page.subagent.label')
   }
-  return conditionSummary(t, condition)
+}
+
+function branchTitle(t: PromptToolTranslate, condition: RuleCondition | undefined): string {
+  return scopeTitle(t, condition) ?? conditionSummary(t, condition)
 }
 
 export function libraryTargetOptions(graph: RuleCanvasProjection, rule: RuleDefinition, t: PromptToolTranslate): LibraryTarget[] {
@@ -85,7 +89,11 @@ export function resolveLibraryTarget(targets: readonly LibraryTarget[], selected
 }
 
 interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
-type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => { channel: string; phase: string; lifecycle?: string } | undefined
+type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => RuleExecutionPoint | undefined
+
+export function executionPointKey(point: RuleExecutionPoint): string {
+  return `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}`
+}
 
 export function projectRuleCanvas(input: {
   rule: RuleDefinition
@@ -123,7 +131,7 @@ export function projectRuleCanvas(input: {
     addNode({ id, ...(path === 'if' ? { ruleEntry: true } : {}),
       title: composite ? (kind === 'all' ? 'AND' : kind === 'any' ? 'OR' : kind === 'notAny' ? 'NOT ANY' : 'NOT') : condition === undefined ? t('triggers.unconditional') : kind ? triggerLabel(t, kind) : t('rules.steps.unknown'),
       value: composite || condition === undefined ? undefined : invalidComposite ? t('canvas.rawPreserved')
-        : kind ? valueText(t, kind, value) : conditionSummary(t, condition),
+        : kind ? scopeTitle(t, condition) ?? valueText(t, kind, value) : conditionSummary(t, condition),
       x, y, width: 216, height: 112, kind: composite ? 'group' : 'condition' },
     composite ? { kind: 'group', path, value: condition } : invalidComposite ? { kind: 'unknown', path, value: condition } : { kind: 'condition', path, value: condition ?? {} })
     if (parent) edges.push({ from: id, to: parent, label: t(parentKind === 'not' ? 'canvas.negate' : parentKind === 'any' ? 'canvas.any' : parentKind === 'notAny' ? 'canvas.none' : 'configs.view.all'), kind: 'condition' })
@@ -138,7 +146,7 @@ export function projectRuleCanvas(input: {
   const rootCondition = addCondition(rule.if, 'if')
   const addActions = (items: readonly RuleNode[], path: string, branchId: string, branchKind: 'then' | 'else', startY: number): number => {
     const branchLabel = t(branchKind === 'then' ? 'canvas.match' : 'rules.steps.elseLabel')
-    const byPoint = new Map<string, Array<{ id: string; index: number }>>()
+    const byPoint = new Map<string, { point: RuleExecutionPoint | undefined; sequence: Array<{ id: string; index: number }> }>()
     const unknowns: string[] = []
     const branches: Array<{ node: Record<string, unknown>; path: string; id: string; conditionId: string }> = []
     for (const [index, item] of items.entries()) {
@@ -146,12 +154,11 @@ export function projectRuleCanvas(input: {
       if (isActionNode(item)) {
         const point = input.resolveExecution(item, rule)
         const execution = point === undefined ? `unknown:${nodePath}`
-          : `${point.channel}\u0000${point.phase}\u0000${point.lifecycle ?? 'event'}`
+          : executionPointKey(point)
         const id = `action:${item.id}`
-        const executionLabel = point === undefined ? t('canvas.unknownExecutionPoint') : `${point.channel} · ${point.phase}`
-        const sequence = byPoint.get(execution) ?? []
-        sequence.push({ id, index }); byPoint.set(execution, sequence)
-        if (point !== undefined) targets.push({ id: `${id}:target`, label: `${branchLabel} · ${executionLabel}`, kind: branchKind, path, executionPoint: execution })
+        const lane = byPoint.get(execution) ?? { point, sequence: [] }
+        lane.sequence.push({ id, index }); byPoint.set(execution, lane)
+        if (point !== undefined) targets.push({ id: `${id}:target`, label: `${branchLabel} · ${point.channel} · ${point.phase}`, kind: branchKind, path, executionPoint: execution })
       } else if (isBranchNode(item)) {
         const branch = item as Record<string, unknown>
         const id = `branch:${identity.get(nodePath)}`
@@ -165,21 +172,25 @@ export function projectRuleCanvas(input: {
     }
     let column = 0
     const nextColumnX = () => 680 + column++ * 280
-    for (const [execution, sequence] of byPoint) {
+    let bottom = startY + 136
+    for (const [execution, { point, sequence }] of byPoint) {
       const x = nextColumnX()
       const laneId = `lane:${identity.get(`${path}:${execution}`)}`
-      const laneLabel = execution.startsWith('unknown:') ? t('canvas.unknownExecutionPoint') : execution.replaceAll('\u0000', ' · ')
-      addNode({ id: laneId, title: `${branchKind.toUpperCase()} · ${laneLabel}`, x: x - 16, y: startY, width: 248, height: 72 + sequence.length * 136, kind: 'group', region: true, members: sequence.map(entry => entry.id) },
+      const laneLabel = point ? `${triggerLabel(t, point.channel)} · ${triggerLabel(t, point.lifecycle === 'registration' ? point.lifecycle : point.phase)}`
+        : t('canvas.unknownExecutionPoint')
+      const detail = point && `${branchKind.toUpperCase()} · ${execution.replaceAll('\u0000', ' · ')}`
+      bottom = Math.max(bottom, startY + sequence.length * 136 + 56)
+      addNode({ id: laneId, title: laneLabel, value: detail, x: x - 16, y: startY - 56, width: 248, height: 48 + sequence.length * 136, kind: 'group', region: true, members: sequence.map(entry => entry.id) },
         { kind: 'group', path })
-      if (!execution.startsWith('unknown:')) targets.push({ id: `${laneId}:target`, label: `${branchLabel} · ${laneLabel}`, kind: branchKind, path, executionPoint: execution })
+      if (point) targets.push({ id: `${laneId}:target`, label: `${branchLabel} · ${laneLabel}`, kind: branchKind, path, executionPoint: execution })
       sequence.forEach((entry, order) => {
         const item = items[entry.index] as RuleAction
         const nodePath = `${path}:${entry.index}`
         const id = entry.id
-        addNode({ id, title: triggerLabel(t, String(item.kind)), value: actionDetail(t, item.config),
-          x, y: startY + 56 + order * 136, width: 216, height: 112, kind: 'action' },
+        addNode({ id, title: triggerLabel(t, item.kind), value: actionSummary(t, item),
+          x, y: startY + order * 136, width: 216, height: 112, kind: 'action' },
         { kind: 'action', path: nodePath, actionId: item.id, value: item })
-        edges.push({ from: order === 0 ? branchId : sequence[order - 1]!.id, to: id, label: order === 0 ? branchKind.toUpperCase() : t('canvas.order'), kind: order === 0 ? branchKind : 'order' })
+        edges.push({ from: order === 0 ? branchId : sequence[order - 1]!.id, to: id, label: order === 0 ? undefined : t('canvas.order'), kind: order === 0 ? branchKind : 'order' })
       })
     }
     for (const id of unknowns) {
@@ -187,10 +198,9 @@ export function projectRuleCanvas(input: {
       addNode({ id, title: t('rules.steps.unknown'), value: t('canvas.rawPreserved'), x, y: startY, width: 216, height: 112, kind: 'action' }, descriptors.get(id)!)
       edges.push({ from: branchId, to: id, label: t('canvas.unknownStructure'), kind: branchKind })
     }
-    let bottom = startY + 136 + [...byPoint.values()].reduce((height, sequence) => Math.max(height, sequence.length * 136), 0) + (unknowns.length ? 136 : 0)
     for (const branch of branches) {
       const branchY = bottom
-      addNode({ id: branch.id, title: conditionSummary(t, branch.node.if as RuleCondition | undefined), value: t('canvas.conditionalBranch'), x: 360, y: branchY, width: 216, height: 112, kind: 'condition' },
+      addNode({ id: branch.id, title: branchTitle(t, branch.node.if as RuleCondition | undefined), value: t('canvas.conditionalBranch'), x: 360, y: branchY, width: 216, height: 112, kind: 'condition' },
         { kind: 'branch', path: branch.path, value: branch.node })
       edges.push({ from: branchId, to: branch.conditionId, label: branchLabel, kind: branchKind }, { from: branch.conditionId, to: branch.id, label: t('rules.steps.branchLabel'), kind: 'then' })
       const branchThenPath = `${branch.path}:then`, branchElsePath = `${branch.path}:else`

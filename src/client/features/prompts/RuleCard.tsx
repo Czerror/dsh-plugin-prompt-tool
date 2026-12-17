@@ -14,7 +14,11 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
-import { IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
+import {
+  IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconDefinitionOutlineRegular,
+  IconCheckOutlineRegular, IconPublishOutlineRegular, IconRefreshOutlineRegular, IconSaveOutlineRegular, IconSearchOutlineRegular,
+  IconSettingsOutlineRegular, IconTrashOutlineRegular, IconUndoOutlineRegular,
+} from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
@@ -26,6 +30,27 @@ import { conditionalActions, countConditions, countNodes, isValidNode, nodeList 
 import { deepEqual } from '../../data/dirty-state.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
+
+export function RuleRetryActions({ t, draft, editor, feedback, onRetry }: {
+  t: PromptToolTranslate
+  draft: RulesDraft
+  editor: RuleEditor
+  feedback: ReturnType<typeof ruleFeedback>
+  onRetry: (activationTarget?: string) => void
+}): ReactNode {
+  const { action, activationTarget, retrySavedVersion } = feedback
+  if (!action) return null
+  const Icon = draft.pending ? IconSearchOutlineRegular
+    : activationTarget ? IconCheckOutlineRegular
+      : editor.retryKind === 'publish' ? IconPublishOutlineRegular
+        : editor.retryKind === 'save' ? IconSaveOutlineRegular : IconRefreshOutlineRegular
+  return <>
+    <Button icon={!activationTarget} data-action-hint={activationTarget ? undefined : ''} disabled={draft.busy !== undefined}
+      aria-label={action} onClick={() => onRetry(activationTarget)}><Icon />{activationTarget && action}</Button>
+    {retrySavedVersion && <Button icon aria-label={t('publication.retry')} data-action-hint="" disabled={draft.busy !== undefined}
+      onClick={() => { void editor.retryPublication() }}><IconPublishOutlineRegular /></Button>}
+  </>
+}
 
 export function RuleCard(props: {
   t: PromptToolTranslate; entry: RuleEntry; draft: RulesDraft; editor: RuleEditor; meta: EngineMeta
@@ -283,12 +308,9 @@ export function RuleCard(props: {
               {feedback.publication && <small className={`${css.canvasSaveState} ${css.canvasPublicationState}`}>{feedback.publication}</small>}
               {publicationError && <small className={css.canvasPublicationError} title={publicationError}>{publicationError}</small>}
             </div>
-            {feedback.action && <Button variant="outline" disabled={draft.busy !== undefined} aria-label={feedback.action}
-              onClick={() => props.onRetry(feedback.activationTarget)}>{feedback.action}</Button>}
-            {feedback.retrySavedVersion && <Button variant="outline" disabled={draft.busy !== undefined}
-              onClick={() => { void editor.retryPublication() }}>{t('publication.retry')}</Button>}
-            {(draft.pending || draft.remote) && <Button variant="outline" aria-label={t('triggers.discard')} title={t('triggers.discard')}
-              disabled={draft.busy !== undefined} onClick={() => setDiscarding(true)}>{t('rules.discardButton')}</Button>}
+            <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback} onRetry={props.onRetry} />
+            {(draft.pending || draft.remote) && <Button icon data-danger aria-label={t('triggers.discard')} data-action-hint=""
+              disabled={draft.busy !== undefined} onClick={() => setDiscarding(true)}><IconUndoOutlineRegular /></Button>}
           </div>
         </div>
       </div>
@@ -301,18 +323,14 @@ export function RuleCard(props: {
             <span>{t('configs.batch.enableVisible')}</span>
           </label>
         </span>
-        <HintTooltip label={t('rules.ruleSettings')}><span className={css.compactCommand}>
-          <Button aria-label={t('rules.ruleSettings')} aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7M5 2.5v3M9 6.5v3M4 10.5v3" /></svg>
-            <span>{t('rules.ruleSettingsButton')}</span>
-          </Button>
-        </span></HintTooltip>
-        <HintTooltip label={t('rules.definition')}><span className={css.compactCommand}>
-          <Button aria-label={t('rules.definition')} aria-expanded={drawer === 'definition'} data-rule-drawer-trigger onClick={event => openDrawer('definition', event.currentTarget)}>
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5.5 4.5-3.5 3.5 3.5 3.5m5-7 3.5 3.5-3.5 3.5m-1-8-3 9" /></svg>
-            <span>{t('rules.definition')}</span>
-          </Button>
-        </span></HintTooltip>
+        <Button icon className={css.compactCommand} aria-label={t('rules.ruleSettings')} data-action-hint=""
+          aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>
+          <IconSettingsOutlineRegular />
+        </Button>
+        <Button icon className={css.compactCommand} aria-label={t('rules.definition')} data-action-hint=""
+          aria-expanded={drawer === 'definition'} data-rule-drawer-trigger onClick={event => openDrawer('definition', event.currentTarget)}>
+          <IconDefinitionOutlineRegular />
+        </Button>
       </div>
     </header>
     <div className={css.body} data-rule-editor>
@@ -357,10 +375,10 @@ export function RuleCard(props: {
           {props.renderSettings?.(rule, props.moduleId)}
         </div>
         <div className={css.settingsActions}>
-          <Button variant="outline" aria-label={t('rules.duplicate')} title={t('rules.duplicate')}
-            disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}><IconCopyOutlineRegular />{t('rules.duplicate')}</Button>
-          <Button variant="outline" data-danger aria-label={t('rules.delete')} title={t('rules.delete')}
-            disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}><IconTrashOutlineRegular />{t('rules.delete')}</Button>
+          <Button icon aria-label={t('rules.duplicate')} data-action-hint=""
+            disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}><IconCopyOutlineRegular /></Button>
+          <Button icon data-danger aria-label={t('rules.delete')} data-action-hint=""
+            disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}><IconTrashOutlineRegular /></Button>
         </div>
       </>)}
       {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={definitionKey} label={t('triggers.advanced')}

@@ -8,11 +8,11 @@ import { CanvasChoice } from '../../ui/CanvasChoice.tsx'
 import { FormField } from '../../ui/FormField.tsx'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { SearchInput } from '../../ui/SearchInput.tsx'
-import { IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCloseFillRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import ui from '../../ui/controls.module.css'
-import { CloseButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
+import { RemoveButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
@@ -22,7 +22,7 @@ import { scopedRuleMeta } from '../../data/host-control-policy.ts'
 import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../engine/compile/execution-point.ts'
 import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
-import { libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
+import { executionPointKey, libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
 import {
   actionDetail, collectActionIds, conditionSummary, nodeList,
 } from './rule-steps.ts'
@@ -98,7 +98,6 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
                 event.dataTransfer.effectAllowed = 'copy'
                 event.dataTransfer.setData('application/x-prompt-tool-rule-node', data)
               }} onDragEnd={() => setDragPayload('')} onClick={event => onSelect(item, event.currentTarget)}>
-              <span className={css.libraryIcon} data-library-kind={kind} aria-hidden="true">{kind === 'condition' ? <span className={css.conditionMark} /> : <IconCopyOutlineRegular />}</span>
               <strong>{item.label}</strong>
             </button>)}
           </div>
@@ -130,8 +129,8 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
           onOptionFocus={id => setFocused(targets.find(option => option.id === id))} disabled={disabled} />
       </FormField>
     </AutoSaveSelection.Provider> : <p role="status">{t('rules.libraryNoTarget')}</p>}
-    <Button className={css.stepAddSubmit} size="md" variant="primary" disabled={disabled || target === undefined}
-      aria-label={t('rules.libraryAdd')} onClick={() => { if (target) onAdd(target.id) }}>{t('rules.addButton')}</Button>
+    <Button className={css.stepAddSubmit} icon data-action-hint="" variant="primary" disabled={disabled || target === undefined}
+      aria-label={t('rules.libraryAdd')} onClick={() => { if (target) onAdd(target.id) }}><IconAddOutlineRegular /></Button>
   </div>
 }
 
@@ -172,7 +171,7 @@ function NodeActions(props: { t: PromptToolTranslate; id: string; index: number;
   return <>
     <HintTooltip label={t('rules.moveUp', { id: props.id })}><Button className={css.ruleMove} data-direction="up" icon aria-label={t('rules.moveUp', { id: props.id })} disabled={props.disabled || props.index === 0} onClick={() => props.onMove(-1)}><IconChevronDownOutlineRegular /></Button></HintTooltip>
     <HintTooltip label={t('rules.moveDown', { id: props.id })}><Button className={css.ruleMove} data-direction="down" icon aria-label={t('rules.moveDown', { id: props.id })} disabled={props.disabled || props.index === props.total - 1} onClick={() => props.onMove(1)}><IconChevronDownOutlineRegular /></Button></HintTooltip>
-    <CloseButton label={t('rules.steps.remove', { id: props.id })} disabled={props.disabled} onClick={props.onRemove} />
+    <RemoveButton label={t('rules.steps.remove', { id: props.id })} disabled={props.disabled} onClick={props.onRemove} />
   </>
 }
 
@@ -193,18 +192,16 @@ interface StepContext {
 function ActionFields(props: {
   context: StepContext
   action: RuleAction
-  path: string
+  fieldKey: string
+  entry?: RuleEditorMeta['actions'][number]
   choices: RuleEditorMeta['actions']
   controls: RuleEditorMeta['hostControls']
   onChange: (action: RuleAction) => void
 }): ReactNode {
-  const { context, action } = props
+  const { context, action, entry, fieldKey } = props
   const { t } = context
-  const entry = context.meta.actions.find(item => item.kind === action.kind)
-  const compact = action.kind === 'inject-text' || action.kind === 'tool-visibility'
   const host = action.kind === 'host-control'
   const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
-  const fieldKey = `${props.path}:${action.id}`
   const layer = injectionLayer(action.config, context.rule.layer) ?? DEFAULT_INJECTION_LAYER
   const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
   const policy = context.engineMeta.layerFieldPolicies[layer]
@@ -219,15 +216,6 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        <FormField className={compact ? css.fieldRow : undefined} label={t('triggers.actionType')}>
-          <MenuSelect compact={compact} ariaLabel={t('triggers.actionType')} value={action.kind} disabled={context.disabled}
-          options={props.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
-          onChange={kind => {
-            const next = props.choices.find(item => item.kind === kind)
-            if (next === undefined) return
-            cleared(context.fields, fieldKey)
-            props.onChange(actionDraft(next, action.id, context.rule, context.meta))
-          }} /></FormField>
         {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
           value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}
           disabled={context.disabled || !props.controls?.length || !props.choices.some(item => item.kind === action.kind)}
@@ -341,7 +329,7 @@ export function RuleStepsPanel(props: {
   const [dragPayload, setDragPayload] = useState('')
   const propertyId = useId()
   const structureHeading = useRef<HTMLHeadingElement>(null)
-  const propertyHeading = useRef<HTMLHeadingElement>(null)
+  const propertyHeading = useRef<HTMLDivElement>(null)
   const propertyBody = useRef<HTMLDivElement>(null)
   const focusPane = useRef<'structure' | 'properties'>(undefined)
   const handledDiagnosticNode = useRef<string>(undefined)
@@ -401,11 +389,6 @@ export function RuleStepsPanel(props: {
     ] as const
   }, [graph, shownNode])
   useLayoutEffect(() => {
-    setHoveredEdge(undefined)
-    setFocusedEdge(undefined)
-    propertyBody.current?.scrollTo(0, 0)
-  }, [shownNode])
-  useLayoutEffect(() => {
     if (inspectingOther || !libraryOpen || lastDiagnosticFocus.current !== props.diagnosticFocusToken) setLibraryItem(undefined)
     lastDiagnosticFocus.current = props.diagnosticFocusToken
   }, [inspectingOther, libraryOpen, props.diagnosticFocusToken])
@@ -446,15 +429,15 @@ export function RuleStepsPanel(props: {
     scopeConditional ? meta.actions.filter(action => action.supportsWhen) : meta.actions
 
   const selectedDescriptor = shownNode === undefined ? undefined : graph.descriptors.get(shownNode)
+  const shown = shownNode === undefined ? undefined : nodeById.get(shownNode)
   const conditionSelection = selectedDescriptor?.path.split(':').includes('if') === true
   const nestedCondition = conditionSelection && /:(?:all|any|notAny|not):\d+$/.test(selectedDescriptor!.path)
   const elseSelection = selectedDescriptor?.kind === 'group' && /(?:^|:)else$/.test(selectedDescriptor.path)
-    && shownNode !== undefined && !nodeById.get(shownNode)?.region
-  const nodeTitle = shownNode === undefined ? undefined : nodeById.get(shownNode)?.title
-  const nodeIdentity = selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
+    && !shown?.region
+  const nodeTitle = shown?.title
+  const nodeIdentity = shown?.region ? shown.value : selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
     : selectedDescriptor?.kind === 'branch' ? t('rules.steps.branchLabel')
-      : selectedDescriptor?.kind === 'condition' ? t('rules.libraryConditions')
-        : selectedDescriptor?.kind === 'unknown' ? t('rules.steps.unknown') : selectedDescriptor?.path
+      : selectedDescriptor?.kind === 'group' ? t('canvas.group') : undefined
   const payload = (kind: LibraryKind, name: string): string => JSON.stringify({ rule: props.browseKey, kind, name })
   const parsePayload = (text: string): { kind: LibraryKind; name: string } | undefined => {
     try {
@@ -476,7 +459,7 @@ export function RuleStepsPanel(props: {
     if (!entry || ((rule.if !== undefined || target.path.includes(':')) && !entry.supportsWhen)) return false
     if (!target.executionPoint) return true
     const point = ruleExecutionPoint(actionDraft(entry, 'candidate', rule, meta), rule, meta)
-    return !!point && `${point.channel}\u0000${point.phase}\u0000${point.lifecycle ?? 'event'}` === target.executionPoint
+    return !!point && executionPointKey(point) === target.executionPoint
   }
   const add = (id: string, text: string): void => {
     if (!canAdd(id, text)) return
@@ -597,10 +580,10 @@ export function RuleStepsPanel(props: {
           <MenuSelect ariaLabel={t('rules.steps.addActionType')} value={selected?.kind ?? ''} disabled={disabled}
             options={actions.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddActionKind} />
         </FormField>}
-        <Button className={css.stepAddSubmit} variant="primary" size="md" disabled={!canSubmit} onClick={create}
+        <Button className={css.stepAddSubmit} icon data-action-hint="" variant="primary" disabled={!canSubmit} onClick={create}
           aria-label={t(createElse ? 'rules.steps.addElse' : createBranch ? 'rules.steps.addBranch' : 'rules.addAction')}
           aria-describedby={createElse ? `${propertyId}-else-hint` : undefined}>
-          {t('rules.addButton')}
+          <IconAddOutlineRegular />
         </Button>
       </StepAdd>}
     </div>
@@ -618,7 +601,7 @@ export function RuleStepsPanel(props: {
       nested={/:(?:all|any|notAny|not):\d+$/.test(path)}
       childrenLinks={children.map(index => {
         const child = `${listPath}:${index}`
-        return nodeLink(idByPath.get(child), <CloseButton label={t('rules.removeCondition')} disabled={disabled || (required && children.length === 1)} onClick={() => {
+        return nodeLink(idByPath.get(child), <RemoveButton label={t('rules.removeCondition')} disabled={disabled || (required && children.length === 1)} onClick={() => {
           removeCondition(child)
           if (children.length === 1) {
             focusPane.current = 'structure'
@@ -647,7 +630,21 @@ export function RuleStepsPanel(props: {
   const libraryPayload = libraryDetail && payload(libraryDetail.kind, libraryDetail.name)
   const libraryOptions = useMemo(() => libraryDetail && libraryTargetOptions(graph, rule, t), [libraryDetail, graph, rule, t])
   const libraryTargets = libraryPayload && libraryOptions ? libraryOptions.filter(target => canAdd(target.id, libraryPayload)) : []
-  const inspectorTitle = libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
+  const inspectorTitle = selectedDescriptor?.kind === 'condition'
+    ? t(shown?.ruleEntry ? 'canvas.ruleEntry' : 'canvas.condition')
+    : libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
+  const actionEditor = selectedDescriptor?.kind === 'action' ? {
+    action: selectedDescriptor.value,
+    entry: meta.actions.find(item => item.kind === selectedDescriptor.value.kind),
+    choices: actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2),
+    fieldKey: `${props.fieldKey}:${selectedDescriptor.path}:${selectedDescriptor.actionId}`,
+    onChange: (action: RuleAction) => changeAt(selectedDescriptor.path, action),
+  } : undefined
+  useLayoutEffect(() => {
+    setHoveredEdge(undefined)
+    setFocusedEdge(undefined)
+    propertyBody.current?.scrollTo(0, 0)
+  }, [shownNode, actionEditor?.action.kind])
   const selectCanvasNode = (id: string): void => {
     closeLibraryDetail(false)
     props.onCanvasInteract()
@@ -680,6 +677,26 @@ export function RuleStepsPanel(props: {
       {children.length > 0 && <ol>{children.map(outlineItem)}</ol>}
     </li>
   }
+  const removeNode = selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
+      || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
+      <Button icon className={css.removeNode} data-danger data-action-hint="" disabled={disabled || conditionSelection && !conditionRemoval(selectedDescriptor.path)}
+        aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
+          : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
+        onClick={() => {
+          const path = selectedDescriptor.path
+          if (conditionSelection) removeCondition(path)
+          else {
+            const entry = /^(.*):(\d+)$/.exec(path)
+            if (entry) removeNodeDrafts(entry[1]!, Number(entry[2]))
+            else {
+              cleared(props.fields, `${props.fieldKey}:${path}`)
+              cleared(props.expanded, `${props.prefix}:${props.fieldKey}:${path}`)
+            }
+            changeAt(path, undefined)
+          }
+          focusPane.current = 'structure'
+          select(undefined)
+        }}><IconTrashOutlineRegular /></Button>
   return <div className={css.ruleCanvas} data-node-open={shownNode !== undefined || libraryDetail !== undefined || undefined}
     data-rule-steps onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
@@ -718,9 +735,27 @@ export function RuleStepsPanel(props: {
     </div>
     <section className={css.ruleProperties} data-node-inspector data-canvas-obstacle="right" aria-labelledby={`${propertyId}-heading`}>
       <header className={css.inspectorHeading}>
-        <div><h3 id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} title={inspectorTitle}>{inspectorTitle}</h3>
-          {nodeIdentity && <small>{selectedDescriptor?.kind === 'action' && 'ID '}{nodeIdentity}</small>}</div>
-        <Button icon aria-label={t('rules.closePanel', { name: inspectorTitle })} onClick={() => {
+        <div>
+          <div className={css.inspectorTitle} role="heading" aria-level={3} aria-label={inspectorTitle}
+            id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} data-overflow-hint={inspectorTitle}>
+            {actionEditor?.entry && actionEditor.choices.length > 1
+              ? <MenuSelect compact className={css.actionType} aria-describedby={`${propertyId}-heading`} ariaLabel={t('triggers.actionType')} value={actionEditor.action.kind}
+                disabled={disabled} options={actionEditor.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
+                onChange={kind => {
+                  const next = actionEditor.choices.find(item => item.kind === kind)!
+                  cleared(context.fields, actionEditor.fieldKey)
+                  actionEditor.onChange(actionDraft(next, actionEditor.action.id, rule, meta))
+                }} />
+              : <span data-hint-text>{inspectorTitle}</span>}
+          </div>
+          {nodeIdentity && <small data-overflow-hint={nodeIdentity}
+            data-action-hint={selectedDescriptor?.kind === 'group' && !shown?.region ? selectedDescriptor.path : undefined}
+            tabIndex={selectedDescriptor?.kind === 'action' || selectedDescriptor?.kind === 'group' ? 0 : undefined}>
+            <span data-hint-text>{selectedDescriptor?.kind === 'action' && 'ID '}{nodeIdentity}</span>
+          </small>}
+        </div>
+        {removeNode}
+        <Button icon data-action-hint="" aria-label={t('rules.closePanel', { name: inspectorTitle })} onClick={() => {
           if (libraryDetail) closeLibraryDetail(true)
           else { focusPane.current = 'structure'; select(undefined) }
         }}><IconCloseFillRegular /></Button>
@@ -731,13 +766,13 @@ export function RuleStepsPanel(props: {
           const outgoing = direction === 'outgoing'
           const label = t(outgoing ? 'canvas.outgoing' : 'canvas.incoming')
           return <section key={direction} data-direction={direction} aria-label={label}>
-            <h4>{label} · {edges.length}</h4>
+            <h4>{label}{edges.length > 1 && ` · ${edges.length}`}</h4>
             {edges.map(edge => {
               const target = nodeById.get(outgoing ? edge.to : edge.from)!
               const omitBranchLabel = target.id.startsWith('scope:') && graph.descriptors.get(edge.to)?.kind !== 'unknown'
               const detail = target.kind === 'action' ? target.noticeIdentity : target.value
               const subtitle = [!omitBranchLabel && edge.label, target.ruleEntry && t('canvas.ruleEntry'), detail].filter(Boolean).join(' · ')
-              return <button key={target.id} type="button" data-neighbor={target.id} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
+              return <button key={target.id} type="button" data-neighbor={target.id} data-link={edge.kind} data-preview={(hoveredEdge ?? focusedEdge) === edge || undefined}
                 onPointerMove={event => { if (event.pointerType !== 'touch' && hoveredEdge !== edge) setHoveredEdge(edge) }}
                 onPointerLeave={() => setHoveredEdge(undefined)}
                 onFocus={event => {
@@ -760,10 +795,7 @@ export function RuleStepsPanel(props: {
       {libraryDetail && libraryPayload && <LibraryProperties key={libraryPayload} t={t} item={libraryDetail} targets={libraryTargets} disabled={disabled} onPreview={setLibraryPreview}
         onAdd={target => { closeLibraryDetail(libraryDetail.kind !== 'action'); add(target, libraryPayload) }} />}
       {!libraryDetail && shownNode === undefined && <p>{t('rules.chooseNode')}</p>}
-      {selectedDescriptor?.kind === 'action' && <ActionFields key={selectedDescriptor.actionId} context={context} action={selectedDescriptor.value}
-        path={`${props.fieldKey}:${selectedDescriptor.path}`} controls={meta.hostControls}
-        choices={actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2)}
-        onChange={action => changeAt(selectedDescriptor.path, action)} />}
+      {actionEditor && <ActionFields key={actionEditor.action.id} context={context} {...actionEditor} controls={meta.hostControls} />}
       {selectedDescriptor?.kind === 'group' && /(?:^|:)(then|else)$/.test(selectedDescriptor.path) &&
         shownNode && renderScope(selectedDescriptor.path, shownNode)}
       {selectedDescriptor && (selectedDescriptor.kind === 'condition' || selectedDescriptor.kind === 'group' && selectedDescriptor.path.includes('if')) &&
@@ -781,28 +813,6 @@ export function RuleStepsPanel(props: {
         <p>{conditionSummary(t, rule.if)}</p>
       </details>}
       </div>
-      {selectedDescriptor && (elseSelection || selectedDescriptor.kind !== 'group'
-        || conditionSelection) && (!conditionSelection || valueAt(rule, selectedDescriptor.path) !== undefined) &&
-      <footer className={css.propertyFooter}>
-        <Button variant="outline" data-danger disabled={disabled || conditionSelection && !conditionRemoval(selectedDescriptor.path)}
-          aria-label={t(elseSelection ? 'rules.steps.removeElse' : conditionSelection ? nestedCondition ? 'rules.removeCondition' : 'rules.clearCondition'
-            : selectedDescriptor.kind === 'action' ? 'rules.removeActionShort' : 'rules.steps.remove', { id: nodeTitle ?? selectedDescriptor.path })}
-          onClick={() => {
-            const path = selectedDescriptor.path
-            if (conditionSelection) removeCondition(path)
-            else {
-              const entry = /^(.*):(\d+)$/.exec(path)
-              if (entry) removeNodeDrafts(entry[1]!, Number(entry[2]))
-              else {
-                cleared(props.fields, `${props.fieldKey}:${path}`)
-                cleared(props.expanded, `${props.prefix}:${props.fieldKey}:${path}`)
-              }
-              changeAt(path, undefined)
-            }
-            focusPane.current = 'structure'
-            select(undefined)
-          }}>{t('rules.deleteButton')}</Button>
-      </footer>}
     </section>
   </div>
 }
