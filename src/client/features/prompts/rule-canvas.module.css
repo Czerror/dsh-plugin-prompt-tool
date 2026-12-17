@@ -7,6 +7,8 @@
   min-height: 0;
   overflow: clip;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
   cursor: grab;
   background: radial-gradient(var(--grid-dot) 1px, transparent 1.1px) 0 0 / 20px 20px var(--surface);
 }
@@ -59,8 +61,6 @@
   padding: 30px 12px 4px;
   text-align: start;
   cursor: grab;
-  -webkit-user-select: none;
-  user-select: none;
 }
 .node[data-node-kind=group] { --node-accent: light-dark(#0787ac, #38c8ec); }
 .node[data-node-kind=action] { --node-accent: light-dark(#06966e, #36d4a0); }
