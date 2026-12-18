@@ -340,7 +340,7 @@ test('闲置回收仅在正常完成的用户回合移除未调用的申请，�
   append('tool/call', { name: 'unlock_tools', arguments: JSON.stringify({ toolNames: ['idle', 'used'] }) })
   const initial = await names()
   assert.ok(initial.includes('idle') && initial.includes('used'))
-  for (const [turn, kind, source] of [[1, 'cancelled', 'user'], [2, 'completed', 'plugin'], [3, 'completed', 'user']]) {
+  for (const [turn, kind, source] of [[1, 'aborted', 'user'], [2, 'completed', 'plugin'], [3, 'completed', 'user']]) {
     append('turn/start', { turn })
     agent.session.append('user/message', { role: 'user', source: { kind: source }, content: [] }, { surfaceOp: 'append' })
     assert.deepEqual(await names(), initial)

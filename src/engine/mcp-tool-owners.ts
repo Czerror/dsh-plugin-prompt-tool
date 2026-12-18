@@ -70,3 +70,9 @@ export function mcpToolOwner(definition: unknown): McpToolOwner | undefined {
   const live = owners.get(definition as object)
   return live?.values().next().value?.owner
 }
+
+export function officialMcpServer(definition?: ToolDefinition) {
+  if (!definition?.name.endsWith('__load_tools') || definition.guidance?.order !== 'MCP_SERVERS') return undefined
+  const server = /^mcp:([A-Za-z0-9_-]{1,32}):tools$/.exec(definition.guidance.section ?? '')?.[1]
+  return server && definition.name === `mcp__${server}__load_tools` ? server : undefined
+}

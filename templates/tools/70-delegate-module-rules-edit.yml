@@ -1,5 +1,5 @@
 id: delegate-module-rules-edit
-name: my_edit_rules
+name: my_module_rules_edit
 description: 按读取版本编辑当前模块的完整规则
 parameters:
   moduleId:

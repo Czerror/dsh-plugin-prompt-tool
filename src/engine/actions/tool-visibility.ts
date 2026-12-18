@@ -13,7 +13,7 @@ import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
 import { UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
-import { mcpToolOwner } from '../mcp-tool-owners.ts'
+import { mcpToolOwner, officialMcpServer } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
 type Mask = ReturnType<typeof createMask>
@@ -113,12 +113,6 @@ const MAX_RECOVERED_NAMES = 1024
 const MAX_CACHED_NAME_LENGTH = 128
 const cacheable = (names: Names) => names.size <= MAX_RECOVERED_NAMES && [...names].every(name => name.length <= MAX_CACHED_NAME_LENGTH)
 const sameNames = (left: Names, right: Names) => left.size === right.size && [...left].every(name => right.has(name))
-
-function officialMcpServer(definition?: ToolDefinition) {
-  if (!definition?.name.endsWith('__load_tools') || definition.guidance?.order !== 'MCP_SERVERS') return undefined
-  const server = /^mcp:([A-Za-z0-9_-]{1,32}):tools$/.exec(definition.guidance.section ?? '')?.[1]
-  return server && definition.name === `mcp__${server}__load_tools` ? server : undefined
-}
 
 function isPrivateProgramBinding(step: ToolStep, exec?: ToolExecution) {
   if (!exec?.parent || !exec.definition || exec.schema?.name !== exec.name) return false

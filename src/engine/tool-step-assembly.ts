@@ -15,6 +15,7 @@ import { applyAcceptedContextReplacements, applyToolDescriptions } from './actio
 import { withDelegationDepthContext } from './delegation-limits.ts'
 import { installSkillDescriptionProjection, settleSkillDescriptions } from './tool-metadata.ts'
 import { normalizeMessageShapeAssembly } from './message-shape-guards.ts'
+import { compactMcpCatalogs, describeMcpLoaders } from './mcp-discovery.ts'
 import { cordisRoot } from './shared.ts'
 
 interface AssemblyOwner {
@@ -250,14 +251,14 @@ function createInstallation(ctx: Context) {
                   return text === section.text ? section : { ...section, text }
                 }) }
               }
-              return normalizeMessageShapeAssembly(presentation, captured, step)
+              return normalizeMessageShapeAssembly(compactMcpCatalogs(presentation, step), captured, step)
             })()
             beginToolCatalog(captured)
             const invoke = async (index: number): Promise<PromptAssembly> => {
               if (index !== current.length) return current[index]!.assemble(captured, () => invoke(index + 1))
               for (const owner of current) await owner.prepareToolSurface?.(captured)
               if (step) {
-                step.projected = applyToolDescriptions(step.toolSet.view(agent), step.toolDescriptions)
+                step.projected = describeMcpLoaders(step, applyToolDescriptions(step.toolSet.view(agent), step.toolDescriptions))
                 step.allowed ??= new Set(step.projected.keys())
               }
               await settleSkillDescriptions(ctx, captured)

@@ -10,6 +10,7 @@ import { toJsonSchema } from './shared.ts'
 import { type DiscoveryRegistry, UNLOCK_TOOLS, renderRows, rankRows, scoreRows, queryTokens, unlockName } from './discovery.ts'
 import { toolScopeSnapshot, toolStepFor, type ToolStep } from './tool-scope.ts'
 import { DISCOVERY_SERVICE } from './service-names.ts'
+import { mcpCandidates, type McpCandidate } from './mcp-discovery.ts'
 
 export const MAX_RESULTS = 25
 
@@ -46,8 +47,14 @@ export function summarizeCatalog(schemas: readonly Pick<ToolDefinition, 'name'>[
   return { total: [...counts.values()].reduce((sum, n) => sum + n, 0), text: parts.join(' ') }
 }
 
-export function scoreTools(schemas: readonly Pick<ToolDefinition, 'name' | 'description'>[], wanted: readonly string[]) {
-  return rankRows(scoreRows(schemas, wanted)).map((row) => ({ ...row, schema: row.item }))
+type Candidate = Pick<ToolDefinition, 'name' | 'description'> | McpCandidate
+
+export function scoreTools(schemas: readonly Candidate[], wanted: readonly string[]) {
+  const rows = scoreRows(schemas, wanted, {
+    haystackOf: item => `${item.name} ${'raw' in item ? item.raw : ''} ${item.description}`,
+  })
+  for (const row of rows) if ('raw' in row.item && wanted.includes(row.item.raw.toLowerCase())) row.exact = true
+  return rankRows(rows).map(row => ({ ...row, schema: row.item }))
 }
 
 export function unlockNames(value: unknown) {
@@ -65,9 +72,13 @@ export function renderMatches(scored: ReturnType<typeof scoreTools>, query: stri
     query,
     limit: MAX_RESULTS,
     noun: 'tools',
-    emptyText: `No visible non-MCP tools matched "${query}". Try a different keyword.`,
-    lineOf: ({ schema, name, exact }) => `- ${name}${exact ? ' (exact)' : ''}: ${String(schema?.description ?? '').split('\n')[0]!.slice(0, DESC_LIMIT)}`,
-    footer: 'Use declared tools directly. Request only missing tools by exact name, then check the next model request for their declarations (tools:sdk in PTC).',
+    emptyText: `No visible tools matched "${query}". Try a different keyword.`,
+    lineOf: ({ schema, name, exact }) => {
+      const summary = schema.description.split('\n')[0]!.slice(0, DESC_LIMIT)
+      const route = 'loader' in schema ? schema.loaded ? ' (declared)' : ` → ${schema.loader} ${JSON.stringify({ tools: [schema.raw] })}` : ''
+      return `- ${name}${exact ? ' (exact)' : ''}${route}: ${summary}`
+    },
+    footer: 'Use declared tools directly. For MCP use the indicated loader. Request missing ordinary tools by exact name. Check declarations next step (tools:sdk in PTC).',
   })
 }
 
@@ -101,7 +112,7 @@ export function createUnlockToolsDefinition(ctx: Context, options: {
   return {
     name: options.tool ?? UNLOCK_TOOLS,
     description: [
-      `Use declared tools directly. query only searches. Request missing ordinary tools together by exact name in ${unlockKey}. Omit arguments for group counts.`,
+      `Use declared tools directly. query only searches ordinary tools and on-demand MCP catalogs. Pass exact names of missing ordinary tools together in ${unlockKey} to request them. Omit arguments for group counts.`,
       ...(options.resident?.length ? [`Common resident tools: ${options.resident.join(', ')}.`] : []),
       'Check the next model request for updated declarations (tools:sdk in PTC). No user message is needed. Results and receipts do not grant access. Verify the actual outcome.',
       'Use the declared OPS selector for missing OPS capabilities and the official server loader for on-demand MCP tools.',
@@ -124,7 +135,7 @@ export function createUnlockToolsDefinition(ctx: Context, options: {
       const requested = unlockNames(args?.[unlockKey])
       const step = toolStepFor(exec) ?? undefined
       const lines: string[] = []
-      let schemas
+      let schemas: Candidate[]
       try {
         const catalog = toolScopeSnapshot(ctx.tools, exec?.agent)
         if (catalog.complete === false) lines.push('The current root does not expose its full binding catalog.')
@@ -136,6 +147,7 @@ export function createUnlockToolsDefinition(ctx: Context, options: {
         if (route && (query || requested.some(name => name.startsWith('ops_') && !declared.has(name)))) lines.push(route)
         if (!query && requested.length) return { text: lines.join('\n') }
         schemas = catalog.visible.filter(tool => !tool.name.startsWith('mcp__') && !step?.deniesRequest?.(tool.name))
+        for (const item of mcpCandidates(step, catalog.visible)) schemas.push(item)
       } catch (error) {
         return { text: [...lines, `catalog search unavailable: ${String((error as { message?: unknown } | null)?.message ?? error)}`].join('\n') }
       }
@@ -143,9 +155,9 @@ export function createUnlockToolsDefinition(ctx: Context, options: {
         const summary = summarizeCatalog(schemas)
         lines.push(
           summary.total === 0
-            ? 'No non-MCP tools are visible in this catalog.'
+            ? 'No tools are visible in this catalog.'
             : `Catalog groups (${summary.total} tools): ${summary.text}`,
-          `Search with query or request exact names with ${unlockKey}.`,
+          `Search with query. Use ${unlockKey} only for ordinary tools.`,
         )
         return { text: lines.join('\n') }
       }
