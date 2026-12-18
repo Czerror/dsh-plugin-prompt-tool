@@ -33,6 +33,7 @@ import { published, type PublicationFailure, type PublicationFields, type Public
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { gateFor, type GateHandle } from './module-subject-gate.ts'
 import type { RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
+import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import {
   EDIT_TARGET_HEADER,
   MODULE_IDENTITY_INVALID,
@@ -45,6 +46,7 @@ import {
 } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
+  knowledge?: () => SoulKnowledgeOwner | undefined
   models: () => ModelDetection
   moduleDirectory?: (moduleId?: string) => string
   overridesChanged?: (moduleId?: string) => void | Promise<void>

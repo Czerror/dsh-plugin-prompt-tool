@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
-import type { DraftsPort, ModuleActionsPort } from '../../data/store-ports.ts'
+import type { DraftsPort, HostApiPort, ModuleActionsPort } from '../../data/store-ports.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
@@ -12,6 +12,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { SoulKnowledge } from './SoulKnowledge.tsx'
 import css from './capabilities.module.css'
 
 function DraftSummary({ before, after, disk, feedback, t, children }: {
@@ -60,7 +61,8 @@ function DraftSummary({ before, after, disk, feedback, t, children }: {
   </div>
 }
 
-function DeclarationFields({ t, row, disabled, update, remove }: {
+function DeclarationFields({ t, row, disabled, update, remove, children }: {
+  children?: ReactNode
   t: PromptToolTranslate
   row: CapabilityRow
   disabled: boolean
@@ -123,13 +125,14 @@ function DeclarationFields({ t, row, disabled, update, remove }: {
         })}
       </div>
     </details>}
+    {children}
   </fieldset>
 }
 
 export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClose }: {
   moduleId: string
   t: PromptToolTranslate
-  store: ModuleActionsPort & DraftsPort
+  store: ModuleActionsPort & DraftsPort & HostApiPort
   editable: boolean
   enabled: boolean
   onClose: () => void
@@ -172,6 +175,12 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   const multipleAgents = snapshot?.status.some(entry => entry.agentId !== snapshot.status[0]?.agentId)
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
+  const ledger = (row: CapabilityDeclaration) => row.use === 'plugin.soul-ledger' && row.mode !== 'disable'
+  const ledgerIndex = rows.findIndex(ledger)
+  const legacyLedger = snapshot?.modules.some(id => id.trim() === 'soul-ledger')
+  const knowledge = editable && snapshot && (legacyLedger || (ledgerIndex >= 0 && snapshot.capabilities.some(ledger)))
+    ? <SoulKnowledge api={store.api} moduleId={moduleId} t={t} disabled={busy} />
+    : null
   const edit = (entries: CapabilityRow[], rebase = false) => {
     editor.edit(entries, rebase)
     publishDrafts(moduleId)
@@ -217,6 +226,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
       {!enabled && <p>{t('capability.inactive')}</p>}
       {snapshot && <>
         {snapshot.modules.length > 0 && <p>{t('capability.legacy')} · {snapshot.modules.join(', ')}</p>}
+        {legacyLedger && knowledge}
         {draft && <DraftSummary key={snapshot.revision} t={t} before={baseline} after={rows}
           disk={conflict ? snapshot.capabilities : undefined} feedback={conflict && !error ? feedback : undefined}>
           <Button variant="outline" data-action-hint={t('capability.discardHint')} disabled={busy} onClick={() => void load(true)}>{t('capability.discard')}</Button>
@@ -240,7 +250,9 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
             </div>}
             {rows.map((row, index) => <DeclarationFields key={row.use + index} t={t} row={row} disabled={disabled}
               remove={() => { edit(rows.filter((_, i) => i !== index)); catalog.current?.focus() }}
-              update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))} />)}
+              update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))}>
+              {!legacyLedger && index === ledgerIndex && knowledge}
+            </DeclarationFields>)}
           </div>
           <section className={css.status}>
             <strong>{t('capability.status')}</strong>

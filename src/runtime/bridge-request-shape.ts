@@ -22,6 +22,7 @@ const BRIDGE_REQUEST_FIELDS = {
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
   rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
+  soulKnowledge: { fields: ['action', 'expectedModuleId', 'sessionId', 'expectedRevision', 'root', 'projectDirectory'] },
   customTools: { fields: ['customTools', 'expectedModuleId', 'refreshOnly'] },
   importModulePackage: { fields: [...ASSET_IMPORT_FIELD_KEYS, 'refreshOnly'] },
   assetUpload: { body: 'none' },

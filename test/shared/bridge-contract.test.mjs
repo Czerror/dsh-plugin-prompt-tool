@@ -316,6 +316,66 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(readFileSync(settingsFile, 'utf8'), 'module: [')
 })
 
+test('知识库绑定：只授权两处写入，按当前会话建立界线，切换项目保留原记录', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
+  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const cwd = tempDir('pt-project-'), other = tempDir('pt-other-'), root = join(home, 'external')
+  const { ctx, agent } = await startRuleAgent(t, cwd)
+  await ctx.plugin((await import('@deepseek-ai/dsh-storage')).default)
+  await ctx.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await ctx.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  let readable = false
+  const owner = await openSoulKnowledge(ctx.storageDomain, async id => readable ? ctx.sessions.get(id) : undefined)
+  t.after(() => owner.dispose())
+  const id = 'memory-fixture', dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: memory-fixture\ncapabilities:\n  - use: plugin.soul-ledger\nrules: []\n')
+  restoreModuleRules(dir)
+  const bridge = makeHarness({ agents: ctx.agents, sessions: ctx.sessions })
+  registerSettingsBridge(bridge.ctx, { knowledge: () => owner, moduleDirectory: subject => subject === id ? dir : '' })
+  const handle = bridge.handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.soulKnowledge)
+  assert.ok(handle, '用户界面需要知识库入口')
+  const sessionId = agent.session.id
+  const request = async body => {
+    const res = fakeRes()
+    await handle(fakeReq({ body: { expectedModuleId: id, sessionId, ...body }, headers: { 'x-module-id': id } }), res)
+    return JSON.parse(res.body)
+  }
+  const send = text => agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  send('before')
+  const initial = await request({ action: 'status' })
+  assert.equal(initial.ok, true, initial.message)
+  const bind = { action: 'bind', root, expectedRevision: initial.value.revision }
+  assert.equal((await request({ ...bind, sessionId: 'not-current' })).ok, false)
+  assert.equal((await request({ ...bind, projectDirectory: other })).ok, false)
+  assert.equal((await request(bind)).ok, false, '拿不到参与界线不能提交半份绑定')
+  assert.equal(owner.status(dir).state, 'unbound')
+  readable = true
+  const bound = await request(bind)
+  assert.equal(bound.ok, true, bound.message)
+  assert.equal(bound.value.currentProject, cwd)
+  assert.equal(bound.value.participating, true)
+  assert.equal(bound.value.writable, true)
+  assert.deepEqual(owner.status(dir).binding.read, [])
+  assert.deepEqual(owner.status(dir).binding.write, ['general', 'projects'])
+  assert.equal((await request({ ...bind, root: other, expectedRevision: bound.value.revision })).ok, false, '补全授权不能重置为其他知识库')
+  assert.equal((await request(bind)).ok, false, '旧界面不能覆盖已提交的授权')
+  const observe = async text => { send(text); await owner.observe(dir, sessionId) }
+  await observe('first')
+  const move = await request({ action: 'project', projectDirectory: other, expectedRevision: bound.value.revision })
+  assert.equal(move.ok, true, move.message)
+  assert.equal(move.value.currentProject, other)
+  await observe('second')
+  const resume = await request({ ...bind, expectedRevision: move.value.revision })
+  assert.equal(resume.ok, true, resume.message)
+  assert.deepEqual(resume.value.projects, [cwd, other])
+  const { projects, histories } = owner.status(dir).binding
+  assert.deepEqual(histories.map(row => row.scope), projects.map(row => row.identity))
+  assert.equal((await request({ action: 'disable', expectedRevision: resume.value.revision })).value.enabled, false)
+})
+
 test('契约：全部桥路径拒绝非 loopback，无一条绕过事务', async () => {
   const scanned = await scanEveryBridgePath(() => fakeReq({ body: {}, remoteAddress: '203.0.113.1' }))
   for (const [path, status, payload] of scanned) {

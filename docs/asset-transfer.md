@@ -43,14 +43,18 @@
 
 ## 知识库授权与撤权
 
-默认未接入。由用户执行 `/prompt-tool knowledge`，每次指定 `moduleId` 和 `action`。
+默认未接入。在主会话中打开模块的 **配置能力 → 记忆账本 → 绑定外部知识库**。点「选择目录并绑定」选定目录，或输入绝对路径后点「绑定」。这一步立即授权写入 `general/` 和 `projects/`，将当前工作目录设为项目，并为该模块开启持续记忆。辅助整理可能消耗模型额度。已有资料不会自动获得读取授权。
+
+同一会话可以添加多个项目，每次只选一个。切换后，新记录归入所选项目，原记录保留原归属。检索只使用当前项目和通用范围内已授权的资料。原始账本和 SELF 源文件仍保存在模块的 `data/` 目录，外部知识库存放整理后发布的内容。
+
+单独选择授权范围、登记旧资料或管理学习时，使用 `/prompt-tool knowledge`，每次指定 `moduleId` 和 `action`。
 
 ```text
 /prompt-tool knowledge {"moduleId":"demo","action":"preview","read":[],"write":["general","projects"]}
 ```
 
 1. 默认根为模块的 `data/`，也可用绝对路径 `root`。在 `read` 逐个列出旧文件，按需选择通用和项目写入范围。核对后保持选择，改用 `confirm`，将预览的 `revision` 填入 `expectedRevision`。重新绑定需重选来源。
-2. 用 `sources` 查来源和版本。选项目、启停、撤权和管理学习时，将最新的 `revision` 填入 `expectedRevision`。用 `project` 加绝对路径 `projectDirectory` 绑定当前会话。同仓 worktree 共享项目，独立克隆分开。
+2. 用 `sources` 查来源、当前项目、已绑定项目和版本。选项目、启停、撤权和管理学习时，将最新的 `revision` 填入 `expectedRevision`。用 `project` 加绝对路径 `projectDirectory` 添加或切换当前项目。同仓 worktree 共享项目，独立克隆分开。
 3. 登记旧资料用 `source-preview`，指定 `scope` 为 `general` 或 `project`，提供已选文件的 `path` 或历史会话的 `sessionId` 和事件序号 `seqs`。改用 `source-confirm` 并保留选择，带回预览的 `expectedRevision`。
 4. 在已绑定项目的会话中用 `enable` 开始持续记忆。无法读取当前会话时会拒绝启用。开关作用于来源模块，同项目的后续会话可自动参与，子任务继承派发范围。每个会话只自动处理参与后的新材料，旧资料需另行登记。辅助整理可能调用会话模型并消耗额度。`disable` 停止新处理，保留原文和已授权查询。
 5. 用 `revoke` 加 `sourceId` 撤权。相关摘要与学习停止注入，原文保留，已投递内容无法收回。

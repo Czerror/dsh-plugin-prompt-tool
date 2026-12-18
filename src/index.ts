@@ -54,7 +54,14 @@ export function apply(ctx: Context): void {
   const sessionActivities = installSessionActivities(ctx)
   ctx.provide(SESSION_ACTIVITIES_SERVICE, sessionActivities)
 
+  const moduleToolHost: ModuleToolHost = {
+    root: modulesDir(),
+    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
+    rebuild: refreshModuleRuntime,
+  }
+  const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   registerSettingsBridge(ctx, {
+    knowledge,
     models: getModelsState,
     moduleDirectory: (subject) => resolveRequestedModuleDir(modulesDir(), subject),
     overridesChanged: refreshModuleRuntime,
@@ -77,12 +84,6 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => ctx.on('llm/adapters-updated', () => invalidateModelCatalog(ctx)))
 
-  const moduleToolHost: ModuleToolHost = {
-    root: modulesDir(),
-    target: (exec, moduleId) => resolveModuleToolTarget(exec, modulesDir(), (sessionId) => assembly?.moduleIds(sessionId) ?? [], moduleId),
-    rebuild: refreshModuleRuntime,
-  }
-  const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   registerTuiCommand(
     ctx,
     () => enabledModuleIds(modulesDir()).filter(id => moduleDirExists(modulesDir(), id)),

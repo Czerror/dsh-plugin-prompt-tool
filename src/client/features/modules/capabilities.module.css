@@ -61,6 +61,24 @@
 .scope label, .fields label { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--pt-muted); }
 .entry summary { font-weight: 500; }
 .entry details[open] .fields { padding-block: 6px; }
+.knowledge { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px 8px; }
+.knowledge dl { display: grid; grid-template-columns: fit-content(34%) minmax(0, 1fr); gap: 6px 12px; margin: 0; }
+.knowledge dt { color: var(--pt-muted); }
+.knowledge dd { margin: 0; white-space: pre-wrap; }
+.knowledge form, .knowledge > label { display: grid; gap: 6px; min-inline-size: 0; }
+.knowledgeState, .knowledgeActions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.knowledgeState { font-weight: 500; }
+.knowledgeState:empty { display: none; }
+.knowledgeState:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
+.knowledgeActions { gap: 6px; }
+.knowledgeActions :is(input, p) { flex: 1 1 10rem; }
+.knowledgeActions button { min-block-size: 32px; }
+@container declarations (width < 21rem) {
+  .knowledge { padding-inline: 2px; }
+  .knowledgeActions button { flex: 1 1 100%; }
+  .knowledge dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .knowledge dd + dt { margin-block-start: 4px; }
+}
 .fields { align-items: end; }
 @container declarations (width >= 26rem) {
   .entry, .columns {
@@ -97,5 +115,5 @@
 .state[data-state=saved] { justify-self: start; }
 .state:is([data-state=waiting], [data-state=conflict], [data-state=unavailable]) { color: var(--pt-warn); }
 @media (pointer: coarse) {
-  .body select, .catalog button, .fields input, .tools label, .body .draftBar button { min-block-size: 44px; }
+  .body select, .catalog button, .fields input, .tools label, .body .draftBar button, .knowledgeActions :is(button, input) { min-block-size: 44px; }
 }

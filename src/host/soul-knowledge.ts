@@ -22,6 +22,7 @@ import { createSoulEvidence } from './soul-evidence.ts'
 import { installModulePackage } from './module-package.ts'
 import { createProjectIdentities } from './soul-project-identity.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
+import type { BridgeValueMap } from '../shared/bridge-contract.ts'
 
 const source = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), revoked: z.boolean() }).strict()
 const project = z.object({ sessionId: z.string(), path: z.string(), identity: z.string() }).strict()
@@ -34,12 +35,24 @@ const learning = z.object({ id: z.string(), text: z.string(), layer: z.enum(['ex
 const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), assistedIdentity: z.string().optional(), root: z.string(), identity: z.string(), read: z.array(z.string()), write: z.array(z.string()), revision: z.string(), generation: z.string().optional(), sources: z.array(source).optional(), projects: z.array(project).optional(), histories: z.array(history).optional(), continuity: z.object({ enabled: z.boolean(), enabledAt: z.number(), generation: z.string() }).strict().optional(), participants: z.array(participation).optional(), records: z.array(recorded).optional(), publications: z.array(publication).optional(), learning: z.array(learning).optional() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_knowledge', version: 1, tables: { bindings: domainTable(binding) } })
 type Binding = z.infer<typeof binding>
+type ProjectState = Pick<Binding, 'projects' | 'participants' | 'continuity' | 'sources' | 'histories'>
+function currentProject(value: ProjectState, sessionId: string) {
+  return value.projects?.find(row => row.sessionId === sessionId)
+}
+
+function selectedProjects(value: Binding, sessionId?: string) {
+  if (!sessionId) return value.projects ?? []
+  const selected = currentProject(value, sessionId)
+  return selected ? [selected] : []
+}
 export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'preview' | 'confirm' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'project' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw'; root?: string; read?: string[]; write?: string[]; expectedRevision?: string; path?: string; scope?: 'general' | 'project'; projectDirectory?: string; sourceId?: string; sessionId?: string; seqs?: number[] }
 export interface SoulKnowledgeOwner {
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
   onChange(listener: () => void): () => void
   control(directory: string, sessionId?: string): () => void
   status(directory: string): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; consolidationRevision?: string; learningRevision?: string; reason?: string; entry: string }
+  settings(directory: string, sessionId: string, cwd: string): { view: BridgeValueMap['soulKnowledge']; bindingRevision?: string }
+  bind(directory: string, root: string, sessionId: string, cwd: string, signal: AbortSignal, assertAuthorized: () => void): Promise<void>
   preview(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<Record<string, unknown>>
   confirm(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<ReturnType<SoulKnowledgeOwner['status']>>
   upgrade(directory: string, files: AssetFile[], request: AssetImportRequest, expectedBindingRevision: string | null, signal: AbortSignal): Promise<{ id: string; backupPath?: string }>
@@ -48,7 +61,7 @@ export interface SoulKnowledgeOwner {
   readEvidence: LoadRetrievalSession
   learn(directory: string, sessionId: string, request: { text: string; layer: string; ref: string; refs?: string[]; assessment?: z.infer<typeof assessment>; expectedRevision: string; basis?: string; previous?: string }, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   learning(directory: string, sessionId: string, includeInactive?: boolean): z.infer<typeof learning>[]
-  manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal): Promise<Record<string, unknown>>
+  manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string, sessionId?: string, write?: boolean): void
   observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, cwd?: string): Promise<void>
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal): Promise<Record<string, unknown>>
@@ -122,7 +135,7 @@ async function selectedFileDigest(path: string, version: string, buffer: Buffer,
     return hash.digest('hex')
   } finally { await file.close() }
 }
-async function rootSnapshot(root: string, check: () => void) {
+async function rootSnapshot(root: string, check: () => void, writeOnly?: readonly string[]) {
   const parent = await asyncIdentity(dirname(root), check)
   const changed = () => new Error('知识库目录已变化，预览已失效，请重新预览')
   let rootStat: Stats
@@ -131,9 +144,7 @@ async function rootSnapshot(root: string, check: () => void) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     check()
     if (await asyncIdentity(dirname(root), check) !== parent) throw changed()
-    const appeared = await lstat(root, { throwIfNoEntry: false })
-    check()
-    if (appeared) throw changed()
+    if (lstatSync(root, { throwIfNoEntry: false })) throw changed()
     return { identity: null, parent, entries: [] }
   }
   check()
@@ -152,6 +163,13 @@ async function rootSnapshot(root: string, check: () => void) {
     for (const directory of chain) await verify(directory)
   }
   const entries: { path: string; size: number; kind: string; version: string }[] = []
+  if (writeOnly) {
+    for (const path of writeOnly) {
+      const stat = lstatSync(join(root, path), { throwIfNoEntry: false })
+      if (stat) entries.push({ path, size: stat.size, kind: stat.isDirectory() ? 'directory' : 'other', version: fileVersion(stat) })
+    }
+    return { identity: rootIdentity, parent, entries }
+  }
   let enumerated = 0
   async function visit(chain: DirectoryVersion[], directory: string, prefix: string, depth: number): Promise<void> {
     await verifyChain(chain)
@@ -206,7 +224,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   })
   const projectIdentity = projects.read
   const prepareProjects = async (value: Binding, signal?: AbortSignal, sessionId?: string) => {
-    for (const row of value.projects?.filter(row => !sessionId || row.sessionId === sessionId) ?? []) {
+    for (const row of selectedProjects(value, sessionId)) {
       if ((await projects.prepare(row.path, signal)).identity !== row.identity) throw new Error('会话项目身份变化，不能扩大授权')
     }
   }
@@ -239,7 +257,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const copy = structuredClone(value)
     delete copy.projects
     delete copy.participants
-    copy.histories = copy.histories?.filter(row => !row.automatic || row.revoked)
+    copy.histories = (copy.histories ?? []).filter(row => !row.automatic || row.revoked)
     return JSON.stringify({ ...copy, revision: undefined })
   }
   const assertIdentity = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity' | 'read' | 'write'>, verifiedModuleStamp?: string) => {
@@ -279,9 +297,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (moduleStamp(directory) !== stamp) throw new Error('来源模块身份已变化，请重新预览确认')
     return { root, read: [...read], write: [...write], stamp }
   }
-  const inspectTarget = async (id: string, directory: string, target: ReturnType<typeof prepareTarget>, check: () => void) => {
+  const inspectTarget = async (id: string, directory: string, target: ReturnType<typeof prepareTarget>, check: () => void, writeOnly = false) => {
     const { root, read, write, stamp } = target
-    const snapshot = await rootSnapshot(root, check)
+    const snapshot = await rootSnapshot(root, check, writeOnly ? write : undefined)
     check()
     if (moduleStamp(directory) !== stamp) throw new Error('来源模块身份已变化，请重新预览确认')
     const byPath = new Map(snapshot.entries.map(entry => [entry.path, entry]))
@@ -330,10 +348,47 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (value.state !== 'bound' || !value.binding) throw new Error('知识库未接入或授权不可用：' + (value.reason ?? value.state))
     return value.binding
   }
-  const scopeOf = (value: Binding, sessionId: string) => {
-    const selected = value.projects?.find(item => item.sessionId === sessionId)
+  const commitTarget = (directory: string, target: ReturnType<typeof prepareTarget>, value: Awaited<ReturnType<typeof inspectTarget>>, previous?: Binding): Binding => {
+    const { root, read, write } = target
+    recheckGrants(root, read, write, value)
+    if (!value.snapshot.identity) mkdirSync(root)
+    for (const path of write) if (!value.byPath.has(path)) mkdirSync(join(root, path))
+    const revision = revisionOf(randomUUID())
+    return previous ? { ...previous, write, revision } : {
+      directory: canonicalDirectory(directory), moduleIdentity: identity(directory), root: realpathSync(root), identity: identity(root),
+      read, write, revision, generation: randomUUID(),
+    }
+  }
+  const scopeOf = (value: ProjectState, sessionId: string) => {
+    const selected = currentProject(value, sessionId)
     if (selected && projectIdentity(selected.path).identity !== selected.identity) throw new Error('会话项目身份变化，不能扩大授权')
     return selected?.identity
+  }
+  const selectProject = async (next: ProjectState, sessionId: string, path: string, signal: AbortSignal) => {
+    if (next.participants?.some(row => row.sessionId === sessionId && row.parent)) throw new Error('子任务只能继承派发时的项目')
+    const chosen = await projects.prepare(path, signal)
+    const others = (next.projects ?? []).filter(row => row.sessionId !== sessionId || row.identity !== chosen.identity)
+    if (others.some(row => row.sessionId === sessionId && row.path === chosen.path)) throw new Error('会话项目身份变化，不能扩大授权')
+    next.projects = [{ sessionId, ...chosen }, ...others]
+  }
+  const enableContinuity = (next: ProjectState) => {
+    if (!next.continuity?.enabled) next.continuity = { enabled: true, enabledAt: Date.now(), generation: randomUUID() }
+  }
+  const joinContinuity = async (next: ProjectState, sessionId: string, signal: AbortSignal) => {
+    const control = next.continuity
+    if (!control?.enabled) return
+    const scope = scopeOf(next, sessionId)
+    if (!scope) throw new Error('启用持续记忆前必须明确选择项目')
+    const participants = next.participants ??= []
+    const prior = participants.find(row => row.sessionId === sessionId && row.generation === control.generation)
+    if (prior?.scope === scope) return
+    const session = await evidence.loadRaw(sessionId, signal)
+    if (!session || session.id !== sessionId) throw new Error('无法核实启用会话界线')
+    const boundary = session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
+    scopeOf(next, sessionId)
+    const grants = [...(next.sources ?? []), ...(next.histories ?? [])].filter(row => !row.revoked && (row.scope === 'general' || row.scope === scope)).map(row => row.id)
+    if (prior) participants.splice(participants.indexOf(prior), 1)
+    participants.push({ sessionId, scope, boundary, cursor: boundary, generation: control.generation, rootSessionId: sessionId, grants })
   }
   const readSource = (value: Binding, item: z.infer<typeof source>): KnowledgeDocument => {
     safePath(item.path)
@@ -405,6 +460,22 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     assisted,
     onChange(listener) { changeListeners.add(listener); return () => { changeListeners.delete(listener) } },
     status,
+    settings(directory, sessionId, cwd) {
+      assertActive()
+      const stamp = moduleStamp(directory)
+      const value = table.get(revisionOf(key(directory)))
+      if (value) assertIdentity(directory, value, stamp)
+      const projects = value?.projects?.filter(row => row.sessionId === sessionId) ?? []
+      const current = projects[0]
+      const enabled = value?.continuity?.enabled === true
+      const participating = enabled && !!value?.participants?.some(row => row.sessionId === sessionId && row.generation === value.continuity?.generation && row.scope === current?.identity)
+      const writable = !!value?.write.includes('general') && value.write.includes('projects')
+      const revision = revisionOf(JSON.stringify([stamp, sessionId, cwd, value?.revision, projects, participating]))
+      return {
+        bindingRevision: value?.revision,
+        view: { revision, cwd, root: value?.root, projects: projects.map(row => row.path), currentProject: current?.path, enabled, participating, writable },
+      }
+    },
     control(directory, sessionId) {
       const access = status(directory)
       if (access.state !== 'bound') throw new Error('知识库授权不可用')
@@ -413,11 +484,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const token = controls.get(id)!.token
       const { root, moduleIdentity, identity: rootIdentity, read, write } = access.binding!
       const authorization = { root, moduleIdentity, identity: rootIdentity, read, write }
-      const selectedProjects = access.binding!.projects?.filter(row => !sessionId || row.sessionId === sessionId) ?? []
+      const selected = selectedProjects(access.binding!, sessionId)
       return () => {
         assertActive()
         if (controls.get(id)?.token !== token) throw new Error('输入、来源、授权或整理版本已变化')
-        for (const row of selectedProjects) if (projectIdentity(row.path).identity !== row.identity) throw new Error('会话项目身份变化')
+        for (const row of selected) if (projectIdentity(row.path).identity !== row.identity) throw new Error('会话项目身份变化')
         assertIdentity(directory, authorization)
       }
     },
@@ -705,14 +776,15 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             rootSessionId: parent ? parent.rootSessionId : sessionId, ...(parent ? { parent: parent.sessionId, rootMessageId: parent.rootMessageId } : {}) }
           const priorTask = next.participants?.findLast(row => row.sessionId === sessionId && row.parent)
           if (priorTask) {
+            if (priorTask.scope !== scope) return
             participant.grants = participant.grants.filter(id => priorTask.grants.includes(id))
             participant.rootSessionId = priorTask.rootSessionId
             participant.rootMessageId = priorTask.rootMessageId
           }
           ;(next.participants ??= []).push(participant)
           if (parent) {
-            const project = value.projects?.find(row => row.sessionId === parent.sessionId)
-            if (project) (next.projects ??= []).push({ ...project, sessionId })
+            const project = currentProject(value, parent.sessionId)
+            if (project) next.projects = [{ ...project, sessionId }, ...(next.projects ?? []).filter(row => row.sessionId !== sessionId)]
           }
         }
         if (participant.parent) {
@@ -801,7 +873,28 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const path = relative(raw.root, absolute).split('\\').join('/')
       if (!sessionId || write || !sources(directory, sessionId).documents.some(item => item.path === path)) throw new Error('受管知识资料未授权，不能经通用文件工具访问')
     },
-    async manage(directory, request, sessionId, signal) {
+    bind(directory, root, sessionId, cwd, signal, assertAuthorized) {
+      const id = key(directory)
+      return tracked(queue.run(id, async () => {
+        const check = () => { signal.throwIfAborted(); assertActive() }
+        check()
+        assertAuthorized()
+        const previous = table.get(revisionOf(id)) ? requireBinding(directory) : undefined
+        const target = prepareTarget(directory, { moduleId: basename(directory), action: 'preview', root, write: ['general', 'projects'] })
+        const value = await inspectTarget(id, directory, target, check, true)
+        if (previous && value.snapshot.identity !== previous.identity) throw new Error('已有知识库绑定，不能覆盖原授权')
+        const next: ProjectState = previous ?? {}
+        await selectProject(next, sessionId, cwd, signal)
+        enableContinuity(next)
+        await joinContinuity(next, sessionId, signal)
+        check()
+        assertAuthorized()
+        if (moduleStamp(directory) !== target.stamp) throw stalePreview()
+        const committed = commitTarget(directory, target, value, previous)
+        await saveBinding(revisionOf(id), { ...committed, projects: next.projects, participants: next.participants, continuity: next.continuity })
+      }))
+    },
+    async manage(directory, request, sessionId, signal, assertAuthorized) {
       const operation = queue.run(key(directory), async () => {
         signal.throwIfAborted()
         const value = requireBinding(directory)
@@ -809,14 +902,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (!['project', 'revoke', 'disable', 'learning-forget', 'learning-withdraw'].includes(request.action)) await prepareProjects(value, signal, sessionId)
         if (Object.keys(request).some(field => !['moduleId', 'action', 'expectedRevision', 'path', 'scope', 'projectDirectory', 'sourceId', 'sessionId', 'seqs'].includes(field))) throw new Error('知识来源请求含未知字段')
         if (request.action === 'learning-list') return { learning: owner.learning(directory, sessionId, true), active: owner.learning(directory, sessionId), revision: value.revision }
-        if (request.action === 'sources') return { ...sources(directory, sessionId), registrations: [...(value.sources ?? []), ...(value.histories ?? [])], pending: value.read.filter(path => !value.sources?.some(item => item.path === path)), project: value.projects?.find(item => item.sessionId === sessionId) ?? null, revision: value.revision }
+        if (request.action === 'sources') return { ...sources(directory, sessionId), registrations: [...(value.sources ?? []), ...(value.histories ?? [])], pending: value.read.filter(path => !value.sources?.some(item => item.path === path)), project: currentProject(value, sessionId) ?? null, projects: value.projects?.filter(row => row.sessionId === sessionId) ?? [], revision: value.revision }
         if (request.expectedRevision !== value.revision && !['source-preview'].includes(request.action)) throw new Error('知识库状态版本冲突，请重新查询')
         const next = structuredClone(value)
         if (['learning-confirm', 'learning-forget', 'learning-withdraw'].includes(request.action)) {
           if (value.participants?.findLast(row => row.sessionId === sessionId)?.parent) throw new Error('子任务不能确认或管理用户学习')
           const row = next.learning?.find(row => row.id === request.sourceId)
-          const project = value.projects?.find(item => item.sessionId === sessionId)?.identity
-          const manageable = request.action === 'learning-confirm' ? sources(directory, sessionId).histories : (value.histories ?? []).filter(source => source.scope === 'general' || source.scope === project)
+          const scope = currentProject(value, sessionId)?.identity
+          const manageable = request.action === 'learning-confirm' ? sources(directory, sessionId).histories : (value.histories ?? []).filter(source => source.scope === 'general' || source.scope === scope)
           if (!row || !manageable.some(source => source.id === row.sourceId && source.scope === row.scope)) throw new Error('学习不存在或当前无权管理')
           if (request.action === 'learning-confirm') {
             if (row.state !== 'candidate') throw new Error('只有候选可以确认')
@@ -833,21 +926,15 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             for (const item of next.learning ?? []) if (item.previous && disabled.has(item.previous)) { item.state = row.state; disabled.add(item.id) }
           }
         } else if (request.action === 'enable' || request.action === 'disable') {
-          if (!(request.action === 'enable' ? scopeOf(value, sessionId) : value.projects?.find(row => row.sessionId === sessionId)?.identity)) throw new Error('启停持续记忆前必须明确选择项目')
+          if (!currentProject(value, sessionId)) throw new Error('启停持续记忆前必须明确选择项目')
           next.directory = canonicalDirectory(directory)
-          next.continuity = request.action === 'enable' && value.continuity?.enabled ? value.continuity : { enabled: request.action === 'enable', enabledAt: Date.now(), generation: randomUUID() }
-          if (request.action === 'enable' && !value.continuity?.enabled) {
-            const session = await evidence.loadRaw(sessionId, signal)
-            if (!session) throw new Error('无法核实启用会话界线')
-            const boundary = session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
-            ;(next.participants ??= []).push({ sessionId, scope: scopeOf(value, sessionId)!, boundary, cursor: boundary, generation: next.continuity.generation,
-              rootSessionId: sessionId, grants: [...(value.sources ?? []), ...(value.histories ?? [])].filter(row => !row.revoked && (row.scope === 'general' || row.scope === scopeOf(value, sessionId))).map(row => row.id) })
-          }
+          if (request.action === 'enable') enableContinuity(next)
+          else next.continuity = { enabled: false, enabledAt: Date.now(), generation: randomUUID() }
+          await joinContinuity(next, sessionId, signal)
         } else if (request.action === 'project') {
           if (!request.projectDirectory) throw new Error('必须明确选择项目目录')
-          const chosen = await projects.prepare(request.projectDirectory, signal), prior = next.projects?.find(item => item.sessionId === sessionId)
-          if (prior && prior.identity !== chosen.identity) throw new Error('会话已绑定其他项目，不能静默改变归属')
-          next.projects = [...(next.projects ?? []).filter(item => item.sessionId !== sessionId), { sessionId, ...chosen }]
+          await selectProject(next, sessionId, request.projectDirectory, signal)
+          await joinContinuity(next, sessionId, signal)
         } else if (request.action === 'revoke') {
           const selected = [...(next.sources ?? []), ...(next.histories ?? [])].find(item => item.id === request.sourceId)
           if (!selected) throw new Error('来源不存在')
@@ -892,7 +979,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         } else throw new Error('知识来源操作无效')
         if (requireBinding(directory).revision !== value.revision) throw new Error('知识库状态版本冲突，请重新查询')
         next.revision = revisionOf(randomUUID())
-        signal.throwIfAborted(); assertActive()
+        signal.throwIfAborted(); assertActive(); assertAuthorized?.()
         await saveBinding(revisionOf(key(directory)), next)
         return { state: 'persisted', revision: next.revision }
       })
@@ -941,15 +1028,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (preview.revision !== revisionOf(JSON.stringify([value.metadataRevision, digests]))) throw stalePreview()
         if (value.selected.length && (await inspectTarget(id, directory, target, check)).metadataRevision !== value.metadataRevision) throw stalePreview()
         check()
-        const { root, read, write, stamp } = target
-        recheckGrants(root, read, write, value)
-        if (!value.snapshot.identity) mkdirSync(root)
-        for (const path of write) if (!value.byPath.has(path)) mkdirSync(join(root, path))
-        const next = { directory: canonicalDirectory(directory), moduleIdentity: identity(directory), root: realpathSync(root), identity: identity(root), read, write, revision: revisionOf(randomUUID()), generation: randomUUID() }
+        const next = commitTarget(directory, target, value)
         signal.throwIfAborted(); assertActive()
         await saveBinding(revisionOf(key(directory)), next)
         if (bindingPreviews.get(id) === preview) bindingPreviews.delete(id)
-        return status(directory, stamp)
+        return status(directory, target.stamp)
       })
       pending.add(operation)
       void operation.then(() => pending.delete(operation), () => pending.delete(operation))
@@ -969,9 +1052,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   owner.learn = (directory, sessionId, request, signal, assertAuthorized) => owner.withEvidence([{ directory, sessionId }], signal, () => learn(directory, sessionId, request, signal, assertAuthorized))
   owner.record = (directory, sessionId, operation, commit, signal) => owner.withEvidence([{ directory, sessionId }], signal, () => record(directory, sessionId, operation, commit, signal))
   owner.consolidate = (directory, sessionId, request, signal, assertAuthorized) => owner.withEvidence([{ directory, sessionId }], signal, () => consolidate(directory, sessionId, request, signal, assertAuthorized))
-  owner.manage = (directory, request, sessionId, signal) => ['sources', 'learning-list', 'learning-confirm'].includes(request.action)
-    ? owner.withEvidence([{ directory, sessionId }], signal, () => manage(directory, request, sessionId, signal))
-    : manage(directory, request, sessionId, signal)
+  owner.manage = (directory, request, sessionId, signal, assertAuthorized) => ['sources', 'learning-list', 'learning-confirm'].includes(request.action)
+    ? owner.withEvidence([{ directory, sessionId }], signal, () => manage(directory, request, sessionId, signal, assertAuthorized))
+    : manage(directory, request, sessionId, signal, assertAuthorized)
   owner.observe = (directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd) => parentSessionId
     ? owner.withEvidence([{ directory, sessionId: parentSessionId }], undefined, () => observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd))
     : observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd)

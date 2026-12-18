@@ -8,6 +8,7 @@ import { registerLifecycle } from './routes/lifecycle.ts'
 import { registerMeta } from './routes/meta.ts'
 import { registerParams } from './routes/params.ts'
 import { registerSessionActivityRoutes } from './routes/session-activities.ts'
+import { registerSoulKnowledge } from './routes/soul-knowledge.ts'
 import { registerTransfer } from './routes/transfer.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 
@@ -24,6 +25,7 @@ export function registerSettingsBridge(
         ...registerMeta(runtime),
         ...registerInstructions(runtime),
         ...registerParams(runtime),
+        registerSoulKnowledge(runtime),
         ...registerDefinitions(runtime),
         ...registerTransfer(runtime),
         ...registerLifecycle(runtime),

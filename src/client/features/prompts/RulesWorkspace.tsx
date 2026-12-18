@@ -3,7 +3,7 @@ import type { RuleDefinition } from '../../../shared/rules.ts'
 import type { InjectionPoint } from '../../../shared/capabilities/module-configuration.ts'
 import type { ModuleConfigOrderEntry } from '../../../shared/module-config-order.ts'
 import { configIdentityKey } from '../../../shared/module-config-order.ts'
-import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
+import type { DraftsPort, HostApiPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import { moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
@@ -84,7 +84,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
 }
 
 interface RulesWorkspaceProps {
-  store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
+  store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort & HostApiPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
   browse: ConfigPageBrowse
