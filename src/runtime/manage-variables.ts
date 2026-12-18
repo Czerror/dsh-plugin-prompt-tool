@@ -9,7 +9,7 @@ import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 
-export function registerModuleVariableTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, sessions?: () => SessionVariableOwner | undefined): () => void {
+export function registerManageVariablesTool(ctx: Context, host: Pick<ModuleToolHost, 'target'>, sessions?: () => SessionVariableOwner | undefined): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.variables,
     description: '读写持久变量。scope=session 按目标模块和当前会话隔离，依次读取会话、模块、全局变量。scope=module 依次读取模块和全局变量。scope=global 仅读取全局变量。list 和 get 返回来源与版本。写入时将 revisions 传给 expectedRevisions。set 必须提供 value，空串有效。delete 删除当前范围的值后按上述顺序回查。session 需要宿主 storageDomain，不能指定其他会话。会话变量 soul.mark 用于记录短状态，宿主记录更新时间。',

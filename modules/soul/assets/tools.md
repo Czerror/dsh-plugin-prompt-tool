@@ -6,16 +6,16 @@
 
 - `soul_ledger` 用 `action: list` 读账本（`limit` 为 1–100）。用 `action: append` 追加时，必填 `type`，并从 `概要` 和 `text` 中任选一个写一句话索引。建议用 `ref` 标明证据出处。宿主生成 `t` 和 `by`，不得改写历史。
 - `type` 可选 `fact`、`gain`、`loss`、`shelved`、`promise`、`persona`、`container`、`lead`。仅最后一条 `lead` 署名的会话可写 `promise`。写 `lead` 须在 `ref` 中注明用户指定主导的依据，并经审批。
-- 用 `module_search` 检索，再把命中的 `reference` 传给 `module_open` 回取原文。每次回取都要核验授权与版本。
+- 用 `search_sources` 检索，再把命中的 `reference` 传给 `open_reference` 回取原文。每次回取都要核验授权与版本。
 - `soul_ledger` 收口：先 `action: list, view: pending` 取稳定 `id`（有 `nextCursor` 则继续）；再 `action: close, targetId: id, outcome: completed/cancelled, reason: 非空依据`，可附 `ref`。promise 仅当前 lead 确认，shelved 原作者或当前 lead 可确认；暂时搁置仍未结。历史项标待核对，不自动视为已完成。
-- `soul_state`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF实际投递、索引及运行观测。标记时间与实际活动时间分开，不能指定其他会话。
-- `module_search` 的 `mode: timeline` 按可信时间查已授权账本/会话，可用带时区的 `since/until` 和 `cursor`；未知时间明确标记。普通查询标注精确/归一/近义，原文不改。
+- `manage_soul`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF实际投递、索引及运行观测。标记时间与实际活动时间分开，不能指定其他会话。
+- `search_sources` 的 `mode: timeline` 按可信时间查已授权账本/会话，可用带时区的 `since/until` 和 `cursor`；未知时间明确标记。普通查询标注精确/归一/近义，原文不改。
 - 旧副本升级由真实用户 `/prompt-tool upgrade` 预览并确认，模型不能代替用户确认或读取已绑定模块的完整升级包；有冲突先处理。升级不等于知识库接入或持续记忆授权。
 - 用 `module_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/02-soul.jsonl`，通用文件工具不能追加账本。
 - `module_manifest` 用 `action: next` 定位首个缺失、类型不符或检查失败的项目。`check` 只核对清单中的 `checks`，本模块只检查账本。经用户同意后，`apply` 只补建缺失的目录和模板文件，不创建账本，不覆盖或删除已有文件。
-- `module_variables`（`scope: module`）用 `action: list` 读取全部变量，用 `get` 读取单键。用 `set` 传入 `key` 和字符串 `value`。用 `delete` 删除本模块的键后，读取时回落到全局值。每次写入都将上次返回的 `revisions` 作为 `expectedRevisions`。
+- `manage_variables`（`scope: module`）用 `action: list` 读取全部变量，用 `get` 读取单键。用 `set` 传入 `key` 和字符串 `value`。用 `delete` 删除本模块的键后，读取时回落到全局值。每次写入都将上次返回的 `revisions` 作为 `expectedRevisions`。
 - 计划变化或完成时逐键更新 `plan_step` 和 `plan_at`，只保留当前状态。新会话首轮若 `plan_step` 为空字符串且提供了变量和清单工具，会再次提醒写计划。装配完成后将 `scaffold_done` 设为字符串 `"true"`。用 `manifest` 条件检查清单，不用手写变量替代检查。
-- 会话短状态可用 `module_variables` 的 `scope: session` 操作 `soul.mark`，或继续用 `soul_state mark`；两者共用版本、限长和宿主时间戳。session 按真实当前会话隔离，需要官方 storageDomain；不能指定别人的会话。旧 mark 首次合法写自动迁入，旧文件保留。
+- 会话短状态可用 `manage_variables` 的 `scope: session` 操作 `soul.mark`，或继续用 `manage_soul mark`；两者共用版本、限长和宿主时间戳。session 按真实当前会话隔离，需要官方 storageDomain；不能指定别人的会话。旧 mark 首次合法写自动迁入，旧文件保留。
 - SELF骨架支持只读模板占位（plan_step、session.get::soul.mark、runtime.get::soul.open 这类写成双花括号）；缺运行事实不冒充零。session赋值仅由规则动作或工具执行，SELF不执行赋值。
 - 记录落点：事件/承诺/未结→Soul账本索引；较长材料、可复用方法和项目决定依据→用户已选择并授权的本地知识库。同一事实只保留一个权威来源，其他位置只留引用；可重建事实读磁盘。
 - 账本写入时机：完成跨回合任务、做出重要且难以回头的决定、踩坑后，及时用 `soul_ledger` 记录可核实的事件、决策依据或坑的形状与检测法，选择合适的 `fact` / `gain` / `loss`；不必等用户专门要求。退场前集中写一次 `container`，交接做了什么、产物在哪、下一步由谁接手。
@@ -23,12 +23,12 @@
 
 ## 持续记忆的实际操作
 
-新会话先读有效SELF，按话题用 `module_search` 与 `module_open` 回取已授权证据。资料不足就明确未知，不能编造共同经历。`soul_state action: status` 区分未接入、来源不可用、原始记录、pending、candidate、adopted、inactive、取消、失败和辅助预算；记录成功不等于学习采纳。未接入时请用户走 `/prompt-tool knowledge`，不能自称已完成闭环。
+新会话先读有效SELF，按话题用 `search_sources` 与 `open_reference` 回取已授权证据。资料不足就明确未知，不能编造共同经历。`manage_soul action: status` 区分未接入、来源不可用、原始记录、pending、candidate、adopted、inactive、取消、失败和辅助预算；记录成功不等于学习采纳。未接入时请用户走 `/prompt-tool knowledge`，不能自称已完成闭环。
 
 收到明确长期反馈、做出重要决定或完成事项时，及时用 `soul_ledger action: append` 保存一句话索引。追加时的 `ref` 表示证据出处。登记成功后，取返回的 `reference.entryId` 作为正式条目 ID。若原始记录已保存但登记失败，按返回提示恢复，不重复追加。
 
-有明确长期反馈或多次独立经历支持调整时，调用 `soul_state action: learn`，传入 `text` 和 `layer`。`ref` 填正式条目 ID，必要时用 `refs` 补充证据。明确长期反馈用 `basis: explicit-long-term`，推断用 `basis: inference`。在 `assessment` 中用 `decision` 选择 `adopt` 或 `candidate`，用 `reason` 解释采纳、保留或替换依据及反证处理，`unresolved` 标明是否仍有未解决的反证，`counterRefs` 列出反证引用。同源摘要不重复计数。核心与锁定偏好只能成为待用户确认的候选，不自报确认。
+有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul action: learn`，传入 `text` 和 `layer`。`ref` 填正式条目 ID，必要时用 `refs` 补充证据。明确长期反馈用 `basis: explicit-long-term`，推断用 `basis: inference`。在 `assessment` 中用 `decision` 选择 `adopt` 或 `candidate`，用 `reason` 解释采纳、保留或替换依据及反证处理，`unresolved` 标明是否仍有未解决的反证，`counterRefs` 列出反证引用。同源摘要不重复计数。核心与锁定偏好只能成为待用户确认的候选，不自报确认。
 
-阶段收尾有新增材料时，调用 `soul_state action: consolidate` 提交有来源的正文 `text`。`refs` 数组至少包含一个待整理条目的 `reference.entryId`，可补充已授权的来源 ID。`no-work` 表示本次 `refs` 未含待整理条目。仅 `published` 表示已发布，候选、取消或失败的材料仍待整理。优先由当前会话整理，必要时用 `assist` 请求受预算限制的辅助整理。新输入优先，排队不代表成功。
+阶段收尾有新增材料时，调用 `manage_soul action: consolidate` 提交有来源的正文 `text`。`refs` 数组至少包含一个待整理条目的 `reference.entryId`，可补充已授权的来源 ID。`no-work` 表示本次 `refs` 未含待整理条目。仅 `published` 表示已发布，候选、取消或失败的材料仍待整理。优先由当前会话整理，必要时用 `assist` 请求受预算限制的辅助整理。新输入优先，排队不代表成功。
 
 版本分别使用：学习 `learn.expectedRevision` 取生成前 `knowledge.learningRevision`；整理 `consolidate.expectedRevision` 取生成前 `knowledge.consolidationRevision`；用户绑定/授权操作使用 `knowledge.binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。

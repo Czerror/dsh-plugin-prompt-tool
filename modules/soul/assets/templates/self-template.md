@@ -15,5 +15,5 @@
 ## 门
 
 - 事实、未结与承诺：soul_ledger；主导变更需要用户指定并审批。
-- 寻找已授权资料：module_search；按返回 reference 用 module_open 核对原文。
+- 寻找已授权资料：search_sources；按返回 reference 用 open_reference 核对原文。
 - 用户可编辑本骨架；动态会话身份由运行时加入，维护快照不替用户编造身份。

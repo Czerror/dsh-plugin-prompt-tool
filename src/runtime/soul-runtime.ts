@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { SoulStateObservation } from './soul-state-tools.ts'
+import type { SoulStateObservation } from './manage-soul.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import { assertModuleSnapshotSource } from '../host/module-install.ts'
 import { readModuleFacts } from '../host/module-params.ts'
@@ -26,7 +26,7 @@ import type { SoulPressure } from './soul-pressure.ts'
 import { createSoulReminder } from './soul-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
-import { createModuleRetrievalProvider } from './module-retrieval-tools.ts'
+import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import { loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
@@ -145,7 +145,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
     return value
   }
-  const retrieval = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
+  const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent)?.latestUserSeq)
   const maintenance = createSoulMaintenanceProvider(ctx, { refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
   ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {

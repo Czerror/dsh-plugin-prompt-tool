@@ -229,7 +229,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
   const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
-  const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
+  const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
   const { createScope } = await import('@deepseek-ai/dsh-scope')
   const ToolRuntime = await import('@deepseek-ai/dsh-tools')
   const SystemPrompt = await import('@deepseek-ai/dsh-system-prompt')
@@ -286,13 +286,13 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   registerModuleFileTools(agent.ctx, host, () => owner)
   const { registerSoulLedgerTools } = await import('../../src/runtime/soul-ledger-tools.ts')
   registerSoulLedgerTools(agent.ctx, host, () => owner)
-  const retrieval = createModuleRetrievalProvider(host, async id => { await onLoad(id); return { id, snapshotEvents: () => events } }, () => owner)
+  const retrieval = createSourceRetrievalProvider(host, async id => { await onLoad(id); return { id, snapshotEvents: () => events } }, () => owner)
   const offRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: ['old'] }, { agent, sourceModuleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
   const child = {}
   createScope(ctx, child, { parent: agent })
-  assert.equal(ctx.tools.get('module_search', child), undefined, '子代理不继承父代理的检索来源')
-  const searchDescription = () => ctx.tools.get('module_search', agent).description
+  assert.equal(ctx.tools.get('search_sources', child), undefined, '子代理不继承父代理的检索来源')
+  const searchDescription = () => ctx.tools.get('search_sources', agent).description
   assert.match(searchDescription(), /alice/, 'SELF 未初始化时也能确认检索模块 ID')
   const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'beta', sourceModuleDir: beta })
   assert.match(searchDescription(), /beta/)
@@ -307,16 +307,16 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   writeFileSync(join(f.dir, 'data', '.soul', 'SELF.md'), 'OLD DERIVED PRIVATE')
   assert.equal((await call('module_read', { path: 'data/02-soul.jsonl' })).isError, true, '外部根不能使原账本退回普通文件')
   assert.equal((await call('module_read', { path: 'data/.soul/SELF.md' })).isError, true, '旧SELF快照同受控')
-  const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
+  const { registerManageSoulTool } = await import('../../src/runtime/manage-soul.ts')
   let upgradeRead = false
-  registerSoulStateTools(agent.ctx, host, { status: () => ({}), check: () => { upgradeRead = true; return { upgrade: { files: [{ content: 'PRIVATE UPGRADE' }] } } } }, () => undefined, () => owner)
-  assert.equal((await call('soul_state', { action: 'check', includeUpgrade: true })).isError, true, '模型升级预览不能泄露已绑定资料正文')
+  registerManageSoulTool(agent.ctx, host, { status: () => ({}), check: () => { upgradeRead = true; return { upgrade: { files: [{ content: 'PRIVATE UPGRADE' }] } } } }, () => undefined, () => owner)
+  assert.equal((await call('manage_soul', { action: 'check', includeUpgrade: true })).isError, true, '模型升级预览不能泄露已绑定资料正文')
   assert.equal(upgradeRead, false, '必须在生成含正文升级候选之前拒绝')
   assert.equal((await call('soul_ledger', { action: 'list' })).isError, true, '绑定后旧账本未归类不能绕过检索')
   assert.equal((await call('module_read', { moduleId: 'beta', path: 'data/old.md' })).isError, true, '未绑定模块也不能绕过其他模块登记的根')
   assert.equal((await call('module_append', { moduleId: 'beta', path: 'data/old.md', content: 'LEAK' })).isError, true)
-  assert.deepEqual((await ok('module_search', { query: 'CHANGED' })).hits, [])
-  const unknown = await call('module_search', { moduleId: 'missing', query: 'CHANGED' })
+  assert.deepEqual((await ok('search_sources', { query: 'CHANGED' })).hits, [])
+  const unknown = await call('search_sources', { moduleId: 'missing', query: 'CHANGED' })
   assert.equal(unknown.isError, true)
   assert.match(unknown.content[0].text, /alice/)
   assert.doesNotMatch(unknown.content[0].text, /beta/, '未提供检索的模块不进入候选')
@@ -352,26 +352,26 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
     return preview.source.id
   }
   const selected = await select({ path: 'old.md' })
-  const hit = (await ok('module_search', { query: 'CHANGED' })).hits[0]
+  const hit = (await ok('search_sources', { query: 'CHANGED' })).hits[0]
   assert.equal(hit.reference.kind, 'knowledge')
-  assert.equal((await ok('module_open', { reference: hit.reference })).content, 'CHANGED')
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   assert.deepEqual((await owner.withEvidence([{ directory: f.dir, sessionId: 'other-session' }], undefined, () => owner.sources(f.dir, 'other-session'))).documents, [], '未绑定其他项目不获得项目资料')
   agent.session.header.cwd = join(f.root, 'other-cwd')
-  assert.equal((await ok('module_open', { reference: hit.reference })).content, 'CHANGED', 'cwd变化不改持久项目')
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED', 'cwd变化不改持久项目')
   const switchProject = async path => {
     const result = await run({ moduleId: 'alice', action: 'project', projectDirectory: path, expectedRevision: currentRevision() })
     assert.equal(result.kind, 'success', result.text)
     return JSON.parse((await run({ moduleId: 'alice', action: 'sources' })).text)
   }
   await switchProject(unrelatedProject)
-  assert.equal((await call('module_open', { reference: hit.reference })).isError, true, '切换项目即停用旧项目引用')
+  assert.equal((await call('open_reference', { reference: hit.reference })).isError, true, '切换项目即停用旧项目引用')
   const after = await switchProject(projectDirectory)
   assert.equal(after.projects.length, 2)
-  assert.equal((await ok('module_open', { reference: hit.reference })).content, 'CHANGED')
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
-  const historyHit = (await ok('module_search', { query: 'HISTORY ONE' })).hits[0]
+  const historyHit = (await ok('search_sources', { query: 'HISTORY ONE' })).hits[0]
   assert.equal(historyHit.reference.kind, 'session')
-  assert.deepEqual((await ok('module_search', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
+  assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
   await select({ sessionId: 'old', seqs: [2] })
   await select({ sessionId: 'later', seqs: [1] })
   let laterLoads = 0
@@ -381,8 +381,8 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
       assert.equal((await run({ moduleId: 'alice', action: 'revoke', sourceId: oldSource, expectedRevision: currentRevision() })).kind, 'success')
     }
   }
-  assert.equal((await call('module_search', { query: 'HISTORY ONE', limit: 50 })).isError, true, '异步期间撤销seq1，seq2仍可读也不能返回旧seq1')
-  assert.equal((await call('module_open', { reference: historyHit.reference })).isError, true)
+  assert.equal((await call('search_sources', { query: 'HISTORY ONE', limit: 50 })).isError, true, '异步期间撤销seq1，seq2仍可读也不能返回旧seq1')
+  assert.equal((await call('open_reference', { reference: historyHit.reference })).isError, true)
   const { renderSoulSelf } = await import('../../src/host/soul-self.ts')
   writeFileSync(join(f.dir, 'data', 'SELF.src.md'), 'USER SKELETON')
   const self = renderSoulSelf(f.dir, agent, undefined, 12288, undefined, [], undefined, false)
@@ -391,16 +391,16 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.match(self, /待归类/)
   assert.doesNotMatch(self, /OLD LEDGER/)
   assert.equal((await run({ moduleId: 'alice', action: 'revoke', sourceId: selected, expectedRevision: currentRevision() })).kind, 'success')
-  assert.equal((await call('module_open', { reference: hit.reference })).isError, true, '旧引用撤权后立即拒绝')
-  assert.deepEqual((await ok('module_search', { query: 'CHANGED' })).hits, [])
+  assert.equal((await call('open_reference', { reference: hit.reference })).isError, true, '旧引用撤权后立即拒绝')
+  assert.deepEqual((await ok('search_sources', { query: 'CHANGED' })).hits, [])
   assert.equal(readFileSync(join(root, 'old.md'), 'utf8'), 'CHANGED')
   await select({ path: 'old.md' })
-  const beforeRebind = (await ok('module_search', { query: 'CHANGED' })).hits[0].reference
+  const beforeRebind = (await ok('search_sources', { query: 'CHANGED' })).hits[0].reference
   const rebound = JSON.parse((await run(request)).text)
   assert.equal((await run({ ...request, action: 'confirm', expectedRevision: rebound.revision })).kind, 'success')
   assert.equal((await run({ moduleId: 'alice', action: 'project', projectDirectory, expectedRevision: currentRevision() })).kind, 'success')
   await select({ path: 'old.md' })
-  assert.equal((await call('module_open', { reference: beforeRebind })).isError, true, '同根重绑并重新授权也不复活上一绑定引用')
+  assert.equal((await call('open_reference', { reference: beforeRebind })).isError, true, '同根重绑并重新授权也不复活上一绑定引用')
   mkdirSync(join(f.root, 'other'))
   assert.equal(owner.status(join(f.root, 'other')).state, 'unbound')
   assert.equal(readFileSync(join(root, 'old.md'), 'utf8'), 'CHANGED')
@@ -447,7 +447,7 @@ function fixture(t) {
 test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', async t => {
   const { moduleRoot } = isolatedHome('retrieval-scope-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
+  const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
   const { toolServiceName } = await import('../../src/engine/service-names.ts')
   const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
@@ -456,7 +456,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   history.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'marker' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   const ids = ['lookup', 'other']
   const host = { target: (exec, id) => resolveModuleToolTarget(exec, moduleRoot, () => ids, id) }
-  const provider = createModuleRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal))
+  const provider = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal))
   ctx.provide(toolServiceName('retrieval'), provider)
   const scope = { paths: ['assets/note.md'], sessions: ['history'], synonymsFile: 'assets/terms.json' }
   const definition = (id, options, mode) => JSON.stringify({ id, capabilities: [
@@ -480,7 +480,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
     return assembly.refresh()
   }
   const execute = async (moduleId, args) => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [
-    { type: 'tool-call', id: 'retrieve', name: args.reference ? 'module_open' : 'module_search', arguments: JSON.stringify({ moduleId, ...args }) },
+    { type: 'tool-call', id: 'retrieve', name: args.reference ? 'open_reference' : 'search_sources', arguments: JSON.stringify({ moduleId, ...args }) },
   ] })).results[0].result
   for (const reduced of [{ paths: ['assets/other.md'] }, { sessions: [] }, { synonymsFile: undefined }]) {
     const hits = (await execute('lookup', { query: 'alias' })).value.hits
@@ -499,7 +499,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
     await publish(scope, 'native')
   }
   await assembly.dispose()
-  assert.equal(ctx.tools.get('module_search', agent), undefined)
+  assert.equal(ctx.tools.get('search_sources', agent), undefined)
 })
 
 test('模块文件工具：读三处根、缺失为空、追加文本与 JSON 行', async t => {

@@ -6,8 +6,8 @@ export { TOOL_PRESENTATION_MODES }
 
 export const MODULE_TOOL_NAMES = {
   import: 'module_import', rulesRead: 'read_rules', rulesEdit: 'edit_rules',
-  fileRead: 'module_read', fileAppend: 'module_append', manifest: 'module_manifest', variables: 'module_variables',
-  soulLedger: 'soul_ledger', soulState: 'soul_state', search: 'module_search', open: 'module_open',
+  fileRead: 'module_read', fileAppend: 'module_append', manifest: 'module_manifest', variables: 'manage_variables',
+  soulLedger: 'soul_ledger', soulState: 'manage_soul', search: 'search_sources', open: 'open_reference',
 } as const
 
 export type CapabilityMode = 'ensure' | 'inherit' | 'override' | 'disable'
