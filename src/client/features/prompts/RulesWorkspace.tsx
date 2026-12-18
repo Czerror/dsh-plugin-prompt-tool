@@ -509,8 +509,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       })
     }
   }
-  const enableFeedback = (modulePending || enableError !== undefined || enableRefreshFailed || enablePublication?.pending === true) && <div className={css.modulePickerFeedback}>
-    {modulePending && <p role="status">{t('rules.moduleChanging')}</p>}
+  const enableFeedback = (enableError !== undefined || enableRefreshFailed || enablePublication?.pending === true) && <div className={css.modulePickerFeedback}>
     {enableError && <p role="alert" className={css.error}>{t('moduleSwitcher.notice.enableFailed', { reason: enableError })}</p>}
     {enableRefreshFailed && <p role="alert" className={css.error}>{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
