@@ -1,0 +1,11 @@
+id: git-bash
+name: Git Bash
+version: 1.0.0
+engineCompat: ">=0.7.2"
+description: 在 Windows 上提供 bash 工具，使用 Git Bash 执行命令。每次调用都启动独立进程。
+meta:
+  source: manual
+capabilities:
+  - use: plugin.git-bash
+order: 8
+rules: []
