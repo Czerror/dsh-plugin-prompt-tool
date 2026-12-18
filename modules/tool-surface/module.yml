@@ -75,6 +75,6 @@ rules:
               fill: tool-catalog
               position: after-all
               dedupe: session
-              text: 常驻工具：{{RESIDENT_TOOLS}}。{{DISCOVERY_TOOL}} 查询非 MCP 工具。按需 MCP 工具请用对应服务器的官方加载器。精确 toolNames 解锁从下一次模型请求起生效。工具就绪以更新后的工具声明（PTC 为 tools:sdk）包含所需工具为准；搜索命中或解锁回执尚不代表可调用，当前未声明也不代表不存在。工具操作完成以实际调用结果与任务所需证据为准。
+              text: 常驻工具：{{RESIDENT_TOOLS}}。优先使用当前已声明的工具。缺少非 MCP 工具时，已知准确名称就用 {{DISCOVERY_TOOL}} 的 toolNames 一次申请所需工具，名称不明才用 query 查找。按需 MCP 工具使用对应服务器的官方加载器。搜索和申请均不授予权限。下一次模型请求中核对更新后的声明（PTC 为 tools:sdk），再调用新工具。按实际结果确认任务完成。
               params:
                 action: narrow-tools

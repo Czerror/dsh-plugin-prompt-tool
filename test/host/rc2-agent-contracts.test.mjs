@@ -337,6 +337,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal(deliveryEvents().length, 1, '首次接纳身份后相同有效正文不新增来源消息')
     const delivered = deliveryEvents()[0].data
     assert.match(JSON.stringify(delivered.content), /USER SKELETON/, '新来源接纳正文包含身份')
+    assert.match(delivered.content[0].text, /moduleId.*alice/, '正文给出工具所需的来源模块 ID')
     const received = primaryRequests.at(-1).find(message => isDeliverySource(message.source))
     assert.ok(received, '真实模型请求包含本fixture来源消息，拒绝旧SELF或其他来源代替')
     assert.deepEqual(received.content, delivered.content, '模型实际收到已接纳身份消息的确切正文')

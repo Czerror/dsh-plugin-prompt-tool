@@ -17,9 +17,7 @@ const DESC_LIMIT = 90
 
 const MAX_GROUPS = 24
 
-const RESIDENT = ['bash', 'pwsh', 'read', 'write', 'edit', 'glob', 'grep', 'todo_write', 'skill_search', 'skill_load']
-
-
+const MAX_SUGGESTIONS = 5
 
 export { queryTokens }
 
@@ -68,9 +66,9 @@ export function renderMatches(scored: ReturnType<typeof scoreTools>, query: stri
     query,
     limit: MAX_RESULTS,
     noun: 'tools',
-    emptyText: `No visible non-MCP tools matched "${query}". Try a more specific keyword or request an unlock by exact name.`,
+    emptyText: `No visible non-MCP tools matched "${query}". Try a different keyword.`,
     lineOf: ({ schema, name, exact }) => `- ${name}${exact ? ' (exact)' : ''}: ${String(schema?.description ?? '').split('\n')[0]!.slice(0, DESC_LIMIT)}`,
-    footer: 'Request access with tool_search({"toolNames":["<exact name>"]}). Check the next model request for the tool declaration (tools:sdk in PTC).',
+    footer: 'Use declared tools directly. Request only missing tools by exact name, then check the next model request for their declarations (tools:sdk in PTC).',
   })
 }
 
@@ -79,15 +77,13 @@ export function createToolSearchDefinition(ctx: Context, options: {
   unlockKey?: string
   tool?: string
 } = {}): ToolDefinition {
-  const resident = options.resident ?? RESIDENT
   const unlockKey = options.unlockKey ?? 'toolNames'
   return {
     name: options.tool ?? 'tool_search',
     description: [
-      'Find non-MCP tools by name or description. Omit arguments for catalog group counts.',
-      `Common resident tools: ${resident.join(', ')}.`,
-      `Submit exact names in \`${unlockKey}\` for the next model request. No new user message is needed. Session unlocks remain subject to availability and visibility rules.`,
-      'Check the updated declarations (tools:sdk in PTC) before calling a tool. Search results and receipts do not grant access. Check the actual result before reporting completion.',
+      `Use declared tools directly. For missing non-MCP tools, request known exact names together in ${unlockKey}. Use query to find unknown names or omit arguments for group counts.`,
+      ...(options.resident?.length ? [`Common resident tools: ${options.resident.join(', ')}.`] : []),
+      'Check the next model request for updated declarations (tools:sdk in PTC). No user message is needed. Results and receipts do not grant access. Verify the actual outcome.',
       'Use the official server loader for on-demand MCP tools. Eager MCP tools follow the static allow list.',
     ].join('\n'),
     parameters: toJsonSchema({
@@ -129,7 +125,18 @@ export function createToolSearchDefinition(ctx: Context, options: {
         )
         return { text: lines.join('\n') }
       }
-      lines.push(...renderMatches(scoreTools(schemas, queryTokens(query)), query))
+      const tokens = queryTokens(query)
+      const matches = scoreTools(schemas, tokens)
+      if (!matches.length && tokens.length === 1 && tokens[0]?.includes('_')) {
+        const group = groupKeyOf(tokens[0])
+        const related = schemas.filter(tool => groupKeyOf(tool.name.toLowerCase()) === group)
+          .map(tool => tool.name).sort().slice(0, MAX_SUGGESTIONS)
+        if (related.length) {
+          lines.push(`No match for "${query}". Related names in ${group}: ${related.join(', ')}. Check declarations before requesting missing tools.`)
+          return { text: lines.join('\n') }
+        }
+      }
+      lines.push(...renderMatches(matches, query))
       return { text: lines.join('\n') }
     },
   }

@@ -24,8 +24,30 @@ export function scoreSkills(skills: readonly SkillSummary[], wanted: readonly st
 }
 
 const MAX_RESULTS = 20
+const HINT_LENGTH = 120
+
+function skillSummary(skill: SkillSummary, tokens: readonly string[]) {
+  const [summary = '', ...details] = skill.description.split(/\r?\n/)
+  const shown = `${skill.name} ${summary}`.toLowerCase()
+  const missing = tokens.filter(token => !shown.includes(token))
+  if (!missing.length) return summary
+  for (const [field, value] of [['description', details.join(' ')], ['whenToUse', skill.whenToUse]] as const) {
+    if (!value) continue
+    const text = value.replace(/\s+/g, ' ').trim()
+    const lower = text.toLowerCase()
+    for (const token of missing) {
+      const at = lower.indexOf(token)
+      if (at < 0) continue
+      const start = Math.max(0, at - HINT_LENGTH / 3)
+      const end = start + HINT_LENGTH
+      return `${summary} [${field}: ${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}]`
+    }
+  }
+  return summary
+}
 
 export function renderMatches(scored: readonly { skill: SkillSummary; name: string; exact: boolean }[], query: string, complete = true) {
+  const tokens = queryTokens(query)
   return renderRows(scored, {
     query,
     limit: MAX_RESULTS,
@@ -33,9 +55,9 @@ export function renderMatches(scored: readonly { skill: SkillSummary; name: stri
     emptyText: complete
       ? `No visible skills matched "${query}". Try a different keyword or load an exact name with skill_load.`
       : `Skill discovery did not complete, so nothing can be concluded about "${query}". Retry skill_search before treating a skill as unavailable.`,
-    lineOf: ({ skill, name, exact }) => `- ${name}${exact ? ' (exact)' : ''}: ${String(skill?.description ?? '').split('\n')[0]}`,
+    lineOf: ({ skill, name, exact }) => `- ${name}${exact ? ' (exact name)' : ''}: ${skillSummary(skill, tokens)}`,
     warnings: complete ? [] : ['Skill discovery is incomplete; these results may be partial.'],
-    footer: 'Use skill_load({"name":"<exact name>"}) for missing instructions. Follow them once visible in context.',
+    footer: 'Choose by relevance. Reuse visible instructions or call skill_load with the exact name. Follow the instructions once visible.',
   })
 }
 
@@ -49,8 +71,8 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
   const disposeSearch = ctx.tools.register({
     name: 'skill_search',
     description: [
-      'Find relevant skills before starting work. Reuse instructions already in context. Load applicable skills by exact name with skill_load.',
-      `Search names, descriptions and usage hints with query. Omit query to list up to ${MAX_RESULTS} visible skills.`,
+      'Reuse visible instructions. For a known applicable skill, call skill_load directly by exact name.',
+      `Find other registered skills by name, description or usage hint. Omit query to list up to ${MAX_RESULTS}. Search knowledge and history separately when needed.`,
       'Continue if none apply. An empty or incomplete search does not prove a skill is unavailable.',
     ].join('\n'),
     parameters: toJsonSchema({
@@ -84,7 +106,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
 
   const disposeLoad = ctx.tools.register({
     name: 'skill_load',
-    description: 'Load one skill by exact name for the next model request. The skill must allow model invocation and have a nonempty body. Reuse visible instructions. Follow them when they appear in context.',
+    description: 'Load one model-invocable skill with a nonempty body by exact name. No prior search is required. Reuse visible instructions. Confirm the body in the next model request before following it.',
     parameters: toJsonSchema({
       name: { type: 'string', required: true, description: 'exact skill name (kebab-case, as registered)' },
     }),

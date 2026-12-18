@@ -235,6 +235,15 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const retrieval = createModuleRetrievalProvider(host, async id => { await onLoad(id); return { id, snapshotEvents: () => events } }, () => owner)
   const offRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: ['old'] }, { agent, sourceModuleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
+  const child = {}
+  createScope(ctx, child, { parent: agent })
+  assert.equal(ctx.tools.get('module_search', child), undefined, '子代理不继承父代理的检索来源')
+  const searchDescription = () => ctx.tools.get('module_search', agent).description
+  assert.match(searchDescription(), /alice/, 'SELF 未初始化时也能确认检索模块 ID')
+  const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'beta', sourceModuleDir: beta })
+  assert.match(searchDescription(), /beta/)
+  removeBeta()
+  assert.doesNotMatch(searchDescription(), /beta/)
   await new Promise(resolve => setImmediate(resolve))
   let calls = 0
   const call = async (name, args) => (await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'knowledge-' + ++calls, name, arguments: JSON.stringify({ moduleId: 'alice', ...args }) }], agent, signal: new AbortController().signal })).results[0].result
@@ -253,6 +262,10 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.equal((await call('module_file_read', { moduleId: 'beta', path: 'data/old.md' })).isError, true, '未绑定模块也不能绕过其他模块登记的根')
   assert.equal((await call('module_file_append', { moduleId: 'beta', path: 'data/old.md', content: 'LEAK' })).isError, true)
   assert.deepEqual((await ok('module_search', { query: 'CHANGED' })).hits, [])
+  const unknown = await call('module_search', { moduleId: 'missing', query: 'CHANGED' })
+  assert.equal(unknown.isError, true)
+  assert.match(unknown.content[0].text, /alice/)
+  assert.doesNotMatch(unknown.content[0].text, /beta/, '未提供检索的模块不进入候选')
   const projectDirectory = join(f.root, 'project')
   mkdirSync(projectDirectory)
   const currentRevision = () => owner.status(f.dir).binding.revision
@@ -320,6 +333,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   writeFileSync(join(f.dir, 'data', 'SELF.src.md'), 'USER SKELETON')
   const self = renderSoulSelf(f.dir, agent, undefined, 12288, undefined, [], undefined, false)
   assert.match(self, /USER SKELETON/)
+  assert.match(self, /moduleId.*alice/)
   assert.match(self, /待归类/)
   assert.doesNotMatch(self, /OLD LEDGER/)
   assert.equal((await run({ moduleId: 'alice', action: 'revoke', sourceId: selected, expectedRevision: currentRevision() })).kind, 'success')

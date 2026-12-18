@@ -5,7 +5,7 @@
 ## 文档维护
 
 - **更新触发**　**日常开发默认不改文档**；内部重构、性能优化、普通修复和布局调整记入提交或 PR。事实变化时只改负责该事实的唯一入口。
-- **用户与契约入口**　安装与使用看 [README](README.md)，迁移、导入损失和授权看[资产交换](docs/asset-transfer.md)。公开契约用类型、校验、目录与示例表达，模块编写看[随包技能](skills/dsh-module/SKILL.md)。
+- **用户与契约入口**　安装与使用看 [README](README.md)，迁移、导入损失和授权看[资产交换](docs/asset-transfer.md)。公开契约用类型、校验、目录与示例表达。[随包技能 `dsh-module`](skills/dsh-module/SKILL.md) **可能过期，仅作参考**。编写或审查模块时，以当前实现、安装类型和实际装配结果为准。
 - **长期架构决策**　决策变化、术语新增或冲突时，对照实现和公开契约核实。无法从实现推导的长期取舍、所有权与安全边界在[架构决策](docs/adr/architecture.md)中就地修订。**不另建术语表或编号 ADR**，历史留在 Git。
 - **发布说明**　仅发版时整理 [CHANGELOG](CHANGELOG.md)。发版、重试或核验前先读本地知识库中的本项目发布手册，并对照 [.github/workflows/publish.yml](.github/workflows/publish.yml) 与 [release.yml](.github/workflows/release.yml)。
 - **不维护项**　不重复维护字段表、实现手册、架构图或截图。PRODUCT、DESIGN 与 `.impeccable/` 仅作设计工具输入。
@@ -16,7 +16,7 @@
 
 - **入口与生命周期**　`src/index.ts` 只编排和适配。`inject` 用字符串数组，晚到或可选服务用 `ctx.inject([...], callback)` 等待。监听、工具、watcher 和方法改写由 `ctx.effect` 或 disposer 释放，**重挂前撤旧**。
 - **宿主契约与依赖**　宿主契约查 `deepseek-harness` 对应版本的源码，**只依赖已发布官方包与安装类型**。相对 TS 导入保留扩展名，纯类型用 `import type`。升级核对变更记录、迁移说明和锁文件，说明兼容风险，独立依赖分别验证。
-- **预设、服务与组合**　预设归 `agentPresets`。动态等待 `webServer`，`ensureWebSurface()` **保持只读**。安装与 profile 走官方插件管理，插件不改 manifest 或包链接，不分发预设。组合只用本地来源，不重复声明官方工具，修改前查模块技能。
+- **预设、服务与组合**　预设归 `agentPresets`。动态等待 `webServer`，`ensureWebSurface()` **保持只读**。安装与 profile 走官方插件管理，插件不改 manifest 或包链接，不分发预设。组合只用本地来源，不重复声明官方工具。
 - **ST 转换与通道复用**　ST 转换对照 SillyTavern 源码。技能、ST、角色卡、世界书和自定义工具复用 provider、host 工厂与 `ModuleToolHost.rebuild`，**UI 不另建转换或热装配通道**。
 
 ### 存储、权限与产物
