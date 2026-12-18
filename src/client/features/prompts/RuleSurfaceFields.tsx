@@ -147,7 +147,9 @@ function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode
   const fieldKey = `${props.fieldKey}:discovery`
   const enabled = value.discovery !== undefined
   const discovery = record(value.discovery) ? value.discovery : undefined
-  const invalid = enabled && (discovery?.kind !== 'tools' || [discovery.tool, discovery.key].some(name => name !== undefined && (typeof name !== 'string' || !name.length)))
+  const invalid = enabled && (discovery?.kind !== 'tools'
+    || [discovery.tool, discovery.key].some(name => name !== undefined && (typeof name !== 'string' || !name.length))
+    || (discovery.releaseIdle !== undefined && typeof discovery.releaseIdle !== 'boolean'))
   const [confirm, setConfirm] = useState(false)
   const [previous, setPrevious] = useState<{ fields: FieldContext['fields']; fieldKey: string; discovery: RecordValue }>()
   const restore = previous?.fields === fields && previous.fieldKey === fieldKey ? previous.discovery : undefined
@@ -165,11 +167,20 @@ function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode
     {invalid ? <>
       <div className={css.error} role="alert">{t('rules.surface.invalidDiscovery')}</div>
       <TriggerJsonField {...props} fieldKey={fieldKey} label={t('rules.surface.dynamic')} shape="object" value={value.discovery} onChange={update} />
-    </> : discovery && <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
-      <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={disabled}
-        placeholder={key === 'tool' ? 'tool_search' : 'toolNames'} value={String(discovery[key] ?? '')}
-        onChange={event => update(toolDiscovery({ ...discovery, [key]: event.target.value }))} />
-    </FormField>)}</div>}
+    </> : discovery && <>
+      <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
+        <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={disabled}
+          placeholder={key === 'tool' ? 'unlock_tools' : 'toolNames'} value={String(discovery[key] ?? '')}
+          onChange={event => update(toolDiscovery({ ...discovery, [key]: event.target.value }))} />
+      </FormField>)}</div>
+      <HintTooltip label={t('rules.surface.releaseIdleHint')}>
+        <div className={css.surfaceSwitchRow} data-hint-side>
+          <span>{t('rules.surface.releaseIdle')}</span>
+          <Switch label={t('rules.surface.releaseIdle')} checked={discovery.releaseIdle === true} disabled={disabled}
+            onChange={releaseIdle => update({ ...discovery, releaseIdle })} />
+        </div>
+      </HintTooltip>
+    </>}
     {confirm && !disabled && <ConfirmDialog title={t('rules.surface.disableDiscovery')}
       description={t(invalid ? 'rules.surface.resetDiscovery' : 'rules.surface.disableDiscoveryHint')}
       confirmLabel={t('rules.surface.disableDiscovery')} cancelLabel={t('triggers.cancel')} onCancel={() => setConfirm(false)} onConfirm={() => {
