@@ -15,7 +15,7 @@ export function createTemplateRuleWriter(deps: {
   modules: () => readonly ModuleSummary[] | undefined
   changed: () => void
   reconcileRules?: () => void
-  markDeclared: (moduleId: string, section: string) => void
+  markDeclared: (moduleId: string, section: string) => void | Promise<void>
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   actions: Pick<ModuleActions, 'enable'>
 }) {
@@ -26,7 +26,7 @@ export function createTemplateRuleWriter(deps: {
     const module = deps.modules()?.find(candidate => candidate.id === moduleId)
     const declared = newlyCreated ? false : module?.declares?.includes('rules')
     const finish = async (value: RulesSnapshot): Promise<TemplateWriteResult> => {
-      deps.markDeclared(moduleId, 'rules')
+      await deps.markDeclared(moduleId, 'rules')
       const committed = { ok: true as const, value, localConflict: draft.remote !== undefined }
       if (!newlyCreated) return committed
       const enabled = await deps.actions.enable(moduleId, true)

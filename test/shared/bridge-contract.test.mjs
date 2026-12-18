@@ -516,6 +516,51 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   assert.deepEqual(readModuleRules(dir), current)
 })
 
+async function variableEditors(id) {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { readModuleRules } = await import('../../src/host/module-rules.ts')
+  const { createVariablesDraft, emptyModuleVariables, saveVariableRows, variableRow } = await import('../../src/client/data/module-variables.ts')
+  const dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  const rule = { id: 'alpha', then: [{ id: 'text', kind: 'inject-text', config: { text: 'test' } }] }
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  restoreModuleRules(dir)
+  const handler = register({ moduleDirectory: () => dir }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleVariables)
+  const request = async body => {
+    const res = fakeRes()
+    await handler(fakeReq({ body, headers: { 'x-module-id': id } }), res)
+    return JSON.parse(res.body)
+  }
+  const open = () => {
+    const rules = readModuleRules(dir)
+    const draft = createVariablesDraft('module')
+    draft.baseline = emptyModuleVariables()
+    const save = (values, enabled) => saveVariableRows(id, draft, Object.entries(values).map(([key, value]) => variableRow(key, value)),
+      enabled, request, key => key, rules)
+    return { save, rules }
+  }
+  return { dir, rule, open, read: async () => (await request({ scope: 'module', expectedModuleId: id })).value.module }
+}
+
+test('未声明变量的旧草稿不能凭规则版本覆盖另一窗口新增的值', async () => {
+  const { open, read } = await variableEditors('variables-first-write')
+  const stale = open()
+  await open().save({ X: 'other' }, true)
+  await assert.rejects(stale.save({}, false), { code: 'module-variables-conflict' })
+  await assert.rejects(stale.save({ Y: 'local' }, false), { code: 'module-variables-conflict' })
+  assert.deepEqual(await read(), { X: 'other' })
+})
+
+test('首次同时写入变量值和开关后可以继续更新规则', async () => {
+  const { editModuleRules } = await import('../../src/host/module-rules.ts')
+  const { open, dir, rule } = await variableEditors('variables-both')
+  const { save, rules } = open()
+  await save({ X: 'new' }, false)
+  const saved = editModuleRules(dir, { expectedRevisions: { settings: rules.revisions.settings, rules: rules.revisions.rules },
+    edits: [{ previousId: rule.id, rule: { ...rule, enabled: false }, settingsChanged: true }] })
+  assert.equal(saved.rules[0].enabled, false)
+})
+
 test('能力和工具替换校验各自版本，发布重试不重复写入', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')

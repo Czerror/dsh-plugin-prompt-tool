@@ -286,8 +286,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (!current) return { state: 'unbound', entry }
     try {
       assertIdentity(directory, current, verifiedModuleStamp)
-      const revision = consolidationRevision(current)
-      return { state: 'bound', binding: structuredClone(current), consolidationRevision: revision, learningRevision: revision, entry }
+      const snapshot = structuredClone(current)
+      if (snapshot.sources?.length) snapshot.sources = [...new Map(snapshot.sources.map(row => [row.path, row])).values()]
+      const revision = consolidationRevision(snapshot)
+      return { state: 'bound', binding: snapshot, consolidationRevision: revision, learningRevision: revision, entry }
     } catch (error) { return { state: 'unavailable', reason: String((error as Error).message), entry } }
   }
   const prepareTarget = (directory: string, request: SoulKnowledgeRequest) => {
@@ -989,7 +991,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const previewKey = key(directory) + ':' + sessionId
           if (request.action === 'source-preview') { previews.set(previewKey, revision); return { state: 'source-preview', source: item, revision, expectedRevision: value.revision } }
           if (previews.get(previewKey) !== revision) throw new Error('来源预览失效，请重新预览')
-          next.sources = [...(next.sources ?? []).filter(row => row.id !== item.id), item]
+          next.sources = [...(next.sources ?? []).filter(row => row.path !== item.path), item]
           previews.delete(previewKey)
           }
         } else throw new Error('知识来源操作无效')

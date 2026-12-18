@@ -101,13 +101,13 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   const id = 'module-a', dir = join(moduleRoot, id)
   mkdirSync(dir, { recursive: true })
   const rule = { id: 'alpha', then: [{ id: 'text', kind: 'inject-text', config: { text: 'test' } }] }
-  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], variables: {}, rules: [rule] }))
   restoreModuleRules(dir)
   const drafts = createWorkspaceDrafts(), queue = createSerialTaskQueue()
   const variables = createVariablesDraft('module'), rules = getRulesDraft(drafts, id)
   drafts.variables.set(id + ':module', variables)
-  const request = async ({ scope, expectedRevisions, enabled }) => ({ ok: true, value:
-    editModuleVariables(dir, { scope, expectedRevisions: expectedRevisions ?? readModuleVariables(dir).revisions, enabled }) })
+  const request = async ({ scope, expectedRevisions, enabled }) => ({ ok: true, value: enabled === undefined
+    ? readModuleVariables(dir) : editModuleVariables(dir, { scope, expectedRevisions, enabled }) })
   const editor = createRuleEditor(id, rules, {
     t, isCurrent: () => true, changed() {}, enqueue: (_, task) => queue.enqueue(task),
     request: async ({ expectedRevisions, edits }) => {
@@ -117,7 +117,7 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
       } catch (error) { return { ok: false, message: error.message, code: error.code } }
     },
   })
-  variables.baseline = { scope: 'module', variables: {}, enabled: true, revisions: {} }
+  await readVariablesDraft(id, variables, request, t)
   await editor.load()
   const toggle = enabled => queue.enqueue(() => saveVariableRows(id, variables, [], enabled, request, t, rules))
   const key = rules.entries[0].key

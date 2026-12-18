@@ -21,6 +21,6 @@ export interface ModuleVariablesRequest {
   variables?: Record<string, string>
   enabled?: boolean
   expectedModuleId?: string
-  expectedRevisions?: Partial<ModuleVariableRevisions>
+  expectedRevisions?: Partial<ModuleVariableRevisions> | { module: null; settings?: string }
   refreshOnly?: boolean
 }
