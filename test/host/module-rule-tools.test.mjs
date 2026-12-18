@@ -102,6 +102,20 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   assert.throws(() => loadValidatedModuleDefinition(dir), /non-empty/)
 })
 
+test('批量追加和改名保持具名规则的原有顺序', async () => {
+  const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
+  const id = 'append-order', dir = join(moduleRoot, id)
+  const rule = key => ({ id: key, layer: 'pre-step', then: [leaf('inject', key)] })
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [], rules: ['a', 'b'].map(rule) }))
+  restoreModuleRules(dir)
+  const save = edits => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions, edits })
+  save(['c', 'd'].map(key => ({ previousId: null, rule: rule(key) })))
+  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'b', 'c', 'd'])
+  save([{ previousId: 'b', rule: rule('second') }])
+  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'second', 'c', 'd'])
+})
+
 test('模块声明的策略目录不能让外部策略通过导入和具名规则编辑', async () => {
   const { moduleImportPreview } = await import('../../src/host/module-package.ts')
   const { readModuleRules, editModuleRuleContent } = await import('../../src/host/module-rules.ts')

@@ -15,6 +15,7 @@ import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
+import { createDiscoveryRegistry } from '../../src/engine/discovery.ts'
 import { lastContextActivationDiagnostics } from '../../src/engine/context-activation.ts'
 import { createPreStepSource } from '../../src/engine/pre-step-source.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -294,6 +295,26 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
   const usage = await search('skill_search', 'special')
   assert.match(usage, /Special occasion/)
   assert.doesNotMatch(usage, /Body only/)
+})
+
+test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 和禁用工具', async t => {
+  const id = 'discovery-restore'
+  installFixture(id, { id, modules: ['rule-engine', 'tool-search'], rules: [
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['tool_search'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
+  ] })
+  const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
+  const agent = await makeAgent('discover')
+  for (const name of ['sample', 'sample_extra', 'blocked', 'mcp__fixture__read']) root.tools.register({
+    name, description: name, parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
+  })
+  const names = async step => (await assemble(agent, step)).tools.map(tool => tool.name).sort()
+  const step = ToolStep.capture(root.tools, agent)
+  assert.deepEqual(await names(step), ['tool_search'])
+  const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
+  agent.session.append('tool/ptc-dispatch', { name: 'tool_search', arguments: args })
+  assert.deepEqual(await names(step), ['tool_search'])
+  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'tool_search'])
 })
 
 test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {
@@ -599,6 +620,11 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   await assert.rejects(h.runtime.refresh('isolated-healthy'), /templateFile/)
   await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
   assert.deepEqual(h.runtime.publicationFailures().map(failure => failure.moduleId), ['isolated-healthy'], '只标记模板损坏的模块')
+  await Promise.all([
+    h.runtime.refreshModule('isolated-broken'),
+    h.runtime.refreshModule('isolated-broken'),
+    assert.rejects(h.runtime.refreshModule('isolated-healthy'), /templateFile/, '合批中的后续请求也收到自己模块的错误'),
+  ])
   await h.runtime.refreshModule('isolated-broken')
   await h.runtime.refreshModule('isolated-broken', readModuleRules(invalid).definitionRevision)
   await assert.rejects(h.runtime.refreshModule('isolated-healthy', readModuleRules(healthy).definitionRevision), /templateFile/)

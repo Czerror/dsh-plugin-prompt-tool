@@ -24,6 +24,7 @@ export interface RulesDraft extends DraftPublication {
   fields: Map<string, FieldDraft>
   composing?: Set<string>
   revisions?: RuleRevisions
+  settingsSaved: (previous: string, current: string) => void
   definitionRevision?: string
   meta?: RulesSnapshot['meta']
   remote?: RulesSnapshot
@@ -53,7 +54,12 @@ export function invalidateRules(draft: RulesDraft, scope: 'settings' | 'all'): v
 export function getRulesDraft(drafts: WorkspaceDrafts, moduleId: string): RulesDraft {
   let draft = drafts.rules.get(moduleId)
   if (draft === undefined) {
-    draft = { entries: [], saved: [], fields: new Map(), loaded: false, latest: 0, nextKey: 0 }
+    draft = { entries: [], saved: [], fields: new Map(), loaded: false, latest: 0, nextKey: 0,
+      settingsSaved(previous, current) {
+        const baseline = drafts.variables.get(`${moduleId}:module`)?.baseline
+        if (baseline?.revisions.settings === previous) baseline.revisions.settings = current
+      },
+    }
     drafts.rules.set(moduleId, draft)
   }
   return draft
@@ -382,8 +388,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const edits = ruleEdits(draft, selected)
     const expectedRevisions: Partial<RuleRevisions> = { rules: Object.fromEntries(edits.flatMap(edit =>
       edit.previousId === null ? [] : [[edit.previousId, draft.revisions!.rules[edit.previousId]!]])) }
-    if (activateRuleId !== undefined || edits.some(edit => edit.settingsChanged || edit.previousId === null
-      || edit.rule === null || edit.previousId !== edit.rule.id)) expectedRevisions.settings = draft.revisions.settings
+    const writesSettings = activateRuleId !== undefined || edits.some(edit => edit.settingsChanged || edit.previousId === null
+      || edit.rule === null || edit.previousId !== edit.rule.id)
     if (edits.length === 0 && activateRuleId === undefined) return target === undefined && draft.publicationPending ? retryPublication() : true
     const sequence = beginLatest(draft), entries = structuredClone(selected)
     const completed = Promise.withResolvers<void>()
@@ -397,8 +403,11 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (!draft.retrySave || draft.retrySave.target === target || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
     deps.changed()
     try {
-      const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
-        ? deps.request(request) : undefined)
+      const result = await deps.enqueue(moduleId, async () => {
+        if (!isLatest(draft, sequence)) return undefined
+        if (writesSettings) expectedRevisions.settings = draft.revisions.settings
+        return deps.request(request)
+      })
       if (!isLatest(draft, sequence) || result === undefined) return false
       if (!result.ok) {
         if (result.code === 'bridge-response-unknown') return unknown({ request, entries, target })
@@ -415,8 +424,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         && typeof value.definitionRevision === 'string' && typeof value.ruleRevision === 'string'
         && typeof value.settingsRevision === 'string' && typeof value.variablesRevision === 'string') {
         acceptCompactSent(entries, value)
-      } else if (validSnapshot(value)) acceptSent(entries, value)
-      else return unknown({ request, entries, target })
+      } else if (validSnapshot(value)) {
+        if (expectedRevisions.settings !== undefined) draft.settingsSaved(expectedRevisions.settings, value.revisions.settings)
+        acceptSent(entries, value)
+      } else return unknown({ request, entries, target })
       publication(value)
       return !draft.publicationPending
     } catch {

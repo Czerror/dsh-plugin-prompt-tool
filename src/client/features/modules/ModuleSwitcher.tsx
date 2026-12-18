@@ -9,6 +9,7 @@ import {
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
+import { invalidateImportedTools } from '../../data/tools-editor.ts'
 import type { DraftsPort, HostApiPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { OFFICIAL_RECIPE_ROWS } from '../../../shared/capabilities/module-configuration.ts'
@@ -27,7 +28,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import styles from '../../ui/controls.module.css'
 import css from './module-picker-cards.module.css'
 
-function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions; t: PromptToolTranslate; onClose: () => void; onSaved: (publication?: { pending: boolean; error?: string }) => void }): ReactNode {
+function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions; t: PromptToolTranslate; onClose: () => void; onSaved: (result: ModuleActionResult<unknown>) => void }): ReactNode {
   const { module, t } = props
   const [name, setName] = useState(module.name)
   const [revision, setRevision] = useState<string>()
@@ -59,7 +60,7 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
     const result = await props.actions.rename(module.id, name, revision)
     if (result.ok) {
       activeRef.current = false
-      props.onSaved(result.publication ?? (result.refreshError === undefined ? undefined : { pending: true, error: t('moduleSwitcher.notice.refreshFailed') }))
+      props.onSaved(result)
     } else if (activeRef.current) {
       if (isVersionConflict(result)) setRevision(undefined)
       setError(result.message ?? t('moduleSwitcher.name.saveFailed'))
@@ -157,6 +158,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }, [modules, open, query, status])
   const [creating, setCreating] = useState(false)
   const [publicationRetry, setPublicationRetry] = useState<{ error?: string; run: () => Promise<ModuleActionResult<unknown>> }>()
+  const [refreshRetry, setRefreshRetry] = useState<string>()
+  const [refreshing, setRefreshing] = useState(false)
   const creatingRef = useRef(false)
   const filtersRef = useRef<HTMLDivElement>(null)
   const report = (result: ModuleActionResult<unknown>, success: string, failure: string, retry?: () => Promise<ModuleActionResult<unknown>>): void => {
@@ -166,7 +169,18 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       store.showNotice('error', result.publication.error ?? t('publication.pending'))
       return
     }
-    store.showNotice(result.refreshError === undefined ? 'ok' : 'error', result.refreshError === undefined ? success : t('moduleSwitcher.notice.refreshFailed'))
+    setRefreshRetry(result.refreshError === undefined ? undefined : success)
+    if (result.refreshError === undefined) store.showNotice('ok', success)
+    else store.showNotice('error', t('moduleSwitcher.notice.listRefreshFailed', { status: success }))
+  }
+  const retryRefresh = async (): Promise<void> => {
+    if (refreshing || !refreshRetry) return
+    setRefreshing(true)
+    if (await store.moduleActions.refresh()) {
+      setRefreshRetry(undefined)
+      store.showNotice('ok', refreshRetry)
+    }
+    setRefreshing(false)
   }
 
   const flow = useImportPreviewFlow({
@@ -177,7 +191,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       if (preview.overwrite && targetId !== undefined && poolDirty(store.editorDrafts, targetId)) {
         return { ok: false, message: t('assetImport.draftBlocked') }
       }
-      return commitAsset('importModulePackage', preview, t)
+      const committed = await commitAsset('importModulePackage', preview, t)
+      if (committed.ok && committed.label !== undefined) invalidateImportedTools(store, committed.label)
+      return committed
     },
     onCommitted: async (label) => {
       if (!await store.moduleActions.refresh()) throw new Error(t('moduleSwitcher.notice.refreshFailed'))
@@ -286,13 +302,18 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         </div>
       </div>
       {props.feedback}
+      {refreshRetry && <p role="alert" className={css.warning}>
+        {t('moduleSwitcher.notice.listRefreshFailed', { status: refreshRetry })}
+        <Button icon disabled={refreshing} aria-label={t('rules.refreshModules')} data-action-hint=""
+          onClick={() => { void retryRefresh() }}><IconRefreshOutlineRegular /></Button>
+      </p>}
       {store.meta.moduleWarnings?.map(message => <p key={message} role="alert" className={css.warning}>{message}</p>)}
       {publicationRetry && <PublicationNotice publication={{ pending: true, error: publicationRetry.error }}
         pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
         onRetry={() => { void publicationRetry.run().then((result) => {
           if (result.ok && result.publication?.pending !== true) {
             setPublicationRetry(undefined)
-            store.showNotice('ok', t('publication.done'))
+            report(result, t('publication.done'), '')
             return
           }
           const error = result.ok ? result.publication?.error : result.message
@@ -317,13 +338,10 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('common.cancel')}
         onConfirm={() => deleteModule(deleteTarget.id)} onCancel={() => setConfirmingDelete(undefined)} />}
       {nameTarget && <ModuleNameEditor key={nameTarget.id} module={nameTarget} actions={store.moduleActions} t={t}
-        onClose={() => setNameTarget(undefined)} onSaved={publication => {
+        onClose={() => setNameTarget(undefined)} onSaved={result => {
           const { id } = nameTarget
           setNameTarget(undefined)
-          if (publication?.pending) {
-            setPublicationRetry({ error: publication.error, run: () => store.moduleActions.retryName(id) })
-            store.showNotice('error', publication.error ?? t('publication.pending'))
-          } else store.showNotice('ok', t('moduleSwitcher.name.saved'))
+          report(result, t('moduleSwitcher.name.saved'), '', () => store.moduleActions.retryName(id))
         }} />}
       {pickerOpen && (
         <DialogSurface title={t('moduleSwitcher.new')} closeLabel={t('moduleSwitcher.dialog.close')} onClose={() => { if (!creatingRef.current) setPickerOpen(false) }}>

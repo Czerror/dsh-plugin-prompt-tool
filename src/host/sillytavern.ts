@@ -13,7 +13,7 @@ import type {
 import { splitTemplateArgument, transformTemplate } from '../engine/template-evaluation.ts'
 import { isReservedInterpolationName, normalizeMacroSyntax } from '../engine/interpolate.ts'
 
-const ST_CONVERTER_VERSION = 'st-to-native-rules/6'
+const ST_CONVERTER_VERSION = 'st-to-native-rules/7'
 
 const REPORT_ENTRY_LIMIT = 500
 const REPORT_DIAGNOSTIC_LIMIT = 200
@@ -60,8 +60,10 @@ export function conversionWarnings(spec: ModuleSpec): string[] {
 
 type MergeIdMap = Map<number, Map<number, string>>
 
-export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpec; idMap: MergeIdMap } {
+export function mergeStModulesWithReport(specs: ModuleSpec[]) {
   const rules: RuleDefinition[] = []
+  const recursive = specs.some(spec => spec.contextActivationRecursive === true)
+  let mixedRecursion = false
   const seen = new Set<string>()
   const idMap: MergeIdMap = new Map()
   const variables: Record<string, string> = {}
@@ -94,12 +96,25 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
         const { variables: local, ...next } = payload
         if (spec.variablesEnabled !== false) mergeVariables(local)
         if (id !== base && typeof next.id === 'string') next.id += id.slice(base.length)
+        if (recursive && spec.contextActivationRecursive !== true && next.strategy === 'context-activation') {
+          const activation = next.params?.activation
+          next.params = { ...next.params, activation: {
+            ...(isRecord(activation) ? activation : {}), excludeRecursion: true, preventRecursion: true,
+          } }
+          mixedRecursion = true
+        }
         return next
       }))
     }
     idMap.set(sourceIndex, perSource)
   }
   const warnings = [...new Set(specs.flatMap(stWarnings))]
+  const diagnostics: StConversionDiagnostic[] = []
+  if (mixedRecursion) {
+    const message = '世界书的递归设置不同。开启递归的世界书共享扫描内容，其余世界书不参与递归扫描。'
+    warnings.push(message)
+    diagnostics.push({ code: 'st-mixed-recursion', field: 'recursive_scanning', severity: 'warning', message })
+  }
   const capabilities = new Map(specs.flatMap(item => (item.capabilities ?? []).map(row => [row.use, row] as const)))
   const stripSuffix = (name: string): string => name.replace(/（SillyTavern 转换）$/, '')
   const spec: ModuleSpec = {
@@ -110,10 +125,11 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]): { spec: ModuleSpe
     meta: { source: 'sillytavern', ...(warnings.length > 0 ? { stWarnings: warnings } : {}) },
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
     capabilities: [...capabilities.values()],
+    ...(recursive ? { contextActivationRecursive: true } : {}),
     configOrder: Object.fromEntries(rules.map((rule, index) => [String(rule.id), index * 10])),
     rules,
   }
-  return { spec, idMap }
+  return { spec, idMap, diagnostics }
 }
 
 interface StConversionOptions {
@@ -496,6 +512,7 @@ function addWorldBook(conversion: Conversion) {
   for (const [index, entry] of list.entries()) {
     if (isRecord(entry)) addWorldBookEntry(conversion, book, entry, index)
   }
+  return book.recursive_scanning
 }
 
 function addDepthAndGreetings({ body, extensions, clean, variables, inject, recordEntry, noteInfo, bodyText }: Conversion) {
@@ -679,7 +696,7 @@ export function convertStToModuleWithReport(
   const conversion = createConversion(record, promptOrder(record, options))
   addCharacterSections(conversion)
   addDialogueExamples(conversion)
-  addWorldBook(conversion)
+  const recursive = addWorldBook(conversion)
   addDepthAndGreetings(conversion)
   addPresetPrompts(conversion, record)
   const { cardName, variables, sequence, droppedMarkers, noteInfo, rules, warnings } = conversion
@@ -699,7 +716,7 @@ export function convertStToModuleWithReport(
     for (let suffix = 2; rules.some(rule => rule.id === id); suffix++) id = `st-persona-${suffix}`
     rules.push({ id, then: [{ id: 'persona', kind: 'persona', prefix: '', complete: false }] })
   }
-  compileRules(rules)
+  compileRules(rules, { contextActivationRecursive: recursive === true })
   const stWarnings = [...warnings]
   const spec: ModuleSpec = {
     id: stModuleId(baseName),
@@ -713,6 +730,7 @@ export function convertStToModuleWithReport(
     },
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
     capabilities: conversionCapabilities(hasActivation),
+    ...(hasActivation && typeof recursive === 'boolean' ? { contextActivationRecursive: recursive } : {}),
     configOrder,
     rules,
   }
@@ -727,6 +745,7 @@ interface MergeReportSource {
 export function mergeStConversionReports(
   reports: StConversionReport[],
   sources: MergeReportSource[] = [],
+  mergeDiagnostics: StConversionDiagnostic[] = [],
 ): StConversionReport {
   const finalIdOf = (sourceIndex: number, entry: StConversionEntryReport): string | undefined => {
     if (entry.targetIndex === undefined) return undefined
@@ -741,12 +760,12 @@ export function mergeStConversionReports(
       ...(finalId === undefined ? {} : { targetId: finalId }),
     }
   })).slice(0, REPORT_ENTRY_LIMIT)
-  const diagnostics = reports.flatMap((report, sourceIndex) => report.diagnostics.map((item) => {
+  const diagnostics = mergeDiagnostics.concat(reports.flatMap((report, sourceIndex) => report.diagnostics.map((item) => {
     if (item.entryId === undefined) return item
     const entry = report.entries.find((candidate) => candidate.sourceId === item.entryId)
     const finalId = entry === undefined ? undefined : finalIdOf(sourceIndex, entry)
     return finalId === undefined ? item : { ...item, targetId: finalId }
-  })).slice(0, REPORT_DIAGNOSTIC_LIMIT)
+  }))).slice(0, REPORT_DIAGNOSTIC_LIMIT)
   const total = (pick: (summary: StConversionReport['summary']) => number): number =>
     reports.reduce((sum, report) => sum + pick(report.summary), 0)
   return {
@@ -762,11 +781,11 @@ export function mergeStConversionReports(
       excluded: total((summary) => summary.excluded),
       unsupported: total((summary) => summary.unsupported),
       degraded: total((summary) => summary.degraded),
-      needsReview: total((summary) => summary.needsReview),
+      needsReview: total((summary) => summary.needsReview) + mergeDiagnostics.filter(item => item.severity === 'warning').length,
     },
     ...(reports.some((report) => report.truncated === true)
       || reports.flatMap((report) => report.entries).length > entries.length
-      || reports.flatMap((report) => report.diagnostics).length > diagnostics.length ? { truncated: true } : {}),
+      || mergeDiagnostics.length + reports.flatMap((report) => report.diagnostics).length > diagnostics.length ? { truncated: true } : {}),
   }
 }
 

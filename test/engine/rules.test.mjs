@@ -147,6 +147,59 @@ test('共享规则计划独立绑定同名会话，增量编译仍检查跨规�
   assert.equal(actionMatches(yes, frame()), true, '新帧重新读取会话')
 })
 
+test('按轮计数同时读取轮次边界和可见消息，增量、重建与替换结果一致', async t => {
+  const { agent, ctx } = await startRuleAgent(t)
+  const { session } = agent
+  const counts = ['user-message', 'assistant-message', 'tool-call'].map(of => ({ count: { of, per: 'turn', min: 1 } }))
+  const predicates = counts.map(spec => compileWhen(spec))
+  ctx.on('session/event', (source, event) => {
+    for (const predicate of predicates) predicate.observe(source, event)
+  })
+  const check = expected => {
+    assert.deepEqual(predicates.map(predicate => predicate(session)), expected)
+    assert.deepEqual(counts.map(spec => compileWhen(spec)(session)), expected)
+  }
+  session.append('turn/start', { turn: 1 })
+  const user = session.append('user/message', { role: 'user', content: [] }, { surfaceOp: 'append' })
+  const reply = session.append('assistant/message', { turn: 1, message: { role: 'assistant', content: [] } }, { surfaceOp: 'append' })
+  session.append('tool/call', { turn: 1, name: 'read' })
+  check([true, true, true])
+  session.append('turn/start', { turn: 2 })
+  check([false, false, false])
+  const input = session.append('user/message', { role: 'user', content: [] }, { surfaceOp: 'append' })
+  check([true, false, false])
+  session.append('developer/message', { message: { role: 'developer', content: [] } }, {
+    surfaceOp: { op: 'replace', startSeq: user.seq, endSeq: input.seq }, sourceEventSeqs: [user.seq, reply.seq, input.seq],
+  })
+  check([false, false, false])
+})
+
+test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩后可重试', async t => {
+  const { ctx, agent } = await startRuleAgent(t)
+  await ctx.plugin((await import('@deepseek-ai/dsh-skill')).default)
+  await ctx.plugin(await import('../../src/engine/skill-search.ts'))
+  ctx.skills.register({ name: 'sample', source: 'runtime', description: 'Example', content: 'Body' })
+  const load = (target = agent) => ctx.tools.get('skill_load', target).execute({ name: 'sample' }, { agent: target })
+  await Promise.all([load(), load()])
+  await load()
+  assert.deepEqual(agent.inbox.nextStep.map(message => message.source.name), ['sample'])
+  const other = await ctx.agents.create({ sessionId: 'other', agentOptions: agent.options })
+  await load(other.agent)
+  assert.equal(other.agent.inbox.nextStep.length, 1)
+  agent.inbox.clear()
+  await load()
+  assert.equal(agent.inbox.nextStep.length, 1)
+  const { seq } = agent.session.append('user/message', agent.inbox.nextStep[0], { surfaceOp: 'append' })
+  agent.inbox.clear()
+  await load()
+  assert.equal(agent.inbox.nextStep.length, 0)
+  agent.session.append('user/message', { role: 'user', content: [] }, {
+    surfaceOp: { op: 'replace', startSeq: seq, endSeq: seq }, sourceEventSeqs: [seq],
+  })
+  await load()
+  assert.equal(agent.inbox.nextStep.length, 1)
+})
+
 test('独立挂载只读计划及其结构化副本时按实际模型选择分支', async t => {
   const { agent, run } = await startRuleAgent(t)
   const reply = text => ({ id: text, kind: 'stream-output', mode: 'replace', text })

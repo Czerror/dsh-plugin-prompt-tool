@@ -15,6 +15,8 @@ export const cleared = <T,>(fields: Map<string, T>, prefix: string): void => { f
 export type ToolDraft = Record<string, unknown>
 
 export interface ToolsEditorDraft extends DraftPublication {
+  revision?: string
+  replaced?: boolean
   refresh?: () => void
   tools: Record<string, unknown>[]
   saved: Record<string, unknown>[]
@@ -50,6 +52,11 @@ export function createWorkspaceDrafts(): WorkspaceDrafts {
     variables: new Map(), fields: new Map(), expanded: new Map() }
 }
 
+export function toolsDirty(tools: ToolsEditorDraft): boolean {
+  return tools.saving || !deepEqual(tools.tools, tools.saved)
+    || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)
+}
+
 export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const owner = (key: string): boolean => key.startsWith(`${moduleId}:`)
   const rules = drafts.rules.get(moduleId)
@@ -57,8 +64,7 @@ export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const capabilities = drafts.capabilities.get(moduleId)
   return capabilities?.draft !== undefined || capabilities?.writing !== undefined
     || (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
-    || (tools !== undefined && (tools.saving || !deepEqual(tools.tools, tools.saved)
-    || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)))
+    || (tools !== undefined && toolsDirty(tools))
     || [...drafts.variables].some(([key, draft]) => owner(key) && variablesDirty(draft))
     || [...drafts.fields].some(([key, field]) => owner(key) && (field.text !== field.source || field.error.length > 0))
 }

@@ -5,6 +5,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication, saveModuleVariables, saveVariableRows, variableRow, variablesDirty } from '../../src/client/data/module-variables.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
+import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
+import { createRuleEditor, getRulesDraft } from '../../src/client/data/rule-drafts.ts'
+import { createSerialTaskQueue } from '../../src/client/data/save-queue.ts'
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
 
@@ -26,6 +29,18 @@ test('变量 bridge 只携带所写集合的 CAS，不把无关状态指纹升�
   assert.deepEqual(calls[2], { scope: 'global', expectedModuleId: 'module-a', expectedRevisions: { global: 'global-1' }, variables: { shared: '' } })
   await saveModuleVariables('module-a', enabled.baseline, { variables: enabled.baseline.variables, enabled: false }, request, t)
   assert.equal(calls.length, 3)
+})
+
+test('模块变量首次保存后，开关和值可交替写入', async () => {
+  const initial = { scope: 'module', variables: {}, enabled: true, revisions: {} }
+  const desired = { variables: { name: 'sent' }, enabled: false }
+  for (const first of [{ variables: {}, enabled: false }, { ...desired, enabled: true }]) {
+    const calls = []
+    const request = async body => { calls.push(body); return result(first.variables, { enabled: first.enabled }) }
+    const saved = await saveModuleVariables('module-a', initial, first, request, t)
+    await saveModuleVariables('module-a', saved.baseline, desired, request, t)
+    assert.deepEqual(calls[1].expectedRevisions, first.enabled ? { settings: 'settings-2' } : { module: 'module-2' })
+  }
 })
 
 test('变量 bridge 拒绝保留旧基线；已保存但发布失败只确认请求快照', async () => {
@@ -76,6 +91,48 @@ test('改名留空或重名保留原键，其他行可保存空串和新值', as
   assert.deepEqual(readModuleVariables(dir).module, { first: 'before', second: 'before', empty: '', name: 'after' })
   assert.equal(variablesDirty(draft), true)
   assert.deepEqual(draft.rows.map(row => row.value), ['first draft', 'before', '', 'after', 'new draft'])
+})
+
+test('同一模块连续提交变量和规则开关，保留外部版本冲突', async () => {
+  const { moduleRoot } = isolatedHome('pt-shared-settings-')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { readModuleVariables, editModuleVariables } = await import('../../src/host/module-variables.ts')
+  const { readModuleRules, editModuleRules } = await import('../../src/host/module-rules.ts')
+  const id = 'module-a', dir = join(moduleRoot, id)
+  mkdirSync(dir, { recursive: true })
+  const rule = { id: 'alpha', then: [{ id: 'text', kind: 'inject-text', config: { text: 'test' } }] }
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  restoreModuleRules(dir)
+  const drafts = createWorkspaceDrafts(), queue = createSerialTaskQueue()
+  const variables = createVariablesDraft('module'), rules = getRulesDraft(drafts, id)
+  drafts.variables.set(id + ':module', variables)
+  const request = async ({ scope, expectedRevisions, enabled }) => ({ ok: true, value:
+    editModuleVariables(dir, { scope, expectedRevisions: expectedRevisions ?? readModuleVariables(dir).revisions, enabled }) })
+  const editor = createRuleEditor(id, rules, {
+    t, isCurrent: () => true, changed() {}, enqueue: (_, task) => queue.enqueue(task),
+    request: async ({ expectedRevisions, edits }) => {
+      try {
+        const snapshot = edits ? editModuleRules(dir, { edits, expectedRevisions }) : readModuleRules(dir)
+        return { ok: true, value: { ...snapshot, meta: { actions: [], predicates: [] } } }
+      } catch (error) { return { ok: false, message: error.message, code: error.code } }
+    },
+  })
+  variables.baseline = { scope: 'module', variables: {}, enabled: true, revisions: {} }
+  await editor.load()
+  const toggle = enabled => queue.enqueue(() => saveVariableRows(id, variables, [], enabled, request, t, rules))
+  const key = rules.entries[0].key
+  editor.setEnabled(new Set([key]), false)
+  const first = toggle(false)
+  const second = editor.submitRule(key)
+  await first
+  assert.equal(await second, true, rules.error ?? 'rule save')
+  assert.equal(readModuleRules(dir).rules[0].enabled, false)
+  editor.setEnabled(new Set([key]), true)
+  const [saved] = await Promise.all([editor.submitRule(key), toggle(true)])
+  assert.equal(saved, true)
+  assert.equal(readModuleVariables(dir).enabled, true)
+  editModuleVariables(dir, { scope: 'module', expectedRevisions: readModuleVariables(dir).revisions, enabled: false })
+  await assert.rejects(toggle(false), { code: 'module-variables-conflict' })
 })
 
 test('不同变量草稿读取互不覆盖，迟到响应保留新读取和未保存空行', async () => {

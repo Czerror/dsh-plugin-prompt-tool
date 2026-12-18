@@ -1,14 +1,31 @@
-import type { ToolsEditorDraft, ToolDraft, WorkspaceDrafts } from './workspace-drafts.ts'
+import { toolsDirty, type ToolsEditorDraft, type ToolDraft, type WorkspaceDrafts } from './workspace-drafts.ts'
 import type { PromptToolTranslate } from '../locales.ts'
-import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
+import type { DraftsPort } from './store-ports.ts'
+import { MODULE_NOT_DECLARED, type BridgeRequestMap, type BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { acceptPublication, beginLatest, isLatest, refreshOnly } from './resource-track.ts'
-import { deepEqual } from './dirty-state.ts'
 
 export const createToolsEditorDraft = (): ToolsEditorDraft => ({
   tools: [], saved: [], fields: new Map(), loaded: false, error: '', saving: false, latest: 0,
   publicationPending: false,
 })
+
+export function getToolsDraft(drafts: WorkspaceDrafts, moduleId: string): ToolsEditorDraft {
+  let draft = drafts.tools.get(moduleId)
+  if (!draft) {
+    draft = createToolsEditorDraft()
+    drafts.tools.set(moduleId, draft)
+  }
+  return draft
+}
+
+export function invalidateImportedTools(store: DraftsPort, moduleId: string): void {
+  const draft = store.editorDrafts.tools.get(moduleId)
+  if (!draft || toolsDirty(draft)) return
+  beginLatest(draft)
+  store.editorDrafts.tools.set(moduleId, { ...createToolsEditorDraft(), replaced: true })
+  store.publishDrafts(moduleId)
+}
 
 export const readCustomTools = (moduleId: string, undeclared: boolean, t: PromptToolTranslate) =>
   undeclared ? undefined : bridgeCall(t, 'customTools', { expectedModuleId: moduleId }, moduleId)
@@ -40,9 +57,6 @@ function cleanTools(tools: ToolDraft[]): ToolDraft[] {
   })
 }
 
-const fieldsDiffer = (draft: ToolsEditorDraft): boolean =>
-  [...draft.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)
-
 export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, deps: ToolsEditorDependencies) {
   const changed = (): void => {
     if (draft.refresh !== undefined) draft.refresh()
@@ -51,9 +65,10 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
   const loadFrom = async (request: ReturnType<ToolsReader['load']>): Promise<boolean> => {
     const sequence = beginLatest(draft)
     const reading = draft.tools
-    const result = await request
+    const response = await request
     if (!isLatest(draft, sequence)) return false
-    const edited = draft.tools !== reading || fieldsDiffer(draft)
+    const result = draft.replaced && response && !response.ok && response.code === MODULE_NOT_DECLARED ? undefined : response
+    const edited = draft.tools !== reading || toolsDirty(draft)
     if (result && !result.ok) {
       if (draft.loaded && edited) return false
       draft.error = result.message ?? 'customTools.loadFailed'
@@ -73,6 +88,8 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       draft.selected = index < 0 ? undefined : index
     }
     draft.saved = draft.tools
+    draft.replaced = false
+    draft.revision = result?.value.revision
     draft.loaded = true
     draft.error = ''
     changed()
@@ -81,7 +98,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
   const load = async (refresh = false): Promise<boolean> => {
     if (draft.saving) return false
     if (draft.loaded && !refresh) return true
-    if (refresh && (draft.publicationPending || fieldsDiffer(draft) || !deepEqual(draft.tools, draft.saved))) return false
+    if (refresh && (draft.publicationPending || toolsDirty(draft))) return false
     return loadFrom(deps.reader.load())
   }
   const mutate = (next: ToolDraft[]): void => {
@@ -113,7 +130,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     changed()
     try {
       const result = await deps.request(submitted
-        ? { customTools: submitted, expectedModuleId: moduleId }
+        ? { customTools: submitted, expectedModuleId: moduleId, expectedRevision: draft.revision }
         : refreshOnly(moduleId))
       if (!isLatest(draft, sequence)) return undefined
       if (!result.ok) {
@@ -122,6 +139,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       }
       acceptPublication(draft, result.value)
       if (submitted) {
+        draft.revision = result.value.revision
         draft.saved = submitted
         if (draft.tools === sending) draft.tools = submitted
         draft.loaded = true
@@ -162,8 +180,7 @@ export async function insertToolTemplateIntoDraft(
   spec: Record<string, unknown>,
   t: PromptToolTranslate,
 ): Promise<'inserted' | 'duplicate' | 'failed'> {
-  const draft = drafts.tools.get(moduleId) ?? createToolsEditorDraft()
-  drafts.tools.set(moduleId, draft)
+  const draft = getToolsDraft(drafts, moduleId)
   const editor = createToolsEditor(moduleId, draft, {
     reader: { load: () => readCustomTools(moduleId, false, t) },
     request: body => bridgeCall(t, 'customTools', body, moduleId),

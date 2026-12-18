@@ -21,6 +21,7 @@ import { isProtectedDataPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
 import { createSoulEvidence } from './soul-evidence.ts'
 import { installModulePackage } from './module-package.ts'
+import { runModuleDataImport, type ModuleDataImportRequest } from './module-data-import.ts'
 import { createProjectIdentities } from './soul-project-identity.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import type { BridgeValueMap } from '../shared/bridge-contract.ts'
@@ -57,6 +58,7 @@ export interface SoulKnowledgeOwner {
   preview(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<Record<string, unknown>>
   confirm(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<ReturnType<SoulKnowledgeOwner['status']>>
   upgrade(directory: string, files: AssetFile[], request: AssetImportRequest, expectedBindingRevision: string | null, signal: AbortSignal): Promise<{ id: string; backupPath?: string }>
+  importData(directory: string, request: ModuleDataImportRequest, signal: AbortSignal): ReturnType<typeof runModuleDataImport>
   sources(directory: string, sessionId: string): { state: string; documents: KnowledgeDocument[]; histories: z.infer<typeof history>[] }
   withEvidence<T>(scopes: readonly { directory: string; sessionId: string }[], signal: AbortSignal | undefined, callback: (verify: () => Promise<void>) => T | Promise<T>): Promise<T>
   readEvidence: LoadRetrievalSession
@@ -461,6 +463,31 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       ;(value.records ??= []).push({ ...origin, entryId: entry.id, pending: true })
     }
   }
+  const bindingHandoff = (directory: string, signal: AbortSignal) => {
+    signal.throwIfAborted(); assertActive()
+    const current = status(directory)
+    if (current.state === 'unavailable') throw new Error('知识库授权不可用：' + current.reason)
+    const previous = current.binding
+    return {
+      signal, bindingRevision: previous?.revision,
+      beforeCommit() {
+        signal.throwIfAborted(); assertActive()
+        const latest = status(directory)
+        if (latest.state !== current.state || latest.binding?.revision !== previous?.revision) throw new Error('知识库授权或身份已变化，请重新预览')
+      },
+      async commit() {
+        if (!previous) return
+        signal.throwIfAborted(); assertActive()
+        const path = relative(directory, previous.root)
+        const internal = path === '' || !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
+        const rootIdentity = identity(previous.root)
+        if (!internal && rootIdentity !== previous.identity) throw new Error('知识库真实身份已变化')
+        const next = { ...previous, moduleIdentity: identity(directory), identity: internal ? rootIdentity : previous.identity, assistedIdentity: previous.assistedIdentity ?? previous.moduleIdentity, revision: revisionOf(randomUUID()) }
+        assertIdentity(directory, next)
+        await saveBinding(revisionOf(key(directory)), next)
+      },
+    }
+  }
   const owner: SoulKnowledgeOwner = {
     readEvidence: evidence.load,
     assisted,
@@ -499,33 +526,15 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       }
     },
     sources,
+    importData(directory, request, signal) {
+      return tracked(queue.run(key(directory), () => runModuleDataImport(directory, request, bindingHandoff(directory, signal))))
+    },
     upgrade(directory, files, request, expectedBindingRevision, signal) {
-      const operation = queue.run(key(directory), async () => {
-        signal.throwIfAborted(); assertActive()
-        const current = status(directory)
-        if (current.state === 'unavailable' || (current.binding?.revision ?? null) !== expectedBindingRevision) throw new Error('升级知识库状态已变化，请重新预览')
-        const previous = current.binding
-        return installModulePackage(dirname(directory), files, request, { preserveAssets: true, signal,
-          beforeCommit: () => {
-            signal.throwIfAborted(); assertActive()
-            const latest = status(directory)
-            if (latest.state !== current.state || (latest.binding?.revision ?? null) !== expectedBindingRevision) throw new Error('升级知识库授权或身份已变化，请重新预览')
-          },
-          commit: async () => {
-            if (!previous) return
-            assertActive()
-            const path = relative(directory, previous.root)
-            const internal = path === '' || !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
-            const rootIdentity = identity(previous.root)
-            if (!internal && rootIdentity !== previous.identity) throw new Error('升级期间知识库真实身份已变化')
-            const next = { ...previous, moduleIdentity: identity(directory), identity: internal ? rootIdentity : previous.identity, assistedIdentity: previous.assistedIdentity ?? previous.moduleIdentity, revision: revisionOf(randomUUID()) }
-            await saveBinding(revisionOf(key(directory)), next)
-          },
-        })
-      })
-      pending.add(operation)
-      void operation.then(() => pending.delete(operation), () => pending.delete(operation))
-      return operation
+      return tracked(queue.run(key(directory), () => {
+        const handoff = bindingHandoff(directory, signal)
+        if ((handoff.bindingRevision ?? null) !== expectedBindingRevision) throw new Error('升级知识库状态已变化，请重新预览')
+        return installModulePackage(dirname(directory), files, request, { preserveAssets: true, ...handoff })
+      }))
     },
     learning(directory, sessionId, includeInactive = false) {
       const value = requireBinding(directory), access = sources(directory, sessionId)

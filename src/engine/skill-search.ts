@@ -141,7 +141,9 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
         if (skill === undefined) {
           return { text: `Skill "${name}" is no longer available — it was registered but its body could not be loaded. Retry once, then run skill_search to see what is still registered.` }
         }
-        // shortcut: 同批重复 skill_load 尚不可从持久历史看见；需要时按当前步骤去重。
+        if (agent.inbox.nextStep.some(({ source }) => source?.kind === 'skill-invocation' && source.name === name)) {
+          return { text: `Skill "${name}" is already queued for the next request.` }
+        }
         if (skillLoadedInContext(agent.session, name)) {
           return { text: `Skill "${name}" is already in context. Reuse its instructions. For an explicit reload, ask the user to invoke /${name} again.` }
         }

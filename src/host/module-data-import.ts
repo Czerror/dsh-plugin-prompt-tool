@@ -22,7 +22,7 @@ export interface ModuleDataImportRequest {
 
 interface DataImportEntry { source: string; path: string; kind: 'file' | 'dir'; state: 'create' | 'skip' | 'conflict'; bytes: number }
 
-function prepare(moduleDir: string, input: ModuleDataImportRequest) {
+function prepare(moduleDir: string, input: ModuleDataImportRequest, bindingRevision?: string) {
   if (!input || typeof input !== 'object' || Array.isArray(input)
     || Object.keys(input).some(key => !['moduleId', 'sourceDirectory', 'paths', 'initialize', 'expectedRevision'].includes(key))) throw new Error('数据导入包含未知字段或不是对象')
   assertNoModuleLinks(moduleDir)
@@ -80,23 +80,34 @@ function prepare(moduleDir: string, input: ModuleDataImportRequest) {
     }
     return { source: path, path: targetPath, kind, state, bytes }
   })
-  const revision = digest(JSON.stringify(['module-data-import/1', dir, version, sourceDirectory,
+  const revision = digest(JSON.stringify(['module-data-import/1', dir, version, sourceDirectory, bindingRevision,
     files.map(file => [file.source, file.path, file.kind, digest(file.bytes)])]))
   const entries: DataImportEntry[] = files.map(file => ({ source: file.source, path: file.path, kind: file.kind, state: file.state, bytes: file.bytes.length }))
   return { dir, version, files, revision, entries }
 }
 
-export function previewModuleDataImport(moduleDir: string, input: ModuleDataImportRequest) {
-  const { revision, entries } = prepare(moduleDir, input)
+export function previewModuleDataImport(moduleDir: string, input: ModuleDataImportRequest, bindingRevision?: string) {
+  const { revision, entries } = prepare(moduleDir, input, bindingRevision)
   return { revision, entries }
 }
 
-export function applyModuleDataImport(moduleDir: string, input: ModuleDataImportRequest) {
-  const plan = prepare(moduleDir, input)
+interface DataImportHandoff {
+  signal: AbortSignal; bindingRevision?: string; beforeCommit(): void; commit(): Promise<void>
+}
+
+export async function runModuleDataImport(moduleDir: string, input: ModuleDataImportRequest, handoff?: DataImportHandoff) {
+  return input.expectedRevision === undefined
+    ? previewModuleDataImport(moduleDir, input, handoff?.bindingRevision)
+    : applyModuleDataImport(moduleDir, input, handoff)
+}
+
+export async function applyModuleDataImport(moduleDir: string, input: ModuleDataImportRequest, handoff?: DataImportHandoff) {
+  const plan = prepare(moduleDir, input, handoff?.bindingRevision)
   if (input.expectedRevision !== plan.revision) throw new Error('数据导入预览已过期，请重新预览')
   if (!plan.files.some(file => file.state === 'create')) return { revision: plan.revision, entries: plan.entries, installed: false }
-  const outcome = installModuleDirectory({
+  const outcome = await installModuleDirectory({
     root: dirname(plan.dir), id: input.moduleId, expectedVersion: plan.version,
+    ...handoff,
     build: candidate => {
       cpSync(plan.dir, candidate, { recursive: true })
       for (const file of plan.files) {
