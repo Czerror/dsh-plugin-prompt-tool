@@ -15,7 +15,7 @@ output:
       value: { type: json }
 execute:
   kind: delegate
-  tool: module_variables
+  tool: manage_variables
   args:
     moduleId: '{{args.moduleId}}'
     scope: module

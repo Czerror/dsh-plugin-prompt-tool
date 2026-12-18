@@ -26,6 +26,11 @@ const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent
 export const isRetrievalUserEvent = (event: RetrievalEvent): boolean => event.type === 'user/message' && eventData(event).source?.kind === 'user'
 const eventRevisions = new WeakMap<RetrievalEvent, string>()
 const MAX_RETRIEVAL_PROJECTION_CACHE_BYTES = 24 * 1024 * 1024
+const DERIVED_HISTORY_TOOLS = new Set<string>([
+  ...Object.values(MODULE_TOOL_NAMES),
+  'module_rules_read', 'module_rules_edit', 'module_file_read', 'module_file_append',
+  'module_search', 'module_open', 'soul_state', 'module_variables',
+])
 export function retrievalEventRevision(event: RetrievalEvent): string {
   let revision = eventRevisions.get(event)
   if (!revision) { revision = digest(JSON.stringify(event)); eventRevisions.set(event, revision) }
@@ -42,7 +47,7 @@ export function createRetrievalEventProjection(legacyUserText = false) {
         const event = events[i]!, data = eventData(event), message = event.type === 'user/message' ? data : data.message
         bySeq.set(event.seq, event)
         if (event.type === 'tool/call' && typeof data.callId === 'string' && typeof data.name === 'string') {
-          const derived = Object.values(MODULE_TOOL_NAMES).some(name => name === data.name)
+          const derived = DERIVED_HISTORY_TOOLS.has(data.name)
           calls.set(data.callId, { name: data.name, derived })
         }
         if (!['user/message', 'assistant/message', 'tool/result'].includes(event.type) || !message || ['runtime-context', 'system-prompt', 'plugin'].includes(message.source?.kind ?? '')) continue

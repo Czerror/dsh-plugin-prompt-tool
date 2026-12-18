@@ -27,7 +27,7 @@ then:
       text: |-
         你负责维护当前模块的状态与记忆，与创作类子代理分工。每次调用以下工具都要传入目标模块的 moduleId。
         - 角色状态跨会话保存。仅在互动中明确发生变化时，更新下方清单中的变量。不确定时保留原值，不编造事实。
-          先用 module_variables（scope=module，action=list）核对模块、变量和版本。
+          先用 manage_variables（scope=module，action=list）核对模块、变量和版本。
           再用同一工具逐键更新，传入 scope=module、action=set、key 和字符串 value。
           每次写入都将上次返回的 revisions 作为 expectedRevisions。冲突时重读，不覆盖未知修改。
         - 重要事实先用 module_read 核对，确有新增时用 module_append 追加。

@@ -17,7 +17,7 @@ export interface SoulStateObservation {
   check: (exec: ToolExecution, moduleId: string, includeUpgrade?: boolean) => Observation | Promise<Observation>
 }
 
-export function registerSoulStateTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, observe: SoulStateObservation | undefined, sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
+export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 'target'>, observe: SoulStateObservation | undefined, sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
   const sessionOwner = (): SessionVariableOwner => {
     const owner = sessions?.()
     if (owner === undefined) throw new Error('会话变量持久化依赖不可用，不能读取当前状态')

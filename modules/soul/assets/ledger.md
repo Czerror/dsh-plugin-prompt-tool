@@ -6,7 +6,7 @@
 
 明确长期反馈、重要决定和完成事项及时用 `soul_ledger` 记录。追加时的 `ref` 是证据出处，登记成功后返回的 `reference.entryId` 是正式条目 ID。若已保存但登记失败，按返回提示恢复，不重复追加。
 
-有明确长期反馈或多次独立经历支持调整时，调用 `soul_state` 的 `learn`，将正式条目 ID 作为 `ref`。用 `consolidate` 整理新增材料时，在 `refs` 数组中至少列出一个待整理条目的 ID，可补充已授权的来源 ID。两项操作使用相同的 `moduleId`，`expectedRevision` 分别取生成前的 `knowledge.learningRevision` 和 `knowledge.consolidationRevision`。`knowledge.binding.revision` 用于用户绑定与授权操作。
+有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul` 的 `learn`，将正式条目 ID 作为 `ref`。用 `consolidate` 整理新增材料时，在 `refs` 数组中至少列出一个待整理条目的 ID，可补充已授权的来源 ID。两项操作使用相同的 `moduleId`，`expectedRevision` 分别取生成前的 `knowledge.learningRevision` 和 `knowledge.consolidationRevision`。`knowledge.binding.revision` 用于用户绑定与授权操作。
 
 候选尚未采纳，未实际调用不能称已记住。新会话先读有效 SELF，必要时检索并回取证据，未知往事不编造。
 
@@ -14,7 +14,7 @@
 
 **追加字段**　必填 `type`，用 `概要` 或兼容字段 `text` 之一写一句话索引。强烈建议附 `ref` 说明出处。可用 `feel` 记录当时感受。宿主根据真实执行会话填写时间 `t` 和作者 `by`，不可通过参数代写。
 
-`lead` 必须附用户指定主导的 ref，并经正式审批。`promise` 仅最后 lead 署名的会话可写；通用 `module_append` 不允许写新旧账本名。读取用 action: list，检索与原文回取用 `module_search`／`module_open`；默认不读取其他历史会话。
+`lead` 必须附用户指定主导的 ref，并经正式审批。`promise` 仅最后 lead 署名的会话可写；通用 `module_append` 不允许写新旧账本名。读取用 action: list，检索与原文回取用 `search_sources`／`open_reference`；默认不读取其他历史会话。
 
 **历史与现状**　`t` 记录写入时间。引用旧 `fact` 判断现状时，先核对原文和后续变更。缺少 `ref` 时按概要检索。完成或取消后，原条目仍保留在历史中。查当前待办用 `pending` 视图，它只列出授权范围内尚无对应 `close` 的 `promise` 和 `shelved`。
 

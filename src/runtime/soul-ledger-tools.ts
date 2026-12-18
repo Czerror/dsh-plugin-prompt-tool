@@ -67,7 +67,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           const owner = ctx.get?.(SOUL_SELF_SERVICE) as { committed?: (id: string, agent: Agent) => { state: string } } | undefined
           const derived = exec.agent && owner?.committed?.(target.id, exec.agent)
           return { ...result, ...(derived ? { derived } : {}) }
-        } catch { return { ...result, derived: { state: 'failed', error: '账本已保存，通知失败。用 soul_state check 核对，勿重复写入。' } } }
+        } catch { return { ...result, derived: { state: 'failed', error: '账本已保存，通知失败。用 manage_soul check 核对，勿重复写入。' } } }
       }
       if (args.action === 'close') {
         if (args.type !== undefined || args.text !== undefined || args['概要'] !== undefined || args.feel !== undefined || args.limit !== undefined || args.view !== undefined || args.cursor !== undefined) throw new Error('收口不接受追加或读取字段')
