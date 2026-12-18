@@ -74,6 +74,7 @@ interface ModuleCapabilityResult {
 
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
+  reloadModuleVariables: (moduleId: string) => Promise<void>
   createModule: () => Promise<string | undefined>
   createModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>

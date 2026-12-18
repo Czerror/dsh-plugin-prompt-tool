@@ -192,7 +192,10 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         return { ok: false, message: t('assetImport.draftBlocked') }
       }
       const committed = await commitAsset('importModulePackage', preview, t)
-      if (committed.ok && committed.label !== undefined) invalidateImportedTools(store, committed.label)
+      if (committed.ok && committed.label !== undefined) {
+        invalidateImportedTools(store, committed.label)
+        await store.reloadModuleVariables(committed.label)
+      }
       return committed
     },
     onCommitted: async (label) => {

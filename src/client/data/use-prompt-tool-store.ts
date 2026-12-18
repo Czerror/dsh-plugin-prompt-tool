@@ -16,7 +16,7 @@ import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts
 import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import {
-  createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest,
+  createVariablesDraft, emptyModuleVariables, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest,
   saveVariableRows, variableValues, variablesChanged, variablesDirty, type VariablesDraft,
 } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
@@ -201,10 +201,10 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     return context
   }
 
-  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope): Promise<void> => {
+  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope, verify = false): Promise<void> => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (!sectionDeclared(moduleId, 'variables', 'variablesEnabled') && scope === 'module') {
-      draft.baseline ??= { scope, variables: {}, enabled: true, revisions: {} }
+    if (!verify && scope === 'module' && !sectionDeclared(moduleId, 'variables', 'variablesEnabled')) {
+      draft.baseline ??= emptyModuleVariables()
       invalidate()
       return
     }
@@ -213,6 +213,12 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     await pending
     invalidate()
     if (variablesScopes.get(moduleId) === scope && draft.error) showNotice('error', draft.error)
+  }
+  const reloadModuleVariables = async (moduleId: string): Promise<void> => {
+    const draft = editorDrafts.variables.get(`${moduleId}:module`)
+    if (!draft || draft.baseline?.publicationPending || variablesDirty(draft)) return
+    Object.assign(draft, createVariablesDraft('module'), { latest: draft.latest, baseline: undefined, snapshot: undefined })
+    await refreshVariables(moduleId, 'module', true)
   }
   const openModuleVariables: VariablesPort['openModuleVariables'] = (moduleId, scope) => {
     const draft = variablesDraftFor(moduleId, scope)
@@ -388,7 +394,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         }
         return action === 'clear' || !draft.baseline?.publicationPending
       } catch (error) {
-        if (isVersionConflict(error)) await refreshVariables(moduleId, scope)
+        if (isVersionConflict(error)) await refreshVariables(moduleId, scope, true)
         draft.error = errorMessage(error)
         if ((variablesScopes.get(moduleId) ?? 'module') === scope) showNotice('error', draft.error)
         return false
@@ -515,7 +521,11 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
   const templateWriter = createTemplateRuleWriter({
     t,
-    drafts: editorDrafts, modules: () => meta.modules, changed: publishDrafts, markDeclared: markModuleDeclared,
+    drafts: editorDrafts, modules: () => meta.modules, changed: publishDrafts,
+    markDeclared: (moduleId, section) => {
+      markModuleDeclared(moduleId, section)
+      return reloadModuleVariables(moduleId)
+    },
     enqueue: enqueueRuleTask, actions: moduleActions,
     reconcileRules,
   })
@@ -567,6 +577,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       retryModuleCapability,
       createModule,
       moduleActions,
+      reloadModuleVariables,
       createTemplateRule: templateWriter,
     }
   }
