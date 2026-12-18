@@ -33,6 +33,22 @@ import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.ts'
 
+type Ledger = ReturnType<typeof readSoulLedgerProjection>
+const handoffLimit = 3
+
+function handoffContainers(ledger: Ledger, allowed: ReadonlySet<string>, limit = ledger.entries.length) {
+  const items = []
+  for (let i = ledger.entries.length - 1; i >= 0 && items.length < limit; i--) {
+    const entry = ledger.entries[i]!
+    if (entry.type === 'container' && allowed.has(entry.id)) items.push({ id: entry.id, entry, status: entry.type })
+  }
+  return items
+}
+
+function handoffLine({ id, entry, status }: { id: string; entry: Ledger['items'][number]['entry']; status: string }) {
+  return `- [${status}] ${id}；${entry.by}；${entry.t}：${entry['概要']}${entry.ref ? `；出处：${entry.ref}` : ''}`
+}
+
 export interface SoulRuntimeHooks {
   reminder: RuleSoulReminder
   readValue(id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined
@@ -238,6 +254,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (state.mark) facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
       const water = pressure(dir, agent)
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
+      if (allowed?.size) {
+        for (const item of handoffContainers(ledger, allowed, handoffLimit)) {
+          facts.push({ id: `ledger:${item.id}`, text: handoffLine(item) })
+        }
+      }
       const parts = deriveSoulSelfParts(dir, agent, readSelfBudget(dir), learning, facts, sourceText => {
         if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
         const snapshot = readModuleVariables(dir)
@@ -274,10 +295,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         if (owner?.status(dir).binding?.continuity?.enabled) {
           const allowed = new Set(owner.records(dir, agent.session.id).map(row => row.entryId))
           const ledger = readSoulLedgerProjection(dir)
-          const items = [...ledger.items.filter(item => item.status === 'open' && allowed.has(item.id)).map(item => ({ id: item.id, entry: item.entry, status: item.status })),
-            ...ledger.entries.filter(entry => entry.type === 'container' && allowed.has(entry.id)).reverse().map(entry => ({ id: entry.id, entry, status: 'container' }))]
-          for (const item of items.slice(0, 3)) handoff.push(`- [${item.status}] ${item.id}；${item.entry.by}；${item.entry.t}：${item.entry['概要']}${item.entry.ref ? `；出处：${item.entry.ref}` : ''}`)
-          if (items.length > 3) handoff.push(`- 未注入交接：${items.length - 3}；可用 soul_ledger list 按授权回取。`)
+          const items = [...ledger.items.filter(item => item.status === 'open' && allowed.has(item.id)), ...handoffContainers(ledger, allowed)]
+          for (const item of items.slice(0, handoffLimit)) handoff.push(handoffLine(item))
+          if (items.length > handoffLimit) handoff.push(`- 未注入交接：${items.length - handoffLimit}；可用 soul_ledger list 按授权回取。`)
         }
         const text = renderSoulSelf(dir, agent, signal, budget, retrieval.status(agent, id), [
           `- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`,
