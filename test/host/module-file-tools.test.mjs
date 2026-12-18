@@ -105,10 +105,15 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   writeFileSync(join(root, 'old.md'), 'AUTHORIZED SOURCE')
   const binding = { moduleId: id, action: 'preview', root, read: ['old.md'], write: ['general', 'projects'] }
   await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
-  const manage = request => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir).binding.revision }, agent.session.id, signal)
+  const manage = (request, sessionId = agent.session.id) => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir).binding.revision }, sessionId, signal)
   await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
-  const selected = { moduleId: id, action: 'source-preview', path: 'old.md', scope: 'project' }
-  await owner.manage(dir, { ...selected, action: 'source-confirm', expectedRevision: (await owner.manage(dir, selected, agent.session.id, signal)).expectedRevision }, agent.session.id, signal)
+  const registerSource = async scope => {
+    const selected = { path: 'old.md', scope }
+    const preview = await manage({ ...selected, action: 'source-preview' })
+    await manage({ ...selected, action: 'source-confirm' })
+    return preview.source.id
+  }
+  await registerSource('project')
   events.push({ seq: 0, type: 'user/message', time: Date.now() + 1, data: { id: 'human-1', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期使用中文回答' }] } })
   await owner.observe(dir, agent.session.id, 0)
   const record = await owner.record(dir, agent.session.id, 'record-1', origin => appendSoulLedger(dir, { type: 'fact', text: '长期使用中文回答' }, { sessionId: agent.session.id, signal, origin }), signal)
@@ -167,7 +172,19 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   const internal = { moduleId: id, action: 'preview', read: ['old.md'], write: ['general', 'projects'] }
   await owner.confirm(dir, { ...internal, action: 'confirm', expectedRevision: (await owner.preview(dir, internal, signal)).revision }, signal)
   await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
-  await owner.manage(dir, { ...selected, action: 'source-confirm', expectedRevision: (await owner.manage(dir, selected, agent.session.id, signal)).expectedRevision }, agent.session.id, signal)
+  const other = join(home, 'other-project')
+  mkdirSync(other)
+  await manage({ action: 'project', projectDirectory: other }, 'other-session')
+  const restrictSource = async () => {
+    const sources = sessionId => manage({ action: 'sources' }, sessionId).then(result => result.documents.map(row => row.path))
+    assert.deepEqual(await sources('other-session'), ['old.md'])
+    const sourceId = await registerSource('project')
+    assert.deepEqual(await sources('other-session'), [])
+    assert.deepEqual(await sources(agent.session.id), ['old.md'])
+    await manage({ action: 'revoke', sourceId })
+    assert.deepEqual(await sources(agent.session.id), [])
+  }
+  await registerSource('general')
   events.push({ seq: 1, type: 'user/message', time: Date.now() + 1, data: { id: 'human-2', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期先给结论' }] } })
   await owner.observe(dir, agent.session.id, 1)
   const internalRecord = await owner.record(dir, agent.session.id, 'record-2', origin => appendSoulLedger(dir, { type: 'fact', text: '先给结论' }, { sessionId: agent.session.id, signal, origin }), signal)
@@ -179,7 +196,10 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.notEqual(internalAfter.identity, internalBefore.identity, '模块内根身份随受控目录交换')
   for (const key of ['root', 'read', 'write', 'generation', 'sources', 'projects', 'histories', 'continuity', 'participants', 'records', 'learning']) assert.deepEqual(internalAfter[key], internalBefore[key], key)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents[0].content, 'INTERNAL SOURCE')
+  await restrictSource()
+  await registerSource('general')
   await importData('internal.md')
+  await restrictSource()
   await owner.dispose()
   owner = await openSoulKnowledge(ctx.storageDomain, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
   assert.equal(owner.status(dir).state, 'bound')
