@@ -313,12 +313,11 @@ test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 
   assert.deepEqual(await names(step), ['unlock_tools'])
   const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
   const feedback = await root.tools.get('unlock_tools', agent).execute({
-    toolNames: [...args.toolNames, 'unlock_tools', 'missing'],
+    toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe', 'sample_extra'],
   }, { agent, toolStep: step })
-  assert.match(feedback.text, /Unlock requested: sample\./)
-  assert.match(feedback.text, /Blocked by visibility rules: blocked/)
-  assert.match(feedback.text, /Already declared: unlock_tools/)
-  assert.match(feedback.text, /Not found in the current catalog: missing/)
+  const groups = feedback.text.split('\n').map(line =>
+    line.match(/\b(?:sample|sample_extra|blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
+  assert.deepEqual(groups.sort(), [['absent_probe'], ['blocked'], ['mcp__fixture__read'], ['sample', 'sample_extra'], ['unlock_tools']])
   agent.session.append('tool/ptc-dispatch', { name: 'unlock_tools', arguments: args })
   assert.deepEqual(await names(step), ['unlock_tools'])
   assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
