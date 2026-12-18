@@ -41,7 +41,7 @@ function editableSnapshot(dir: string, expectedRevision?: string) {
 
 function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[], previous?: CapabilityDeclaration[]) {
   const { source, doc } = snapshot
-  if (previous && usesSkillFallback(basename(snapshot.dir)) && previous.some(row => row.use === 'plugin.skill-search')) {
+  if (previous && usesSkillFallback(basename(snapshot.dir), next) && previous.some(row => row.use === 'plugin.skill-search')) {
     const skills = next.filter(row => row.use === 'plugin.skill-search')
     if (!skills.length) next.push({ use: 'plugin.skill-search', mode: 'disable' })
     else if (skills.length === 1 && Object.keys(skills[0]!).length === 1

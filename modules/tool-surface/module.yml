@@ -8,8 +8,6 @@ meta:
 capabilities:
   - use: plugin.rules
   - use: plugin.tool-search
-  - use: plugin.skill-search
-  - use: plugin.git-bash
 order: 7
 rules:
   - id: tool-surface-resident

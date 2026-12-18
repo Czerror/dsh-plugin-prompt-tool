@@ -22,8 +22,8 @@ export function userDeclarations(spec: ModuleSpec): CapabilityDeclaration[] {
   return parseCapabilities(spec.capabilities, spec.modules)
 }
 
-export function usesSkillFallback(id: unknown) {
-  return id === 'skill-surface' || id === 'tool-surface'
+export function usesSkillFallback(id: string, capabilities: ModuleSpec['capabilities']) {
+  return id === 'skill-surface' || (id !== 'tool-surface' && capabilities === undefined)
 }
 
 export function runtimeDeclarations(spec: ModuleSpec, facts: ModuleFacts, warnings?: string[]): CapabilityDeclaration[] {
@@ -34,7 +34,7 @@ export function runtimeDeclarations(spec: ModuleSpec, facts: ModuleFacts, warnin
     const definition = byLegacy.get(id)
     if (definition && !explicit.has(definition.use)) entries.push({ use: definition.use })
   }
-  if ((spec.capabilities === undefined || usesSkillFallback(spec.id))
+  if (usesSkillFallback(spec.id, spec.capabilities)
     && !entries.some(row => row.use === 'plugin.skill-search')) entries.push({ use: 'plugin.skill-search' })
   if (!warnings) return entries
   for (const settings of Object.values(spec.layerSettings ?? {})) {

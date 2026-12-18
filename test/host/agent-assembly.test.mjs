@@ -82,7 +82,7 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
-test('技能工具仅对旧格式和收窄副本回退，显式受众与禁用优先，最后一个来源撤销时释放', async t => {
+test('工具面只按声明提供技能搜索，技能面和其他旧格式保留回退，最后一个来源撤销时释放', async t => {
   const notice = 'notice-source', allow = 'allow-source'
   const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
   const useRules = { use: 'plugin.rules' }
@@ -133,32 +133,43 @@ test('技能工具仅对旧格式和收窄副本回退，显式受众与禁用�
   assert.deepEqual(names(main), [])
   assert.deepEqual(names(child), [])
   const { createModuleCapability, readModuleCapabilities, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
-  for (const id of ['tool-surface', 'skill-surface']) {
-    enabled[0] = id
-    const dir = installFixture(id, { capabilities: [useRules] })
-    await runtime.refresh()
-    assert.deepEqual(names(main), pair)
-    assert.deepEqual(names(child), pair)
-    const edit = readModuleCapabilities(dir)
-    assert.deepEqual(edit.capabilities, [useRules, useSkills])
-    createModuleCapability(dir, { action: 'create', capabilityId: 'present-as' })
-    assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { use: 'plugin.presentation' }])
-    const created = readModuleCapabilities(dir)
-    const saved = replaceModuleCapabilities(dir, created.capabilities, created.revision)
-    if (id === 'skill-surface') {
-      await restored.dispose()
-      await installPtcRuntime(root)
-      await main.ctx.plugin(ptcRegistry)
-      await child.ctx.plugin(ptcRegistry)
-      await runtime.refresh()
-      assert.equal(runtime.moduleGenerations(id).find(row => row.agentId === main.id)?.generation, saved.revision, JSON.stringify(runtime.capabilityStatus(id)))
-    }
-    replaceModuleCapabilities(dir, [useRules], saved.revision)
-    assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { ...useSkills, mode: 'disable' }])
-    await runtime.refresh()
-    assert.deepEqual(names(main), [])
-    assert.deepEqual(names(child), [])
-  }
+  enabled[0] = 'tool-surface'
+  const toolsDir = installFixture('tool-surface', { modules: ['rule-engine', 'tool-search'] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), [])
+  const explicit = replaceModuleCapabilities(toolsDir, [useSkills], readModuleCapabilities(toolsDir).revision)
+  await runtime.refresh()
+  assert.deepEqual(names(main), pair)
+  assert.deepEqual(names(child), pair)
+  replaceModuleCapabilities(toolsDir, [], explicit.revision)
+  assert.deepEqual(readModuleCapabilities(toolsDir).capabilities, [])
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), [])
+  const id = 'skill-surface'
+  enabled[0] = id
+  const dir = installFixture(id, { capabilities: [useRules] })
+  await runtime.refresh()
+  assert.deepEqual(names(main), pair)
+  assert.deepEqual(names(child), pair)
+  const edit = readModuleCapabilities(dir)
+  assert.deepEqual(edit.capabilities, [useRules, useSkills])
+  createModuleCapability(dir, { action: 'create', capabilityId: 'present-as' })
+  assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { use: 'plugin.presentation' }])
+  const created = readModuleCapabilities(dir)
+  const saved = replaceModuleCapabilities(dir, created.capabilities, created.revision)
+  await restored.dispose()
+  await installPtcRuntime(root)
+  await main.ctx.plugin(ptcRegistry)
+  await child.ctx.plugin(ptcRegistry)
+  await runtime.refresh()
+  assert.equal(runtime.moduleGenerations(id).find(row => row.agentId === main.id)?.generation, saved.revision, JSON.stringify(runtime.capabilityStatus(id)))
+  replaceModuleCapabilities(dir, [useRules], saved.revision)
+  assert.deepEqual(loadModuleDefinition(dir).source.capabilities, [useRules, { ...useSkills, mode: 'disable' }])
+  await runtime.refresh()
+  assert.deepEqual(names(main), [])
+  assert.deepEqual(names(child), [])
   const legacy = 'legacy-skill-fallback'
   enabled[0] = legacy
   const legacyDir = installFixture(legacy, { id: legacy, modules: [] })
