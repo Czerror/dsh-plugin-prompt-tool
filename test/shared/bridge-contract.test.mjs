@@ -516,7 +516,52 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   assert.deepEqual(readModuleRules(dir), current)
 })
 
-test('能力替换要求完整版本，不能混用旧指令或重试发布', async t => {
+async function variableEditors(id) {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { readModuleRules } = await import('../../src/host/module-rules.ts')
+  const { createVariablesDraft, emptyModuleVariables, saveVariableRows, variableRow } = await import('../../src/client/data/module-variables.ts')
+  const dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  const rule = { id: 'alpha', then: [{ id: 'text', kind: 'inject-text', config: { text: 'test' } }] }
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  restoreModuleRules(dir)
+  const handler = register({ moduleDirectory: () => dir }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleVariables)
+  const request = async body => {
+    const res = fakeRes()
+    await handler(fakeReq({ body, headers: { 'x-module-id': id } }), res)
+    return JSON.parse(res.body)
+  }
+  const open = () => {
+    const rules = readModuleRules(dir)
+    const draft = createVariablesDraft('module')
+    draft.baseline = emptyModuleVariables()
+    const save = (values, enabled) => saveVariableRows(id, draft, Object.entries(values).map(([key, value]) => variableRow(key, value)),
+      enabled, request, key => key, rules)
+    return { save, rules }
+  }
+  return { dir, rule, open, read: async () => (await request({ scope: 'module', expectedModuleId: id })).value.module }
+}
+
+test('未声明变量的旧草稿不能凭规则版本覆盖另一窗口新增的值', async () => {
+  const { open, read } = await variableEditors('variables-first-write')
+  const stale = open()
+  await open().save({ X: 'other' }, true)
+  await assert.rejects(stale.save({}, false), { code: 'module-variables-conflict' })
+  await assert.rejects(stale.save({ Y: 'local' }, false), { code: 'module-variables-conflict' })
+  assert.deepEqual(await read(), { X: 'other' })
+})
+
+test('首次同时写入变量值和开关后可以继续更新规则', async () => {
+  const { editModuleRules } = await import('../../src/host/module-rules.ts')
+  const { open, dir, rule } = await variableEditors('variables-both')
+  const { save, rules } = open()
+  await save({ X: 'new' }, false)
+  const saved = editModuleRules(dir, { expectedRevisions: { settings: rules.revisions.settings, rules: rules.revisions.rules },
+    edits: [{ previousId: rule.id, rule: { ...rule, enabled: false }, settingsChanged: true }] })
+  assert.equal(saved.rules[0].enabled, false)
+})
+
+test('能力和工具替换校验各自版本，发布重试不重复写入', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
   const { registerDefinitions } = await import('../../src/runtime/routes/definitions.ts')
@@ -536,8 +581,8 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
       body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
     })
     const response = await result.json()
-    assert.equal(result.status, status, response.message)
-    return response.value?.snapshot
+    assert.equal(result.status, status, response.message ?? endpoint)
+    return endpoint === BRIDGE_ENDPOINTS.customTools ? response.value : response.value?.snapshot
   }
   const initial = await request({})
   await request({ action: 'create-recipe', recipeId: 'old' }, 400)
@@ -557,14 +602,20 @@ test('能力替换要求完整版本，不能混用旧指令或重试发布', as
   const restricted = { use: 'plugin.custom-tools', audience: 'main', with: { requireApproval: ['fs'] } }
   const tools = [{ id: 'local_read', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
     execute: { kind: 'fs', action: 'read', path: 'fixture.md' } }]
-  const editTools = customTools => request({ expectedModuleId: id, customTools }, 200, BRIDGE_ENDPOINTS.customTools)
+  const editTools = (customTools, expectedRevision, status) => request({ expectedModuleId: id, customTools, expectedRevision }, status, BRIDGE_ENDPOINTS.customTools)
   const scoped = [...capabilities, restricted]
   await request({ ...update, capabilities: scoped, expectedRevision: saved.revision })
   await editTools(tools)
+  const first = await request({}, 200, BRIDGE_ENDPOINTS.customTools)
+  const changed = [{ ...tools[0], description: 'updated' }]
+  const second = await editTools(changed, first.revision)
+  await editTools([], first.revision, 409)
+  await editTools([], undefined, 409)
+  assert.deepEqual((await request({}, 200, BRIDGE_ENDPOINTS.customTools)).customTools, changed)
   const declared = await request({})
   assert.deepEqual(declared.capabilities, scoped)
   await request({ ...update, expectedRevision: declared.revision })
-  await editTools([])
+  await editTools([], second.revision)
   const empty = await request({})
   await request({ expectedModuleId: id }, 400, BRIDGE_ENDPOINTS.customTools)
   await request({ expectedModuleId: 'other', refreshOnly: true }, 400, BRIDGE_ENDPOINTS.customTools)

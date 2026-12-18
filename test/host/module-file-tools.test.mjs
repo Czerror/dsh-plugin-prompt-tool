@@ -10,7 +10,7 @@ import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 
-test('用户升级：完整预览确认、目标变化拒绝、私有资产保留与用户正文冲突', { timeout: 30000 }, async t => {
+test('用户升级与资料导入：预览校验、私有资产和知识库绑定保留、失败回滚', { timeout: 30000 }, async t => {
   const { Context } = await import('@deepseek-ai/cordis')
   const commands = await import('@deepseek-ai/dsh-commands')
   const storage = await import('@deepseek-ai/dsh-storage')
@@ -77,13 +77,43 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const run = async request => (await ctx.commands.execute(agent, '/prompt-tool upgrade ' + JSON.stringify({ moduleId: id, ...request }), [], new AbortController().signal)).result
   const signal = new AbortController().signal, project = join(home, 'project'), root = join(home, 'knowledge')
   mkdirSync(project); mkdirSync(root)
+  const runImport = async (name, expectedRevision) => {
+    const request = { moduleId: id, sourceDirectory: home, paths: [name, 'private.jsonl'], expectedRevision }
+    return (await ctx.commands.execute(agent, '/prompt-tool data-import ' + JSON.stringify(request), [], signal)).result
+  }
+  writeFileSync(join(home, 'private.jsonl'), 'CONFLICT')
+  const importData = async name => {
+    writeFileSync(join(home, name), 'NEW')
+    const before = owner.status(dir).binding
+    const preview = JSON.parse((await runImport(name)).text)
+    assert.deepEqual(preview.entries.map(row => row.state), ['create', 'conflict'])
+    const result = await runImport(name, preview.revision)
+    assert.equal(result.kind, 'success', result.text)
+    assert.equal(readFileSync(join(dir, 'data', name), 'utf8'), 'NEW')
+    assert.equal(readFileSync(join(dir, 'data', 'private.jsonl'), 'utf8'), 'PRIVATE LEDGER')
+    const after = owner.status(dir)
+    assert.equal(after.state, 'bound', after.reason)
+    for (const key of ['read', 'write', 'sources', 'projects', 'continuity', 'participants', 'records']) assert.deepEqual(after.binding[key], before[key], key)
+    await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], signal, () => {
+      assert.deepEqual(owner.sources(dir, agent.session.id).documents.map(row => row.path), ['old.md'])
+      assert.equal(owner.learning(dir, agent.session.id)[0].state, 'adopted')
+    })
+    const skipped = JSON.parse((await runImport(name)).text)
+    assert.equal(JSON.parse((await runImport(name, skipped.revision)).text).installed, false)
+    assert.deepEqual(owner.status(dir).binding, after.binding)
+  }
   writeFileSync(join(root, 'old.md'), 'AUTHORIZED SOURCE')
   const binding = { moduleId: id, action: 'preview', root, read: ['old.md'], write: ['general', 'projects'] }
   await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
-  const manage = request => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir).binding.revision }, agent.session.id, signal)
+  const manage = (request, sessionId = agent.session.id) => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir).binding.revision }, sessionId, signal)
   await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
-  const selected = { moduleId: id, action: 'source-preview', path: 'old.md', scope: 'project' }
-  await owner.manage(dir, { ...selected, action: 'source-confirm', expectedRevision: (await owner.manage(dir, selected, agent.session.id, signal)).expectedRevision }, agent.session.id, signal)
+  const registerSource = async scope => {
+    const selected = { path: 'old.md', scope }
+    const preview = await manage({ ...selected, action: 'source-preview' })
+    await manage({ ...selected, action: 'source-confirm' })
+    return preview.source.id
+  }
+  await registerSource('project')
   events.push({ seq: 0, type: 'user/message', time: Date.now() + 1, data: { id: 'human-1', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期使用中文回答' }] } })
   await owner.observe(dir, agent.session.id, 0)
   const record = await owner.record(dir, agent.session.id, 'record-1', origin => appendSoulLedger(dir, { type: 'fact', text: '长期使用中文回答' }, { sessionId: agent.session.id, signal, origin }), signal)
@@ -100,12 +130,19 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   writeFileSync(join(dir, 'unknown.bin'), 'CHANGED')
   assert.equal((await run({ action: 'confirm', ...credentials })).kind, 'error')
   const changed = JSON.parse((await run({ action: 'preview' })).text)
+  writeFileSync(join(home, 'reject.md'), 'REJECTED')
+  const staleImport = JSON.parse((await runImport('reject.md')).text)
   await manage({ action: 'disable' })
+  assert.equal((await runImport('reject.md', staleImport.revision)).kind, 'error')
   assert.equal((await run({ action: 'confirm', expectedRevision: changed.expectedRevision, expectedSourceDigest: changed.expectedSourceDigest, expectedPreviewRevision: changed.expectedPreviewRevision })).kind, 'error', '预览后关闭不能沿旧授权交接')
   await manage({ action: 'enable' })
   const preserved = owner.status(dir).binding, oldDefinition = readModuleDefinitionExport(dir).text
   const fresh = JSON.parse((await run({ action: 'preview' })).text)
   const failure = t.mock.method(bindingTable, 'put', async () => { throw new Error('STORAGE WRITE FAILED') })
+  const failedImport = JSON.parse((await runImport('reject.md')).text)
+  assert.equal((await runImport('reject.md', failedImport.revision)).kind, 'error')
+  assert.equal(existsSync(join(dir, 'data', 'reject.md')), false)
+  assert.deepEqual(owner.status(dir).binding, preserved)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'error')
   failure.mock.restore()
   assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')
@@ -123,6 +160,7 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const upgradedBudgetKey = JSON.stringify([dir, after.assistedIdentity ?? after.moduleIdentity, agent.session.id])
   assert.equal(upgradedBudgetKey, budgetKey)
   assert.equal((await owner.assisted.reserve(upgradedBudgetKey, 'human-1', 10, limits)).state, 'deferred', '升级不能重获已消费回合额度')
+  await importData('external.md')
   await owner.dispose()
   owner = await openSoulKnowledge(ctx.storageDomain, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
   assert.equal(owner.status(dir).state, 'bound', '重新打开持久域仍保持绑定')
@@ -134,7 +172,19 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   const internal = { moduleId: id, action: 'preview', read: ['old.md'], write: ['general', 'projects'] }
   await owner.confirm(dir, { ...internal, action: 'confirm', expectedRevision: (await owner.preview(dir, internal, signal)).revision }, signal)
   await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
-  await owner.manage(dir, { ...selected, action: 'source-confirm', expectedRevision: (await owner.manage(dir, selected, agent.session.id, signal)).expectedRevision }, agent.session.id, signal)
+  const other = join(home, 'other-project')
+  mkdirSync(other)
+  await manage({ action: 'project', projectDirectory: other }, 'other-session')
+  const restrictSource = async () => {
+    const sources = sessionId => manage({ action: 'sources' }, sessionId).then(result => result.documents.map(row => row.path))
+    assert.deepEqual(await sources('other-session'), ['old.md'])
+    const sourceId = await registerSource('project')
+    assert.deepEqual(await sources('other-session'), [])
+    assert.deepEqual(await sources(agent.session.id), ['old.md'])
+    await manage({ action: 'revoke', sourceId })
+    assert.deepEqual(await sources(agent.session.id), [])
+  }
+  await registerSource('general')
   events.push({ seq: 1, type: 'user/message', time: Date.now() + 1, data: { id: 'human-2', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期先给结论' }] } })
   await owner.observe(dir, agent.session.id, 1)
   const internalRecord = await owner.record(dir, agent.session.id, 'record-2', origin => appendSoulLedger(dir, { type: 'fact', text: '先给结论' }, { sessionId: agent.session.id, signal, origin }), signal)
@@ -146,6 +196,10 @@ test('用户升级：完整预览确认、目标变化拒绝、私有资产保�
   assert.notEqual(internalAfter.identity, internalBefore.identity, '模块内根身份随受控目录交换')
   for (const key of ['root', 'read', 'write', 'generation', 'sources', 'projects', 'histories', 'continuity', 'participants', 'records', 'learning']) assert.deepEqual(internalAfter[key], internalBefore[key], key)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents[0].content, 'INTERNAL SOURCE')
+  await restrictSource()
+  await registerSource('general')
+  await importData('internal.md')
+  await restrictSource()
   await owner.dispose()
   owner = await openSoulKnowledge(ctx.storageDomain, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
   assert.equal(owner.status(dir).state, 'bound')

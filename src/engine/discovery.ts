@@ -77,10 +77,14 @@ export function assertDiscoveryRows(rules: readonly unknown[], moduleIds: readon
         throw new TypeError(`模块 ${moduleId}：未知 discovery kind ${JSON.stringify(kind)} — 可用值：${Object.keys(DISCOVERY_ADAPTER_ROWS).join(', ')}`)
       }
       if (!ids.has(row)) {
-        throw new TypeError(`模块 ${moduleId} 声明 discovery kind "${kind}"，但 modules 未包含 "${row}" 行 — 发现适配器必须作为引擎行装配`)
+        throw new TypeError(`模块 ${moduleId} 使用 discovery kind "${kind}"，请在该模块的「配置能力」中添加 plugin.${row}`)
       }
     }
   }
+}
+
+export function unlockName(item: unknown) {
+  return typeof item === 'string' ? item.trim() : ''
 }
 
 export function queryTokens(query: unknown) {

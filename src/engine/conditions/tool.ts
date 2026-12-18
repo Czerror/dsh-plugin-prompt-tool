@@ -13,9 +13,10 @@ export function createToolPredicate(options: Fields = {}, context: ConditionCont
     const tools = context.ctx?.get?.('tools')
     const input = payload?.channel === 'system-prompt/assemble' ? payload.args?.[1] : payload?.args?.[0] ?? payload
     const step = toolStepFor(input, agent)
-    if (agent === undefined || step == null || step.status === 'closed') return UNAVAILABLE
+    if (!tools || agent === undefined || step == null || step.status === 'closed') return UNAVAILABLE
     const definition = executableToolDefinition(tools, name, agent, step.toolStep)
-    return definition === undefined || !toolDependenciesReady(tools, definition, agent, step.toolStep) ? UNAVAILABLE : true
+    if (definition && toolDependenciesReady(tools, definition, agent, step.toolStep)) return true
+    return step.status === 'sealed' && step.catalogComplete && step.projected?.has(name) === false ? false : UNAVAILABLE
   }
   predicate.kind = 'tool'
   return predicate

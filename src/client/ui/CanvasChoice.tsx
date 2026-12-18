@@ -134,7 +134,7 @@ export function CanvasChoice({ t, ...props }: CanvasChoiceProps & { t: PromptToo
     const list = panel.current
     if (!ready || !list) return
     if (trigger.current?.matches(':disabled')) {
-      list.hidePopover()
+      list.togglePopover(false)
       return
     }
     const current = list.querySelector<HTMLElement>('[aria-selected=true]:not(:disabled)')

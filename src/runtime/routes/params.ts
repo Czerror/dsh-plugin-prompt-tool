@@ -2,7 +2,7 @@ import { basename, dirname } from 'node:path'
 import { PARAM_KEYS } from '../../config.ts'
 import { readGlobalLayerSettingsSafe, writeGlobalLayerSettings } from '../../host/config-store.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
-import { loadModuleDefinition, readModuleDeclaredKeys } from '../../host/module-slices.ts'
+import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { saveModuleParams } from '../../host/write-module.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
@@ -10,7 +10,7 @@ import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import { declaresAny, type BridgeRuntime } from '../bridge-runtime.ts'
+import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type ParamsRuntime = Pick<BridgeRuntime,
   'register' | 'gate' | 'runOverridesChange' | 'schedulePublication' | 'readParamOverrides' | 'readParamEffective' | 'variableView' | 'saveVariables' | 'refreshVariables'>
@@ -125,16 +125,18 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         }
         if (runtime.gate(tx, 'moduleVariables').authorize() === undefined) return
         if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('保存变量必须提供 expectedModuleId')
-        const creating = record.scope === 'module' && record.expectedRevisions === undefined
-          && !declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled'])
-        if (!creating && !isRecord(record.expectedRevisions)) throw new ModuleWriteError('保存变量或开关必须提供对应 expectedRevisions')
-        const definition = creating ? loadModuleDefinition(dir) : undefined
-        const expectedRevisions = definition === undefined
-          ? record.expectedRevisions as Partial<ModuleVariableRevisions>
-          : {
-            module: definition.revisions.variables,
-            ...(record.enabled === undefined ? {} : { settings: definition.revisions.settings }),
+        const expected = record.expectedRevisions
+        const creating = record.scope === 'module' && (expected === undefined || isRecord(expected) && expected.module === null)
+        if (!creating && !isRecord(expected)) throw new ModuleWriteError('保存变量或开关必须提供对应 expectedRevisions')
+        const expectedRevisions: Partial<ModuleVariableRevisions> = { ...expected as Partial<ModuleVariableRevisions> }
+        if (creating) {
+          const definition = loadModuleDefinition(dir)
+          if (Object.hasOwn(definition.source, 'variables') || Object.hasOwn(definition.source, 'variablesEnabled')) {
+            throw new ModuleWriteError('模块变量已变化，请重新读取', 409, 'module-variables-conflict')
           }
+          expectedRevisions.module = definition.revisions.variables
+          if (record.enabled !== undefined && expectedRevisions.settings === undefined) expectedRevisions.settings = definition.revisions.settings
+        }
         const committed = await runtime.saveVariables(dir, {
           scope: record.scope as 'global' | 'module', expectedRevisions,
           ...(record.variables === undefined ? {} : { values: record.variables as Record<string, string> }),

@@ -1,6 +1,7 @@
-import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
+import { MODULE_NOT_DECLARED, type BridgeRequestMap, type BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope, ModuleVariablesSnapshot } from '../../shared/module-variables.ts'
 import type { BridgeResult } from './bridge-client.ts'
+import type { RulesDraft } from './rule-drafts.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest, refreshOnly, type DraftPublication } from './resource-track.ts'
@@ -38,6 +39,8 @@ export interface VariablesDraft {
 export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft {
   return { scope, rows: [], savedRows: new Map(), enabled: true, loading: false, saving: 0, error: '', latest: 0 }
 }
+
+export const emptyModuleVariables = (): VariablesBaseline => ({ scope: 'module', variables: {}, enabled: true, revisions: {} })
 
 export function variableValues(draft: VariablesDraft, rows = draft.rows) {
   const valid: VariableRow[] = []
@@ -104,10 +107,15 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
   try {
     const result = await request({ scope: draft.scope, expectedModuleId: moduleId })
     if (!isLatest(draft, sequence)) return
+    if (!result.ok && result.code === MODULE_NOT_DECLARED && draft.scope === 'module' && !draft.baseline) {
+      draft.baseline = emptyModuleVariables()
+      draft.error = ''
+      return
+    }
     if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))
     const previous = draft.baseline, next = result.value
     const retainValues = previous !== undefined && rowsDirty(draft, draft.rows)
-    const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled
+    const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled && draft.enabled !== next.enabled
     if (!retainValues && (!previous || !deepEqual(previous.variables, next[draft.scope]))) {
       draft.rows = Object.entries(next[draft.scope]).map(([name, value]) => variableRow(name, value))
       draft.savedRows = indexRows(draft.rows)
@@ -118,7 +126,7 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
       enabled: retainEnabled ? previous.enabled : next.enabled,
       revisions: { ...next.revisions,
         [draft.scope]: retainValues ? previous.revisions[draft.scope] : next.revisions[draft.scope],
-        settings: retainEnabled ? previous.revisions.settings : next.revisions.settings },
+        settings: retainEnabled ? previous.revisions.settings ?? next.revisions.settings : next.revisions.settings },
       ...(previous?.publicationPending ? { publicationPending: true, publicationError: previous.publicationError } : {}),
     }
     draft.snapshot = next
@@ -150,39 +158,45 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
   request: Request,
   t: PromptToolTranslate,
+  rules?: RulesDraft,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
   const variables = Object.fromEntries(Object.entries(desired.variables).filter(([key]) => key.trim().length > 0))
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
   if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
+  const initial = baseline.scope === 'module' && baseline.revisions.module === undefined
+  const settings = baseline.revisions.settings ?? (initial ? rules?.revisions?.settings : undefined)
   const expectedRevisions = {
-    ...(valuesChanged && Object.hasOwn(baseline.revisions, baseline.scope) ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
-    ...(enabledChanged && Object.hasOwn(baseline.revisions, 'settings') ? { settings: baseline.revisions.settings } : {}),
+    ...(initial ? { module: null } : valuesChanged ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
+    ...(enabledChanged && settings !== undefined ? { settings } : {}),
   }
   const result = await request({
     scope: baseline.scope,
     expectedModuleId: moduleId,
-    ...(Object.keys(expectedRevisions).length === 0 ? {} : { expectedRevisions }),
+    expectedRevisions,
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
   })
   if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
+  if (enabledChanged && rules?.revisions && rules.revisions.settings === settings) {
+    rules.revisions = { ...rules.revisions, settings: result.value.revisions.settings }
+  }
   return accepted({
     scope: baseline.scope,
     variables: valuesChanged ? variables : baseline.variables,
     enabled: enabledChanged ? enabled : baseline.enabled,
     revisions: { ...baseline.revisions,
-      ...(valuesChanged ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
-      ...(enabledChanged ? { settings: result.value.revisions.settings } : {}) },
+      ...(valuesChanged || initial ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
+      ...(enabledChanged || initial ? { settings: result.value.revisions.settings } : {}) },
   }, result.value)
 }
 
 export async function saveVariableRows(moduleId: string, draft: VariablesDraft, rows: VariableRow[], enabled: boolean,
-  request: Request, t: PromptToolTranslate,
+  request: Request, t: PromptToolTranslate, rules?: RulesDraft,
 ): Promise<void> {
   if (!draft.baseline) throw new Error(t('store.modulePending'))
   const { variables, valid } = variableValues(draft, rows)
-  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t)
+  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t, rules)
   draft.baseline = saved.baseline
   draft.savedRows = indexRows(valid)
   draft.error = saved.publicationError ?? ''

@@ -1,6 +1,6 @@
 import type { Fields, ConditionInput, Predicate, ObservedEvent, ObservedSession } from '../compile/condition-tree.ts'
-import { MAX_TRACKED_SESSIONS, extractText, isDelegated } from '../shared.ts'
-import { SURFACE_MESSAGE_TYPES, currentEvents, historyEvents, viewRestricted } from '../history.ts'
+import { extractText, isDelegated } from '../shared.ts'
+import { SURFACE_MESSAGE_TYPES, historyEvents, viewRestricted } from '../history.ts'
 import { isSuccessfulCompactionEnd } from '../compaction-epoch.ts'
 import { sessionOf } from './subject.ts'
 import { boundOf, optionalBoolean } from './values.ts'
@@ -16,8 +16,6 @@ const COUNT_SIGNALS = {
 
 export const COUNT_DEFAULTS = Object.freeze({ per: 'session' })
 export const COUNT_OPTIONS = Object.freeze({ per: ['session', 'turn'], of: Object.keys(COUNT_SIGNALS) })
-
-const MAX_TRACKED_TURNS = 8
 
 const TURN_EVENT = 'turn/start'
 
@@ -42,80 +40,66 @@ export function createCountPredicate(options: Fields = {}) {
   }
   const includeCurrent = optionalBoolean(options.includeCurrent, 'includeCurrent', false)
   const delegated = optionalBoolean(options.delegated, 'delegated', undefined)
-  interface Counter { total: number; turns: Map<number, number>; lastTurn?: number; generation?: number }
-  const state = new Map<string, Counter>()
-  const fresh = (generation?: number): Counter => ({ total: 0, turns: new Map(), lastTurn: undefined, generation })
-  const generationOf = (session?: ObservedSession) => session?.surface?.replaceGeneration
-  const view = SURFACE_MESSAGE_TYPES.has(signal.type) ? currentEvents : historyEvents
+  interface Counter { total: number; lastTurn?: number; generation?: number }
+  const state = new WeakMap<ObservedSession, Counter>()
+  const message = SURFACE_MESSAGE_TYPES.has(signal.type)
+  const generationOf = (session?: ObservedSession) => message ? session?.surface?.replaceGeneration : undefined
   const measure = (event: ObservedEvent) => (signal.measure === 'chars' ? extractText(event.data).length : 1)
-  const trackTurn = (entry: Counter, turn: number) => {
-    if (!entry.turns.has(turn)) {
-      if (entry.turns.size >= MAX_TRACKED_TURNS) {
-        const oldest = [...entry.turns.keys()]
-          .sort((left, right) => left - right)
-          .slice(0, entry.turns.size - MAX_TRACKED_TURNS + 1)
-        for (const key of oldest) entry.turns.delete(key)
-      }
-      entry.turns.set(turn, 0)
-    }
-    if (entry.lastTurn === undefined || turn > entry.lastTurn) entry.lastTurn = turn
-  }
   const applyEvent = (entry: Counter, event: ObservedEvent) => {
-    const type = event?.type
-    const data = event?.data
-    const turn = data && typeof data === 'object' && 'turn' in data ? data.turn : undefined
-    const tagged = typeof turn === 'number' && Number.isFinite(turn)
-    if (per === 'turn' && tagged && (type === TURN_EVENT || type === signal.type)) trackTurn(entry, turn)
-    if (type !== signal.type) return entry
-    const amount = measure(event)
-    if (per === 'session') {
-      entry.total += amount
-      return entry
+    const type = event.type
+    if (type !== signal.type && (per !== 'turn' || type !== TURN_EVENT)) return
+    if (per === 'turn') {
+      const turn = event.data?.turn ?? (type === 'user/message' ? entry.lastTurn : undefined)
+      if (turn === undefined || !Number.isFinite(turn)) return
+      if (entry.lastTurn !== undefined && turn < entry.lastTurn) return
+      if (turn !== entry.lastTurn) {
+        entry.lastTurn = turn
+        entry.total = 0
+      }
     }
-    if (!tagged) return entry
-    entry.turns.set(turn, (entry.turns.get(turn) ?? 0) + amount)
-    return entry
+    if (type === signal.type) entry.total += measure(event)
   }
-  const countOf = (entry: Counter) => (per === 'session'
-    ? entry.total
-    : (entry.lastTurn === undefined ? 0 : entry.turns.get(entry.lastTurn) ?? 0))
   const rebuild = (session?: ObservedSession) => {
-    const entry = fresh(generationOf(session))
+    const entry: Counter = { total: 0, generation: generationOf(session) }
+    const events = historyEvents(session)
+    const start = per === 'turn' ? events.findLastIndex(event => event.type === TURN_EVENT) : -1
     const seen = new Set<number>()
-    for (const event of view(session)) {
-      if (event?.seq !== undefined) {
-        if (seen.has(event.seq)) continue
+    const replay = (index: number) => {
+      const event = events[index]!
+      if (event.seq !== undefined) {
+        if (seen.has(event.seq)) return
         seen.add(event.seq)
       }
       applyEvent(entry, event)
+    }
+    if (message && viewRestricted(session, events)) {
+      if (start >= 0) replay(start)
+      for (const seq of session.surface.nodes) if (seq > start) replay(seq)
+    } else {
+      for (let index = Math.max(0, start); index < events.length; index++) replay(index)
     }
     return entry
   }
   const entryOf = (session?: ObservedSession) => {
     if (session?.id === undefined) return rebuild(session)
-    const known = state.get(session.id)
+    const known = state.get(session)
     if (known !== undefined && known.generation === generationOf(session)) return known
     const entry = rebuild(session)
-    if (state.size >= MAX_TRACKED_SESSIONS) state.clear()
-    state.set(session.id, entry)
+    state.set(session, entry)
     return entry
   }
   const predicate: Predicate = (payload: ConditionInput) => {
     if (delegated !== undefined && isDelegated(sessionOf(payload)) !== delegated) return false
-    const count = countOf(entryOf(sessionOf(payload))) + (includeCurrent ? 1 : 0)
+    const count = entryOf(sessionOf(payload)).total + (includeCurrent ? 1 : 0)
     if (every !== undefined && (count === 0 || count % every !== 0)) return false
     return (min === undefined || count >= min) && (max === undefined || count <= max)
   }
   predicate.kind = 'count'
   predicate.observe = (session, event) => {
     if (session?.id === undefined) return
-    const entry = state.get(session.id)
+    const entry = state.get(session)
     if (entry === undefined) return
-    const flagged = SURFACE_MESSAGE_TYPES.has(signal.type)
-    if (flagged && isSuccessfulCompactionEnd(event)) { state.delete(session.id); return }
-    const type = event?.type
-    if (type !== signal.type && (per !== 'turn' || type !== TURN_EVENT)) return
-    if (flagged && type === TURN_EVENT && viewRestricted(session)) return
+    if (message && isSuccessfulCompactionEnd(event)) { state.delete(session); return }
     applyEvent(entry, event)
   }
   return predicate

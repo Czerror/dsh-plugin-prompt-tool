@@ -74,6 +74,7 @@ interface ModuleCapabilityResult {
 
 export interface ModuleActionsPort {
   moduleActions: ModuleActions
+  reloadModuleVariables: (moduleId: string) => Promise<void>
   createModule: () => Promise<string | undefined>
   createModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
   removeModuleCapability: (moduleId: string, id: string) => Promise<ModuleCapabilityResult>
@@ -89,6 +90,7 @@ export interface NoticePort {
 }
 
 export interface ModelsPort {
+  loadModels: () => Promise<void>
   ensureModelReasoning: (provider: string, model: string) => void
   modelCatalog: Record<string, string[]>
   modelReasoning: Record<string, ModelReasoningView>

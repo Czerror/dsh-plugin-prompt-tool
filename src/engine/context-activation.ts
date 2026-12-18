@@ -100,7 +100,6 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
     .filter((value): value is number | true => Boolean(value))
     .map(value => value === true ? 1 : value))].sort((a, b) => a - b)
   let delayLevel = delayLevels.shift() ?? 0
-  const recursive = entries.some(config => config.contextActivationRecursive === true)
   const matcherOf = (config: Entry, material: Material) => {
     const p = config.params
     const signature = JSON.stringify([material.keys, material.secondaryKeys, p.caseSensitive, p.wholeWords, p.useRegex, p.wordBoundary])
@@ -128,7 +127,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
         const value = literal ? variables.sessionVariables![key] : Object.hasOwn(variables.module, key) ? variables.module[key] : Object.hasOwn(variables.global, key) ? variables.global[key] : undefined
         if (depth > 0 && typeof value === 'string') parts.push(literal ? value : render(value, `scan:${key}`))
       }
-      if (pass > 0 && depth > 0) parts.push(...recursiveText)
+      if (pass > 0 && depth > 0 && config.contextActivationRecursive === true) parts.push(...recursiveText)
       const p = config.params
       const keys = (p.keys ?? []).map((key, index) => render(key, `keys:${index}`)).filter(Boolean)
       const secondaryKeys = (p.secondaryKeys ?? []).map((key, index) => render(key, `secondaryKeys:${index}`))
@@ -255,7 +254,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       const previous = state.get(config)!
       if (previous.last === undefined || chat.length >= previous.last + count(config.params.activation.sticky)) updates.set(config, { ...previous, last: chat.length })
     }
-    const recursiveAdds = recursive ? added.filter(config => config.params.activation.preventRecursion !== true) : []
+    const recursiveAdds = added.filter(config => config.contextActivationRecursive === true && config.params.activation.preventRecursion !== true)
     if (recursiveAdds.length) recursiveText.push(...recursiveAdds.map(config => config.texts.join('\n')))
     else if (delayLevels.length) delayLevel = delayLevels.shift()!
     else break

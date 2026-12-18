@@ -527,6 +527,35 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'new.txt'), 'utf8'), 'PACKAGED NEW', '包内只补缺失')
 })
 
+test('复制模块保留账本收口与未结事项，副本独立引用和追加', async () => {
+  const { readSoulLedgerProjection, appendSoulLedger, closeSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  const id = 'ledger-copy-source', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
+  restoreModuleRules(dir)
+  const caller = { sessionId: 'owner' }
+  const close = (directory, targetId) => closeSoulLedger(directory, { targetId, outcome: 'completed', reason: 'done' }, caller)
+  appendSoulLedger(dir, { type: 'shelved', text: 'one' }, caller)
+  close(dir, readSoulLedgerProjection(dir).items[0].id)
+  appendSoulLedger(dir, { type: 'shelved', text: 'two' }, caller)
+  const original = readSoulLedgerProjection(dir)
+  const copy = duplicateUserModule(id, moduleRoot)
+  assert.equal(copy.ok, true)
+  const target = join(moduleRoot, copy.id), copied = readSoulLedgerProjection(target)
+  assert.equal(copied.entries[1].targetId, copied.entries[0].id)
+  assert.deepEqual(copied.items.map(item => [item.entry['概要'], item.status]), [['two', 'open']])
+  assert.throws(() => close(target, original.items[0].id))
+  const closed = close(target, copied.items[0].id)
+  assert.equal(closed.entry.targetId, copied.items[0].id)
+  assert.deepEqual(close(target, copied.items[0].id), closed)
+  appendSoulLedger(target, { type: 'fact', text: 'copy only' }, caller)
+  assert.equal(readSoulLedgerProjection(target).total, 5)
+  const second = duplicateUserModule(copy.id, moduleRoot)
+  assert.equal(second.ok, true)
+  const replay = readSoulLedgerProjection(join(moduleRoot, second.id))
+  assert.equal(replay.entries[3].targetId, replay.entries[2].id)
+  assert.equal(replay.open, 0)
+  assert.deepEqual(readSoulLedgerProjection(dir), original)
+})
+
 test('未挂载的旧模块保护两种账本路径，读取和受控追加不创建第二账本', async () => {
   const { appendModuleLine } = await import('../../src/host/module-files.ts')
   const { readSoulLedgerProjection, appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
@@ -562,7 +591,7 @@ test('未挂载的旧模块保护两种账本路径，读取和受控追加不�
   }
   const request = { ...input, moduleId: 'ledger-target' }
   const preview = previewModuleDataImport(target, request)
-  applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })
+  await applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })
   assert.equal(readFileSync(join(target, 'data', canonical), 'utf8'), row)
   assert.equal(existsSync(join(target, 'data', legacy)), false)
 })

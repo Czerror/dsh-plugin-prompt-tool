@@ -12,7 +12,7 @@ import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-str
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
-import { UNLOCKABLE_DISCOVERY_KINDS } from '../discovery.ts'
+import { UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
 import { mcpToolOwner } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
@@ -74,9 +74,10 @@ function fillUnlocked(into: Set<string>, session: Agent['session'], offset: numb
     const value = parsed[key]
     if (!Array.isArray(value)) continue
     for (const item of value) {
-      if (typeof item !== 'string' || item.length === 0 || item.startsWith('mcp__') || candidates && !candidates.has(item)) continue
-      into.add(item)
-      if (into.size > limit || !candidates && item.length > MAX_CACHED_NAME_LENGTH) return 'overflow'
+      const name = unlockName(item)
+      if (!name || name.startsWith('mcp__') || candidates && !candidates.has(name)) continue
+      into.add(name)
+      if (into.size > limit || !candidates && name.length > MAX_CACHED_NAME_LENGTH) return 'overflow'
     }
   }
   return 'ok'

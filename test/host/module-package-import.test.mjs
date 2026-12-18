@@ -208,6 +208,39 @@ test('预设、角色与世界书合并后按声明装配，报告引用最终�
   assert.equal(rules.find(rule => rule.id === lore.targetId).then[0].config.text, 'second')
 })
 
+test('世界书递归开关在实际安装和混合导入后按来源生效', async () => {
+  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
+  const { prepareAssembly } = await import('../../src/runtime/capabilities/prepare-module.ts')
+  const { selectContextActivation } = await import('../../src/engine/context-activation.ts')
+  const book = (id, recursive_scanning) => ({ path: id + '.json', content: JSON.stringify({ recursive_scanning, entries: [
+    { id: 1, keys: ['start'], content: id + '-next', role: 1 },
+    { id: 2, keys: [id + '-next'], content: id + '-end', role: 1 },
+    { id: 3, keys: [recursive_scanning ? 'plain-next' : 'recursive-next'], content: 'cross-book', role: 1 },
+    { id: 4, keys: ['recursive-next'], content: id + '-delayed', role: 1, delay_until_recursion: true },
+  ] }) })
+  const activate = async files => {
+    const preview = moduleImportPreview(PRESETS, files, {})
+    const saved = await installModulePackage(PRESETS, files, {
+      expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision,
+    })
+    const { rules } = await prepareAssembly(PRESETS, saved.id, () => true)
+    const configs = rules.flatMap(rule => rule.actions.map(action => action.compiledConfig).filter(Boolean))
+    const chosen = selectContextActivation(configs, {}, [{ role: 'user', content: [{ type: 'text', text: 'start' }] }])
+    return { texts: [...chosen].flatMap(config => config.texts).sort(), report: preview.prepared.report, configs }
+  }
+  const on = book('recursive', true), off = book('plain', false)
+  const recursive = await activate([on]), plain = await activate([off])
+  assert.deepEqual(recursive.texts, ['recursive-delayed', 'recursive-end', 'recursive-next'])
+  assert.deepEqual(plain.texts, ['plain-next'])
+  const both = selectContextActivation([...recursive.configs, ...plain.configs], {},
+    [{ role: 'user', content: [{ type: 'text', text: 'start' }] }])
+  assert.deepEqual([...both].flatMap(config => config.texts).sort(), [...plain.texts, ...recursive.texts])
+  const mixed = await activate([on, off, book('default')])
+  assert.deepEqual(mixed.texts, ['default-next', 'plain-next', 'recursive-delayed', 'recursive-end', 'recursive-next'])
+  assert.ok(mixed.report.summary.needsReview > 0)
+  assert.ok(mixed.report.diagnostics.some(row => row.field === 'recursive_scanning'))
+})
+
 test('旧原生角色片段按已保存的层设置装配能力', async () => {
   const { moduleImportPreview } = await import('../../src/host/module-package.ts')
   const { prepareDefinition } = await import('../../src/runtime/capabilities/prepare-module.ts')

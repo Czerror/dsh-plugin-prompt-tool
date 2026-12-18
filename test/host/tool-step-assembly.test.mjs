@@ -238,6 +238,8 @@ test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真�
     { id: 'surface', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep', 'hidden'] }] },
     { id: 'notice', if: { all: [{ tool: { name: 'keep' } }, { tool: { name: 'hidden' } }] },
       then: [{ id: 'inject', kind: 'inject-text', config: { layer: 'pre-step', position: 'before-all', text: 'WRITE NOTICE' } }] },
+    { id: 'missing', if: { not: { any: [{ tool: { name: 'keep' } }, { tool: { name: 'hidden' } }] } },
+      then: [{ id: 'inject', kind: 'inject-text', config: { layer: 'pre-step', position: 'before-all', text: 'READ ONLY' } }] },
   ]
   const h = await harness(t, rules)
   const question = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '只读说明当前状态。' }] }
@@ -252,7 +254,13 @@ test('pre-step 工具条件遵守封存后的工具面，只读裁剪保留真�
   rules[0].then[0].allow = []
   h.write()
   h.runtime.schedule('step-surface')
-  assert.deepEqual(await inject(), { kind: 'continue', messages: [question] })
+  const narrowed = await inject()
+  assert.equal(narrowed.kind, 'continue')
+  assert.equal(narrowed.messages[0].content[0].text, 'READ ONLY')
+  assert.deepEqual(narrowed.messages.slice(1), [question])
+  const unknown = await h.root.waterfall(scopeTarget(h.agent, h.agent), 'agent/pre-step', { agent: h.agent },
+    async () => ({ kind: 'continue', messages: [question] }))
+  assert.deepEqual(unknown, { kind: 'continue', messages: [question] })
 })
 
 test('并发装配复用同一步，失败、取消与 owner 卸载关闭旧步骤', async t => {

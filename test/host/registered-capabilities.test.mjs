@@ -130,6 +130,40 @@ test('官方工具在缺失的作用域补齐，释放后还原，继承时保�
   assert.equal(states.at(-1), 'conflict')
 })
 
+test('模型适配器变化同时失效工作台目录和推理档位，晚到的旧结果不能覆盖新值', async t => {
+  const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
+  const { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } = await import('../../src/runtime/models.ts')
+  const { buildEffortOptions } = await import('../../src/client/features/models/model-options.ts')
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await root.plugin(Llm)
+  let scope, version = 'old'
+  await root.inject(['llm'], ctx => { scope = ctx })
+  const delayed = Promise.withResolvers()
+  class Local extends LlmAdapter {
+    async listModels(provider) { return [{ provider, id: version, name: version }] }
+    async resolveModel(provider, id) {
+      const level = version
+      if (id === 'late' && level === 'old') await delayed.promise
+      return { provider, id, name: id, reasoning: { efforts: [{ id: level, name: level }] } }
+    }
+  }
+  const registration = root.llm.registerAdapter(['sample'], new Local())
+  const effort = model => refreshModelReasoning(scope, 'sample', model)
+  assert.deepEqual(await listAdvertisedModels(scope), { sample: ['old'] })
+  assert.equal((await effort('selected')).efforts[0].id, 'old')
+  const late = effort('late')
+  version = 'new'
+  registration.replace(['sample'])
+  invalidateModelCatalog(root)
+  delayed.resolve()
+  assert.deepEqual(await listAdvertisedModels(scope), { sample: ['new'] })
+  assert.equal((await effort('selected')).efforts[0].id, 'new')
+  await late
+  assert.equal((await effort('late')).efforts[0].id, 'new')
+  assert.deepEqual(buildEffortOptions(await effort('selected'), 'new', key => key).map(option => option.value), ['', 'new'])
+})
+
 test('旧模型字段不能在请求阶段改变已选路由，保留采样参数并提示宿主授权入口', async () => {
   const warnings = []
   const params = {

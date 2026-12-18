@@ -511,10 +511,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const enableFeedback = (enableError !== undefined || enableRefreshFailed || enablePublication?.pending === true) && <div className={css.modulePickerFeedback}>
     {enableError && <p role="alert" className={css.error}>{t('moduleSwitcher.notice.enableFailed', { reason: enableError })}</p>}
-    {enableRefreshFailed && <p role="alert" className={css.error}>{t('rules.moduleListRefreshFailed')}</p>}
+    {enableRefreshFailed && <p role="alert" className={css.error} data-overflow-hint="">{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
       <Button icon disabled={modulePending || order.busy}
-        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(retryEnable) }}><IconRefreshOutlineRegular /></Button>}
+        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(async () => {
+          await retryEnable()
+          if (!getEnableState().refreshFailed) store.showNotice('ok', t('rules.moduleListRefreshed'))
+        }) }}><IconRefreshOutlineRegular /></Button>}
     <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={modulePending || order.busy}
       onRetry={() => { void withEnableFocus(retryEnable) }} />

@@ -37,13 +37,17 @@ function initializeBoundary(moduleDir: string, content: string): void {
 }
 
 export function readSoulLedgerProjection(moduleDir: string) {
-  return projectLedger(moduleDir, readModuleFile(moduleDir, resolveLedgerPath(moduleDir)).content)
+  return projectLedger(moduleDir, readModuleFile(moduleDir, resolveLedgerPath(moduleDir)).content).projection
 }
 
-function projectLedger(moduleDir: string, content: string) {
+function projectLedger(moduleDir: string, content: string, targetId?: string) {
   const parsed = rowsOf(content)
   const boundary = boundaryOf(moduleDir, content)
-  let prefix = hash(ledgerIdentity(moduleDir) + ':' + (boundary?.identity ?? ledgerIdentity(moduleDir)))
+  const local = ledgerIdentity(moduleDir), original = boundary?.identity ?? local
+  let prefix = hash(local + ':' + original)
+  let storedPrefix = local === original ? undefined : hash(original + ':' + original)
+  let storedTargetId: string | undefined
+  const references = new Map<string, SoulLedgerItem>()
   let offset = 0
   let index = 0
   const items: SoulLedgerItem[] = []
@@ -53,22 +57,33 @@ function projectLedger(moduleDir: string, content: string) {
     const position = offset
     offset += line.length + 1
     prefix = hash(prefix + ':' + line)
+    if (storedPrefix) storedPrefix = hash(storedPrefix + ':' + line)
     if (!line.trim()) return []
     const entry: SoulLedgerEntry & { id: string } = { ...parsed[index++]!, id: prefix }
     if (entry.type === 'lead') currentLead = entry.by
     if (entry.type === 'close') {
-      const target = items.find(item => item.id === entry.targetId)
+      const target = typeof entry.targetId === 'string' && references.get(entry.targetId)
       if (!target || closed.has(target.id) || !['completed', 'cancelled'].includes(String(entry.outcome)) || !entry['概要'].trim()
         || (entry.by !== currentLead && (target.entry.type === 'promise' || target.entry.by !== entry.by))) throw new Error('账本收口事件无效或未获授权')
+      entry.targetId = target.id
       closed.add(target.id)
     }
-    if (entry.type === 'promise' || entry.type === 'shelved') items.push({ id: prefix, entry, status: !boundary || position < boundary.length ? 'pending-review' : 'open' })
+    if (entry.type === 'promise' || entry.type === 'shelved') {
+      const item: SoulLedgerItem = { id: prefix, entry, status: !boundary || position < boundary.length ? 'pending-review' : 'open' }
+      items.push(item)
+      references.set(prefix, item)
+      if (storedPrefix) {
+        references.set(storedPrefix, item)
+        if (targetId === prefix) storedTargetId = storedPrefix
+      }
+    }
     return [entry]
   })
   const pending = items.filter(item => !closed.has(item.id))
   const open = pending.filter(item => item.status === 'open').length
-  return { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, open, pendingReview: pending.length - open,
+  const projection = { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, open, pendingReview: pending.length - open,
     pendingVersion: hash(JSON.stringify(pending.map(item => [item.id, item.status]))), lead: entries.findLast(entry => entry.type === 'lead') }
+  return { projection, storedTargetId }
 }
 
 export function closeSoulLedger(moduleDir: string, input: { targetId: string; outcome: string; reason: string; ref?: string }, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource }): { entry: SoulLedgerEntry } {
@@ -82,7 +97,7 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
     caller.signal?.throwIfAborted()
     const path = resolveLedgerPath(moduleDir)
     const previous = readModuleFile(moduleDir, path).content
-    const projection = projectLedger(moduleDir, previous)
+    const { projection, storedTargetId } = projectLedger(moduleDir, previous, input.targetId)
     const target = projection.entries.find(entry => entry.id === input.targetId)
     if (!target || !['promise', 'shelved'].includes(target.type)) throw new Error('账本引用不存在或不是可收口事项')
     if (projection.lead?.by !== caller.sessionId && (target.type === 'promise' || target.by !== caller.sessionId)) throw new Error('只有当前主导可收口 promise；shelved 允许原作者或当前主导')
@@ -93,7 +108,7 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
       return { entry: entry as SoulLedgerEntry }
     }
     const entry: SoulLedgerEntry = { t: new Date().toISOString(), by: caller.sessionId!, type: 'close', '概要': input.reason, targetId: input.targetId, outcome: input.outcome, ...(caller.origin ? { origin: { ...caller.origin } } : {}), ...(input.ref === undefined ? {} : { ref: input.ref }) }
-    persistEntry(moduleDir, path, previous, entry, caller.signal)
+    persistEntry(moduleDir, path, previous, storedTargetId ? { ...entry, targetId: storedTargetId } : entry, caller.signal)
     return { entry }
   })
 }
@@ -159,7 +174,7 @@ export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, call
     caller.signal?.throwIfAborted()
     const path = resolveLedgerPath(moduleDir)
     const previous = readModuleFile(moduleDir, path).content
-    const rows = projectLedger(moduleDir, previous).entries
+    const rows = projectLedger(moduleDir, previous).projection.entries
     if (caller.origin) {
       const existing = rows.find(row => (row.origin as unknown as ContinuitySource | undefined)?.operation === caller.origin!.operation)
       if (existing) {

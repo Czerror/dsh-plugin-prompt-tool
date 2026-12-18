@@ -132,8 +132,10 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   const ruleNodes = (isSeq(originalRules) ? originalRules : snapshot.doc.createNode([])) as YAMLSeq
   const originalOrder = snapshot.doc.get('configOrder', true)
   const orderNodes = (isMap(originalOrder) ? originalOrder : snapshot.doc.createNode({})) as YAMLMap
-  const order = record(snapshot.source.configOrder) ? { ...snapshot.source.configOrder } : {}
   if (snapshot.source.configOrder !== undefined && !record(snapshot.source.configOrder)) throw new ModuleWriteError('configOrder 必须是对象')
+  const orderBefore = snapshot.source.configOrder ?? {}
+  const changesOrder = request.edits?.some(edit => edit?.previousId !== edit?.rule?.id)
+  const order = { ...orderBefore, ...(changesOrder ? snapshot.configOrder : {}) }
   const touched = new Set<string>()
   const renamed = new Map<string, string>()
   for (const edit of request.edits ?? []) {
@@ -177,15 +179,13 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
       if (peers.some(rule => rule.exclusive === true)) for (const peer of peers) if (peer !== target) peer.enabled = false
     }
   }
-  const orderBefore = record(snapshot.source.configOrder) ? snapshot.source.configOrder : {}
-  const current = Object.fromEntries(Object.entries(order).map(([id, value]) => [id, Number(value)]))
   let tail: number | undefined
   for (const rule of rules) {
-    if (order[rule.id] !== undefined || Object.hasOwn(snapshot.configOrder, rule.id)) continue
+    if (!changesOrder || Object.hasOwn(order, rule.id)) continue
     if (tail === undefined) {
       const reserved = reservedConfigSequences(dirname(snapshot.dir), basename(snapshot.dir))
-      const remaining = rules.filter(item => Object.hasOwn(snapshot.configOrder, item.id)).map(item => snapshot.configOrder[item.id]!)
-      tail = nextModuleConfigSequence(current, [...reserved, ...remaining])
+      const current = Object.fromEntries(Object.entries(order).map(([id, value]) => [id, Number(value)]))
+      tail = nextModuleConfigSequence(current, reserved)
     }
     order[rule.id] = tail
     tail += 10

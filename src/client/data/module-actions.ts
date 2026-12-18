@@ -30,7 +30,10 @@ export function createModuleActions(deps: {
 }) {
   const { t } = deps
   const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
-    try { return await deps.refresh(nameChange) } catch { return false }
+    let refreshed = false
+    try { refreshed = await deps.refresh(nameChange) } catch {}
+    publishEnable({ ...enableState, refreshFailed: !refreshed })
+    return refreshed
   }
   const performWrite = async <T extends PublicationFields>(request: () => Promise<BridgeResult<T>>, refreshAfter: false | (() => Promise<boolean>) = () => refresh()): Promise<ModuleActionResult<T>> => {
     let result: BridgeResult<T>
@@ -66,7 +69,7 @@ export function createModuleActions(deps: {
     try {
       const result = await deps.enqueue(() => performWrite(() => bridgeCall(t, 'moduleEnable', body), !retry || enableState.refreshFailed ? undefined : false))
       if (result.ok) {
-        change = { publication: pendingPublication(result.publication), refreshFailed: result.refreshError !== undefined }
+        change = { publication: pendingPublication(result.publication) }
       } else {
         const error = result.message ?? result.code ?? t('store.enableFailed')
         change = retry ? { publication: { pending: true, error } } : { error }

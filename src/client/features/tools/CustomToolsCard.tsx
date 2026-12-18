@@ -7,7 +7,7 @@ import { IconAddOutlineRegular, IconRefreshOutlineRegular, IconTemplateOutlineRe
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import type { DraftsPort, ModuleFactsPort } from '../../data/store-ports.ts'
-import { createToolsEditor, createToolsEditorDraft, readCustomTools } from '../../data/tools-editor.ts'
+import { createToolsEditor, getToolsDraft, readCustomTools } from '../../data/tools-editor.ts'
 import { asRecord, CustomToolEditor, type ToolDraft } from './CustomToolEditor.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import sharedCss from '../../ui/controls.module.css'
@@ -29,15 +29,9 @@ function useCustomToolsEditor(props: {
   const { t, moduleId, visible } = props
   const { editorDrafts, subscribe, getDraftRevision, publishDrafts, mountEditor, sectionDeclared } = props.store
   const undeclared = props.undeclared === true
-  const editor = useMemo(() => {
-    const retained = editorDrafts.tools.get(moduleId)
-    if (retained !== undefined) return retained
-    const next = createToolsEditorDraft()
-    editorDrafts.tools.set(moduleId, next)
-    return next
-  }, [editorDrafts, moduleId])
   const revision = () => getDraftRevision(moduleId)
   useSyncExternalStore(subscribe, revision, revision)
+  const editor = getToolsDraft(editorDrafts, moduleId)
   const refresh = useCallback(() => publishDrafts(moduleId), [publishDrafts, moduleId])
   const { tools, selected: selectedIndex, saving, error: loadError, saveError } = editor
   const [deletedCount, recordDeletion] = useState(0)
@@ -49,7 +43,7 @@ function useCustomToolsEditor(props: {
   const disabled = props.disabled === true || loading || loadError.length > 0
   const active = useRef(true)
   const owner = useMemo(() => createToolsEditor(moduleId, editor, {
-    reader: { load: () => readCustomTools(moduleId, !sectionDeclared(moduleId, 'customTools'), t) },
+    reader: { load: () => readCustomTools(moduleId, !editor.replaced && !sectionDeclared(moduleId, 'customTools'), t) },
     request: (body) => bridgeCall(t, 'customTools', body, moduleId),
     isCurrent: () => active.current,
     changed: refresh,

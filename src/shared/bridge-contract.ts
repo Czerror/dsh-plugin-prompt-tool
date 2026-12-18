@@ -146,7 +146,7 @@ export interface BridgeRequestMap {
     root?: string
     projectDirectory?: string
   }
-  customTools: { customTools?: unknown[]; expectedModuleId?: string; refreshOnly?: boolean } | undefined
+  customTools: { customTools?: unknown[]; expectedModuleId?: string; expectedRevision?: string; refreshOnly?: boolean } | undefined
   importModulePackage: BridgeAssetImportRequest
   assetUpload: undefined
   assetRelease: { sourceId: string }
@@ -369,7 +369,7 @@ export interface BridgeValueMap {
     participating: boolean
     writable: boolean
   }
-  customTools: { customTools?: unknown[] } & PublicationFields
+  customTools: { customTools: unknown[]; revision: string } & PublicationFields
   importModulePackage: {
     id?: string
     backupPath?: string

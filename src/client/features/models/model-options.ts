@@ -61,7 +61,7 @@ export function buildEffortOptions(view: ModelReasoningView | undefined, current
   if (current.length > 0 && !seen.has(current)) {
     options.push({ value: current, label: t('model.undeclaredEffort', { current }) })
   }
-  if (options.length > 0 && current.length === 0 && !options.some((option) => option.value === '')) {
+  if (options.length > 0) {
     options.unshift({ value: '', label: t('model.defaultEffort') })
   }
   return options

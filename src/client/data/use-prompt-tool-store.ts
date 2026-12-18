@@ -16,7 +16,7 @@ import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts
 import { isVersionConflict, refreshOnly, type Publication } from './resource-track.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 import {
-  createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest,
+  createVariablesDraft, emptyModuleVariables, readVariablesDraft, retryModuleVariablesPublication as retryModuleVariablesPublicationRequest,
   saveVariableRows, variableValues, variablesChanged, variablesDirty, type VariablesDraft,
 } from './module-variables.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
@@ -201,10 +201,10 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     return context
   }
 
-  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope): Promise<void> => {
+  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope, verify = false): Promise<void> => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (!sectionDeclared(moduleId, 'variables', 'variablesEnabled') && scope === 'module') {
-      draft.baseline ??= { scope, variables: {}, enabled: true, revisions: {} }
+    if (!verify && scope === 'module' && !sectionDeclared(moduleId, 'variables', 'variablesEnabled')) {
+      draft.baseline ??= emptyModuleVariables()
       invalidate()
       return
     }
@@ -213,6 +213,12 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     await pending
     invalidate()
     if (variablesScopes.get(moduleId) === scope && draft.error) showNotice('error', draft.error)
+  }
+  const reloadModuleVariables = async (moduleId: string): Promise<void> => {
+    const draft = editorDrafts.variables.get(`${moduleId}:module`)
+    if (!draft || draft.baseline?.publicationPending || variablesDirty(draft)) return
+    Object.assign(draft, createVariablesDraft('module'), { latest: draft.latest, baseline: undefined, snapshot: undefined })
+    await refreshVariables(moduleId, 'module', true)
   }
   const openModuleVariables: VariablesPort['openModuleVariables'] = (moduleId, scope) => {
     const draft = variablesDraftFor(moduleId, scope)
@@ -229,27 +235,35 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
 
   let refreshModels = false
+  let modelLoad = 0
+  let modelsLoading = false
   const loadModels = async (): Promise<void> => {
+    if (modelsLoading && !refreshModels) return
+    const sequence = ++modelLoad
+    modelsLoading = true
     const request = bridgeCall(t, 'models', refreshModels ? { refresh: true } : undefined)
     refreshModels = false
     const res = await request
-    if (!disposed && res.ok) setModelCatalog(res.value.modelCatalog ?? {})
+    if (disposed || sequence !== modelLoad) return
+    modelsLoading = false
+    if (!res.ok) return
+    reasoningRequested.clear()
+    modelCatalog = res.value.modelCatalog
+    modelReasoning = {}
+    invalidate()
   }
 
   const reasoningRequested = new Set<string>()
-  function setModelCatalog(catalog: Record<string, string[]>) {
-    reasoningRequested.clear()
-    modelCatalog = catalog
-    invalidate()
-  }
   const ensureModelReasoning = (provider: string, model: string): void => {
     if (provider.length === 0 || model.length === 0) return
     const key = modelChoiceValue(provider, model)
     if (reasoningRequested.has(key)) return
     reasoningRequested.add(key)
+    const catalog = modelCatalog
     void (async () => {
       const res = await bridgeCall(t, 'modelReasoning', { provider, model })
-      if (!res.ok) return
+      if (disposed || catalog !== modelCatalog) return
+      if (!res.ok) { reasoningRequested.delete(key); return }
       modelReasoning = { ...modelReasoning, [key]: res.value.reasoning }
       invalidate()
     })()
@@ -284,7 +298,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         }
         if (previousDraftVersion !== draftVersion) return
         hostDefaultModel = boot.hostDefaultModel
-        setModelCatalog(boot.modelCatalog ?? {})
+        if (hasLoaded && !deepEqual(modelCatalog, boot.modelCatalog)) void loadModels()
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.reloadModules()
         for (const moduleId of variablesScopes.keys()) {
@@ -380,14 +394,15 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       try {
         if (latest !== draft.latest) return false
         const baseline = draft.baseline
-        await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
+        await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled,
+          body => bridgeCall(t, 'moduleVariables', body, moduleId), t, editorDrafts.rules.get(moduleId))
         if (action === 'clear' && draft.rows === rows) draft.rows = []
         if (draft.baseline && draft.baseline !== baseline && (draft.baseline.publicationPending || openEditors.has(draft))) {
           showPublication(readPublication(draft.baseline), t('store.variablesSaved'))
         }
         return action === 'clear' || !draft.baseline?.publicationPending
       } catch (error) {
-        if (isVersionConflict(error)) await refreshVariables(moduleId, scope)
+        if (isVersionConflict(error)) await refreshVariables(moduleId, scope, true)
         draft.error = errorMessage(error)
         if ((variablesScopes.get(moduleId) ?? 'module') === scope) showNotice('error', draft.error)
         return false
@@ -514,7 +529,11 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
   const templateWriter = createTemplateRuleWriter({
     t,
-    drafts: editorDrafts, modules: () => meta.modules, changed: publishDrafts, markDeclared: markModuleDeclared,
+    drafts: editorDrafts, modules: () => meta.modules, changed: publishDrafts,
+    markDeclared: (moduleId, section) => {
+      markModuleDeclared(moduleId, section)
+      return reloadModuleVariables(moduleId)
+    },
     enqueue: enqueueRuleTask, actions: moduleActions,
     reconcileRules,
   })
@@ -533,6 +552,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       loading,
       modelCatalog,
       modelReasoning,
+      loadModels,
       ensureModelReasoning,
       hostDefaultModel,
       instructionsFor,
@@ -566,6 +586,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       retryModuleCapability,
       createModule,
       moduleActions,
+      reloadModuleVariables,
       createTemplateRule: templateWriter,
     }
   }

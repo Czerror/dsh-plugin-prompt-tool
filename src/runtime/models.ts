@@ -1,5 +1,5 @@
 import { failureReason } from '../host/module-write.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { symbols, type Context } from '@deepseek-ai/cordis'
 import type { ModelReasoningView } from '../shared/bridge-contract.ts'
 
 export interface ModelDetection {
@@ -29,39 +29,36 @@ export function detectModels(ctx: Context): ModelDetection {
   }
 }
 
-interface CatalogEntry {
-  at: number
-  value: Record<string, string[]>
+interface ModelCache {
+  expiresAt: number
+  catalog?: Record<string, string[]>
   inflight?: Promise<Record<string, string[]>>
-  generation: number
+  reasoning: Map<string, Promise<ModelReasoningView | undefined>>
 }
 
-const catalogCaches = new WeakMap<object, CatalogEntry>()
+const catalogCaches = new WeakMap<object, ModelCache>()
 const CATALOG_TTL_MS = 600_000
 const MODEL_QUERY_TIMEOUT_MS = 1500
 const REASONING_QUERY_TIMEOUT_MS = 1500
+const REASONING_LIMIT = 128
 
-const reasoningCache = new WeakMap<object, Map<string, ModelReasoningView | undefined>>()
-const reasoningInflight = new WeakMap<object, Map<string, Promise<ModelReasoningView | undefined>>>()
-
-const reasoningKey = (provider: string, model: string): string => `${provider}\u0000${model}`
-
-function reasoningStore(ctx: Context): Map<string, ModelReasoningView | undefined> {
-  const key = ctx as unknown as object
-  const existing = reasoningCache.get(key)
-  if (existing !== undefined) return existing
-  const created = new Map<string, ModelReasoningView | undefined>()
-  reasoningCache.set(key, created)
-  return created
+function modelOwner(ctx: Context): object {
+  const service = ctx.get('llm')
+  return service ? Reflect.get(service, symbols.original) ?? service : ctx
 }
 
-function reasoningInflightStore(ctx: Context): Map<string, Promise<ModelReasoningView | undefined>> {
-  const key = ctx as unknown as object
-  const existing = reasoningInflight.get(key)
-  if (existing !== undefined) return existing
-  const created = new Map<string, Promise<ModelReasoningView | undefined>>()
-  reasoningInflight.set(key, created)
-  return created
+function modelCache(ctx: Context): ModelCache {
+  const key = modelOwner(ctx)
+  const existing = catalogCaches.get(key)
+  const now = Date.now()
+  if (existing && existing.expiresAt > now) return existing
+  const entry: ModelCache = { expiresAt: now + CATALOG_TTL_MS, reasoning: new Map() }
+  catalogCaches.set(key, entry)
+  return entry
+}
+
+export function invalidateModelCatalog(ctx: Context): void {
+  catalogCaches.delete(modelOwner(ctx))
 }
 
 function reasoningViewOf(value: unknown): ModelReasoningView {
@@ -84,63 +81,30 @@ function reasoningViewOf(value: unknown): ModelReasoningView {
   return { known: true, efforts, ...(defaultEffort === undefined ? {} : { defaultEffort }) }
 }
 
+async function queryReasoning(ctx: Context, provider: string, model: string): Promise<ModelReasoningView | undefined> {
+  try {
+    const llm = ctx.get('llm')
+    if (!llm?.resolveModelInfo) return undefined
+    const info = await withModelTimeout(llm.resolveModelInfo(provider, model), REASONING_QUERY_TIMEOUT_MS)
+    if (info) return reasoningViewOf(info.reasoning)
+  } catch {}
+  return undefined
+}
+
 export async function refreshModelReasoning(ctx: Context, provider: string, model: string): Promise<ModelReasoningView | undefined> {
-  if (provider.length === 0 || model.length === 0) return undefined
-  const key = reasoningKey(provider, model)
-  const cache = reasoningStore(ctx)
-  const cached = cache.get(key)
-  if (cached !== undefined) return cached
-  const inflight = reasoningInflightStore(ctx)
-  const pending = inflight.get(key)
-  if (pending !== undefined) return pending
-  const query = (async (): Promise<ModelReasoningView | undefined> => {
-    try {
-      const llm = ctx.get('llm')
-      if (llm?.resolveModelInfo === undefined) return undefined
-      const resolveModelInfo = llm.resolveModelInfo.bind(llm)
-      const resolved = await withModelTimeout(resolveModelInfo(provider, model), REASONING_QUERY_TIMEOUT_MS)
-      if (resolved === undefined) return undefined
-      const view = reasoningViewOf(resolved.reasoning)
-      cache.set(key, view)
-      return view
-    } catch {
-      return undefined
-    } finally {
-      inflight.delete(key)
-    }
-  })()
-  inflight.set(key, query)
+  if (!provider || !model) return undefined
+  const cache = modelCache(ctx)
+  const key = `${provider}\u0000${model}`
+  const pending = cache.reasoning.get(key)
+  if (pending) return pending
+  const query = queryReasoning(ctx, provider, model).then(view => {
+    if (modelCache(ctx) !== cache) return refreshModelReasoning(ctx, provider, model)
+    if (!view && cache.reasoning.get(key) === query) cache.reasoning.delete(key)
+    return view
+  })
+  if (cache.reasoning.size >= REASONING_LIMIT) cache.reasoning.delete(cache.reasoning.keys().next().value!)
+  cache.reasoning.set(key, query)
   return query
-}
-
-function clearReasoningCache(ctx: Context): void {
-  const key = ctx as unknown as object
-  reasoningCache.get(key)?.clear()
-  reasoningInflight.get(key)?.clear()
-}
-
-export function invalidateModelCatalog(ctx: Context): void {
-  const key = ctx as unknown as object
-  const entry = catalogCaches.get(key)
-  if (entry === undefined) return
-  entry.generation += 1
-  entry.at = 0
-  entry.value = {}
-  entry.inflight = undefined
-  clearReasoningCache(ctx)
-}
-
-function catalogEntry(ctx: Context): CatalogEntry {
-  const key = ctx as unknown as object
-  const existing = catalogCaches.get(key)
-  if (existing !== undefined) return existing
-  const created: CatalogEntry = { at: 0, value: {}, generation: 0 }
-  catalogCaches.set(key, created)
-  return created
-}
-
-function freshCatalog(entry: CatalogEntry, now: number): Record<string, string[]> | undefined {
-  return entry.at > 0 && now - entry.at < CATALOG_TTL_MS ? entry.value : undefined
 }
 
 function withModelTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -158,28 +122,19 @@ function withModelTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undef
 }
 
 export function peekModelCatalog(ctx: Context): Record<string, string[]> {
-  return freshCatalog(catalogEntry(ctx), Date.now()) ?? {}
+  return modelCache(ctx).catalog ?? {}
 }
 
 export async function listAdvertisedModels(ctx: Context): Promise<Record<string, string[]>> {
-  const entry = catalogEntry(ctx)
-  const cached = freshCatalog(entry, Date.now())
-  if (cached !== undefined) return cached
-  if (entry.inflight !== undefined) return entry.inflight
-  const generation = entry.generation
-  const refresh = refreshModelCatalog(ctx).then((catalog) => {
-    if (entry.generation === generation) {
-      entry.at = Date.now()
-      entry.value = catalog
-    }
-    entry.inflight = undefined
-    return entry.value
-  }, (error: unknown) => {
-    entry.inflight = undefined
-    throw error
-  })
-  entry.inflight = refresh
-  return refresh
+  const cache = modelCache(ctx)
+  if (cache.catalog) return cache.catalog
+  if (cache.inflight) return cache.inflight
+  cache.inflight = refreshModelCatalog(ctx).then(catalog => {
+    if (modelCache(ctx) !== cache) return listAdvertisedModels(ctx)
+    cache.catalog = catalog
+    return catalog
+  }).finally(() => { cache.inflight = undefined })
+  return cache.inflight
 }
 
 async function refreshModelCatalog(ctx: Context): Promise<Record<string, string[]>> {

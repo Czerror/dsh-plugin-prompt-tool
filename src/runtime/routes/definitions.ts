@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 import { legacyToolRows } from '../../host/module-capability-compat.ts'
-import { withModuleDefinition } from '../../host/module-slices.ts'
+import { ruleValueRevision, withModuleDefinition } from '../../host/module-slices.ts'
 import { loadModuleSpec } from '../../host/module-spec.ts'
 import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'
@@ -11,9 +11,9 @@ import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
-function readCustomToolsSection(dir: string): unknown[] {
-  const spec = loadModuleSpec(dir)
-  return Array.isArray(spec.customTools) ? spec.customTools : []
+function toolsSnapshot(value: unknown) {
+  const customTools: unknown[] = Array.isArray(value) ? value : []
+  return { customTools, revision: ruleValueRevision(customTools) }
 }
 
 function declaredCapabilityIds(dir: string): string[] {
@@ -38,21 +38,21 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           return
         }
         if (runtime.gate(tx, 'customTools').authorize() === undefined) return
-        let customTools: unknown[] = []
+        let snapshot: ReturnType<typeof toolsSnapshot>
         try {
-          customTools = readCustomToolsSection(dir)
+          snapshot = toolsSnapshot(loadModuleSpec(dir).customTools)
         } catch (error) {
           if (writeLayerSettingsError(tx.write, error)) return
           tx.write(409, { ok: false, code: 'custom-tools-unavailable', message: '自定义工具读取失败，未触发运行发布' })
           return
         }
         const publication = await runtime.runOverridesChange(basename(dir))
-        tx.write(200, { ok: true, value: { customTools, ...publication } })
+        tx.write(200, { ok: true, value: { ...snapshot, ...publication } })
         return
       }
       if (record.customTools === undefined) {
         try {
-          tx.write(200, { ok: true, value: { customTools: readCustomToolsSection(dir) } })
+          tx.write(200, { ok: true, value: toolsSnapshot(loadModuleSpec(dir).customTools) })
         } catch (error) {
           if (writeLayerSettingsError(tx.write, error)) return
           tx.write(409, { ok: false, code: 'custom-tools-unavailable', message: '自定义工具读取失败，原文件保持不变' })
@@ -72,16 +72,20 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
         }
         if (runtime.gate(tx, 'customTools').authorize() === undefined) return
         withModuleDefinition(dir, (doc, source) => {
+          if (record.expectedRevision === undefined ? source.customTools !== undefined
+            : record.expectedRevision !== ruleValueRevision(source.customTools ?? [])) {
+            throw new ModuleWriteError('自定义工具已变化，请重新读取', 409, 'custom-tools-conflict')
+          }
           if (customTools.length === 0) doc.deleteIn(['customTools'])
           else doc.setIn(['customTools'], customTools)
           const modules = legacyToolRows(source, customTools)
           if (modules) doc.set('modules', modules)
         }, { owns: ['customTools', 'modules'] })
         const publication = await runtime.schedulePublication(basename(dir))
-        tx.write(200, { ok: true, value: { customTools, ...publication } })
+        tx.write(200, { ok: true, value: { ...toolsSnapshot(customTools), ...publication } })
       } catch (error) {
         if (error instanceof ModuleWriteError && error.persisted) {
-          tx.write(200, { ok: true, value: { customTools: record.customTools as unknown[], ...published(error.message) } })
+          tx.write(200, { ok: true, value: { ...toolsSnapshot(record.customTools), ...published(error.message) } })
           return
         }
         const message = failureReason(error)

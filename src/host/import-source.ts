@@ -196,7 +196,8 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
   if (parts.length > 1) {
     const merged = mergeStModulesWithReport(parts.map(part => part.spec))
     doc = new Document<YAMLMap>(merged.spec)
-    report = mergeStConversionReports(parts.map(part => part.report!), parts.map((part, index) => ({ sourceName: part.file.path, idMap: merged.idMap.get(index) })))
+    report = mergeStConversionReports(parts.map(part => part.report!),
+      parts.map((part, index) => ({ sourceName: part.file.path, idMap: merged.idMap.get(index) })), merged.diagnostics)
   }
   if (choices.targetId !== undefined) doc.set('id', choices.targetId)
   if (choices.targetName !== undefined) doc.set('name', choices.targetName)

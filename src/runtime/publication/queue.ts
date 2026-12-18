@@ -35,6 +35,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
   let timerDone: Promise<void> | undefined
   let resolveTimer: (() => void) | undefined
   let running: Promise<void> | undefined
+  let waiting: Promise<void> | undefined
 
   const cancelTimer = (): void => {
     if (timer !== undefined) clearTimeout(timer)
@@ -89,7 +90,15 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
   }
   const start = (): Promise<void> => {
     cancelTimer()
-    if (running !== undefined) return running.catch(() => {}).then(start)
+    if (waiting) return waiting
+    if (running) {
+      const resume = () => {
+        waiting = undefined
+        return start()
+      }
+      waiting = running.then(resume, resume)
+      return waiting
+    }
     if (!active || (!all && ids.size === 0)) return Promise.resolve()
     const modules = all ? undefined : [...ids]
     const retry = retryAll ? true : [...retries]
@@ -119,8 +128,8 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
       return enqueue(() => publish([id], [id], { id, generation }))
     },
     async settled(): Promise<void> {
-      while (timerDone !== undefined || running !== undefined) {
-        await Promise.all([timerDone, running?.catch(() => {})])
+      while (timerDone || running || waiting) {
+        await Promise.allSettled([timerDone, running, waiting])
       }
     },
     failures(moduleId?: string): PublicationFailure[] {

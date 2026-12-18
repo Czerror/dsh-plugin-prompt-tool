@@ -1,8 +1,11 @@
-.collection { display: grid; gap: 6px; min-inline-size: 0; font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
+.collection { display: grid; flex: none; gap: 6px; min-inline-size: 0; font: 400 12px/18px var(--dsw-font-family, system-ui, sans-serif); }
 .cards { display: grid; gap: 2px; min-inline-size: 0; }
 .header, .filterRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .header h2 { margin: 0; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
 .switchStatus { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pt-muted); }
+.switchStatus > div { display: flex; align-items: center; gap: 4px; }
+.switchStatus p { margin: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.switchStatus button { flex: none; }
 .header button, .collection .filterRow button { font-family: inherit; }
 .filterRow button[aria-pressed] { padding-inline: 5px; }
 .filterRow > :first-child { flex: 1 1 8rem; min-inline-size: 0; }
