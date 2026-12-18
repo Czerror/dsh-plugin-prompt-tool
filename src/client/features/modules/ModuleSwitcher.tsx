@@ -9,7 +9,7 @@ import {
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
-import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
+import type { DraftsPort, HostApiPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { OFFICIAL_RECIPE_ROWS } from '../../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
@@ -126,7 +126,7 @@ const ModelRuleWarning = memo(function ModelRuleWarning({ store, t, moduleId, id
 })
 
 export const ModulePickerCards = memo(function ModulePickerCards(props: {
-  store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort
+  store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort & HostApiPort
   t: PromptToolTranslate
   open: boolean
   query: string

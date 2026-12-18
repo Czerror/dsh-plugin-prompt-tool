@@ -30,6 +30,7 @@ export const BRIDGE_ENDPOINTS = {
   paramOverrides: '/param-overrides',
   rules: '/rules',
   moduleVariables: '/module-variables',
+  soulKnowledge: '/soul-knowledge',
   customTools: '/custom-tools',
   importModulePackage: '/import-module-package',
   assetUpload: '/asset-upload',
@@ -68,6 +69,7 @@ export const BRIDGE_SUBJECT_POLICY = {
   paramOverrides: 'optional',
   rules: 'required',
   moduleVariables: 'required',
+  soulKnowledge: 'required',
   customTools: 'required',
   importModulePackage: 'none',
   assetUpload: 'none',
@@ -136,6 +138,14 @@ export interface BridgeRequestMap {
   paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; expectedModuleId?: string; refreshOnly?: boolean }
   rules: RulesRequest
   moduleVariables: ModuleVariablesRequest
+  soulKnowledge: {
+    expectedModuleId: string
+    sessionId: string
+    action: 'status' | 'bind' | 'project' | 'disable'
+    expectedRevision?: string
+    root?: string
+    projectDirectory?: string
+  }
   customTools: { customTools?: unknown[]; expectedModuleId?: string; refreshOnly?: boolean } | undefined
   importModulePackage: BridgeAssetImportRequest
   assetUpload: undefined
@@ -349,6 +359,16 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: ModuleVariablesSnapshot
+  soulKnowledge: {
+    revision: string
+    cwd: string
+    root?: string
+    projects: string[]
+    currentProject?: string
+    enabled: boolean
+    participating: boolean
+    writable: boolean
+  }
   customTools: { customTools?: unknown[] } & PublicationFields
   importModulePackage: {
     id?: string

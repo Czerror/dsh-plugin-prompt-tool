@@ -291,6 +291,16 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.deepEqual((await owner.withEvidence([{ directory: f.dir, sessionId: 'other-session' }], undefined, () => owner.sources(f.dir, 'other-session'))).documents, [], '未绑定其他项目不获得项目资料')
   agent.session.header.cwd = join(f.root, 'other-cwd')
   assert.equal((await ok('module_open', { reference: hit.reference })).content, 'CHANGED', 'cwd变化不改持久项目')
+  const switchProject = async path => {
+    const result = await run({ moduleId: 'alice', action: 'project', projectDirectory: path, expectedRevision: currentRevision() })
+    assert.equal(result.kind, 'success', result.text)
+    return JSON.parse((await run({ moduleId: 'alice', action: 'sources' })).text)
+  }
+  await switchProject(unrelatedProject)
+  assert.equal((await call('module_open', { reference: hit.reference })).isError, true, '切换项目即停用旧项目引用')
+  const after = await switchProject(projectDirectory)
+  assert.equal(after.projects.length, 2)
+  assert.equal((await ok('module_open', { reference: hit.reference })).content, 'CHANGED')
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
   const historyHit = (await ok('module_search', { query: 'HISTORY ONE' })).hits[0]
   assert.equal(historyHit.reference.kind, 'session')
