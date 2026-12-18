@@ -12,7 +12,7 @@ import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-str
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
-import { LEGACY_TOOL_SEARCH, UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, discoveryName, unlockName } from '../discovery.ts'
+import { UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
 import { mcpToolOwner } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
@@ -92,7 +92,7 @@ function fillUnlocked(state: UnlockState, session: Agent['session'], offset: num
     }
     if (!TOOL_INVOCATION_EVENT_TYPES.includes(event.type) || typeof data.name !== 'string') continue
     if (state.turn && into.has(data.name)) state.turn.used.add(data.name)
-    if (data.name !== tool && discoveryName(data.name) !== tool) continue
+    if (data.name !== tool) continue
     const raw = data.arguments
     let parsed
     try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { continue }
@@ -137,8 +137,6 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     throw new TypeError(`${plugin}: ${label}.discovery requires allow — 解锁只对白名单有意义`)
   }
   const mask = createMask(action, label, plugin)
-  if (mask.allow?.has(LEGACY_TOOL_SEARCH)) mask.allow.add(UNLOCK_TOOLS)
-  if (mask.deny?.has(LEGACY_TOOL_SEARCH)) mask.deny.add(UNLOCK_TOOLS)
   if (mask.requireMatch && mask.allow === undefined) {
     throw new TypeError(`${plugin}: ${label}.requireMatch only applies to allow — deny lists have no required names`)
   }
@@ -216,7 +214,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
           warnOnce(`${plugin}: tool-visibility action ${label}: discovery adapter "${discovery.kind}" is not registered for this agent — unlock recovery skipped`)
         } else {
           if (step) step.discoveryTool = unlock.tool
-          if (discovery.tool !== undefined && discoveryName(discovery.tool) !== unlock.tool) {
+          if (discovery.tool !== undefined && discovery.tool !== unlock.tool) {
             warnOnce(`${plugin}: tool-visibility action ${label}: discovery.tool ${JSON.stringify(discovery.tool)} does not match the "${discovery.kind}" adapter tool ${JSON.stringify(unlock.tool)}`)
           }
           if (discovery.key !== undefined && discovery.key !== unlock.key) {

@@ -305,16 +305,16 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   mkdirSync(join(f.dir, 'data', '.soul'), { recursive: true })
   writeFileSync(join(f.dir, 'data', '02-soul.jsonl'), 'EXTERNAL ROOT OLD PRIVATE')
   writeFileSync(join(f.dir, 'data', '.soul', 'SELF.md'), 'OLD DERIVED PRIVATE')
-  assert.equal((await call('module_file_read', { path: 'data/02-soul.jsonl' })).isError, true, '外部根不能使原账本退回普通文件')
-  assert.equal((await call('module_file_read', { path: 'data/.soul/SELF.md' })).isError, true, '旧SELF快照同受控')
+  assert.equal((await call('module_read', { path: 'data/02-soul.jsonl' })).isError, true, '外部根不能使原账本退回普通文件')
+  assert.equal((await call('module_read', { path: 'data/.soul/SELF.md' })).isError, true, '旧SELF快照同受控')
   const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
   let upgradeRead = false
   registerSoulStateTools(agent.ctx, host, { status: () => ({}), check: () => { upgradeRead = true; return { upgrade: { files: [{ content: 'PRIVATE UPGRADE' }] } } } }, () => undefined, () => owner)
   assert.equal((await call('soul_state', { action: 'check', includeUpgrade: true })).isError, true, '模型升级预览不能泄露已绑定资料正文')
   assert.equal(upgradeRead, false, '必须在生成含正文升级候选之前拒绝')
   assert.equal((await call('soul_ledger', { action: 'list' })).isError, true, '绑定后旧账本未归类不能绕过检索')
-  assert.equal((await call('module_file_read', { moduleId: 'beta', path: 'data/old.md' })).isError, true, '未绑定模块也不能绕过其他模块登记的根')
-  assert.equal((await call('module_file_append', { moduleId: 'beta', path: 'data/old.md', content: 'LEAK' })).isError, true)
+  assert.equal((await call('module_read', { moduleId: 'beta', path: 'data/old.md' })).isError, true, '未绑定模块也不能绕过其他模块登记的根')
+  assert.equal((await call('module_append', { moduleId: 'beta', path: 'data/old.md', content: 'LEAK' })).isError, true)
   assert.deepEqual((await ok('module_search', { query: 'CHANGED' })).hits, [])
   const unknown = await call('module_search', { moduleId: 'missing', query: 'CHANGED' })
   assert.equal(unknown.isError, true)
@@ -342,7 +342,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await owner.withEvidence([{ directory: f.dir, sessionId: 'session-a' }], undefined, () => {})
   owner.control(f.dir, 'session-a')()
   assert.equal((await owner.withEvidence([{ directory: f.dir, sessionId: 'session-a' }], undefined, () => owner.sources(f.dir, 'session-a'))).state, 'ready', '其他会话项目丢失不阻止当前合法项目')
-  assert.equal((await call('module_file_read', { path: 'memory.md' })).isError, false, '文件工具按真实会话准备，不受其他项目丢失影响')
+  assert.equal((await call('module_read', { path: 'memory.md' })).isError, false, '文件工具按真实会话准备，不受其他项目丢失影响')
   renameSync(unrelatedProject + '-moved', unrelatedProject)
   const select = async selection => {
     const request = { moduleId: 'alice', action: 'source-preview', scope: 'project', ...selection }
@@ -504,8 +504,8 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
 
 test('模块文件工具：读三处根、缺失为空、追加文本与 JSON 行', async t => {
   const f = fixture(t)
-  const read = f.tools.get('module_file_read')
-  const append = f.tools.get('module_file_append')
+  const read = f.tools.get('module_read')
+  const append = f.tools.get('module_append')
   assert.ok(read, '必须注册文件读取工具')
   assert.ok(append, '必须注册文件追加工具')
 
@@ -539,8 +539,8 @@ test('模块文件工具：读三处根、缺失为空、追加文本与 JSON �
 
 test('模块文件工具：越界、链接与非法请求拒绝，零写盘', async t => {
   const f = fixture(t)
-  const read = f.tools.get('module_file_read')
-  const append = f.tools.get('module_file_append')
+  const read = f.tools.get('module_read')
+  const append = f.tools.get('module_append')
 
   for (const path of ['../module.yml', '/etc/passwd', 'configs/x.md', 'assets\\x.md', 'assets/../module.yml', '']) {
     await assert.rejects(read.execute({ moduleId: 'alice', path }, {}), /非法资源路径|只能位于|非空/, path)
@@ -564,8 +564,8 @@ test('模块文件工具：越界、链接与非法请求拒绝，零写盘', as
 
 test('模块文件工具：大小、编码与目录边界', async t => {
   const f = fixture(t)
-  const read = f.tools.get('module_file_read')
-  const append = f.tools.get('module_file_append')
+  const read = f.tools.get('module_read')
+  const append = f.tools.get('module_append')
 
   writeFileSync(join(f.dir, 'assets', 'big.md'), Buffer.alloc(1024 * 1024 + 1, 0x61))
   await assert.rejects(read.execute({ moduleId: 'alice', path: 'assets/big.md' }, {}), /1 MiB/)

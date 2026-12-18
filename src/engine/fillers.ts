@@ -1,5 +1,4 @@
 import { getService, parseToolNames } from './shared.ts'
-import { discoveryName } from './discovery.ts'
 import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.ts'
 import { readSkillCatalog } from './tool-metadata.ts'
 import { machinePaths, SAFE_ENV_KEYS } from './machine-paths.ts'
@@ -48,8 +47,8 @@ function createToolCatalogResolver(config: PromptConfig): PromptResolver {
     if (text.trim().length === 0) return null
     const source = config.toolCatalogSource
     if (source === undefined) throw new TypeError('tool-catalog requires a same-rule tool-visibility action')
-    const deny = new Set(source.deny?.map(discoveryName))
-    const declared = [...new Set(source.allow.map(discoveryName))].filter(tool => !deny.has(tool))
+    const deny = new Set(source.deny ?? [])
+    const declared = [...new Set(source.allow)].filter(tool => !deny.has(tool))
     const adapter = source.discovery === undefined ? undefined
       : getService<DiscoveryService>(ctx, DISCOVERY_SERVICE)?.get?.(agent, source.discovery.kind)
     if (source.discovery !== undefined && typeof adapter?.tool !== 'string') {

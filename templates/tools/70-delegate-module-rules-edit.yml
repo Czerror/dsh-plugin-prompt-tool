@@ -1,5 +1,5 @@
 id: delegate-module-rules-edit
-name: my_module_rules_edit
+name: my_edit_rules
 description: 按读取版本编辑当前模块的完整规则
 parameters:
   moduleId:
@@ -23,7 +23,7 @@ output:
       value: { type: json }
 execute:
   kind: delegate
-  tool: module_rules_edit
+  tool: edit_rules
   args:
     moduleId: '{{args.moduleId}}'
     expectedRevisions: '{{args.revisions}}'

@@ -88,7 +88,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
   const useRules = { use: 'plugin.rules' }
   const useSkills = { use: 'plugin.skill-search' }
-  installFixture(notice, { id: notice, modules: ['rule-engine', 'tool-search'] })
+  installFixture(notice, { id: notice, modules: ['rule-engine', 'unlock-tools'] })
   installFixture(allow, { id: allow, capabilities: [useRules], rules: [
     { id: 'whitelist', then: [{ id: 'visible', kind: 'tool-visibility', allow: ['skill_load'] }] },
   ] })
@@ -135,7 +135,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   assert.deepEqual(names(child), [])
   const { createModuleCapability, readModuleCapabilities, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
   enabled[0] = 'tool-surface'
-  const toolsDir = installFixture('tool-surface', { modules: ['rule-engine', 'tool-search'] })
+  const toolsDir = installFixture('tool-surface', { modules: ['rule-engine', 'unlock-tools'] })
   await runtime.refresh()
   assert.deepEqual(names(main), [])
   assert.deepEqual(names(child), [])
@@ -244,7 +244,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
 
 test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
   const id = 'tool-root-availability'
-  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.custom-tools' }], customTools: [{
+  installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.custom-tools' }], customTools: [{
     id: 'simple', description: 'simple', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
     execute: { kind: 'fs', action: 'read', path: 'note.md' },
   }] })
@@ -273,7 +273,7 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
 
 test('发现只提示当前 Agent 可见的同组工具和命中技能的依据', async t => {
   const id = 'discovery-scope'
-  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.skill-search' }] })
+  installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.skill-search' }] })
   const { root, makeAgent } = await liveAssembly(t, () => [id], ctx => ctx.plugin(SkillRegistry))
   const agent = await makeAgent('reader')
   const tools = new AgentToolRegistry()
@@ -299,8 +299,8 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
 
 test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 和禁用工具', async t => {
   const id = 'discovery-restore'
-  installFixture(id, { id, modules: ['rule-engine', 'tool-search'], rules: [
-    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['tool_search'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
+  installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
   ] })
   const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
   const agent = await makeAgent('discover')
@@ -319,15 +319,14 @@ test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 
   assert.match(feedback.text, /Blocked by visibility rules: blocked/)
   assert.match(feedback.text, /Already declared: unlock_tools/)
   assert.match(feedback.text, /Not found in the current catalog: missing/)
-  assert.equal(root.tools.get('tool_search', agent), undefined)
-  agent.session.append('tool/ptc-dispatch', { name: 'tool_search', arguments: args })
+  agent.session.append('tool/ptc-dispatch', { name: 'unlock_tools', arguments: args })
   assert.deepEqual(await names(step), ['unlock_tools'])
   assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
 })
 
 test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
   const id = 'idle-discovery'
-  installFixture(id, { id, modules: ['rule-engine', 'tool-search'], rules: [
+  installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
     { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'], discovery: { kind: 'tools', releaseIdle: true } }] },
   ] })
   const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))

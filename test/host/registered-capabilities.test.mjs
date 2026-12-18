@@ -37,8 +37,8 @@ async function harness(t, native = true) {
 }
 
 test('模块能力声明独立生效，未知驱动和越界工具在装配前拒绝', () => {
-  const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.tool-search' }] }, {})
-  assert.deepEqual(facts.effectiveModules, ['tool-search'])
+  const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})
+  assert.deepEqual(facts.effectiveModules, ['unlock-tools'])
   for (const entry of [
     { use: '../external' },
     { use: 'plugin.custom-tools', with: { requireApproval: 'shell' } },

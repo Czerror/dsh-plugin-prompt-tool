@@ -20,6 +20,7 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
   ],
   'assets/ledger.md': [
+    '61ba3a7e5254fce4531c0c57fae43105ecea44407c3818a4d2221700999c6928',
     'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
     '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',
   ],

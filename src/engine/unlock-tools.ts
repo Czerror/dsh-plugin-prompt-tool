@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
-export const name = 'tool-search'
+export const name = 'unlock-tools'
 
 export const inject = ['tools']
 
@@ -92,7 +92,7 @@ function requestFeedback(requested: string[], available: ReadonlySet<string>, st
   return [...groups].map(([status, names]) => `${status}: ${names.join(', ')}.`)
 }
 
-export function createToolSearchDefinition(ctx: Context, options: {
+export function createUnlockToolsDefinition(ctx: Context, options: {
   resident?: readonly string[]
   unlockKey?: string
   tool?: string
@@ -173,7 +173,7 @@ export const discoveryAdapter = Object.freeze({
 })
 
 export function apply(ctx: Context, _config: unknown, options: { agent?: Agent } = {}) {
-  const registered = ctx.tools.register(createToolSearchDefinition(ctx))
+  const registered = ctx.tools.register(createUnlockToolsDefinition(ctx))
   const registry: DiscoveryRegistry | undefined = typeof ctx.get === 'function' ? ctx.get(DISCOVERY_SERVICE) : undefined
   const disposeAdapter = registry === undefined ? undefined : registry.register(options.agent, 'tools', discoveryAdapter)
   return () => {

@@ -631,7 +631,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal(changedDuringSearch.isError, true, '检索返回前拒绝原文已变化的派生正文')
   } finally { evidenceObservation = undefined; replaceEvidence = false }
   replaceEvidence = true
-  const staleRead = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'stale-publication-read', name: 'module_file_read', arguments: JSON.stringify({ moduleId: 'alice', path: publishedPath }) }] })).results[0].result
+  const staleRead = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'stale-publication-read', name: 'module_read', arguments: JSON.stringify({ moduleId: 'alice', path: publishedPath }) }] })).results[0].result
   assert.equal(staleRead.isError, true, '普通文件工具也刷新持久历史，拒绝失效派生正文')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '持久历史重新加载后拒绝旧派生正文')

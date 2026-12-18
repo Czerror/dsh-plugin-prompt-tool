@@ -1,5 +1,5 @@
 # 灵魂架构（推送层 + 判据 + 按需条目 + 状态规则）
-# 工具面复用本项目能力：soul_ledger 写账本，module_search/open 回取，module_file_read/append 处理其它私有文件。
+# 工具面复用本项目能力：soul_ledger 写账本，module_search/open 回取，module_read/module_append 处理其它私有文件。
 # 正文放 assets/，用 templateFile 引用；运行源是本模块，soul 仓库是作者稿。
 id: soul
 name: 灵魂架构（判据与推送）
@@ -122,7 +122,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 module_search 和 module_open 检索并回取原文。需要操作细节且提供了 module_file_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
+            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 module_search 和 module_open 检索并回取原文。需要操作细节且提供了 module_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
@@ -141,7 +141,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 需要尚未声明的 Soul 工具时，用 unlock_tools 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 module_search，按引用用 module_open 回取。用运行身份或 module_search 声明核对实际 moduleId。有 module_file_read 时可按授权查阅 assets/tools.md。按实际结果报告。
+          text: 需要尚未声明的 Soul 工具时，用 unlock_tools 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 module_search，按引用用 module_open 回取。用运行身份或 module_search 声明核对实际 moduleId。有 module_read 时可按授权查阅 assets/tools.md。按实际结果报告。
 
   - id: soul-tools-unavailable
     name: Soul 工具不可用

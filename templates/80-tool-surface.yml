@@ -1,4 +1,4 @@
-# 由 pnpm rebuild:module-template 从 tool-surface 生成。启用前添加 plugin.tool-search。
+# 由 pnpm rebuild:module-template 从 tool-surface 生成。启用前添加 plugin.unlock-tools。
 
 id: tool-surface-resident
 name: 工具面收窄（核心文件与任务集）

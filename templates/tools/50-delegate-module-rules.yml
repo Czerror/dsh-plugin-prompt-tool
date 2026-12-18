@@ -1,5 +1,5 @@
 id: delegate-module-rules-read
-name: my_module_rules_read
+name: my_read_rules
 description: 读取当前模块的完整规则树和版本
 parameters:
   moduleId:
@@ -15,6 +15,6 @@ output:
       value: { type: json }
 execute:
   kind: delegate
-  tool: module_rules_read
+  tool: read_rules
   args:
     moduleId: '{{args.moduleId}}'

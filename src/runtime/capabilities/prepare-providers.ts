@@ -92,7 +92,7 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
 
 const drivers: Record<string, () => Promise<EngineModule>> = {
   'present-as': () => import('../../engine/present-as.ts'),
-  'tool-search': () => import('../../engine/tool-search.ts'),
+  'unlock-tools': () => import('../../engine/unlock-tools.ts'),
   'skill-search': () => import('../../engine/skill-search.ts'),
   'tool-config-engine': () => import('../../engine/tool-config-engine.ts'),
   'tool-git-bash': () => import('../../engine/tool-git-bash.ts'),

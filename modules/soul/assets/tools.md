@@ -11,7 +11,7 @@
 - `soul_state`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF实际投递、索引及运行观测。标记时间与实际活动时间分开，不能指定其他会话。
 - `module_search` 的 `mode: timeline` 按可信时间查已授权账本/会话，可用带时区的 `since/until` 和 `cursor`；未知时间明确标记。普通查询标注精确/归一/近义，原文不改。
 - 旧副本升级由真实用户 `/prompt-tool upgrade` 预览并确认，模型不能代替用户确认或读取已绑定模块的完整升级包；有冲突先处理。升级不等于知识库接入或持续记忆授权。
-- 用 `module_file_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_file_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/02-soul.jsonl`，通用文件工具不能追加账本。
+- 用 `module_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/02-soul.jsonl`，通用文件工具不能追加账本。
 - `module_manifest` 用 `action: next` 定位首个缺失、类型不符或检查失败的项目。`check` 只核对清单中的 `checks`，本模块只检查账本。经用户同意后，`apply` 只补建缺失的目录和模板文件，不创建账本，不覆盖或删除已有文件。
 - `module_variables`（`scope: module`）用 `action: list` 读取全部变量，用 `get` 读取单键。用 `set` 传入 `key` 和字符串 `value`。用 `delete` 删除本模块的键后，读取时回落到全局值。每次写入都将上次返回的 `revisions` 作为 `expectedRevisions`。
 - 计划变化或完成时逐键更新 `plan_step` 和 `plan_at`，只保留当前状态。新会话首轮若 `plan_step` 为空字符串且提供了变量和清单工具，会再次提醒写计划。装配完成后将 `scaffold_done` 设为字符串 `"true"`。用 `manifest` 条件检查清单，不用手写变量替代检查。

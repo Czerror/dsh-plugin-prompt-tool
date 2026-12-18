@@ -7,7 +7,7 @@ meta:
   source: manual
 capabilities:
   - use: plugin.rules
-  - use: plugin.tool-search
+  - use: plugin.unlock-tools
 order: 7
 rules:
   - id: tool-surface-resident

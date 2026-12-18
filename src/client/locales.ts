@@ -270,7 +270,7 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.title.official.cordis': 'Host inspection',
   'capability.title.plugin.rules': 'Rules',
   'capability.title.plugin.presentation': 'Tool presentation',
-  'capability.title.plugin.tool-search': 'Tool search and unlocking',
+  'capability.title.plugin.unlock-tools': 'Tool search and unlocking',
   'capability.title.plugin.skill-search': 'Skill search',
   'capability.title.plugin.custom-tools': 'Custom tools',
   'capability.title.plugin.git-bash': 'Git Bash',

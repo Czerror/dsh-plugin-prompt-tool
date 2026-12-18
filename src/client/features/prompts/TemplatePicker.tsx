@@ -93,7 +93,7 @@ export function TemplateTargetPicker(props: {
     else onPick(created, true)
   }
   const { spec } = props.template
-  const needsToolSearch = spec.then.some(({ kind, discovery }) => kind === 'tool-visibility'
+  const needsUnlockTools = spec.then.some(({ kind, discovery }) => kind === 'tool-visibility'
     && discovery !== null && typeof discovery === 'object' && 'kind' in discovery && discovery.kind === 'tools')
   const footer = <section className={styles.templateCreate} aria-labelledby={id} data-template-new-module>
     <div>
@@ -110,7 +110,7 @@ export function TemplateTargetPicker(props: {
   return <CanvasChoiceDialog t={t} title={t('rules.create.title', { name: spec.name || spec.id })} query={query} onQueryChange={setQuery} onClose={onClose} footer={footer}
     onAccept={() => { if (!busy && visible.length === 1) onPick(visible[0]!.id) }}>
     <div className={styles.templateGroup}>
-      {needsToolSearch && <p className={styles.configFieldHint}>{t('rules.create.toolSearchHint')}</p>}
+      {needsUnlockTools && <p className={styles.configFieldHint}>{t('rules.create.unlockToolsHint')}</p>}
       {visible.length === 0 && <p role="status">{t(modules.length === 0 ? 'rules.create.none' : 'choice.noMatch')}</p>}
       {visible.map(module => <button key={module.id} type="button" className={`${styles.templateModalItem} ${styles.templateTarget}`} data-template-target={module.id}
         disabled={busy} onClick={() => onPick(module.id)}>

@@ -1,8 +1,6 @@
 import type { CompiledRule } from './compile/rule-definition.ts'
 
 export const UNLOCK_TOOLS = 'unlock_tools'
-export const LEGACY_TOOL_SEARCH = 'tool_search'
-export const discoveryName = (name: string) => name === LEGACY_TOOL_SEARCH ? UNLOCK_TOOLS : name
 
 export interface DiscoveryUnlock {
   tool: string
@@ -61,7 +59,7 @@ export function createDiscoveryRegistry(): DiscoveryRegistry {
 }
 
 export const DISCOVERY_ADAPTER_ROWS: Readonly<Record<string, string>> = Object.freeze({
-  tools: 'tool-search',
+  tools: 'unlock-tools',
   skills: 'skill-search',
 })
 

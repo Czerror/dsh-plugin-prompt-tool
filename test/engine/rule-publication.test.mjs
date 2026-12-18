@@ -180,8 +180,8 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
     const dir = join(moduleRoot, id)
     mkdirSync(dir, { recursive: true })
     const declaration = id === 'child-policy'
-      ? { use: 'plugin.tool-search', mode: 'disable', audience: 'subagent' }
-      : { use: 'plugin.tool-search' }
+      ? { use: 'plugin.unlock-tools', mode: 'disable', audience: 'subagent' }
+      : { use: 'plugin.unlock-tools' }
     writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, name: id, capabilities: [declaration], rules: [] }))
     restoreModuleRules(dir)
   }
@@ -211,9 +211,9 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
   const edit = (id, capabilities, moduleConfigs) =>
     commitModuleDefinition(loadModuleDefinition(join(moduleRoot, id)), JSON.stringify({ id, capabilities, moduleConfigs }))
   const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
-  const search = { use: 'plugin.tool-search' }
+  const search = { use: 'plugin.unlock-tools' }
   edit('b', [search, presentation('native')])
-  edit('child-policy', [search], { 'tool-search': { enabled: false } })
+  edit('child-policy', [search], { 'unlock-tools': { enabled: false } })
   enabled.push('child-policy')
   await assembly.refresh()
   assert.equal(await visible(child), true)
@@ -290,7 +290,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   }
   const todo = { use: 'official.todo' }
   const section = { id: 'section', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'WITHDRAWN' } }] }
-  const edit = setup('primary', [todo, { use: 'plugin.tool-search' }], [section])
+  const edit = setup('primary', [todo, { use: 'plugin.unlock-tools' }], [section])
   setup('other', [presentation('native')])
   setup('pending', [{ use: 'official.present', mode: 'inherit' }])
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ['primary', 'other', 'pending'] })
@@ -304,10 +304,10 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   assert.ok(await hasSection())
   const disabled = { ...todo, mode: 'disable' }
   for (const remaining of [[{ ...section, enabled: false }], []]) {
-    edit([todo, { use: 'plugin.tool-search' }], [section])
+    edit([todo, { use: 'plugin.unlock-tools' }], [section])
     await assembly.refresh()
     assert.ok(await hasSection())
-    edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')], remaining)
+    edit([disabled, { use: 'plugin.unlock-tools' }, presentation('ptc')], remaining)
     await assert.rejects(assembly.refresh())
     assert.equal(lookup('todo_write'), undefined)
     assert.equal(await hasSection(), false)
@@ -315,23 +315,23 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
     await assert.rejects(assembly.refresh())
     assert.equal(lookup('todo_write'), undefined)
   }
-  edit([disabled, { use: 'plugin.tool-search' }])
+  edit([disabled, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.equal(lookup('todo_write'), undefined)
   assert.ok(assembly.moduleGenerations('primary')[0].generation)
   assert.equal(assembly.capabilityStatus('pending')[0].state, 'waiting')
   assert.equal(assembly.moduleGenerations('pending')[0].generation, undefined)
-  edit([todo, { use: 'plugin.tool-search' }])
+  edit([todo, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.ok(lookup('todo_write'))
-  edit([disabled, { use: 'plugin.tool-search' }], [fallback])
+  edit([disabled, { use: 'plugin.unlock-tools' }], [fallback])
   writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), 'id: fallback\nthen: [{id: bad, kind: unknown-action}]\n')
   await assert.rejects(assembly.refresh(), /unknown-action/)
   assert.equal(!!lookup('todo_write'), false, '规则编译失败不能恢复明确撤回的能力')
   assert.equal(lookup('unlock_tools'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
   writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), JSON.stringify(fallback))
-  edit([todo, { use: 'plugin.tool-search' }])
+  edit([todo, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.ok(lookup('todo_write'))
   const settings = join(moduleRoot, 'primary', 'rules', '_settings.yml')
