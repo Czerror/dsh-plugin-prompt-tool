@@ -7,7 +7,7 @@ import { failureReason, ModuleWriteError } from '../host/module-write.ts'
 import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { loadModuleMetadataSpec } from '../host/module-spec.ts'
 import { ENGINE_PARAM_DEFINITIONS, parameterName, type EngineParamKey } from '../shared/capabilities/setting-definitions.ts'
-import { previewModuleDataImport, applyModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
+import { runModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
 import type { SoulKnowledgeOwner, SoulKnowledgeRequest } from '../host/soul-knowledge.ts'
 import { SOUL_SELF_SERVICE } from '../engine/service-names.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -154,7 +154,10 @@ export function registerTuiCommand(
           if (!request || typeof request.moduleId !== 'string') throw new Error('导入须指定 moduleId')
           const dir = getModuleDirectory?.(request.moduleId)
           if (!dir) throw new Error('未找到模块：' + request.moduleId)
-          const result = request.expectedRevision === undefined ? previewModuleDataImport(dir, request) : applyModuleDataImport(dir, request)
+          const owner = knowledge?.()
+          if (knowledge && !owner) throw new Error('知识库持久状态不可用')
+          invocation.signal.throwIfAborted()
+          const result = await (owner ? owner.importData(dir, request, invocation.signal) : runModuleDataImport(dir, request))
           return { kind: 'success', text: JSON.stringify(result) }
         } catch (error) {
           return { kind: 'error', text: `数据导入失败：${failureReason(error)}` }
