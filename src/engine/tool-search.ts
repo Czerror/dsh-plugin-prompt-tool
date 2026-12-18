@@ -7,7 +7,7 @@ export const name = 'tool-search'
 export const inject = ['tools']
 
 import { toJsonSchema } from './shared.ts'
-import { type DiscoveryRegistry, renderRows, rankRows, scoreRows, queryTokens } from './discovery.ts'
+import { type DiscoveryRegistry, renderRows, rankRows, scoreRows, queryTokens, unlockName } from './discovery.ts'
 import { toolScopeSnapshot } from './tool-scope.ts'
 import { DISCOVERY_SERVICE } from './service-names.ts'
 
@@ -54,8 +54,7 @@ export function unlockNames(value: unknown) {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
   for (const item of value) {
-    if (typeof item !== 'string') continue
-    const name = item.trim()
+    const name = unlockName(item)
     if (name.length > 0) seen.add(name)
   }
   return [...seen]

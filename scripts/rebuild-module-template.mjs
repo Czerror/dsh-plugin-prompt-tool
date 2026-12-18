@@ -19,7 +19,9 @@ doc.commentBefore = ' dsh-plugin-prompt-tool · 由 pnpm rebuild:module-template
 doc.get('capabilities', true).commentBefore = ` 在工作台「配置能力」中添加工具，例如
  - use: official.filesystem
    tools: [read]
-   audience: main`
+   audience: main
+ 启用工具面收窄示例前，请先添加以下能力
+ - use: plugin.tool-search`
 const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsWith('.yml')).sort().map(file => {
   const template = parseDocument(readFileSync(new URL(`templates/${file}`, root), 'utf8'))
   if (template.errors.length) throw template.errors[0]

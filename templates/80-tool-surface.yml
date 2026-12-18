@@ -1,4 +1,4 @@
-# 使用 discovery: { kind: tools } 时，模块的 modules 需声明 tool-search。
+# 启用规则前，在目标模块的「配置能力」中添加 plugin.tool-search。
 id: tool-surface-resident
 name: 工具面收窄（核心文件与任务集）
 enabled: true
@@ -13,6 +13,13 @@ then:
       - glob
       - grep
       - todo_write
+      - ask_user_question
+      - list_subagent_models
+      - subagent
+      - subagent_fork
+      - list_agents
+      - send_message
+      - wait_agent
       - skill_search
       - skill_load
       - tool_search
