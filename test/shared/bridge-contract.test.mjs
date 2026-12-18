@@ -320,7 +320,7 @@ test('知识库绑定：只授权两处写入，按当前会话建立界线，�
   const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
   const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
-  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { packageModulesDir, userModulesDir } = await import('../../src/host/module-dirs.ts')
   const cwd = tempDir('pt-project-'), other = tempDir('pt-other-'), root = join(home, 'external')
   const { ctx, agent } = await startRuleAgent(t, cwd)
   await ctx.plugin((await import('@deepseek-ai/dsh-storage')).default)
@@ -333,6 +333,7 @@ test('知识库绑定：只授权两处写入，按当前会话建立界线，�
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), 'id: memory-fixture\ncapabilities:\n  - use: plugin.soul-ledger\nrules: []\n')
   restoreModuleRules(dir)
+  await assert.rejects(owner.preview(dir, { moduleId: id, action: 'preview', root: join(packageModulesDir(), 'external-fixture'), write: ['projects'] }, new AbortController().signal), /系统模块目录只读/)
   const bridge = makeHarness({ agents: ctx.agents, sessions: ctx.sessions })
   registerSettingsBridge(bridge.ctx, { knowledge: () => owner, moduleDirectory: subject => subject === id ? dir : '' })
   const handle = bridge.handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.soulKnowledge)
@@ -373,6 +374,8 @@ test('知识库绑定：只授权两处写入，按当前会话建立界线，�
   assert.deepEqual(resume.value.projects, [cwd, other])
   const { projects, histories } = owner.status(dir).binding
   assert.deepEqual(histories.map(row => row.scope), projects.map(row => row.identity))
+  const visible = await owner.withEvidence([{ directory: dir, sessionId }], undefined, () => owner.sources(dir, sessionId))
+  assert.deepEqual(visible.histories, [histories[0]], '切回后只检索原项目的消息')
   assert.equal((await request({ action: 'disable', expectedRevision: resume.value.revision })).value.enabled, false)
 })
 

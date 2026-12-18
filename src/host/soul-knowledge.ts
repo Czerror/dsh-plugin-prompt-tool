@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { canonicalDirectory, directoryKey, revisionOf } from './module-write.ts'
 import { assertModuleSnapshotSource } from './module-install.ts'
+import { packageModulesDir } from './module-dirs.ts'
 import { readNamedModuleMeta } from './module-slices.ts'
 import type { LoadRetrievalSession } from './module-retrieval.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
@@ -74,6 +75,10 @@ export interface ContinuitySource { sourceId: string; sessionId: string; seq: nu
 const protectedPath = (path: string) => path.split('/').some(part => isTimelineSource(part.toLowerCase()) || /^(?:\.soul|\.runtime|SELF(?:\..*)?|AGENTS\.md|CLAUDE\.md|ledger(?:\..*)?|state(?:-.*)?\.json)$/i.test(part))
 function safePath(path: unknown): asserts path is string {
   if (typeof path !== 'string' || !path || path.includes('\\') || path.includes(':') || path.includes('\0') || isAbsolute(path) || path.split('/').some(p => !p || p === '.' || p === '..') || protectedPath(path)) throw new Error('知识库资料范围非法或属于保护区域')
+}
+function assertWritableRoot(physical: string) {
+  const path = relative(realpathSync(packageModulesDir()), physical)
+  if (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)) throw new Error('系统模块目录只读，不能写入知识库')
 }
 function identity(path: string): string {
   const absolute = resolve(path), anchor = parse(absolute).root
@@ -301,6 +306,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const { root, read, write, stamp } = target
     const snapshot = await rootSnapshot(root, check, writeOnly ? write : undefined)
     check()
+    if (!snapshot.identity || write.length) assertWritableRoot(realpathSync(snapshot.identity ? root : dirname(root)))
     if (moduleStamp(directory) !== stamp) throw new Error('来源模块身份已变化，请重新预览确认')
     const byPath = new Map(snapshot.entries.map(entry => [entry.path, entry]))
     const selected = [...new Set(read)].map(path => {
@@ -705,6 +711,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       await verify()
       const path = area + '/soul-publication-' + id + '.md', absolute = join(value.root, path)
       identity(dirname(absolute))
+      assertWritableRoot(value.root)
       try { writeFileSync(absolute, request.text, { flag: 'wx', encoding: 'utf8' }) }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
