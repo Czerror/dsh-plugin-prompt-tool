@@ -287,7 +287,7 @@ export const RULES_EN: Record<keyof typeof RULES_ZH, string> = {
   'rules.enableInstruction': 'Enable this file', 'rules.instructionBody': 'Instruction text',
   'rules.sidebarModules': 'Modules', 'rules.sidebarDiagnostics': 'Diagnostics', 'rules.sidebarRules': 'Rules', 'rules.sidebarHide': 'Hide',
   'rules.moduleSwitchLabel': 'Enable module {name}',
-  'rules.moduleChanging': 'Updating module status…',
+  'rules.moduleChanging': 'Updating module…',
   'rules.moduleFeedback': 'Module operation feedback available',
   'rules.refreshModules': 'Refresh module list',
   'rules.moduleListRefreshFailed': 'The module status was saved, but the list could not refresh.',
