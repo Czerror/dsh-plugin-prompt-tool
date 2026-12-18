@@ -239,7 +239,7 @@ export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, call
       if (existing.by !== caller.sessionId || existing.type !== input.type || existing['概要'] !== summary || details.some(key => existing[key] !== input[key])) throw new Error('同一账本操作身份不能替换内容')
       return { entry: existing }
     }
-    if (input.targetId && rows.some(row => row.targetId === input.targetId && (!allowed || allowed.has(row.id)))) throw new Error('该记录已被取代或失效，请核对后续记录')
+    if (input.targetId && rows.some(row => row.targetId === input.targetId && (isTraceable(row.type) || row.type === 'invalidate'))) throw new Error('账本修订目标不可用，请重新核对')
     if (input.type === 'promise' && rows.findLast(row => row.type === 'lead')?.by !== caller.sessionId) throw new Error('只有最后一条 lead 署名的主导会话可以写 promise')
     const { text: _text, ...fields } = input
     const entry: SoulLedgerEntry = { ...fields, t: new Date().toISOString(), by: caller.sessionId!, '概要': summary, ...(caller.origin ? { origin: { ...caller.origin } } : {}) }

@@ -28,7 +28,7 @@
 
 ## 持续记忆的实际操作
 
-新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity`。已绑定时分别核对项目、启用状态和当前会话是否参与。缺少条件时按 `guidance` 告知用户。旧账由用户逐条授权，仅供主会话查询历史。不得替用户授权或据此补写经历。
+新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity`。未绑定时请用户在主会话中绑定知识库。已绑定时分别核对项目、启用状态和当前会话是否参与。缺少条件时按 `guidance` 告知用户。旧账由用户逐条授权，仅供主会话查询历史。不得替用户授权或据此补写经历。
 
 收到明确长期反馈、做出重要决定或完成事项时，及时用 `soul_ledger action: append` 保存一句话索引。追加时的 `ref` 表示证据出处。登记成功后，取返回的 `reference.entryId` 作为正式条目 ID。若原始记录已保存但登记失败，按返回提示恢复，不重复追加。
 

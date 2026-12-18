@@ -115,8 +115,12 @@ test('账本修订只引用同范围已授权原件，重复操作不能改写�
   assert.throws(() => write(update, 'second', 'project'))
   write(update, 'second')
   const updatedId = readSoulLedger(dir).entries[1].id
+  assert.throws(() => write({ ...update, text: '改为在线安装' }, 'third'))
+  assert.throws(() => write({ type: 'invalidate', targetId, text: '撤回', ref: '复议' }, 'withdraw'))
+  assert.equal(readSoulLedger(dir, {}, allowed).entries[0].supersededBy, undefined)
   allowed.add(updatedId)
   write(update, 'second')
+  write(update, 'second', 'general', 'other')
   assert.throws(() => write({ ...update, topic: '其他' }, 'second'))
   allowed.delete(updatedId)
   assert.throws(() => write(update, 'second', 'general', 'other'))
