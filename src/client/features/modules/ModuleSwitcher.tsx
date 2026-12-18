@@ -158,8 +158,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }, [modules, open, query, status])
   const [creating, setCreating] = useState(false)
   const [publicationRetry, setPublicationRetry] = useState<{ error?: string; run: () => Promise<ModuleActionResult<unknown>> }>()
-  const [refreshRetry, setRefreshRetry] = useState<string>()
-  const [refreshing, setRefreshing] = useState(false)
   const creatingRef = useRef(false)
   const filtersRef = useRef<HTMLDivElement>(null)
   const report = (result: ModuleActionResult<unknown>, success: string, failure: string, retry?: () => Promise<ModuleActionResult<unknown>>): void => {
@@ -169,18 +167,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       store.showNotice('error', result.publication.error ?? t('publication.pending'))
       return
     }
-    setRefreshRetry(result.refreshError === undefined ? undefined : success)
     if (result.refreshError === undefined) store.showNotice('ok', success)
     else store.showNotice('error', t('moduleSwitcher.notice.listRefreshFailed', { status: success }))
-  }
-  const retryRefresh = async (): Promise<void> => {
-    if (refreshing || !refreshRetry) return
-    setRefreshing(true)
-    if (await store.moduleActions.refresh()) {
-      setRefreshRetry(undefined)
-      store.showNotice('ok', refreshRetry)
-    }
-    setRefreshing(false)
   }
 
   const flow = useImportPreviewFlow({
@@ -286,12 +274,15 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }
 
   const deleteTarget = confirmingDelete
+  const retryList = enableState.refreshFailed && !enableState.publication?.pending
   return (
     <>
       {open && <div className={css.collection}>
       <div className={css.header}>
         <h2>{t('rules.sidebarModules')}</h2>
-        <span className={css.switchStatus} role="status">{enableState.busy && t('rules.moduleChanging')}</span>
+        <div className={css.switchStatus} role="status">
+          {retryList ? props.feedback : enableState.busy && t('rules.moduleChanging')}
+        </div>
         <Button icon variant="primary" aria-label={t('moduleSwitcher.new')} data-action-hint="" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}><IconAddOutlineRegular /></Button>
         <Button icon aria-label={t('assetImport.moduleTitle')} data-action-hint="" aria-haspopup="dialog" onClick={() => setImportOpen(true)}><IconUploadOutlineRegular /></Button>
       </div>
@@ -304,12 +295,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
             aria-pressed={option.value === status} onClick={() => setStatus(option.value)}>{option.label}</button>)}
         </div>
       </div>
-      {props.feedback}
-      {refreshRetry && <p role="alert" className={css.warning}>
-        {t('moduleSwitcher.notice.listRefreshFailed', { status: refreshRetry })}
-        <Button icon disabled={refreshing} aria-label={t('rules.refreshModules')} data-action-hint=""
-          onClick={() => { void retryRefresh() }}><IconRefreshOutlineRegular /></Button>
-      </p>}
+      {!retryList && props.feedback}
       {store.meta.moduleWarnings?.map(message => <p key={message} role="alert" className={css.warning}>{message}</p>)}
       {publicationRetry && <PublicationNotice publication={{ pending: true, error: publicationRetry.error }}
         pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
