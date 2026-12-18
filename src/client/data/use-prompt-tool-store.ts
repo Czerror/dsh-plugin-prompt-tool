@@ -380,7 +380,8 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       try {
         if (latest !== draft.latest) return false
         const baseline = draft.baseline
-        await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
+        await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled,
+          body => bridgeCall(t, 'moduleVariables', body, moduleId), t, editorDrafts.rules.get(moduleId))
         if (action === 'clear' && draft.rows === rows) draft.rows = []
         if (draft.baseline && draft.baseline !== baseline && (draft.baseline.publicationPending || openEditors.has(draft))) {
           showPublication(readPublication(draft.baseline), t('store.variablesSaved'))

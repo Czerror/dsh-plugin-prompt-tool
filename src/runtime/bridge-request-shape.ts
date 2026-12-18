@@ -23,7 +23,7 @@ const BRIDGE_REQUEST_FIELDS = {
   rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
   soulKnowledge: { fields: ['action', 'expectedModuleId', 'sessionId', 'expectedRevision', 'root', 'projectDirectory'] },
-  customTools: { fields: ['customTools', 'expectedModuleId', 'refreshOnly'] },
+  customTools: { fields: ['customTools', 'expectedModuleId', 'expectedRevision', 'refreshOnly'] },
   importModulePackage: { fields: [...ASSET_IMPORT_FIELD_KEYS, 'refreshOnly'] },
   assetUpload: { body: 'none' },
   assetRelease: { fields: ['sourceId'] },
@@ -73,6 +73,10 @@ export function assertBridgeRequest(endpoint: string, record: Record<string, unk
   if ('body' in rule) return
   const unknown = Object.keys(record).filter((key) => !rule.fields.includes(key))
   if (unknown.length > 0) throw new TypeError('未知请求字段：' + unknown.join(', '))
+  if (endpoint === BRIDGE_ENDPOINTS.customTools && record.expectedRevision !== undefined
+    && (record.customTools === undefined || typeof record.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(record.expectedRevision))) {
+    throw new TypeError('工具版本仅用于写入自定义工具')
+  }
   if (endpoint !== BRIDGE_ENDPOINTS.moduleCapability) return
   const { action, capabilities, capabilityId, expectedRevision, refreshOnly } = record
   if (refreshOnly !== undefined && typeof refreshOnly !== 'boolean') throw new TypeError('refreshOnly 必须是布尔值')

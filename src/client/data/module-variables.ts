@@ -1,6 +1,7 @@
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { ModuleVariableRevisions, ModuleVariableScope, ModuleVariablesSnapshot } from '../../shared/module-variables.ts'
 import type { BridgeResult } from './bridge-client.ts'
+import type { RulesDraft } from './rule-drafts.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 import { deepEqual } from './dirty-state.ts'
 import { beginLatest, isLatest, refreshOnly, type DraftPublication } from './resource-track.ts'
@@ -150,15 +151,17 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
   request: Request,
   t: PromptToolTranslate,
+  rules?: RulesDraft,
 ): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
   const variables = Object.fromEntries(Object.entries(desired.variables).filter(([key]) => key.trim().length > 0))
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
   if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
+  const settings = baseline.revisions.settings ?? (valuesChanged ? undefined : rules?.revisions?.settings)
   const expectedRevisions = {
     ...(valuesChanged && Object.hasOwn(baseline.revisions, baseline.scope) ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
-    ...(enabledChanged && Object.hasOwn(baseline.revisions, 'settings') ? { settings: baseline.revisions.settings } : {}),
+    ...(enabledChanged && settings !== undefined ? { settings } : {}),
   }
   const result = await request({
     scope: baseline.scope,
@@ -167,22 +170,25 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
   })
   if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
+  if (enabledChanged && rules?.revisions && rules.revisions.settings === settings) {
+    rules.revisions = { ...rules.revisions, settings: result.value.revisions.settings }
+  }
   return accepted({
     scope: baseline.scope,
     variables: valuesChanged ? variables : baseline.variables,
     enabled: enabledChanged ? enabled : baseline.enabled,
-    revisions: { ...baseline.revisions,
+    revisions: { ...result.value.revisions, ...baseline.revisions,
       ...(valuesChanged ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
       ...(enabledChanged ? { settings: result.value.revisions.settings } : {}) },
   }, result.value)
 }
 
 export async function saveVariableRows(moduleId: string, draft: VariablesDraft, rows: VariableRow[], enabled: boolean,
-  request: Request, t: PromptToolTranslate,
+  request: Request, t: PromptToolTranslate, rules?: RulesDraft,
 ): Promise<void> {
   if (!draft.baseline) throw new Error(t('store.modulePending'))
   const { variables, valid } = variableValues(draft, rows)
-  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t)
+  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t, rules)
   draft.baseline = saved.baseline
   draft.savedRows = indexRows(valid)
   draft.error = saved.publicationError ?? ''
