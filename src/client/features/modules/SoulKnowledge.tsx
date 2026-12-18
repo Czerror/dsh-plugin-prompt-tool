@@ -106,7 +106,8 @@ function KnowledgeSettings({ api, moduleId, sessionId, t, disabled }: Props & { 
         {incomplete && <Button variant="primary" aria-disabled={locked} onClick={() => void run('bind', root)}>
           {t(state.enabled ? 'knowledge.complete' : 'knowledge.enable')}
         </Button>}
-        {state.enabled && state.currentProject && <Button variant="outline" aria-disabled={locked} onClick={() => void run('disable')}>{t('knowledge.disable')}</Button>}
+        {state.enabled && state.currentProject && <Button variant="outline" aria-disabled={locked}
+          data-action-hint="" aria-label={t('knowledge.disableLabel')} onClick={() => void run('disable')}>{t('knowledge.disable')}</Button>}
       </div>}
       <form onSubmit={event => {
         event.preventDefault()
