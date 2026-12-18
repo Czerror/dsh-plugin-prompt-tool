@@ -235,6 +235,15 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const retrieval = createModuleRetrievalProvider(host, async id => { await onLoad(id); return { id, snapshotEvents: () => events } }, () => owner)
   const offRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: ['old'] }, { agent, sourceModuleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
+  const child = {}
+  createScope(ctx, child, { parent: agent })
+  assert.equal(ctx.tools.get('module_search', child), undefined, '子代理不继承父代理的检索来源')
+  const searchDescription = () => ctx.tools.get('module_search', agent).description
+  assert.match(searchDescription(), /alice/, 'SELF 未初始化时也能确认检索模块 ID')
+  const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'beta', sourceModuleDir: beta })
+  assert.match(searchDescription(), /beta/)
+  removeBeta()
+  assert.doesNotMatch(searchDescription(), /beta/)
   await new Promise(resolve => setImmediate(resolve))
   let calls = 0
   const call = async (name, args) => (await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'knowledge-' + ++calls, name, arguments: JSON.stringify({ moduleId: 'alice', ...args }) }], agent, signal: new AbortController().signal })).results[0].result

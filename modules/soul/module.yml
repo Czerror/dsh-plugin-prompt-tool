@@ -129,12 +129,8 @@ rules:
     enabled: true
     layer: pre-step
     if:
-      all:
-        - not:
-            tool:
-              name: soul_ledger
-        - tool:
-            name: tool_search
+      tool:
+        name: tool_search
     then:
       - id: inject
         kind: inject-text
@@ -145,7 +141,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 用 soul_ledger 记录重要决定、完成事项或长期反馈。检索模块已授权的资料用 module_search，按命中引用用 module_open 回取。moduleId 取当前运行身份中的来源模块 ID。优先使用已声明的工具。缺少工具时，用 tool_search 的 toolNames 一次申请所需名称，等下一次请求的声明确认后调用。需要操作细节且提供了 module_file_read 时，按授权读取本模块的 assets/tools.md。只有实际记录或回取成功后才能报告成功。
+          text: 需要尚未声明的 Soul 工具时，用 tool_search 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 module_search，按引用用 module_open 回取。用运行身份或 module_search 声明核对实际 moduleId。有 module_file_read 时可按授权查阅 assets/tools.md。按实际结果报告。
 
   - id: soul-tools-unavailable
     name: Soul 工具不可用

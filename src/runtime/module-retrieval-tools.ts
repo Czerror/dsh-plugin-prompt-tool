@@ -9,6 +9,9 @@ import type { LoadRetrievalSession, RetrievalReference } from '../host/module-re
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
+import { importHostPackage } from '../engine/host-package.ts'
+
+const { AgentToolRegistry } = await importHostPackage('@deepseek-ai/dsh-tools/pipeline')
 
 interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
 interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
@@ -20,42 +23,48 @@ interface RetrievalStatus {
   events?: number
 }
 
-function registerModuleRetrievalTools(ctx: Context, retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>): () => void {
-  const tools = ctx.get('tools')
+function registerModuleRetrievalTools(
+  agent: Agent,
+  sourceHint: () => string,
+  retrievalOf: (exec: ToolExecution, moduleId: string | undefined) => ReturnType<typeof createModuleRetrieval>,
+): () => void {
+  const tools = agent.ctx.get('tools')
   if (tools === undefined) throw new Error('检索工具注册需要 tools 服务')
-  const disposers: Array<() => void> = []
-  const dispose = (): void => { for (const off of disposers.splice(0).reverse()) off() }
-  try {
-    disposers.push(tools.register(defineTool({
-        name: MODULE_TOOL_NAMES.search,
-        description: '检索目标模块已授权的文件、账本或会话。默认搜索须提供非空 query，最长 1024 字符。mode=timeline 可省略 query，仅此模式支持 since、until 和 cursor。limit 为 1–50 的整数，默认 20。翻页时保持查询条件和 limit 不变，将 nextCursor 传给 cursor。将命中项的 reference 原样交给 module_open 可读取对应原文。',
-        parameters: { moduleId: MODULE_ID_PARAM, query: { type: 'string' }, mode: { type: 'string', enum: ['search', 'timeline'] }, since: { type: 'string' }, until: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } },
-        output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-        execute: async (args, exec) => {
-          if (Object.keys(args).some(key => !['moduleId', 'query', 'mode', 'since', 'until', 'cursor', 'limit'].includes(key))) throw new Error('检索请求含未知字段')
-          exec.signal?.throwIfAborted()
-          const value = await retrievalOf(exec, args.moduleId).search({ query: args.query, mode: args.mode, since: args.since, until: args.until, cursor: args.cursor, limit: args.limit }, exec.signal)
-          exec.signal?.throwIfAborted()
-          retrievalOf(exec, args.moduleId)
-          return value
-        },
-      })))
-    disposers.push(tools.register(defineTool({
-        name: MODULE_TOOL_NAMES.open,
-        description: '读取 module_search 命中项对应的原文。使用相同的 moduleId，原样传入 reference。每次读取都重新核验来源授权与版本，引用本身不授予访问权限。',
-        parameters: { moduleId: MODULE_ID_PARAM, reference: { type: 'object', additionalProperties: true, required: true } },
-        output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-        execute: async (args, exec) => {
-          if (Object.keys(args).some(key => !['moduleId', 'reference'].includes(key))) throw new Error('回取请求含未知字段')
-          exec.signal?.throwIfAborted()
-          const value = await retrievalOf(exec, args.moduleId).open(args.reference as unknown as RetrievalReference, exec.signal)
-          exec.signal?.throwIfAborted()
-          retrievalOf(exec, args.moduleId)
-          return value
-        },
-      })))
-  } catch (error) { dispose(); throw error }
-  return dispose
+  const registry = new AgentToolRegistry()
+  const search = defineTool({
+    name: MODULE_TOOL_NAMES.search,
+    description: '检索目标模块已授权的文件、账本或会话。默认搜索须提供非空 query，最长 1024 字符。mode=timeline 可省略 query，仅此模式支持 since、until 和 cursor。limit 为 1–50 的整数，默认 20。翻页时保持查询条件和 limit 不变，将 nextCursor 传给 cursor。将命中项的 reference 原样交给 module_open 可读取对应原文。',
+    parameters: { moduleId: MODULE_ID_PARAM, query: { type: 'string' }, mode: { type: 'string', enum: ['search', 'timeline'] }, since: { type: 'string' }, until: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+    execute: async (args, exec) => {
+      if (Object.keys(args).some(key => !['moduleId', 'query', 'mode', 'since', 'until', 'cursor', 'limit'].includes(key))) throw new Error('检索请求含未知字段')
+      exec.signal?.throwIfAborted()
+      const value = await retrievalOf(exec, args.moduleId).search({ query: args.query, mode: args.mode, since: args.since, until: args.until, cursor: args.cursor, limit: args.limit }, exec.signal)
+      exec.signal?.throwIfAborted()
+      retrievalOf(exec, args.moduleId)
+      return value
+    },
+  })
+  registry.register({
+    ...search,
+    get description() { return `${sourceHint()}。${search.description}` },
+  })
+  registry.register(defineTool({
+    name: MODULE_TOOL_NAMES.open,
+    description: '读取 module_search 命中项对应的原文。使用相同的 moduleId，原样传入 reference。每次读取都重新核验来源授权与版本，引用本身不授予访问权限。',
+    parameters: { moduleId: MODULE_ID_PARAM, reference: { type: 'object', additionalProperties: true, required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+    execute: async (args, exec) => {
+      if (Object.keys(args).some(key => !['moduleId', 'reference'].includes(key))) throw new Error('回取请求含未知字段')
+      exec.signal?.throwIfAborted()
+      const value = await retrievalOf(exec, args.moduleId).open(args.reference as unknown as RetrievalReference, exec.signal)
+      exec.signal?.throwIfAborted()
+      retrievalOf(exec, args.moduleId)
+      return value
+    },
+  }))
+  registry.set(agent, [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open])
+  return tools.include(registry)
 }
 
 export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target'>, loadSession?: LoadRetrievalSession,
@@ -66,7 +75,7 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
   type State = { modules: Map<string, Map<symbol, Declaration>>; indexes: Map<string, ReturnType<typeof createModuleRetrieval>>; observations: Map<string, RetrievalStatus>; dispose: () => void }
   const agents = new WeakMap<Agent, State>()
   const moduleStates = new Map<string, Set<State>>()
-  const declarationOf = (state: State, moduleId: string) => [...(state.modules.get(moduleId)?.values() ?? [])].at(-1)
+  const declarationOf = (modules: State['modules'], moduleId: string) => [...(modules.get(moduleId)?.values() ?? [])].at(-1)
   const invalidate = (state: State, moduleId: string): void => {
     const previous = state.observations.get(moduleId)
     state.observations.set(moduleId, { ...previous, state: previous ? 'stale' : 'unbuilt' })
@@ -75,7 +84,7 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
     let retrieval = state.indexes.get(moduleId)
     if (retrieval === undefined) {
       retrieval = createModuleRetrieval(() => {
-        const current = [...(state.modules.get(moduleId)?.values() ?? [])].at(-1)
+        const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
         const owner = knowledge?.(), bound = owner?.status(current.dir).state !== 'unbound' && owner !== undefined
@@ -101,12 +110,12 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
           } : undefined,
           fileAllowed: owner ? (path: string) => { try { owner.assertFile(current.dir, resolveModuleReadPath(current.dir, path, ['assets', 'data'], { allowRootMemory: true }), agent.session.id); return true } catch { return false } } : undefined }
       }, (id, signal) => {
-        const current = [...(state.modules.get(moduleId)?.values() ?? [])].at(-1)
+        const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
         return owner && owner.status(current.dir).state !== 'unbound' ? owner.readEvidence(id, signal) : loadSession?.(id, signal) ?? Promise.resolve(undefined)
       }, async (callback, signal) => {
-        const current = [...(state.modules.get(moduleId)?.values() ?? [])].at(-1)
+        const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
         return owner && owner.status(current.dir).state !== 'unbound'
@@ -134,13 +143,13 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
       signal?.throwIfAborted()
       const state = agents.get(agent)
       if (!state?.modules.has(moduleId)) throw new Error('检索模块未授权')
-      const declaration = declarationOf(state, moduleId)
+      const declaration = declarationOf(state.modules, moduleId)
       const observation: RetrievalStatus = { ...state.observations.get(moduleId), state: 'refreshing' }
       state.observations.set(moduleId, observation)
       try {
         const result = await retrievalFor(state, moduleId, agent).refresh(signal)
         signal?.throwIfAborted()
-        if (agents.get(agent) !== state || declarationOf(state, moduleId) !== declaration) throw new Error('检索来源声明已变化或未授权')
+        if (agents.get(agent) !== state || declarationOf(state.modules, moduleId) !== declaration) throw new Error('检索来源声明已变化或未授权')
         if (state.observations.get(moduleId) !== observation) throw new Error('检索来源状态已变化，请重新刷新')
         state.observations.set(moduleId, { ...result, observedAt: new Date().toISOString() })
         return result
@@ -162,13 +171,12 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
         const modules = new Map<string, Map<symbol, Declaration>>()
         const indexes = new Map<string, ReturnType<typeof createModuleRetrieval>>()
         const observations = new Map<string, RetrievalStatus>()
-        const dispose = registerModuleRetrievalTools(agent.ctx, (exec, moduleId) => {
+        const sourceHint = () => `当前 Agent 已挂载的检索模块 moduleId：${[...modules.keys()].join('、')}`
+        const dispose = registerModuleRetrievalTools(agent, sourceHint, (exec, moduleId) => {
           if (exec.agent !== agent) throw new Error('检索 Agent 未授权')
           const id = moduleId?.trim() ?? ''
-          const declaration = [...(modules.get(id)?.values() ?? [])].at(-1)
-          if (!declaration) {
-            throw new Error(`检索模块未授权。当前 Agent 已挂载的检索模块 moduleId：${[...modules.keys()].join('、')}`)
-          }
+          const declaration = declarationOf(modules, id)
+          if (!declaration) throw new Error(`检索模块未授权。${sourceHint()}`)
           const target = host.target(exec, id)
           if (target.id !== id || declaration.dir !== target.dir) throw new Error('检索模块未授权')
           return retrievalFor({ modules, indexes }, target.id, agent)
