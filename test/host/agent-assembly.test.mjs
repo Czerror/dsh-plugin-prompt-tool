@@ -599,6 +599,11 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   await assert.rejects(h.runtime.refresh('isolated-healthy'), /templateFile/)
   await assert.rejects(h.runtime.refresh('isolated-broken'), /templateFile/)
   assert.deepEqual(h.runtime.publicationFailures().map(failure => failure.moduleId), ['isolated-healthy'], '只标记模板损坏的模块')
+  await Promise.all([
+    h.runtime.refreshModule('isolated-broken'),
+    h.runtime.refreshModule('isolated-broken'),
+    assert.rejects(h.runtime.refreshModule('isolated-healthy'), /templateFile/, '合批中的后续请求也收到自己模块的错误'),
+  ])
   await h.runtime.refreshModule('isolated-broken')
   await h.runtime.refreshModule('isolated-broken', readModuleRules(invalid).definitionRevision)
   await assert.rejects(h.runtime.refreshModule('isolated-healthy', readModuleRules(healthy).definitionRevision), /templateFile/)
