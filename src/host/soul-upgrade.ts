@@ -14,12 +14,17 @@ import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
 
 const ASSET_BASELINES: Record<string, readonly string[]> = {
+  'assets/manifest.yml': [
+    '0f6ff75d2837be778948a5f0e8ff2e3d4bcbf60e3031214b1694984e19dcfda1',
+  ],
   'assets/tools.md': [
+    '22acf59ef81d3eae413b3885d61b095c125fae629d339f131a1e41bf0074bb71',
     '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
   ],
   'assets/ledger.md': [
+    '4ba3d9b2bf891d241c6e5feb20280aef9f60f08dc348131f3098425ecf643f38',
     '61ba3a7e5254fce4531c0c57fae43105ecea44407c3818a4d2221700999c6928',
     'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
     '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',

@@ -83,10 +83,14 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           const owner = knowledge()
           if (!owner) throw new Error('知识来源授权持久状态不可用')
           if (owner.status(target.dir).state !== 'unbound') {
-            return owner.withEvidence([{ directory: target.dir, sessionId: exec.agent?.session.id ?? '' }], exec.signal, () => {
-              const records = owner.records(target.dir, exec.agent?.session.id ?? '')
-              if (!records.length) throw new Error('旧账本待归类，无受控账本来源')
-              const allowed = new Set(records.map(row => row.entryId))
+            const session = exec.agent?.session
+            if (!session) throw new Error('读取受控账本需要真实会话')
+            return owner.withEvidence([{ directory: target.dir, sessionId: session.id }], exec.signal, () => {
+              const allowed = new Set(owner.records(target.dir, session.id).map(row => row.entryId))
+              if ((input.view ?? 'history') === 'history' && session.header.origin !== 'subagent' && !session.header.delegationDepth) {
+                for (const id of owner.legacyIds(target.dir, session.id)) allowed.add(id)
+              }
+              if (!allowed.size) throw new Error('旧账本待归类，无受控账本来源')
               return readSoulLedger(target.dir, input, allowed)
             })
           }

@@ -42,11 +42,15 @@
 
 核对预览后，在原请求中加 `expectedRevision`，值取返回的 `revision`。只补齐 `data/` 缺失项，保留来源和冲突目标。旧名 `02-墨.jsonl` 导入为 `02-soul.jsonl`，目标已有旧账本时先核对迁移。按模块清单初始化时，用 `"initialize":true` 替换来源目录和文件列表。
 
+Soul 新装只补齐 `AGENTS.md` 和 `SELF.src.md`，首次正式记账时创建账本。新模板不再预建或默认扫描旧版编号目录。已有文件和显式检索路径保留。复制旧资料到新模块后，按需指定要检索的文本路径。
+
 ## 知识库授权与撤权
 
 默认未接入。在主会话中打开模块的 **配置能力 → 记忆账本 → 绑定外部知识库**。点「选择目录并绑定」选定目录，或输入绝对路径后点「绑定」。这一步立即授权写入 `general/` 和 `projects/`，将当前工作目录设为项目，并为该模块开启持续记忆。辅助整理可能消耗模型额度。已有资料不会自动获得读取授权。
 
 同一会话可以添加多个项目，每次只选一个。切换后，新记录归入所选项目，原记录保留原归属。检索只使用当前项目和通用范围内已授权的资料。原始账本和 SELF 源文件仍保存在模块的 `data/` 目录，外部知识库存放整理后发布的内容。
+
+已绑定但未参与时，在目标主会话核对工作目录，点「按工作目录启用」或「按工作目录补全配置」。也可执行 `/prompt-tool knowledge {"moduleId":"soul","action":"status"}`，按 `continuity.nextAction` 选择项目或启用，核对 `enabled`、`hasProject` 和 `participating`。生效界线之后的新消息才能作为新记录的自动来源。
 
 单独选择授权范围、登记旧资料或管理学习时，使用 `/prompt-tool knowledge`，每次指定 `moduleId` 和 `action`。
 
@@ -60,6 +64,20 @@
 4. 在已绑定项目的会话中用 `enable` 开始持续记忆。无法读取当前会话时会拒绝启用。开关作用于来源模块，同项目的后续会话可自动参与，子任务继承派发范围。每个会话只自动处理参与后的新材料，旧资料需另行登记。辅助整理可能调用会话模型并消耗额度。`disable` 停止新处理，保留原文和已授权查询。
 5. 用 `revoke` 加 `sourceId` 撤权。相关摘要与学习停止注入，原文保留，已投递内容无法收回。
 6. 符合条件的明确长期反馈或证据充分且评估通过的推断可自动采纳。核心与锁定项须用户确认。用 `learning-list` 查看学习记录，以条目 ID 作 `sourceId`，用 `learning-confirm` 确认、`learning-withdraw` 撤回或 `learning-forget` 停用条目及其后续依赖。
+
+### 逐条授权旧账
+
+绑定知识库后，缺少受控来源的旧账默认待归类。用户在主会话查看原件后，选择只让当前项目查阅（`project`）或允许跨项目查阅（`general`）。项目授权前先选定项目。将以下命令中的模块 ID、条目 ID 和版本换成实际值。
+
+```text
+/prompt-tool knowledge {"moduleId":"soul","action":"legacy-list","limit":10}
+/prompt-tool knowledge {"moduleId":"soul","action":"legacy-preview","entryId":"条目ID","scope":"project"}
+/prompt-tool knowledge {"moduleId":"soul","action":"legacy-confirm","entryId":"条目ID","scope":"project","expectedRevision":"预览返回的expectedRevision"}
+```
+
+列表中 `entries[].id` 为条目 ID，`scopes` 显示通用及当前项目的有效授权。有下一页时保持 `limit`，将 `nextCursor` 传给 `cursor`。确认时保持预览的条目、范围和会话不变。撤权用 `legacy-revoke`，指定同一 `entryId` 和 `scope`，将最新列表的 `revision` 作为 `expectedRevision`。
+
+主会话通过 `soul_ledger` 的 `list` 查阅已授权历史。授权不重写原行，不补造会话来源，也不会把旧账自动加入待办、交接、学习或整理。已交付给会话的内容不会因撤权消失。
 
 ## 升级与降级
 
