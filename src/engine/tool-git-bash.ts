@@ -1,5 +1,5 @@
 import { access } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { pluginContracts } from './capabilities/options.ts'
@@ -113,10 +113,12 @@ export function apply(ctx: Context, config: unknown) {
         additionalProperties: false,
         properties: {
           text: { type: 'string' },
+          cwd: { type: 'string' },
         },
-        required: ['text'],
+        required: ['text', 'cwd'],
       },
       render: (_args, value: { text: string }) => [{ type: 'text', text: value.text }],
+      presentationMeta: (_args, value: { cwd: string }) => ({ cwd: value.cwd }),
     },
     async execute(args: { command: string; workdir?: string }, exec) {
       const shell = await resolveShell(exec?.signal)
@@ -124,7 +126,7 @@ export function apply(ctx: Context, config: unknown) {
       const requested = typeof args.workdir === 'string' && args.workdir.length > 0
         ? args.workdir
         : sessionCwd
-      const workdir = normalizeGitBashWorkdir(requested)
+      let workdir = normalizeGitBashWorkdir(requested)
 
       const spawnOnce = (cwd: string) => ctx.subprocess.spawn({
         argv: [shell, '-c', args.command],
@@ -150,7 +152,7 @@ export function apply(ctx: Context, config: unknown) {
 
       let handle: SubprocessHandle
       let outcome
-      let usedFallback = false
+      let note = ''
       try {
         try {
           if (workdir === undefined) throw new Error('no workdir or session cwd; refusing to use the host process directory')
@@ -164,9 +166,10 @@ export function apply(ctx: Context, config: unknown) {
             && fallback !== workdir
             && isWorkdirEnoent(error)
           ) {
-            usedFallback = true
+            workdir = fallback
+            note = `[tool-git-bash] workdir ${requested} was unusable (ENOENT); fell back to session cwd\n`
             try {
-              handle = spawnOnce(fallback)
+              handle = spawnOnce(workdir)
               outcome = await handle.done
             } catch (retryError) {
               throw new Error(`bash spawn failed: ${String(retryError)}`)
@@ -182,9 +185,6 @@ export function apply(ctx: Context, config: unknown) {
           stderr = handle.collected.stderr!.readFrom(0).text
         } catch {
         }
-        const note = usedFallback
-          ? `[tool-git-bash] workdir ${requested} was unusable (ENOENT); fell back to session cwd\n`
-          : ''
         const text = [stdout, stderr].filter((part) => part.length > 0).join('\n')
         const tail = note + (text.length > 0 ? text : `exit code: ${outcome.exitCode} (no output)`)
         if (timedOut) {
@@ -197,7 +197,7 @@ export function apply(ctx: Context, config: unknown) {
         if (outcome.exitCode !== 0) {
           throw new Error(tail)
         }
-        return { text: tail }
+        return { text: tail, cwd: resolve(workdir) }
       } finally {
         clearTimeout(timer)
         exec?.signal?.removeEventListener('abort', onExecAbort)
