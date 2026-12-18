@@ -89,6 +89,7 @@ export interface NoticePort {
 }
 
 export interface ModelsPort {
+  loadModels: () => Promise<void>
   ensureModelReasoning: (provider: string, model: string) => void
   modelCatalog: Record<string, string[]>
   modelReasoning: Record<string, ModelReasoningView>

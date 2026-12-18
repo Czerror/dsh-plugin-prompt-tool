@@ -229,27 +229,35 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
 
   let refreshModels = false
+  let modelLoad = 0
+  let modelsLoading = false
   const loadModels = async (): Promise<void> => {
+    if (modelsLoading && !refreshModels) return
+    const sequence = ++modelLoad
+    modelsLoading = true
     const request = bridgeCall(t, 'models', refreshModels ? { refresh: true } : undefined)
     refreshModels = false
     const res = await request
-    if (!disposed && res.ok) setModelCatalog(res.value.modelCatalog ?? {})
+    if (disposed || sequence !== modelLoad) return
+    modelsLoading = false
+    if (!res.ok) return
+    reasoningRequested.clear()
+    modelCatalog = res.value.modelCatalog
+    modelReasoning = {}
+    invalidate()
   }
 
   const reasoningRequested = new Set<string>()
-  function setModelCatalog(catalog: Record<string, string[]>) {
-    reasoningRequested.clear()
-    modelCatalog = catalog
-    invalidate()
-  }
   const ensureModelReasoning = (provider: string, model: string): void => {
     if (provider.length === 0 || model.length === 0) return
     const key = modelChoiceValue(provider, model)
     if (reasoningRequested.has(key)) return
     reasoningRequested.add(key)
+    const catalog = modelCatalog
     void (async () => {
       const res = await bridgeCall(t, 'modelReasoning', { provider, model })
-      if (!res.ok) return
+      if (disposed || catalog !== modelCatalog) return
+      if (!res.ok) { reasoningRequested.delete(key); return }
       modelReasoning = { ...modelReasoning, [key]: res.value.reasoning }
       invalidate()
     })()
@@ -284,7 +292,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         }
         if (previousDraftVersion !== draftVersion) return
         hostDefaultModel = boot.hostDefaultModel
-        setModelCatalog(boot.modelCatalog ?? {})
+        if (hasLoaded && !deepEqual(modelCatalog, boot.modelCatalog)) void loadModels()
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.reloadModules()
         for (const moduleId of variablesScopes.keys()) {
@@ -533,6 +541,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       loading,
       modelCatalog,
       modelReasoning,
+      loadModels,
       ensureModelReasoning,
       hostDefaultModel,
       instructionsFor,
