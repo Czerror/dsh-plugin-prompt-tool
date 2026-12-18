@@ -11,7 +11,7 @@ interface ModuleConfigOrderState {
   snapshot?: ModuleConfigOrderSnapshot
   configs: PromptConfigDraft[]
   busy: boolean
-  error: string
+  error?: { kind: 'read' | 'save'; message: string }
   publication?: { pending: boolean; error?: string }
 }
 
@@ -35,7 +35,7 @@ interface ModuleConfigOrderSession {
   dispose(): void
 }
 
-const emptyState = (): ModuleConfigOrderState => ({ configs: [], busy: false, error: '' })
+const emptyState = (): ModuleConfigOrderState => ({ configs: [], busy: false })
 
 function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConfigOrderSession {
   let state = emptyState()
@@ -56,12 +56,12 @@ function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConf
       commit({
         snapshot: result.value,
         configs: moduleOrderConfigs(result.value.entries),
-        ...(keepError ? {} : { error: '' }),
+        ...(keepError ? {} : { error: undefined }),
       })
       return true
     } catch (cause) {
       if (request !== generation) return false
-      commit({ error: runtime.t('moduleOrder.readFailed', { reason: errorMessage(cause) }) })
+      commit({ error: { kind: 'read', message: errorMessage(cause) } })
       return false
     }
   }
@@ -98,7 +98,7 @@ function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConf
       commit({
         snapshot: result.value,
         configs: moduleOrderConfigs(result.value.entries),
-        error: refreshed === false ? runtime.t('moduleOrder.refreshFailed') : '',
+        error: refreshed === false ? { kind: 'save', message: runtime.t('moduleOrder.refreshFailed') } : undefined,
         publication: readPublication(result.value),
         busy: false,
       })
@@ -106,7 +106,7 @@ function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConf
     } catch (cause) {
       if (request !== generation) return false
       busy = false
-      commit({ busy: false, error: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) })
+      commit({ busy: false, error: { kind: 'save', message: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) } })
       await read(true)
       return false
     }
@@ -125,11 +125,11 @@ function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConf
         snapshot: result.value,
         configs: moduleOrderConfigs(result.value.entries),
         publication,
-        ...(publication.error === undefined ? { error: '' } : {}),
+        ...(publication.error === undefined ? { error: undefined } : {}),
       })
       return !publication.pending
     } catch (cause) {
-      if (request === generation) commit({ error: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) })
+      if (request === generation) commit({ error: { kind: 'save', message: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) } })
       return false
     } finally {
       if (request === generation) { busy = false; commit({ busy: false }) }
@@ -146,7 +146,7 @@ function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConf
     load,
     save,
     retryPublication,
-    reset() { invalidate(); commit({ snapshot: undefined, configs: [], busy: false, error: '', publication: undefined }) },
+    reset() { invalidate(); commit({ snapshot: undefined, configs: [], busy: false, error: undefined, publication: undefined }) },
     dispose() { invalidate() },
   }
 }

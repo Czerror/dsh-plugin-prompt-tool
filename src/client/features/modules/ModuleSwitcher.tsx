@@ -280,7 +280,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       {open && <div className={css.collection}>
       <div className={css.header}>
         <h2>{t('rules.sidebarModules')}</h2>
-        <div className={css.switchStatus} role="status">
+        <div className={styles.listStatus} role="status">
           {retryList ? props.feedback : enableState.busy && t('rules.moduleChanging')}
         </div>
         <Button icon variant="primary" aria-label={t('moduleSwitcher.new')} data-action-hint="" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}><IconAddOutlineRegular /></Button>

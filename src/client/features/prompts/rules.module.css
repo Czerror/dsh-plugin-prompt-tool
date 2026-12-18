@@ -378,7 +378,9 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleDetail > button { align-self: flex-start; }
 .workspaceHeading { margin: 0; font: 500 14px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .ruleListHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.ruleListHeader .workspaceHeading { flex: 1; min-inline-size: 0; }
+.ruleListHeader .workspaceHeading { min-inline-size: 0; }
+.ruleListHeader:has([role=alert]) .workspaceHeading { max-inline-size: 40%; }
+.ruleListHeader [role=alert]:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .moduleFilter {
   display: inline-flex; align-items: center; gap: 6px; max-inline-size: 100%; min-block-size: 28px;
   padding: 2px 6px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill);
@@ -419,7 +421,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .ruleListPane input[type=search], .canvasLibrary input[type=search] { height: 32px; padding-inline-end: 8px; border-radius: var(--dsw-radius-sm, 8px); }
 .ruleListPane input[type=search]:not(:focus), .canvasLibrary input[type=search]:not(:focus) { background: var(--pt-fill); border-color: var(--pt-border); }
-.ruleFailureDetails { overflow-wrap: anywhere; }
 .ruleFilters .ruleLayerFilter {
   min-inline-size: 0;
   min-block-size: 32px;

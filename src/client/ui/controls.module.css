@@ -502,6 +502,11 @@
 
 .menuSelectChevron { flex: none; }
 
+.listStatus { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pt-muted); }
+.listStatus > div { display: flex; align-items: center; gap: 4px; }
+.listStatus p { margin: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.listStatus button { flex: none; }
+
 .segmentedFilter { display: inline-flex; align-items: center; flex: none; gap: 2px; box-sizing: border-box; min-block-size: 30px; padding: 3px; border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-fill); }
 .segmentedFilter > button { min-block-size: 24px; padding: 2px 7px; border: 0; border-radius: var(--dsw-radius-xs, 4px); background: transparent; color: var(--pt-muted); font: 500 12px/18px system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
 .segmentedFilter > button:hover:not(:disabled, [aria-disabled=true], [aria-pressed=true]) { background: var(--dsw-alias-interactive-bg-hover); color: var(--pt-text); }
