@@ -1,7 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { PromptAssembly, PromptPresentation, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
-import type { WarnOnce } from '../shared.ts'
 import { record } from '../registry/definitions.ts'
 import type { Action, BindAction } from './shared.ts'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -12,7 +11,7 @@ import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-str
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
-import { UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
+import { type DiscoveryUnlock, UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
 import { mcpToolOwner, officialMcpServer } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
@@ -32,7 +31,7 @@ interface Gate {
 function parseDiscovery(action: Action, label: string, plugin: string) {
   const discovery = action.discovery
   if (discovery === undefined) return undefined
-  if (!record(discovery)) throw new TypeError(`${plugin}: ${label}.discovery must be an object — { kind, tool?, key? }`)
+  if (!record(discovery)) throw new TypeError(`${plugin}: ${label}.discovery must be an object — { kind, tool?, key?, releaseIdle? }`)
   const kind = discovery.kind
   if (typeof kind !== 'string' || kind.length === 0) {
     throw new TypeError(`${plugin}: ${label}.discovery.kind is required`)
@@ -64,14 +63,16 @@ interface UnlockState {
   turn?: { id: number; user: boolean; used: Set<string> }
 }
 
-function fillUnlocked(state: UnlockState, session: Agent['session'], offset: number, tool: string, key: string, releaseIdle: boolean, warnOnce: WarnOnce, plugin: string, label: string, candidates?: Names, limit = Infinity) {
+function fillUnlocked(state: UnlockState, session: Agent['session'], offset: number,
+  { tool, key }: DiscoveryUnlock, releaseIdle: boolean, onError: (error: unknown) => void,
+  candidates?: Names, limit = Infinity) {
   const into = state.names
   into.add(tool)
   let events
   try {
     events = offset === 0 ? historyEvents(session) : session.snapshotEvents(offset as typeof session.seq)
   } catch (error) {
-    warnOnce(`${plugin}: tool-visibility action ${label}: reading session events for discovery failed: ${actionFailure(error)}`)
+    onError(error)
     return 'unavailable'
   }
   for (const event of events) {
@@ -136,6 +137,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
   }
 
   return (mountCtx, { warnOnce, on, collect, onMiss, standalone }) => {
+    const onReadError = (error: unknown) => warnOnce(`${plugin}: tool-visibility action ${label}: reading session events for discovery failed: ${actionFailure(error)}`)
     const recovered = new WeakMap<object, UnlockState & { tool: string; key: string; end: number; candidates?: Names }>()
     const prepared = new WeakMap<object, Gate["blocks"]>()
     if (standalone) collect(installStandaloneToolWire(mountCtx))
@@ -223,11 +225,11 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
           let state: UnlockState = reuse ? previous : { names: new Set() }
           const offset = reuse ? previous.end : 0
           let read = reuse && offset === end ? 'ok'
-            : fillUnlocked(state, session!, offset, unlock.tool, unlock.key, discovery.releaseIdle, warnOnce, plugin, label, candidates, MAX_RECOVERED_NAMES)
+            : fillUnlocked(state, session!, offset, unlock, discovery.releaseIdle, onReadError, candidates, MAX_RECOVERED_NAMES)
           if (read === 'overflow') {
             candidates = available
             state = { names: new Set() }
-            read = fillUnlocked(state, session!, 0, unlock.tool, unlock.key, discovery.releaseIdle, warnOnce, plugin, label, candidates)
+            read = fillUnlocked(state, session!, 0, unlock, discovery.releaseIdle, onReadError, candidates)
           }
           const { names, turn } = state
           if (session && end !== undefined && Number.isSafeInteger(end)) {

@@ -74,7 +74,7 @@ export function renderMatches(scored: ReturnType<typeof scoreTools>, query: stri
     noun: 'tools',
     emptyText: `No visible tools matched "${query}". Try a different keyword.`,
     lineOf: ({ schema, name, exact }) => {
-      const summary = schema.description.split('\n')[0]!.slice(0, DESC_LIMIT)
+      const summary = String(schema.description ?? '').split('\n')[0]!.slice(0, DESC_LIMIT)
       const route = 'loader' in schema ? schema.loaded ? ' (declared)' : ` → ${schema.loader} ${JSON.stringify({ tools: [schema.raw] })}` : ''
       return `- ${name}${exact ? ' (exact)' : ''}${route}: ${summary}`
     },
@@ -144,7 +144,7 @@ export function createUnlockToolsDefinition(ctx: Context, options: {
           'Check the next model request for declarations (tools:sdk in PTC). This receipt grants no permissions.')
         const declared = new Set([...available].filter(name => step?.projected?.has(name)))
         const route = opsRoute(declared)
-        if (route && (query || requested.some(name => name.startsWith('ops_') && !declared.has(name)))) lines.push(route)
+        if (route && (query || requested.some(name => name.startsWith('ops_') && !declared.has(name) && !step?.deniesRequest?.(name)))) lines.push(route)
         if (!query && requested.length) return { text: lines.join('\n') }
         schemas = catalog.visible.filter(tool => !tool.name.startsWith('mcp__') && !step?.deniesRequest?.(tool.name))
         for (const item of mcpCandidates(step, catalog.visible)) schemas.push(item)
