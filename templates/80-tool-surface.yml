@@ -1,4 +1,5 @@
-# 启用规则前，在目标模块的「配置能力」中添加 plugin.tool-search。
+# 由 pnpm rebuild:module-template 从 tool-surface 生成。启用前添加 plugin.tool-search。
+
 id: tool-surface-resident
 name: 工具面收窄（核心文件与任务集）
 enabled: true
@@ -22,7 +23,9 @@ then:
       - wait_agent
       - skill_search
       - skill_load
-      - tool_search
+      - unlock_tools
+      # 平台各自的 bash 名，以及 dsh-ops 会替换官方工具、按需发布的全部公开名；
+      # 没装该插件的部署里 ops_* 缺席，惰性缺项不影响收窄。
       - bash
       - ops_bash
       - ops_read_files
@@ -47,7 +50,7 @@ then:
       - ops_discover_tool
       - ops_tool_info
       - ops_status
-    discovery: { kind: tools }
+    discovery: { kind: tools, releaseIdle: true }
     requireMatch: true
   - if:
       count:
@@ -62,6 +65,6 @@ then:
           fill: tool-catalog
           position: after-all
           dedupe: session
-          text: 常驻工具：{{RESIDENT_TOOLS}}。优先使用当前已声明的工具。缺少非 MCP 工具时，已知准确名称就用 {{DISCOVERY_TOOL}} 的 toolNames 一次申请所需工具，名称不明才用 query 查找。按需 MCP 工具使用对应服务器的官方加载器。搜索和申请均不授予权限。下一次模型请求中核对更新后的声明（PTC 为 tools:sdk），再调用新工具。按实际结果确认任务完成。
+          text: 常驻工具有 {{RESIDENT_TOOLS}}。优先使用已声明的工具。用 {{DISCOVERY_TOOL}} 的 query 查找工具，toolNames 批量申请普通工具。MCP 使用对应服务器的加载器，OPS 专项工具使用当前声明的 OPS 发现或加载入口。下一步核对声明（PTC 查看 tools:sdk），按实际调用结果确认完成。
           params:
             action: narrow-tools

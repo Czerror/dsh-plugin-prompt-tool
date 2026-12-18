@@ -12,7 +12,7 @@ import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-str
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
-import { UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
+import { LEGACY_TOOL_SEARCH, UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, discoveryName, unlockName } from '../discovery.ts'
 import { mcpToolOwner } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
@@ -92,7 +92,7 @@ function fillUnlocked(state: UnlockState, session: Agent['session'], offset: num
     }
     if (!TOOL_INVOCATION_EVENT_TYPES.includes(event.type) || typeof data.name !== 'string') continue
     if (state.turn && into.has(data.name)) state.turn.used.add(data.name)
-    if (data.name !== tool) continue
+    if (data.name !== tool && discoveryName(data.name) !== tool) continue
     const raw = data.arguments
     let parsed
     try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { continue }
@@ -137,6 +137,8 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     throw new TypeError(`${plugin}: ${label}.discovery requires allow — 解锁只对白名单有意义`)
   }
   const mask = createMask(action, label, plugin)
+  if (mask.allow?.has(LEGACY_TOOL_SEARCH)) mask.allow.add(UNLOCK_TOOLS)
+  if (mask.deny?.has(LEGACY_TOOL_SEARCH)) mask.deny.add(UNLOCK_TOOLS)
   if (mask.requireMatch && mask.allow === undefined) {
     throw new TypeError(`${plugin}: ${label}.requireMatch only applies to allow — deny lists have no required names`)
   }
@@ -169,7 +171,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
                 ? 'use a static allow entry or configure its server for official on-demand loading'
                 : discovery === undefined
                 ? 'the allow list is the only path; this action has no discovery source'
-                : `unlock it with tool_search({"toolNames":[${JSON.stringify(toolName)}]}); the gate allows unlocked tools from the next request on`
+                : `request it with ${UNLOCK_TOOLS}({"toolNames":[${JSON.stringify(toolName)}]}) and check the next request`
               return `${label}: tool ${JSON.stringify(toolName)} is not allowed by tool-visibility; ${hint}`
             }
             const loaderOwner = state.loaders?.get(toolName)
@@ -213,7 +215,8 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         if (unlock === undefined) {
           warnOnce(`${plugin}: tool-visibility action ${label}: discovery adapter "${discovery.kind}" is not registered for this agent — unlock recovery skipped`)
         } else {
-          if (discovery.tool !== undefined && discovery.tool !== unlock.tool) {
+          if (step) step.discoveryTool = unlock.tool
+          if (discovery.tool !== undefined && discoveryName(discovery.tool) !== unlock.tool) {
             warnOnce(`${plugin}: tool-visibility action ${label}: discovery.tool ${JSON.stringify(discovery.tool)} does not match the "${discovery.kind}" adapter tool ${JSON.stringify(unlock.tool)}`)
           }
           if (discovery.key !== undefined && discovery.key !== unlock.key) {
@@ -274,6 +277,9 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
       if (step !== undefined) {
         if (step === null) throw new TypeError('ambiguous tool step')
         const previous = step.blocksTool
+        const denied = step.deniesRequest
+        step.deniesRequest = name => denied?.(name) === true || mask.deny?.has(name) === true
+          || (discovery === undefined && blocks(name) && !name.startsWith('mcp__'))
         step.blocksTool = (name, exec) => {
           if (previous?.(name, exec)) return true
           if (!blocks(name)) return false

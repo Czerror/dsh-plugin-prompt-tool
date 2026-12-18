@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 const ASSET_BASELINES: Record<string, readonly string[]> = {
   'assets/tools.md': [
+    '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
   ],

@@ -99,7 +99,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const pair = ['skill_load', 'skill_search']
   const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
   assert.equal(state(), 'waiting')
-  assert.ok(root.tools.get('tool_search', main))
+  assert.ok(root.tools.get('unlock_tools', main))
   const service = await root.plugin(SkillRegistry)
   root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
   await runtime.settled()
@@ -284,11 +284,11 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
   root.tools.include(tools)
   tools.set(agent, ['sample_read', 'samplex_read'])
   const search = async (name, query) => (await root.tools.get(name, agent).execute({ query }, { agent })).text
-  const suggestion = await search('tool_search', 'sample_list')
+  const suggestion = await search('unlock_tools', 'sample_list')
   assert.match(suggestion, /sample_read/)
   assert.doesNotMatch(suggestion, /sample_edit|samplex_read/)
   tools.set(agent, ['sample_edit'])
-  assert.doesNotMatch(await search('tool_search', 'sample_list'), /sample_read/)
+  assert.doesNotMatch(await search('unlock_tools', 'sample_list'), /sample_read/)
   root.skills.register({ name: 'topic-probe', source: 'runtime', description: 'Overview\nSecond detail',
     whenToUse: 'Special occasion', content: 'Body only' })
   assert.match(await search('skill_search', 'detail'), /Second detail/)
@@ -310,11 +310,19 @@ test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 
   })
   const names = async step => (await assemble(agent, step)).tools.map(tool => tool.name).sort()
   const step = ToolStep.capture(root.tools, agent)
-  assert.deepEqual(await names(step), ['tool_search'])
+  assert.deepEqual(await names(step), ['unlock_tools'])
   const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
+  const feedback = await root.tools.get('unlock_tools', agent).execute({
+    toolNames: [...args.toolNames, 'unlock_tools', 'missing'],
+  }, { agent, toolStep: step })
+  assert.match(feedback.text, /Unlock requested: sample\./)
+  assert.match(feedback.text, /Blocked by visibility rules: blocked/)
+  assert.match(feedback.text, /Already declared: unlock_tools/)
+  assert.match(feedback.text, /Not found in the current catalog: missing/)
+  assert.equal(root.tools.get('tool_search', agent), undefined)
   agent.session.append('tool/ptc-dispatch', { name: 'tool_search', arguments: args })
-  assert.deepEqual(await names(step), ['tool_search'])
-  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'tool_search'])
+  assert.deepEqual(await names(step), ['unlock_tools'])
+  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
 })
 
 test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
@@ -330,7 +338,7 @@ test('闲置回收仅在正常完成的用户回合移除未调用的申请，�
   })
   const names = async () => (await assemble(agent, ToolStep.capture(root.tools, agent))).tools.map(tool => tool.name).sort()
   const append = (type, data) => agent.session.append(type, data)
-  append('tool/call', { name: 'tool_search', arguments: JSON.stringify({ toolNames: ['idle', 'used'] }) })
+  append('tool/call', { name: 'unlock_tools', arguments: JSON.stringify({ toolNames: ['idle', 'used'] }) })
   const initial = await names()
   assert.ok(initial.includes('idle') && initial.includes('used'))
   for (const [turn, kind, source] of [[1, 'cancelled', 'user'], [2, 'completed', 'plugin'], [3, 'completed', 'user']]) {

@@ -2,7 +2,7 @@
 
 模块工具的 `moduleId` 填来源模块的实际目录名。复制或改名后用新 ID。
 
-所需工具未列出且当前提供 `tool_search` 时，用 `toolNames` 提交准确的工具名请求解锁。下一次模型请求时核对工具声明，PTC 下核对 `tools:sdk`。没有搜索入口时按现有工具处理。缺少写工具时跳过依赖它的记录与装配，继续回答用户。
+所需工具未列出且当前提供 `unlock_tools` 时，用 `toolNames` 提交准确的工具名请求解锁。下一次模型请求时核对工具声明，PTC 下核对 `tools:sdk`。没有搜索入口时按现有工具处理。缺少写工具时跳过依赖它的记录与装配，继续回答用户。
 
 - `soul_ledger` 用 `action: list` 读账本（`limit` 为 1–100）。用 `action: append` 追加时，必填 `type`，并从 `概要` 和 `text` 中任选一个写一句话索引。建议用 `ref` 标明证据出处。宿主生成 `t` 和 `by`，不得改写历史。
 - `type` 可选 `fact`、`gain`、`loss`、`shelved`、`promise`、`persona`、`container`、`lead`。仅最后一条 `lead` 署名的会话可写 `promise`。写 `lead` 须在 `ref` 中注明用户指定主导的依据，并经审批。

@@ -1,4 +1,5 @@
 import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
+import { LEGACY_TOOL_SEARCH, UNLOCK_TOOLS } from '../../engine/discovery.ts'
 import { indexDefinitions } from '../../engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
 export { TOOL_PRESENTATION_MODES }
@@ -81,7 +82,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   official('cordis', '宿主检查', 'tool-cordis', ['cordis_inspect']),
   plugin('rules', '规则', 'rule-engine', [], [], false),
   plugin('presentation', '工具呈现方式', 'present-as', [], ['mode', 'mainMode', 'subagentMode']),
-  plugin('tool-search', '工具搜索', 'tool-search', ['tool_search']),
+  plugin('tool-search', '工具查找与解锁', 'tool-search', [UNLOCK_TOOLS]),
   plugin('skill-search', '技能搜索', 'skill-search', ['skill_search', 'skill_load']),
   plugin('custom-tools', '自定义工具', 'tool-config-engine', [], ['requireApproval'], false),
   plugin('git-bash', 'Git Bash', 'tool-git-bash', ['bash'], ['timeoutMs', 'maxOutputBytes']),
@@ -175,6 +176,8 @@ export function parseCapabilityDeclarations(value: unknown, modules: unknown,
   const occupied = new Set<string>()
   return value.map((item, index) => {
     const label = 'capabilities[' + index + ']'
+    if (record(item) && item.use === 'plugin.tool-search' && Array.isArray(item.tools)
+      && item.tools.length === 1 && item.tools[0] === LEGACY_TOOL_SEARCH) item = { ...item, tools: [UNLOCK_TOOLS] }
     if (!record(item) || typeof item.use !== 'string') throw new TypeError(label + ' 缺少 use')
     const definition = byUse[item.use]
     if (!definition) throw new TypeError(label + ' 未知能力 ' + item.use)
