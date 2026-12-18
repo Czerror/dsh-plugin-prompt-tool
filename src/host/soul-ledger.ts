@@ -8,13 +8,23 @@ import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { revisionOf as hash, canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
 
-export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 'loss', 'persona', 'container'] as const
-interface SoulLedgerInput { type: string; text?: string; '概要'?: string; ref?: string; feel?: string }
+const traceable = ['decision', 'rejection', 'artifact'] as const
+export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 'loss', 'persona', 'container', ...traceable, 'invalidate'] as const
+const isTraceable = (type: string) => traceable.some(value => value === type)
+const details = ['ref', 'feel', 'topic', 'reason', 'revisit', 'location', 'targetId'] as const
+type SoulLedgerInput = { type: string; text?: string; '概要'?: string } & Partial<Record<typeof details[number], string>>
 interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
+type LedgerRow = SoulLedgerEntry & { id: string }
+const originOf = (entry: SoulLedgerEntry) => entry.origin as unknown as ContinuitySource | undefined
 const METADATA_PATH = 'data/.soul-ledger-v2.json'
 interface Boundary { version: 2; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
-interface SoulLedgerItem { id: string; entry: SoulLedgerEntry; status: 'open' | 'pending-review' }
+interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
+
+function assertRevision(type: string, scope: string | undefined, target: LedgerRow | undefined): asserts target is LedgerRow {
+  if (!target || !isTraceable(target.type) || originOf(target)?.scope !== scope
+    || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或范围不匹配')
+}
 
 function boundaryOf(moduleDir: string, content: string): Boundary | undefined {
   const stored = readModuleFile(moduleDir, METADATA_PATH).content
@@ -47,7 +57,7 @@ function projectLedger(moduleDir: string, content: string, targetId?: string) {
   let prefix = hash(local + ':' + original)
   let storedPrefix = local === original ? undefined : hash(original + ':' + original)
   let storedTargetId: string | undefined
-  const references = new Map<string, SoulLedgerItem>()
+  const references = new Map<string, LedgerRow>()
   let offset = 0
   let index = 0
   const items: SoulLedgerItem[] = []
@@ -59,21 +69,27 @@ function projectLedger(moduleDir: string, content: string, targetId?: string) {
     prefix = hash(prefix + ':' + line)
     if (storedPrefix) storedPrefix = hash(storedPrefix + ':' + line)
     if (!line.trim()) return []
-    const entry: SoulLedgerEntry & { id: string } = { ...parsed[index++]!, id: prefix }
+    const entry: LedgerRow = { ...parsed[index++]!, id: prefix }
     if (entry.type === 'lead') currentLead = entry.by
     if (entry.type === 'close') {
       const target = typeof entry.targetId === 'string' && references.get(entry.targetId)
-      if (!target || closed.has(target.id) || !['completed', 'cancelled'].includes(String(entry.outcome)) || !entry['概要'].trim()
-        || (entry.by !== currentLead && (target.entry.type === 'promise' || target.entry.by !== entry.by))) throw new Error('账本收口事件无效或未获授权')
+      if (!target || !['promise', 'shelved'].includes(target.type) || closed.has(target.id) || !['completed', 'cancelled'].includes(String(entry.outcome)) || !entry['概要'].trim()
+        || (entry.by !== currentLead && (target.type === 'promise' || target.by !== entry.by))) throw new Error('账本收口事件无效或未获授权')
       entry.targetId = target.id
       closed.add(target.id)
     }
-    if (entry.type === 'promise' || entry.type === 'shelved') {
-      const item: SoulLedgerItem = { id: prefix, entry, status: !boundary || position < boundary.length ? 'pending-review' : 'open' }
-      items.push(item)
-      references.set(prefix, item)
+    const tracked = isTraceable(entry.type)
+    if (entry.type === 'invalidate' || (tracked && entry.targetId !== undefined)) {
+      const target = typeof entry.targetId === 'string' ? references.get(entry.targetId) : undefined
+      assertRevision(entry.type, originOf(entry)?.scope, target)
+      entry.targetId = target.id
+    }
+    const pending = entry.type === 'promise' || entry.type === 'shelved'
+    if (pending) items.push({ id: prefix, entry, status: !boundary || position < boundary.length ? 'pending-review' : 'open' })
+    if (pending || tracked) {
+      references.set(prefix, entry)
       if (storedPrefix) {
-        references.set(storedPrefix, item)
+        references.set(storedPrefix, entry)
         if (targetId === prefix) storedTargetId = storedPrefix
       }
     }
@@ -134,58 +150,100 @@ function rowsOf(content: string): SoulLedgerEntry[] {
   })
 }
 
-export function readSoulLedger(moduleDir: string, options: { limit?: number; type?: string; view?: string; cursor?: string } = {}, allowedIds?: ReadonlySet<string>): { entries: SoulLedgerEntry[]; total: number; nextCursor?: string; initialized: boolean; revision: string } {
+interface LedgerQuery { limit?: number; type?: string; view?: string; cursor?: string; query?: string; targetId?: string }
+
+function visibleHistory(rows: LedgerRow[], allowedIds?: ReadonlySet<string>): LedgerRow[] {
+  const visible = allowedIds ? rows.filter(row => allowedIds.has(row.id)) : rows
+  const byId = new Map<string, LedgerRow>()
+  for (const row of visible) {
+    if (isTraceable(row.type)) {
+      delete row.supersededBy
+      delete row.invalidatedBy
+      byId.set(row.id, row)
+    } else if (row.type !== 'invalidate') continue
+    if (typeof row.targetId !== 'string') continue
+    const target = byId.get(row.targetId)
+    if (!target) delete row.targetId
+    else if (row.type === 'invalidate') target.invalidatedBy = row.id
+    else target.supersededBy = row.id
+  }
+  return visible
+}
+
+export function readSoulLedger(moduleDir: string, options: LedgerQuery = {}, allowedIds?: ReadonlySet<string>): { entries: SoulLedgerEntry[]; total: number; nextCursor?: string; initialized: boolean; revision: string } {
   const limit = options.limit ?? 30
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('账本读取 limit 必须为 1–100')
   if (options.type !== undefined && ![...SOUL_LEDGER_TYPES, 'close'].includes(options.type)) throw new Error('未知账本类型')
   const view = options.view ?? 'history'
   if (!['history', 'pending', 'open', 'pending-review'].includes(view)) throw new Error('未知账本视图')
+  if (options.query !== undefined && (typeof options.query !== 'string' || !options.query.trim() || Buffer.byteLength(options.query) > 8192)) throw new Error('账本 query 必须非空且不超过 8 KiB')
+  if (options.targetId !== undefined && (typeof options.targetId !== 'string' || !/^[a-f0-9]{64}$/.test(options.targetId))) throw new Error('账本引用无效')
+  const query = options.query?.trim().toLowerCase()
   const projection = readSoulLedgerProjection(moduleDir)
-  const all = view === 'history' ? projection.entries : projection.items.filter(item => view === 'pending' || item.status === view).map(item => item.entry)
-  const visible = allowedIds ? all.filter(row => allowedIds.has(String(row.id))) : all
-  const rows = options.type === undefined ? visible : visible.filter(row => row.type === options.type)
-  const filter = JSON.stringify([view, options.type ?? null, limit])
-  let offset = view === 'history' && options.cursor === undefined ? Math.max(0, rows.length - limit) : 0
+  const history = view === 'history'
+  const visible = history ? visibleHistory(projection.entries, allowedIds) : projection.items
+    .filter(item => (view === 'pending' || item.status === view) && (!allowedIds || allowedIds.has(item.id))).map(item => item.entry)
+  const rows = visible.filter(row => (!options.type || row.type === options.type) && (!options.targetId || row.id === options.targetId)
+    && (!query || [row.topic, row['概要'], row.ref, row.reason, row.revisit, row.location].some(value => typeof value === 'string' && value.toLowerCase().includes(query))))
+  const revision = allowedIds ? hash(JSON.stringify(visible.map(row => row.id))) : projection.revision
+  const filter = hash(JSON.stringify([view, options.type, limit, query, options.targetId]))
+  let offset = history ? rows.length : 0
   if (options.cursor !== undefined) {
     if (typeof options.cursor !== 'string' || options.cursor.length > 2048) throw new Error('账本游标无效')
     let cursor: { revision: string; filter: string; offset: number }
     try { cursor = JSON.parse(Buffer.from(options.cursor, 'base64url').toString('utf8')) } catch { throw new Error('账本游标无效') }
-    if (!cursor || Object.keys(cursor).sort().join(',') !== 'filter,offset,revision' || cursor.revision !== projection.revision || cursor.filter !== filter
+    if (!cursor || Object.keys(cursor).sort().join(',') !== 'filter,offset,revision' || cursor.revision !== revision || cursor.filter !== filter
       || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0 || cursor.offset >= rows.length) throw new Error('账本游标已失效或不匹配')
     offset = cursor.offset
   }
-  const entries = rows.slice(offset, offset + limit)
+  const start = history ? Math.max(0, offset - limit) : offset
+  const entries = rows.slice(start, history ? offset : offset + limit)
   if (Buffer.byteLength(JSON.stringify(entries)) > 64 * 1024) throw new Error('账本读取结果超过 64 KiB，请降低 limit')
-  const nextCursor = offset + limit < rows.length ? Buffer.from(JSON.stringify({ revision: projection.revision, filter, offset: offset + limit })).toString('base64url') : undefined
-  return { entries, total: rows.length, initialized: projection.initialized, revision: projection.revision, ...(nextCursor ? { nextCursor } : {}) }
+  const next = history ? start : offset + limit
+  const nextCursor = next > 0 && next < rows.length ? Buffer.from(JSON.stringify({ revision, filter, offset: next })).toString('base64url') : undefined
+  return { entries, total: rows.length, initialized: projection.initialized, revision, ...(nextCursor ? { nextCursor } : {}) }
 }
 
-export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource }): { entry: SoulLedgerEntry } {
+export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource; authorizedIds?: () => ReadonlySet<string> }): { entry: SoulLedgerEntry } {
   if (!caller.sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['type', 'text', '概要', 'ref', 'feel'].includes(key))) throw new Error('账本写入包含未知字段，作者和时间由宿主提供')
-  if (!SOUL_LEDGER_TYPES.includes(input.type as typeof SOUL_LEDGER_TYPES[number])) throw new Error('未知账本类型')
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['type', 'text', '概要', ...details].includes(key))) throw new Error('账本写入包含未知字段，作者和时间由宿主提供')
+  if (!SOUL_LEDGER_TYPES.some(type => type === input.type)) throw new Error('未知账本类型')
   if ((input.text !== undefined) === (input['概要'] !== undefined)) throw new Error('账本写入需要 text 或 概要 之一')
   const summary = input['概要'] ?? input.text
   if (typeof summary !== 'string' || !summary.trim() || Buffer.byteLength(summary) > 8192) throw new Error('账本概要必须为非空且不超过 8 KiB 的字符串')
-  for (const key of ['ref', 'feel'] as const) {
+  for (const key of details) {
     if (input[key] !== undefined && (typeof input[key] !== 'string' || Buffer.byteLength(input[key]) > 8192)) throw new Error(`账本 ${key} 必须为不超过 8 KiB 的字符串`)
   }
+  const tracked = isTraceable(input.type)
+  if (tracked ? !input.topic?.trim() : input.topic !== undefined) throw new Error('决定、否决和成果需填 topic，其他类型不能填写')
+  if ((tracked || input.type === 'invalidate') && !input.ref?.trim()) throw new Error('决定、否决、成果和失效记录必须填写 ref 出处')
+  if (input.type === 'rejection' ? !input.reason?.trim() || input.revisit?.trim() === '' : input.reason !== undefined || input.revisit !== undefined) throw new Error('否决需填 reason，可选填 revisit，其他类型不能填写')
+  if (input.type === 'artifact' ? !input.location?.trim() : input.location !== undefined) throw new Error('成果需填 location，其他类型不能填写')
+  if (input.type === 'invalidate' && !input.targetId) throw new Error('失效记录需要 targetId')
+  if (input.targetId !== undefined && ((!tracked && input.type !== 'invalidate') || !/^[a-f0-9]{64}$/.test(input.targetId))) throw new Error('账本修订引用无效')
   return withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
     caller.signal?.throwIfAborted()
     const path = resolveLedgerPath(moduleDir)
     const previous = readModuleFile(moduleDir, path).content
-    const rows = projectLedger(moduleDir, previous).projection.entries
-    if (caller.origin) {
-      const existing = rows.find(row => (row.origin as unknown as ContinuitySource | undefined)?.operation === caller.origin!.operation)
-      if (existing) {
-        if (existing.by !== caller.sessionId || existing.type !== input.type || existing['概要'] !== summary || existing.ref !== input.ref || existing.feel !== input.feel) throw new Error('同一账本操作身份不能替换内容')
-        return { entry: existing }
-      }
+    const { projection: { entries: rows }, storedTargetId } = projectLedger(moduleDir, previous, input.targetId)
+    const { origin } = caller
+    const existing = origin && rows.find(row => originOf(row)?.operation === origin.operation)
+    const allowed = input.targetId || existing ? caller.authorizedIds?.() : undefined
+    if (input.targetId) {
+      const target = rows.find(row => row.id === input.targetId && (!origin || allowed?.has(row.id)))
+      assertRevision(input.type, origin?.scope, target)
     }
+    if (existing) {
+      const source = originOf(existing)
+      if (source?.scope !== origin.scope || (source.sourceId !== origin.sourceId && !allowed?.has(existing.id))) throw new Error('原账本操作来源未获授权')
+      if (existing.by !== caller.sessionId || existing.type !== input.type || existing['概要'] !== summary || details.some(key => existing[key] !== input[key])) throw new Error('同一账本操作身份不能替换内容')
+      return { entry: existing }
+    }
+    if (input.targetId && rows.some(row => row.targetId === input.targetId && (isTraceable(row.type) || row.type === 'invalidate'))) throw new Error('账本修订目标不可用，请重新核对')
     if (input.type === 'promise' && rows.findLast(row => row.type === 'lead')?.by !== caller.sessionId) throw new Error('只有最后一条 lead 署名的主导会话可以写 promise')
-    const entry: SoulLedgerEntry = { t: new Date().toISOString(), by: caller.sessionId!, type: input.type, '概要': summary,
-      ...(input.ref === undefined ? {} : { ref: input.ref }), ...(input.feel === undefined ? {} : { feel: input.feel }), ...(caller.origin ? { origin: { ...caller.origin } } : {}) }
-    persistEntry(moduleDir, path, previous, entry, caller.signal)
+    const { text: _text, ...fields } = input
+    const entry: SoulLedgerEntry = { ...fields, t: new Date().toISOString(), by: caller.sessionId!, '概要': summary, ...(caller.origin ? { origin: { ...caller.origin } } : {}) }
+    persistEntry(moduleDir, path, previous, storedTargetId ? { ...entry, targetId: storedTargetId } : entry, caller.signal)
     return { entry }
   })
 }

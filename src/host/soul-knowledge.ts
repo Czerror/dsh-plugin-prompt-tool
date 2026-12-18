@@ -17,6 +17,7 @@ import { readNamedModuleMeta } from './module-slices.ts'
 import type { LoadRetrievalSession } from './module-retrieval.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
+import { legacyGrant, manageLegacy, type LegacyRequest } from './soul-legacy.ts'
 import { isProtectedDataPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
 import { createSoulEvidence } from './soul-evidence.ts'
@@ -34,7 +35,7 @@ const recorded = z.object({ operation: z.string(), entryId: z.string(), sourceId
 const publication = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), roots: z.array(z.string()), rootVersions: z.array(z.string()), refs: z.array(z.string()) }).strict()
 const assessment = z.object({ decision: z.enum(['adopt', 'candidate']), reason: z.string().trim().min(1).max(2048), unresolved: z.boolean(), counterRefs: z.array(z.string()).max(200) }).strict()
 const learning = z.object({ id: z.string(), text: z.string(), layer: z.enum(['expression', 'judgment', 'experience', 'core', 'locked']), sourceId: z.string(), sourceVersion: z.string(), scope: z.string(), state: z.enum(['candidate', 'adopted', 'forgotten', 'withdrawn']), evidence: z.array(z.object({ id: z.string(), version: z.string() }).strict()).optional(), roots: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), assessment: assessment.optional(), previous: z.string().optional(), confirmation: z.object({ sessionId: z.string(), revision: z.string() }).strict().optional(), inactiveReason: z.string().optional() }).strict()
-const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), assistedIdentity: z.string().optional(), root: z.string(), identity: z.string(), read: z.array(z.string()), write: z.array(z.string()), revision: z.string(), generation: z.string().optional(), sources: z.array(source).optional(), projects: z.array(project).optional(), histories: z.array(history).optional(), continuity: z.object({ enabled: z.boolean(), enabledAt: z.number(), generation: z.string() }).strict().optional(), participants: z.array(participation).optional(), records: z.array(recorded).optional(), publications: z.array(publication).optional(), learning: z.array(learning).optional() }).strict()
+const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), assistedIdentity: z.string().optional(), root: z.string(), identity: z.string(), read: z.array(z.string()), write: z.array(z.string()), revision: z.string(), generation: z.string().optional(), sources: z.array(source).optional(), projects: z.array(project).optional(), histories: z.array(history).optional(), continuity: z.object({ enabled: z.boolean(), enabledAt: z.number(), generation: z.string() }).strict().optional(), participants: z.array(participation).optional(), records: z.array(recorded).optional(), legacy: z.array(legacyGrant).optional(), publications: z.array(publication).optional(), learning: z.array(learning).optional() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_knowledge', version: 1, tables: { bindings: domainTable(binding) } })
 type Binding = z.infer<typeof binding>
 type ProjectState = Pick<Binding, 'projects' | 'participants' | 'continuity' | 'sources' | 'histories'>
@@ -47,12 +48,25 @@ function selectedProjects(value: Binding, sessionId?: string) {
   const selected = currentProject(value, sessionId)
   return selected ? [selected] : []
 }
-export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'preview' | 'confirm' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'project' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw'; root?: string; read?: string[]; write?: string[]; expectedRevision?: string; path?: string; scope?: 'general' | 'project'; projectDirectory?: string; sourceId?: string; sessionId?: string; seqs?: number[] }
+function continuityStatus(value: ProjectState, sessionId: string) {
+  const current = currentProject(value, sessionId)
+  const enabled = value.continuity?.enabled === true
+  const participating = enabled && !!value.participants?.some(row => row.sessionId === sessionId && row.generation === value.continuity?.generation && row.scope === current?.identity)
+  const nextAction = !current ? 'project' : !participating ? 'enable' : undefined
+  const guidance = !current
+    ? '请用户在主会话用 /prompt-tool knowledge 指定 moduleId、action=project、projectDirectory 绝对路径和 expectedRevision=binding.revision。' + (enabled ? '选择后加入持续记忆。' : '再用返回的 revision 作为 expectedRevision 执行 enable。')
+    : !participating
+      ? (enabled ? '当前会话未参与。' : '持续记忆未启用。') + '请用户在主会话用 /prompt-tool knowledge 指定 moduleId、action=enable 和 expectedRevision=binding.revision。'
+      : '当前会话已参与持续记忆。'
+  return { enabled, hasProject: !!current, participating, ...(nextAction ? { nextAction } : {}), guidance }
+}
+export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'preview' | 'confirm' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'project' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw' | LegacyRequest['action']; root?: string; read?: string[]; write?: string[]; expectedRevision?: string; path?: string; scope?: 'general' | 'project'; projectDirectory?: string; sourceId?: string; sessionId?: string; seqs?: number[]; entryId?: string; limit?: number; cursor?: string }
 export interface SoulKnowledgeOwner {
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
   onChange(listener: () => void): () => void
   control(directory: string, sessionId?: string): () => void
-  status(directory: string): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; consolidationRevision?: string; learningRevision?: string; reason?: string; entry: string }
+  status(directory: string, sessionId?: string): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; continuity?: ReturnType<typeof continuityStatus>; consolidationRevision?: string; learningRevision?: string; reason?: string; entry: string }
+  legacyIds(directory: string, sessionId: string): ReadonlySet<string>
   settings(directory: string, sessionId: string, cwd: string): { view: BridgeValueMap['soulKnowledge']; bindingRevision?: string }
   bind(directory: string, root: string, sessionId: string, cwd: string, signal: AbortSignal, assertAuthorized: () => void): Promise<void>
   preview(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<Record<string, unknown>>
@@ -494,7 +508,20 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     readEvidence: evidence.load,
     assisted,
     onChange(listener) { changeListeners.add(listener); return () => { changeListeners.delete(listener) } },
-    status,
+    status(directory, sessionId) {
+      const snapshot = status(directory)
+      if (snapshot.binding) {
+        delete snapshot.binding.legacy
+        if (sessionId) snapshot.continuity = continuityStatus(snapshot.binding, sessionId)
+      }
+      return snapshot
+    },
+    legacyIds(directory, sessionId) {
+      const value = requireBinding(directory)
+      if (!sessionId || !value.legacy?.length || value.participants?.some(row => row.sessionId === sessionId && row.parent)) return new Set()
+      const project = scopeOf(value, sessionId)
+      return new Set(value.legacy.filter(row => !row.revoked && (row.scope === 'general' || row.scope === project)).map(row => row.entryId))
+    },
     settings(directory, sessionId, cwd) {
       assertActive()
       const stamp = moduleStamp(directory)
@@ -502,8 +529,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       if (value) assertIdentity(directory, value, stamp)
       const projects = value?.projects?.filter(row => row.sessionId === sessionId) ?? []
       const current = projects[0]
-      const enabled = value?.continuity?.enabled === true
-      const participating = enabled && !!value?.participants?.some(row => row.sessionId === sessionId && row.generation === value.continuity?.generation && row.scope === current?.identity)
+      const { enabled, participating } = continuityStatus(value ?? {}, sessionId)
       const writable = !!value?.write.includes('general') && value.write.includes('projects')
       const revision = revisionOf(JSON.stringify([stamp, sessionId, cwd, value?.revision, projects, participating]))
       return {
@@ -844,7 +870,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted()
         const value = requireBinding(directory), participant = value.participants?.find(row => row.sessionId === sessionId && row.generation === value.continuity?.generation)
-        if (!value.continuity?.enabled || !participant) throw new Error('持续记忆未启用或会话未参与Soul')
+        if (!value.continuity?.enabled || !participant) throw new Error(continuityStatus(value, sessionId).guidance)
         await prepareProjects(value, signal, sessionId)
         const allowed = sources(directory, sessionId).histories
         const session = await loadEvidence(sessionId)
@@ -918,12 +944,20 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const value = requireBinding(directory)
         if (!sessionId || request.moduleId !== basename(directory)) throw new Error('知识来源操作缺少真实会话或模块主语')
         if (!['project', 'revoke', 'disable', 'learning-forget', 'learning-withdraw'].includes(request.action)) await prepareProjects(value, signal, sessionId)
-        if (Object.keys(request).some(field => !['moduleId', 'action', 'expectedRevision', 'path', 'scope', 'projectDirectory', 'sourceId', 'sessionId', 'seqs'].includes(field))) throw new Error('知识来源请求含未知字段')
+        const legacy = typeof request.action === 'string' && request.action.startsWith('legacy-')
+        if (!legacy && Object.keys(request).some(field => !['moduleId', 'action', 'expectedRevision', 'path', 'scope', 'projectDirectory', 'sourceId', 'sessionId', 'seqs'].includes(field))) throw new Error('知识来源请求含未知字段')
         if (request.action === 'learning-list') return { learning: owner.learning(directory, sessionId, true), active: owner.learning(directory, sessionId), revision: value.revision }
         if (request.action === 'sources') return { ...sources(directory, sessionId), registrations: [...(value.sources ?? []), ...(value.histories ?? [])], pending: value.read.filter(path => !value.sources?.some(item => item.path === path)), project: currentProject(value, sessionId) ?? null, projects: value.projects?.filter(row => row.sessionId === sessionId) ?? [], revision: value.revision }
-        if (request.expectedRevision !== value.revision && !['source-preview'].includes(request.action)) throw new Error('知识库状态版本冲突，请重新查询')
-        const next = structuredClone(value)
-        if (['learning-confirm', 'learning-forget', 'learning-withdraw'].includes(request.action)) {
+        if (!legacy && request.expectedRevision !== value.revision && request.action !== 'source-preview') throw new Error('知识库状态版本冲突，请重新查询')
+        const next = legacy ? requireBinding(directory) : structuredClone(value)
+        if (legacy) {
+          if (!assertAuthorized || value.participants?.some(row => row.sessionId === sessionId && row.parent)) throw new Error('仅允许用户在主会话中管理旧账')
+          if (next.revision !== value.revision) throw new Error('知识库状态版本冲突，请重新查询')
+          assertAuthorized()
+          const result = manageLegacy(request, { directory, stamp: moduleStamp(directory), sessionId, project: scopeOf(value, sessionId), binding: next, previews })
+          if (result.response) return result.response
+          next.legacy = result.legacy
+        } else if (['learning-confirm', 'learning-forget', 'learning-withdraw'].includes(request.action)) {
           if (value.participants?.findLast(row => row.sessionId === sessionId)?.parent) throw new Error('子任务不能确认或管理用户学习')
           const row = next.learning?.find(row => row.id === request.sourceId)
           const scope = currentProject(value, sessionId)?.identity

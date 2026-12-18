@@ -21,17 +21,6 @@ capabilities:
         - data/02-soul.jsonl
         - data/SELF.src.md
         - data/AGENTS.md
-        - data/10-宪章/
-        - data/20-档案/
-        - data/30-状态/
-        - data/40-产物索引/
-        - data/50-日记/
-        - data/60-工具/
-        - data/65-声音/
-        - data/70-收到/
-        - data/75-形象/
-        - data/80-科普/
-        - data/90-历代根会话/
       sessions: []
       synonymsFile: assets/retrieval-synonyms.json
   - use: plugin.generation-recovery
@@ -122,7 +111,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 search_sources 和 open_reference 检索并回取原文。需要操作细节且提供了 module_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
+            - 用 soul_ledger 记录重要决定、否决依据、成果位置或长期反馈。重议或复用前用 list 的 query 查主题，核对后续修订与原文。交接时用 container 说明进度、产物位置与下一步。需要证据时用 search_sources 和 open_reference 回取。需要操作细节且提供了 module_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
@@ -399,7 +388,7 @@ rules:
           text: |-
             尚未标记书房装配完成。以下工具的 moduleId 填当前来源模块的实际 ID。
             用 module_manifest 的 action=next 定位首个缺失、类型不符或检查失败的项目。再用 action=check 核对账本。
-            由用户决定是否执行 action=apply。它只补建清单中的缺失目录和模板文件，不覆盖、不删除，也不创建账本。
+            由用户决定是否执行 action=apply。按清单补齐缺失模板，保留已有资料。账本由首次正式记账创建。
             assets/templates/agents-template.md 只用于生成模块内的 data/AGENTS.md，不改工作区指令文件。
             装配完成后，用 manage_variables（scope=module，action=list）读取最新版本。保持同一作用域，传入 action=set、key=scaffold_done 和字符串 value="true"，将返回的 revisions 作为 expectedRevisions。
 

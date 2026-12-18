@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
@@ -19,6 +21,10 @@ import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '
 import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../../src/client/data/param-overrides.ts'
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
 import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
+import { appendSoulLedger, readSoulLedger } from '../../src/host/soul-ledger.ts'
+import { registerSoulLedgerTools } from '../../src/runtime/soul-ledger-tools.ts'
+import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
+import { tempDir } from '../fixtures/host-harness.mjs'
 
 const resolvePeer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(resolvePeer.resolve('@deepseek-ai/dsh-' + name)).href)
@@ -35,6 +41,91 @@ async function harness(t, native = true) {
     { agent: key, report: state => { states.push(state) } }) })
   return { root, ctx, key, states, mount }
 }
+
+test('账本按主题分页追溯决定、否决依据与历史成果，只展示授权范围内的变更', async t => {
+  const { root, ctx, key: agent } = await harness(t)
+  const modules = tempDir('pt-ledger-'), dir = join(modules, 'alice')
+  mkdirSync(dir)
+  Object.assign(agent, { ctx, id: 'user', session: { id: 'session-a', header: {}, snapshotEvents: () => [], append: () => ({}) } })
+  registerSoulLedgerTools(ctx, { target: (exec, id) => resolveModuleToolTarget(exec, modules, () => ['alice'], id) })
+  await t.waitFor(() => assert.ok(root.tools.get('soul_ledger', agent)))
+  let n = 0
+  const call = async args => (await root.tools.execute({ agent, signal: new AbortController().signal, calls: [{
+    type: 'tool-call', id: 'ledger-' + ++n, name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', ...args }),
+  }] })).results[0].result
+  const ok = async args => {
+    const result = await call(args)
+    assert.equal(result.isError, false, JSON.stringify(result))
+    return result.value
+  }
+  const list = args => ok({ action: 'list', ...args })
+  const write = { action: 'append', topic: '部署', ref: '评审纪要' }
+  await ok({ action: 'append', type: 'fact', text: '部署前检查' })
+  await ok({ ...write, type: 'decision', text: '使用本地包' })
+  await ok({ ...write, type: 'rejection', text: '拒绝在线安装', reason: '缺少签名', revisit: '可验签时重议' })
+  await ok({ action: 'append', type: 'fact', text: '无关内容' })
+  const query = { query: '部署', limit: 1 }
+  const page = await list(query)
+  assert.equal(page.total, 3)
+  assert.equal(page.entries[0].reason, '缺少签名')
+  assert.equal(page.entries[0].revisit, '可验签时重议')
+  assert.equal(page.entries[0].ref, write.ref)
+  assert.equal((await call({ action: 'list', ...query, query: '安装', cursor: page.nextCursor })).isError, true)
+  const older = await list({ ...query, cursor: page.nextCursor })
+  assert.equal(older.entries[0]['概要'], '使用本地包')
+  assert.equal((await list({ ...query, cursor: older.nextCursor })).entries[0].type, 'fact')
+  const artifact = { ...write, type: 'artifact', text: '离线包' }
+  await ok({ ...artifact, location: 'dist/v1.zip' })
+  const original = (await list({ query: 'V1.zip' })).entries[0]
+  const visible = () => readSoulLedger(dir, { query: '部署' }, new Set([original.id]))
+  const before = visible()
+  assert.deepEqual(before.entries, [original])
+  await ok({ ...artifact, location: 'dist/v2.zip', targetId: original.id })
+  const updated = (await list({ targetId: original.id })).entries[0]
+  assert.ok(updated.supersededBy)
+  const latest = (await list({ targetId: updated.supersededBy })).entries[0]
+  assert.equal(updated.location, 'dist/v1.zip')
+  assert.equal(latest.location, 'dist/v2.zip')
+  assert.equal(latest.targetId, original.id)
+  assert.deepEqual(visible(), before)
+  await ok({ action: 'append', type: 'invalidate', targetId: latest.id, text: '制品已撤回', ref: '公告' })
+  const { invalidatedBy } = (await list({ targetId: latest.id })).entries[0]
+  assert.ok(invalidatedBy)
+  assert.equal((await list({ targetId: invalidatedBy })).entries[0]['概要'], '制品已撤回')
+  for (const args of [artifact, { ...write, type: 'rejection', text: '无依据' }, { ...artifact, location: 'other', targetId: older.entries[0].id },
+    { ...write, type: 'decision', text: '更改', targetId: '0'.repeat(64) }, { action: 'list', location: 'dist' }]) {
+    assert.equal((await call(args)).isError, true)
+  }
+  assert.equal((await list({})).total, 7)
+})
+
+test('账本修订只引用同范围已授权原件，重复操作不能改写或读回已撤权来源', () => {
+  const dir = join(tempDir('pt-revision-'), 'alice'), allowed = new Set()
+  mkdirSync(dir)
+  const write = (input, operation, scope = 'general', sourceId = operation) => appendSoulLedger(dir, input, {
+    sessionId: 'a', authorizedIds: () => allowed,
+    origin: { operation, scope, sourceId, sessionId: 'a', rootSessionId: 'a', seq: 1, time: 1, version: '1' },
+  })
+  const decision = { type: 'decision', topic: '部署', text: '采用本地包', ref: '会议' }
+  write(decision, 'first')
+  const targetId = readSoulLedger(dir).entries[0].id
+  const update = { ...decision, targetId, text: '采用离线安装包' }
+  assert.throws(() => write(update, 'second'))
+  allowed.add(targetId)
+  assert.throws(() => write(update, 'second', 'project'))
+  write(update, 'second')
+  const updatedId = readSoulLedger(dir).entries[1].id
+  assert.throws(() => write({ ...update, text: '改为在线安装' }, 'third'))
+  assert.throws(() => write({ type: 'invalidate', targetId, text: '撤回', ref: '复议' }, 'withdraw'))
+  assert.equal(readSoulLedger(dir, {}, allowed).entries[0].supersededBy, undefined)
+  allowed.add(updatedId)
+  write(update, 'second')
+  write(update, 'second', 'general', 'other')
+  assert.throws(() => write({ ...update, topic: '其他' }, 'second'))
+  allowed.delete(updatedId)
+  assert.throws(() => write(update, 'second', 'general', 'other'))
+  assert.equal(readSoulLedger(dir).total, 2)
+})
 
 test('模块能力声明独立生效，未知驱动和越界工具在装配前拒绝', () => {
   const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})

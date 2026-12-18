@@ -136,13 +136,21 @@ export function registerTuiCommand(
       if (knowledgeInput) {
         try {
           const request = JSON.parse(knowledgeInput[1]!) as SoulKnowledgeRequest
-          if (!request || typeof request.moduleId !== 'string') throw new Error('请指定 moduleId')
+          if (!request || typeof request.moduleId !== 'string' || typeof request.action !== 'string') throw new Error('请指定 moduleId 和 action')
           const directory = getModuleDirectory?.(request.moduleId), owner = knowledge?.()
           if (!directory || !owner) throw new Error('模块或知识库持久状态不可用')
           invocation.signal.throwIfAborted()
+          const session = invocation.agent.session, sessionId = session.id
+          const assertUser = () => {
+            invocation.signal.throwIfAborted()
+            if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) throw new Error('仅允许用户在主会话中管理旧账')
+            const sessions = ctx.get('sessions') as { get(id: string): Agent['session'] | undefined } | undefined
+            if (sessions && sessions.get(sessionId) !== session || invocation.agent.session !== session || session.id !== sessionId || knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('会话或模块已变化，请重新预览')
+          }
           const result = request.action === 'preview' ? await owner.preview(directory, request, invocation.signal)
             : request.action === 'confirm' ? await owner.confirm(directory, request, invocation.signal)
-              : request.action === 'status' ? { ...owner.status(directory), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } } : await owner.manage(directory, request, invocation.agent.session.id, invocation.signal)
+              : request.action === 'status' ? { ...owner.status(directory, sessionId), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } }
+                : await owner.manage(directory, request, sessionId, invocation.signal, request.action.startsWith('legacy-') ? assertUser : undefined)
           if (!result) throw new Error('action 无效')
           return { kind: 'success', text: JSON.stringify(result) }
         } catch (error) { return { kind: 'error', text: `知识库操作拒绝：${String((error as Error).message)}` } }
@@ -172,6 +180,7 @@ export function registerTuiCommand(
           '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
           '  knowledge 的 action 可用 status、preview、confirm、sources、source-preview、source-confirm、project、enable、disable、revoke、learning-list、learning-confirm、learning-withdraw、learning-forget。confirm 用预览的 revision 作为 expectedRevision。\n' +
+          '  主会话用 knowledge 的 legacy-list 分页查看旧账（limit 1–30，下一页传 cursor=nextCursor）。legacy-preview 指定 entryId 和 scope=project|general，legacy-confirm 加上预览返回的 expectedRevision。legacy-revoke 指定同一条目和范围，用列表的 revision 作为 expectedRevision。\n' +
           '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。保留授权。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
@@ -225,7 +234,7 @@ export function registerTuiCommand(
         const modelsLine = catalogEntries.length > 0
           ? `模型：${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('，')}`
           : '无模型名称（未提供或查询失败）'
-        const knowledgeStatus = moduleDir ? knowledge?.()?.status(moduleDir) : undefined
+        const knowledgeStatus = moduleDir ? knowledge?.()?.status(moduleDir, invocation.agent.session.id) : undefined
         return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库\n' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }) }
       }
       if (tokens[0] === 'config') {

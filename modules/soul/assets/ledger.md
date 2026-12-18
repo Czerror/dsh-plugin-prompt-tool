@@ -10,7 +10,9 @@
 
 候选尚未采纳，未实际调用不能称已记住。新会话先读有效 SELF，必要时检索并回取证据，未知往事不编造。
 
-**可追加的八种 `type`**　fact（事实）、gain（收获）、loss（损失或缺口）、shelved（搁置事项）、promise（对用户的承诺，只有主导能写）、persona（对自己的修正）、container（会话退场交接）、lead（主导权，最后一条 lead 的署名者）。
+**事件类型**　fact（事实）、gain（收获）、loss（损失或缺口）、shelved（搁置事项）、promise（对用户的承诺，只有主导能写）、persona（对自己的修正）、container（会话退场交接）、lead（主导权，最后一条 lead 的署名者）。
+
+**决定与成果**　用 `decision` 记决定，`rejection` 记否决，`artifact` 记成果，`invalidate` 说明失效。重议前核对原始前提和后续修订。用 `list` 的 `query` 查历史，按 `targetId` 回查取代或失效依据。成果位置须另行核实。字段与归属见 `assets/tools.md`。
 
 **追加字段**　必填 `type`，用 `概要` 或兼容字段 `text` 之一写一句话索引。强烈建议附 `ref` 说明出处。可用 `feel` 记录当时感受。宿主根据真实执行会话填写时间 `t` 和作者 `by`，不可通过参数代写。
 
