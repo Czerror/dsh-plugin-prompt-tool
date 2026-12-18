@@ -22,6 +22,11 @@ export interface SoulSelfParts {
   facts: Array<{ id: string; text: string }>
 }
 
+function runtimeIdentity(moduleDir: string, agent: SoulSelfAgent) {
+  const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
+  return `\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n`
+}
+
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
   if (!agent?.session?.id) throw new Error('SELF 缺少实际 Agent 身份')
   const ids = new Set<string>()
@@ -32,7 +37,7 @@ export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, bud
   const contribution = (row: { id: string; text: string }) => `[贡献 ${soulContributionTag(row.id)}] ${seal(row.text)}`
   const source = readModuleFile(moduleDir, SOUL_SELF_SOURCE).content
   if (!source.trim()) throw new Error('SELF 骨架缺失：data/SELF.src.md')
-  const identity = seal(template?.(source).text ?? source) + `\n## 当前运行身份\n- 本会话：${agent.session.id}\n- 受众：${(agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'}\n`
+  const identity = seal(template?.(source).text ?? source) + seal(runtimeIdentity(moduleDir, agent))
   const parts: SoulSelfParts = { identity, learning: [], facts: [] }
   const budget = validateSelfBudget(budgetBytes) - Buffer.byteLength(SOUL_CONTEXT_RESET + '\n')
   let text = identity
@@ -174,7 +179,7 @@ export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?:
     prefix = snapshot.revision === null ? `[SELF unavailable：${reason}；无安全诊断快照；未结数量未知]`
       : `[SELF degraded：来源时间：${sourceTime}；原因：${reason}；以下仅为历史诊断，当前未结未知]\n${seal(snapshot.content).replaceAll('当前权威事实', '历史诊断事实').replaceAll('当前时钟', '快照时钟')}`
   }
-  let text = seal(`${prefix}\n## 当前运行身份\n- 本会话：${agent.session.id}\n- 受众：${(agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'}\n`)
+  let text = seal(prefix + runtimeIdentity(moduleDir, agent))
   if (Buffer.byteLength(text) > validateSelfBudget(budgetBytes)) throw new Error('SELF 动态上下文超预算')
   const optional = learning.filter(row => !row.protected)
   const learningBudget = budgetBytes - (runtimeLines.length ? Buffer.byteLength('…（未注入其余状态；可按需回取）\n') : 0)

@@ -164,9 +164,13 @@ export function createModuleRetrievalProvider(host: Pick<ModuleToolHost, 'target
         const observations = new Map<string, RetrievalStatus>()
         const dispose = registerModuleRetrievalTools(agent.ctx, (exec, moduleId) => {
           if (exec.agent !== agent) throw new Error('检索 Agent 未授权')
-          const target = host.target(exec, moduleId)
-          const declaration = [...(modules.get(target.id)?.values() ?? [])].at(-1)
-          if (!declaration || declaration.dir !== target.dir) throw new Error('检索模块未授权')
+          const id = moduleId?.trim() ?? ''
+          const declaration = [...(modules.get(id)?.values() ?? [])].at(-1)
+          if (!declaration) {
+            throw new Error(`检索模块未授权。当前 Agent 已挂载的检索模块 moduleId：${[...modules.keys()].join('、')}`)
+          }
+          const target = host.target(exec, id)
+          if (target.id !== id || declaration.dir !== target.dir) throw new Error('检索模块未授权')
           return retrievalFor({ modules, indexes }, target.id, agent)
         })
         state = { modules, indexes, observations, dispose }
