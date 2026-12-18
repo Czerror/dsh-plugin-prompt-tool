@@ -40,7 +40,10 @@ function parseDiscovery(action: Action, label: string, plugin: string) {
   if (!UNLOCKABLE_DISCOVERY_KINDS.has(kind)) {
     throw new TypeError(`${plugin}: ${label}.discovery.kind ${JSON.stringify(kind)} has no unlock semantics — 可用：${[...UNLOCKABLE_DISCOVERY_KINDS].join(', ')}`)
   }
-  const result: { kind: string; tool?: string; key?: string } = { kind }
+  if (discovery.releaseIdle !== undefined && typeof discovery.releaseIdle !== 'boolean') {
+    throw new TypeError(`${plugin}: ${label}.discovery.releaseIdle must be a boolean`)
+  }
+  const result: { kind: string; tool?: string; key?: string; releaseIdle: boolean } = { kind, releaseIdle: discovery.releaseIdle === true }
   for (const field of ['tool', 'key'] as const) {
     if (discovery[field] === undefined) continue
     if (typeof discovery[field] !== 'string' || discovery[field].length === 0) {
@@ -56,7 +59,13 @@ function maskKey(mask: Mask) {
   return `allow:${list(mask.allow)}|deny:${list(mask.deny)}|require:${mask.requireMatch ? 1 : 0}`
 }
 
-function fillUnlocked(into: Set<string>, session: Agent['session'], offset: number, tool: string, key: string, warnOnce: WarnOnce, plugin: string, label: string, candidates?: Names, limit = Infinity) {
+interface UnlockState {
+  names: Set<string>
+  turn?: { id: number; user: boolean; used: Set<string> }
+}
+
+function fillUnlocked(state: UnlockState, session: Agent['session'], offset: number, tool: string, key: string, releaseIdle: boolean, warnOnce: WarnOnce, plugin: string, label: string, candidates?: Names, limit = Infinity) {
+  const into = state.names
   into.add(tool)
   let events
   try {
@@ -66,8 +75,25 @@ function fillUnlocked(into: Set<string>, session: Agent['session'], offset: numb
     return 'unavailable'
   }
   for (const event of events) {
-    if (!TOOL_INVOCATION_EVENT_TYPES.includes(event?.type) || !record(event.data) || !('name' in event.data) || event.data.name !== tool || !('arguments' in event.data)) continue
-    const raw = event.data.arguments
+    const data: unknown = event.data
+    if (!record(data)) continue
+    if (releaseIdle) {
+      if (event.type === 'turn/start' && typeof data.turn === 'number') {
+        state.turn = { id: data.turn, user: false, used: new Set() }
+      } else if (event.type === 'user/message' && state.turn && data.role === 'user' && record(data.source) && data.source.kind === 'user' && data.source.plugin === undefined) {
+        state.turn.user = true
+      } else if (event.type === 'turn/end' && state.turn && state.turn.id === data.turn) {
+        const { user, used } = state.turn
+        state.turn = undefined
+        if (user && record(data.reason) && data.reason.kind === 'completed') {
+          for (const name of into) if (name !== tool && !used.has(name)) into.delete(name)
+        }
+      }
+    }
+    if (!TOOL_INVOCATION_EVENT_TYPES.includes(event.type) || typeof data.name !== 'string') continue
+    if (state.turn && into.has(data.name)) state.turn.used.add(data.name)
+    if (data.name !== tool) continue
+    const raw = data.arguments
     let parsed
     try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { continue }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue
@@ -116,7 +142,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
   }
 
   return (mountCtx, { warnOnce, on, collect, onMiss, standalone }) => {
-    const recovered = new WeakMap<object, { tool: string; key: string; end: number; names: Set<string>; candidates?: Names }>()
+    const recovered = new WeakMap<object, UnlockState & { tool: string; key: string; end: number; candidates?: Names }>()
     const prepared = new WeakMap<object, Gate["blocks"]>()
     if (standalone) collect(installStandaloneToolWire(mountCtx))
     const canUpdateGuard = (agent?: Agent): agent is Agent => agent?.ctx != null && (!standalone || (scopeTarget(agent, scopeOf(agent.ctx)) as VisibilityScope)[Context.filter](mountCtx))
@@ -199,18 +225,19 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
           const same = previous !== undefined && previous.tool === unlock.tool && previous.key === unlock.key && end !== undefined && Number.isSafeInteger(end) && end >= previous.end
           let candidates = same && previous.candidates ? available : undefined
           const reuse = same && (!candidates || sameNames(previous.candidates!, candidates))
-          let names = reuse ? previous.names : new Set<string>()
+          let state: UnlockState = reuse ? previous : { names: new Set() }
           const offset = reuse ? previous.end : 0
           let read = reuse && offset === end ? 'ok'
-            : fillUnlocked(names, session!, offset, unlock.tool, unlock.key, warnOnce, plugin, label, candidates, MAX_RECOVERED_NAMES)
+            : fillUnlocked(state, session!, offset, unlock.tool, unlock.key, discovery.releaseIdle, warnOnce, plugin, label, candidates, MAX_RECOVERED_NAMES)
           if (read === 'overflow') {
             candidates = available
-            names = new Set<string>()
-            read = fillUnlocked(names, session!, 0, unlock.tool, unlock.key, warnOnce, plugin, label, candidates)
+            state = { names: new Set() }
+            read = fillUnlocked(state, session!, 0, unlock.tool, unlock.key, discovery.releaseIdle, warnOnce, plugin, label, candidates)
           }
+          const { names, turn } = state
           if (session && end !== undefined && Number.isSafeInteger(end)) {
             if (read === 'ok' && cacheable(names) && (!candidates || cacheable(candidates))) {
-              recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names,
+              recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names, turn,
                 candidates: candidates && (reuse && previous.candidates ? previous.candidates : new Set(candidates)) })
             } else recovered.delete(session)
           }

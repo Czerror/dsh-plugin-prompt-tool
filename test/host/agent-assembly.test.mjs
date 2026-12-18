@@ -317,6 +317,33 @@ test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 
   assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'tool_search'])
 })
 
+test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
+  const id = 'idle-discovery'
+  installFixture(id, { id, modules: ['rule-engine', 'tool-search'], rules: [
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'], discovery: { kind: 'tools', releaseIdle: true } }] },
+  ] })
+  const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
+  const agent = await makeAgent('idle')
+  for (const name of ['keep', 'used', 'idle']) root.tools.register({
+    name, description: name, parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
+  })
+  const names = async () => (await assemble(agent, ToolStep.capture(root.tools, agent))).tools.map(tool => tool.name).sort()
+  const append = (type, data) => agent.session.append(type, data)
+  append('tool/call', { name: 'tool_search', arguments: JSON.stringify({ toolNames: ['idle', 'used'] }) })
+  const initial = await names()
+  assert.ok(initial.includes('idle') && initial.includes('used'))
+  for (const [turn, kind, source] of [[1, 'cancelled', 'user'], [2, 'completed', 'plugin'], [3, 'completed', 'user']]) {
+    append('turn/start', { turn })
+    agent.session.append('user/message', { role: 'user', source: { kind: source }, content: [] }, { surfaceOp: 'append' })
+    assert.deepEqual(await names(), initial)
+    append('tool/ptc-dispatch', { name: 'used', arguments: {} })
+    append('turn/end', { turn, reason: { kind } })
+    if (turn < 3) assert.deepEqual(await names(), initial)
+  }
+  assert.deepEqual(await names(), initial.filter(name => name !== 'idle'))
+})
+
 test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {
   const id = 'agent-visibility'
   installFixture(id, { id, capabilities: [{ use: 'official.web', tools: ['web_search'], mode: 'inherit' }] })
