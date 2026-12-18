@@ -26,7 +26,7 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulState,
     description: [
-      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。',
+      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。绑定后看 knowledge.continuity 的项目、启用和参与状态，需用户操作时转达 guidance。',
       'check 只读诊断。仅知识库未绑定时可用 includeUpgrade=true 查看完整升级候选。',
       'mark 用 text 记录短状态，expectedRevision 取 status 返回的 revision，无版本时传 null。记录时间不代表实际活动时间，也不关闭账本事项。',
       'consolidate 在阶段结束时提交 text 和 refs，expectedRevision 取生成前的 knowledge.consolidationRevision。refs 至少包含一条待整理正式记录的 entryId，可补充已授权来源或已发布摘要。本次 refs 未含待整理条目时返回 no-work。只整理新增材料，不额外调用模型。published 表示已生效，candidate 仅表示已保存。',
@@ -114,11 +114,16 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       assertUpgradeAllowed()
       exec.signal.throwIfAborted()
       if (host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('Soul状态来源或会话已变化')
-      const owner = knowledge?.(), access = owner?.status(target.dir)
+      const owner = knowledge?.(), access = owner?.status(target.dir, sessionId)
       const read = () => {
-        if (access?.binding) access.binding.learning = owner!.learning(target.dir, sessionId, true)
+        if (access?.binding) {
+          if (access.binding.records) access.binding.records = owner!.records(target.dir, sessionId)
+          access.binding.learning = owner!.learning(target.dir, sessionId, true)
+        }
         const recording = access?.state === 'bound' ? owner!.recording(target.dir, sessionId) : { persisted: 0, pending: 0, derivedFailed: 0 }
-        return { sessionId, ...readSoulState(target.dir, sessionId, sessionOwner()), knowledge: access ?? { state: 'unavailable', reason: '知识库持久状态不可用' }, assistedConsolidation: exec.agent && assisted?.assistedStatus?.(target.id, exec.agent) as Observation, recording, ...(observation === undefined ? {} : { observation }) }
+        const assistedConsolidation = exec.agent && assisted?.assistedStatus?.(target.id, exec.agent) as Observation
+        return { sessionId, ...readSoulState(target.dir, sessionId, sessionOwner()), knowledge: access ?? { state: 'unavailable', reason: '知识库持久状态不可用' }, recording,
+          ...(assistedConsolidation === undefined ? {} : { assistedConsolidation }), ...(observation === undefined ? {} : { observation }) }
       }
       return access?.state === 'bound' ? owner!.withEvidence([{ directory: target.dir, sessionId }], exec.signal, read) : read()
     },
