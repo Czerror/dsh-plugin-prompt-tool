@@ -270,6 +270,32 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
   check('mounted')
 })
 
+test('发现只提示当前 Agent 可见的同组工具和命中技能的依据', async t => {
+  const id = 'discovery-scope'
+  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.skill-search' }] })
+  const { root, makeAgent } = await liveAssembly(t, () => [id], ctx => ctx.plugin(SkillRegistry))
+  const agent = await makeAgent('reader')
+  const tools = new AgentToolRegistry()
+  for (const name of ['sample_read', 'sample_edit', 'samplex_read']) {
+    tools.register({ name, description: name, parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}) })
+  }
+  root.tools.include(tools)
+  tools.set(agent, ['sample_read', 'samplex_read'])
+  const search = async (name, query) => (await root.tools.get(name, agent).execute({ query }, { agent })).text
+  const suggestion = await search('tool_search', 'sample_list')
+  assert.match(suggestion, /sample_read/)
+  assert.doesNotMatch(suggestion, /sample_edit|samplex_read/)
+  tools.set(agent, ['sample_edit'])
+  assert.doesNotMatch(await search('tool_search', 'sample_list'), /sample_read/)
+  root.skills.register({ name: 'topic-probe', source: 'runtime', description: 'Overview\nSecond detail',
+    whenToUse: 'Special occasion', content: 'Body only' })
+  assert.match(await search('skill_search', 'detail'), /Second detail/)
+  const usage = await search('skill_search', 'special')
+  assert.match(usage, /Special occasion/)
+  assert.doesNotMatch(usage, /Body only/)
+})
+
 test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {
   const id = 'agent-visibility'
   installFixture(id, { id, capabilities: [{ use: 'official.web', tools: ['web_search'], mode: 'inherit' }] })
