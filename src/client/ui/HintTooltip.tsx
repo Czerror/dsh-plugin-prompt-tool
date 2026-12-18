@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import css from './HintTooltip.module.css'
 import { fitHintTooltipPosition, type HintTooltipPosition } from './hint-tooltip-position.ts'
@@ -14,6 +14,7 @@ interface HintAnchorProps {
   onPointerMove?: PointerEventHandler
   onPointerLeave?: PointerEventHandler
   onPointerDown?: PointerEventHandler
+  onClick?: MouseEventHandler
   onKeyDownCapture?: KeyboardEventHandler
   onFocus?: FocusEventHandler
   onBlur?: FocusEventHandler
@@ -241,6 +242,13 @@ export function HintTooltip(props: HintProps): ReactNode {
       hoverTarget.current = null
       triggers.current.hover = false
       dismiss()
+    },
+    onClick: (event) => {
+      source.props.onClick?.(event)
+      if (!delegated || !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-hint-on-click')) return
+      focusTarget.current = event.target
+      triggers.current.focus = true
+      showAtFocus()
     },
     onFocus: (event) => {
       source.props.onFocus?.(event)

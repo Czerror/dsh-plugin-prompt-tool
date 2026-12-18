@@ -169,7 +169,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticKey = diagnosticEntry && diagnosticOwner && configIdentityKey({ moduleId: diagnosticOwner.moduleId, configId: diagnosticEntry.key })
   const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
-  const revisions = JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
+  const revisionKey = () => JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
+  const revisions = revisionKey()
   const [discard, setDiscard] = useState<string>()
   const writableIds = useMemo(() => new Set(store.meta.modules?.filter(module => module.facts?.editable).map(module => module.id)), [store.meta.modules])
   const readOnly = (id: string): boolean => !writableIds.has(id)
@@ -494,18 +495,16 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     }
     heading.focus({ preventScroll: true })
   }, [activeSettings, showList])
-  const withEnableFocus = async (run: () => Promise<unknown>): Promise<void> => {
+  const withPanelFocus = async (run: () => Promise<unknown>): Promise<void> => {
     if (getEnableState().busy || order.busy) return
     const action = document.activeElement
-    const actionPanel = document.getElementById(modulePaneId)
+    const actionPanel = document.getElementById(showList ? listPaneId : modulePaneId)
     try { await run() } finally {
       requestAnimationFrame(() => {
         if (document.activeElement !== document.body || !(action instanceof HTMLElement)) return
-        if (action.getClientRects().length) action.focus({ preventScroll: true })
-        else if (!action.isConnected) {
-          const fallback = actionPanel ? actionPanel.querySelector('input') : workspaceHeading.current
-          if (fallback?.getClientRects().length) fallback.focus({ preventScroll: true })
-        }
+        const target = action.isConnected && !action.matches(':disabled')
+          ? action : actionPanel?.querySelector('input') ?? workspaceHeading.current
+        if (target?.getClientRects().length) target.focus({ preventScroll: true })
       })
     }
   }
@@ -514,14 +513,27 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     {enableRefreshFailed && <p role="alert" className={css.error} data-overflow-hint="">{t('rules.moduleListRefreshFailed')}</p>}
     {enableRefreshFailed && enablePublication?.pending !== true &&
       <Button icon disabled={modulePending || order.busy}
-        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withEnableFocus(async () => {
+        aria-label={t('rules.refreshModules')} data-action-hint="" onClick={() => { void withPanelFocus(async () => {
           await retryEnable()
           if (!getEnableState().refreshFailed) store.showNotice('ok', t('rules.moduleListRefreshed'))
         }) }}><IconRefreshOutlineRegular /></Button>}
     <PublicationNotice publication={enablePublication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={modulePending || order.busy}
-      onRetry={() => { void withEnableFocus(retryEnable) }} />
+      onRetry={() => { void withPanelFocus(retryEnable) }} />
   </div>
+  const failedReads = showList ? feedbackOwners.filter(({ draft }) =>
+    draft.retry === 'read' && draft.error && !draft.pending && !draft.remote && !draft.retryCreate
+    && !draft.publicationPending && !draft.activationPending && draft.errorCode !== 'shared-alias' && !rulesDirty(draft)) : []
+  const messages = failedReads.map(({ moduleId, draft }) => `${draft.error} · ${t('rules.source', { module: moduleId })}`)
+  const orderError = order.error
+  if (orderError?.kind === 'save') messages.push(orderError.message)
+  if (orderError?.kind === 'read' && !failedReads.some(({ draft }) => draft.error === orderError.message)) {
+    messages.push(t('moduleOrder.readFailed', { reason: orderError.message }))
+  }
+  const retryReads = async () => {
+    await Promise.all(failedReads.map(({ editor }) => editor.load(true)))
+    if (orderError?.kind === 'read' && revisionKey() === revisions) await order.load()
+  }
   const refreshExclusivePeers = (id: string, rule: RuleDefinition): void => {
     if (rule.groupScope !== 'cross-module' || !rule.group) return
     const active = new Map(ownersRef.current.map(owner => [owner.moduleId, owner.editor]))
@@ -606,6 +618,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
         </button> : t('rules.list')}
       </h2>
+      <div className={ui.listStatus}>
+        {messages.length > 0 && <div>
+          <p role="alert" tabIndex={0} className={css.error} data-hint-on-click="" data-action-hint={messages.join('\n')}>{messages.join(' · ')}</p>
+          {(failedReads.length > 0 || orderError?.kind === 'read') &&
+            <Button icon data-action-hint="" aria-label={t(failedReads.length ? 'rules.reloadAria' : 'workspace.retry')}
+              disabled={modulePending || order.busy || failedReads.some(({ draft }) => draft.busy !== undefined)}
+              onClick={() => { void withPanelFocus(retryReads) }}><IconRefreshOutlineRegular /></Button>}
+        </div>}
+      </div>
       {!empty && !showReturn && view !== 'all' && <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>}
       {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
@@ -641,7 +662,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         browse.publish()
       }}><IconLocateOutlineRegular /></Button>
     </div>}
-    {showList && feedbackOwners.map(({ moduleId: id, draft, editor }) => {
+    {showList && feedbackOwners.map(owner => {
+      if (failedReads.includes(owner)) return null
+      const { moduleId: id, draft, editor } = owner
       const invalid = hasRuleFields(draft)
       const editingId = selected?.draft === draft && draft.fields.get(selected.entry.key + ':id')?.error
       if (!draft.error && !draft.pending && !draft.retryCreate && !draft.remote && !draft.publicationPending && !draft.activationPending && !invalid) return null
@@ -653,7 +676,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           {feedback.publication && <p role="status">{feedback.publication}</p>}
           {feedback.publication && draft.publicationError && <p role="alert" className={css.error}>{draft.publicationError}</p>}
           {draft.error && draft.error !== feedback.issue && !draft.pending && !draft.remote &&
-            <details className={css.ruleFailureDetails}><summary><IconChevronDownOutlineRegular />{t('rules.errorReason')}</summary>{draft.error}</details>}
+            <p className={css.error}>{draft.error}</p>}
           <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback}
             onRetry={target => retryRules({ moduleId: id, draft, editor }, target)} />
           {(rulesDirty(draft) || draft.remote) && <Button icon data-danger disabled={draft.busy !== undefined}
@@ -662,7 +685,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         {invalid && !editingId && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
       </div>
     })}
-    {order.error && <p role="alert" className={css.error}>{order.error}</p>}
     <div role="status" className={ui.visuallyHidden}>{orderFeedback}</div>
     <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
