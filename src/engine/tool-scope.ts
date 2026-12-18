@@ -27,6 +27,8 @@ export interface ToolStep extends HostControlStep, Replacements {
   allowed?: ReadonlySet<string>
   projected?: Definitions
   blocksTool?(name: string, exec?: ToolExecution): boolean
+  discoveryTool?: string
+  deniesRequest?(name: string): boolean
   subagentParams?: readonly SubagentDepth[]
   subagentObservations?: RuleOutcomeReport[]
   resultTextPlans?: readonly ResultTextPlan[]

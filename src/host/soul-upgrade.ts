@@ -15,18 +15,23 @@ import { isDeepStrictEqual } from 'node:util'
 
 const ASSET_BASELINES: Record<string, readonly string[]> = {
   'assets/tools.md': [
+    '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
   ],
   'assets/ledger.md': [
+    '61ba3a7e5254fce4531c0c57fae43105ecea44407c3818a4d2221700999c6928',
     'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
     '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',
   ],
 }
 
-const RULE_BASELINES: Record<string, string> = {
-  'soul-ledger-open': '5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76',
-  'soul-check': '622f1301257f3588c2165abbd10f772daa81da5b5e81ebca4c0f9fd1a5bac430',
+const RULE_BASELINES: Record<string, readonly string[]> = {
+  'soul-ledger-open': ['5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76'],
+  'soul-check': [
+    'ff78b71445ac0efc05aa3ff8cd1f68c4463dc6d9b74ec8b1f5e584a9f309c298',
+    '622f1301257f3588c2165abbd10f772daa81da5b5e81ebca4c0f9fd1a5bac430',
+  ],
 }
 const RULE_IDS = Object.keys(RULE_BASELINES)
 const VARIABLE_IDS = ['ledger_open', 'ledger_seq']
@@ -175,7 +180,7 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
     const oldValue = old.toJSON() as Rule, freshValue = fresh.toJSON() as Rule
     const currentBehavior = behavior(knownShape(before, freshValue) as Rule)
     if (currentBehavior === behavior(freshValue)) continue
-    const previousSeed = revisionOf(currentBehavior) === RULE_BASELINES[id]
+    const previousSeed = RULE_BASELINES[id]!.includes(revisionOf(currentBehavior))
     if (!previousSeed && behavior(knownShape(before, oldValue) as Rule) !== behavior(oldValue)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
     const after = mergeValue(before, previousSeed ? freshValue : oldValue, freshValue) as Rule
     ;(expected.rules as Rule[])[sourceRules.items.indexOf(node)] = after

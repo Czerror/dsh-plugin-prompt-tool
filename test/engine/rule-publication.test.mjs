@@ -180,8 +180,8 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
     const dir = join(moduleRoot, id)
     mkdirSync(dir, { recursive: true })
     const declaration = id === 'child-policy'
-      ? { use: 'plugin.tool-search', mode: 'disable', audience: 'subagent' }
-      : { use: 'plugin.tool-search' }
+      ? { use: 'plugin.unlock-tools', mode: 'disable', audience: 'subagent' }
+      : { use: 'plugin.unlock-tools' }
     writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, name: id, capabilities: [declaration], rules: [] }))
     restoreModuleRules(dir)
   }
@@ -189,17 +189,17 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
   t.after(() => assembly.dispose())
   await assembly.settled()
   await assembly.refresh()
-  const registered = ctx.tools.get('tool_search', agent)
+  const registered = ctx.tools.get('unlock_tools', agent)
   assert.ok(registered)
-  assert.ok(ctx.tools.get('tool_search', child))
+  assert.ok(ctx.tools.get('unlock_tools', child))
   assert.equal(assembly.capabilityStatus('a').find(status => status.agentId === agent.id)?.state, 'mounted')
   enabled.shift()
   await assembly.refresh()
-  assert.equal(ctx.tools.get('tool_search', agent), registered)
+  assert.equal(ctx.tools.get('unlock_tools', agent), registered)
   const visible = async target => {
     const toolStep = ToolStep.capture(target.ctx.tools, target)
     const result = await target.ctx.systemPrompt.assemble({ agent: target, scope: target, toolStep, modelSelection: target.model.current() })
-    return result.tools.some(tool => tool.name === 'tool_search')
+    return result.tools.some(tool => tool.name === 'unlock_tools')
   }
   enabled.push('child-policy')
   await assembly.refresh()
@@ -211,9 +211,9 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
   const edit = (id, capabilities, moduleConfigs) =>
     commitModuleDefinition(loadModuleDefinition(join(moduleRoot, id)), JSON.stringify({ id, capabilities, moduleConfigs }))
   const presentation = mode => ({ use: 'plugin.presentation', with: { mode } })
-  const search = { use: 'plugin.tool-search' }
+  const search = { use: 'plugin.unlock-tools' }
   edit('b', [search, presentation('native')])
-  edit('child-policy', [search], { 'tool-search': { enabled: false } })
+  edit('child-policy', [search], { 'unlock-tools': { enabled: false } })
   enabled.push('child-policy')
   await assembly.refresh()
   assert.equal(await visible(child), true)
@@ -222,15 +222,15 @@ test('模块共享搜索工具并独立撤回，停用工具只影响指定受�
     await assert.rejects(assembly.refresh(), AggregateError)
     assert.equal(await visible(agent), true)
     assert.equal(await visible(child), false)
-    assert.equal(ctx.tools.get('tool_search', agent), registered)
+    assert.equal(ctx.tools.get('unlock_tools', agent), registered)
   }
   enabled.pop()
   await assembly.refresh()
   assert.equal(await visible(child), true)
   enabled.pop()
   await assembly.refresh()
-  assert.equal(ctx.tools.get('tool_search', agent), undefined)
-  assert.equal(ctx.tools.get('tool_search', child), undefined)
+  assert.equal(ctx.tools.get('unlock_tools', agent), undefined)
+  assert.equal(ctx.tools.get('unlock_tools', child), undefined)
 })
 
 test('候选冲突不能恢复已停用的来源，局部编辑保留其余工具定义并拒绝循环委派', async t => {
@@ -290,48 +290,48 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   }
   const todo = { use: 'official.todo' }
   const section = { id: 'section', then: [{ id: 'insert', kind: 'inject-text', config: { layer: 'system-section', text: 'WITHDRAWN' } }] }
-  const edit = setup('primary', [todo, { use: 'plugin.tool-search' }], [section])
+  const edit = setup('primary', [todo, { use: 'plugin.unlock-tools' }], [section])
   setup('other', [presentation('native')])
   setup('pending', [{ use: 'official.present', mode: 'inherit' }])
   const assembly = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ['primary', 'other', 'pending'] })
   t.after(() => assembly.dispose())
   await assembly.settled()
   const lookup = name => ctx.tools.get(name, agent)
-  const unchanged = lookup('tool_search')
+  const unchanged = lookup('unlock_tools')
   assert.ok(lookup('todo_write') && unchanged)
   const hasSection = async () => (await agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection: agent.model.current() }))
     .sections.some(entry => entry.text === 'WITHDRAWN')
   assert.ok(await hasSection())
   const disabled = { ...todo, mode: 'disable' }
   for (const remaining of [[{ ...section, enabled: false }], []]) {
-    edit([todo, { use: 'plugin.tool-search' }], [section])
+    edit([todo, { use: 'plugin.unlock-tools' }], [section])
     await assembly.refresh()
     assert.ok(await hasSection())
-    edit([disabled, { use: 'plugin.tool-search' }, presentation('ptc')], remaining)
+    edit([disabled, { use: 'plugin.unlock-tools' }, presentation('ptc')], remaining)
     await assert.rejects(assembly.refresh())
     assert.equal(lookup('todo_write'), undefined)
     assert.equal(await hasSection(), false)
-    assert.equal(lookup('tool_search'), unchanged)
+    assert.equal(lookup('unlock_tools'), unchanged)
     await assert.rejects(assembly.refresh())
     assert.equal(lookup('todo_write'), undefined)
   }
-  edit([disabled, { use: 'plugin.tool-search' }])
+  edit([disabled, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.equal(lookup('todo_write'), undefined)
   assert.ok(assembly.moduleGenerations('primary')[0].generation)
   assert.equal(assembly.capabilityStatus('pending')[0].state, 'waiting')
   assert.equal(assembly.moduleGenerations('pending')[0].generation, undefined)
-  edit([todo, { use: 'plugin.tool-search' }])
+  edit([todo, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.ok(lookup('todo_write'))
-  edit([disabled, { use: 'plugin.tool-search' }], [fallback])
+  edit([disabled, { use: 'plugin.unlock-tools' }], [fallback])
   writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), 'id: fallback\nthen: [{id: bad, kind: unknown-action}]\n')
   await assert.rejects(assembly.refresh(), /unknown-action/)
   assert.equal(!!lookup('todo_write'), false, '规则编译失败不能恢复明确撤回的能力')
-  assert.equal(lookup('tool_search'), unchanged)
+  assert.equal(lookup('unlock_tools'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
   writeFileSync(join(moduleRoot, 'primary', 'rules', 'fallback.yml'), JSON.stringify(fallback))
-  edit([todo, { use: 'plugin.tool-search' }])
+  edit([todo, { use: 'plugin.unlock-tools' }])
   await assembly.refresh()
   assert.ok(lookup('todo_write'))
   const settings = join(moduleRoot, 'primary', 'rules', '_settings.yml')
@@ -341,7 +341,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   writeFileSync(settings, doc.toString())
   await assert.rejects(assembly.refresh(), /customTools/)
   assert.equal(!!lookup('todo_write'), false, '无效自定义工具不能恢复已停用的官方能力')
-  assert.equal(lookup('tool_search'), unchanged)
+  assert.equal(lookup('unlock_tools'), unchanged)
   assert.equal(assembly.moduleGenerations('primary')[0].generation, undefined)
   doc.deleteIn(['module', 'customTools'])
   for (const [path, value] of [
@@ -362,7 +362,7 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
     doc.deleteIn(path)
     writeFileSync(settings, doc.toString())
     await assembly.refresh('primary')
-    assert.ok(lookup('tool_search'))
+    assert.ok(lookup('unlock_tools'))
     assert.equal(lookup('todo_write'), undefined)
   }
 })

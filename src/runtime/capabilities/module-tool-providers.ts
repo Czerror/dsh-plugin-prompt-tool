@@ -9,9 +9,9 @@ import { registerModuleImportTools } from '../module-import-tools.ts'
 import { registerModuleRuleTools } from '../module-rule-tools.ts'
 import { registerModuleFileTools } from '../module-file-tools.ts'
 import { registerModuleManifestTools } from '../module-manifest-tools.ts'
-import { registerModuleVariableTools } from '../module-variable-tools.ts'
+import { registerManageVariablesTool } from '../manage-variables.ts'
 import { registerSoulLedgerTools } from '../soul-ledger-tools.ts'
-import { registerSoulStateTools } from '../soul-state-tools.ts'
+import { registerManageSoulTool } from '../manage-soul.ts'
 
 type ToolFactory = (scope: Context) => () => void
 
@@ -24,11 +24,11 @@ export function installModuleCapabilities(ctx: Context, host: ModuleToolHost, mo
     'plugin.module-rules': scope => registerModuleRuleTools(scope, host),
     'plugin.module-files': scope => registerModuleFileTools(scope, host, knowledge),
     'plugin.module-manifest': scope => registerModuleManifestTools(scope, host),
-    'plugin.module-variables': scope => registerModuleVariableTools(scope, host, sessions),
+    'plugin.module-variables': scope => registerManageVariablesTool(scope, host, sessions),
     'plugin.soul-ledger': scope => {
       const ledger = registerSoulLedgerTools(scope, host, knowledge)
       try {
-        const state = registerSoulStateTools(scope, host, soul, sessions, knowledge)
+        const state = registerManageSoulTool(scope, host, soul, sessions, knowledge)
         return () => { state(); ledger() }
       } catch (error) {
         ledger()

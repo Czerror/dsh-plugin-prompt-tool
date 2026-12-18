@@ -1,5 +1,5 @@
 # 灵魂架构（推送层 + 判据 + 按需条目 + 状态规则）
-# 工具面复用本项目能力：soul_ledger 写账本，module_search/open 回取，module_file_read/append 处理其它私有文件。
+# 工具面复用本项目能力：soul_ledger 写账本，search_sources 检索，open_reference 回取，module_read/module_append 处理其它私有文件。
 # 正文放 assets/，用 templateFile 引用；运行源是本模块，soul 仓库是作者稿。
 id: soul
 name: 灵魂架构（判据与推送）
@@ -122,7 +122,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 module_search 和 module_open 检索并回取原文。需要操作细节且提供了 module_file_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
+            - 及时用 soul_ledger 记录重要决定、完成事项或长期反馈的索引。需要既有证据时，用可用的 search_sources 和 open_reference 检索并回取原文。需要操作细节且提供了 module_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
@@ -130,7 +130,7 @@ rules:
     layer: pre-step
     if:
       tool:
-        name: tool_search
+        name: unlock_tools
     then:
       - id: inject
         kind: inject-text
@@ -141,7 +141,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 需要尚未声明的 Soul 工具时，用 tool_search 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 module_search，按引用用 module_open 回取。用运行身份或 module_search 声明核对实际 moduleId。有 module_file_read 时可按授权查阅 assets/tools.md。按实际结果报告。
+          text: 需要尚未声明的 Soul 工具时，用 unlock_tools 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 search_sources，按引用用 open_reference 回取。用运行身份或 search_sources 声明核对实际 moduleId。有 module_read 时可按授权查阅 assets/tools.md。按实际结果报告。
 
   - id: soul-tools-unavailable
     name: Soul 工具不可用
@@ -153,7 +153,7 @@ rules:
           - tool:
               name: soul_ledger
           - tool:
-              name: tool_search
+              name: unlock_tools
     then:
       - id: inject
         kind: inject-text
@@ -164,7 +164,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 当前未提供 soul_ledger 和 tool_search。需要记录重要决定、完成事项或长期反馈时，说明记录受限。需要回取证据时，按当前可用工具处理，无法回取时说明限制。未实际记录或回取，不得声称成功。
+          text: 当前未提供 soul_ledger 和 unlock_tools。需要记录重要决定、完成事项或长期反馈时，说明记录受限。需要回取证据时，按当前可用工具处理，无法回取时说明限制。未实际记录或回取，不得声称成功。
 
   - id: soul-core-sub
     name: 子代理硬线
@@ -341,7 +341,7 @@ rules:
     if:
       all:
         - tool:
-            name: module_variables
+            name: manage_variables
         - tool:
             name: module_manifest
         - variable:
@@ -363,7 +363,7 @@ rules:
           order: 124
           role: user
           text: |-
-            动手前先定一步计划。以下操作的 moduleId 填当前来源模块的实际 ID。调用 module_variables 时传 scope=module。
+            动手前先定一步计划。以下操作的 moduleId 填当前来源模块的实际 ID。调用 manage_variables 时传 scope=module。
             用 action=list 读取 plan_step 和 plan_at。用 action=set 逐键更新，key 为 plan_step 或 plan_at，value 为一行写明下一步和判据的字符串。
             每次写入都将上次返回的 revisions 作为 expectedRevisions。计划变化时覆盖旧值。连续三步没有进展时，停下来重写计划。
             需要核对装配进度时，先调用 module_manifest（action=next），再决定改计划还是先装配。
@@ -375,7 +375,7 @@ rules:
     if:
       all:
         - tool:
-            name: module_variables
+            name: manage_variables
         - tool:
             name: module_manifest
         - variable:
@@ -401,7 +401,7 @@ rules:
             用 module_manifest 的 action=next 定位首个缺失、类型不符或检查失败的项目。再用 action=check 核对账本。
             由用户决定是否执行 action=apply。它只补建清单中的缺失目录和模板文件，不覆盖、不删除，也不创建账本。
             assets/templates/agents-template.md 只用于生成模块内的 data/AGENTS.md，不改工作区指令文件。
-            装配完成后，用 module_variables（scope=module，action=list）读取最新版本。保持同一作用域，传入 action=set、key=scaffold_done 和字符串 value="true"，将返回的 revisions 作为 expectedRevisions。
+            装配完成后，用 manage_variables（scope=module，action=list）读取最新版本。保持同一作用域，传入 action=set、key=scaffold_done 和字符串 value="true"，将返回的 revisions 作为 expectedRevisions。
 
   - id: soul-check
     name: 检查失败处置
@@ -419,7 +419,7 @@ rules:
           strategy: static
           order: 247
           text: |-
-            账本未通过清单检查。先用 module_manifest 查看失败明细，再用 soul_state 核对 SELF 实际投递、索引和运行证据。两次调用均用 action=check，moduleId 填当前来源模块的实际 ID。
+            账本未通过清单检查。先用 module_manifest 查看失败明细，再用 manage_soul 核对 SELF 实际投递、索引和运行证据。两次调用均用 action=check，moduleId 填当前来源模块的实际 ID。
             文件齐全不足以证明 SELF 已投递或能力已运行。说明失败项、证据和下一步。修复后重查，不以手写变量替代检查。
 
   - id: soul-ledger-open

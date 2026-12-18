@@ -15,6 +15,6 @@ output:
       value: { type: json }
 execute:
   kind: delegate
-  tool: module_rules_read
+  tool: read_rules
   args:
     moduleId: '{{args.moduleId}}'

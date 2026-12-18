@@ -23,7 +23,7 @@ output:
       value: { type: json }
 execute:
   kind: delegate
-  tool: module_rules_edit
+  tool: edit_rules
   args:
     moduleId: '{{args.moduleId}}'
     expectedRevisions: '{{args.revisions}}'

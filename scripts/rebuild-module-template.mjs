@@ -21,9 +21,25 @@ doc.get('capabilities', true).commentBefore = ` 在工作台「配置能力」�
    tools: [read]
    audience: main
  启用工具面收窄示例前，请先添加以下能力
- - use: plugin.tool-search`
+ - use: plugin.unlock-tools`
+function ruleTemplate(file) {
+  const target = new URL(`templates/${file}`, root)
+  const current = readFileSync(target, 'utf8')
+  if (file !== '80-tool-surface.yml') return parseDocument(current)
+  const seed = parseDocument(readFileSync(new URL('modules/tool-surface/module.yml', root), 'utf8'))
+  if (seed.errors.length) throw seed.errors[0]
+  const rule = new Document(seed.getIn(['rules', 0], true))
+  rule.commentBefore = ' 由 pnpm rebuild:module-template 从 tool-surface 生成。启用前添加 plugin.unlock-tools。'
+  const text = rule.toString({ lineWidth: 0 })
+  if (current !== text) {
+    if (process.argv.includes('--check')) throw new Error(`${file} 与内置规则不一致，请运行 pnpm rebuild:module-template`)
+    writeFileSync(target, text)
+  }
+  return rule
+}
+
 const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsWith('.yml')).sort().map(file => {
-  const template = parseDocument(readFileSync(new URL(`templates/${file}`, root), 'utf8'))
+  const template = ruleTemplate(file)
   if (template.errors.length) throw template.errors[0]
   const spec = template.toJS()
   spec.enabled = false

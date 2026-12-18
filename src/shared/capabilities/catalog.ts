@@ -1,12 +1,13 @@
 import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
+import { UNLOCK_TOOLS } from '../../engine/discovery.ts'
 import { indexDefinitions } from '../../engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
 export { TOOL_PRESENTATION_MODES }
 
 export const MODULE_TOOL_NAMES = {
-  import: 'module_import', rulesRead: 'module_rules_read', rulesEdit: 'module_rules_edit',
-  fileRead: 'module_file_read', fileAppend: 'module_file_append', manifest: 'module_manifest', variables: 'module_variables',
-  soulLedger: 'soul_ledger', soulState: 'soul_state', search: 'module_search', open: 'module_open',
+  import: 'module_import', rulesRead: 'read_rules', rulesEdit: 'edit_rules',
+  fileRead: 'module_read', fileAppend: 'module_append', manifest: 'module_manifest', variables: 'manage_variables',
+  soulLedger: 'soul_ledger', soulState: 'manage_soul', search: 'search_sources', open: 'open_reference',
 } as const
 
 export type CapabilityMode = 'ensure' | 'inherit' | 'override' | 'disable'
@@ -81,7 +82,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   official('cordis', '宿主检查', 'tool-cordis', ['cordis_inspect']),
   plugin('rules', '规则', 'rule-engine', [], [], false),
   plugin('presentation', '工具呈现方式', 'present-as', [], ['mode', 'mainMode', 'subagentMode']),
-  plugin('tool-search', '工具搜索', 'tool-search', ['tool_search']),
+  plugin('unlock-tools', '工具查找与解锁', 'unlock-tools', [UNLOCK_TOOLS]),
   plugin('skill-search', '技能搜索', 'skill-search', ['skill_search', 'skill_load']),
   plugin('custom-tools', '自定义工具', 'tool-config-engine', [], ['requireApproval'], false),
   plugin('git-bash', 'Git Bash', 'tool-git-bash', ['bash'], ['timeoutMs', 'maxOutputBytes']),

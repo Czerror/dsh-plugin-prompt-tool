@@ -88,7 +88,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
   const useRules = { use: 'plugin.rules' }
   const useSkills = { use: 'plugin.skill-search' }
-  installFixture(notice, { id: notice, modules: ['rule-engine', 'tool-search'] })
+  installFixture(notice, { id: notice, modules: ['rule-engine', 'unlock-tools'] })
   installFixture(allow, { id: allow, capabilities: [useRules], rules: [
     { id: 'whitelist', then: [{ id: 'visible', kind: 'tool-visibility', allow: ['skill_load'] }] },
   ] })
@@ -99,7 +99,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const pair = ['skill_load', 'skill_search']
   const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
   assert.equal(state(), 'waiting')
-  assert.ok(root.tools.get('tool_search', main))
+  assert.ok(root.tools.get('unlock_tools', main))
   const service = await root.plugin(SkillRegistry)
   root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
   await runtime.settled()
@@ -135,7 +135,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   assert.deepEqual(names(child), [])
   const { createModuleCapability, readModuleCapabilities, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
   enabled[0] = 'tool-surface'
-  const toolsDir = installFixture('tool-surface', { modules: ['rule-engine', 'tool-search'] })
+  const toolsDir = installFixture('tool-surface', { modules: ['rule-engine', 'unlock-tools'] })
   await runtime.refresh()
   assert.deepEqual(names(main), [])
   assert.deepEqual(names(child), [])
@@ -244,7 +244,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
 
 test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
   const id = 'tool-root-availability'
-  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.custom-tools' }], customTools: [{
+  installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.custom-tools' }], customTools: [{
     id: 'simple', description: 'simple', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
     execute: { kind: 'fs', action: 'read', path: 'note.md' },
   }] })
@@ -273,7 +273,7 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
 
 test('发现只提示当前 Agent 可见的同组工具和命中技能的依据', async t => {
   const id = 'discovery-scope'
-  installFixture(id, { id, capabilities: [{ use: 'plugin.tool-search' }, { use: 'plugin.skill-search' }] })
+  installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.skill-search' }] })
   const { root, makeAgent } = await liveAssembly(t, () => [id], ctx => ctx.plugin(SkillRegistry))
   const agent = await makeAgent('reader')
   const tools = new AgentToolRegistry()
@@ -284,11 +284,11 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
   root.tools.include(tools)
   tools.set(agent, ['sample_read', 'samplex_read'])
   const search = async (name, query) => (await root.tools.get(name, agent).execute({ query }, { agent })).text
-  const suggestion = await search('tool_search', 'sample_list')
+  const suggestion = await search('unlock_tools', 'sample_list')
   assert.match(suggestion, /sample_read/)
   assert.doesNotMatch(suggestion, /sample_edit|samplex_read/)
   tools.set(agent, ['sample_edit'])
-  assert.doesNotMatch(await search('tool_search', 'sample_list'), /sample_read/)
+  assert.doesNotMatch(await search('unlock_tools', 'sample_list'), /sample_read/)
   root.skills.register({ name: 'topic-probe', source: 'runtime', description: 'Overview\nSecond detail',
     whenToUse: 'Special occasion', content: 'Body only' })
   assert.match(await search('skill_search', 'detail'), /Second detail/)
@@ -299,8 +299,8 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
 
 test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 和禁用工具', async t => {
   const id = 'discovery-restore'
-  installFixture(id, { id, modules: ['rule-engine', 'tool-search'], rules: [
-    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['tool_search'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
+  installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
   ] })
   const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
   const agent = await makeAgent('discover')
@@ -310,11 +310,44 @@ test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 
   })
   const names = async step => (await assemble(agent, step)).tools.map(tool => tool.name).sort()
   const step = ToolStep.capture(root.tools, agent)
-  assert.deepEqual(await names(step), ['tool_search'])
+  assert.deepEqual(await names(step), ['unlock_tools'])
   const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
-  agent.session.append('tool/ptc-dispatch', { name: 'tool_search', arguments: args })
-  assert.deepEqual(await names(step), ['tool_search'])
-  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'tool_search'])
+  const feedback = await root.tools.get('unlock_tools', agent).execute({
+    toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe', 'sample_extra'],
+  }, { agent, toolStep: step })
+  const groups = feedback.text.split('\n').map(line =>
+    line.match(/\b(?:sample|sample_extra|blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
+  assert.deepEqual(groups.sort(), [['absent_probe'], ['blocked'], ['mcp__fixture__read'], ['sample', 'sample_extra'], ['unlock_tools']])
+  agent.session.append('tool/ptc-dispatch', { name: 'unlock_tools', arguments: args })
+  assert.deepEqual(await names(step), ['unlock_tools'])
+  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
+})
+
+test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
+  const id = 'idle-discovery'
+  installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'], discovery: { kind: 'tools', releaseIdle: true } }] },
+  ] })
+  const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
+  const agent = await makeAgent('idle')
+  for (const name of ['keep', 'used', 'idle']) root.tools.register({
+    name, description: name, parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
+  })
+  const names = async () => (await assemble(agent, ToolStep.capture(root.tools, agent))).tools.map(tool => tool.name).sort()
+  const append = (type, data) => agent.session.append(type, data)
+  append('tool/call', { name: 'unlock_tools', arguments: JSON.stringify({ toolNames: ['idle', 'used'] }) })
+  const initial = await names()
+  assert.ok(initial.includes('idle') && initial.includes('used'))
+  for (const [turn, kind, source] of [[1, 'aborted', 'user'], [2, 'completed', 'plugin'], [3, 'completed', 'user']]) {
+    append('turn/start', { turn })
+    agent.session.append('user/message', { role: 'user', source: { kind: source }, content: [] }, { surfaceOp: 'append' })
+    assert.deepEqual(await names(), initial)
+    append('tool/ptc-dispatch', { name: 'used', arguments: {} })
+    append('turn/end', { turn, reason: { kind } })
+    if (turn < 3) assert.deepEqual(await names(), initial)
+  }
+  assert.deepEqual(await names(), initial.filter(name => name !== 'idle'))
 })
 
 test('官方能力随 Agent 的动态工具增删更新，保留其他 Agent 的可见性', async t => {

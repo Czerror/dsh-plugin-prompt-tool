@@ -49,7 +49,7 @@ export interface CompiledRuleAction {
   branchPath: Array<string | number>
   allow?: string[]
   deny?: string[]
-  discovery?: { kind: string }
+  discovery?: { kind: string; tool?: string; key?: string; releaseIdle?: boolean }
   [key: string]: unknown
 }
 

@@ -104,7 +104,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
   const Commands = await peer('@deepseek-ai/dsh-commands')
   const { registerSoulLedgerTools } = await import('../../src/runtime/soul-ledger-tools.ts')
-  const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
+  const { registerManageSoulTool } = await import('../../src/runtime/manage-soul.ts')
   const { registerModuleFileTools } = await import('../../src/runtime/module-file-tools.ts')
   const { readSoulLedgerProjection } = await import('../../src/host/soul-ledger.ts')
   await root.plugin(Sessions)
@@ -192,7 +192,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
-  registerSoulStateTools(root, host, undefined, () => variables, () => owner)
+  registerManageSoulTool(root, host, undefined, () => variables, () => owner)
   registerModuleFileTools(root, host, () => owner)
   await root.plugin({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
     registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
@@ -237,13 +237,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(commandEnabled.kind, 'success', JSON.stringify(commandEnabled))
   const message = createUserMessage({ content: [{ type: 'text', text: 'keep this project decision' }], source: { kind: 'user' } })
   await send(message)
-  const { createModuleRetrievalProvider } = await import('../../src/runtime/module-retrieval-tools.ts')
-  const retrieval = createModuleRetrievalProvider(host, loadKnowledgeSession, () => owner)
+  const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
+  const retrieval = createSourceRetrievalProvider(host, loadKnowledgeSession, () => owner)
   t.after(retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir }))
   const search = async query => {
     const callId = 'recall-' + query
-    agent.session.append('tool/call', { callId, name: 'module_search', arguments: JSON.stringify({ moduleId: 'alice', query }) })
-    const result = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'recall-' + query, name: 'module_search', arguments: JSON.stringify({ moduleId: 'alice', query }) }] })).results[0].result
+    agent.session.append('tool/call', { callId, name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query }) })
+    const result = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'recall-' + query, name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query }) }] })).results[0].result
     assert.equal(result.isError, false, JSON.stringify(result))
     agent.session.append('tool/result', { message: createToolResultMessage({ callId, content: [{ type: 'text', text: JSON.stringify(result.value) }], isError: false }) }, { surfaceOp: 'append' })
     await owner.observe(dir, agent.session.id)
@@ -253,8 +253,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const injected = agent.session.append('user/message', { id: 'injected-context', role: 'user', source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'DERIVED CONTEXT MARKER' }] }, { surfaceOp: 'append' })
   agent.session.append('tool/call', { callId: 'external-fact', name: 'fixture_external', arguments: '{}' })
   const external = agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'external-fact', content: [{ type: 'text', text: 'EXTERNAL OBSERVATION MARKER' }], isError: false }) }, { surfaceOp: 'append' })
-  agent.session.append('tool/call', { callId: 'derived-state', name: 'soul_state', arguments: JSON.stringify({ action: 'learn' }) })
+  agent.session.append('tool/call', { callId: 'derived-state', name: 'manage_soul', arguments: JSON.stringify({ action: 'learn' }) })
   const derivedState = agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'derived-state', content: [{ type: 'text', text: 'DERIVED LEARNING MARKER' }], isError: false }) }, { surfaceOp: 'append' })
+  agent.session.append('tool/call', { callId: 'legacy-recall', name: 'module_search', arguments: '{}' })
+  agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'legacy-recall', content: [{ type: 'text', text: 'LEGACY RECALL MARKER' }], isError: false }) }, { surfaceOp: 'append' })
   await owner.observe(dir, agent.session.id)
   assert.deepEqual((await search('PUBLIC ASSISTANT MARKER')).hits, [], '本回合助手输出不能被同回合搜索自召回')
   const dirty = owner.status(dir).binding
@@ -272,11 +274,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual((await search('PRIVATE REASONING MARKER')).hits, [])
   assert.deepEqual((await search('PRIVATE STREAM MARKER')).hits, [])
   assert.deepEqual((await search('DERIVED LEARNING MARKER')).hits, [])
+  assert.deepEqual((await search('LEGACY RECALL MARKER')).hits, [], '旧工具名产生的检索回执也不能成为新证据')
   const externalHits = (await search('EXTERNAL OBSERVATION MARKER')).hits
   assert.deepEqual(externalHits.map(hit => hit.reference.seqs[0]), [external.seq], '真实工具执行观察保留且不接纳伪作者')
   assert.match(externalHits[0].content, /fixture_external/)
   assert.deepEqual((await search('next retrieval turn')).hits.map(hit => hit.reference.seqs[0]), [agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source?.kind === 'user').seq], '搜索回执不回灌为下一次搜索证据')
-  const open = async reference => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'open-public', name: 'module_open', arguments: JSON.stringify({ moduleId: 'alice', reference }) }] })).results[0].result
+  const open = async reference => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'open-public', name: 'open_reference', arguments: JSON.stringify({ moduleId: 'alice', reference }) }] })).results[0].result
   const opened = await open(publicHits[0].reference)
   assert.equal(opened.isError, false, JSON.stringify(opened))
   assert.equal(opened.value.content, publicHits[0].content, '新引用回取与搜索使用相同公开投影')
@@ -285,7 +288,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const legacyOpened = await open(legacy)
   assert.equal(legacyOpened.isError, false, '既有显式原事件引用保持版本和偏移协议')
   assert.equal(legacyOpened.value.content, JSON.stringify(privateAssistant))
-  const timelineResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'timeline-public', name: 'module_search', arguments: JSON.stringify({ moduleId: 'alice', mode: 'timeline', query: 'PUBLIC ASSISTANT MARKER' }) }] })).results[0].result
+  const timelineResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'timeline-public', name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', mode: 'timeline', query: 'PUBLIC ASSISTANT MARKER' }) }] })).results[0].result
   assert.equal(timelineResult.isError, false, JSON.stringify(timelineResult))
   assert.deepEqual(timelineResult.value.hits.map(hit => hit.content), [publicHits[0].content])
   const attachmentInput = createUserMessage({ content: [], source: { kind: 'user' } })
@@ -571,12 +574,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(readSoulLedgerProjection(dir).total, 4)
   const publication = { expectedRevision: owner.status(dir).consolidationRevision, text: 'Authoritative project decision in detail.', refs: (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.records(dir, agent.session.id))).map(row => row.entryId) }
   const consolidate = async (request, expectError = false) => {
-    const result = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publish', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'consolidate', ...request }) }] })).results[0].result
+    const result = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publish', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'consolidate', ...request }) }] })).results[0].result
     assert.equal(result.isError, expectError, JSON.stringify(result))
     return expectError ? result : result.value.publication
   }
   const callsBeforePublication = modelCalls
-  const statusResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publication-status', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
+  const statusResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publication-status', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
   assert.equal(statusResult.isError, false, JSON.stringify(statusResult))
   assert.equal(statusResult.value.assistedConsolidation?.state, 'idle')
   assert.equal(statusResult.value.assistedConsolidation.budget.attempts.length, 0)
@@ -626,12 +629,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     if (sessionId !== agent.session.id && count === 2) replaceEvidence = true
   }
   try {
-    const changedDuringSearch = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'changed-publication-search', name: 'module_search', arguments: JSON.stringify({ moduleId: 'alice', query: publication.text }) }] })).results[0].result
+    const changedDuringSearch = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'changed-publication-search', name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query: publication.text }) }] })).results[0].result
     assert.equal(replaceEvidence, true, '读取后一个会话时替换先前派生来源原文')
     assert.equal(changedDuringSearch.isError, true, '检索返回前拒绝原文已变化的派生正文')
   } finally { evidenceObservation = undefined; replaceEvidence = false }
   replaceEvidence = true
-  const staleRead = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'stale-publication-read', name: 'module_file_read', arguments: JSON.stringify({ moduleId: 'alice', path: publishedPath }) }] })).results[0].result
+  const staleRead = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'stale-publication-read', name: 'module_read', arguments: JSON.stringify({ moduleId: 'alice', path: publishedPath }) }] })).results[0].result
   assert.equal(staleRead.isError, true, '普通文件工具也刷新持久历史，拒绝失效派生正文')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '持久历史重新加载后拒绝旧派生正文')
@@ -655,11 +658,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: '长期反馈：使用中文回答' }], source: { kind: 'user' } }))
   const feedback = await call('explicit-feedback')
   const propose = async args => {
-    const status = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'learning-status', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
+    const status = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'learning-status', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
     assert.equal(status.isError, false, JSON.stringify(status))
     const event = agent.session.append({ type: 'tool/result', data: { id: 'learning-status', result: status } })
     await owner.observe(dir, agent.session.id, event.seq)
-    return (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'learn-feedback', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'learn', expectedRevision: status.value.knowledge.learningRevision, ...args }) }] })).results[0].result
+    return (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'learn-feedback', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'learn', expectedRevision: status.value.knowledge.learningRevision, ...args }) }] })).results[0].result
   }
   const adopted = await propose({ text: '长期反馈：使用中文回答', layer: 'expression', basis: 'explicit-long-term', ref: feedback.value.reference.entryId })
   assert.equal(adopted.isError, false, JSON.stringify(adopted))
@@ -669,7 +672,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     const entered = Promise.withResolvers(), released = Promise.withResolvers()
     const expectedRevision = owner.status(dir).learningRevision
     learningObservation = async () => { entered.resolve(); await released.promise }
-    const pending = root.tools.execute({ agent: target, signal, calls: [{ type: 'tool-call', id: 'stale-learning', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'learn', expectedRevision, text: '迟到学习不得生效', layer: 'expression', basis: 'explicit-long-term', ref }) }] })
+    const pending = root.tools.execute({ agent: target, signal, calls: [{ type: 'tool-call', id: 'stale-learning', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'learn', expectedRevision, text: '迟到学习不得生效', layer: 'expression', basis: 'explicit-long-term', ref }) }] })
     try {
       await Promise.race([entered.promise, pending.then(() => assert.fail('学习必须经过真实来源读取'))])
       const input = createUserMessage({ content: [{ type: 'text', text: '纠正：今后先解释原因，再给操作步骤。' }], source: { kind: 'user' } })
@@ -784,7 +787,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     { id: 'replace', kind: 'stream-output', mode: 'replace', text: 'ordinary replacement' },
     { id: 'retry', kind: 'request-retry', text: 'ordinary retry' },
   ] }]) }])
-  const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
+  const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
   const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'soul-assisted')
   let backlogId
   const backlogItem = (sessionId) => assistedItems(sessionId).find(item => item.id === backlogId)
@@ -925,7 +928,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const childResult = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-fact', name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'task experience' }) }] })).results[0].result
   assert.equal(childResult.isError, false, JSON.stringify(childResult))
   t.after(retrieval.mount(child.ctx, { paths: [], sessions: [] }, { agent: child, sourceModuleId: 'alice', sourceModuleDir: dir }))
-  const delegatedSearch = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-recall-input', name: 'module_search', arguments: JSON.stringify({ moduleId: 'alice', query: 'Task experience; this is not a new human input.' }) }] })).results[0].result
+  const delegatedSearch = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-recall-input', name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query: 'Task experience; this is not a new human input.' }) }] })).results[0].result
   assert.equal(delegatedSearch.isError, false, JSON.stringify(delegatedSearch))
   assert.ok(delegatedSearch.value.hits.some(hit => hit.reference.sessionId === childId), '子任务真实委派输入仍可检索，当前回合过滤仅针对助手和工具输出')
   const childLearning = await owner.learn(dir, childId, { text: 'delegate claims user preference', layer: 'expression', basis: 'explicit-long-term', ref: childResult.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, signal)
@@ -936,7 +939,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const childParticipation = owner.status(dir).binding.participants.findLast(row => row.sessionId === childId)
   assert.equal(childParticipation.rootSessionId, agent.session.id)
   assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
-  const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
+  const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
   await t.waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
@@ -1161,7 +1164,7 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   const domain = await import('@deepseek-ai/dsh-storage-domain')
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
   const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
-  const { registerSoulStateTools } = await import('../../src/runtime/soul-state-tools.ts')
+  const { registerManageSoulTool } = await import('../../src/runtime/manage-soul.ts')
   const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
@@ -1200,7 +1203,7 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
     }
   }
   root.llm.registerAdapter(['fixture'], new IdleModel())
-  registerSoulStateTools(root, host, observation, () => variables, () => owner)
+  registerManageSoulTool(root, host, observation, () => variables, () => owner)
   await new Promise(resolve => setImmediate(resolve))
 
   const emptyHandle = await root.agents.create({ sessionId: 'o1-empty-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
@@ -1236,7 +1239,7 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   const statusOf = async () => (await root.tools.execute({
     agent: longHandle.agent,
     signal: new AbortController().signal,
-    calls: [{ type: 'tool-call', id: 'status', name: 'soul_state', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
+    calls: [{ type: 'tool-call', id: 'status', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
   })).results[0].result
   const s1 = await statusOf()
   assert.equal(s1.isError, false, JSON.stringify(s1))
