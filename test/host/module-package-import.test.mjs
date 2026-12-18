@@ -225,11 +225,15 @@ test('世界书递归开关在实际安装和混合导入后按来源生效', as
     const { rules } = await prepareAssembly(PRESETS, saved.id, () => true)
     const configs = rules.flatMap(rule => rule.actions.map(action => action.compiledConfig).filter(Boolean))
     const chosen = selectContextActivation(configs, {}, [{ role: 'user', content: [{ type: 'text', text: 'start' }] }])
-    return { texts: [...chosen].flatMap(config => config.texts).sort(), report: preview.prepared.report }
+    return { texts: [...chosen].flatMap(config => config.texts).sort(), report: preview.prepared.report, configs }
   }
   const on = book('recursive', true), off = book('plain', false)
-  assert.deepEqual((await activate([on])).texts, ['recursive-end', 'recursive-next'])
-  assert.deepEqual((await activate([off])).texts, ['plain-next'])
+  const recursive = await activate([on]), plain = await activate([off])
+  assert.deepEqual(recursive.texts, ['recursive-end', 'recursive-next'])
+  assert.deepEqual(plain.texts, ['plain-next'])
+  const both = selectContextActivation([...recursive.configs, ...plain.configs], {},
+    [{ role: 'user', content: [{ type: 'text', text: 'start' }] }])
+  assert.deepEqual([...both].flatMap(config => config.texts).sort(), [...plain.texts, ...recursive.texts])
   const mixed = await activate([on, off, book('default')])
   assert.deepEqual(mixed.texts, ['default-next', 'plain-next', 'recursive-end', 'recursive-next'])
   assert.ok(mixed.report.summary.needsReview > 0)
