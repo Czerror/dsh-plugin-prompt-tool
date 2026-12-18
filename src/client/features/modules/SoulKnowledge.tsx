@@ -91,10 +91,10 @@ function KnowledgeSettings({ api, moduleId, sessionId, t, disabled }: Props & { 
   return <div className={css.knowledge} aria-busy={!!pending}>
     <div className={css.knowledgeState} ref={feedback} tabIndex={-1} role="status">
       {pending && pending !== 'pick' ? t(pending === 'status' ? 'app.loading' : 'knowledge.saving')
-        : state && (root ? <>
+        : state && root && <>
           <span>{t(state.enabled ? 'knowledge.enabled' : 'knowledge.disabled')}</span>
           <span>{t(state.participating ? 'knowledge.participating' : 'knowledge.excluded')}</span>
-        </> : t('knowledge.immediate'))}
+        </>}
     </div>
     {state && <>
       <dl>
@@ -102,10 +102,6 @@ function KnowledgeSettings({ api, moduleId, sessionId, t, disabled }: Props & { 
         <dt>{t('knowledge.cwd')}</dt><dd>{state.cwd}</dd>
         {root && <><dt>{t('knowledge.project')}</dt><dd>{state.currentProject ?? t('knowledge.noProject')}</dd></>}
       </dl>
-      {incomplete && <div>
-        {(!root || !state.writable) && <p>{t('knowledge.scope')}</p>}
-        <p>{t('knowledge.enableHint')}</p>
-      </div>}
       {root && <div className={css.knowledgeActions}>
         {incomplete && <Button variant="primary" aria-disabled={locked} onClick={() => void run('bind', root)}>
           {t(state.enabled ? 'knowledge.complete' : 'knowledge.enable')}
@@ -137,6 +133,5 @@ function KnowledgeSettings({ api, moduleId, sessionId, t, disabled }: Props & { 
       <p role="alert">{error}</p>
       <Button variant="outline" disabled={locked} onClick={() => void run('status')}>{t('moduleSwitcher.name.reload')}</Button>
     </div>}
-    {root && <p>{t('knowledge.immediate')}</p>}
   </div>
 }
