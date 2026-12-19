@@ -2,8 +2,6 @@
 files:
   - from: assets/templates/agents-template.md
     to: data/AGENTS.md
-  - from: assets/templates/self-template.md
-    to: data/SELF.src.md
 checks:
   - path: data/02-soul.jsonl
     kind: jsonl

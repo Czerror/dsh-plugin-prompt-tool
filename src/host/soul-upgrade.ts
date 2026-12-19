@@ -15,9 +15,11 @@ import { isDeepStrictEqual } from 'node:util'
 
 const ASSET_BASELINES: Record<string, readonly string[]> = {
   'assets/manifest.yml': [
+    '8495d82540f34bc82e45b1f9d5b7d5e9d8c1a83e7a13b0c65fba6b89edaeb5e5',
     '0f6ff75d2837be778948a5f0e8ff2e3d4bcbf60e3031214b1694984e19dcfda1',
   ],
   'assets/tools.md': [
+    '154eece766220f1c4bfdbc1b7d0c136e4abc0f47ff8c07b9f35a50e462be7705',
     'ef3eff09e1673b6e2cdc5ffe15e02337abc7d3d8ec17ea314a1711426c9aa899',
     '22acf59ef81d3eae413b3885d61b095c125fae629d339f131a1e41bf0074bb71',
     '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',

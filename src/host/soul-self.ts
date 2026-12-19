@@ -25,9 +25,10 @@ export interface SoulSelfParts {
 function selfIdentity(moduleDir: string, agent: SoulSelfAgent, template?: SoulSelfTemplate) {
   if (!agent?.session?.id) throw new Error('SELF 缺少实际 Agent 身份')
   const source = readModuleFile(moduleDir, SOUL_SELF_SOURCE).content
-  if (!source.trim()) throw new Error('SELF 骨架缺失：data/SELF.src.md')
+  const identity = template?.(source) ?? source
+  if (!identity.trim()) throw new Error('SELF 缺少固定人设：请填写规则的注入内容或补全 data/SELF.src.md')
   const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
-  return seal(template?.(source) ?? source) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 绑定后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
+  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 绑定后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
 }
 
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
@@ -96,14 +97,13 @@ function deriveSoulSelf(moduleDir: string, index: SoulIndexStatus, budgetBytes =
 
 function renderSelfFacts({ source, ledger }: ReturnType<typeof selfInputs>, index: SoulIndexStatus, budgetBytes: number) {
   const budget = validateSelfBudget(budgetBytes)
-  if (!source.trim()) throw new Error('SELF 骨架缺失：data/SELF.src.md')
   const count = (key: 'files' | 'sessions' | 'events'): number => {
     const value = index[key] ?? 0
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('SELF 索引状态无效')
     return value
   }
   const now = new Date().toISOString()
-  const lines = [seal(source), '', '## 活体（当前权威事实）',
+  const lines = [...(source.trim() ? [seal(source), ''] : []), '## 活体（当前权威事实）',
     `- 账本：共 ${ledger.total} 条；未结 ${ledger.open} 条；历史待核对 ${ledger.pendingReview} 条${ledger.initialized ? '' : '；历史分界待初始化'}`,
     `- 主导：${ledger.lead ? seal(ledger.lead['概要']).slice(0, 160) : '尚无 lead 记录'}`,
     `- 索引：${index.state}${index.files === undefined ? '' : `；文件 ${count('files')}；会话 ${count('sessions')}；事件 ${count('events')}`}`,

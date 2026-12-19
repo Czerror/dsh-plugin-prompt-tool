@@ -28,7 +28,7 @@ export function readSoulDiagnostics(moduleDir: string, observations: SoulDiagnos
     const failed = checked.entries.find(entry => !entry.ok)
     return { state: 'incomplete', reason: failed?.error ? `文件检查：${failed.error}` : '装配文件尚未齐备', nextAction: '通过正式初始化入口预览缺失项' }
   })
-  read('skeleton', () => readModuleFile(moduleDir, 'data/SELF.src.md').content.trim() ? { state: 'ready' } : { state: 'missing', nextAction: '初始化或补全SELF骨架' })
+  read('skeleton', () => readModuleFile(moduleDir, 'data/SELF.src.md').content.trim() ? { state: 'ready' } : { state: 'optional' })
   read('ledger', () => {
     const ledger = readSoulLedgerProjection(moduleDir)
     if (!ledger.initialized) return { state: 'pending-initialization', reason: '历史分界尚未初始化', nextAction: '显式初始化或通过正式账本写入口建立历史分界' }
@@ -43,5 +43,5 @@ export function readSoulDiagnostics(moduleDir: string, observations: SoulDiagnos
     else if (name !== 'index' && observation.state === 'ready' && observation.last == null && !observation.observedAt) checks.push({ name, state: 'not-observed', reason: '仅已装配，尚无执行证据' })
     else checks.push({ name, state: observation.state, ...(observation.observedAt ? { observedAt: observation.observedAt } : {}), ...(['ready', 'success'].includes(observation.state) ? {} : { nextAction: name === 'index' ? '显式刷新授权索引或检查刷新失败' : '核对能力状态与最近执行证据' }) })
   }
-  return { state: checks.every(check => ['ready', 'observed', 'success'].includes(check.state)) ? 'ready' as const : 'attention' as const, observedAt, checks }
+  return { state: checks.every(check => ['ready', 'observed', 'success', 'optional'].includes(check.state)) ? 'ready' as const : 'attention' as const, observedAt, checks }
 }
