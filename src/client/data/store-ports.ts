@@ -13,6 +13,7 @@ import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
 interface StoreSubscription {
   subscribe(listener: () => void): () => void
+  flushNotifications(): void
 }
 
 export interface ModuleFactsPort extends StoreSubscription {
