@@ -53,6 +53,7 @@ export function injectionConfigSpec(rule: {id: string; layer?: string}, action: 
   const config = { ...action.config, id: action.config.id ?? `rule:${encodeURIComponent(rule.id)}:${encodeURIComponent(action.id)}`, layer: action.config.layer ?? rule.layer ?? DEFAULT_INJECTION_LAYER } as InjectionConfigSpec
   const variables = record(options.variables) ? options.variables : {}
   if (options.variablesEnabled === false) {
+    if (config.strategy === 'placeholder' && (config.fill === 'soul-self' || config.fill === 'soul-self-changes')) return config
     const keys = new Set(Object.keys(variables))
     const strip = (text: string) => stripDeclaredRefs(text, keys)
     if (config.text !== undefined) config.text = strip(config.text)

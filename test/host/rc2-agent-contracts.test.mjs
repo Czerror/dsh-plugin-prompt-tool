@@ -376,7 +376,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id)))[0].text, 'Keep answers concise')
   let learningRuntime = createRuleRuntime(fresh.agent.ctx, { agent: fresh.agent, warnOnce: message => { throw new Error(message) } })
   t.after(() => learningRuntime.dispose())
-  const learningRules = [{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'soul-self' } }, { id: 'persona', kind: 'persona', prefix: 'USER BASE' }] }], { moduleId: 'alice' }) }]
+  const learningRules = [{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'soul-self', text: 'FIXED CONTEXT' } }, { id: 'persona', kind: 'persona', prefix: 'USER BASE' }] }], { moduleId: 'alice' }) }]
   learningRuntime.replace(learningRules)
   const self = async () => {
     const context = { agent: fresh.agent, scope: scopeOf(fresh.agent.ctx), signal }
@@ -384,8 +384,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     return JSON.stringify(await fresh.agent.ctx.systemPrompt.assemble({ ...context, toolStep }))
   }
   const beforeDeliveryReads = evidenceLoads
-  assert.match(await self(), /Keep answers concise/)
-  const changeRules = [{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{ id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', dedupe: 'none', mergeMode: 'separate' } }] }], { moduleId: 'alice' }) }]
+  const contextSelf = await self()
+  assert.match(contextSelf, /Keep answers concise/)
+  assert.match(contextSelf, /USER SKELETON.*FIXED CONTEXT/)
+  const selfRules = (text = '', options = {}) => [{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{
+    id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', text, dedupe: 'none', mergeMode: 'separate' },
+  }] }], { moduleId: 'alice', ...options }) }]
+  const changeRules = selfRules()
   learningRuntime.replace(changeRules)
   const { toolServiceName } = await import('../../src/engine/service-names.ts')
   const deliveryRetrieval = root.get(toolServiceName('retrieval'))
@@ -429,6 +434,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await fresh.agent.whenIdle()
     return deliveryEvents().at(-1).data
   }
+  learningRuntime.replace(selfRules('FIXED {{name}}', { variablesEnabled: false, variables: { name: 'dynamic' } }))
+  const edited = await advanceDelivery('apply fixed persona')
+  assert.match(edited.content[0].text, /USER SKELETON\n\nFIXED \{\{name\}\}/)
+  assert.ok(edited.content[0].text.indexOf(fresh.agent.session.id) > edited.content[0].text.indexOf('FIXED'))
+  assert.deepEqual(primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))?.content, edited.content)
+  const editedCount = deliveryEvents().length
+  await advanceDelivery('same fixed persona')
+  assert.equal(deliveryEvents().length, editedCount, '未变化的固定人设不重复投递')
+  learningRuntime.replace(changeRules)
+  assert.doesNotMatch((await advanceDelivery('clear fixed persona')).content[0].text, /FIXED/)
   await ledgerChange('lead', 'DELIVERY LEAD')
   const leadBefore = deliveryEvents().length
   await advanceDelivery('observe lead change')
