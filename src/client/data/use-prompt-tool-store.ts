@@ -141,7 +141,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     if (moduleId === undefined) draftInvalidation += 1
     else moduleDraftRevisions.set(moduleId, (moduleDraftRevisions.get(moduleId) ?? 0) + 1)
     notify()
-    if (moduleId !== undefined && editorDrafts.rules.get(moduleId)?.composing?.size) flushNotifications()
   }
 
   const moduleSaveQueue = createSerialTaskQueue()
@@ -156,7 +155,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     draft.rows = next
     invalidate()
     publishDrafts()
-    flushNotifications()
   }
   const setModuleVariablesEnabled = (moduleId: string, next: boolean) => {
     if ((variablesScopes.get(moduleId) ?? 'module') !== 'module') return
@@ -544,6 +542,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       mountEditor,
       api,
       subscribe,
+      flushNotifications,
       getDraftRevision,
       publishDrafts,
       meta,

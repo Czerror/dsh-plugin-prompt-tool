@@ -20,6 +20,7 @@ export function WorkspaceFrame(props: {
   const loadFailed = !store.loading && store.meta.layers.length === 0 && store.noticeKind === 'error'
   return <div className={`${css.shell} ${ui.workspaceTheme}`} data-d-surface>
     <main className={css.canvas} data-workspace-canvas
+      onChange={store.flushNotifications}
       onClickCapture={dismissSuccess} onKeyDownCapture={event => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) dismissSuccess()
       }}>
