@@ -37,6 +37,8 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   const maintenance = current.capabilities.find(row => row.use === 'plugin.soul-maintenance')
   const expectedTarget = maintenance.with.assistedInputTarget
   delete maintenance.with.assistedInputTarget
+  const selfConfig = value => value.rules.flatMap(rule => rule.then).find(action => action.config?.fill === 'soul-self-changes').config
+  delete selfConfig(current).text
   current.id = 'catalog-fixture'
   cpSync(seed, catalogDir, { recursive: true })
   writeFileSync(join(catalogDir, 'module.yml'), stringify(current))
@@ -44,11 +46,13 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   const upgrade = await readSoulUpgradePreview(catalogDir)
   assert.equal(upgrade.status, 'ready')
   const upgraded = parse(upgrade.candidate)
+  assert.ok(selfConfig(upgraded).text?.trim(), '旧包未带私有骨架时，升级保留可用的默认人设')
   assert.equal(upgraded.capabilities.find(row => row.use === maintenance.use).with.assistedInputTarget, expectedTarget)
   assert.equal(upgraded.moduleConfigs, undefined)
   const id = 'upgrade-fixture', dir = join(userModulesDir(), id)
   mkdirSync(userModulesDir(), { recursive: true }); cpSync(seed, dir, { recursive: true })
   const definition = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
+  delete selfConfig(definition).text
   definition.id = id
   definition.modules = definition.capabilities.map(row => capabilityDefinition(row.use).legacy)
   definition.moduleConfigs = Object.fromEntries(definition.capabilities.filter(row => row.with).map(row =>
@@ -135,6 +139,7 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal((await owner.assisted.reserve(budgetKey, 'human-1', 10, limits)).state, 'reserved')
   const preview = JSON.parse((await run({ action: 'preview' })).text)
   assert.equal(preview.status, 'ready')
+  assert.equal(selfConfig(parse(preview.candidate)).text, undefined, '保留已有私有骨架，不叠加默认人设')
   assert.ok(preview.changes.some(change => change.id.endsWith('.assistedInputTarget')))
   assert.equal(refreshes, 0)
   const credentials = { expectedRevision: preview.expectedRevision, expectedSourceDigest: preview.expectedSourceDigest, expectedPreviewRevision: preview.expectedPreviewRevision }

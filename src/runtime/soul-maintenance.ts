@@ -42,7 +42,6 @@ const FAILURE_REASONS = {
 function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): string {
   if (stage === 'index' && message === '检索模块未授权') return '检索索引刷新失败：检索模块未授权'
   if (stage === 'self') {
-    if (message.startsWith('SELF 骨架缺失：') || message === 'SELF 骨架缺失') return 'SELF 骨架缺失'
     if (message === 'SELF 超预算，需精简骨架；旧快照保留') return 'SELF 超出预算，已保留原快照'
     if (message === 'SELF 快照版本冲突' || message === 'SELF 来源版本冲突') return 'SELF 版本冲突，已保留原快照'
   }

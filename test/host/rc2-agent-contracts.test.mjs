@@ -442,8 +442,25 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const editedCount = deliveryEvents().length
   await advanceDelivery('same fixed persona')
   assert.equal(deliveryEvents().length, editedCount, '未变化的固定人设不重复投递')
+  const skeleton = join(dir, 'data', 'SELF.src.md')
+  renameSync(skeleton, skeleton + '.bak')
+  try {
+    learningRuntime.replace(learningRules)
+    assert.match(await self(), /FIXED CONTEXT/, '没有旧骨架时仍装配规则人设')
+    for (const render of ['render', 'renderChanges']) {
+      await assert.rejects(deliveryService[render]('alice', fresh.agent, signal, '  '), /SELF/)
+    }
+    learningRuntime.replace(selfRules('RULE ONLY'))
+    const migrated = await advanceDelivery('use rule only')
+    assert.match(migrated.content[0].text, /RULE ONLY/)
+    assert.doesNotMatch(migrated.content[0].text, /USER SKELETON/)
+    await advanceDelivery('same rule only')
+    assert.equal(deliveryEvents().length, editedCount + 1, '仅有规则人设时按变化投递一次')
+  } finally {
+    renameSync(skeleton + '.bak', skeleton)
+  }
   learningRuntime.replace(changeRules)
-  assert.doesNotMatch((await advanceDelivery('clear fixed persona')).content[0].text, /FIXED/)
+  assert.doesNotMatch((await advanceDelivery('clear fixed persona')).content[0].text, /FIXED|RULE ONLY/)
   await ledgerChange('lead', 'DELIVERY LEAD')
   const leadBefore = deliveryEvents().length
   await advanceDelivery('observe lead change')
