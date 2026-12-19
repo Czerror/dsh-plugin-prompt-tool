@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -1290,6 +1290,52 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   assert.equal(longRecord?.boundary, longSession.seq - 1, '长会话 boundary 必须等于 seq - 1')
   assert.equal(emptySnapshotCalls, 0, '空会话计算 boundary 不得调用 snapshotEvents()')
   assert.equal(longSnapshotCalls, 0, '长会话计算 boundary 不得调用 snapshotEvents()')
+})
+
+test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
+  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { tempDir } = await import('../fixtures/host-harness.mjs')
+  const home = tempDir('pt-history-'), dir = join(home, 'modules', 'alice'), sessions = join(home, 'sessions')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  restoreModuleRules(dir)
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: sessions, compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  await root.plugin((await import('@deepseek-ai/dsh-storage')).default)
+  await root.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await root.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  t.after(() => owner.dispose())
+  const signal = new AbortController().signal
+  const binding = { moduleId: 'alice', action: 'preview', root: join(home, 'knowledge'), read: [], write: ['general', 'projects'] }
+  mkdirSync(binding.root)
+  await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
+  for (const sessionId of ['lost', 'kept']) {
+    const data = await root.sessionData.create(sessionId, { cwd: home })
+    data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
+    await data.flush()
+    await data.close()
+    for (const action of ['source-preview', 'source-confirm']) {
+      await owner.manage(dir, { moduleId: 'alice', action, sessionId, seqs: [0], scope: 'general', expectedRevision: owner.status(dir).binding.revision }, 'current', signal)
+    }
+    if (sessionId === 'lost') renameSync(sessions, join(home, 'archived'))
+  }
+  await owner.withEvidence([{ directory: dir, sessionId: 'current' }], signal, async verify => {
+    assert.deepEqual(owner.sources(dir, 'current').histories.map(row => row.sessionId), ['kept'])
+    await verify()
+    renameSync(sessions, join(home, 'moved'))
+    await assert.rejects(verify)
+  })
+  assert.equal(owner.status(dir).binding.histories.length, 2)
+  await assert.rejects(owner.withEvidence([{ directory: dir, sessionId: 'lost' }], signal, () => {}))
+  renameSync(join(home, 'archived'), sessions)
+  const restored = await owner.manage(dir, { moduleId: 'alice', action: 'sources' }, 'current', signal)
+  assert.deepEqual(restored.histories.map(row => row.sessionId), ['lost'])
 })
 
 test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {

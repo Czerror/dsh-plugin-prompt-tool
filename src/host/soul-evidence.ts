@@ -3,7 +3,7 @@ import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
 import { revisionOf } from './module-write.ts'
 
-interface EvidenceSelection { key: string; histories: readonly { sessionId: string; seqs: readonly number[] }[] }
+interface EvidenceSelection { key: string; sessionId: string; histories: readonly { sessionId: string; seqs: readonly number[] }[] }
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
@@ -177,12 +177,12 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
     async verify(): Promise<void> {
       const operation = current()
       for (const [id, seqs] of operation.selected) {
-        if (!seqs.size) continue
         const expected = operation.references.get(id)
+        if (!expected || !seqs.size) continue
         const session = await read(id, operation.signal)
         capture(operation, id, session)
         const actual = operation.references.get(id)!
-        if ([...seqs].some(seq => expected?.get(seq)?.version !== actual.get(seq)?.version || expected?.get(seq)?.public !== actual.get(seq)?.public)) throw new Error('原始证据已变化，请重新准备')
+        if ([...seqs].some(seq => expected.get(seq)?.version !== actual.get(seq)?.version || expected.get(seq)?.public !== actual.get(seq)?.public)) throw new Error('原始证据已变化，请重新准备')
       }
       current()
     },
@@ -221,6 +221,7 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
           for (const [id, seqs] of selected) {
             if (!seqs.size) continue
             const session = await read(id, operation.signal)
+            if (!session && loadSession && !selections.some(selection => selection.sessionId === id)) continue
             capture(operation, id, session)
           }
           return await wait(Promise.resolve().then(callback), operation.signal)
