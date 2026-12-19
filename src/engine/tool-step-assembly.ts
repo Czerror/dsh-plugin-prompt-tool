@@ -9,6 +9,7 @@ import { symbols } from '@deepseek-ai/cordis'
 import { installRegistryRoots } from './tool-registry-root.ts'
 import { delegateNamesFor, toolDependenciesReady } from './tool-definition.ts'
 import { SDK_SECTION_NAME, stripSdkDeclarations } from './sdk-strip.ts'
+import { createSdkSections } from './sdk-sections.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { applySubagentDepthContexts } from './subagent-params.ts'
 import { applyAcceptedContextReplacements, applyToolDescriptions } from './actions/assembly.ts'
@@ -127,6 +128,7 @@ function createInstallation(ctx: Context) {
   const snapshots = new WeakMap<ToolStep, PromptAssembly>()
   const settling = new WeakMap<ToolStep, Promise<PromptAssembly>>()
   const assemblyCalls = new AsyncLocalStorage<AssemblyCall>()
+  const sdkSections = createSdkSections()
   let active = true
   const offExecute = ctx.on('tools/execute', (exec, next) => withProgramStep(toolStepOf(exec.toolStep, exec.agent), next, exec), { global: true, prepend: true })
   const offPresentation = ctx.on('system-prompt/assemble', (_assembly, context, next) => {
@@ -264,7 +266,9 @@ function createInstallation(ctx: Context) {
               await settleSkillDescriptions(ctx, captured)
               checkAbort()
               if (!active || step?.status === 'closed') throw unavailable()
-              const forwarding: AssemblyCall = { agent, step, signal, context: captured, method, settlePresentation }
+              const optional = step ? sdkSections.prepare(step) : new Set<string>()
+              const forwarding: AssemblyCall = { agent, step, signal, context: captured, method,
+                settlePresentation: async presentation => sdkSections.present(await settlePresentation(presentation), captured, optional) }
               try { return await assemblyCalls.run(forwarding, () =>
                 withProgramStep(step, () => withDelegationDepthContext(captured, step, () => Reflect.apply(method, target, [captured])))) }
               finally { forwarding.context = undefined }
@@ -308,5 +312,5 @@ function createInstallation(ctx: Context) {
       }
     } })
   }, { global: true })
-  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); releaseUltra(); releaseSkillDescriptions(); releaseRegistryRoots() } }
+  return { owners, dispose() { active = false; off(); offExecute(); offPresentation(); sdkSections.dispose(); releaseUltra(); releaseSkillDescriptions(); releaseRegistryRoots() } }
 }
