@@ -37,7 +37,7 @@ capabilities:
     with:
       intervalMs: 60000
       wake: false
-      budgetBytes: 12288
+      budgetBytes: 4096
       assistedInputTarget: 4096
       assistedOutputTokens: 1024
       assistedTimeoutMs: 20000
@@ -111,7 +111,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 用 soul_ledger 记录重要决定、否决依据、成果位置或长期反馈。重议或复用前用 list 的 query 查主题，核对后续修订与原文。交接时用 container 说明进度、产物位置与下一步。需要证据时用 search_sources 和 open_reference 回取。需要操作细节且提供了 module_read 时，按授权读取 assets/tools.md。以上工具的 moduleId 填当前来源模块的实际 ID。
+            - 用 soul_ledger 记录决定、否决依据、成果或长期反馈。交接用 container。按需查 assets/tools.md。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
@@ -130,7 +130,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 需要尚未声明的 Soul 工具时，用 unlock_tools 的 toolNames 一次申请所需名称，下一次请求确认声明后调用。记录重要决定、完成事项或长期反馈用 soul_ledger。检索模块授权资料用 search_sources，按引用用 open_reference 回取。用运行身份或 search_sources 声明核对实际 moduleId。有 module_read 时可按授权查阅 assets/tools.md。按实际结果报告。
+          text: 用 unlock_tools 的 toolNames 按需申请 soul_ledger、search_sources 或 open_reference，下一次请求确认声明后调用。
 
   - id: soul-tools-unavailable
     name: Soul 工具不可用
@@ -153,7 +153,7 @@ rules:
           dedupe: session
           order: 134
           position: after-all
-          text: 当前未提供 soul_ledger 和 unlock_tools。需要记录重要决定、完成事项或长期反馈时，说明记录受限。需要回取证据时，按当前可用工具处理，无法回取时说明限制。未实际记录或回取，不得声称成功。
+          text: 当前缺少 soul_ledger 和 unlock_tools。按可用工具核对证据，无法记录或回取时说明限制，不声称成功。
 
   - id: soul-core-sub
     name: 子代理硬线
@@ -413,7 +413,7 @@ rules:
 
   - id: soul-ledger-open
     name: 未结账本提醒
-    enabled: true
+    enabled: false
     layer: pre-step
     if:
       all:

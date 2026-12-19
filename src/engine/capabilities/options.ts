@@ -2,6 +2,7 @@ import { type ConfigField, bool, defineConfig, enumOf, int, passthrough, stringL
 
 export type { ConfigField as PluginField } from '../fields.ts'
 export const TOOL_PRESENTATION_MODES = Object.freeze(['native', 'ptc'])
+export const DEFAULT_SELF_BUDGET_BYTES = 4096
 
 const bounded = (fallback: number, min: number, max: number): ConfigField<number> => ({
   kind: 'int',
@@ -13,7 +14,7 @@ const bounded = (fallback: number, min: number, max: number): ConfigField<number
 const soulMaintenanceOptions = defineConfig({
   enabled: bool({ default: false }), intervalMs: bounded(60000, 1000, 2147483647),
   wake: bool({ default: false }), audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
-  budgetBytes: bounded(12288, 1024, 65536),
+  budgetBytes: bounded(DEFAULT_SELF_BUDGET_BYTES, 1024, 65536),
   assistedInputTarget: bounded(4096, 1, 32768),
   assistedOutputTokens: bounded(1024, 1, 1024),
   assistedTimeoutMs: bounded(20000, 1, 20000),

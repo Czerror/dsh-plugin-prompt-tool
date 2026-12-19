@@ -33,28 +33,12 @@ import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.ts'
 
-type Ledger = ReturnType<typeof readSoulLedgerProjection>
-const handoffLimit = 3
-
-function handoffContainers(ledger: Ledger, allowed: ReadonlySet<string>, limit = ledger.entries.length) {
-  const items = []
-  for (let i = ledger.entries.length - 1; i >= 0 && items.length < limit; i--) {
-    const entry = ledger.entries[i]!
-    if (entry.type === 'container' && allowed.has(entry.id)) items.push({ id: entry.id, entry, status: entry.type })
-  }
-  return items
-}
-
-function handoffLine({ id, entry, status }: { id: string; entry: Ledger['items'][number]['entry']; status: string }) {
-  return `- [${status}] ${id}；${entry.by}；${entry.t}：${entry['概要']}${entry.ref ? `；出处：${entry.ref}` : ''}`
-}
-
 export interface SoulRuntimeHooks {
   reminder: RuleSoulReminder
   readValue(id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined
   attached(id: string, agent: Agent, boundary: number): Promise<void>
   detached(id: string, agent: Agent): void
-  withEvidence<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
+  withProject<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
 }
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
@@ -73,20 +57,20 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return assertModuleSnapshotSource(host.root, id)
   }
   const keyOf = (id: string, agent: Agent): string => JSON.stringify([id, agent.session.id])
-  const withEvidence = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
+  const withProject = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
     const owner = knowledge?.()
     if (knowledge && !owner) throw new Error('学习授权持久状态不可用')
-    const scopes = ids.map(id => ({ directory: source(id, agent, signal), sessionId: agent.session.id })).filter(scope => owner?.status(scope.directory).state !== 'unbound')
+    const scopes = ids.map(id => ({ directory: source(id, agent, signal), sessionId: agent.session.id })).filter(scope => owner?.bindingState(scope.directory) !== 'unbound')
     const consume = () => {
       if (knowledge?.() !== owner) throw new Error('学习持久状态已变化')
       for (const id of ids) source(id, agent, signal)
       return callback()
     }
-    return owner && scopes.length ? owner.withEvidence(scopes, signal, consume) : consume()
+    return owner && scopes.length ? owner.withProject(scopes, signal, consume) : consume()
   }
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
-    if (!owner || owner.status(dir).state === 'unbound') return
+    if (!owner || owner.bindingState(dir) === 'unbound') return
     const { origin, parentSession, cwd, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
@@ -163,7 +147,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent)?.latestUserSeq)
-  const maintenance = createSoulMaintenanceProvider(ctx, { refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal), withEvidence: (id, agent, signal, callback) => withEvidence([id], agent, signal, callback) })
+  const maintenance = createSoulMaintenanceProvider(ctx, {
+    refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal),
+    withProject: (id, agent, signal, callback) => withProject([id], agent, signal, callback),
+    bound: directory => knowledge !== undefined && knowledge()?.bindingState(directory) !== 'unbound',
+  })
   ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
     const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
     scope.effect(() => activities.registerProducer(assisted.producer))
@@ -173,7 +161,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (!knowledge) return true
     const owner = knowledge()
     if (!owner) throw new Error('知识来源授权持久状态不可用')
-    return owner.status(dir).state === 'unbound'
+    return owner.bindingState(dir) === 'unbound'
   }
   const reminder = createSoulReminder((id, agent) => {
     const dir = source(id, agent as Agent)
@@ -196,6 +184,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       index: { ...retrieval.status(agent, id) }, pressure: pressure(dir, agent),
       renderedAt: rendered.get(keyOf(id, agent))?.at ?? null, deliveredAt: delivered.get(keyOf(id, agent)) ?? null }
   }
+  const confirmedLearning = (dir: string, agent: Agent) => {
+    const owner = knowledge?.()
+    if (!owner || owner.bindingState(dir) === 'unbound') return []
+    return owner.confirmedLearning(dir, agent.session.id)
+  }
   const readValue = (id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined => {
     const dir = source(id, agent, signal)
     if (!readModuleVariables(dir).enabled) return undefined
@@ -204,7 +197,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (key === 'clock.iso') return new Date().toISOString()
     if (key === 'clock.timeZone') return Intl.DateTimeFormat().resolvedOptions().timeZone
     if (key.startsWith('soul.')) {
-      if (key === 'soul.learning' && !legacyAllowed(dir)) return knowledge?.()?.learning(dir, agent.session.id).map(row => row.text).join('\n')
+      if (key === 'soul.learning') return legacyAllowed(dir) ? undefined : confirmedLearning(dir, agent).map(row => row.text).join('\n')
       if (!legacyAllowed(dir)) return undefined
       if (key === 'soul.mark' || key === 'soul.markAt') {
         const mark = readSoulState(dir, agent.session.id, sessionOwner()).mark
@@ -227,8 +220,16 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     }
     return undefined
   }
+  const selfTemplate = (dir: string, id: string, agent: Agent, signal?: AbortSignal) => (sourceText: string) => {
+    if (!sourceText.includes('{{')) return sourceText
+    const snapshot = readModuleVariables(dir)
+    if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text
+    const session = sessionOwner().read(dir, agent.session.id)
+    return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
+      session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) }).text
+  }
   const hooks: SoulRuntimeHooks = {
-    withEvidence,
+    withProject,
     detached: assisted.detached,
     attached: (id: string, agent: Agent, boundary: number) => admit(id, agent, boundary + 1, true),
     readValue,
@@ -241,33 +242,17 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     requestAssisted: assisted.request,
     admit,
     assertParticipating: source,
-    renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withEvidence([id], agent, signal, () => {
-      const dir = source(id, agent, signal), owner = knowledge?.()
+    renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withProject([id], agent, signal, () => {
+      const dir = source(id, agent, signal), budget = readSelfBudget(dir)
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
-      const learning = owner?.status(dir).state === 'bound' ? owner.learning(dir, agent.session.id).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}`, protected: row.layer === 'core' || row.layer === 'locked' })) : []
+      const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
       const facts: Array<{ id: string; text: string }> = []
-      const ledger = readSoulLedgerProjection(dir)
-      const allowed = legacyAllowed(dir) ? null : new Set(owner?.status(dir).binding?.continuity?.enabled ? owner.records(dir, agent.session.id).map(row => row.entryId) : [])
-      if (ledger.lead && (allowed === null || allowed.has(ledger.lead.id))) facts.push({ id: 'ledger:lead', text: `- 当前主导：${ledger.lead.by}；${ledger.lead['概要']}` })
-      for (const item of ledger.items) if (allowed === null || allowed.has(item.id)) facts.push({ id: `ledger:${item.id}`, text: `- [${item.status}] ${item.id}：${item.entry['概要']}` })
       const state = readSoulState(dir, agent.session.id, sessionOwner())
       if (state.mark) facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
       const water = pressure(dir, agent)
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
-      if (allowed?.size) {
-        for (const item of handoffContainers(ledger, allowed, handoffLimit)) {
-          facts.push({ id: `ledger:${item.id}`, text: handoffLine(item) })
-        }
-      }
-      const parts = deriveSoulSelfParts(dir, agent, readSelfBudget(dir), learning, facts, sourceText => {
-        if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-        const snapshot = readModuleVariables(dir)
-        if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: '' }
-        const session = sessionOwner().read(dir, agent.session.id)
-        const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables, session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) })
-        return { text: result.text, revision: '' }
-      })
-      const proposal = proposeSoulDelivery(parts, acceptedDelivery(agent, id, audience), agent.session.id, audience, readSelfBudget(dir), water.state === 'known')
+      const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, signal))
+      const proposal = proposeSoulDelivery(parts, acceptedDelivery(agent, id, audience), agent.session.id, audience, budget, water.state === 'known')
       if (!proposal) return null
       const { text } = proposal
       source(id, agent, signal)
@@ -284,37 +269,19 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
     render: (id: string, agent: Agent, signal?: AbortSignal): Promise<string> => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
-      return withEvidence([id], agent, signal, () => {
-        const owner = knowledge?.()
-        if (knowledge?.() !== owner) throw new Error('SELF学习持久状态已变化')
+      return withProject([id], agent, signal, () => {
         if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
         const state = readSoulState(dir, agent.session.id, sessionOwner())
         const water = pressure(dir, agent)
         const assistedState = assisted.status(id, agent)
-        const handoff: string[] = []
-        if (owner?.status(dir).binding?.continuity?.enabled) {
-          const allowed = new Set(owner.records(dir, agent.session.id).map(row => row.entryId))
-          const ledger = readSoulLedgerProjection(dir)
-          const items = [...ledger.items.filter(item => item.status === 'open' && allowed.has(item.id)), ...handoffContainers(ledger, allowed)]
-          for (const item of items.slice(0, handoffLimit)) handoff.push(handoffLine(item))
-          if (items.length > handoffLimit) handoff.push(`- 未注入交接：${items.length - handoffLimit}；可用 soul_ledger list 按授权回取。`)
-        }
-        const text = renderSoulSelf(dir, agent, signal, budget, retrieval.status(agent, id), [
+        const learning = confirmedLearning(dir, agent).map(row => ({ text: `- ${row.text}`, protected: true }))
+        const text = renderSoulSelf(dir, agent, signal, budget, undefined, [
           `- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`,
           ...(typeof assistedState.notice === 'string' ? [`- 整理提示：${assistedState.notice}`] : []),
           ...(water.state === 'disabled' ? [] : [water.state === 'known'
             ? `- 上下文水位：${water.guidance}。此为提示，不自动压缩。`
             : `- 上下文水位：未知；${water.reason}`]),
-          ...handoff,
-        ], sourceText => {
-          if (!sourceText.includes('{{')) return { text: sourceText, revision: '' }
-          const snapshot = readModuleVariables(dir)
-          if (!snapshot.enabled) return { text: stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text, revision: snapshot.revisions.settings }
-          const session = sessionOwner().read(dir, agent.session.id)
-          const result = evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
-            session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) })
-          return { text: result.text, revision: JSON.stringify([snapshot.revisions, session.revision]) }
-        }, legacyAllowed(dir), owner?.status(dir).state === 'bound' ? owner.learning(dir, agent.session.id).map(row => ({ text: `- ${row.text}`, protected: row.layer === 'core' || row.layer === 'locked' })) : [])
+        ], selfTemplate(dir, id, agent, signal), legacyAllowed(dir), learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
         const key = keyOf(id, agent), candidates = [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16)
