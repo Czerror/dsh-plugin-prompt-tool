@@ -12,8 +12,8 @@ import type ToolsService from '@deepseek-ai/dsh-tools'
 import type { PromptConfig, PromptResolver, ResolvedPrompt } from './compile/prompt-config.ts'
 
 interface MemoryService {
-  render(moduleId: string, agent?: Agent, signal?: AbortSignal): string | Promise<string>
-  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal): Promise<ResolvedPrompt | null>
+  render(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string): string | Promise<string>
+  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string): Promise<ResolvedPrompt | null>
 }
 interface CatalogSkill { name?: string; id?: string; locator?: string; description?: string; provider: string; whenToUse?: string }
 interface DiscoveryService { get(agent: Agent | undefined, kind: string): { tool: string } | undefined }
@@ -178,20 +178,21 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
 }
 
 function createSoulSelfResolver(config: PromptConfig): PromptResolver {
+  const persona = config.texts.join('\n\n')
   return ({ ctx, agent, signal }) => {
     const service = getService<MemoryService>(ctx, SOUL_SELF_SERVICE)
+    if (config.fill === 'soul-self-changes') {
+      if (typeof service?.renderChanges !== 'function') throw new Error('SELF dependency missing')
+      return service.renderChanges(config.sourceModuleId!, agent, signal, persona)
+    }
     if (typeof service?.render !== 'function') throw new Error('SELF dependency missing')
-    const text = service.render(config.sourceModuleId!, agent, signal)
+    const text = service.render(config.sourceModuleId!, agent, signal, persona)
     return typeof text === 'string' ? { text } : text.then(value => ({ text: value }))
   }
 }
 
 export const FILLERS: Record<string, (config: PromptConfig) => PromptResolver> = {
-  'soul-self-changes': (config) => ({ ctx, agent, signal }) => {
-    const service = getService<MemoryService>(ctx, SOUL_SELF_SERVICE)
-    if (typeof service?.renderChanges !== 'function') throw new Error('SELF dependency missing')
-    return service.renderChanges(config.sourceModuleId!, agent, signal)
-  },
+  'soul-self-changes': createSoulSelfResolver,
   'instruction-hint': (config) => {
     const resolve = createInstructionHintResolver(config)
     return ({ ctx, agent, session }) => resolve({ ctx, agent, session })
@@ -199,7 +200,7 @@ export const FILLERS: Record<string, (config: PromptConfig) => PromptResolver> =
   'env-facts': (config) => createEnvFactsResolver(config),
   'skill-catalog': (config) => createSkillCatalogResolver(config),
   'tool-catalog': (config) => createToolCatalogResolver(config),
-  'soul-self': (config) => createSoulSelfResolver(config),
+  'soul-self': createSoulSelfResolver,
 }
 
 export function createPlaceholderResolver(config: PromptConfig): PromptResolver {

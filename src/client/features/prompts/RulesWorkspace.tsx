@@ -789,7 +789,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       <h2>{t('rules.noOpenRule')}</h2>
       <Button icon data-action-hint="" aria-label={t('rules.list')} aria-controls={listPaneId} onClick={openList}><ListChecksIcon /></Button>
     </div>}
-    {selected && <div className={css.ruleDetail}>
+    {selected && <div className={css.ruleDetail} data-rule-detail>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>
       <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}

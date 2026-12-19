@@ -13,6 +13,7 @@ import { Button } from '../../ui/Button.tsx'
 import { IconAddOutlineRegular } from '../../ui/icons.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
+import { SoulPersonaField } from './SoulPersonaField.tsx'
 import { hostCapabilityLabel, triggerLabel, ruleFieldOptions } from './rule-labels.ts'
 import { StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { LAYER_LABEL_KEYS, STRATEGY_LABEL_KEYS, POSITION_LABEL_KEYS, AUDIENCE_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, SUBJECT_LABEL_KEYS, MERGE_MODE_LABEL_KEYS, DEDUPE_LABEL_KEYS, PROMOTION_LABEL_KEYS, SLOT_KIND_LABEL_KEYS, ROLE_LABEL_KEYS, FILL_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
@@ -146,6 +147,10 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     }
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')
+    if (injectionConfig && key === 'text' && props.value.strategy === 'placeholder'
+      && (props.value.fill === 'soul-self-changes' || props.value.fill === 'soul-self')) {
+      return <SoulPersonaField key={key} t={t} text={text} disabled={props.disabled} onChange={patch} />
+    }
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
     return <FormField key={key} className={multiline ? css.full : row} label={label}>
       {multiline ? <textarea className={injectionConfig && key === 'text' ? `${ui.configTextarea} ${css.inspectorPrompt}` : ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />

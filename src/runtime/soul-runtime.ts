@@ -221,13 +221,17 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     }
     return undefined
   }
-  const selfTemplate = (dir: string, id: string, agent: Agent, signal?: AbortSignal) => (sourceText: string) => {
+  const renderSkeleton = (sourceText: string, dir: string, id: string, agent: Agent, signal?: AbortSignal) => {
     if (!sourceText.includes('{{')) return sourceText
     const snapshot = readModuleVariables(dir)
     if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text
     const session = sessionOwner().read(dir, agent.session.id)
     return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
       session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) }).text
+  }
+  const selfTemplate = (dir: string, id: string, agent: Agent, persona: string, signal?: AbortSignal) => (source: string) => {
+    const skeleton = renderSkeleton(source, dir, id, agent, signal)
+    return persona ? [skeleton, persona].filter(Boolean).join('\n\n') : skeleton
   }
   const hooks: SoulRuntimeHooks = {
     withProject,
@@ -250,7 +254,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
     admit,
     assertParticipating: source,
-    renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withProject([id], agent, signal, () => {
+    renderChanges: (id: string, agent: Agent, signal?: AbortSignal, persona = '') => withProject([id], agent, signal, () => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
       const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
@@ -259,7 +263,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (state.mark) facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
       const water = pressure(dir, agent)
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
-      const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, signal))
+      const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, persona, signal))
       const proposal = proposeSoulDelivery(parts, acceptedDelivery(agent, id, audience), agent.session.id, audience, budget, water.state === 'known')
       if (!proposal) return null
       const { text } = proposal
@@ -275,7 +279,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       void maintenance.tick(id)
       return { state: maintenance.status(id).state === 'disabled' ? 'stale-maintenance-disabled' : 'refresh-pending' }
     },
-    render: (id: string, agent: Agent, signal?: AbortSignal): Promise<string> => {
+    render: (id: string, agent: Agent, signal?: AbortSignal, persona = ''): Promise<string> => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
       return withProject([id], agent, signal, () => {
         if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
@@ -289,7 +293,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
           ...(water.state === 'disabled' ? [] : [water.state === 'known'
             ? `- 上下文水位：${water.guidance}。此为提示，不自动压缩。`
             : `- 上下文水位：未知；${water.reason}`]),
-        ], selfTemplate(dir, id, agent, signal), legacyAllowed(dir), learning)
+        ], selfTemplate(dir, id, agent, persona, signal), legacyAllowed(dir), learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
         const key = keyOf(id, agent), candidates = [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16)
