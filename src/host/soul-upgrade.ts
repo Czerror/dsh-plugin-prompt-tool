@@ -2,7 +2,7 @@ import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
 import type { Document, YAMLSeq } from 'yaml'
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { assertModuleDirectory } from './module-install.ts'
+import { assertModuleDirectory, modulePathExists } from './module-install.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
@@ -96,7 +96,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
   const rules = value.get('rules')
   if (!isSeq(rules) || !RULE_IDS.every(id => rules.items.some(rule => isMap(rule) && rule.get('id') === id))) return { status: 'not-applicable' as const }
   const seed = readFileSync(join(packageModulesDir(), 'soul/module.yml'), 'utf8')
-  const preview = previewSoulUpgrade(source, BASELINE, seed)
+  const preview = previewSoulUpgrade(source, BASELINE, seed, modulePathExists(join(directory, 'data/SELF.src.md')))
   const result = { ...preview, expectedRevision: revision, files: [] as AssetFile[],
     apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；升级不授权知识库，不自动更新用户副本。' }
   if (!preview.candidate) return result
@@ -158,16 +158,17 @@ function patchNode(document: Document, current: unknown, wanted: unknown): unkno
   if (current && typeof current === 'object') for (const key of ['comment', 'commentBefore', 'spaceBefore'] as const) if (key in current) (next as unknown as Rule)[key] = (current as Rule)[key]
   return next
 }
-function behavior(rule: Rule): string {
+function normalizedBehavior(rule: Rule): Rule {
   const value = structuredClone(rule)
   delete value.enabled; delete value.order
   if (Array.isArray(value.then)) for (const action of value.then) {
     if (action && typeof action === 'object' && action.config && typeof action.config === 'object') delete action.config.order
   }
-  return JSON.stringify(value)
+  return value
 }
+const behavior = (rule: Rule) => JSON.stringify(normalizedBehavior(rule))
 
-function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
+function previewSoulUpgrade(source: string, baseline: string, newSeed: string, hasSkeleton: boolean) {
   const documents = [source, baseline, newSeed].map(text => {
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Soul升级YAML超过1 MiB')
     const doc = parseDocument(text)
@@ -180,6 +181,23 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string) {
   const changes: { id: string; before: unknown; after: unknown }[] = []
   const sourceRules = document!.get('rules'), baseRules = base!.get('rules'), seedRules = seed!.get('rules')
   if (!isSeq(sourceRules) || !isSeq(baseRules) || !isSeq(seedRules)) throw new Error('Soul升级YAML缺少rules数组')
+  if (!hasSkeleton) {
+    const id = 'soul-self'
+    const current = sourceRules.items.find(rule => isMap(rule) && rule.get('id') === id)
+    const fresh = seedRules.items.find(rule => isMap(rule) && rule.get('id') === id)
+    const path = ['then', 0, 'config', 'text']
+    if (isMap(current) && isMap(fresh) && !current.hasIn(path)) {
+      const prior = fresh.clone()
+      prior.deleteIn(path)
+      const before = current.toJSON()
+      if (isDeepStrictEqual(normalizedBehavior(before), normalizedBehavior(prior.toJSON()))) {
+        current.setIn(path, fresh.getIn(path))
+        const after = current.toJSON()
+        ;(expected.rules as Rule[])[sourceRules.items.indexOf(current)] = after
+        changes.push({ id, before, after })
+      }
+    }
+  }
   for (const id of RULE_IDS) {
     const current = sourceRules.items.filter(rule => isMap(rule) && rule.get('id') === id)
     const old = baseRules.items.find(rule => isMap(rule) && rule.get('id') === id)
