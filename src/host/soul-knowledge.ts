@@ -434,8 +434,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const histories = (value.histories ?? []).filter(item => {
       if (item.revoked || !inherited(item.id) || item.scope !== 'general' && item.scope !== project) return false
       if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
-      if (!item.automatic) return true
-      return item.seqs.every(seq => evidence.reference(item.sessionId, seq)?.public)
+      return item.seqs.every(seq => {
+        const reference = evidence.reference(item.sessionId, seq)
+        return reference && (!item.automatic || reference.public)
+      })
     })
     const allowed = new Set([...documents.map(row => row.sourceId), ...histories.map(row => row.id)])
     let originals: Map<string, z.infer<typeof source> | z.infer<typeof history>> | undefined
@@ -682,7 +684,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         await prepareProjects(value, signal, sessionId)
         const project = scopeOf(value, sessionId), participant = value.participants?.findLast(row => row.sessionId === sessionId)
         const histories = (value.histories ?? []).filter(row => !row.revoked && (row.scope === 'general' || row.scope === project) && (!participant?.parent || participant.grants.includes(row.id)))
-        selections.push({ key: JSON.stringify([key(directory), sessionId]), histories: [...histories, { sessionId, seqs: [] }, ...(participant ? [{ sessionId: participant.rootSessionId, seqs: [] }] : [])] })
+        selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, histories: [...histories, { sessionId, seqs: [] }, ...(participant ? [{ sessionId: participant.rootSessionId, seqs: [] }] : [])] })
       }
       return evidence.run(selections, signal, () => callback(evidence.verify))
     },

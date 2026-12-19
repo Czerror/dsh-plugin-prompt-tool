@@ -12,7 +12,7 @@ const KNOWLEDGE_PAGE_SIZE = 1000
 type OpenSessionId = Parameters<SessionDataService['open']>[0]
 type LogOffset = NonNullable<Parameters<ReadonlySessionData['readEvents']>[0]>
 
-export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal): Promise<RetrievalSession> {
+export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal): Promise<RetrievalSession | undefined> {
   signal?.throwIfAborted()
   const live = (ctx.get('sessions') as { get(id: string): RetrievalSession | undefined } | undefined)?.get(id)
   if (live) return live
@@ -21,7 +21,13 @@ export async function loadKnowledgeSession(ctx: Context, id: string, signal?: Ab
   const data = await sessionData.open(
     id as OpenSessionId,
     signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
-  )
+  ).catch((error: unknown) => {
+    signal?.throwIfAborted()
+    if (error instanceof Error && error.name === 'SessionPersistenceNotFoundError'
+      && 'sessionId' in error && error.sessionId === id && ctx.get('sessionPersistence')) return undefined
+    throw error
+  })
+  if (!data) return undefined
   try {
     if (data.seq > MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
     const events: RetrievalEvent[] = []
