@@ -37,7 +37,11 @@ const assessment = z.object({ decision: z.enum(['adopt', 'candidate']), reason: 
 const learning = z.object({ id: z.string(), text: z.string(), layer: z.enum(['expression', 'judgment', 'experience', 'core', 'locked']), sourceId: z.string(), sourceVersion: z.string(), scope: z.string(), state: z.enum(['candidate', 'adopted', 'forgotten', 'withdrawn']), evidence: z.array(z.object({ id: z.string(), version: z.string() }).strict()).optional(), roots: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), assessment: assessment.optional(), previous: z.string().optional(), confirmation: z.object({ sessionId: z.string(), revision: z.string() }).strict().optional(), inactiveReason: z.string().optional() }).strict()
 const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), assistedIdentity: z.string().optional(), root: z.string(), identity: z.string(), read: z.array(z.string()), write: z.array(z.string()), revision: z.string(), generation: z.string().optional(), sources: z.array(source).optional(), projects: z.array(project).optional(), histories: z.array(history).optional(), continuity: z.object({ enabled: z.boolean(), enabledAt: z.number(), generation: z.string() }).strict().optional(), participants: z.array(participation).optional(), records: z.array(recorded).optional(), legacy: z.array(legacyGrant).optional(), publications: z.array(publication).optional(), learning: z.array(learning).optional() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_knowledge', version: 1, tables: { bindings: domainTable(binding) } })
+const conflictDefinition = defineDomain({ name: 'prompt_tool_soul_conflicts', version: 1, tables: { conflicts: domainTable(z.literal(true)) } })
 type Binding = z.infer<typeof binding>
+type History = z.infer<typeof history>
+interface ProjectScope { directory: string; sessionId: string }
+interface EvidenceScope extends ProjectScope { sessionIds?: readonly string[] }
 type ProjectState = Pick<Binding, 'projects' | 'participants' | 'continuity' | 'sources' | 'histories'>
 function currentProject(value: ProjectState, sessionId: string) {
   return value.projects?.find(row => row.sessionId === sessionId)
@@ -62,6 +66,11 @@ function continuityStatus(value: ProjectState, sessionId: string) {
 }
 export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'preview' | 'confirm' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'project' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw' | LegacyRequest['action']; root?: string; read?: string[]; write?: string[]; expectedRevision?: string; path?: string; scope?: 'general' | 'project'; projectDirectory?: string; sourceId?: string; sessionId?: string; seqs?: number[]; entryId?: string; limit?: number; cursor?: string }
 export interface SoulKnowledgeOwner {
+  bindingState(directory: string): 'bound' | 'unbound' | 'unavailable'
+  continuityEnabled(directory: string): boolean
+  publications(directory: string, sessionId: string): KnowledgeDocument[]
+  fileEvidence(directory: string, absolute: string): readonly string[]
+  confirmedLearning(directory: string, sessionId: string): z.infer<typeof learning>[]
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
   onChange(listener: () => void): () => void
   control(directory: string, sessionId?: string): () => void
@@ -74,10 +83,11 @@ export interface SoulKnowledgeOwner {
   upgrade(directory: string, files: AssetFile[], request: AssetImportRequest, expectedBindingRevision: string | null, signal: AbortSignal): Promise<{ id: string; backupPath?: string }>
   importData(directory: string, request: ModuleDataImportRequest, signal: AbortSignal): ReturnType<typeof runModuleDataImport>
   sources(directory: string, sessionId: string): { state: string; documents: KnowledgeDocument[]; histories: z.infer<typeof history>[] }
-  withEvidence<T>(scopes: readonly { directory: string; sessionId: string }[], signal: AbortSignal | undefined, callback: (verify: () => Promise<void>) => T | Promise<T>): Promise<T>
+  withProject<T>(scopes: readonly ProjectScope[], signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T>
+  withEvidence<T>(scopes: readonly EvidenceScope[], signal: AbortSignal | undefined, callback: (verify: () => Promise<void>) => T | Promise<T>): Promise<T>
   readEvidence: LoadRetrievalSession
   learn(directory: string, sessionId: string, request: { text: string; layer: string; ref: string; refs?: string[]; assessment?: z.infer<typeof assessment>; expectedRevision: string; basis?: string; previous?: string }, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
-  learning(directory: string, sessionId: string, includeInactive?: boolean): z.infer<typeof learning>[]
+  learning(directory: string, sessionId: string, includeInactive?: boolean, confirmedOnly?: boolean): z.infer<typeof learning>[]
   manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string, sessionId?: string, write?: boolean): void
   observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, cwd?: string): Promise<void>
@@ -236,6 +246,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     throw error
   })
   const table = domain.table('bindings'), queue = createTargetQueue()
+  const conflictDomain = await facility.open(conflictDefinition).catch(async error => {
+    await Promise.allSettled([domain.close(), assisted.dispose()])
+    throw error
+  })
+  const conflicts = conflictDomain.table('conflicts')
   const controls = new Map<string, { revision: string; token: symbol }>()
   const projects = createProjectIdentities(path => {
     for (const [id, value] of table.entries()) {
@@ -251,11 +266,32 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   }
   const saveBinding = async (id: string, value: Binding) => {
     await table.put(id, value)
+    indexOf(value)
     const revision = consolidationRevision(value)
     if (controls.get(id)?.revision !== revision) controls.set(id, { revision, token: Symbol() })
     for (const listener of changeListeners) { try { listener() } catch {} }
   }
-  const evidence = createSoulEvidence(loadSession)
+  const unavailable = new Set<string>()
+  const conflicted = (source: History) => {
+    if (!unavailable.size && !conflicts.size) return false
+    const id = revisionOf(JSON.stringify(source))
+    return unavailable.has(id) || !!conflicts.get(id)
+  }
+  const evidence = createSoulEvidence(loadSession, async (rows, references) => {
+    for (const row of rows) {
+      const mismatch = row.seqs.some((seq, index) => references.has(seq) && references.get(seq)!.version !== row.versions[index])
+      if (!mismatch && (!conflicts.size && !unavailable.size || row.seqs.some(seq => !references.has(seq)))) continue
+      const id = revisionOf(JSON.stringify(row))
+      if (mismatch) {
+        if (conflicts.get(id)) continue
+        unavailable.add(id)
+        await conflicts.put(id, true)
+      } else if (conflicts.get(id)) await conflicts.delete(id)
+      else if (!unavailable.has(id)) continue
+      unavailable.delete(id)
+      for (const listener of changeListeners) { try { listener() } catch {} }
+    }
+  })
   const observationCursors = new Map<string, number>()
   const loadEvidence = evidence.load
   let active = true
@@ -273,13 +309,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       participants: value.participants?.map(({ cursor: _cursor, grants: _grants, ...row }) => row),
       histories: value.histories?.filter(row => !row.automatic || recordedSources.has(row.id) || row.revoked),
     }))
-  }
-  const observationControlSnapshot = (value: Binding) => {
-    const copy = structuredClone(value)
-    delete copy.projects
-    delete copy.participants
-    copy.histories = (copy.histories ?? []).filter(row => !row.automatic || row.revoked)
-    return JSON.stringify({ ...copy, revision: undefined })
   }
   const assertIdentity = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity' | 'read' | 'write'>, verifiedModuleStamp?: string) => {
     if (verifiedModuleStamp === undefined) assertModuleSnapshotSource(dirname(directory), basename(directory))
@@ -372,6 +401,29 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (value.state !== 'bound' || !value.binding) throw new Error('知识库未接入或授权不可用：' + (value.reason ?? value.state))
     return value.binding
   }
+  const readBinding = (directory: string) => {
+    assertActive()
+    const value = table.get(revisionOf(key(directory)))
+    if (!value) throw new Error('知识库未接入或授权不可用')
+    assertIdentity(directory, value)
+    return value
+  }
+  const indexes = new WeakMap<Binding, { byId: Map<string, History>; bySession: Map<string, History[]> }>()
+  const indexOf = (value: Binding) => {
+    let index = indexes.get(value)
+    if (!index) {
+      const byId = new Map<string, History>(), bySession = new Map<string, History[]>()
+      for (const row of value.histories ?? []) {
+        byId.set(row.id, row)
+        let rows = bySession.get(row.sessionId)
+        if (!rows) { rows = []; bySession.set(row.sessionId, rows) }
+        rows.push(row)
+      }
+      index = { byId, bySession }
+      indexes.set(value, index)
+    }
+    return index
+  }
   const commitTarget = (directory: string, target: ReturnType<typeof prepareTarget>, value: Awaited<ReturnType<typeof inspectTarget>>, previous?: Binding): Binding => {
     const { root, read, write } = target
     recheckGrants(root, read, write, value)
@@ -425,59 +477,111 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (revision !== item.version) throw new Error('知识来源版本变化，请重新预览确认')
     return { kind: 'knowledge', moduleId: basename(value.directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: item.path, scope: item.scope, sourceId: item.id, revision, content }
   }
-  const sources: SoulKnowledgeOwner['sources'] = (directory, sessionId) => {
-    evidence.assert(JSON.stringify([key(directory), sessionId]))
-    const value = requireBinding(directory), project = scopeOf(value, sessionId)
+  const accessFor = (value: Binding, sessionId: string) => {
+    const project = scopeOf(value, sessionId)
     const participant = value.participants?.findLast(row => row.sessionId === sessionId)
-    const inherited = (id: string) => !participant?.parent || participant.grants.includes(id)
-    const documents = (value.sources ?? []).filter(item => !item.revoked && inherited(item.id) && (item.scope === 'general' || item.scope === project)).map(item => readSource(value, item))
-    const histories = (value.histories ?? []).filter(item => {
-      if (item.revoked || !inherited(item.id) || item.scope !== 'general' && item.scope !== project) return false
+    const grants = participant?.parent ? new Set(participant.grants) : undefined
+    const authorized = (row: History | z.infer<typeof source>) => !row.revoked && (!grants || grants.has(row.id)) && (row.scope === 'general' || row.scope === project)
+    const histories = (sessionIds?: ReadonlySet<string>) => {
+      const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
+      return candidates.filter(authorized)
+    }
+    return { project, participant, grants, authorized, histories }
+  }
+  const projectView = (directory: string, sessionId: string) => {
+    const sessionIds = evidence.assert(JSON.stringify([key(directory), sessionId]))
+    const value = readBinding(directory)
+    const access = accessFor(value, sessionId)
+    const sourceAt = (id: string) => {
+      const row = indexOf(value).byId.get(id)
+      if (row && access.authorized(row) && !conflicted(row)) return row
+    }
+    let records: NonNullable<Binding['records']> | undefined
+    const entryIds = new Set<string>(), sourceIds = new Set<string>()
+    const visible = () => {
+      if (records) return records
+      if (!value.records?.length) return []
+      const entries = new Map(readSoulLedgerProjection(directory).entries.map(entry => [entry.id, entry.origin as unknown as ContinuitySource | undefined]))
+      records = value.records.filter(record => {
+        const origin = entries.get(record.entryId), row = sourceAt(record.sourceId)
+        return origin && origin.operation === record.operation && origin.sessionId === record.sessionId
+          && origin.sourceId === record.sourceId && origin.scope === record.scope && origin.seq === record.seq && origin.version === record.version
+          && row && row.scope === record.scope && row.sessionId === record.sessionId && row.versions[row.seqs.indexOf(record.seq)] === record.version
+      })
+      for (const row of records) { entryIds.add(row.entryId); sourceIds.add(row.sourceId) }
+      return records
+    }
+    const hasRecord = (id: string) => { visible(); return sourceIds.has(id) }
+    let documentIds: Set<string> | undefined
+    const validRef = (id: string) => {
+      visible()
+      if (entryIds.has(id) || sourceAt(id)) return true
+      documentIds ??= new Set([
+        ...(value.sources ?? []).filter(access.authorized).map(row => row.id),
+        ...(value.publications ?? []).filter(row => row.scope === 'general' || row.scope === access.project).map(row => row.id),
+      ])
+      return documentIds.has(id)
+    }
+    const registered = (id: string, version: string) => {
+      const row = sourceAt(id)
+      return !!row && revisionOf(JSON.stringify(row)) === version
+    }
+    const documents = (publicationsOnly = false, path?: string) => {
+      const files = (value.sources ?? []).filter(access.authorized)
+      const byId = new Map(files.map(row => [row.id, row]))
+      const loaded = new Map<string, KnowledgeDocument>()
+      const read = (file: z.infer<typeof source>) => {
+        if (!loaded.has(file.id)) loaded.set(file.id, readSource(value, file))
+        return loaded.get(file.id)!
+      }
+      const result = publicationsOnly ? [] : files.filter(item => path === undefined || item.path === path).map(read)
+      if (!value.continuity?.enabled) return result
+      for (const row of value.publications ?? []) {
+        if (path !== undefined && row.path !== path || row.scope !== 'general' && row.scope !== access.project) continue
+        if (!row.roots.length || !row.roots.every((id, index) => {
+          const file = byId.get(id)
+          if (file) return revisionOf(JSON.stringify(file)) === row.rootVersions[index] && !!read(file)
+          return registered(id, row.rootVersions[index]!) && (!sourceAt(id)?.automatic || hasRecord(id))
+        })) continue
+        if (!row.refs.every(validRef)) continue
+        try {
+          identity(dirname(join(value.root, row.path)))
+          const stat = lstatSync(join(value.root, row.path))
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) continue
+          const content = readFileSync(join(value.root, row.path), 'utf8')
+          if (revisionOf(content) !== row.version) continue
+          result.push({ kind: 'knowledge', moduleId: basename(directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: row.path, scope: row.scope, sourceId: row.id, revision: row.version, content })
+        } catch {}
+      }
+      return result
+    }
+    return { ...access, value, visible, hasRecord, validRef, registered, sourceAt, documents, sessionIds }
+  }
+  const sources: SoulKnowledgeOwner['sources'] = (directory, sessionId) => {
+    const view = projectView(directory, sessionId)
+    const histories = view.histories(view.sessionIds).filter(item => {
       if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
-      return item.seqs.every(seq => {
+      return !conflicted(item) && item.seqs.every(seq => {
         const reference = evidence.reference(item.sessionId, seq)
         return reference && (!item.automatic || reference.public)
       })
     })
-    const allowed = new Set([...documents.map(row => row.sourceId), ...histories.map(row => row.id)])
-    let originals: Map<string, z.infer<typeof source> | z.infer<typeof history>> | undefined
-    const historyAt = evidence.histories(histories)
-    for (const row of value.publications ?? []) {
-      if (!value.continuity?.enabled) continue
-      if (!row.roots.every(id => allowed.has(id)) || row.scope !== 'general' && row.scope !== project) continue
-      if (row.roots.some((id, index) => {
-        const selected = historyAt(id)
-        if (selected) return selected.version !== row.rootVersions[index]
-        originals ??= new Map([...(value.sources ?? []), ...(value.histories ?? [])].map(source => [source.id, source]))
-        return revisionOf(JSON.stringify(originals.get(id))) !== row.rootVersions[index]
-      })) continue
-      if (row.roots.some(id => historyAt(id)?.valid === false)) continue
-      try {
-        identity(dirname(join(value.root, row.path)))
-        const stat = lstatSync(join(value.root, row.path))
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) continue
-        const content = readFileSync(join(value.root, row.path), 'utf8')
-        if (revisionOf(content) !== row.version) continue
-        documents.push({ kind: 'knowledge', moduleId: basename(directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: row.path, scope: row.scope, sourceId: row.id, revision: row.version, content })
-      } catch {}
-    }
-    return { state: project ? 'ready' : 'pending-classification', documents, histories }
+    return { state: view.project ? 'ready' : 'pending-classification', documents: view.documents(), histories: structuredClone(histories) }
   }
   const tracked = <T>(operation: Promise<T>): Promise<T> => {
     pending.add(operation)
     void operation.then(() => pending.delete(operation), () => pending.delete(operation))
     return operation
   }
-  const visibleRecords = (directory: string, sessionId: string) => {
-    const value = requireBinding(directory), allowed = new Set(sources(directory, sessionId).histories.map(row => row.id))
-    return (value.records ?? []).filter(row => allowed.has(row.sourceId) && evidence.reference(row.sessionId, row.seq)?.version === row.version)
-  }
+  const visibleRecords = (directory: string, sessionId: string) => structuredClone(projectView(directory, sessionId).visible())
   const reconcile = (directory: string, value: Binding) => {
+    const operations = new Set(value.records?.map(row => row.operation))
     for (const entry of readSoulLedgerProjection(directory).entries) {
       const origin = entry.origin as unknown as ContinuitySource | undefined
-      if (!origin || typeof origin.operation !== 'string' || value.records?.some(row => row.operation === origin.operation)) continue
-      const source = value.histories?.find(row => row.id === origin.sourceId && row.sessionId === origin.sessionId && row.seqs.includes(origin.seq))
-      if (!source || source.versions[source.seqs.indexOf(origin.seq)] !== origin.version || source.scope !== origin.scope) continue
+      if (!origin || typeof origin.operation !== 'string' || operations.has(origin.operation)) continue
+      const source = indexOf(value).byId.get(origin.sourceId)
+      if (!source || source.sessionId !== origin.sessionId || source.versions[source.seqs.indexOf(origin.seq)] !== origin.version || source.scope !== origin.scope) continue
+      operations.add(origin.operation)
       ;(value.records ??= []).push({ ...origin, entryId: entry.id, pending: true })
     }
   }
@@ -507,6 +611,30 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     }
   }
   const owner: SoulKnowledgeOwner = {
+    bindingState(directory) {
+      assertActive()
+      if (!table.get(revisionOf(key(directory)))) return 'unbound'
+      try { readBinding(directory); return 'bound' } catch { return 'unavailable' }
+    },
+    continuityEnabled(directory) {
+      return owner.bindingState(directory) === 'bound' && table.get(revisionOf(key(directory)))?.continuity?.enabled === true
+    },
+    publications(directory, sessionId) { return projectView(directory, sessionId).documents(true) },
+    fileEvidence(directory, absolute) {
+      assertActive()
+      const value = table.get(revisionOf(key(directory)))
+      if (!value?.publications?.length) return []
+      assertIdentity(directory, value)
+      const path = relative(value.root, absolute).split(sep).join('/')
+      const row = value.publications.find(item => item.path === path)
+      if (!row) return []
+      const ids = new Set<string>()
+      for (const root of row.roots) {
+        const source = indexOf(value).byId.get(root)
+        if (source) ids.add(source.sessionId)
+      }
+      return [...ids]
+    },
     readEvidence: evidence.load,
     assisted,
     onChange(listener) { changeListeners.add(listener); return () => { changeListeners.delete(listener) } },
@@ -519,7 +647,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return snapshot
     },
     legacyIds(directory, sessionId) {
-      const value = requireBinding(directory)
+      const value = readBinding(directory)
       if (!sessionId || !value.legacy?.length || value.participants?.some(row => row.sessionId === sessionId && row.parent)) return new Set()
       const project = scopeOf(value, sessionId)
       return new Set(value.legacy.filter(row => !row.revoked && (row.scope === 'general' || row.scope === project)).map(row => row.entryId))
@@ -566,11 +694,12 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         return installModulePackage(dirname(directory), files, request, { preserveAssets: true, ...handoff })
       }))
     },
-    learning(directory, sessionId, includeInactive = false) {
-      const value = requireBinding(directory), access = sources(directory, sessionId)
+    confirmedLearning(directory, sessionId) { return owner.learning(directory, sessionId, false, true) },
+    learning(directory, sessionId, includeInactive = false, confirmedOnly = false) {
+      const { value, registered, hasRecord, validRef, grants, project, sourceAt } = projectView(directory, sessionId)
       if (!includeInactive && !value.continuity?.enabled) return []
-      const historyAt = evidence.histories(access.histories)
-      const learningById = new Map(value.learning?.map(row => [row.id, row]))
+      const candidates = confirmedOnly ? value.learning?.filter(row => row.confirmation && (row.layer === 'core' || row.layer === 'locked')) : value.learning
+      const learningById = new Map(candidates?.map(row => [row.id, row]))
       const validity = new Map<string, boolean>()
       const valid = (row: z.infer<typeof learning>): boolean => {
         const cached = validity.get(row.id)
@@ -580,22 +709,18 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const previous = learningById.get(row.previous)
           if (!previous || previous.state !== 'adopted' || !valid(previous)) return false
         }
-        if (row.evidence?.some(item => {
-          const source = historyAt(item.id)
-          return !source || source.version !== item.version || !source.valid
-        })) return false
-        const source = historyAt(row.sourceId)
-        const result = Boolean(source && source.version === row.sourceVersion && source.valid)
+        if (row.evidence?.some(item => !registered(item.id, item.version))) return false
+        if (row.refs && !row.refs.every(validRef)) return false
+        const result = registered(row.sourceId, row.sourceVersion) && sourceAt(row.sourceId)?.scope === row.scope && hasRecord(row.sourceId)
         validity.set(row.id, result)
         return result
       }
       if (includeInactive) {
-        const project = scopeOf(value, sessionId), participant = value.participants?.findLast(row => row.sessionId === sessionId)
-        return (value.learning ?? []).filter(row => (row.scope === 'general' || row.scope === project) && (!participant?.parent || participant.grants.includes(row.sourceId))).map(row => valid(row) ? row : { ...row, text: '[来源不可用，学习正文未展示]', ...(row.assessment ? { assessment: { ...row.assessment, reason: '[来源不可用，处理依据未展示]' } } : {}), inactiveReason: '来源撤权、缺失或版本变化；不生效，仅保留审阅元信息' })
+        return structuredClone((value.learning ?? []).filter(row => (row.scope === 'general' || row.scope === project) && (!grants || grants.has(row.sourceId))).map(row => valid(row) ? row : { ...row, text: '[来源不可用，学习正文未展示]', ...(row.assessment ? { assessment: { ...row.assessment, reason: '[来源不可用，处理依据未展示]' } } : {}), inactiveReason: '来源撤权、缺失或版本变化；不生效，仅保留审阅元信息' }))
       }
-      const rows = (value.learning ?? []).filter(row => row.state === 'adopted' && valid(row))
+      const rows = (candidates ?? []).filter(row => row.state === 'adopted' && valid(row))
       const replaced = new Set(rows.map(row => row.previous))
-      return rows.filter(row => !replaced.has(row.id))
+      return structuredClone(rows.filter(row => !replaced.has(row.id)))
     },
     learn(directory, sessionId, request, signal, assertAuthorized) {
       return tracked(queue.run(key(directory), async () => {
@@ -675,18 +800,22 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         return row
       }))
     },
+    async withProject(scopes, signal, callback) {
+      return owner.withEvidence(scopes.map(scope => ({ ...scope, sessionIds: [] })), signal, () => callback())
+    },
     async withEvidence(scopes, signal, callback) {
       assertActive(); signal?.throwIfAborted()
       const selections = []
-      for (const { directory, sessionId } of scopes) {
+      for (const { directory, sessionId, sessionIds: requested } of scopes) {
         if (!sessionId) throw new Error('证据操作缺少真实会话')
-        const value = requireBinding(directory)
+        const value = readBinding(directory)
         await prepareProjects(value, signal, sessionId)
-        const project = scopeOf(value, sessionId), participant = value.participants?.findLast(row => row.sessionId === sessionId)
-        const histories = (value.histories ?? []).filter(row => !row.revoked && (row.scope === 'general' || row.scope === project) && (!participant?.parent || participant.grants.includes(row.id)))
-        selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, histories: [...histories, { sessionId, seqs: [] }, ...(participant ? [{ sessionId: participant.rootSessionId, seqs: [] }] : [])] })
+        const access = accessFor(value, sessionId)
+        const sessionIds = requested && new Set(requested)
+        const live = [sessionId, access.participant?.rootSessionId ?? sessionId].filter(id => !sessionIds || sessionIds.has(id))
+        selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, sessionIds, histories: access.histories(sessionIds), live })
       }
-      return evidence.run(selections, signal, () => callback(evidence.verify))
+      return evidence.run(selections, signal, () => { signal?.throwIfAborted(); return callback(evidence.verify) })
     },
     records: visibleRecords,
     async consolidate(directory, sessionId, request, signal, assertAuthorized) {
@@ -777,16 +906,17 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       } catch (error) { return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' } }
     },
     recording(directory, sessionId) {
-      const records = visibleRecords(directory, sessionId), allowed = new Set(sources(directory, sessionId).histories.map(row => row.id))
+      const view = projectView(directory, sessionId), records = view.visible()
+      const ids = new Set(records.map(row => row.entryId))
       const raw = readSoulLedgerProjection(directory).entries.filter(entry => {
         const origin = entry.origin as unknown as ContinuitySource | undefined
-        return origin && allowed.has(origin.sourceId)
+        return origin && view.sourceAt(origin.sourceId)
       })
-      return { persisted: raw.length, pending: records.filter(row => row.pending).length, derivedFailed: raw.filter(entry => !records.some(row => row.entryId === entry.id)).length }
+      return { persisted: raw.length, pending: records.filter(row => row.pending).length, derivedFailed: raw.filter(entry => !ids.has(entry.id)).length }
     },
     observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd) {
       return tracked(queue.run(key(directory), async () => {
-        const value = requireBinding(directory), control = value.continuity
+        const value = readBinding(directory), control = value.continuity
         if (!control?.enabled) return
         await prepareProjects(value, undefined, sessionId)
         const session = await evidence.loadRaw(sessionId)
@@ -796,8 +926,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const observationKey = JSON.stringify([key(directory), control.generation, sessionId])
         const cursor = Math.max(priorParticipant?.cursor ?? -1, observationCursors.get(observationKey) ?? -1)
         if (priorParticipant && !attached && (events.at(-1)?.seq ?? -1) <= cursor) return
-        const projection = createRetrievalEventProjection()(events)
-        const next = structuredClone(value)
+        const next = { ...value, projects: value.projects?.slice(), participants: value.participants?.map(row => row === priorParticipant ? { ...row, grants: row.grants.slice() } : row) }
         if (!parentSessionId && !next.projects?.some(row => row.sessionId === sessionId) && cwd) {
           try {
             const current = await projects.prepare(cwd)
@@ -817,8 +946,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const scope = parent ? parent.scope : scopeOf(next, sessionId)
           if (!scope || parentSessionId && !parent) return
           const boundary = eventSeq === undefined ? events.reduce((max, row) => Math.max(max, row.seq), -1) : eventSeq - 1
+          const authorized = accessFor(next, parent ? parent.sessionId : sessionId).authorized
           participant = { sessionId, scope, generation: control.generation, boundary,
-            cursor: boundary, grants: parent ? [...sources(directory, parent.sessionId).documents, ...sources(directory, parent.sessionId).histories].map(row => 'sourceId' in row ? row.sourceId : row.id) : [...(value.histories ?? []), ...(value.sources ?? [])].filter(row => !row.revoked && (row.scope === 'general' || row.scope === scope)).map(row => row.id),
+            cursor: boundary, grants: [...(value.histories ?? []), ...(value.sources ?? [])].filter(authorized).map(row => row.id),
             rootSessionId: parent ? parent.rootSessionId : sessionId, ...(parent ? { parent: parent.sessionId, rootMessageId: parent.rootMessageId } : {}) }
           const priorTask = next.participants?.findLast(row => row.sessionId === sessionId && row.parent)
           if (priorTask) {
@@ -838,32 +968,36 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           if (!parent) return
         }
         participant.cursor = Math.max(participant.cursor, cursor)
-        const existing = new Set(next.histories?.map(row => row.id))
+        const added = new Set<string>()
         let offset = events.length
         while (offset > 0 && events[offset - 1]!.seq > participant.cursor) offset--
-        for (const event of events.slice(offset)) {
+        const delta = events.slice(offset)
+        const projection = createRetrievalEventProjection()(delta.some(event => event.type === 'tool/result')
+          ? [...events.slice(0, offset).filter(event => event.type === 'tool/call'), ...delta] : delta)
+        for (const event of delta) {
           participant.cursor = event.seq
           const data = (event as unknown as { data: { id?: string; source?: { kind?: string } } }).data
           if (!data || event.time === undefined || event.time < control.enabledAt) continue
           if (!participant.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof data.id === 'string') participant.rootMessageId = data.id
           if (!projection.contents.has(event.seq)) continue
           const id = revisionOf(JSON.stringify([value.generation, sessionId, data.id ?? event.seq]))
-          if (existing.has(id)) continue
-          existing.add(id)
+          if (indexOf(value).byId.has(id) || added.has(id)) continue
+          if (!added.size) next.histories = value.histories?.slice()
+          added.add(id)
           ;(next.histories ??= []).push({ id, sessionId, seqs: [event.seq], versions: [retrievalEventRevision(event)], scope: participant.scope, revoked: false, automatic: true })
           participant.grants.push(id)
         }
         if (priorParticipant && !attached && next.histories?.length === value.histories?.length
           && participant.rootMessageId === priorParticipant.rootMessageId && next.projects?.length === value.projects?.length
-          && !events.slice(offset).some(event => event.type === 'command/run' || event.type === 'command/done')) {
+          && !delta.some(event => event.type === 'command/run' || event.type === 'command/done')) {
           observationCursors.set(observationKey, participant.cursor)
           return
         }
+        next.records = value.records?.slice()
         reconcile(directory, next)
-        if (requireBinding(directory).revision !== value.revision) throw new Error('知识来源版本已变化')
+        if (readBinding(directory).revision !== value.revision) throw new Error('知识来源版本已变化')
         assertActive(); assertAuthorized?.()
-        if (observationControlSnapshot(next) !== observationControlSnapshot(value)) next.revision = revisionOf(randomUUID())
-        else next.revision = value.revision
+        if (next.records?.length !== value.records?.length) next.revision = revisionOf(randomUUID())
         await saveBinding(revisionOf(key(directory)), next)
         observationCursors.set(observationKey, participant.cursor)
       }))
@@ -917,7 +1051,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const raw = table.get(revisionOf(key(directory)))
       if (!raw || !managed.some(value => value.directory === raw.directory)) throw new Error('受管知识资料不属于当前模块授权')
       const path = relative(raw.root, absolute).split('\\').join('/')
-      if (!sessionId || write || !sources(directory, sessionId).documents.some(item => item.path === path)) throw new Error('受管知识资料未授权，不能经通用文件工具访问')
+      if (!sessionId || write || !projectView(directory, sessionId).documents(false, path).length) throw new Error('受管知识资料未授权，不能经通用文件工具访问')
     },
     bind(directory, root, sessionId, cwd, signal, assertAuthorized) {
       const id = key(directory)
@@ -968,6 +1102,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           if (request.action === 'learning-confirm') {
             if (row.state !== 'candidate') throw new Error('只有候选可以确认')
             if (owner.learning(directory, sessionId, true).find(item => item.id === row.id)?.inactiveReason) throw new Error('学习依赖证据已失效')
+            const available = new Set(manageable.map(item => item.id))
+            if (row.evidence?.some(item => !available.has(item.id))) throw new Error('学习依赖原始证据不可用')
             const source = value.histories!.find(source => source.id === row.sourceId)!
             await loadEvidence(source.sessionId)
             const selected = evidence.histories([source])(source.id)!
@@ -1099,24 +1235,57 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       controls.clear()
       for (const listener of changeListeners) { try { listener() } catch {} }
       changeListeners.clear(); previews.clear(); bindingPreviews.clear()
-      await Promise.allSettled(pending); await assisted.dispose(); await domain.close()
+      await Promise.allSettled(pending); await conflictDomain.close(); await assisted.dispose(); await domain.close()
     },
   }
   const learn = owner.learn, record = owner.record, consolidate = owner.consolidate, manage = owner.manage, observe = owner.observe
-  owner.learn = (directory, sessionId, request, signal, assertAuthorized) => owner.withEvidence([{ directory, sessionId }], signal, () => learn(directory, sessionId, request, signal, assertAuthorized))
-  owner.record = (directory, sessionId, operation, commit, signal) => owner.withEvidence([{ directory, sessionId }], signal, () => record(directory, sessionId, operation, commit, signal))
-  owner.consolidate = (directory, sessionId, request, signal, assertAuthorized) => owner.withEvidence([{ directory, sessionId }], signal, () => consolidate(directory, sessionId, request, signal, assertAuthorized))
-  owner.manage = (directory, request, sessionId, signal, assertAuthorized) => ['sources', 'learning-list', 'learning-confirm'].includes(request.action)
-    ? owner.withEvidence([{ directory, sessionId }], signal, () => manage(directory, request, sessionId, signal, assertAuthorized))
-    : manage(directory, request, sessionId, signal, assertAuthorized)
+  const writingScope = (directory: string, sessionId: string, refs: readonly string[], learningId?: string) => {
+    const value = readBinding(directory), { byId } = indexOf(value)
+    const participant = value.participants?.findLast(row => row.sessionId === sessionId)
+    const ids = new Set([sessionId, participant?.rootSessionId ?? sessionId])
+    const addSource = (id: string) => {
+      const source = byId.get(id)
+      if (source) ids.add(source.sessionId)
+    }
+    for (const ref of refs) {
+      const record = value.records?.find(row => row.entryId === ref)
+      const publication = value.publications?.find(row => row.id === ref)
+      if (publication) publication.roots.forEach(addSource)
+      else addSource(record?.sourceId ?? ref)
+    }
+    const visited = new Set<string>()
+    while (learningId && !visited.has(learningId)) {
+      visited.add(learningId)
+      const row = value.learning?.find(item => item.id === learningId)
+      if (!row) break
+      addSource(row.sourceId)
+      for (const item of row.evidence ?? []) addSource(item.id)
+      learningId = row.previous
+    }
+    return { directory, sessionId, sessionIds: [...ids] }
+  }
+  owner.learn = async (directory, sessionId, request, signal, assertAuthorized) => {
+    const scope = writingScope(directory, sessionId, [request.ref, ...(request.refs ?? []), ...(request.assessment?.counterRefs ?? [])], request.previous)
+    return owner.withEvidence([scope], signal, () => learn(directory, sessionId, request, signal, assertAuthorized))
+  }
+  owner.record = (directory, sessionId, operation, commit, signal) => owner.withEvidence([{ directory, sessionId, sessionIds: [sessionId] }], signal, () => record(directory, sessionId, operation, commit, signal))
+  owner.consolidate = async (directory, sessionId, request, signal, assertAuthorized) => owner.withEvidence([writingScope(directory, sessionId, request.refs)], signal, () => consolidate(directory, sessionId, request, signal, assertAuthorized))
+  owner.manage = async (directory, request, sessionId, signal, assertAuthorized) => {
+    const run = () => manage(directory, request, sessionId, signal, assertAuthorized)
+    if (request.action === 'learning-list') return owner.withProject([{ directory, sessionId }], signal, run)
+    if (request.action === 'learning-confirm') return owner.withEvidence([writingScope(directory, sessionId, [], request.sourceId)], signal, run)
+    if (request.action === 'sources') return owner.withEvidence([{ directory, sessionId }], signal, run)
+    return run()
+  }
   owner.observe = (directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd) => parentSessionId
-    ? owner.withEvidence([{ directory, sessionId: parentSessionId }], undefined, () => observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd))
+    ? owner.withProject([{ directory, sessionId: parentSessionId }], undefined, () => observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd))
     : observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd)
   for (const [id, value] of table.entries()) {
     try {
+      indexOf(value)
       const next = structuredClone(requireBinding(value.directory))
-      for (const row of next.projects ?? []) {
-        try { await projects.prepare(row.path) } catch {}
+      for (const path of new Set(next.projects?.map(row => row.path))) {
+        try { await projects.prepare(path) } catch {}
       }
       reconcile(value.directory, next)
       if (next.records?.length !== value.records?.length) {

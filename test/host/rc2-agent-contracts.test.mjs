@@ -303,7 +303,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await owner.observe(dir, fresh.agent.session.id)
   assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === fresh.agent.session.id).scope, owner.status(dir).binding.projects.find(row => row.sessionId === agent.session.id).identity, '新主会话只复用已声明且真实身份相同的项目')
   const call = async (id = 'stable-operation') => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id, name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'project decision' }) }] })).results[0].result
+  evidenceObservation = async id => assert.equal(id, agent.session.id, '登记只核实当前会话')
   const first = await call()
+  evidenceObservation = undefined
   assert.equal(first.isError, false, JSON.stringify(first))
   assert.equal(first.value.persisted, true)
   assert.equal(first.value.reference.rootMessageId, message.id)
@@ -311,6 +313,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(learned.state, 'candidate', '模型不能确认核心变化')
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id))).length, 0)
   await manage({ action: 'learning-confirm', sourceId: learned.id })
+  const projectRead = callback => owner.withProject([{ directory: dir, sessionId: fresh.agent.session.id }], signal, callback)
+  evidenceObservation = async id => { throw new Error('unexpected session read: ' + id) }
+  try {
+    await projectRead(() => {
+      assert.equal(owner.records(dir, fresh.agent.session.id)[0].entryId, first.value.reference.entryId)
+      assert.equal(owner.learning(dir, fresh.agent.session.id)[0].id, learned.id)
+      assert.deepEqual(owner.sources(dir, fresh.agent.session.id).histories, [])
+    })
+    evidenceObservation = async id => assert.equal(id, agent.session.id)
+    await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id, sessionIds: [agent.session.id] }], signal, async verify => {
+      assert.deepEqual(new Set(owner.sources(dir, fresh.agent.session.id).histories.map(row => row.sessionId)), new Set([agent.session.id]))
+      await verify()
+    })
+  } finally { evidenceObservation = undefined }
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id)))[0].text, 'Keep answers concise')
   let learningRuntime = createRuleRuntime(fresh.agent.ctx, { agent: fresh.agent, warnOnce: message => { throw new Error(message) } })
   t.after(() => learningRuntime.dispose())
@@ -633,6 +649,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.map(row => row.content), [oldPublication.text])
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 3)
   assert.equal((await consolidate(publication)).state, 'published')
+  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.at(-1).content, publication.text))
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).content, publication.text)
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '关闭撤回自动整理贡献')
@@ -659,8 +676,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(staleRead.isError, true, '普通文件工具也刷新持久历史，拒绝失效派生正文')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '持久历史重新加载后拒绝旧派生正文')
+  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.length, 0, '已查明的版本冲突不能通过项目投影绕过'))
+  await owner.dispose()
+  owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  await projectRead(() => assert.deepEqual(owner.publications(dir, fresh.agent.session.id), [], '重启后仍隔离冲突来源'))
   replaceEvidence = false
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
+  await projectRead(() => assert.equal(owner.publications(dir, fresh.agent.session.id).at(-1).content, publication.text, '复核恢复后重新可见'))
   const beforeRevoke = owner.status(dir)
   const revokedControl = owner.control(dir)
   assert.equal(beforeRevoke.binding.histories.find(row => row.id === first.value.reference.sourceId).automatic, true)
