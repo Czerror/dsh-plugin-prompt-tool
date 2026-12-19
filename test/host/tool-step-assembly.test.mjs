@@ -311,7 +311,7 @@ test('并发装配复用同一步，失败、取消与 owner 卸载关闭旧步�
   assert.equal(h.count(), 0)
 })
 
-async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
+async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst = false }) {
   const modulesDirectory = mkdtempSync(join(home, 'real-ptc-modules-'))
   const workspaceRoot = mkdtempSync(join(home, 'real-ptc-workspace-'))
   const root = new Context()
@@ -330,6 +330,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
   root.provide('llm', {})
   root.provide('promptToolDiscovery', createDiscoveryRegistry())
   root.provide('workingDirectory', { get: () => workspaceRoot, ensure: async () => workspaceRoot, set: async () => workspaceRoot })
+  if (hostFirst) await root.plugin(ptc)
 
   const spawnedHandles = []
   const rawSubprocess = root.subprocess[symbols.original] ?? root.subprocess
@@ -433,10 +434,11 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
   }
 }
 
-test('PTC 动态声明按工具独立投递，申请与回收遵守真实步骤权限', async t => {
+for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投递，申请与回收遵守真实步骤权限（${hostFirst ? '宿主已有根' : '模块挂载根'}）`, async t => {
   const { root, agent, services, makeAgent } = await realPtcAssemblyHarness(t, {
+    hostFirst,
     modules: { discovery: {
-      modules: ['present-as', 'rule-engine', 'unlock-tools'],
+      modules: [...(hostFirst ? [] : ['present-as']), 'rule-engine', 'unlock-tools'],
       rules: [{ id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'resident'], deny: ['blocked'], discovery: { kind: 'tools', releaseIdle: true } }] }],
     } },
     nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
@@ -490,12 +492,18 @@ test('PTC 动态声明按工具独立投递，申请与回收遵守真实步骤�
   const [one] = added
   assert.notEqual(one.name, base.name)
   assert.equal((await execute('await tools.extra_one({})')).isError, false)
-  await request({ toolNames: ['extra_one', 'extra_two', 'extra_three', 'blocked'] })
+  await request({ toolNames: ['extra_one', 'extra_two', 'extra_three', 'blocked', 'missing_fixture'] })
   const batch = await advance()
   const two = batch.find(declares('extra_two')), three = batch.find(declares('extra_three'))
   assert.ok(batch.length === 2 && two && three && two.name !== three.name)
   assert.ok(!batch.some(declares('blocked')) && !batch.some(declares('extra_one')))
+  assert.equal(batch.some(declares('missing_fixture')), false)
   assert.equal((await execute('await tools.blocked({})')).isError, true)
+  if (hostFirst) {
+    assert.equal((await execute('await tools.resident({})')).isError, false)
+    assert.deepEqual(calls, ['extra_one', 'resident'])
+    return
+  }
   await request({ toolNames: ['extra_two'] })
   assert.deepEqual(await advance(), [])
   removeFirst()

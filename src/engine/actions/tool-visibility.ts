@@ -281,7 +281,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         }
         step.allowed = new Set([...(step.allowed ?? available)].filter(name => !blocks(name)))
         if (unlocked && !plan.failOpen) for (const name of unlocked) {
-          if (name !== step.discoveryTool && mask.blocks(name) && step.allowed.has(name)) (step.unlockedTools ??= new Set()).add(name)
+          if (name !== step.discoveryTool && mask.blocks(name) && !blocks(name)) (step.unlockedTools ??= new Set()).add(name)
         }
       }
       const state = updateGuard ? capability.get(agent.session) : undefined

@@ -51,8 +51,10 @@ export function createSdkSections() {
   const prepare = (step: ToolStep) => {
     const { agent } = step
     const names = new Set<string>()
-    if (step.catalogComplete && step.toolStep.declarations.some(tool => tool.name === 'run_code')) {
-      for (const name of step.unlockedTools ?? []) if (step.projected?.has(name)) names.add(name)
+    if (step.toolStep.declarations.some(tool => tool.name === 'run_code')) {
+      for (const name of step.unlockedTools ?? []) {
+        if (step.catalogComplete ? step.projected?.has(name) : !step.blocksTool?.(name)) names.add(name)
+      }
     }
     if (!names.size) {
       owners.release(agent.session)
