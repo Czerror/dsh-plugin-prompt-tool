@@ -375,28 +375,32 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     await root.fiber.dispose()
   })
 
-  const session = await createUnpublishedSession(root, { id: 'real-ptc-session', meta: { cwd: workspaceRoot } })
-  const agent = {
-    id: 'real-ptc-agent',
-    options: { model: 'next' },
-    model: { current: () => ({ model: 'next' }) },
-    session,
+  const makeAgent = async id => {
+    const session = await createUnpublishedSession(root, { id: id + '-session', meta: { cwd: workspaceRoot } })
+    const agent = {
+      id: id + '-agent',
+      options: { model: 'next' },
+      model: { current: () => ({ model: 'next' }) },
+      session,
+    }
+    agent.ctx = createScope(root, agent).ctx
+    agents.push(agent)
+    let services
+    await agent.ctx.plugin({
+      inject: ['tools', 'systemPrompt'],
+      apply(ctx) {
+        services = {
+          get tools() { return ctx.tools },
+          get prompt() { return ctx.systemPrompt },
+        }
+      },
+    })
+    await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
+    await runtime.refresh()
+    await ptcDisableNodeApiState.settled()
+    return { agent, services }
   }
-  agent.ctx = createScope(root, agent).ctx
-  agents.push(agent)
-  let services
-  await agent.ctx.plugin({
-    inject: ['tools', 'systemPrompt'],
-    apply(ctx) {
-      services = {
-        get tools() { return ctx.tools },
-        get prompt() { return ctx.systemPrompt },
-      }
-    },
-  })
-  await root.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
-  await runtime.refresh()
-  await ptcDisableNodeApiState.settled()
+  const { agent, services } = await makeAgent('real-ptc')
 
   const runCode = async (code, { signal = AbortSignal.timeout(10000), toolStep = ToolStep.capture(services.tools, agent) } = {}) => {
     await services.prompt.assemble({ agent, scope: agent, toolStep, signal })
@@ -419,6 +423,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     services,
     warnings,
     spawnedHandles,
+    makeAgent,
     writeModule,
     disableModule(id) {
       const index = enabledIds.indexOf(id)
@@ -427,6 +432,106 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {} }) {
     runCode,
   }
 }
+
+test('PTC 动态声明按工具独立投递，申请与回收遵守真实步骤权限', async t => {
+  const { root, agent, services, makeAgent } = await realPtcAssemblyHarness(t, {
+    modules: { discovery: {
+      modules: ['present-as', 'rule-engine', 'unlock-tools'],
+      rules: [{ id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'resident'], deny: ['blocked'], discovery: { kind: 'tools', releaseIdle: true } }] }],
+    } },
+    nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
+  })
+  const calls = []
+  const register = (name, description = name) => root.tools.register({
+    name, description, parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute() { calls.push(name); return name },
+  })
+  for (const name of ['resident', 'blocked', 'extra_two', 'extra_three']) register(name)
+  const removeFirst = register('extra_one')
+  const { session } = agent
+  const signal = AbortSignal.timeout(9000)
+  let step = 0, turn = 1, call = 0, toolStep, assembly
+  const commit = retry => assembly.systemUpdates(retry).flatMap(({ message, intent }) => {
+    const accepted = session.append('system/message', { turn, step, message }, intent).data.message
+    return accepted.source.sections.map(section => ({
+      name: section.name, state: section.state, text: accepted.content[section.contentIndex]?.text ?? '',
+    }))
+  })
+  const advance = async () => {
+    session.append('step/start', { turn, step: ++step })
+    toolStep = ToolStep.capture(services.tools, agent)
+    assembly = await services.prompt.assemble({ agent, session, scope: agent, toolStep, signal })
+    return commit(false)
+  }
+  const execute = async (code, caller = agent, tools = services.tools, captured = toolStep) => (await tools.execute({
+    agent: caller, toolStep: captured, signal,
+    calls: [{ type: 'tool-call', id: 'ptc-' + ++call, name: 'run_code', arguments: JSON.stringify({ code, description: 'Inspect dynamic bindings' }) }],
+  })).results[0].result
+  const request = async args => {
+    const result = await execute('inspect(await tools.unlock_tools(' + JSON.stringify(args) + '))')
+    assert.equal(result.isError, false, result.error?.message)
+  }
+  const declares = name => section => section.text.includes(name + ':')
+  session.append('turn/start', { turn })
+  const first = await advance()
+  const base = first.find(declares('resident'))
+  assert.ok(base && declares('unlock_tools')(base))
+  assert.equal(first.some(declares('extra_one')), false)
+  const user = session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'inspect' }] }), { surfaceOp: 'append' })
+  await request({ query: 'extra_one' })
+  assert.deepEqual(await advance(), [])
+  await request({ toolNames: ['extra_one'] })
+  assert.equal((await execute('await tools.extra_one({})')).isError, true, '当前步骤尚未放行')
+  const added = await advance()
+  assert.ok(added.some(declares('extra_one')))
+  assert.equal(added.some(declares('resident')), false, '解锁时不再投递常驻工具声明')
+  assert.equal(added.length, 1)
+  const [one] = added
+  assert.notEqual(one.name, base.name)
+  assert.equal((await execute('await tools.extra_one({})')).isError, false)
+  await request({ toolNames: ['extra_one', 'extra_two', 'extra_three', 'blocked'] })
+  const batch = await advance()
+  const two = batch.find(declares('extra_two')), three = batch.find(declares('extra_three'))
+  assert.ok(batch.length === 2 && two && three && two.name !== three.name)
+  assert.ok(!batch.some(declares('blocked')) && !batch.some(declares('extra_one')))
+  assert.equal((await execute('await tools.blocked({})')).isError, true)
+  await request({ toolNames: ['extra_two'] })
+  assert.deepEqual(await advance(), [])
+  removeFirst()
+  register('extra_one', 'Changed fixture')
+  const changed = await advance()
+  assert.deepEqual(changed.map(row => row.name), [one.name])
+  assert.match(changed[0].text, /Changed fixture/)
+  assert.deepEqual(commit(true), [])
+  session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  session.append('turn/start', { turn: ++turn })
+  step = 0
+  const retired = await advance()
+  assert.deepEqual(retired.map(row => row.name).sort(), batch.map(row => row.name).sort())
+  assert.ok(retired.every(row => row.state === 'retired'))
+  assert.equal((await execute('await tools.extra_two({})')).isError, true)
+  await request({ toolNames: ['extra_two'] })
+  const restored = await advance()
+  assert.deepEqual(restored.map(row => row.name), [two.name])
+  assert.equal((await execute('await tools.extra_two({})')).isError, false)
+  session.append('compaction/summary', {
+    compactionId: 'fixture', summary: [{ type: 'text', text: 'inspect' }], shadowedRange: { start: user.seq, end: user.seq },
+    shadowedSeqs: [user.seq], shadowedTokenCount: 1, provider: 'fixture', model: 'next',
+  })
+  const rebuilt = commit(true)
+  assert.ok(rebuilt.some(declares('resident')) && rebuilt.some(declares('extra_one')) && rebuilt.some(declares('extra_two')))
+  assert.equal(rebuilt.some(declares('extra_three')), false)
+  assert.deepEqual(commit(true), [])
+  const { agent: other, services: otherServices } = await makeAgent('other-ptc')
+  const otherStep = ToolStep.capture(otherServices.tools, other)
+  const isolated = await otherServices.prompt.assemble({ agent: other, scope: other, session: other.session, toolStep: otherStep, signal })
+  const blocks = isolated.systemUpdates(false).flatMap(({ message }) => message.content)
+  assert.ok(blocks.some(declares('resident')))
+  assert.equal(blocks.some(declares('extra_two')), false)
+  assert.equal((await execute('await tools.extra_two({})', other, otherServices.tools, otherStep)).isError, true)
+  assert.deepEqual(calls, ['extra_one', 'extra_two'])
+})
 
 test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显式拒绝仍优先', async t => {
   const { root, agent, services } = await realPtcAssemblyHarness(t, {
