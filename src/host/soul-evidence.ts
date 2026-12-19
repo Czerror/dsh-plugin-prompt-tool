@@ -3,12 +3,12 @@ import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
 import { revisionOf } from './module-write.ts'
 
-interface EvidenceSelection { key: string; sessionId: string; histories: readonly { sessionId: string; seqs: readonly number[] }[] }
+interface EvidenceSelection { key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
-interface Operation { active: boolean; keys: Set<string>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
+interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
-export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
+export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined, checkVersions: (histories: readonly History[], references: ReadonlyMap<number, Reference>) => Promise<void>) {
   const storage = new AsyncLocalStorage<Operation>()
   const lifetime = new AbortController()
   const operations = new Set<Operation>()
@@ -124,20 +124,24 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
       })])
     } finally { signal.removeEventListener('abort', abort) }
   }
-  const capture = (operation: Operation, id: string, session: RetrievalSession | undefined) => {
+  const capture = async (operation: Operation, id: string, session: RetrievalSession | undefined) => {
     current()
     if (!session || session.id !== id) throw new Error('授权会话证据暂不可用')
     const seqs = operation.selected.get(id)
     if (!seqs) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
     const events = session.snapshotEvents(), projection = createRetrievalEventProjection()(events)
     const references = new Map<number, Reference>()
+    let changed = false
     for (const event of events) if (seqs.has(event.seq)) {
       const value = { version: retrievalEventRevision(event), public: projection.contents.has(event.seq) }
       const material = materials.get(identity(id, event.seq))!
-      if (material.value && (material.value.version !== value.version || material.value.public !== value.public)) throw new Error('原始证据已变化，请释放当前操作后重新准备')
+      if (material.value && (material.value.version !== value.version || material.value.public !== value.public)) changed = true
       material.value ??= Object.freeze(value)
-      references.set(event.seq, material.value)
+      references.set(event.seq, changed ? value : material.value)
     }
+    await checkVersions(operation.histories.get(id) ?? [], references)
+    current()
+    if (changed) throw new Error('原始证据已变化，请释放当前操作后重新准备')
     if (references.size !== seqs.size) throw new Error('授权原始事件缺失，本次证据暂不可用')
     operation.references.set(id, references)
   }
@@ -147,7 +151,9 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
       return read(id, combined)
     },
     assert(key: string) {
-      if (!current().keys.has(key)) throw new Error('当前操作未准备该会话作用域')
+      const scope = current().scopes.get(key)
+      if (!scope) throw new Error('当前操作未准备该会话作用域')
+      return scope.sessionIds
     },
     reference(id: string, seq: number): Reference | undefined { return current().references.get(id)?.get(seq) },
     includes(id: string, seq: number): boolean { return current().selected.get(id)?.has(seq) ?? false },
@@ -180,7 +186,7 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
         const expected = operation.references.get(id)
         if (!expected || !seqs.size) continue
         const session = await read(id, operation.signal)
-        capture(operation, id, session)
+        await capture(operation, id, session)
         const actual = operation.references.get(id)!
         if ([...seqs].some(seq => expected.get(seq)?.version !== actual.get(seq)?.version || expected.get(seq)?.public !== actual.get(seq)?.public)) throw new Error('原始证据已变化，请重新准备')
       }
@@ -191,28 +197,34 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
       const combined = signal ? AbortSignal.any([signal, operation.signal]) : operation.signal
       if (!operation.selected.has(id)) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
       const session = await read(id, combined)
-      capture(operation, id, session)
+      await capture(operation, id, session)
       return session
     },
     async run<T>(selections: readonly EvidenceSelection[], signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> {
       lifetime.signal.throwIfAborted(); signal?.throwIfAborted()
       const parent = storage.getStore()
       const selected = new Map<string, Set<number>>()
+      const histories = new Map<string, History[]>()
+      const scopes = new Map(selections.map(selection => [selection.key, selection]))
+      for (const selection of selections) for (const id of selection.live ?? []) selected.set(id, new Set())
       for (const selection of selections) for (const history of selection.histories) {
+        let rows = histories.get(history.sessionId)
+        if (!rows) { rows = []; histories.set(history.sessionId, rows) }
+        rows.push(history)
         let seqs = selected.get(history.sessionId)
         if (!seqs) { seqs = new Set(); selected.set(history.sessionId, seqs) }
         for (const seq of history.seqs) seqs.add(seq)
       }
       if (parent) {
         current()
-        if (selections.some(selection => !parent.keys.has(selection.key)) || [...selected].some(([id, seqs]) => !parent.selected.has(id) || [...seqs].some(seq => !parent.selected.get(id)!.has(seq)))) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
-        const nested: Operation = { ...parent, parent, active: true, signal: signal ? AbortSignal.any([parent.signal, signal]) : parent.signal }
+        if (selections.some(selection => !parent.scopes.has(selection.key)) || [...selected].some(([id, seqs]) => !parent.selected.has(id) || [...seqs].some(seq => !parent.selected.get(id)!.has(seq)))) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
+        const nested: Operation = { ...parent, parent, selected, scopes, histories, references: new Map(parent.references), active: true, signal: signal ? AbortSignal.any([parent.signal, signal]) : parent.signal }
         return storage.run(nested, async () => {
           try { return await wait(Promise.resolve().then(() => { current(); return callback() }), nested.signal) }
           finally { nested.active = false }
         })
       }
-      const operation: Operation = { active: true, keys: new Set(selections.map(selection => selection.key)), selected, references: new Map(), signal: signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal }
+      const operation: Operation = { active: true, keys: new Set(scopes.keys()), scopes, histories, selected, references: new Map(), signal: signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal }
       operations.add(operation)
       return storage.run(operation, async () => {
         let release: (() => void) | undefined
@@ -222,7 +234,7 @@ export function createSoulEvidence(loadSession?: LoadRetrievalSession) {
             if (!seqs.size) continue
             const session = await read(id, operation.signal)
             if (!session && loadSession && !selections.some(selection => selection.sessionId === id)) continue
-            capture(operation, id, session)
+            await capture(operation, id, session)
           }
           return await wait(Promise.resolve().then(callback), operation.signal)
         } finally {
