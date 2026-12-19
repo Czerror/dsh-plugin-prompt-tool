@@ -375,7 +375,6 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleWorkspace { display: grid; gap: 12px; min-width: 0; }
 .ruleListPane, .ruleDetail { flex-direction: column; align-items: stretch; min-width: 0; gap: 10px; }
 .ruleDetail { position: relative; display: flex; }
-.ruleDetail:has(> :global([data-instruction-inspector])) .ruleProperties { display: none; }
 .ruleDetail > button { align-self: flex-start; }
 .workspaceHeading { margin: 0; font: 500 14px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .ruleListHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
