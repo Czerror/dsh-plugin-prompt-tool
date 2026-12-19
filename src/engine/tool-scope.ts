@@ -11,6 +11,7 @@ import type { ResultTextPlan } from './result-text.ts'
 import type { RuleOutcomeReport } from './rule-runtime.ts'
 import type { SubagentDepth } from './subagent-params.ts'
 import { SDK_SECTION_NAME, sdkToolNames } from './sdk-strip.ts'
+import { OPTIONAL_SDK_PREFIX } from './sdk-sections.ts'
 
 type Definitions = ReadonlyMap<string, ToolDefinition>
 type ToolSet = { view(scope?: object): Definitions }
@@ -28,6 +29,7 @@ export interface ToolStep extends HostControlStep, Replacements {
   projected?: Definitions
   blocksTool?(name: string, exec?: ToolExecution): boolean
   discoveryTool?: string
+  unlockedTools?: Set<string>
   deniesRequest?(name: string): boolean
   subagentParams?: readonly SubagentDepth[]
   subagentObservations?: RuleOutcomeReport[]
@@ -192,7 +194,8 @@ export async function settleToolCatalog(assembly: PromptAssembly, context: Assem
   const frame = catalogs.get(context)
   if (frame === undefined) return
   frame.visible = new Set([...(assembly.tools?.map(tool => tool.name) ?? []),
-    ...assembly.sections.filter(section => section.name === SDK_SECTION_NAME).flatMap(section => sdkToolNames(section.text)),
+    ...assembly.sections.filter(section => !section.retire && (section.name === SDK_SECTION_NAME || section.name.startsWith(OPTIONAL_SDK_PREFIX)))
+      .flatMap(section => sdkToolNames(section.text)),
   ])
   for (const render of frame.pending) await render(assembly)
   frame.pending.length = 0
