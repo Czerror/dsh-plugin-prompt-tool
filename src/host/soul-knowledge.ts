@@ -16,7 +16,7 @@ import { packageModulesDir } from './module-dirs.ts'
 import { readNamedModuleMeta } from './module-slices.ts'
 import type { LoadRetrievalSession } from './module-retrieval.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
-import { readSoulLedgerProjection } from './soul-ledger.ts'
+import { readLedgerOrigins, readSoulLedgerProjection } from './soul-ledger.ts'
 import { legacyGrant, manageLegacy, type LegacyRequest } from './soul-legacy.ts'
 import { isProtectedDataPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
@@ -501,7 +501,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const visible = () => {
       if (records) return records
       if (!value.records?.length) return []
-      const entries = new Map(readSoulLedgerProjection(directory).entries.map(entry => [entry.id, entry.origin as unknown as ContinuitySource | undefined]))
+      const entries = readLedgerOrigins(directory)
       records = value.records.filter(record => {
         const origin = entries.get(record.entryId), row = sourceAt(record.sourceId)
         return origin && origin.operation === record.operation && origin.sessionId === record.sessionId
