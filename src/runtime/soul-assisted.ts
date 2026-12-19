@@ -10,6 +10,7 @@ import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readSoulLedgerProjection } from '../host/soul-ledger.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
+import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
 import { waitForAgentIdle } from './agent-idle.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
@@ -239,7 +240,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         }
         const jobLimits = limitsOf(directory)
         limits = jobLimits
-        const records = await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => owner.records(directory, agent.session.id).filter(row => row.pending))
+        const scope = { directory, sessionId: agent.session.id }
+        const records = await owner.withProject([scope], signal, () => owner.records(directory, scope.sessionId).filter(row => row.pending))
         valid()
         if (!records.length) {
           await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
@@ -251,15 +253,24 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         valid()
         if (backlogReached) observation.notice = backlogNotice
         const selected: Array<{ ref: string; source: string; record: unknown; material: unknown }> = [], omitted: string[] = []
-        const entries = readSoulLedgerProjection(directory).entries
-        await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, async () => {
+        const entries = new Map(readSoulLedgerProjection(directory).entries.map(entry => [entry.id, entry]))
+        const pending = { ...scope, sessionIds: [...new Set([participant.rootSessionId, ...records.map(row => row.sessionId)])] }
+        await owner.withEvidence([pending], signal, async () => {
           rootSession = await owner.readEvidence(participant.rootSessionId, signal)
           valid()
+          const available = new Set(owner.sources(directory, scope.sessionId).histories.map(row => row.id))
+          let lastSession: string | undefined
+          let events = new Map<number, RetrievalEvent>()
           for (const row of records) {
-            const session = await owner.readEvidence(row.sessionId, signal)
-            const event = session?.snapshotEvents().find(event => event.seq === row.seq)
+            if (!available.has(row.sourceId)) { omitted.push(row.entryId); continue }
+            if (lastSession !== row.sessionId) {
+              const session = row.sessionId === participant.rootSessionId ? rootSession : await owner.readEvidence(row.sessionId, signal)
+              events = new Map(session?.snapshotEvents().map(event => [event.seq, event]))
+              lastSession = row.sessionId
+            }
+            const event = events.get(row.seq)
             if (!event || revisionOf(JSON.stringify(event)) !== row.version) throw new Error('待整理来源已变化')
-            const entry = entries.find(entry => entry.id === row.entryId)
+            const entry = entries.get(row.entryId)
             if (!entry || (entry.origin as { operation?: string } | undefined)?.operation !== row.operation) throw new Error('待整理账本条目已变化')
             const fragment = { ref: row.entryId, source: row.sourceId, record: entry, material: event }
             if (selected.length && estimate(rules + JSON.stringify([...selected, fragment])) > jobLimits.inputTarget) omitted.push(row.entryId)
@@ -267,7 +278,12 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           }
         })
         valid()
-        const text = JSON.stringify({ materials: selected, omitted }), inputTokens = estimate(rules + text)
+        if (!selected.length) {
+          observation.notice = '待整理记录的原始证据暂不可用，正式记录仍可查阅。'
+          setState('unavailable')
+          return
+        }
+        const text = JSON.stringify({ materials: selected, omitted: omitted.length }), inputTokens = estimate(rules + text)
         observation.inputTokens = inputTokens; observation.omitted = omitted
         job.tokens = inputTokens + jobLimits.outputTokens
         job.estimated = true
@@ -303,7 +319,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         failure = '无法监视整理材料及其授权。'
         releases.push(owner.onChange(() => { if (!committing) try { valid() } catch { abort('来源或授权变化') } }))
         const watcher = watch(initial.access.binding!.root, { recursive: true }, () => {
-          if (!committing) void owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => { owner.sources(directory, agent.session.id); valid() }).catch(() => abort('知识来源被替换'))
+          if (!committing) void owner.withEvidence([pending], signal, () => { owner.sources(directory, scope.sessionId); valid() }).catch(() => abort('知识来源被替换'))
         })
         watcher.on('error', () => abort('知识来源监视不可用'))
         releases.push(() => watcher.close())
@@ -339,7 +355,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         valid()
         await waitForAgentIdle(agent, signal)
         valid()
-        await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => agent.runMaintenance(async activitySignal => {
+        await agent.runMaintenance(async activitySignal => {
           valid()
           committing = true
           const result = await owner.consolidate(directory, agent.session.id, { text: candidate, refs: selected.map(row => row.ref), expectedRevision: initial.access.consolidationRevision! }, AbortSignal.any([signal, activitySignal]), valid)
@@ -349,8 +365,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           if (result.state === 'published') delete job.description
           measureActivity()
           publish(job)
-        }))
-        if (observation.state === 'published' && !await owner.withEvidence([{ directory, sessionId: agent.session.id }], signal, () => owner.recording(directory, agent.session.id).pending)) await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
+        })
+        if (observation.state === 'published' && !await owner.withProject([scope], signal, () => owner.recording(directory, scope.sessionId).pending)) await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
       } catch (error) {
         if (observation.state !== 'published') {
           observation.reason = String(error)

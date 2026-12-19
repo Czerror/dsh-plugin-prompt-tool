@@ -49,7 +49,11 @@ function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): st
   return FAILURE_REASONS[stage]
 }
 
-export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<SoulIndexStatus>; withEvidence: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T> }) {
+export function createSoulMaintenanceProvider(ctx: Context, options: {
+  refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<SoulIndexStatus>
+  bound: (directory: string) => boolean
+  withProject: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T>
+}) {
   const states = new Map<string, State>()
   let disposed = false
   const title = 'Soul 维护与索引刷新'
@@ -137,19 +141,21 @@ export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRe
         await waitForAgentIdle(owner.agent, cycle.signal)
         if (!valid()) return
         stage = 'evidence'
-        await options.withEvidence(id, owner.agent, cycle.signal, () => {
+        await options.withProject(id, owner.agent, cycle.signal, () => {
           if (!valid()) return Promise.resolve()
           try {
             return owner.agent.runMaintenance(async activitySignal => {
               state.state = 'running'
               cycle.signal = AbortSignal.any([controller.signal, activitySignal])
               stage = 'snapshot'
-              const revision = readSoulSelfSnapshot(owner.sourceModuleDir).revision
+              const controlled = options.bound(owner.sourceModuleDir)
+              const revision = controlled ? null : readSoulSelfSnapshot(owner.sourceModuleDir).revision
               stage = 'index'
               publish(id, state, cycle, 'running', '正在刷新检索索引')
               if (!valid()) return
               const index = await options.refreshRetrieval(owner.agent, id, cycle.signal)
               if (!valid()) return
+              if (controlled) { state.state = 'ready'; return }
               stage = 'self'
               publish(id, state, cycle, 'running', '正在刷新 SELF')
               if (!valid()) return
@@ -186,8 +192,11 @@ export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRe
         if (states.get(id) === state && state.members.size) {
           const current = [...state.members].at(-1)!
           if (current !== owner && !state.members.has(owner)) void tick(id)
-          else {
-            state.timer = setTimeout(() => { void tick(id) }, current.config.intervalMs)
+          else if (!options.bound(current.sourceModuleDir)) {
+            state.timer = setTimeout(() => {
+              state.timer = undefined
+              if (!options.bound(current.sourceModuleDir)) void tick(id)
+            }, current.config.intervalMs)
             state.timer.unref()
           }
         }
@@ -210,7 +219,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: { refreshRe
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
     const member = { ...source, config }
     state.members.add(member)
-    if (!state.cycle && !state.timer) void tick(id)
+    if (!state.cycle && !state.timer && !options.bound(member.sourceModuleDir)) void tick(id)
     return () => remove(id, state, member)
   }
   return { mount, tick, status, producer: activities.producer, dispose: (): void => {

@@ -18,6 +18,7 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
     '0f6ff75d2837be778948a5f0e8ff2e3d4bcbf60e3031214b1694984e19dcfda1',
   ],
   'assets/tools.md': [
+    'ef3eff09e1673b6e2cdc5ffe15e02337abc7d3d8ec17ea314a1711426c9aa899',
     '22acf59ef81d3eae413b3885d61b095c125fae629d339f131a1e41bf0074bb71',
     '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',

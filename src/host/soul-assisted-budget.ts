@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
@@ -26,10 +27,11 @@ export async function openAssistedBudget(facility: DomainFacility) {
   const mutate = <T>(key: string, update: (value: AssistedBudget) => T): Promise<T> => {
     const work = queue.run(key, async () => {
       if (!active) throw new Error('辅助预算已释放')
-      const value = read(key), notified = value.notified, result = update(value)
       const id = revisionOf(key)
+      const prior = table.get(id) ?? empty(), value = structuredClone(prior), result = update(value)
+      if (isDeepStrictEqual(prior, value)) return result
       await table.put(id, value)
-      if (value.notified !== notified) notifyBacklog(backlogListeners.get(id))
+      if (value.notified !== prior.notified) notifyBacklog(backlogListeners.get(id))
       return result
     })
     pending.add(work)
