@@ -44,9 +44,12 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
             owner?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }), sessionId)
             return readModuleFile(target.dir, args.path)
           }
-          return owner && owner.status(target.dir).state !== 'unbound'
-            ? owner.withEvidence([{ directory: target.dir, sessionId: sessionId ?? '' }], exec.signal, read)
-            : read()
+          if (!owner || owner.bindingState(target.dir) === 'unbound') return read()
+          const scope = { directory: target.dir, sessionId: sessionId ?? '' }
+          const sessionIds = owner.fileEvidence(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
+          return sessionIds.length
+            ? owner.withEvidence([{ ...scope, sessionIds }], exec.signal, read)
+            : owner.withProject([scope], exec.signal, read)
         },
       })),
       toolsCtx.tools.register(defineTool({

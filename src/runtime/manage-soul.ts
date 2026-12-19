@@ -54,7 +54,12 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       learning: { type: 'json' },
       assistedConsolidation: { type: 'json' },
       persisted: { type: 'boolean' }, publicationSuppressed: { type: 'boolean' },
-    } }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+    } }, render: (args, value) => {
+      const compact = args.action === 'status' || args.action === 'check'
+      const text = compact ? JSON.stringify(value, (key, item) =>
+        ['attempts', 'backlog', 'omitted'].includes(key) && Array.isArray(item) ? item.length : item) : JSON.stringify(value)
+      return [{ type: 'text', text }]
+    } },
     execute: async (args, exec) => {
       if (Object.keys(args).some(key => !['moduleId', 'action', 'text', 'expectedRevision', 'includeUpgrade', 'refs', 'layer', 'ref', 'previous', 'basis', 'assessment'].includes(key))) throw new Error('Soul状态请求含未知字段，不能指定其他会话')
       if (args.includeUpgrade !== undefined && (typeof args.includeUpgrade !== 'boolean' || args.action !== 'check')) throw new Error('只有check接受布尔includeUpgrade')
@@ -116,16 +121,13 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       if (host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('Soul状态来源或会话已变化')
       const owner = knowledge?.(), access = owner?.status(target.dir, sessionId)
       const read = () => {
-        if (access?.binding) {
-          if (access.binding.records) access.binding.records = owner!.records(target.dir, sessionId)
-          access.binding.learning = owner!.learning(target.dir, sessionId, true)
-        }
+        const { binding, ...summary } = access ?? { state: 'unavailable', reason: '知识库持久状态不可用' }
         const recording = access?.state === 'bound' ? owner!.recording(target.dir, sessionId) : { persisted: 0, pending: 0, derivedFailed: 0 }
         const assistedConsolidation = exec.agent && assisted?.assistedStatus?.(target.id, exec.agent) as Observation
-        return { sessionId, ...readSoulState(target.dir, sessionId, sessionOwner()), knowledge: access ?? { state: 'unavailable', reason: '知识库持久状态不可用' }, recording,
+        return { sessionId, ...readSoulState(target.dir, sessionId, sessionOwner()), knowledge: binding ? { ...summary, revision: binding.revision } : summary, recording,
           ...(assistedConsolidation === undefined ? {} : { assistedConsolidation }), ...(observation === undefined ? {} : { observation }) }
       }
-      return access?.state === 'bound' ? owner!.withEvidence([{ directory: target.dir, sessionId }], exec.signal, read) : read()
+      return access?.state === 'bound' ? owner!.withProject([{ directory: target.dir, sessionId }], exec.signal, read) : read()
     },
   })))
   return () => { void fiber.dispose() }

@@ -580,8 +580,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     return expectError ? result : result.value.publication
   }
   const callsBeforePublication = modelCalls
+  const loadsBeforeStatus = evidenceLoads
   const statusResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publication-status', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
   assert.equal(statusResult.isError, false, JSON.stringify(statusResult))
+  assert.equal(evidenceLoads, loadsBeforeStatus, '查询记忆状态不打开历史会话')
+  assert.equal(statusResult.value.knowledge.binding, undefined, '默认状态不向模型发送整份绑定')
+  assert.equal(statusResult.value.recording.persisted, 4)
   assert.equal(statusResult.value.assistedConsolidation?.state, 'idle')
   assert.equal(statusResult.value.assistedConsolidation.budget.attempts.length, 0)
   const toolEvent = agent.session.append({ type: 'tool/result', data: { id: 'publication-status', result: statusResult } })
