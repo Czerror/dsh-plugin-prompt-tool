@@ -376,7 +376,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst =
     await root.fiber.dispose()
   })
 
-  const makeAgent = async id => {
+  const makeAgent = async (id, parent) => {
     const session = await createUnpublishedSession(root, { id: id + '-session', meta: { cwd: workspaceRoot } })
     const agent = {
       id: id + '-agent',
@@ -384,7 +384,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst =
       model: { current: () => ({ model: 'next' }) },
       session,
     }
-    agent.ctx = createScope(root, agent).ctx
+    agent.ctx = createScope(root, agent, { parent }).ctx
     agents.push(agent)
     let services
     await agent.ctx.plugin({
@@ -499,11 +499,7 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   assert.ok(!batch.some(declares('blocked')) && !batch.some(declares('extra_one')))
   assert.equal(batch.some(declares('missing_fixture')), false)
   assert.equal((await execute('await tools.blocked({})')).isError, true)
-  if (hostFirst) {
-    assert.equal((await execute('await tools.resident({})')).isError, false)
-    assert.deepEqual(calls, ['extra_one', 'resident'])
-    return
-  }
+  assert.equal((await execute('await tools.resident({})')).isError, false)
   await request({ toolNames: ['extra_two'] })
   assert.deepEqual(await advance(), [])
   removeFirst()
@@ -531,14 +527,14 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   assert.ok(rebuilt.some(declares('resident')) && rebuilt.some(declares('extra_one')) && rebuilt.some(declares('extra_two')))
   assert.equal(rebuilt.some(declares('extra_three')), false)
   assert.deepEqual(commit(true), [])
-  const { agent: other, services: otherServices } = await makeAgent('other-ptc')
+  const { agent: other, services: otherServices } = await makeAgent('other-ptc', hostFirst ? agent : undefined)
   const otherStep = ToolStep.capture(otherServices.tools, other)
   const isolated = await otherServices.prompt.assemble({ agent: other, scope: other, session: other.session, toolStep: otherStep, signal })
   const blocks = isolated.systemUpdates(false).flatMap(({ message }) => message.content)
   assert.ok(blocks.some(declares('resident')))
   assert.equal(blocks.some(declares('extra_two')), false)
   assert.equal((await execute('await tools.extra_two({})', other, otherServices.tools, otherStep)).isError, true)
-  assert.deepEqual(calls, ['extra_one', 'extra_two'])
+  assert.deepEqual(calls, ['extra_one', 'resident', 'extra_two'])
 })
 
 test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显式拒绝仍优先', async t => {

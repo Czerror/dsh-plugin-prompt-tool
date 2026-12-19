@@ -103,7 +103,12 @@ function tsMaps(args: string[], outputs: string[], eol: string) {
 export function partitionSdkDeclarations(text: string, names: ReadonlySet<string>) {
   if (!names.size || !text.includes('```ts')) return undefined
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const lines = text.split(eol)
+  const extensions = new Map<string, string>()
+  const base = projectTypeScript(text.split(eol), names, eol, extensions)
+  return base !== undefined && extensions.size ? { base, extensions } : undefined
+}
+
+function projectTypeScript(lines: Lines, names: ReadonlySet<string>, eol: string, extensions?: Map<string, string>) {
   const args = findBraceBlock(lines, TS_MAPS[0])
   const outputs = findBraceBlock(lines, TS_MAPS[1])
   if (!args || !outputs || outputs.start !== args.end + 2 || lines[args.end + 1] !== '') return undefined
@@ -116,7 +121,7 @@ export function partitionSdkDeclarations(text: string, names: ReadonlySet<string
   const inputs = parseTsMembers(lines, args)
   const results = parseTsMembers(lines, outputs)
   if (!inputs || !results || inputs.length !== results.length) return undefined
-  const extensions = new Map<string, string>()
+  let prefix = intro
   const keptArgs = []
   const keptOutputs = []
   const member = ({ start, end }: Span) => lines.slice(start, end + 1).join(eol)
@@ -129,14 +134,13 @@ export function partitionSdkDeclarations(text: string, names: ReadonlySet<string
       keptOutputs.push(member(output))
       continue
     }
+    if (name === 'bash') prefix = plain
+    if (!extensions) continue
     const maps = tsMaps([member(input)], [member(output)], eol)
     const note = 'This tool extends the base SDK.' + (name === 'bash' ? example.replaceAll('\n', eol) : '')
     extensions.set(name, [note, '', '```ts', maps, '```'].join(eol))
   }
-  if (!extensions.size) return undefined
-  const prefix = extensions.has('bash') ? plain : intro
-  const base = [prefix.replaceAll('\n', eol), tsMaps(keptArgs, keptOutputs, eol), ...tail].join(eol)
-  return { base, extensions }
+  return [prefix.replaceAll('\n', eol), tsMaps(keptArgs, keptOutputs, eol), ...tail].join(eol)
 }
 
 function linesOnlyRemoved(before: Lines, after: Lines) {
@@ -340,7 +344,9 @@ export function stripSdkDeclarations(text: string, names: ReadonlySet<string> | 
   const isPy = lines.includes(PY_PROTOCOL_HEADER)
   if (isTs === isPy) return text
   try {
-    const stripped = isTs ? stripTypeScript(lines, strip) : stripPython(lines, strip)
+    const stripped = isTs
+      ? projectTypeScript(lines, strip, eol) ?? stripTypeScript(lines, strip)
+      : stripPython(lines, strip)
     return typeof stripped === 'string' ? stripped : text
   } catch {
     return text

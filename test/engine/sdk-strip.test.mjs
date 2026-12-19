@@ -31,6 +31,17 @@ test('按实际工具名拆出两份声明和条件示例，保留常驻 SDK 原
   assert.match(result.extensions.get('bash'), /tools\.bash\(/)
 })
 
+test('解锁与回收使用相同的基础 SDK，未解锁时不保留 bash 条件示例', () => {
+  for (const [resident, tool] of [[[keep], bash], [[], bash], [[], keep]]) {
+    const source = renderToolsSdk([...resident, tool])
+    const names = new Set([tool.name])
+    const hidden = sdk.stripSdkDeclarations(source, names)
+    assert.doesNotMatch(hidden, /tools\.bash\(/)
+    assert.equal(hidden, renderToolsSdk(resident))
+    assert.equal(sdk.partitionSdkDeclarations(source, names).base, hidden)
+  }
+})
+
 test('保留已裁剪的常驻声明，全部拆出时保留宿主空映射', () => {
   const full = renderToolsSdk([keep, bash, { ...keep, name: 'alias' }], 'script')
   const source = sdk.stripSdkDeclarations(full, ['alias'])
