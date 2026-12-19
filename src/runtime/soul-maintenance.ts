@@ -57,6 +57,10 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
   const states = new Map<string, State>()
   let disposed = false
   const title = 'Soul 维护与索引刷新'
+  const activitySource = (id: string) => ({
+    text: `${title} · ${id}`,
+    navigate: { kind: 'workbench', moduleId: id },
+  } as const)
   const activities = createPushSessionActivityProducer({
     id: 'soul-maintenance',
     label: title,
@@ -82,12 +86,11 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     const items = activities.producer.list(sessionId).filter(item => item.navigate?.moduleId !== id)
     const stoppable = status === 'waiting' || status === 'running'
     items.push({
+      ...activitySource(id),
       id: cycle.id,
       status,
-      text: `${title} · ${id}`,
       time: cycle.startedAt,
       ...(stoppable ? { stoppable: true } : {}),
-      navigate: { kind: 'workbench', moduleId: id },
       details: {
         statusText,
         ...(reason ? { description: [reason] } : {}),
@@ -219,7 +222,18 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
     const member = { ...source, config }
     state.members.add(member)
-    if (!state.cycle && !state.timer && !options.bound(member.sourceModuleDir)) void tick(id)
+    if (options.bound(member.sourceModuleDir)) {
+      const sessionId = member.agent.session.id
+      const items = activities.producer.list(sessionId)
+      if (!items.some(item => item.navigate?.moduleId === id)) {
+        activities.set(sessionId, [...items, {
+          ...activitySource(id),
+          id: `idle-${id}`,
+          status: 'inactive',
+          details: { statusText: '空闲，按需维护' },
+        }])
+      }
+    } else if (!state.cycle && !state.timer) void tick(id)
     return () => remove(id, state, member)
   }
   return { mount, tick, status, producer: activities.producer, dispose: (): void => {
