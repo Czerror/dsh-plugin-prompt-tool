@@ -46,30 +46,25 @@ function initializeBoundary(moduleDir: string, content: string): void {
   } finally { rmSync(temporary, { force: true }) }
 }
 
-export function readSoulLedgerProjection(moduleDir: string) {
-  return projectLedger(moduleDir, readModuleFile(moduleDir, resolveLedgerPath(moduleDir)).content).projection
+type LedgerProjection = ReturnType<typeof projectLedger>['projection']
+
+export function readSoulLedgerProjection(moduleDir: string): LedgerProjection {
+  return structuredClone(ledgerIndex.acquire(moduleDir).projection)
 }
 
-function projectLedger(moduleDir: string, content: string, targetId?: string) {
-  const parsed = rowsOf(content)
-  const boundary = boundaryOf(moduleDir, content)
-  const local = ledgerIdentity(moduleDir), original = boundary?.identity ?? local
+function ledgerReader(local: string, boundary?: Boundary) {
+  const original = boundary?.identity ?? local
   let prefix = hash(local + ':' + original)
   let storedPrefix = local === original ? undefined : hash(original + ':' + original)
-  let storedTargetId: string | undefined
   const references = new Map<string, LedgerRow>()
   let offset = 0
-  let index = 0
+  const entries: LedgerRow[] = []
   const items: SoulLedgerItem[] = []
   const closed = new Set<string>()
   let currentLead: string | undefined
-  const entries = content.split('\n').flatMap(line => {
+  const consume = (line: string, entry: LedgerRow) => {
     const position = offset
     offset += line.length + 1
-    prefix = hash(prefix + ':' + line)
-    if (storedPrefix) storedPrefix = hash(storedPrefix + ':' + line)
-    if (!line.trim()) return []
-    const entry: LedgerRow = { ...parsed[index++]!, id: prefix }
     if (entry.type === 'lead') currentLead = entry.by
     if (entry.type === 'close') {
       const target = typeof entry.targetId === 'string' && references.get(entry.targetId)
@@ -88,18 +83,31 @@ function projectLedger(moduleDir: string, content: string, targetId?: string) {
     if (pending) items.push({ id: prefix, entry, status: !boundary || position < boundary.length ? 'pending-review' : 'open' })
     if (pending || tracked) {
       references.set(prefix, entry)
-      if (storedPrefix) {
-        references.set(storedPrefix, entry)
-        if (targetId === prefix) storedTargetId = storedPrefix
-      }
+      if (storedPrefix) references.set(storedPrefix, entry)
     }
-    return [entry]
-  })
-  const pending = items.filter(item => !closed.has(item.id))
-  const open = pending.filter(item => item.status === 'open').length
-  const projection = { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, open, pendingReview: pending.length - open,
-    pendingVersion: hash(JSON.stringify(pending.map(item => [item.id, item.status]))), lead: entries.findLast(entry => entry.type === 'lead') }
-  return { projection, storedTargetId }
+    entries.push(entry)
+  }
+  return (content: string, targetId?: string) => {
+    let storedTargetId: string | undefined
+    const lines = content.slice(offset).split('\n')
+    if (!lines.at(-1)) lines.pop()
+    for (const line of lines) {
+      prefix = hash(prefix + ':' + line)
+      if (storedPrefix) storedPrefix = hash(storedPrefix + ':' + line)
+      if (!line.trim()) { offset += line.length + 1; continue }
+      consume(line, { ...parseRow(line, entries.length), id: prefix })
+      if (targetId === prefix) storedTargetId = storedPrefix
+    }
+    const pending = items.filter(item => !closed.has(item.id))
+    const open = pending.filter(item => item.status === 'open').length
+    const projection = { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, open, pendingReview: pending.length - open,
+      pendingVersion: hash(JSON.stringify(pending.map(item => [item.id, item.status]))), lead: entries.findLast(entry => entry.type === 'lead') }
+    return { projection, storedTargetId }
+  }
+}
+
+function projectLedger(moduleDir: string, content: string, targetId?: string) {
+  return ledgerReader(ledgerIdentity(moduleDir), boundaryOf(moduleDir, content))(content, targetId)
 }
 
 export function closeSoulLedger(moduleDir: string, input: { targetId: string; outcome: string; reason: string; ref?: string }, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource }): { entry: SoulLedgerEntry } {
@@ -139,21 +147,93 @@ function persistEntry(moduleDir: string, path: string, previous: string, entry: 
   appendFileSync(file, line, 'utf8')
 }
 
-function rowsOf(content: string): SoulLedgerEntry[] {
-  return content.split('\n').filter(line => line.trim()).map((line, index) => {
-    const row: unknown = JSON.parse(line)
-    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`账本第 ${index + 1} 行不是对象`)
-    const value = row as Record<string, unknown>
-    const summary = value['概要'] ?? value.text
-    if (typeof value.by !== 'string' || typeof value.type !== 'string' || typeof value.t !== 'string' || typeof summary !== 'string') throw new Error(`账本第 ${index + 1} 行缺少有效身份或概要`)
-    return { ...value, '概要': summary } as SoulLedgerEntry
-  })
+function parseRow(line: string, index: number): SoulLedgerEntry {
+  const row: unknown = JSON.parse(line)
+  if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`账本第 ${index + 1} 行不是对象`)
+  const value = row as Record<string, unknown>
+  const summary = value['概要'] ?? value.text
+  if (typeof value.by !== 'string' || typeof value.type !== 'string' || typeof value.t !== 'string' || typeof summary !== 'string') throw new Error(`账本第 ${index + 1} 行缺少有效身份或概要`)
+  return { ...value, '概要': summary } as SoulLedgerEntry
 }
 
 interface LedgerQuery { limit?: number; type?: string; view?: string; cursor?: string; query?: string; targetId?: string }
 
+const searchFields = (row: LedgerRow) => [row.topic, row['概要'], row.ref, row.reason, row.revisit, row.location]
+  .filter((value): value is string => typeof value === 'string').map(value => value.toLowerCase())
+
+function createLedgerIndex() {
+  type Entry = {
+    content: string; stamp: string; read: ReturnType<typeof ledgerReader>; projection: LedgerProjection
+    fields: Map<string, { row: LedgerRow; terms: string[]; revisions: LedgerRow[] }>
+    origins: Map<string, ContinuitySource | undefined>; bytes: number
+  }
+  const cache = new Map<string, Entry>()
+  function acquire(moduleDir: string) {
+    const local = ledgerIdentity(moduleDir), path = resolveLedgerPath(moduleDir)
+    const content = readModuleFile(moduleDir, path).content, boundary = boundaryOf(moduleDir, content)
+    const stamp = JSON.stringify([path, boundary])
+    let previous = cache.get(local)
+    cache.delete(local)
+    if (previous && (previous.stamp !== stamp || !content.startsWith(previous.content)
+      || (content !== previous.content && !previous.content.endsWith('\n')))) previous = undefined
+    let entry = previous
+    if (entry?.content !== content) {
+      const read = previous?.read ?? ledgerReader(local, boundary)
+      const fields: Entry['fields'] = previous?.fields ?? new Map()
+      const origins = previous?.origins ?? new Map<string, ContinuitySource | undefined>()
+      const { projection } = read(content)
+      for (let i = fields.size; i < projection.entries.length; i++) {
+        const row = projection.entries[i]!
+        fields.set(row.id, { row, terms: searchFields(row), revisions: [] })
+        if (typeof row.targetId === 'string') fields.get(row.targetId)?.revisions.push(row)
+        origins.set(row.id, originOf(row))
+      }
+      entry = { read, content, fields, origins, projection, stamp, bytes: Buffer.byteLength(content) * 2 + fields.size * 512 }
+    }
+    cache.set(local, entry)
+    let bytes = [...cache.values()].reduce((sum, value) => sum + value.bytes, 0)
+    for (const [key, value] of cache) {
+      if (cache.size <= 4 && bytes <= 32 * 1024 * 1024) break
+      cache.delete(key)
+      bytes -= value.bytes
+    }
+    return entry
+  }
+  return { acquire, clear: () => cache.clear() }
+}
+
+const ledgerIndex = createLedgerIndex()
+export const clearLedgerIndex = ledgerIndex.clear
+export function readLedgerOrigins(moduleDir: string): ReadonlyMap<string, ContinuitySource | undefined> {
+  return ledgerIndex.acquire(moduleDir).origins
+}
+
+export function findProjectEntries(moduleDir: string, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
+  const { projection, fields } = ledgerIndex.acquire(moduleDir)
+  if (targetId) {
+    const item = fields.get(targetId)
+    if (!item || !allowed.has(targetId)) return []
+    const parent = typeof item.row.targetId === 'string' ? fields.get(item.row.targetId) : undefined
+    return visibleHistory([...(parent ? [parent.row] : []), item.row, ...item.revisions], allowed).filter(row => row.id === targetId)
+  }
+  const pending = !query && !targetId ? new Set(projection.items.map(row => row.id)) : undefined
+  const hits: LedgerRow[] = []
+  for (let i = projection.entries.length - 1; i >= 0; i--) {
+    const row = projection.entries[i]!
+    if (!allowed.has(row.id)) continue
+    if (!query) {
+      if (pending?.has(row.id) || row.type === 'container') hits.push(row)
+      continue
+    }
+    const item = fields.get(row.id)!
+    if (row.type === 'invalidate' || item.revisions.some(revision => allowed.has(revision.id))) continue
+    if (item.terms.some(value => value.includes(query))) hits.push(row)
+  }
+  return hits
+}
+
 function visibleHistory(rows: LedgerRow[], allowedIds?: ReadonlySet<string>): LedgerRow[] {
-  const visible = allowedIds ? rows.filter(row => allowedIds.has(row.id)) : rows
+  const visible = (allowedIds ? rows.filter(row => allowedIds.has(row.id)) : rows).map(row => ({ ...row }))
   const byId = new Map<string, LedgerRow>()
   for (const row of visible) {
     if (isTraceable(row.type)) {
@@ -179,12 +259,12 @@ export function readSoulLedger(moduleDir: string, options: LedgerQuery = {}, all
   if (options.query !== undefined && (typeof options.query !== 'string' || !options.query.trim() || Buffer.byteLength(options.query) > 8192)) throw new Error('账本 query 必须非空且不超过 8 KiB')
   if (options.targetId !== undefined && (typeof options.targetId !== 'string' || !/^[a-f0-9]{64}$/.test(options.targetId))) throw new Error('账本引用无效')
   const query = options.query?.trim().toLowerCase()
-  const projection = readSoulLedgerProjection(moduleDir)
+  const { projection, fields } = ledgerIndex.acquire(moduleDir)
   const history = view === 'history'
   const visible = history ? visibleHistory(projection.entries, allowedIds) : projection.items
     .filter(item => (view === 'pending' || item.status === view) && (!allowedIds || allowedIds.has(item.id))).map(item => item.entry)
   const rows = visible.filter(row => (!options.type || row.type === options.type) && (!options.targetId || row.id === options.targetId)
-    && (!query || [row.topic, row['概要'], row.ref, row.reason, row.revisit, row.location].some(value => typeof value === 'string' && value.toLowerCase().includes(query))))
+    && (!query || fields.get(row.id)?.terms.some(value => value.includes(query))))
   const revision = allowedIds ? hash(JSON.stringify(visible.map(row => row.id))) : projection.revision
   const filter = hash(JSON.stringify([view, options.type, limit, query, options.targetId]))
   let offset = history ? rows.length : 0
@@ -201,7 +281,7 @@ export function readSoulLedger(moduleDir: string, options: LedgerQuery = {}, all
   if (Buffer.byteLength(JSON.stringify(entries)) > 64 * 1024) throw new Error('账本读取结果超过 64 KiB，请降低 limit')
   const next = history ? start : offset + limit
   const nextCursor = next > 0 && next < rows.length ? Buffer.from(JSON.stringify({ revision, filter, offset: next })).toString('base64url') : undefined
-  return { entries, total: rows.length, initialized: projection.initialized, revision, ...(nextCursor ? { nextCursor } : {}) }
+  return { entries: structuredClone(entries), total: rows.length, initialized: projection.initialized, revision, ...(nextCursor ? { nextCursor } : {}) }
 }
 
 export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource; authorizedIds?: () => ReadonlySet<string> }): { entry: SoulLedgerEntry } {
