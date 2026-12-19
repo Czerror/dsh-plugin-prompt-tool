@@ -38,4 +38,4 @@
 
 阶段收尾有新增材料时，调用 `manage_soul action: consolidate` 提交有来源的正文 `text`。`refs` 数组至少包含一个待整理条目的 `reference.entryId`，可补充已授权的来源 ID。`no-work` 表示本次 `refs` 未含待整理条目。仅 `published` 表示已发布，候选、取消或失败的材料仍待整理。优先由当前会话整理，必要时用 `assist` 请求受预算限制的辅助整理。新输入优先，排队不代表成功。
 
-版本分别使用：学习 `learn.expectedRevision` 取生成前 `knowledge.learningRevision`；整理 `consolidate.expectedRevision` 取生成前 `knowledge.consolidationRevision`；用户绑定/授权操作使用 `knowledge.binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
+从生成前的 `manage_soul status` 读取版本。学习用 `knowledge.learningRevision`，整理用 `knowledge.consolidationRevision`。用户授权时，状态工具返回 `knowledge.revision`，用户命令 `/prompt-tool knowledge` 的 `status` 返回 `binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。

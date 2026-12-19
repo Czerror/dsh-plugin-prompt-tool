@@ -204,8 +204,19 @@ function createLedgerIndex() {
 
 const ledgerIndex = createLedgerIndex()
 export const clearLedgerIndex = ledgerIndex.clear
-export function readLedgerOrigins(moduleDir: string): ReadonlyMap<string, ContinuitySource | undefined> {
-  return ledgerIndex.acquire(moduleDir).origins
+export function readLedgerIndex(moduleDir: string) {
+  const { origins, fields } = ledgerIndex.acquire(moduleDir)
+  return {
+    origins: origins as ReadonlyMap<string, ContinuitySource | undefined>,
+    current(id: string, allowed: ReadonlySet<string>) {
+      const item = fields.get(id)
+      return !!item && isCurrent(item, allowed)
+    },
+  }
+}
+
+function isCurrent(item: { row: LedgerRow; revisions: LedgerRow[] }, allowed: ReadonlySet<string>) {
+  return item.row.type !== 'invalidate' && !item.revisions.some(revision => allowed.has(revision.id))
 }
 
 export function findProjectEntries(moduleDir: string, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
@@ -226,7 +237,7 @@ export function findProjectEntries(moduleDir: string, allowed: ReadonlySet<strin
       continue
     }
     const item = fields.get(row.id)!
-    if (row.type === 'invalidate' || item.revisions.some(revision => allowed.has(revision.id))) continue
+    if (!isCurrent(item, allowed)) continue
     if (item.terms.some(value => value.includes(query))) hits.push(row)
   }
   return hits

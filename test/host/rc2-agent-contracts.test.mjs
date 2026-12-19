@@ -145,13 +145,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
-  let failDerived = false, failPublication = false, bindingsTable, bindingId
+  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict
   const facility = { async open(definition) {
     const domain = await root.storageDomain.open(definition)
     return { close: () => domain.close(), table(name) {
       const table = domain.table(name)
       return new Proxy(table, { get(target, key) {
         if (key === 'put') return async (id, value) => {
+          if (definition.name === 'prompt_tool_soul_conflicts') onConflict?.()
           if (definition.name === 'prompt_tool_soul_knowledge') { bindingsTable = table; bindingId = id }
           if (failPublication && value.publications?.length) { failPublication = false; throw new Error('injected publication CAS failure') }
           if (failDerived && value.records?.length > 1) { failDerived = false; throw new Error('injected derived persistence failure') }
@@ -318,6 +319,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   const openedSessions = new Set()
   evidenceObservation = id => openedSessions.add(id)
+  for (const invalid of [
+    { action: 'consolidate' }, { action: 'consolidate', refs: Array(201).fill(first.value.reference.entryId) },
+    { action: 'learn', layer: 'experience', ref: first.value.reference.entryId, assessment: { counterRefs: 1 } },
+  ]) {
+    const rejected = await runLookup({ ...invalid, text: '非法引用', expectedRevision: owner.status(dir).learningRevision }, 'manage_soul')
+    assert.equal(rejected.isError, true)
+    assert.doesNotMatch(rejected.error.message, /not iterable/)
+  }
+  assert.equal(openedSessions.size, 0, '引用形状和数量校验先于原文读取')
   const recalled = await lookup({ action: 'recall', query: 'project decision' })
   assert.deepEqual(recalled.entries.map(row => row.id), [first.value.reference.entryId])
   assert.ok(Buffer.byteLength(JSON.stringify(recalled)) <= 2048)
@@ -658,9 +668,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   finally { writeFileSync(join(dir, 'data', '02-soul.jsonl'), ledgerBeforeChange) }
   assert.equal((await consolidate(oldPublication)).state, 'published')
   publication.expectedRevision = owner.status(dir).consolidationRevision
+  const checkSelected = owner.control(dir, agent.session.id)
+  const independent = owner.status(dir).binding.histories.find(row => row.sessionId === agent.session.id && row.automatic && row.seqs[0] !== first.value.reference.seq)
+  const duringWrites = []
+  onConflict = () => {
+    const usable = id => { try { checkSelected([id]); return true } catch { return false } }
+    duringWrites.push([usable(first.value.reference.sourceId), usable(independent.id)])
+  }
   replacedSeq = first.value.reference.seq
   replaceAfterLoads = 2
   await consolidate(publication, true)
+  onConflict = undefined
+  assert.deepEqual(duringWrites.at(-1), [false, true])
+  assert.throws(() => checkSelected([first.value.reference.sourceId]))
+  assert.doesNotThrow(() => checkSelected([independent.id]))
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '最后一次await期间来源变化同时停用既有派生版本')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {
     const records = owner.records(dir, agent.session.id)
@@ -1100,6 +1121,26 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await runLookup(requestDetail)).isError, true, '同轮再次读取超出预算')
   await send(createUserMessage({ content: [{ type: 'text', text: 'new budget round' }], source: { kind: 'user' } }))
   assert.equal((await lookup(requestDetail)).entry.id, requestDetail.targetId)
+  const decision = { action: 'append', type: 'decision', topic: '修订核验', ref: 'fixture', text: '旧决定' }
+  const a = (await lookup(decision)).reference.entryId
+  const publish = (refs, text, error = false) => consolidate({ refs, text, expectedRevision: owner.status(dir).consolidationRevision }, error)
+  const revisionSummary = await publish([a], '修订前发布摘要')
+  const note = (await lookup({ action: 'append', type: 'fact', text: '独立事项' })).reference.entryId
+  await publish([revisionSummary.candidateId, note], '修订前发布摘要的派生')
+  const candidate = await propose({ ref: a, text: '修订前学习', layer: 'core' })
+  await manage({ action: 'learning-confirm', sourceId: candidate.value.learning.id })
+  const revisionLearning = () => projectRead(() => owner.confirmedLearning(dir, fresh.agent.session.id).some(row => row.id === candidate.value.learning.id))
+  assert.equal(await revisionLearning(), true)
+  assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 2)
+  const b = (await lookup({ ...decision, text: '新决定', targetId: a })).reference.entryId
+  assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 0)
+  assert.equal(await revisionLearning(), false)
+  assert.equal((await lookup({ action: 'list', targetId: a })).entries[0].supersededBy, b)
+  await publish([a, b], '拒绝旧引用', true)
+  await publish([revisionSummary.candidateId, b], '拒绝旧派生', true)
+  await publish([b], '新决定的摘要')
+  await lookup({ action: 'append', type: 'invalidate', targetId: b, text: '作废', ref: 'fixture' })
+  assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
   assert.deepEqual(assistedItems(), [])

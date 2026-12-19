@@ -50,6 +50,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const rendered = new Map<string, { at: string; candidates: string[]; sessionId: string }>()
   const acceptedDelivery = createSoulDelivery()
+  const turnRecords = new WeakMap<Agent['session'], Map<string, Set<string>>>()
   const delivered = new Map<string, string>()
   const source = (id: string, agent: Agent, signal?: AbortSignal): string => {
     signal?.throwIfAborted()
@@ -240,6 +241,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     status,
     assistedStatus: assisted.status,
     requestAssisted: assisted.request,
+    recorded(id: string, agent: Agent, operation: string) {
+      const turn = turnRecords.get(agent.session)
+      if (!turn) return
+      let entries = turn.get(id)
+      if (!entries) { entries = new Set(); turn.set(id, entries) }
+      entries.add(operation)
+    },
     admit,
     assertParticipating: source,
     renderChanges: (id: string, agent: Agent, signal?: AbortSignal) => withProject([id], agent, signal, () => {
@@ -291,11 +299,16 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
   })
   ctx.effect(() => ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') turnRecords.set(session, new Map())
+    const added = event.type === 'turn/end' ? turnRecords.get(session) : undefined
+    if (event.type === 'turn/end') turnRecords.delete(session)
     const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
     const agent = agents?.get(session.id)
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
-        if (event.type === 'turn/end' && ['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '') && readModuleFacts(source(id, agent)).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent)
+        const operations = added?.get(id)
+        if (operations?.size && ['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')
+          && readModuleFacts(source(id, agent)).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
     const data = event.data as { message?: { source?: { kind?: string; form?: string; sections?: Array<{ text?: string }> } } }

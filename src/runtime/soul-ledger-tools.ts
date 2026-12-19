@@ -83,15 +83,22 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       }
       const save = async (commit: (origin?: ContinuitySource, authorizedIds?: () => ReadonlySet<string>) => ReturnType<typeof appendSoulLedger>) => {
         if (!controlled) return committed(commit())
-        const owner = knowledge?.(), runtime = ctx.get(SOUL_SELF_SERVICE) as { admit?: (id: string, agent: Agent) => Promise<void>; assertParticipating?: (id: string, agent: Agent) => string } | undefined
+        const owner = knowledge?.(), runtime = ctx.get(SOUL_SELF_SERVICE) as {
+          admit?: (id: string, agent: Agent) => Promise<void>
+          assertParticipating?: (id: string, agent: Agent) => string
+          recorded?: (id: string, agent: Agent, operation: string) => void
+        } | undefined
         if (!owner || !exec.agent || !runtime?.admit) throw new Error('受控账本需要实际Soul装配及持久来源')
         await runtime.admit(target.id, exec.agent)
-        return owner.record(target.dir, exec.agent.session.id, revisionOf(JSON.stringify([exec.agent.session.id, exec.callId])), origin => {
+        const operation = revisionOf(JSON.stringify([exec.agent.session.id, exec.callId]))
+        const result = await owner.record(target.dir, exec.agent.session.id, operation, origin => {
           runtime.assertParticipating?.(target.id, exec.agent!)
           const authorizedIds = () => new Set(owner.records(target.dir, exec.agent!.session.id).map(row => row.entryId))
           if (action === 'close' && !authorizedIds().has(args.targetId!)) throw new Error('收口目标来源已撤权')
           return commit(origin, authorizedIds)
         }, exec.signal)
+        if (result.reference) runtime.recorded?.(target.id, exec.agent, operation)
+        return result
       }
       const committed = (result: ReturnType<typeof appendSoulLedger>) => {
         try {
