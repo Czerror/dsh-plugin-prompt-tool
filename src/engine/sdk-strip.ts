@@ -1,8 +1,12 @@
+import { renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc'
+
 export const SDK_SECTION_NAME = 'tools:sdk'
 
 const TS_MAPS = ['interface ToolArgsMap {', 'interface ToolOutputMap {'] as const
-const TS_MEMBER_KEY = /^ {2}(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_$][A-Za-z0-9_$]*)): /
-const TS_DOC = /^ {2}\/\*\* .* \*\/$/
+const TS_MEMBER_KEY = /^ {2}(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_$][A-Za-z0-9_$]*)): (?=[^\s;])/
+const TS_DOC = /^ {2,}\/\*\* .* \*\/$/
+const TS_EXAMPLE = / When no separate `bash` [^\n]+\n\n`run_code\(\{ code: "inspect\(await tools\.bash\(\{ [^{}\n]+ \}\)\)", description: "[^"\n]+" \}\)`/
+const TS_TEMPLATES = new Set([renderToolsSdk([]), renderToolsSdk([], 'script')])
 const PY_PROTOCOL_HEADER = 'class Tools(Protocol):'
 const PY_FOOTER = 'tools: Tools'
 const PY_MEMBER_DEF = /^ {4}async def ([^ (]+)\(self, args: /
@@ -19,8 +23,7 @@ function nameSetOf(names: unknown): ReadonlySet<string> {
   return new Set()
 }
 
-function braceDelta(line: string) {
-  let depth = 0
+function braceDepth(line: string, depth: number) {
   let quote = ''
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index]
@@ -31,9 +34,12 @@ function braceDelta(line: string) {
     }
     if (char === '"' || char === "'" || char === '`') quote = char
     else if (char === '{') depth += 1
-    else if (char === '}') depth -= 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth < 0) return -1
+    } else if (char === ';' && depth === 0 && index !== line.length - 1) return -1
   }
-  return depth
+  return quote === '' ? depth : -1
 }
 
 function decodeQuotedKey(body: string) {
@@ -69,15 +75,68 @@ function parseTsMembers(lines: Lines, block: Span) {
     let depth = 0
     for (let cursor = keyLine; cursor < block.end; cursor += 1) {
       const line = lines[cursor]!
-      depth += braceDelta(line)
+      if (cursor !== keyLine) {
+        if (!line.startsWith('    ') && !line.startsWith('  }')) return undefined
+        if (TS_DOC.test(line)) continue
+      }
+      depth = braceDepth(line, depth)
       if (depth < 0) return undefined
-      if (depth === 0 && line.endsWith(';')) { end = cursor; break }
+      if (depth === 0) {
+        if (!line.endsWith(';')) return undefined
+        end = cursor
+        break
+      }
     }
     if (end < 0) return undefined
     members.push({ start: docStart >= 0 ? docStart : keyLine, end, key })
     index = end + 1
   }
   return members
+}
+
+function tsMaps(args: string[], outputs: string[], eol: string) {
+  return [args, outputs].map((members, index) => members.length
+    ? [TS_MAPS[index], ...members, '}'].join(eol)
+    : TS_MAPS[index] + '}').join(eol + eol)
+}
+
+export function partitionSdkDeclarations(text: string, names: ReadonlySet<string>) {
+  if (!names.size || !text.includes('```ts')) return undefined
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(eol)
+  const args = findBraceBlock(lines, TS_MAPS[0])
+  const outputs = findBraceBlock(lines, TS_MAPS[1])
+  if (!args || !outputs || outputs.start !== args.end + 2 || lines[args.end + 1] !== '') return undefined
+  const intro = lines.slice(0, args.start).join('\n')
+  const example = TS_EXAMPLE.exec(intro)?.[0] ?? ''
+  const plain = intro.replace(example, '')
+  const tail = lines.slice(outputs.end + 1)
+  if (!TS_TEMPLATES.has([plain, tsMaps([], [], '\n'), ...tail].join('\n'))) return undefined
+
+  const inputs = parseTsMembers(lines, args)
+  const results = parseTsMembers(lines, outputs)
+  if (!inputs || !results || inputs.length !== results.length) return undefined
+  const extensions = new Map<string, string>()
+  const keptArgs = []
+  const keptOutputs = []
+  const member = ({ start, end }: Span) => lines.slice(start, end + 1).join(eol)
+  for (const [index, input] of inputs.entries()) {
+    const output = results[index]!
+    const name = input.key
+    if (output.key !== name || (index > 0 && inputs[index - 1]!.key >= name)) return undefined
+    if (!names.has(name)) {
+      keptArgs.push(member(input))
+      keptOutputs.push(member(output))
+      continue
+    }
+    const maps = tsMaps([member(input)], [member(output)], eol)
+    const note = 'This tool extends the base SDK.' + (name === 'bash' ? example.replaceAll('\n', eol) : '')
+    extensions.set(name, [note, '', '```ts', maps, '```'].join(eol))
+  }
+  if (!extensions.size) return undefined
+  const prefix = extensions.has('bash') ? plain : intro
+  const base = [prefix.replaceAll('\n', eol), tsMaps(keptArgs, keptOutputs, eol), ...tail].join(eol)
+  return { base, extensions }
 }
 
 function linesOnlyRemoved(before: Lines, after: Lines) {
