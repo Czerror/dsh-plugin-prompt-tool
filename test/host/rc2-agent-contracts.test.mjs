@@ -209,6 +209,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: 'OLD HISTORY' }], source: { kind: 'user' } }))
   await manage({ action: 'enable' })
   await owner.observe(dir, agent.session.id)
+  const maintenance = root.get(SOUL_MAINTENANCE_SERVICE)
+  const releaseMaintenance = maintenance.mount(agent.ctx,
+    { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 },
+    { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
+  const idle = activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-maintenance')
+  assert.equal(idle?.status, 'inactive', '已绑定的会话在没有刷新任务时仍应显示维护状态')
+  assert.equal(idle.navigate.moduleId, 'alice')
+  assert.equal(await activities.stop(agent.session.id, idle.id), false)
+  releaseMaintenance()
+  assert.deepEqual(activities.snapshot(agent.session.id).items, [])
   const commandAgentHandle = await root.agents.create({ sessionId: 'command-cas', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   handles.push(commandAgentHandle)
   const commandAgent = commandAgentHandle.agent
