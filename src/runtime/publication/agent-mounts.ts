@@ -177,7 +177,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       assemble: (context, invoke) => {
         const ids = [...(currentFor(context.agent!)?.moduleIds ?? [])]
         const assemble = () => withAgent(context.agent!, async () => {
-          if (JSON.stringify(currentFor(context.agent!)?.moduleIds ?? []) !== JSON.stringify(ids)) throw new Error('证据准备期间装配模块已变化')
+          if (JSON.stringify(currentFor(context.agent!)?.moduleIds ?? []) !== JSON.stringify(ids)) throw new Error('项目授权核验期间装配模块已变化')
           const current = currentFor(context.agent!)
           current?.registrations.refreshVisibility()
           try { current?.rules.prepareAssembly(context) } catch (error) {
@@ -187,7 +187,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
           context.signal?.throwIfAborted()
           return invoke()
         })
-        return soul()?.withEvidence(ids, context.agent!, context.signal, assemble) ?? assemble()
+        return soul()?.withProject(ids, context.agent!, context.signal, assemble) ?? assemble()
       },
       prepareToolSurface: context => currentFor(context.agent!)?.rules.prepareToolSurface(context),
       settlePresentation: (assembly, context) => currentFor(context.agent!)?.rules.settlePresentation(assembly, context) ?? Promise.resolve(assembly),

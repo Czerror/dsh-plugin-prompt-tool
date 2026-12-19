@@ -51,7 +51,7 @@ function registerSourceRetrievalTools(
   })
   registry.register(defineTool({
     name: MODULE_TOOL_NAMES.open,
-    description: '读取 search_sources 命中项对应的原文。使用相同的 moduleId，原样传入 reference。每次读取都重新核验来源授权与版本，引用本身不授予访问权限。',
+    description: '读取 search_sources 命中项或 soul_ledger detail 的出处原文。使用相同的 moduleId，原样传入 reference。每次读取都重新核验来源授权与版本，引用本身不授予访问权限。',
     parameters: { moduleId: MODULE_ID_PARAM, reference: { type: 'object', additionalProperties: true, required: true } },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     execute: async (args, exec) => {
@@ -87,7 +87,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
-        const owner = knowledge?.(), bound = owner?.status(current.dir).state !== 'unbound' && owner !== undefined
+        const owner = knowledge?.(), bound = owner !== undefined && owner.bindingState(current.dir) !== 'unbound'
         const projection = bound ? owner.sources(current.dir, agent.session.id) : undefined
         const currentTurn = projection?.histories.some(item => item.automatic && item.sessionId === agent.session.id)
           ? latestUserSeq(agent) : -1
@@ -104,6 +104,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
+          record: bound ? (id: string) => owner.records(current.dir, agent.session.id).find(row => row.entryId === id) : undefined,
           eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))
@@ -113,14 +114,15 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
-        return owner && owner.status(current.dir).state !== 'unbound' ? owner.readEvidence(id, signal) : loadSession?.(id, signal) ?? Promise.resolve(undefined)
-      }, async (callback, signal) => {
+        return owner && owner.bindingState(current.dir) !== 'unbound' ? owner.readEvidence(id, signal) : loadSession?.(id, signal) ?? Promise.resolve(undefined)
+      }, async (callback, signal, sessionIds) => {
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
-        return owner && owner.status(current.dir).state !== 'unbound'
-          ? owner.withEvidence([{ directory: current.dir, sessionId: agent.session.id }], signal, callback)
-          : callback()
+        if (!owner || owner.bindingState(current.dir) === 'unbound') return callback()
+        const scope = { directory: current.dir, sessionId: agent.session.id }
+        return sessionIds?.length === 0 ? owner.withProject([scope], signal, callback)
+          : owner.withEvidence([{ ...scope, sessionIds }], signal, callback)
       })
       state.indexes.set(moduleId, retrieval)
     }

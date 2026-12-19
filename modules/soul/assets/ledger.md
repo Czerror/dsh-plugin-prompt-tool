@@ -6,7 +6,7 @@
 
 明确长期反馈、重要决定和完成事项及时用 `soul_ledger` 记录。追加时的 `ref` 是证据出处，登记成功后返回的 `reference.entryId` 是正式条目 ID。若已保存但登记失败，按返回提示恢复，不重复追加。
 
-有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul` 的 `learn`，将正式条目 ID 作为 `ref`。用 `consolidate` 整理新增材料时，在 `refs` 数组中至少列出一个待整理条目的 ID，可补充已授权的来源 ID。两项操作使用相同的 `moduleId`，`expectedRevision` 分别取生成前的 `knowledge.learningRevision` 和 `knowledge.consolidationRevision`。`knowledge.binding.revision` 用于用户绑定与授权操作。
+有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul` 的 `learn`，将正式条目 ID 作为 `ref`。用 `consolidate` 整理新增材料时，在 `refs` 数组中至少列出一个待整理条目的 ID，可补充已授权的来源 ID。两项操作使用相同的 `moduleId`，`expectedRevision` 分别取生成前的 `knowledge.learningRevision` 和 `knowledge.consolidationRevision`。用户授权版本取 `manage_soul status` 返回的 `knowledge.revision`。
 
 候选尚未采纳，未实际调用不能称已记住。新会话先读有效 SELF，必要时检索并回取证据，未知往事不编造。
 

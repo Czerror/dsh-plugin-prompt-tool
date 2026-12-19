@@ -145,13 +145,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
-  let failDerived = false, failPublication = false, bindingsTable, bindingId
+  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict
   const facility = { async open(definition) {
     const domain = await root.storageDomain.open(definition)
     return { close: () => domain.close(), table(name) {
       const table = domain.table(name)
       return new Proxy(table, { get(target, key) {
         if (key === 'put') return async (id, value) => {
+          if (definition.name === 'prompt_tool_soul_conflicts') onConflict?.()
           if (definition.name === 'prompt_tool_soul_knowledge') { bindingsTable = table; bindingId = id }
           if (failPublication && value.publications?.length) { failPublication = false; throw new Error('injected publication CAS failure') }
           if (failDerived && value.records?.length > 1) { failDerived = false; throw new Error('injected derived persistence failure') }
@@ -303,14 +304,65 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await owner.observe(dir, fresh.agent.session.id)
   assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === fresh.agent.session.id).scope, owner.status(dir).binding.projects.find(row => row.sessionId === agent.session.id).identity, '新主会话只复用已声明且真实身份相同的项目')
   const call = async (id = 'stable-operation') => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id, name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'project decision' }) }] })).results[0].result
+  evidenceObservation = async id => assert.equal(id, agent.session.id, '登记只核实当前会话')
   const first = await call()
+  evidenceObservation = undefined
   assert.equal(first.isError, false, JSON.stringify(first))
   assert.equal(first.value.persisted, true)
   assert.equal(first.value.reference.rootMessageId, message.id)
+  let lookupId = 0
+  const runLookup = async (args, name = 'soul_ledger', from = agent) => (await root.tools.execute({ agent: from, signal, calls: [{ type: 'tool-call', id: 'lookup-' + ++lookupId, name, arguments: JSON.stringify({ moduleId: 'alice', ...args }) }] })).results[0].result
+  const lookup = async (...args) => {
+    const result = await runLookup(...args)
+    assert.equal(result.isError, false, JSON.stringify(result))
+    return result.value
+  }
+  const openedSessions = new Set()
+  evidenceObservation = id => openedSessions.add(id)
+  for (const invalid of [
+    { action: 'consolidate' }, { action: 'consolidate', refs: Array(201).fill(first.value.reference.entryId) },
+    { action: 'learn', layer: 'experience', ref: first.value.reference.entryId, assessment: { counterRefs: 1 } },
+  ]) {
+    const rejected = await runLookup({ ...invalid, text: '非法引用', expectedRevision: owner.status(dir).learningRevision }, 'manage_soul')
+    assert.equal(rejected.isError, true)
+    assert.doesNotMatch(rejected.error.message, /not iterable/)
+  }
+  assert.equal(openedSessions.size, 0, '引用形状和数量校验先于原文读取')
+  const recalled = await lookup({ action: 'recall', query: 'project decision' })
+  assert.deepEqual(recalled.entries.map(row => row.id), [first.value.reference.entryId])
+  assert.ok(Buffer.byteLength(JSON.stringify(recalled)) <= 2048)
+  const detail = await lookup({ action: 'detail', targetId: recalled.entries[0].id })
+  assert.equal(detail.entry['概要'], 'project decision')
+  assert.ok(Buffer.byteLength(JSON.stringify(detail)) <= 4096)
+  assert.deepEqual((await lookup({ action: 'resume' })).entries, [])
+  await lookup({ action: 'list' })
+  await retrieval.refresh(agent, 'alice', signal)
+  assert.deepEqual([...openedSessions], [], '查正式记忆和刷新索引不能打开历史')
+  const original = await lookup({ reference: detail.reference }, 'open_reference')
+  assert.match(original.content, /keep this project decision/)
+  assert.deepEqual([...openedSessions], [agent.session.id], '只核实原记录的来源会话')
+  evidenceObservation = undefined
   const learned = await owner.learn(dir, agent.session.id, { text: 'Keep answers concise', layer: 'core', ref: first.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, signal)
   assert.equal(learned.state, 'candidate', '模型不能确认核心变化')
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id))).length, 0)
   await manage({ action: 'learning-confirm', sourceId: learned.id })
+  const projectRead = callback => owner.withProject([{ directory: dir, sessionId: fresh.agent.session.id }], signal, callback)
+  evidenceObservation = async id => { throw new Error('unexpected session read: ' + id) }
+  try {
+    await projectRead(() => {
+      assert.equal(owner.records(dir, fresh.agent.session.id)[0].entryId, first.value.reference.entryId)
+      assert.equal(owner.learning(dir, fresh.agent.session.id)[0].id, learned.id)
+      assert.deepEqual(owner.sources(dir, fresh.agent.session.id).histories, [])
+    })
+    evidenceObservation = async id => assert.equal(id, agent.session.id)
+    await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id, sessionIds: [agent.session.id] }], signal, async verify => {
+      assert.deepEqual(new Set(owner.sources(dir, fresh.agent.session.id).histories.map(row => row.sessionId)), new Set([agent.session.id]))
+      await verify()
+    })
+  } finally { evidenceObservation = undefined }
+  assert.deepEqual((await lookup({ action: 'recall', query: 'concise' }, 'soul_ledger', fresh.agent)).entries.map(row => row.id), [learned.id])
+  const learningDetail = await lookup({ action: 'detail', targetId: learned.id })
+  assert.equal(learningDetail.reference.targetId, first.value.reference.entryId)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id)))[0].text, 'Keep answers concise')
   let learningRuntime = createRuleRuntime(fresh.agent.ctx, { agent: fresh.agent, warnOnce: message => { throw new Error(message) } })
   t.after(() => learningRuntime.dispose())
@@ -321,6 +373,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     const toolStep = ToolStep.capture(fresh.agent.ctx.tools, fresh.agent)
     return JSON.stringify(await fresh.agent.ctx.systemPrompt.assemble({ ...context, toolStep }))
   }
+  const beforeDeliveryReads = evidenceLoads
   assert.match(await self(), /Keep answers concise/)
   const changeRules = [{ moduleId: 'alice', rules: compileRules([{ id: 'self-changes', then: [{ id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', dedupe: 'none', mergeMode: 'separate' } }] }], { moduleId: 'alice' }) }]
   learningRuntime.replace(changeRules)
@@ -332,8 +385,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const deliveryEvents = () => fresh.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && isDeliverySource(event.data.source))
   const { SOUL_SELF_SERVICE } = await import('../../src/engine/service-names.ts')
   const deliveryService = root.get(SOUL_SELF_SERVICE)
+  const learningValue = () => deliveryService.withProject(['alice'], fresh.agent, signal, async () => deliveryService.readValue('alice', 'soul.learning', fresh.agent, signal))
+  assert.equal(await learningValue(), 'Keep answers concise')
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '未接纳提议不建立基线')
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '取消提议后仍可重提')
+  assert.equal(evidenceLoads, beforeDeliveryReads, '两种 SELF 投递均不读取来源会话')
   for (const text of ['first identity delivery', 'same identity delivery', 'another unchanged identity delivery']) {
     if (text === 'another unchanged identity delivery') deliveryRetrieval.status = (agent, id) => ({ ...retrievalStatus(agent, id), observedAt: '2099-01-01T00:00:00.000Z', files: 999, sessions: 888, events: 777 })
     fresh.agent.send(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), 'next-turn', true)
@@ -341,6 +397,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal(deliveryEvents().length, 1, '首次接纳身份后相同有效正文不新增来源消息')
     const delivered = deliveryEvents()[0].data
     assert.match(JSON.stringify(delivered.content), /USER SKELETON/, '新来源接纳正文包含身份')
+    assert.match(delivered.content[0].text, /Keep answers concise/, '确认的核心偏好进入真实接纳消息')
     assert.match(delivered.content[0].text, /moduleId.*alice/, '正文给出工具所需的来源模块 ID')
     const received = primaryRequests.at(-1).find(message => isDeliverySource(message.source))
     assert.ok(received, '真实模型请求包含本fixture来源消息，拒绝旧SELF或其他来源代替')
@@ -364,15 +421,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   await ledgerChange('lead', 'DELIVERY LEAD')
   const leadBefore = deliveryEvents().length
-  assert.match(JSON.stringify((await advanceDelivery('observe lead change')).content), /DELIVERY LEAD/)
-  assert.equal(deliveryEvents().length, leadBefore + 1, '授权主导变更进入真实接纳消息')
+  await advanceDelivery('observe lead change')
+  assert.equal(deliveryEvents().length, leadBefore, '主导变更仅供显式查询')
   await ledgerChange('shelved', 'DELIVERY PENDING REVIEW')
   const { createHash } = await import('node:crypto')
   const historicalLedger = readFileSync(join(dir, 'data', '02-soul.jsonl'), 'utf8')
   const historicalBoundary = JSON.parse(readFileSync(join(dir, 'data', '.soul-ledger-v2.json'), 'utf8'))
   writeFileSync(join(dir, 'data', '.soul-ledger-v2.json'), JSON.stringify({ ...historicalBoundary, length: historicalLedger.length, prefix: createHash('sha256').update(historicalLedger).digest('hex') }))
   assert.equal(readSoulLedgerProjection(dir).items.find(row => row.entry['概要'] === 'DELIVERY PENDING REVIEW').status, 'pending-review')
-  assert.match(JSON.stringify((await advanceDelivery('observe historical pending')).content), /DELIVERY PENDING REVIEW/, '历史待核对事项首次进入SELF')
+  await advanceDelivery('observe historical pending')
+  assert.equal(deliveryEvents().length, leadBefore, '历史待核对事项不触发投递')
   const moduleBeforePressure = loadModuleDefinition(dir)
   commitModuleDefinition(moduleBeforePressure, 'id: alice\nmodules: []\nrules: []\nmoduleConfigs:\n  soul-maintenance:\n    pressureThresholds: [0.5, 0.7, 0.9]\n')
   let measuredTokens = 95
@@ -387,12 +445,19 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     measuredTokens = NaN
     const skeletonBeforeBudget = readFileSync(join(dir, 'data', 'SELF.src.md'), 'utf8')
     try {
-      writeFileSync(join(dir, 'data', 'SELF.src.md'), 'B'.repeat(11800))
+      const fixedBytes = Buffer.byteLength(deliveryEvents()[0].data.content[0].text) - Buffer.byteLength(skeletonBeforeBudget)
+      writeFileSync(join(dir, 'data', 'SELF.src.md'), 'B'.repeat(4096 - fixedBytes - 80))
+      await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': 'OVER BUDGET MARK' }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
       const budgetBaseline = await deliveryService.renderChanges('alice', fresh.agent, signal)
       assert.equal(budgetBaseline.source.soulDelivery.form, 'baseline')
+      assert.ok(Buffer.byteLength(budgetBaseline.text) <= 4096)
+      assert.doesNotMatch(budgetBaseline.text, /OVER BUDGET MARK/)
       assert.equal('pressure:warning' in budgetBaseline.source.soulDelivery.parts, false, '预算重置不携带正文中不存在的历史警告摘要')
       assert.doesNotMatch(budgetBaseline.text, /警告解除/)
-    } finally { writeFileSync(join(dir, 'data', 'SELF.src.md'), skeletonBeforeBudget) }
+    } finally {
+      writeFileSync(join(dir, 'data', 'SELF.src.md'), skeletonBeforeBudget)
+      await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': null }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
+    }
     await advanceDelivery('unknown pressure')
     assert.equal(deliveryEvents().length, warningCount, '未知测量不解除已接纳警告')
     measuredTokens = 95
@@ -464,6 +529,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.match(await self(), /Keep answers concise/, '重新启用恢复仍有效来源的学习')
   await manage({ action: 'learning-withdraw', sourceId: learned.id })
   assert.doesNotMatch(await self(), /Keep answers concise/)
+  const withdrawnCore = await deliveryService.renderChanges('alice', fresh.agent, signal)
+  assert.match(withdrawnCore.text, /已失效/)
+  assert.doesNotMatch(withdrawnCore.text, /Keep answers concise/)
   assert.equal(first.value.derived.state, 'pending')
   const id = first.value.reference.entryId
   await send(message)
@@ -580,8 +648,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     return expectError ? result : result.value.publication
   }
   const callsBeforePublication = modelCalls
+  const loadsBeforeStatus = evidenceLoads
   const statusResult = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'publication-status', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }] })).results[0].result
   assert.equal(statusResult.isError, false, JSON.stringify(statusResult))
+  assert.equal(evidenceLoads, loadsBeforeStatus, '查询记忆状态不打开历史会话')
+  assert.equal(statusResult.value.knowledge.binding, undefined, '默认状态不向模型发送整份绑定')
+  assert.equal(statusResult.value.recording.persisted, 4)
   assert.equal(statusResult.value.assistedConsolidation?.state, 'idle')
   assert.equal(statusResult.value.assistedConsolidation.budget.attempts.length, 0)
   const toolEvent = agent.session.append({ type: 'tool/result', data: { id: 'publication-status', result: statusResult } })
@@ -596,9 +668,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   finally { writeFileSync(join(dir, 'data', '02-soul.jsonl'), ledgerBeforeChange) }
   assert.equal((await consolidate(oldPublication)).state, 'published')
   publication.expectedRevision = owner.status(dir).consolidationRevision
+  const checkSelected = owner.control(dir, agent.session.id)
+  const independent = owner.status(dir).binding.histories.find(row => row.sessionId === agent.session.id && row.automatic && row.seqs[0] !== first.value.reference.seq)
+  const duringWrites = []
+  onConflict = () => {
+    const usable = id => { try { checkSelected([id]); return true } catch { return false } }
+    duringWrites.push([usable(first.value.reference.sourceId), usable(independent.id)])
+  }
   replacedSeq = first.value.reference.seq
   replaceAfterLoads = 2
   await consolidate(publication, true)
+  onConflict = undefined
+  assert.deepEqual(duringWrites.at(-1), [false, true])
+  assert.throws(() => checkSelected([first.value.reference.sourceId]))
+  assert.doesNotThrow(() => checkSelected([independent.id]))
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '最后一次await期间来源变化同时停用既有派生版本')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {
     const records = owner.records(dir, agent.session.id)
@@ -613,6 +696,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.map(row => row.content), [oldPublication.text])
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 3)
   assert.equal((await consolidate(publication)).state, 'published')
+  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.at(-1).content, publication.text))
+  const publicationHit = (await lookup({ action: 'recall', query: publication.text })).entries[0]
+  assert.equal(publicationHit.type, 'publication')
+  const publicationDetail = await lookup({ action: 'detail', targetId: publicationHit.id })
+  assert.equal((await lookup({ reference: publicationDetail.reference }, 'open_reference')).content, publication.text)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).content, publication.text)
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '关闭撤回自动整理贡献')
@@ -639,12 +727,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(staleRead.isError, true, '普通文件工具也刷新持久历史，拒绝失效派生正文')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '持久历史重新加载后拒绝旧派生正文')
+  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.length, 0, '已查明的版本冲突不能通过项目投影绕过'))
+  await owner.dispose()
+  owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  await projectRead(() => assert.deepEqual(owner.publications(dir, fresh.agent.session.id), [], '重启后仍隔离冲突来源'))
   replaceEvidence = false
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
+  await projectRead(() => assert.equal(owner.publications(dir, fresh.agent.session.id).at(-1).content, publication.text, '复核恢复后重新可见'))
   const beforeRevoke = owner.status(dir)
   const revokedControl = owner.control(dir)
   assert.equal(beforeRevoke.binding.histories.find(row => row.id === first.value.reference.sourceId).automatic, true)
   await manage({ action: 'revoke', sourceId: first.value.reference.sourceId })
+  assert.deepEqual((await lookup({ action: 'recall', query: publication.text })).entries, [])
+  assert.equal((await open(detail.reference)).isError, true)
+  assert.equal((await open(publicationDetail.reference)).isError, true)
   assert.throws(revokedControl, /版本已变化/, '撤权立即失效已获取的控制凭据')
   assert.notEqual(owner.status(dir).binding.revision, beforeRevoke.binding.revision, '自动历史撤权仍刷新控制版本')
   assert.notEqual(owner.status(dir).learningRevision, beforeRevoke.learningRevision, '撤权使旧学习依赖失效')
@@ -668,7 +764,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const adopted = await propose({ text: '长期反馈：使用中文回答', layer: 'expression', basis: 'explicit-long-term', ref: feedback.value.reference.entryId })
   assert.equal(adopted.isError, false, JSON.stringify(adopted))
   assert.equal(adopted.value.learning.state, 'adopted')
-  assert.match(await self(), /使用中文回答/)
+  const activeLearning = () => owner.withProject([{ directory: dir, sessionId: fresh.agent.session.id }], signal, () => owner.learning(dir, fresh.agent.session.id).map(row => row.text).join('\n'))
+  assert.match(await activeLearning(), /使用中文回答/)
+  assert.doesNotMatch(await self(), /使用中文回答/, '普通学习可查阅但不自动投递')
   const interruptLearning = async (target, ref) => {
     const entered = Promise.withResolvers(), released = Promise.withResolvers()
     const expectedRevision = owner.status(dir).learningRevision
@@ -706,7 +804,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const inferred = await propose(inference)
   assert.equal(inferred.isError, false, JSON.stringify(inferred))
   assert.equal(inferred.value.learning.state, 'adopted')
-  assert.match(await self(), /维修承诺结合零件与沟通需求/, '新Agent装配采用有效推断')
+  assert.match(await activeLearning(), /维修承诺结合零件与沟通需求/, '同项目新会话可查有效推断')
+  assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求/)
   const summary = await call('same-source-summary')
   const repeated = await propose({ ...inference, text: '同源不采纳', refs: [planning.value.reference.entryId, summary.value.reference.entryId] })
   assert.equal(repeated.value.learning.state, 'candidate')
@@ -718,17 +817,19 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(exception.value.learning.state, 'candidate', '当前回合例外不能因出现长期偏好而被采纳')
   const replacement = await propose({ text: 'Use detailed answers', layer: 'expression', ref: feedback.value.reference.entryId, previous: adopted.value.learning.id })
   await manage({ action: 'learning-confirm', sourceId: replacement.value.learning.id })
-  assert.match(await self(), /Use detailed answers/)
+  assert.match(await activeLearning(), /Use detailed answers/)
+  assert.doesNotMatch(await self(), /Use detailed answers/, '已确认的普通学习仍按需查阅')
+  assert.equal(await learningValue(), '', '模板运行值排除普通学习')
   const dependent = await propose({ text: 'dependent replacement', layer: 'expression', ref: planning.value.reference.entryId, previous: replacement.value.learning.id })
   await manage({ action: 'learning-confirm', sourceId: dependent.value.learning.id })
   await manage({ action: 'learning-withdraw', sourceId: replacement.value.learning.id })
-  assert.match(await self(), /使用中文回答/, '单项撤回恢复有效前项')
-  assert.doesNotMatch(await self(), /dependent replacement/, '撤回中间条目同步停用后续依赖')
-  assert.match(await self(), /承诺维修时间前先核实零件交期/, '单项撤回保留无关判断学习')
+  assert.match(await activeLearning(), /使用中文回答/, '单项撤回恢复有效前项')
+  assert.doesNotMatch(await activeLearning(), /dependent replacement/, '撤回中间条目同步停用后续依赖')
+  assert.match(await activeLearning(), /承诺维修时间前先核实零件交期/, '单项撤回保留无关判断学习')
   await manage({ action: 'revoke', sourceId: feedback.value.reference.sourceId })
-  assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求/, '必要根撤权后停用推断')
-  assert.doesNotMatch(await self(), /使用中文回答|Use detailed answers/, '撤权下一次装配立即停止使用')
-  assert.match(await self(), /承诺维修时间前先核实零件交期/)
+  assert.doesNotMatch(await activeLearning(), /维修承诺结合零件与沟通需求/, '必要根撤权后停用推断')
+  assert.doesNotMatch(await activeLearning(), /使用中文回答|Use detailed answers/, '撤权后立即停止使用')
+  assert.match(await activeLearning(), /承诺维修时间前先核实零件交期/)
   const audit = await manage({ action: 'learning-list' })
   const withdrawnSource = audit.learning.find(row => row.id === adopted.value.learning.id)
   assert.ok(withdrawnSource.inactiveReason, '来源失效后保留审阅元信息')
@@ -739,9 +840,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const handoff = await handoffTool('handoff-container', { action: 'append', type: 'container', text: '交接：下一步核对刷新日志', ref: 'logs/refresh.log' })
   assert.equal(shelved.isError, false, JSON.stringify(shelved))
   assert.equal(handoff.isError, false, JSON.stringify(handoff))
-  assert.match(await self(), /刷新验证仍待运行/)
-  assert.match(await self(), /交接：下一步核对刷新日志/)
-  assert.ok((await self()).includes(shelved.value.reference.entryId), '未结交接保留稳定条目引用')
+  const privateMemory = /刷新验证仍待运行|交接：下一步核对刷新日志|logs\/refresh\.log|承诺维修时间前先核实零件交期|DELIVERY LEAD|DELIVERY PENDING REVIEW/
+  assert.doesNotMatch(await self(), privateMemory, '旧版 SELF 不投递普通记忆')
   const receiver = await root.agents.create({ sessionId: 'handoff-receiver', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   handles.push(receiver)
   await deliveryService.attached('alice', receiver.agent, -1)
@@ -755,16 +855,17 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   const baseline = await receive('resume work')
   assert.equal(baseline.length, 1)
-  assert.match(baseline[0], /刷新验证仍待运行/)
-  const handoffLine = baseline[0].split('\n').find(line => line.includes(handoff.value.reference.entryId))
-  assert.ok(handoffLine, '新会话首次差量投递包含交接的稳定条目引用')
-  assert.match(handoffLine, /交接：下一步核对刷新日志.*logs\/refresh\.log/)
-  const handoffTag = handoffLine.match(/\[贡献 ([a-f0-9]{64})\]/)[1]
-  assert.deepEqual(await receive('continue work'), baseline, '交接未变化时不重复投递')
+  assert.doesNotMatch(baseline[0], privateMemory)
+  assert.ok(!baseline[0].includes(handoff.value.reference.entryId) && !baseline[0].includes(shelved.value.reference.entryId))
+  assert.deepEqual(await receive('continue work'), baseline, '未查询时不自动追加交接')
   mkdirSync(join(home, 'other-project'))
   const otherProject = await root.agents.create({ sessionId: 'other-project', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: join(home, 'other-project') } })
   handles.push(otherProject)
   assert.equal((await command({ action: 'project', projectDirectory: join(home, 'other-project'), expectedRevision: owner.status(dir).binding.revision }, otherProject.agent)).kind, 'success')
+  const resumed = await lookup({ action: 'resume' }, 'soul_ledger', fresh.agent)
+  assert.ok(Buffer.byteLength(JSON.stringify(resumed)) <= 1024)
+  assert.ok(resumed.entries.some(row => row.id === handoff.value.reference.entryId))
+  assert.deepEqual((await lookup({ action: 'resume' }, 'soul_ledger', otherProject.agent)).entries, [])
   const otherRules = createRuleRuntime(otherProject.agent.ctx, { agent: otherProject.agent })
   t.after(() => otherRules.dispose())
   otherRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'soul-self' } }] }], { moduleId: 'alice' }) }])
@@ -776,16 +877,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'open task baseline' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
   const openBody = deliveryEvents().map(event => event.data.content.map(part => part.text).join('')).join('\n')
-  const taskLine = openBody.split('\n').findLast(line => line.includes(shelved.value.reference.entryId) && line.includes('[贡献 '))
-  assert.ok(taskLine, '关闭前已接纳事项贡献')
-  const taskTag = taskLine.match(/\[贡献 ([a-f0-9]{64})\]/)[1]
+  assert.doesNotMatch(openBody, privateMemory)
   const beforeClose = deliveryEvents().length
   const closed = await handoffTool('handoff-close', { action: 'close', targetId: shelved.value.reference.entryId, outcome: 'completed', reason: '验证已经完成' })
   assert.equal(closed.isError, false, JSON.stringify(closed))
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'closed task transition' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
-  assert.equal(deliveryEvents().length, beforeClose + 1)
-  assert.equal(deliveryEvents().at(-1).data.content[0].text, `[贡献 ${taskTag}] 已失效，不再依据。`, '关闭事项只撤销原贡献')
+  assert.equal(deliveryEvents().length, beforeClose, '未投递事项收口不产生通知')
   assert.deepEqual(primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))?.content, deliveryEvents().at(-1).data.content)
   learningRuntime.replace(learningRules)
   assert.doesNotMatch(await self(), /刷新验证仍待运行/, '已收口事项不能在新会话重新打开')
@@ -794,17 +892,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await manage({ action: 'enable' })
   await manage({ action: 'revoke', sourceId: handoff.value.reference.sourceId })
   assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '撤权后下一次装配停止交接贡献')
-  const withdrawn = (await receive('after revocation')).at(-1)
-  assert.ok(withdrawn.includes(`[贡献 ${handoffTag}] 已失效，不再依据。`))
-  assert.doesNotMatch(withdrawn, /交接：下一步核对刷新日志|logs\/refresh\.log/)
+  assert.deepEqual(await receive('after revocation'), baseline, '未投递交接撤权不产生通知')
   await send(createUserMessage({ content: [{ type: 'text', text: '排查刷新失败' }], source: { kind: 'user' } }))
   const resolved = await handoffTool('record-result', { action: 'append', type: 'fact', text: '刷新因缓存键冲突失败，已通过隔离缓存键解决' })
   assert.equal(resolved.isError, false, JSON.stringify(resolved))
   const { renderSoulSelf } = await import('../../src/host/soul-self.ts')
   const budgeted = renderSoulSelf(dir, fresh.agent, signal, 12288, undefined, ['- [open] ' + '交接'.repeat(8192)], undefined, false, Array.from({ length: 3 }, () => ({ text: '学'.repeat(2048), protected: false })))
   assert.ok(Buffer.byteLength(budgeted) <= 12288)
-  assert.match(budgeted, /未注入学习/)
-  assert.match(budgeted, /未注入其余状态/, '学习优先，交接省略说明同样计入总预算')
+  assert.doesNotMatch(budgeted, /学{2,}/)
+  assert.match(budgeted, /未注入其余状态/, '省略说明计入显式配置的总预算')
   const auxiliaryRules = createRuleRuntime(agent.ctx, { agent })
   t.after(() => auxiliaryRules.dispose())
   auxiliaryRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'ordinary-stream-actions', then: [
@@ -1013,6 +1109,38 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await manage({ action: 'enable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
+  await send(createUserMessage({ content: [{ type: 'text', text: 'budget round' }], source: { kind: 'user' } }))
+  for (let i = 0; i < 4; i++) await lookup({ action: 'append', type: 'container', text: '长度检查' + i + '🙂"'.repeat(1100) })
+  const abstracts = await lookup({ action: 'recall', query: '长度检查' })
+  assert.equal(abstracts.total, 4)
+  assert.equal(abstracts.entries.length, 3)
+  assert.ok(Buffer.byteLength(JSON.stringify(abstracts)) <= 2048)
+  assert.ok(Buffer.byteLength(JSON.stringify(await lookup({ action: 'resume' }))) <= 1024)
+  const requestDetail = { action: 'detail', targetId: abstracts.entries[0].id }
+  assert.ok(Buffer.byteLength(JSON.stringify(await lookup(requestDetail))) <= 4096)
+  assert.equal((await runLookup(requestDetail)).isError, true, '同轮再次读取超出预算')
+  await send(createUserMessage({ content: [{ type: 'text', text: 'new budget round' }], source: { kind: 'user' } }))
+  assert.equal((await lookup(requestDetail)).entry.id, requestDetail.targetId)
+  const decision = { action: 'append', type: 'decision', topic: '修订核验', ref: 'fixture', text: '旧决定' }
+  const a = (await lookup(decision)).reference.entryId
+  const publish = (refs, text, error = false) => consolidate({ refs, text, expectedRevision: owner.status(dir).consolidationRevision }, error)
+  const revisionSummary = await publish([a], '修订前发布摘要')
+  const note = (await lookup({ action: 'append', type: 'fact', text: '独立事项' })).reference.entryId
+  await publish([revisionSummary.candidateId, note], '修订前发布摘要的派生')
+  const candidate = await propose({ ref: a, text: '修订前学习', layer: 'core' })
+  await manage({ action: 'learning-confirm', sourceId: candidate.value.learning.id })
+  const revisionLearning = () => projectRead(() => owner.confirmedLearning(dir, fresh.agent.session.id).some(row => row.id === candidate.value.learning.id))
+  assert.equal(await revisionLearning(), true)
+  assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 2)
+  const b = (await lookup({ ...decision, text: '新决定', targetId: a })).reference.entryId
+  assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 0)
+  assert.equal(await revisionLearning(), false)
+  assert.equal((await lookup({ action: 'list', targetId: a })).entries[0].supersededBy, b)
+  await publish([a, b], '拒绝旧引用', true)
+  await publish([revisionSummary.candidateId, b], '拒绝旧派生', true)
+  await publish([b], '新决定的摘要')
+  await lookup({ action: 'append', type: 'invalidate', targetId: b, text: '作废', ref: 'fixture' })
+  assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
   assert.deepEqual(assistedItems(), [])

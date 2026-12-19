@@ -20,6 +20,8 @@
 
 ## 资料归属与回取
 
+- 绑定知识库后，用 `soul_ledger` 和当前 `moduleId` 查项目及通用记忆。按主题用 `action: recall` 和 `query`，最多返回 3 条，共 2 KiB。用户明确要求续做时用 `action: resume`，读取最多 1 KiB 的交接或未结摘要。
+- 查单条用 `action: detail`，将命中的 `id` 填入 `targetId`，最多返回 4 KiB。以上三种查询每轮合计最多 8 KiB。核对出处时，把详情提供的 `reference` 原样交给 `open_reference`。原会话缺失时说明无法核对原文。
 - 身份与固定原则查用户的 `SELF.src.md`。会话短状态用 `soul.mark`。交接时写一条 `container`，说明进度、成果位置、下一步和接手人。需要更早的交接时用 `soul_ledger` 的 `list` 按 `type: container` 翻页。
 - 事件、收获和问题用 `fact`、`gain`、`loss`。长文、方法和决定依据保留在已授权知识库或原项目，账本只留索引。按项目归属查询，不自行推广为通用偏好。
 - 决定用 `decision`，否决用 `rejection` 并填 `reason`，已知重议条件时填 `revisit`。成果用 `artifact` 并填 `location`。三者都要填 `topic` 和 `ref`。先用 `list` 的 `query` 查主题、出处或位置，避免重复记账。
@@ -36,4 +38,4 @@
 
 阶段收尾有新增材料时，调用 `manage_soul action: consolidate` 提交有来源的正文 `text`。`refs` 数组至少包含一个待整理条目的 `reference.entryId`，可补充已授权的来源 ID。`no-work` 表示本次 `refs` 未含待整理条目。仅 `published` 表示已发布，候选、取消或失败的材料仍待整理。优先由当前会话整理，必要时用 `assist` 请求受预算限制的辅助整理。新输入优先，排队不代表成功。
 
-版本分别使用：学习 `learn.expectedRevision` 取生成前 `knowledge.learningRevision`；整理 `consolidate.expectedRevision` 取生成前 `knowledge.consolidationRevision`；用户绑定/授权操作使用 `knowledge.binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
+从生成前的 `manage_soul status` 读取版本。学习用 `knowledge.learningRevision`，整理用 `knowledge.consolidationRevision`。用户授权时，状态工具返回 `knowledge.revision`，用户命令 `/prompt-tool knowledge` 的 `status` 返回 `binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
