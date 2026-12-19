@@ -14,11 +14,12 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>
-interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean }
+interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean; record?: (id: string) => { sessionId: string; seq: number; version: string } | undefined }
 type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
 type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
-export type RetrievalReference = FileReference | SessionReference | KnowledgeReference
-type RetrievalHit = { reference: RetrievalReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
+type SearchReference = FileReference | SessionReference | KnowledgeReference
+export type RetrievalReference = SearchReference | { kind: 'ledger'; moduleId: string; sessionId: string; targetId: string }
+type RetrievalHit = { reference: SearchReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
 interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
 const MAX_CHUNK = MAX_REFERENCE_CHARS
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
@@ -149,7 +150,7 @@ function filePaths(scope: RetrievalScope): string[] {
   return [...paths].filter(path => !scope.fileAllowed || scope.fileAllowed(path))
 }
 
-export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession?: LoadRetrievalSession, withEvidence: <T>(callback: (verify?: () => Promise<void>) => Promise<T>, signal?: AbortSignal) => Promise<T> = callback => callback()) {
+export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession?: LoadRetrievalSession, withEvidence: <T>(callback: (verify?: () => Promise<void>) => Promise<T>, signal?: AbortSignal, sessionIds?: readonly string[]) => Promise<T> = callback => callback()) {
   const projectors = new Map<string, { project: ReturnType<typeof createRetrievalEventProjection>; weight: number }>()
   let projectionCacheBytes = 0
   const project = (id: string, events: readonly RetrievalEvent[]) => {
@@ -172,8 +173,9 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
   }
   return {
     search: (input: RetrievalQuery, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).search(input), signal),
-    open: (reference: RetrievalReference, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).open(reference), signal),
-    refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal),
+    open: (reference: RetrievalReference, signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).open(reference), signal,
+      reference?.kind === 'session' || reference?.kind === 'ledger' ? [reference.sessionId] : []),
+    refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal, []),
   }
 }
 function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: LoadRetrievalSession | undefined, verifyEvidence: (() => Promise<void>) | undefined,
@@ -256,7 +258,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     const since = input.since === undefined ? undefined : timeOf(input.since), until = input.until === undefined ? undefined : timeOf(input.until)
     if ((input.since !== undefined && since === undefined) || (input.until !== undefined && until === undefined) || (since !== undefined && until !== undefined && since > until)) throw new Error('时间线需要明确有效的since/until时间')
     let bytes = 0
-    const add = (reference: RetrievalReference, content: string, value: unknown): void => {
+    const add = (reference: SearchReference, content: string, value: unknown): void => {
       bytes += Buffer.byteLength(content)
       if (bytes > MAX_ASSET_BYTES) throw new Error('时间线来源超过64 MiB')
       const time = timeOf(value)
@@ -396,6 +398,21 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     async open(reference: RetrievalReference) {
       const scope = scopeOf()
       if (!reference || reference.moduleId !== scope.moduleId) throw new Error('检索引用未授权或无效')
+      if (reference.kind === 'ledger') {
+        if (Object.keys(reference).some(key => !['kind', 'moduleId', 'targetId', 'sessionId'].includes(key))) throw new Error('账本引用含未知字段')
+        const record = scope.record?.(reference.targetId)
+        if (!record || record.sessionId !== reference.sessionId) throw new Error('账本来源已撤权或失效')
+        const session = await authorizedSession(scope, record.sessionId)
+        const projection = project(record.sessionId, session.snapshotEvents())
+        const event = projection.bySeq.get(record.seq), content = projection.contents.get(record.seq)
+        await verifyEvidence?.()
+        const current = scopeOf(), latest = current.record?.(reference.targetId)
+        if (!event || !content || latest?.sessionId !== record.sessionId || latest.seq !== record.seq || latest.version !== record.version
+          || retrievalEventRevision(event) !== record.version || !current.eventAllowed?.(record.sessionId, event)) throw new Error('账本来源已撤权或失效')
+        const end = Math.min(content.length, MAX_CHUNK)
+        const nextReference = end < content.length ? referenceOf(scope, session.id, event, content, end, Math.min(content.length, end + MAX_CHUNK)) : undefined
+        return { reference, content: content.slice(0, end), totalChars: content.length, ...(nextReference ? { nextReference } : {}) }
+      }
       if (Object.keys(reference).some(key => !['kind', 'moduleId', 'path', 'revision', 'start', 'end', 'sessionId', 'seqs', 'root', 'scope', 'sourceId'].includes(key))) throw new Error('检索引用含未知字段')
       if (reference.kind === 'knowledge') {
         const content = knowledgeContent(scope, reference)
