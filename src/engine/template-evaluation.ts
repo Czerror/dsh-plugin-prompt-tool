@@ -124,11 +124,11 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
     if (!key || FORBIDDEN_KEYS.has(key) || isReservedInterpolationName(key)) throw new TypeError(`Template variable key blocked: ${key}`)
     return key
   }
-  const raw = (domain: VariableDomain, key: string): LocatedValue | undefined => {
+  const raw = (domain: VariableDomain, key: string, local = false): LocatedValue | undefined => {
     if (domain === 'session' && sessionVariables === undefined) throw new TypeError('Session variables unavailable')
     reads.add(domain)
     if (Object.hasOwn(tables[domain], key)) return { domain, value: tables[domain][key]! }
-    if (domain === 'session') return raw('module', key)
+    if (domain === 'session' && !local) return raw('module', key)
     if (domain === 'module') {
       reads.add('global')
       if (Object.hasOwn(tables.global, key)) return { domain: 'global', value: tables.global[key]! }
@@ -153,11 +153,12 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
   }
   const output = transformTemplate(text, (body, expand, occurrence) => {
     const [name, args] = splitTemplateArgument(body)
-    const operation = /^(session|module|global|runtime)\.(set|get|add|inc|dec)$/.exec(name.trim())
+    const operation = /^(session\.local|session|module|global|runtime)\.(set|get|add|inc|dec)$/.exec(name.trim())
     if (operation) {
       if (args === undefined) throw new TypeError(`Missing arguments for ${name}`)
       const [rawKey, rawValue] = splitTemplateArgument(args)
-      const key = keyOf(expand(rawKey).trim()), domain = operation[1] as VariableDomain | 'runtime', action = operation[2]
+      const key = keyOf(expand(rawKey).trim()), local = operation[1] === 'session.local', action = operation[2]
+      const domain = local ? 'session' : operation[1] as VariableDomain | 'runtime'
       if (domain === 'runtime') {
         if (action !== 'get' || rawValue !== undefined) throw new TypeError('Runtime facts are read-only and cannot use a fallback')
         const value = readRuntime(key)
@@ -167,7 +168,7 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
       if (domain === 'session' && sessionVariables === undefined) throw new TypeError('Session variables unavailable')
       if (readOnly && (action !== 'get' || rawValue !== undefined)) throw new TypeError('Read-only template cannot write variables')
       if (action === 'get') {
-        const found = raw(domain, key)
+        const found = raw(domain, key, local)
         if (found) return read(found, key, expand)
         const fallback = rawValue === undefined ? '' : expand(rawValue)
         if (fallback !== '') write(domain, key, fallback)
@@ -175,11 +176,11 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
       }
       if ((action === 'set' || action === 'add') && rawValue !== undefined) {
         const value = expand(rawValue)
-        write(domain, key, action === 'set' ? value : addValue(read(raw(domain, key), key, expand), value))
+        write(domain, key, action === 'set' ? value : addValue(read(raw(domain, key, local), key, expand), value))
         return ''
       }
       if ((action === 'inc' || action === 'dec') && rawValue === undefined) {
-        const value = addValue(read(raw(domain, key), key, expand), action === 'inc' ? '1' : '-1')
+        const value = addValue(read(raw(domain, key, local), key, expand), action === 'inc' ? '1' : '-1')
         write(domain, key, value)
         return value
       }

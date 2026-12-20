@@ -13,7 +13,7 @@ import type {
 import { splitTemplateArgument, transformTemplate } from '../engine/template-evaluation.ts'
 import { isReservedInterpolationName, normalizeMacroSyntax } from '../engine/interpolate.ts'
 
-const ST_CONVERTER_VERSION = 'st-to-native-rules/7'
+const ST_CONVERTER_VERSION = 'st-to-native-rules/8'
 
 const REPORT_ENTRY_LIMIT = 500
 const REPORT_DIAGNOSTIC_LIMIT = 200
@@ -34,7 +34,7 @@ function prepareStText(text: string, cardName = '', replaceNames = true): string
     if (replaceNames && /^user$/i.test(body)) return '用户'
     const [macro, args] = splitTemplateArgument(body)
     const operation = /^(set|add|get|inc|dec)(global)?var$/i.exec(macro.trim())
-    if (operation && args !== undefined) return `{{${operation[2] ? 'global' : 'module'}.${operation[1]!.toLowerCase()}::${expand(args)}}}`
+    if (operation && args !== undefined) return `{{${operation[2] ? 'global' : 'session.local'}.${operation[1]!.toLowerCase()}::${expand(args)}}}`
     return normalizeMacroSyntax(`{{${expand(body)}}}`) as string
   }).replace(/(?:\r?\n){3,}/g, '\n\n').trim()
 }
@@ -96,6 +96,9 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]) {
         const { variables: local, ...next } = payload
         if (spec.variablesEnabled !== false) mergeVariables(local)
         if (id !== base && typeof next.id === 'string') next.id += id.slice(base.length)
+        if (next.strategy === 'context-activation' && isRecord(next.params?.activation) && next.params.activation.tokenBudget !== undefined) {
+          next.params = { ...next.params, activation: { ...next.params.activation, budgetGroup: sourceIndex } }
+        }
         if (recursive && spec.contextActivationRecursive !== true && next.strategy === 'context-activation') {
           const activation = next.params?.activation
           next.params = { ...next.params, activation: {
@@ -386,6 +389,10 @@ function worldBookOptions(book: StRecord, entry: StRecord) {
     selective: entry.selective === true,
     scanDepth: option('scan_depth', 'scanDepth') ?? book.scan_depth ?? 2,
   }
+  if (book.token_budget !== undefined) {
+    activation.tokenBudget = book.token_budget
+    if (option('ignore_budget', 'ignoreBudget') === true) activation.ignoreBudget = true
+  }
   const original: Record<string, unknown> = { ...entry, position, depth: option('depth') ?? 4, role: option('role') ?? 0,
     ...(book.recursive_scanning === undefined ? {} : { recursive_scanning: book.recursive_scanning }) }
   for (const [target, source] of Object.entries({ probability: 'probability', useProbability: 'useProbability', selectionGroup: 'group',
@@ -481,6 +488,7 @@ function addWorldBookEntry(conversion: Conversion, book: StRecord, entry: StReco
   const controls = worldBookOptions(book, entry)
   const { option, position, activation, original } = controls
   const { entryCodes, unsupportedControl } = worldBookControls(conversion, sourceId, controls, !keys.length && !secondaryKeys.length && !constant)
+  if (activation.tokenBudget !== undefined) entryCodes.push('estimated-token-budget')
   if (enabled === false || unsupportedControl) entryCodes.push('disabled')
   const logic = option('selectiveLogic', 'selective_logic') ?? 0
   if (typeof logic !== 'number' || !Number.isInteger(logic) || logic < 0 || logic > 3) throw new TypeError(`ST entry ${sourceId}: invalid selectiveLogic`)
@@ -507,6 +515,9 @@ function addWorldBook(conversion: Conversion) {
   const { body } = conversion
   const book = body.character_book ?? (body.entries !== undefined ? body : undefined)
   if (!isRecord(book)) return
+  if (book.token_budget !== undefined) {
+    conversion.note('st-token-budget', '世界书 token_budget 按 DSH 单条消息估算，可能与 ST 分词结果不同。宿主缺少估算服务时跳过受预算限制的条目。', { field: 'token_budget' })
+  }
   const { entries } = book
   const list = Array.isArray(entries) ? entries : isRecord(entries) ? Object.values(entries).filter(isRecord) : []
   for (const [index, entry] of list.entries()) {

@@ -1,4 +1,7 @@
 import { test } from 'node:test'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -239,6 +242,77 @@ test('世界书递归开关在实际安装和混合导入后按来源生效', as
   assert.deepEqual(mixed.texts, ['default-next', 'plain-next', 'recursive-delayed', 'recursive-end', 'recursive-next'])
   assert.ok(mixed.report.summary.needsReview > 0)
   assert.ok(mixed.report.diagnostics.some(row => row.field === 'recursive_scanning'))
+})
+
+test('世界书按展开正文递归，只有获准投递的会话变量按配套名单共享', async t => {
+  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
+  const { prepareAssembly } = await import('../../src/runtime/capabilities/prepare-module.ts')
+  const { openSessionVariables, subscribeSessionVariables } = await import('../../src/host/session-variables.ts')
+  const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
+  const { readModuleVariables, editModuleVariables } = await import('../../src/host/module-variables.ts')
+  const { runPreStepBatch } = await import('../../src/engine/executor.ts')
+  const { createEpochPromotion } = await import('../../src/engine/compaction-epoch.ts')
+  const ctx = new Context()
+  const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
+  const load = name => import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-' + name)).href)
+  await ctx.plugin((await load('session-store')).default)
+  await ctx.plugin(await load('session-persistence-jsonl'), { root: join(home, 'sessions'), compression: 'none' })
+  for (const name of ['session-data-persisted', 'session-projection', 'token-meter']) await ctx.plugin((await load(name)).default)
+  await ctx.plugin((await import('@deepseek-ai/dsh-storage')).default)
+  ctx.provide('settings', {})
+  await ctx.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await ctx.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  const owner = await openSessionVariables(ctx.storageDomain)
+  let writes = 0
+  const unsubscribe = subscribeSessionVariables(() => { writes++ })
+  t.after(async () => { unsubscribe(); await owner.dispose(); await ctx.fiber.dispose() })
+  const book = JSON.stringify({ recursive_scanning: true, token_budget: 50, entries: [
+    { id: 1, keys: ['{{runtime.get::key}}'], content: '{{incvar::counter}}{{runtime.get::body}}:{{session.get::old}}:{{getglobalvar::counter}}:{{getvar::old}}', role: 1, order: 100 },
+    { id: 2, keys: ['finish'], content: '{{getvar::counter}}', role: 1, order: 200 },
+    { id: 4, keys: ['{{getvar::fake}}', 'unwanted'], content: 'unexpected', role: 1, order: 300 },
+    { id: 3, constant: true, content: '{{incvar::discarded}}' + 'x'.repeat(500), role: 1, order: 1 },
+  ] })
+  for (const id of ['writer', 'reader', 'other']) {
+    const files = [{ path: id + '.json', content: book }]
+    const preview = moduleImportPreview(PRESETS, files, {})
+    await installModulePackage(PRESETS, files, { expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision })
+  }
+  const writer = join(PRESETS, 'writer'), reader = join(PRESETS, 'reader'), other = join(PRESETS, 'other')
+  const group = (dir, variableGroup) => editModuleVariables(dir, { scope: 'module', variableGroup, expectedRevisions: readModuleVariables(dir).revisions })
+  editModuleVariables(writer, { scope: 'global', changes: { counter: '50', fake: 'start' }, expectedRevisions: readModuleVariables(writer).revisions })
+  const old = editModuleVariables(writer, { scope: 'module', changes: { old: 'native' }, expectedRevisions: readModuleVariables(writer).revisions })
+  assert.notEqual(group(writer, 'writer, reader,reader').revisions.settings, old.revisions.settings)
+  assert.throws(() => group(other, 'reader,writer'), /variableGroup/)
+  group(other, 'reader,writer,other')
+  const { rules } = await prepareAssembly(PRESETS, 'writer', () => true)
+  const variableStore = createModuleVariableAdapter(PRESETS, { sessionVariables: () => owner, runtimeValue: (_, key) => key === 'key' ? 'start' : 'finish' })
+  const configs = rules.flatMap(rule => rule.actions.map(action => action.compiledConfig).filter(Boolean)).map(config => ({ ...config, variableStore }))
+  const agent = { status: 'running', session: { id: 's', snapshotEvents: () => [{ type: 'turn/start', seq: 0 }] } }
+  const promotion = { main: createEpochPromotion([]), withSubagents: createEpochPromotion([]) }
+  const run = (ruleActions = []) => runPreStepBatch({
+    agent, payload: { signal: new AbortController().signal },
+    decision: { kind: 'continue', messages: [{ role: 'user', content: [{ type: 'text', text: 'start' }] }] },
+    sources: [{ sourceId: 'module:writer', configs, ctx, promotion, ruleActions }],
+  })
+  assert.equal((await run([{ id: 'reject', sequence: 10000, handler: () => ({ kind: 'reject' }) }])).kind, 'reject')
+  await run([{ id: 'regroup', sequence: 10000, handler: (_, next) => { group(writer, 'writer,other'); return next() } }])
+  assert.equal(writes, 0)
+  assert.deepEqual(owner.read(writer, 's').variables, {})
+  group(writer, 'reader,writer')
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await run()).messages.flatMap(message => message.content.map(block => block.text)).sort(), ['1', '1finish:native:50:', 'start'])
+  }
+  await owner.edit(writer, 's', { changes: { counter: '1' }, expectedRevision: owner.read(writer, 's').revision })
+  assert.equal(writes, 1)
+  assert.deepEqual(owner.read(writer, 's').variables, { counter: '1' })
+  assert.deepEqual(owner.read(reader, 's').variables, {})
+  assert.deepEqual(owner.read(writer, 'other-session').variables, {})
+  assert.deepEqual(owner.read(other, 's').variables, {})
+  group(reader, 'reader,writer')
+  await owner.edit(writer, 's', { changes: { 'soul.mark': 'private' }, expectedRevision: owner.read(writer, 's').revision })
+  assert.deepEqual(owner.read(reader, 's').variables, { counter: '1' })
+  group(writer, null)
+  assert.deepEqual(owner.read(writer, 's').variables, { 'soul.mark': 'private' })
 })
 
 test('旧原生角色片段按已保存的层设置装配能力', async () => {

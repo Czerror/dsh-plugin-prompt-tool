@@ -338,18 +338,18 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   const refreshVariableSettings = async (dir: string): Promise<void> => {
     if (!pendingVariableSettings.has(dir) && deps.schedulePublication === undefined) return
     try { await deps.overridesChanged?.(basename(dir)); pendingVariableSettings.delete(dir) }
-    catch (error) { pendingVariableSettings.set(dir, `变量开关已保存，但运行发布失败：${String(error)}`) }
+    catch (error) { pendingVariableSettings.set(dir, `变量设置已保存，但运行发布失败：${String(error)}`) }
   }
   const saveVariables = async (dir: string, request: ModuleVariablesEdit): Promise<ModuleVariablesResult> => {
-    const settingsChanged = request.enabled !== undefined && request.enabled !== loadModuleDefinition(dir).variablesEnabled
+    const settingsChanged = request.variableGroup !== undefined || request.enabled !== undefined && request.enabled !== loadModuleDefinition(dir).variablesEnabled
     const committed = editModuleVariables(dir, request)
-    if (settingsChanged) pendingVariableSettings.set(dir, '变量开关已保存，等待运行发布')
+    if (settingsChanged) pendingVariableSettings.set(dir, '变量设置已保存，等待运行发布')
     if (committed.publicationPending) {
       return { ...committed, ...published(committed.publicationError ?? '变量已保存，等待运行发布') }
     }
     if (settingsChanged && deps.schedulePublication !== undefined) {
       const publication = await schedulePublication(basename(dir))
-      if (publication.publicationPending) pendingVariableSettings.set(dir, publication.publicationError ?? '变量开关已保存，等待运行发布')
+      if (publication.publicationPending) pendingVariableSettings.set(dir, publication.publicationError ?? '变量设置已保存，等待运行发布')
       else pendingVariableSettings.delete(dir)
       return { ...committed, ...publication }
     }
