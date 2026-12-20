@@ -22,8 +22,9 @@ export interface LayerCardView extends LayerCard {
 
 const LAYER_ASSET_IDS = ['variables', 'main-model', 'subagent-model', 'custom-tools'] as const
 
+export const VARIABLE_SECTIONS = ['variables', 'variablesEnabled', 'variableGroup'] as const
 export const LAYER_ASSET_SECTIONS: Record<string, readonly string[]> = {
-  variables: ['variables', 'variablesEnabled'],
+  variables: VARIABLE_SECTIONS,
   'custom-tools': ['customTools'],
 }
 
@@ -40,15 +41,19 @@ export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint>
   for (const capability of MODULE_CAPABILITIES) {
     if (isModuleCapabilityDeclared(capability.id, module.facts)) layers.add(capability.displayLayer)
   }
-  if (toolSettingsDeclared(module)) {
-    const group = ENGINE_EDITOR_GROUP_MAP.find(({ id }) => id === 'custom-tools')
-    if (group) layers.add(group.displayLayer)
+  const variables = VARIABLE_SECTIONS.some(key => module.declares?.includes(key))
+    || module.facts?.editable && (module.declares?.includes('rules') || isModuleCapabilityDeclared('module-variable-tools', module.facts))
+  for (const group of ENGINE_EDITOR_GROUP_MAP) {
+    if ((group.id === 'variables' && variables) || (group.id === 'custom-tools' && toolSettingsDeclared(module))) {
+      layers.add(group.displayLayer)
+    }
   }
   return layers
 }
 
 export const isModuleSettingsCard = (card: LayerCard, toolsDeclared: boolean): boolean =>
   card.kind === 'param' || card.kind === 'capability' || card.kind === 'catalogCapability'
+  || card.id === 'variables' && (card.kind === 'asset' || card.kind === 'add')
   || toolsDeclared && card.kind === 'asset' && card.id === 'custom-tools'
 
 function assetCandidates(layer: string, exclude: readonly string[]): string[] {

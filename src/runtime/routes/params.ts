@@ -98,7 +98,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
     runtime.register(BRIDGE_ENDPOINTS.moduleVariables, { handle: async (tx) => {
       const record = tx.record
       const dir = runtime.gate(tx, 'moduleVariables').inspect(
-        record.refreshOnly === true || record.variables !== undefined || record.enabled !== undefined,
+        record.refreshOnly === true || record.variables !== undefined || record.enabled !== undefined || record.variableGroup !== undefined,
         { declaration: record.scope === 'global' ? false : undefined },
       )
       if (dir === undefined) return
@@ -107,7 +107,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         return
       }
       if (record.refreshOnly !== undefined && (typeof record.refreshOnly !== 'boolean'
-        || (record.refreshOnly === true && (record.variables !== undefined || record.enabled !== undefined || record.expectedRevisions !== undefined)))) {
+        || (record.refreshOnly === true && (record.variables !== undefined || record.enabled !== undefined || record.variableGroup !== undefined || record.expectedRevisions !== undefined)))) {
         tx.write(400, { ok: false, code: 'module-variables-invalid', message: 'refreshOnly 不能与变量写入混用' })
         return
       }
@@ -118,7 +118,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(200, { ok: true, value: await runtime.refreshVariables(dir) })
           return
         }
-        if (record.variables === undefined && record.enabled === undefined) {
+        if (record.variables === undefined && record.enabled === undefined && record.variableGroup === undefined) {
           if (record.expectedRevisions !== undefined) throw new ModuleWriteError('读取变量不接受写入版本')
           tx.write(200, { ok: true, value: runtime.variableView(dir) })
           return
@@ -131,16 +131,17 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         const expectedRevisions: Partial<ModuleVariableRevisions> = { ...expected as Partial<ModuleVariableRevisions> }
         if (creating) {
           const definition = loadModuleDefinition(dir)
-          if (Object.hasOwn(definition.source, 'variables') || Object.hasOwn(definition.source, 'variablesEnabled')) {
+          if (Object.hasOwn(definition.source, 'variables') || Object.hasOwn(definition.source, 'variablesEnabled') || definition.variableGroup !== undefined) {
             throw new ModuleWriteError('模块变量已变化，请重新读取', 409, 'module-variables-conflict')
           }
           expectedRevisions.module = definition.revisions.variables
-          if (record.enabled !== undefined && expectedRevisions.settings === undefined) expectedRevisions.settings = definition.revisions.settings
+          if ((record.enabled !== undefined || record.variableGroup !== undefined) && expectedRevisions.settings === undefined) expectedRevisions.settings = definition.revisions.settings
         }
         const committed = await runtime.saveVariables(dir, {
           scope: record.scope as 'global' | 'module', expectedRevisions,
           ...(record.variables === undefined ? {} : { values: record.variables as Record<string, string> }),
           ...(record.enabled === undefined ? {} : { enabled: record.enabled as boolean }),
+          ...(record.variableGroup === undefined ? {} : { variableGroup: record.variableGroup as string | null }),
         })
         tx.write(200, { ok: true, value: committed })
       } catch (error) {

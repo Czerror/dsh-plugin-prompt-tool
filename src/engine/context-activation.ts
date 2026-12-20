@@ -7,10 +7,14 @@ export type { ContextActivationDiagnosticsSnapshot, PreStepDiagnostics } from '.
 type Entry = PromptConfig & {params: PromptParams & {activation: ActivationSettings}}
 interface Material { text: string; depth: number; keys: string[]; secondaryKeys: string[] }
 interface EntryState { generation: string; roll: number; last?: number }
-type Selection = Set<PromptConfig> & {commit?(config: PromptConfig): void}
+type Selection = Set<PromptConfig> & {
+  commit?(config: PromptConfig): void
+  reserve?(config: PromptConfig, text: string): boolean
+}
 type Variables = TemplateSnapshot & Required<Pick<TemplateSnapshot,'module'|'global'>>
 import { createAnchorMatcher } from './anchor-match.ts'
 import { currentEvents, historyEvents } from './history.ts'
+import { interpolateVariables, stripUnresolvedRefs } from './interpolate.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { isConversationMessage } from './condition-facts.ts'
 import { isSuccessfulCompactionEnd } from './compaction-epoch.ts'
@@ -58,7 +62,12 @@ function lastCompactionBoundary(session: object) {
   return -1
 }
 
-export function selectContextActivation(configs: readonly PromptConfig[], session: object, messages: readonly PromptMessage[], warn: (message: string) => void = () => {}, readVariables: (config: PromptConfig) => Variables = () => ({ module: {}, global: {} })) {
+interface ActivationOptions {
+  preview?: (config: PromptConfig) => string
+  estimateTokens?: (text: string) => number | undefined
+}
+
+export function selectContextActivation(configs: readonly PromptConfig[], session: object, messages: readonly PromptMessage[], warn: (message: string) => void = () => {}, readVariables: (config: PromptConfig) => Variables = () => ({ module: {}, global: {} }), options: ActivationOptions = {}) {
   const entries = configs.filter((config): config is Entry => config.enabled !== false && config.strategy === 'context-activation')
   const snapshot: ContextActivationDiagnosticsSnapshot = { records: [], truncated: false, step: 0, evaluated: true }
   const note = (config: PromptConfig, stage: string, reason: string, extra?: Record<string, unknown>) => {
@@ -95,6 +104,39 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
   }
   const priority = [...entries].sort((a, b) => b.order - a.order)
   const recursiveText: string[] = []
+  const used = new Map<string, number>()
+  const costs = new Map<PromptConfig, number>()
+  selected.reserve = (config, text) => {
+    const { tokenBudget, budgetGroup, ignoreBudget } = config.params?.activation ?? {}
+    if (tokenBudget === undefined) return true
+    const key = JSON.stringify([config.sourceModuleId, budgetGroup])
+    const cost = options.estimateTokens?.(text)
+    const total = (used.get(key) ?? 0) - (costs.get(config) ?? 0) + (cost ?? 0)
+    if (!ignoreBudget && (cost === undefined || total >= tokenBudget)) {
+      note(config, 'rejected', cost === undefined ? 'budget-unavailable' : 'budget', { tokenBudget })
+      return false
+    }
+    used.set(key, total)
+    costs.set(config, cost ?? 0)
+    return true
+  }
+  const variablesByConfig = new Map<Entry, Variables>()
+  const variablesOf = (config: Entry) => {
+    let variables = variablesByConfig.get(config)
+    if (!variables) { variables = readVariables(config); variablesByConfig.set(config, variables) }
+    return variables
+  }
+  const preview = (config: Entry) => {
+    const text = config.texts.join('\n\n')
+    if (!text.includes('{{')) return text
+    if (config.params.templateEvaluation === true && options.preview) return options.preview(config)
+    const variables = variablesOf(config)
+    if (config.params.templateEvaluation === true) {
+      const result = evaluateTemplate(text, { ...variables, session, sourceId: (config.sourceModuleId ?? '') + ':' + config.id })
+      return stripUnresolvedRefs(result.text).text
+    }
+    return interpolateVariables(text, { ...variables.global, ...variables.module, ...variables.sessionVariables }, session, undefined, config.id, new Set(Object.keys(variables.sessionVariables ?? {})))
+  }
   const delayLevels = [...new Set(entries
     .map(config => config.params.activation.delayUntilRecursion)
     .filter((value): value is number | true => Boolean(value))
@@ -120,9 +162,9 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       const history = activation.scan === 'history'
       const depth = count(activation.scanDepth, history ? 2 : batch.length)
       const parts = depth === 0 ? [] : (history ? chat : batch).slice(-depth).reverse().map(message => message.text)
-      const variables = readVariables(config)
-      const render = (text: string, source: string) => evaluateTemplate(text, { ...variables, session, sourceId: `${config.sourceModuleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
+      const render = (text: string, source: string) => !text.includes('{{') ? text : evaluateTemplate(text, { ...variablesOf(config), session, sourceId: `${config.sourceModuleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
       for (const key of activation.scanVariables ?? []) {
+        const variables = variablesOf(config)
         const literal = Object.hasOwn(variables.sessionVariables ?? {}, key)
         const value = literal ? variables.sessionVariables![key] : Object.hasOwn(variables.module, key) ? variables.module[key] : Object.hasOwn(variables.global, key) ? variables.global[key] : undefined
         if (depth > 0 && typeof value === 'string') parts.push(literal ? value : render(value, `scan:${key}`))
@@ -250,14 +292,33 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
     }
     const added = candidates.filter(config => selected.has(config))
     if (!added.length && !delayLevels.length) break
+    const previousLength = recursiveText.length
     for (const config of added) {
+      const { tokenBudget, preventRecursion } = config.params.activation
+      const recurse = config.contextActivationRecursive === true && preventRecursion !== true
+      if (recurse || tokenBudget !== undefined) {
+        try {
+          const text = preview(config)
+          if (!selected.reserve(config, text)) {
+            failed.add(config)
+            selected.delete(config)
+            continue
+          }
+          if (recurse && text) recursiveText.push(text)
+        } catch (error) {
+          failed.add(config)
+          selected.delete(config)
+          note(config, 'rejected', 'preview-error')
+          warn('prompt-config-engine: 上下文激活 ' + config.id + ' 正文预览失败：' + String(error instanceof Error ? error.message : error))
+          continue
+        }
+      }
       const previous = state.get(config)!
       if (previous.last === undefined || chat.length >= previous.last + count(config.params.activation.sticky)) updates.set(config, { ...previous, last: chat.length })
     }
-    const recursiveAdds = added.filter(config => config.contextActivationRecursive === true && config.params.activation.preventRecursion !== true)
-    if (recursiveAdds.length) recursiveText.push(...recursiveAdds.map(config => config.texts.join('\n')))
-    else if (delayLevels.length) delayLevel = delayLevels.shift()!
-    else break
+    if (recursiveText.length > previousLength) continue
+    if (!delayLevels.length) break
+    delayLevel = delayLevels.shift()!
   }
   return finish(selected)
 }

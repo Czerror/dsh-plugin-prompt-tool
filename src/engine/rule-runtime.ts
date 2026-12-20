@@ -12,6 +12,7 @@ import type { RuleRecord } from './runtime/rule-bindings.ts'
 import { scheduleActions } from './execution/schedule.ts'
 import { createRuleBindings } from './runtime/rule-bindings.ts'
 import { sourceError } from './runtime/bind-rule.ts'
+import { withPreStepFilters } from './executor.ts'
 import { dispatchEvent } from './runtime/dispatch-event.ts'
 import { createLayerRuntime } from './layers.ts'
 import { preserveRetryOrder } from './actions/request-retry.ts'
@@ -121,11 +122,11 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
       if (listeners.has(key)) continue
       const prepend = point.waterfallPosition === 'outermost'
       if (point.channel === 'system-prompt/assemble' && prepend) rebindSections = true
-      listeners.set(key, ctx.on(point.channel as keyof Events,
-        dispatchEvent(ctx, point, () => schedule.points.get(key)?.handlers ?? [], warnOnce, report, () => active,
-          (context, assembly) => options.externalAssembly === true || releaseAssembly !== undefined
-            ? assemblyFrame(context, assembly) : ruleFrame('system-prompt/assemble', [assembly, context], warnOnce, ctx, report)),
-        prepend ? { prepend: true } : undefined))
+      const dispatch = dispatchEvent(ctx, point, () => schedule.points.get(key)?.handlers ?? [], warnOnce, report, () => active,
+        (context, assembly) => options.externalAssembly === true || releaseAssembly !== undefined
+          ? assemblyFrame(context, assembly) : ruleFrame('system-prompt/assemble', [assembly, context], warnOnce, ctx, report))
+      const listener = prepend && point.channel === 'agent/pre-step' ? withPreStepFilters(dispatch) : dispatch
+      listeners.set(key, ctx.on(point.channel as keyof Events, listener, prepend ? { prepend: true } : undefined))
     }
     for (const [key, off] of listeners) {
       if (schedule.points.has(key)) continue

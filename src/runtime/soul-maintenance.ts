@@ -78,7 +78,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
 
   const publish = (
     id: string, state: State, cycle: Cycle, status: SessionActivityProducerItem['status'],
-    statusText: string, reason?: string,
+    phase: string, statusText: string, reason?: string,
   ): void => {
     if (states.get(id) !== state || state.cycle !== cycle || !state.members.has(cycle.owner)) return
     const sessionId = cycle.owner.agent.session.id
@@ -86,7 +86,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     const stoppable = status === 'waiting' || status === 'running'
     items.push({
       ...activitySource(id),
-      id: cycle.id,
+      id: cycle.id, state: phase,
       status,
       time: cycle.startedAt,
       ...(stoppable ? { stoppable: true } : {}),
@@ -153,13 +153,13 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
               const controlled = options.bound(owner.sourceModuleDir)
               const revision = controlled ? null : readSoulSelfSnapshot(owner.sourceModuleDir).revision
               stage = 'index'
-              publish(id, state, cycle, 'running', '正在刷新检索索引')
+              publish(id, state, cycle, 'running', 'indexing', '正在刷新检索索引')
               if (!valid()) return
               const index = await options.refreshRetrieval(owner.agent, id, cycle.signal)
               if (!valid()) return
               if (controlled) { state.state = 'ready'; return }
               stage = 'self'
-              publish(id, state, cycle, 'running', '正在刷新 SELF')
+              publish(id, state, cycle, 'running', 'refreshing', '正在刷新 SELF')
               if (!valid()) return
               refreshSoulSelf(owner.sourceModuleDir, index, { expectedRevision: revision, signal: cycle.signal, budgetBytes: owner.config.budgetBytes })
               state.state = 'ready'
@@ -172,23 +172,23 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
         })
         if (!ownsCycle()) return
         if (state.state === 'waiting' && valid()) {
-          publish(id, state, cycle, 'inactive', '会话有新工作，等待下次维护周期')
+          publish(id, state, cycle, 'inactive', 'deferred', '会话有新工作，等待下次维护周期')
           return
         }
         if (state.state !== 'ready') return
         stage = 'wake'
         if (owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
-        publish(id, state, cycle, 'done', '维护完成')
+        publish(id, state, cycle, 'done', 'done', '维护完成')
       } catch (error) {
         if (valid()) {
           state.state = 'failed'
           state.error = errorMessage(error)
-          publish(id, state, cycle, 'failed', '维护失败', failureReason(stage, state.error))
+          publish(id, state, cycle, 'failed', 'failed', '维护失败', failureReason(stage, state.error))
         }
       } finally {
         if (cycle.signal.aborted && state.state !== 'ready') {
           state.state = 'cancelled'
-          publish(id, state, cycle, 'canceled', '维护已取消')
+          publish(id, state, cycle, 'canceled', 'canceled', '维护已取消')
         }
         state.cycle = undefined
         if (states.get(id) === state && state.members.size) {
@@ -208,7 +208,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     state.cycle = cycle
     state.state = 'waiting'
     delete state.error
-    publish(id, state, cycle, 'waiting', '等待会话空闲')
+    publish(id, state, cycle, 'waiting', 'waiting', '等待会话空闲')
     return work
   }
   const mount = (_ctx: Context, config: SoulMaintenanceConfig, source: Mount): (() => void) => {
@@ -227,7 +227,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
       if (!items.some(item => item.navigate?.moduleId === id)) {
         activities.set(sessionId, [...items, {
           ...activitySource(id),
-          id: `idle-${id}`,
+          id: `idle-${id}`, state: 'idle',
           status: 'inactive',
           details: { statusText: '空闲，按需维护' },
         }])

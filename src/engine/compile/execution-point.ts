@@ -1,6 +1,6 @@
 export type ActionStage =
   | 'event' | 'registration' | 'layer' | 'pre-step' | 'instruction-policy'
-  | 'host-control' | 'persona' | 'subagent-params'
+  | 'host-control' | 'persona' | 'subagent-params' | 'soul-permissions'
   | 'tool-surface' | 'tool-description' | 'context-replacement' | 'result-text'
   | 'request-params' | 'request-retry'
 

@@ -6,6 +6,9 @@ import type { CompiledRule } from './rule-definition.ts'
 export interface ActivationSettings {
   scan: 'batch' | 'history'
   scanDepth?: number
+  tokenBudget?: number
+  budgetGroup?: number
+  ignoreBudget?: boolean
   scanVariables?: string[]
   selective?: boolean
   probability?: number

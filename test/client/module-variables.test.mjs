@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createVariablesDraft, readVariablesDraft, retryModuleVariablesPublication, saveModuleVariables, saveVariableRows, variableRow, variablesDirty } from '../../src/client/data/module-variables.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
+import { isModuleSettingsCard, layerCards, moduleSettingsLayers } from '../../src/client/data/layer-cards.ts'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
 import { createRuleEditor, getRulesDraft } from '../../src/client/data/rule-drafts.ts'
 import { createSerialTaskQueue } from '../../src/client/data/save-queue.ts'
@@ -93,6 +94,17 @@ test('改名留空或重名保留原键，其他行可保存空串和新值', as
   assert.deepEqual(draft.rows.map(row => row.value), ['first draft', 'before', '', 'after', 'new draft'])
 })
 
+test('无运行上下文规则时，共享设置仍可创建变量或编辑单独声明的共享组', () => {
+  const variables = declares => {
+    const module = { id: 'module-a', declares, facts: { editable: true } }
+    return [...moduleSettingsLayers(module)].flatMap(layer => layerCards([module], layer, module.id))
+      .filter(card => card.id === 'variables' && isModuleSettingsCard(card, false)).map(card => card.kind)
+  }
+  assert.deepEqual(variables(['rules']), ['add'])
+  assert.deepEqual(variables(['rules', 'variables']), ['asset'])
+  assert.deepEqual(variables(['variableGroup']), ['asset'])
+})
+
 test('同一模块连续提交变量和规则开关，保留外部版本冲突', async () => {
   const { moduleRoot } = isolatedHome('pt-shared-settings-')
   const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
@@ -106,8 +118,8 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   const drafts = createWorkspaceDrafts(), queue = createSerialTaskQueue()
   const variables = createVariablesDraft('module'), rules = getRulesDraft(drafts, id)
   drafts.variables.set(id + ':module', variables)
-  const request = async ({ scope, expectedRevisions, enabled }) => ({ ok: true, value: enabled === undefined
-    ? readModuleVariables(dir) : editModuleVariables(dir, { scope, expectedRevisions, enabled }) })
+  const request = async ({ expectedModuleId: _expectedModuleId, ...body }) => ({ ok: true, value: body.expectedRevisions
+    ? editModuleVariables(dir, body) : readModuleVariables(dir) })
   const editor = createRuleEditor(id, rules, {
     t, isCurrent: () => true, changed() {}, enqueue: (_, task) => queue.enqueue(task),
     request: async ({ expectedRevisions, edits }) => {
@@ -120,6 +132,10 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   await readVariablesDraft(id, variables, request, t)
   await editor.load()
   const toggle = enabled => queue.enqueue(() => saveVariableRows(id, variables, [], enabled, request, t, rules))
+  variables.variableGroup = 'module-b, module-a'
+  await toggle(true)
+  assert.equal(readModuleVariables(dir).variableGroup, 'module-a,module-b')
+  assert.equal(variablesDirty(variables), false)
   const key = rules.entries[0].key
   editor.setEnabled(new Set([key]), false)
   const first = toggle(false)
@@ -128,7 +144,9 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   assert.equal(await second, true, rules.error ?? 'rule save')
   assert.equal(readModuleRules(dir).rules[0].enabled, false)
   editor.setEnabled(new Set([key]), true)
+  variables.variableGroup = ''
   const [saved] = await Promise.all([editor.submitRule(key), toggle(true)])
+  assert.equal(readModuleVariables(dir).variableGroup, undefined)
   assert.equal(saved, true)
   assert.equal(readModuleVariables(dir).enabled, true)
   editModuleVariables(dir, { scope: 'module', expectedRevisions: readModuleVariables(dir).revisions, enabled: false })

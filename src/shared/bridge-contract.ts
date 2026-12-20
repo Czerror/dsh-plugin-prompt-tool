@@ -141,7 +141,7 @@ export interface BridgeRequestMap {
   soulKnowledge: {
     expectedModuleId: string
     sessionId: string
-    action: 'status' | 'bind' | 'project' | 'disable'
+    action: 'status' | 'bind' | 'project' | 'enable' | 'disable'
     expectedRevision?: string
     root?: string
     projectDirectory?: string

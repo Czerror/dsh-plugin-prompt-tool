@@ -65,7 +65,7 @@
 .knowledge dl { display: grid; grid-template-columns: fit-content(34%) minmax(0, 1fr); gap: 6px 12px; margin: 0; }
 .knowledge dt { color: var(--pt-muted); }
 .knowledge dd { margin: 0; white-space: pre-wrap; }
-.knowledge form, .knowledge > label { display: grid; gap: 6px; min-inline-size: 0; }
+.knowledge form { display: grid; gap: 6px; min-inline-size: 0; }
 .knowledgeState, .knowledgeActions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .knowledgeState { font-weight: 500; }
 .knowledgeState:empty { display: none; }
@@ -77,7 +77,6 @@
   .knowledge { padding-inline: 2px; }
   .knowledgeActions button { flex: 1 1 100%; }
   .knowledge dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .knowledge dd + dt { margin-block-start: 4px; }
 }
 .fields { align-items: end; }
 @container declarations (width >= 26rem) {

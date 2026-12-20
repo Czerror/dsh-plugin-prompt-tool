@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { FormField } from '../../ui/FormField.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { IconAddOutlineRegular, IconClearListOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
@@ -9,7 +10,7 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { useAutosave } from '../../data/use-autosave.ts'
-import { variableRow, type ModuleVariablesView, type VariableRow } from '../../data/module-variables.ts'
+import { variableRow, type ModuleVariableSettingsPatch, type ModuleVariablesView, type VariableRow } from '../../data/module-variables.ts'
 import { TextInput } from '../../ui/TextInput.tsx'
 import css from './prompts.module.css'
 import styles from '../../ui/controls.module.css'
@@ -19,7 +20,7 @@ export function TemplateVariablesModuleCard(props: {
   variables: ModuleVariablesView
   onScopeChange: (scope: ModuleVariableScope) => void
   setTemplateVariables: (rows: VariableRow[]) => void
-  setTemplateVariablesEnabled: (value: boolean) => void
+  setVariableSettings: (patch: ModuleVariableSettingsPatch) => void
   saveTemplateVariables: (action?: 'clear') => Promise<boolean>
   retryPublication: () => Promise<boolean>
   disabled?: boolean
@@ -71,7 +72,7 @@ export function TemplateVariablesModuleCard(props: {
             disabled={props.disabled || confirmingDelete} onChange={value => { autosave.flush(); props.onScopeChange(value as ModuleVariableScope) }} />
           {scope === 'module' && <HintTooltip label={enabled ? t('variables.toggleDisable') : t('variables.toggleEnable')}>
             <Switch label={t('variables.enableAria')} checked={enabled} disabled={disabled} onChange={value => {
-              props.setTemplateVariablesEnabled(value)
+              props.setVariableSettings({ enabled: value })
               void props.saveTemplateVariables()
             }} />
           </HintTooltip>}
@@ -91,6 +92,10 @@ export function TemplateVariablesModuleCard(props: {
         onRetry={() => { void props.retryPublication() }} />
       <div className={styles.moduleEmbeddedBody}>
         {scope === 'global' ? <p className={styles.configFieldHint}>{t('variables.globalHint')}</p> : <>
+          <FormField label={t('variables.group')} hint={t('variables.groupHint')}>
+            <TextInput value={variables.variableGroup} spellCheck={false} readOnly={disabled} placeholder="alpha,beta"
+              onChange={event => props.setVariableSettings({ variableGroup: event.target.value })} />
+          </FormField>
           {!enabled && <p className={styles.configFieldHint}>{t('variables.disabledHint')}</p>}
           {overrides.length > 0 && <p className={styles.configFieldHint}>{t('variables.overridden', { names: overrides.join(t('variables.nameSeparator')) })}</p>}
           {inherited.length > 0 && <p className={styles.configFieldHint}>{t('variables.inherited', { names: inherited.join(t('variables.nameSeparator')) })}</p>}

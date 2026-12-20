@@ -1,5 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
+import type { RuleEntry } from '../../data/rule-drafts.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -15,6 +16,7 @@ import ui from '../../ui/controls.module.css'
 import { RemoveButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
+import { ActivityActionFields, SoulPermissionFields } from './ActivityFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
@@ -24,7 +26,7 @@ import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point
 import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
 import { executionPointKey, libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
 import {
-  actionDetail, collectActionIds, conditionSummary, nodeList,
+  actionDetail, actionSummary, collectActionIds, conditionSummary, nodeList,
 } from './rule-steps.ts'
 import css from './rules.module.css'
 
@@ -119,7 +121,8 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : actionDetail(t, item.example?.config)
+    : item.name === 'activity' || item.name === 'soul-permissions' ? actionSummary(t, { ...item.example, id: '', kind: item.name })
+      : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
     {options.length > 0 ? <AutoSaveSelection.Provider value={undefined}>
@@ -227,6 +230,8 @@ function ActionFields(props: {
             props.onChange({ ...action, capability, value: structuredClone(next.value) })
           }} /></FormField>}
         {action.kind === 'persona' ? <ModulePersonaCard t={t} action={action} disabled={context.disabled} onChange={props.onChange} />
+          : action.kind === 'activity' ? <ActivityActionFields t={t} options={entry.options} value={action} disabled={context.disabled} onChange={props.onChange} />
+          : action.kind === 'soul-permissions' ? <SoulPermissionFields t={t} value={action} disabled={context.disabled} onChange={props.onChange} />
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
@@ -239,6 +244,8 @@ function ActionFields(props: {
 }
 
 export function RuleStepsPanel(props: {
+  entries: readonly RuleEntry[]
+  moduleId: string
   t: PromptToolTranslate
   rule: RuleDefinition
   meta: RuleEditorMeta
@@ -596,7 +603,7 @@ export function RuleStepsPanel(props: {
     const listPath = `${path}:${kind}`
     const children = kind === 'not' ? [0] : meta.composites.includes(kind) ? nodeList(valueAt(rule, listPath)).map((_, index) => index) : []
     const required = !conditionRemoval(path)
-    return <RuleConditionFields key={path} {...context} value={value} fieldKey={`${props.fieldKey}:${path}`} meta={meta}
+    return <RuleConditionFields key={path} {...context} entries={props.entries} moduleId={props.moduleId} value={value} fieldKey={`${props.fieldKey}:${path}`} meta={meta}
       required={required}
       nested={/:(?:all|any|notAny|not):\d+$/.test(path)}
       childrenLinks={children.map(index => {

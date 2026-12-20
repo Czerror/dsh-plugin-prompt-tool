@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { appendFileSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { resolveLedgerPath } from './capability-resources.ts'
@@ -22,8 +22,8 @@ const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(mo
 interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
 
 function assertRevision(type: string, scope: string | undefined, target: LedgerRow | undefined): asserts target is LedgerRow {
-  if (!target || !isTraceable(target.type) || originOf(target)?.scope !== scope
-    || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或范围不匹配')
+  if (!target || !isTraceable(target.type) || !!originOf(target)?.scope !== !!scope
+    || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或账本来源不匹配')
 }
 
 function boundaryOf(moduleDir: string, content: string): Boundary | undefined {
@@ -110,7 +110,7 @@ function projectLedger(moduleDir: string, content: string, targetId?: string) {
   return ledgerReader(ledgerIdentity(moduleDir), boundaryOf(moduleDir, content))(content, targetId)
 }
 
-export function closeSoulLedger(moduleDir: string, input: { targetId: string; outcome: string; reason: string; ref?: string }, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource }): { entry: SoulLedgerEntry } {
+export function closeSoulLedger(moduleDir: string, input: { targetId: string; outcome: string; reason: string; ref?: string }, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource; authorizedIds?: () => ReadonlySet<string> }): { entry: SoulLedgerEntry } {
   if (!caller.sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
   if (Object.keys(input).some(key => !['targetId', 'outcome', 'reason', 'ref'].includes(key))) throw new Error('收口包含未知字段')
   if (typeof input.targetId !== 'string' || !/^[a-f0-9]{64}$/.test(input.targetId)) throw new Error('账本引用无效')
@@ -123,10 +123,13 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
     const previous = readModuleFile(moduleDir, path).content
     const { projection, storedTargetId } = projectLedger(moduleDir, previous, input.targetId)
     const target = projection.entries.find(entry => entry.id === input.targetId)
+    const allowed = caller.authorizedIds?.()
+    if (caller.origin && !allowed?.has(input.targetId)) throw new Error('收口目标来源已撤权')
     if (!target || !['promise', 'shelved'].includes(target.type)) throw new Error('账本引用不存在或不是可收口事项')
     if (projection.lead?.by !== caller.sessionId && (target.type === 'promise' || target.by !== caller.sessionId)) throw new Error('只有当前主导可收口 promise；shelved 允许原作者或当前主导')
     const existing = projection.entries.find(entry => entry.type === 'close' && entry.targetId === input.targetId)
     if (existing) {
+      if (caller.origin && !allowed?.has(existing.id)) throw new Error('原收口记录未获授权')
       if (existing.outcome !== input.outcome) throw new Error('事项已收口，不能更改结果')
       const { id: _id, ...entry } = existing
       return { entry: entry as SoulLedgerEntry }
@@ -204,6 +207,15 @@ function createLedgerIndex() {
 
 const ledgerIndex = createLedgerIndex()
 export const clearLedgerIndex = ledgerIndex.clear
+export function ledgerVersion(moduleDir: string) {
+  const path = resolveLedgerPath(moduleDir)
+  return JSON.stringify([path, ...[path, METADATA_PATH].map(file => {
+    const stat = lstatSync(join(moduleDir, file), { throwIfNoEntry: false, bigint: true })
+    if (!stat) return null
+    if (!stat.isFile()) throw new Error('账本版本不可用')
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)
+  })])
+}
 export function readLedgerIndex(moduleDir: string) {
   const { origins, fields } = ledgerIndex.acquire(moduleDir)
   return {
