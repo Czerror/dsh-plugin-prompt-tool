@@ -21,7 +21,7 @@ export interface SessionActivityDetails {
 }
 
 export interface SessionActivityNavigateTarget {
-  readonly kind?: 'workbench'
+  readonly kind?: 'workbench' | 'soul-organize'
   readonly moduleId?: string
   readonly placement?: 'sidebar' | 'main'
 }
