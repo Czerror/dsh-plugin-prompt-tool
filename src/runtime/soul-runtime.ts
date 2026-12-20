@@ -52,7 +52,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const rendered = new Map<string, { at: string; candidates: string[]; sessionId: string }>()
   const acceptedDelivery = createSoulDelivery()
   const turnRecords = new WeakMap<Agent['session'], Map<string, Set<string>>>()
-  const queued = new WeakMap<Agent['session'], { id: string; calls: Map<string, string>; missing: Set<string> }>()
+  const queued = new WeakMap<Agent['session'], Array<{ id: string; entryId: string; programCallId: string; missing?: boolean }>>()
   const reminded = new WeakSet<Agent['session']>()
   const noticeKind = 'plugin:soul-ledger'
   const delivered = new Map<string, string>()
@@ -260,11 +260,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (!programCallId || session.header.origin === 'subagent' || session.header.delegationDepth
         || reminded.has(session) || sessionActivityOf(agent)?.ledgerNotice) return
       let batch = queued.get(session)
-      if (!batch) {
-        batch = { id, calls: new Map(), missing: new Set() }
-        queued.set(session, batch)
-      }
-      if (batch.id === id) batch.calls.set(entryId, programCallId)
+      if (!batch) { batch = []; queued.set(session, batch) }
+      batch.push({ id, entryId, programCallId })
     },
     admit,
     assertParticipating: source,
@@ -322,14 +319,25 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const batch = queued.get(session)
     if (!batch || decision.kind === 'reject' || signal.aborted || !active) return decision
     queued.delete(session)
-    if (!batch.missing.size) return decision
+    const missing = Map.groupBy(batch.filter(row => row.missing), row => row.id)
+    if (!missing.size) return decision
     const turn = turnRecords.get(session)
-    const { id, missing } = batch
     try {
-      const ids = await withProject([id], agent, signal, () =>
-        knowledge?.()?.pendingEntryIds(source(id, agent), session.id, missing))
-      if (!ids?.length || signal.aborted || !active || turnRecords.get(session) !== turn) return decision
-      const text = `${id} 待整理 entryId：${ids.slice(0, 2).join('、')}${ids.length > 2 ? ' 等' : ''}。写账时请保留 reference.entryId，按需整理时填入 manage_soul 的 refs。`
+      const refs = await withProject([...missing.keys()], agent, signal, () => {
+        const owner = knowledge?.()
+        if (!owner) return []
+        const result: string[] = []
+        for (const [id, rows] of missing) {
+          const ids = owner.pendingEntryIds(source(id, agent), session.id, new Set(rows.map(row => row.entryId)))
+          for (const entryId of ids) {
+            result.push(`${id} / ${entryId}`)
+            if (result.length === 2) return result
+          }
+        }
+        return result
+      })
+      if (!refs.length || signal.aborted || !active || turnRecords.get(session) !== turn) return decision
+      const text = `待整理（模块 / entryId）：${refs.join('、')}。写账请保留 reference.entryId，整理时按模块填入 manage_soul(action=consolidate) 的 refs。`
       const notice = pluginMessage('soul-records', text, 'Soul 待整理记录')
       notice.source = { ...notice.source, kind: noticeKind, plugin: 'soul-ledger' }
       return { ...decision, messages: [...decision.messages, notice] }
@@ -343,10 +351,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (event.type === 'tool/result') {
       const batch = queued.get(session)
       const { message } = event.data
-      if (batch && !message.isError) for (const [entryId, callId] of batch.calls) {
-        if (callId === message.toolCallId && !message.content.some(block => block.type === 'text' && block.text.includes(entryId))) {
-          batch.missing.add(entryId)
-        }
+      if (batch && !message.isError) for (const row of batch) {
+        if (row.programCallId === message.toolCallId) row.missing = !message.content.some(block => block.type === 'text' && block.text.includes(row.entryId))
       }
     }
     if (event.type === 'turn/start') turnRecords.set(session, new Map())
