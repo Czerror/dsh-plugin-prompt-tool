@@ -86,7 +86,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
         const owner = knowledge?.(), runtime = ctx.get(SOUL_SELF_SERVICE) as {
           admit?: (id: string, agent: Agent) => Promise<void>
           assertParticipating?: (id: string, agent: Agent) => string
-          recorded?: (id: string, agent: Agent, operation: string) => void
+          recorded?: (id: string, agent: Agent, operation: string, entryId: string, programCallId?: string) => void
         } | undefined
         if (!owner || !exec.agent || !runtime?.admit) throw new Error('受控账本需要实际Soul装配及持久来源')
         await runtime.admit(target.id, exec.agent)
@@ -97,7 +97,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           if (action === 'close' && !authorizedIds().has(args.targetId!)) throw new Error('收口目标来源已撤权')
           return commit(origin, authorizedIds)
         }, exec.signal)
-        if (result.reference) runtime.recorded?.(target.id, exec.agent, operation)
+        if (result.reference) runtime.recorded?.(target.id, exec.agent, operation, result.reference.entryId, exec.parent && exec.rootCallId)
         return result
       }
       const committed = (result: ReturnType<typeof appendSoulLedger>) => {

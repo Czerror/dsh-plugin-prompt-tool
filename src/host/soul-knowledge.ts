@@ -91,8 +91,9 @@ export interface SoulKnowledgeOwner {
   manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string, sessionId?: string, write?: boolean): void
   observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, cwd?: string): Promise<void>
-  record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal): Promise<Record<string, unknown>>
+  record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal): Promise<Record<string, unknown> & { reference?: z.infer<typeof recorded> }>
   records(directory: string, sessionId: string): z.infer<typeof recorded>[]
+  pendingEntryIds(directory: string, sessionId: string, ids: ReadonlySet<string>): string[]
   recording(directory: string, sessionId: string): { persisted: number; pending: number; derivedFailed: number }
   consolidate(directory: string, sessionId: string, request: { expectedRevision: string; text: string; refs: string[] }, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   dispose(): Promise<void>
@@ -843,6 +844,12 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return evidence.run(selections, signal, () => { signal?.throwIfAborted(); return callback(evidence.verify) })
     },
     records: visibleRecords,
+    pendingEntryIds(directory, sessionId, ids) {
+      const view = projectView(directory, sessionId)
+      if (!continuityStatus(view.value, sessionId).participating) return []
+      return view.visible().filter(row => row.pending && row.sessionId === sessionId
+        && row.rootMessageId === view.participant?.rootMessageId && ids.has(row.entryId)).map(row => row.entryId)
+    },
     async consolidate(directory, sessionId, request, signal, assertAuthorized) {
       signal.throwIfAborted(); assertAuthorized?.()
       const value = requireBinding(directory), access = sources(directory, sessionId)
@@ -1055,7 +1062,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const actualOperation = (result.entry.origin as ContinuitySource | undefined)?.operation ?? operation
           const record = next.records?.find(row => row.operation === actualOperation)
           if (!record) throw new Error('原始条目未能关联有效来源')
-          return { ...result, persisted: true, reference: record ?? null, derived: { state: 'pending' } }
+          return { ...result, persisted: true, reference: record, derived: { state: 'pending' } }
         } catch (error) { return { ...result, persisted: true, derived: { state: 'failed', error: String(error), recovery: '原始记录已保存；恢复会补登记，不要重放事实' } } }
       }))
     },
