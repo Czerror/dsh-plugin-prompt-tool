@@ -995,6 +995,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
   assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
   backlogId = assistedItems()[0].id
+  assert.deepEqual(backlogItem().navigate, { kind: 'soul-organize', moduleId: 'alice' })
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
   const originalCancel = agent.cancel, originalCancelDescriptor = Object.getOwnPropertyDescriptor(agent, 'cancel')
   heldAuxiliary = true
@@ -1125,6 +1126,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   agent.model.select({ provider: 'missing-provider', model: 'unavailable' })
   await assistTool('assist')
   await t.waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
+  assert.equal(assistedItem().navigate.kind, 'workbench')
   agent.model.select(selection)
   const beforePanelRequest = auxiliary.length
   await assistTool('assist')

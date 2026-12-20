@@ -1,4 +1,6 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -8,6 +10,7 @@ import { bridgeCall } from '../../data/bridge-client.ts'
 import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
 import type { SessionActivityNavigateTarget } from '../../../shared/session-activities.ts'
+import { isModuleId } from '../../../shared/module-ids.ts'
 
 const SESSION_PANEL_ACTIVITY_ORDER = 350
 
@@ -34,6 +37,23 @@ function SessionPanelActivityIcon() {
 interface RegisterSessionActivitiesOptions {
   readonly t: PromptToolTranslate
   readonly selectModule?: (moduleId: string) => void
+}
+
+function fillSoulPrompt(ctx: ClientContext, sessionId: string, moduleId: string, t: PromptToolTranslate): void {
+  const binding = ctx.sessions.binding(sessionId as SessionBinding['sessionId'])
+  const input = ctx.get('conversation')?.input
+  if (!binding || !input) return
+  const composer = input.for(binding.ctx)
+  const prompt = t('sessionPanel.organizeSoul', { moduleId })
+  const { draft, claim } = composer.state.getSnapshot()
+  if (claim || !composer.canInsertReferences()) {
+    composer.notify('error', t('sessionPanel.draftBlocked'))
+    return
+  }
+  if (!draft.endsWith(prompt)) {
+    input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'append' })
+  }
+  composer.focus()
 }
 
 function openWorkbench(ctx: ClientContext, placement: SessionActivityNavigateTarget['placement']): boolean {
@@ -70,7 +90,11 @@ export function registerSessionActivities(
         return response.ok && response.value.stopped === true
       },
       formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
-      onNavigate: ({ moduleId, placement }) => {
+      onNavigate: ({ kind, moduleId, placement }, sessionId) => {
+        if (kind === 'soul-organize') {
+          if (isModuleId(moduleId)) fillSoulPrompt(ctx, sessionId, moduleId, options.t)
+          return
+        }
         if (!openWorkbench(ctx, placement)) return
         if (typeof moduleId === 'string' && moduleId.length > 0) options.selectModule?.(moduleId)
       },

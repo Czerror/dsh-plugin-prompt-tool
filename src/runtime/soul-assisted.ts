@@ -117,8 +117,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
             status: 'attention',
             text: `${activityLabel} · ${job.moduleId}`,
             time: job.time,
-            navigate: { kind: 'workbench', moduleId: job.moduleId },
-            details: { title: activityLabel, statusText: '材料待整理', description: [backlogNotice] },
+            navigate: { kind: 'soul-organize', moduleId: job.moduleId },
+            details: { title: activityLabel, statusText: '材料待整理', description: [backlogNotice, '点击此行将整理提示词填入输入框，由你确认后发送。'] },
           })
         }
       }
