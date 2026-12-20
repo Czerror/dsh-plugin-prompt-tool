@@ -900,12 +900,17 @@ test('会话活动按模块和会话隔离，变量变化刷新显示并控制�
   const Json = await import('@deepseek-ai/dsh-storage-json')
   const Domain = await import('@deepseek-ai/dsh-storage-domain')
   const writer = 'bond-panel', reader = 'bond-check'
+  const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const row = { kind: 'activity', activityId: 'bond', variable: 'score', scope: 'global' }
   const dir = installFixture(writer, { id: writer, modules: ['rule-engine'], variables: { score: '0' }, rules: [
     { id: 'display', if: { text: { subject: 'userMessage', keys: ['show'] } }, then: [
       { ...row, id: 'score', state: 'score' },
       { ...row, id: 'warm', state: 'warm', op: 'gte', value: '80', exposeValue: true },
       { ...row, id: 'local', state: 'local', scope: 'session' },
+      { ...row, id: 'mark', state: 'mark', variable: 'soul.mark', variableScope: 'session', exposeValue: true },
+    ] },
+    { id: 'lock', if: { variable: { scope: 'global', key: 'lock', op: 'eq', value: '1' } }, then: [
+      { id: 'deny', kind: 'soul-permissions', memory: 'none' },
     ] },
     { id: 'hide', if: { text: { subject: 'userMessage', keys: ['hide'] } }, then: [
       { kind: 'activity', id: 'remove', operation: 'clear', activityId: 'bond', state: 'warm', scope: 'global' },
@@ -919,7 +924,7 @@ test('会话活动按模块和会话隔离，变量变化刷新显示并控制�
     rule('active', { ...condition, match: 'all', state: ['score', 'warm'] }, '{{runtime.get::activity.bond-panel.bond.warm.value}}'),
     rule('private', { ...condition, state: 'score', op: 'gt', value: '0' }, 'PRIVATE'),
   ] })
-  let activities
+  let activities, sessionValues
   const ids = [writer, reader]
   const h = await liveAssembly(t, () => ids, async root => {
     await root.plugin(Storage)
@@ -927,7 +932,9 @@ test('会话活动按模块和会话隔离，变量变化刷新显示并控制�
     await root.plugin(Json, { root: join(moduleRoot, 'activity-data') })
     await root.plugin(Domain, { backend: 'json' })
     activities = installSessionActivities(root)
-    installRuleActivities(root, moduleRoot, activities, () => ids, () => undefined)
+    sessionValues = await openSessionVariables(root.storageDomain)
+    t.after(() => sessionValues.dispose())
+    installRuleActivities(root, moduleRoot, activities, () => ids, () => sessionValues)
   })
   const a = await h.makeAgent('bond-a'), b = await h.makeAgent('bond-b')
   const send = async (agent, text) => (await h.inject(agent, undefined, [
@@ -949,6 +956,15 @@ test('会话活动按模块和会话隔离，变量变化刷新显示并控制�
   assert.equal(states(a).length, 3)
   await send(b, 'hide')
   assert.deepEqual(states(a), [['score', '80'], ['local', '80']])
+  const writeLock = lock => editModuleVariables(dir, { scope: 'global', expectedRevisions: readModuleVariables(dir).revisions, changes: { lock } })
+  const mark = () => activities.facts(a.id, reader, ids).find(item => item.state === 'mark')?.value
+  await sessionValues.edit(dir, a.id, { changes: { 'soul.mark': 'saved' }, expectedRevision: null })
+  assert.equal(mark(), 'saved')
+  writeLock('1')
+  assert.equal(mark(), undefined, '切换全局权限后，活动不能继续暴露旧值')
+  assert.equal(states(a).some(([key]) => key === 'mark'), false)
+  writeLock(null)
+  assert.equal(mark(), 'saved')
 })
 
 function installFixture(id, definition, files = {}) {

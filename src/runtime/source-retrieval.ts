@@ -105,7 +105,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
-          record: bound ? (id: string) => owner.records(current.dir, agent.session.id).find(row => row.entryId === id) : undefined,
+          record: bound ? (id: string) => owner.evidenceRecord(current.dir, agent.session.id, id) : undefined,
           eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))

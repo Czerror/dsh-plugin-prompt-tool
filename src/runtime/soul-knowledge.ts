@@ -20,6 +20,7 @@ export function captureSoulPermissions(agent: Agent | undefined, moduleId: strin
 
 export function assertSoulFileAccess(agent: Agent | undefined, moduleId: string, path: string) {
   const local = path.replaceAll('\\', '/').toLowerCase()
+  if (/^data\/\.soul\/state-[a-f0-9]{64}\.json$/.test(local)) throw new Error('会话标记只能通过当前会话的状态或变量入口访问')
   if ((isProtectedDataPath(local) || local === 'data/.soul/self.md') && (!agent || soulPermissions(agent, moduleId).memory !== 'global')) {
     throw new Error('未获准读取完整账本或 SELF 快照')
   }

@@ -30,7 +30,7 @@ import type { BridgeValueMap } from '../shared/bridge-contract.ts'
 const source = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), revoked: z.boolean() }).strict()
 const project = z.object({ sessionId: z.string(), path: z.string(), identity: z.string() }).strict()
 const history = z.object({ id: z.string(), sessionId: z.string(), seqs: z.array(z.number()), versions: z.array(z.string()), scope: z.string(), revoked: z.boolean(), automatic: z.boolean().optional() }).strict()
-const participation = z.object({ sessionId: z.string(), boundary: z.number(), cursor: z.number(), scope: z.string(), generation: z.string(), parent: z.string().optional(), recordBoundary: z.number().optional(), grants: z.array(z.string()), rootSessionId: z.string(), rootMessageId: z.string().optional() }).strict()
+const participation = z.object({ sessionId: z.string(), boundary: z.number(), cursor: z.number(), scope: z.string(), generation: z.string(), parent: z.string().optional(), recordBoundary: z.number().optional(), grants: z.array(z.string()), evidenceGrants: z.array(z.string()).optional(), evidenceBoundary: z.number().optional(), rootSessionId: z.string(), rootMessageId: z.string().optional() }).strict()
 const recorded = z.object({ operation: z.string(), entryId: z.string(), sourceId: z.string(), sessionId: z.string(), seq: z.number(), time: z.number(), version: z.string(), scope: z.string(), rootSessionId: z.string(), rootMessageId: z.string().optional(), pending: z.boolean() }).strict()
 const publication = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), roots: z.array(z.string()), rootVersions: z.array(z.string()), refs: z.array(z.string()) }).strict()
 const assessment = z.object({ decision: z.enum(['adopt', 'candidate']), reason: z.string().trim().min(1).max(2048), unresolved: z.boolean(), counterRefs: z.array(z.string()).max(200) }).strict()
@@ -90,8 +90,9 @@ export interface SoulKnowledgeOwner {
   learning(directory: string, sessionId: string, includeInactive?: boolean, confirmedOnly?: boolean): z.infer<typeof learning>[]
   manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string, sessionId?: string, write?: boolean): void
-  observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, cwd?: string): Promise<void>
+  observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, cwd?: string, parentAccess?: SoulAccess): Promise<void>
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal, permissions?: SoulAccess): Promise<Record<string, unknown>>
+  evidenceRecord(directory: string, sessionId: string, entryId: string): z.infer<typeof recorded> | undefined
   records(directory: string, sessionId: string): z.infer<typeof recorded>[]
   recording(directory: string, sessionId: string): { persisted: number; pending: number; derivedFailed: number }
   consolidate(directory: string, sessionId: string, request: { expectedRevision: string; text: string; refs: string[] }, signal: AbortSignal, assertAuthorized?: () => void, permissions?: SoulAccess): Promise<Record<string, unknown>>
@@ -322,7 +323,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const consolidationRevision = (value: Binding) => {
     const recordedSources = new Set(value.records?.map(record => record.sourceId))
     return revisionOf(JSON.stringify({ ...value, revision: undefined,
-      participants: value.participants?.map(({ cursor: _cursor, grants: _grants, ...row }) => row),
+      participants: value.participants?.map(({ cursor: _cursor, grants: _grants, evidenceGrants: _evidenceGrants, ...row }) => row),
       histories: value.histories?.filter(row => !row.automatic || recordedSources.has(row.id) || row.revoked),
     }))
   }
@@ -497,20 +498,24 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const participant = value.participants?.findLast(row => row.sessionId === sessionId)
     const memory = permissions?.memory ?? (participant?.parent ? 'delegated' : 'global')
     const evidence = permissions?.evidence ?? memory
-    const grants = new Set(memory === 'delegated' || evidence === 'delegated' ? participant?.grants : undefined)
-    const permits = (level: SoulAccess['memory'], id: string) => level === 'global' || level === 'delegated' && grants.has(id)
+    const permitted = (level: SoulAccess['memory'], ids?: string[]) => {
+      const grants = level === 'delegated' ? new Set(ids) : undefined
+      return (row: History | z.infer<typeof source>) => !row.revoked && (level === 'global' || grants?.has(row.id) === true)
+    }
+    const authorizedRoot = permitted(memory, participant?.grants)
+    const evidenceRoot = permitted(evidence, participant?.evidenceGrants ?? participant?.grants)
     const local = (row: History) => row.sessionId === sessionId && row.scope === (project ?? 'general')
     const allowedSource = (row: History | z.infer<typeof source>) => 'seqs' in row && row.automatic
       ? local(row) || indexOf(value).recorded.has(row.id)
       : row.scope === 'general' || row.scope === project
-    const authorizedRoot = (row: History | z.infer<typeof source>) => !row.revoked && permits(memory, row.id)
     const authorized = (row: History | z.infer<typeof source>) => authorizedRoot(row) && allowedSource(row)
     const histories = (sessionIds?: ReadonlySet<string>) => {
       const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
-      return candidates.filter(row => !row.revoked && permits(evidence, row.id) && allowedSource(row))
+      return candidates.filter(row => evidenceRoot(row) && allowedSource(row))
     }
     const boundary = memory === 'delegated' ? participant?.recordBoundary : undefined
-    return { project, participant, local, authorized, authorizedRoot, histories, boundary }
+    const evidenceBoundary = evidence === 'delegated' ? participant?.evidenceBoundary ?? participant?.recordBoundary : undefined
+    return { project, participant, local, allowedSource, authorized, authorizedRoot, histories, boundary, evidenceRoot, evidenceBoundary }
   }
   const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number) => {
     const sourceAt = (id: string) => {
@@ -547,6 +552,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const value = readBinding(directory)
     const access = accessFor(value, sessionId, permissions)
     const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorizedRoot, sessionId, access.boundary)
+    const evidenceRecords = recordView(directory, value, access.evidenceRoot, sessionId, access.evidenceBoundary)
     const registered = (id: string, version: string) => {
       const row = sourceAt(id)
       return !!row && revisionOf(JSON.stringify(row)) === version
@@ -597,12 +603,12 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       }
       return result
     }
-    return { ...access, value, visible, currentRecords, hasRecord, validRef, registered, sourceAt, documents, sessionIds, search }
+    return { ...access, value, visible, currentRecords, hasRecord, evidenceRecords, validRef, registered, sourceAt, documents, sessionIds, search }
   }
   const sources: SoulKnowledgeOwner['sources'] = (directory, sessionId) => {
     const view = projectView(directory, sessionId)
     const histories = view.histories(view.sessionIds).filter(item => {
-      if (item.automatic && !view.local(item) && (view.search || !view.hasRecord(item.id))) return false
+      if (item.automatic && !view.local(item) && (view.search || !view.evidenceRecords.hasRecord(item.id))) return false
       if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
       return !conflicted(item) && item.seqs.every(seq => {
         const reference = evidence.reference(item.sessionId, seq)
@@ -887,6 +893,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       }
       return evidence.run(selections, signal, () => { signal?.throwIfAborted(); return callback(evidence.verify) })
     },
+    evidenceRecord(directory, sessionId, entryId) {
+      return projectView(directory, sessionId).evidenceRecords.visible().find(row => row.entryId === entryId)
+    },
     records: visibleRecords,
     async consolidate(directory, sessionId, request, signal, assertAuthorized) {
       signal.throwIfAborted(); assertAuthorized?.()
@@ -982,7 +991,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       })
       return { persisted: raw.length, pending: records.filter(row => row.pending).length, derivedFailed: raw.filter(entry => !ids.has(entry.id)).length }
     },
-    observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd) {
+    observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd, parentAccess) {
       return tracked(queue.run(key(directory), async () => {
         const value = readBinding(directory), control = value.continuity
         if (!control?.enabled) return
@@ -994,7 +1003,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const observationKey = JSON.stringify([key(directory), control.generation, sessionId])
         const cursor = Math.max(priorParticipant?.cursor ?? -1, observationCursors.get(observationKey) ?? -1)
         if (priorParticipant && !attached && (events.at(-1)?.seq ?? -1) <= cursor) return
-        const next = { ...value, projects: value.projects?.slice(), participants: value.participants?.map(row => row === priorParticipant ? { ...row, grants: row.grants.slice() } : row) }
+        const next = { ...value, projects: value.projects?.slice(), participants: value.participants?.map(row => row === priorParticipant ? { ...row, grants: row.grants.slice(), evidenceGrants: row.evidenceGrants?.slice() } : row) }
         let participant = next.participants?.find(row => row.sessionId === sessionId && row.generation === control.generation)
         if (!parentSessionId && !next.projects?.some(row => row.sessionId === sessionId) && cwd) {
           try {
@@ -1009,22 +1018,33 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const scope = parent ? parent.scope : scopeOf(next, sessionId) ?? 'general'
           if (parentSessionId && !parent) return
           const boundary = eventSeq === undefined ? events.reduce((max, row) => Math.max(max, row.seq), -1) : eventSeq - 1
-          const inherited: string[] = []
+          participant = { sessionId, scope, generation: control.generation, boundary, cursor: boundary, grants: [], rootSessionId: sessionId }
           if (parent) {
-            const { authorized } = accessFor(value, parent.sessionId)
+            const access = accessFor(value, parent.sessionId, parentAccess)
+            const count = value.records?.length ?? 0
+            participant.parent = parent.sessionId
+            participant.rootSessionId = parent.rootSessionId
+            participant.rootMessageId = parent.rootMessageId
+            participant.recordBoundary = access.boundary ?? count
+            participant.evidenceBoundary = access.evidenceBoundary ?? count
+            participant.evidenceGrants = []
+            for (const item of value.sources ?? []) if (access.authorized(item)) participant.grants.push(item.id)
             const recorded = indexOf(value).recorded
-            for (const item of value.sources ?? []) if (authorized(item)) inherited.push(item.id)
-            for (const item of value.histories ?? []) if ((!item.automatic || recorded.has(item.id)) && authorized(item)) inherited.push(item.id)
+            for (const item of value.histories ?? []) {
+              if (item.automatic && !recorded.has(item.id) || conflicted(item)) continue
+              if (access.authorized(item)) participant.grants.push(item.id)
+              if (access.evidenceRoot(item) && access.allowedSource(item)) participant.evidenceGrants.push(item.id)
+            }
           }
-          participant = { sessionId, scope, generation: control.generation, boundary,
-            cursor: boundary, grants: inherited,
-            rootSessionId: parent ? parent.rootSessionId : sessionId, ...(parent ? { parent: parent.sessionId, rootMessageId: parent.rootMessageId, recordBoundary: parent.recordBoundary ?? value.records?.length ?? 0 } : {}) }
           const priorTask = next.participants?.findLast(row => row.sessionId === sessionId && row.parent)
           if (priorTask) {
-            if (priorTask.scope !== scope) return
-            participant.recordBoundary = priorTask.recordBoundary
+            if (priorTask.scope !== scope || priorTask.parent !== parentSessionId) return
             const priorGrants = new Set(priorTask.grants)
+            const priorEvidence = new Set(priorTask.evidenceGrants ?? priorTask.grants)
+            participant.recordBoundary = Math.min(participant.recordBoundary!, priorTask.recordBoundary ?? Infinity)
+            participant.evidenceBoundary = Math.min(participant.evidenceBoundary!, priorTask.evidenceBoundary ?? priorTask.recordBoundary ?? Infinity)
             participant.grants = participant.grants.filter(id => priorGrants.has(id))
+            participant.evidenceGrants = participant.evidenceGrants!.filter(id => priorEvidence.has(id))
             participant.rootSessionId = priorTask.rootSessionId
             participant.rootMessageId = priorTask.rootMessageId
           }
@@ -1057,6 +1077,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           added.add(id)
           ;(next.histories ??= []).push({ id, sessionId, seqs: [event.seq], versions: [retrievalEventRevision(event)], scope: participant.scope, revoked: false, automatic: true })
           participant.grants.push(id)
+          participant.evidenceGrants?.push(id)
         }
         if (priorParticipant && !attached && next.histories?.length === value.histories?.length
           && participant.rootMessageId === priorParticipant.rootMessageId && next.projects?.length === value.projects?.length
@@ -1352,8 +1373,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (request.action === 'sources') return owner.withEvidence([{ directory, sessionId }], signal, run)
     return run()
   }
-  owner.observe = (directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd) => parentSessionId
-    ? owner.withProject([{ directory, sessionId: parentSessionId }], undefined, () => observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd))
+  owner.observe = (directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd, parentAccess) => parentSessionId
+    ? owner.withProject([{ directory, sessionId: parentSessionId, permissions: parentAccess }], undefined, () => observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd, parentAccess))
     : observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, cwd)
   for (const [id, value] of table.entries()) {
     boundModuleIds.add(directoryKey(basename(value.directory)))

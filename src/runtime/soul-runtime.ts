@@ -82,14 +82,16 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
     if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
+    let parentAccess
     if (parentId) {
       const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
       const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
       const parent = agents?.get(parentId)
       if (!parent || !subagents || subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
       source(id, parent)
+      parentAccess = soulPermissions(parent, id)
     }
-    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd)
+    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd, parentAccess)
     source(id, agent)
   }
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])

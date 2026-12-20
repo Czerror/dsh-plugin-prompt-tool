@@ -103,7 +103,6 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           if (knowledge?.() !== owner || host.target(exec, moduleId).dir !== target.dir) throw new Error('账本来源已变化')
           runtime.assertParticipating?.(target.id, exec.agent!)
           const authorizedIds = () => new Set(owner.records(target.dir, exec.agent!.session.id).map(row => row.entryId))
-          if (action === 'close' && !authorizedIds().has(args.targetId!)) throw new Error('收口目标来源已撤权')
           return commit(origin, authorizedIds)
         }, exec.signal, permissions)
         if (result.reference) runtime.recorded?.(target.id, exec.agent, operation)
@@ -119,7 +118,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       if (action === 'close') {
         const { targetId, outcome, reason } = input
         if (!targetId || !outcome || !reason) throw new Error('收口需要 targetId、outcome 与 reason')
-        return save(origin => closeSoulLedger(target.dir, { ...input, targetId, outcome, reason }, { sessionId: exec.agent?.session.id, signal: exec.signal, origin }))
+        return save((origin, authorizedIds) => closeSoulLedger(target.dir, { ...input, targetId, outcome, reason }, { sessionId: exec.agent?.session.id, signal: exec.signal, origin, authorizedIds }))
       }
       if (action === 'list') {
         if (Object.keys(input).some(key => !['limit', 'type', 'view', 'cursor', 'query', 'targetId'].includes(key))) throw new Error('读取账本不接受写入字段')

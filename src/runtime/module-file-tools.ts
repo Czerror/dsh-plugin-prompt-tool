@@ -80,6 +80,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
           if (hasContent === hasEntry) throw new TypeError('模块文件追加需要 content 或 entry 之一，不能同时给')
           const target = host.target(exec, args.moduleId)
           if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
+          assertSoulFileAccess(exec.agent, target.id, args.path)
           knowledge?.()?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }), exec.agent?.session.id, true)
           exec.signal?.throwIfAborted()
           let line: string
