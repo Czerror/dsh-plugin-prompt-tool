@@ -131,7 +131,7 @@ rules:
           order: 134
           position: after-all
           texts:
-            - 用 soul_ledger 记录决定、否决依据、成果或长期反馈。交接用 container。按需查 assets/tools.md。
+            - 用 soul_ledger 记录决定、否决依据、成果或长期反馈。交接用 container。用 run_code 写账时，若返回 reference.entryId，随结果输出该 ID 供整理时引用。按需查 assets/tools.md。
 
   - id: soul-tools-discovery
     name: Soul 工具发现入口
