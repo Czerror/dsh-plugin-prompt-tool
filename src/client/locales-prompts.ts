@@ -133,6 +133,8 @@ export const PROMPTS_ZH = {
   'strategyParam.suppressRuntimeContext.hint': '开启后不附加运行时上下文',
 
   'variables.title': '模块变量',
+  'variables.group': 'ST 会话变量共享组',
+  'variables.groupHint': '用英文逗号分隔本模块和配套模块的 ID。各模块填写相同名单后共享会话变量，留空取消共享。',
   'variables.globalTitle': '全局变量',
   'variables.scope.module': '模块',
   'variables.scope.global': '全局',
@@ -325,6 +327,8 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'strategyParam.suppressRuntimeContext.hint': 'When on, no runtime context is attached',
 
   'variables.title': 'Module variables',
+  'variables.group': 'ST session variable sharing',
+  'variables.groupHint': 'Enter this module ID and its partners, separated by commas. Modules with matching lists share session variables. Leave blank to stop sharing.',
   'variables.globalTitle': 'Global variables',
   'variables.scope.module': 'Module',
   'variables.scope.global': 'Global',

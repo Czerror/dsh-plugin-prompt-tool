@@ -1,7 +1,7 @@
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
 import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
 import type { ModuleActions } from './module-actions.ts'
-import type { ModuleVariablesView, VariableRow } from './module-variables.ts'
+import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
 import type { PromptToolHostApi } from './host-api.ts'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
@@ -46,7 +46,7 @@ export interface VariablesPort {
   openModuleVariables: (moduleId: string, scope: ModuleVariableScope) => () => void
   setModuleVariablesScope: (moduleId: string, scope: ModuleVariableScope) => void
   setModuleVariables: (moduleId: string, rows: VariableRow[]) => void
-  setModuleVariablesEnabled: (moduleId: string, value: boolean) => void
+  setModuleVariableSettings: (moduleId: string, patch: ModuleVariableSettingsPatch) => void
   saveModuleVariables: (moduleId: string, action?: 'clear') => Promise<boolean>
   retryModuleVariablesPublication: (moduleId: string) => Promise<boolean>
 }

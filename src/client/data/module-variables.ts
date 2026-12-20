@@ -10,6 +10,7 @@ import { readPublication, type PublicationFields } from '../../shared/publicatio
 interface VariablesBaseline extends DraftPublication {
   scope: ModuleVariableScope
   variables: Record<string, string>
+  variableGroup?: string
   enabled: boolean
   revisions: Partial<ModuleVariableRevisions>
 }
@@ -26,6 +27,7 @@ export const variableRow = (name = '', value = ''): VariableRow => ({ id: ++rowI
 export interface VariablesDraft {
   scope: ModuleVariableScope
   rows: VariableRow[]
+  variableGroup: string
   savedRows: Map<number, VariableRow>
   enabled: boolean
   baseline?: VariablesBaseline
@@ -37,7 +39,7 @@ export interface VariablesDraft {
 }
 
 export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft {
-  return { scope, rows: [], savedRows: new Map(), enabled: true, loading: false, saving: 0, error: '', latest: 0 }
+  return { scope, rows: [], variableGroup: '', savedRows: new Map(), enabled: true, loading: false, saving: 0, error: '', latest: 0 }
 }
 
 export const emptyModuleVariables = (): VariablesBaseline => ({ scope: 'module', variables: {}, enabled: true, revisions: {} })
@@ -68,9 +70,12 @@ export function variableValues(draft: VariablesDraft, rows = draft.rows) {
   return { variables: Object.fromEntries(valid.map(row => [row.name, row.value])), valid, issues }
 }
 
+export type ModuleVariableSettingsPatch = { enabled: boolean } | { variableGroup: string }
+
 export interface ModuleVariablesView {
   scope: ModuleVariableScope
   rows: VariableRow[]
+  variableGroup: string
   savedRows: ReadonlyMap<number, VariableRow>
   issues: ReturnType<typeof variableValues>['issues']
   values: Record<string, string>
@@ -92,7 +97,8 @@ function rowsDirty(draft: VariablesDraft, rows: VariableRow[]): boolean {
 
 export function variablesChanged(draft: VariablesDraft, rows: VariableRow[]): boolean {
   return rowsDirty(draft, rows)
-    || draft.scope === 'module' && draft.baseline !== undefined && draft.enabled !== draft.baseline.enabled
+    || draft.scope === 'module' && draft.baseline !== undefined && (draft.enabled !== draft.baseline.enabled
+      || draft.variableGroup !== (draft.baseline.variableGroup ?? ''))
 }
 
 export const variablesDirty = (draft: VariablesDraft): boolean => draft.saving > 0 || variablesChanged(draft, draft.rows)
@@ -116,17 +122,21 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
     const previous = draft.baseline, next = result.value
     const retainValues = previous !== undefined && rowsDirty(draft, draft.rows)
     const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled && draft.enabled !== next.enabled
+    const retainGroup = previous !== undefined && draft.variableGroup !== (previous.variableGroup ?? '')
+      && draft.variableGroup !== (next.variableGroup ?? '')
     if (!retainValues && (!previous || !deepEqual(previous.variables, next[draft.scope]))) {
       draft.rows = Object.entries(next[draft.scope]).map(([name, value]) => variableRow(name, value))
       draft.savedRows = indexRows(draft.rows)
     }
     if (!retainEnabled) draft.enabled = next.enabled
+    if (!retainGroup) draft.variableGroup = next.variableGroup ?? ''
     draft.baseline = {
       scope: draft.scope, variables: retainValues ? previous.variables : { ...next[draft.scope] },
+      variableGroup: retainGroup ? previous.variableGroup : next.variableGroup,
       enabled: retainEnabled ? previous.enabled : next.enabled,
       revisions: { ...next.revisions,
         [draft.scope]: retainValues ? previous.revisions[draft.scope] : next.revisions[draft.scope],
-        settings: retainEnabled ? previous.revisions.settings ?? next.revisions.settings : next.revisions.settings },
+        settings: retainEnabled || retainGroup ? previous.revisions.settings ?? next.revisions.settings : next.revisions.settings },
       ...(previous?.publicationPending ? { publicationPending: true, publicationError: previous.publicationError } : {}),
     }
     draft.snapshot = next
@@ -155,7 +165,7 @@ export async function retryModuleVariablesPublication(moduleId: string, baseline
 }
 
 export async function saveModuleVariables(moduleId: string, baseline: VariablesBaseline,
-  desired: Pick<VariablesBaseline, 'variables' | 'enabled'>,
+  desired: Pick<VariablesBaseline, 'variables' | 'enabled' | 'variableGroup'>,
   request: Request,
   t: PromptToolTranslate,
   rules?: RulesDraft,
@@ -164,39 +174,46 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
   const enabledChanged = baseline.scope === 'module' && enabled !== baseline.enabled
-  if (!valuesChanged && !enabledChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
+  const group = desired.variableGroup?.trim()
+  const groupChanged = baseline.scope === 'module' && group !== undefined && group !== (baseline.variableGroup ?? '')
+  const settingsChanged = enabledChanged || groupChanged
+  if (!valuesChanged && !settingsChanged) return baseline.publicationPending ? retryModuleVariablesPublication(moduleId, baseline, request, t) : { baseline }
   const initial = baseline.scope === 'module' && baseline.revisions.module === undefined
   const settings = baseline.revisions.settings ?? (initial ? rules?.revisions?.settings : undefined)
   const expectedRevisions = {
     ...(initial ? { module: null } : valuesChanged ? { [baseline.scope]: baseline.revisions[baseline.scope] } : {}),
-    ...(enabledChanged && settings !== undefined ? { settings } : {}),
+    ...(settingsChanged && settings !== undefined ? { settings } : {}),
   }
   const result = await request({
     scope: baseline.scope,
     expectedModuleId: moduleId,
     expectedRevisions,
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
+    ...(groupChanged ? { variableGroup: group || null } : {}),
   })
   if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
-  if (enabledChanged && rules?.revisions && rules.revisions.settings === settings) {
+  if (settingsChanged && rules?.revisions && rules.revisions.settings === settings) {
     rules.revisions = { ...rules.revisions, settings: result.value.revisions.settings }
   }
+  const variableGroup = groupChanged ? result.value.variableGroup : baseline.variableGroup
   return accepted({
     scope: baseline.scope,
+    ...(variableGroup ? { variableGroup } : {}),
     variables: valuesChanged ? variables : baseline.variables,
     enabled: enabledChanged ? enabled : baseline.enabled,
     revisions: { ...baseline.revisions,
       ...(valuesChanged || initial ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
-      ...(enabledChanged || initial ? { settings: result.value.revisions.settings } : {}) },
+      ...(settingsChanged || initial ? { settings: result.value.revisions.settings } : {}) },
   }, result.value)
 }
 
 export async function saveVariableRows(moduleId: string, draft: VariablesDraft, rows: VariableRow[], enabled: boolean,
-  request: Request, t: PromptToolTranslate, rules?: RulesDraft,
+  request: Request, t: PromptToolTranslate, rules?: RulesDraft, variableGroup = draft.variableGroup,
 ): Promise<void> {
   if (!draft.baseline) throw new Error(t('store.modulePending'))
   const { variables, valid } = variableValues(draft, rows)
-  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled }, request, t, rules)
+  const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled, variableGroup }, request, t, rules)
+  if (draft.variableGroup === variableGroup) draft.variableGroup = saved.baseline.variableGroup ?? ''
   draft.baseline = saved.baseline
   draft.savedRows = indexRows(valid)
   draft.error = saved.publicationError ?? ''
