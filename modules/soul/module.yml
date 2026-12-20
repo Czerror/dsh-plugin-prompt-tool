@@ -207,14 +207,15 @@ rules:
           dedupe: session
           params:
             constant: false
-            keys: [ 灵魂, 五层, ECHO, VITAL, 架构 ]
-            secondaryKeys: []
+            keys: [ Soul, 灵魂, ECHO, VITAL ]
+            secondaryKeys: [ 架构, 分层, 层级, 五层, 六层 ]
             selectiveLogic: AND_ANY
+            wholeWords: true
             wordBoundary: ascii-token
             activation:
-              scan: history
-              scanDepth: 6
-              selective: false
+              scan: batch
+              scanDepth: 1
+              selective: true
 
   - id: soul-echo
     name: ECHO 机制（按需）
