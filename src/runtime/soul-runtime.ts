@@ -389,7 +389,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (!signal.aborted && active) ctx.logger?.warn?.('无法核验 Soul 待整理记录，已跳过本次提醒。')
       return decision
     }
-  }))
+  }, { prepend: true }))
   ctx.effect(() => ctx.on('session/event', (session, event) => {
     if (event.type === 'user/message' && event.data.source.kind === noticeKind) reminded.add(session)
     if (event.type === 'tool/result') {

@@ -54,6 +54,7 @@ export function apply(ctx: Context): void {
 
   const sessionActivities = installSessionActivities(ctx)
   ctx.provide(SESSION_ACTIVITIES_SERVICE, sessionActivities)
+  installPreStepCoordinator(ctx)
 
   const moduleToolHost: ModuleToolHost = {
     root: modulesDir(),
@@ -102,8 +103,6 @@ export function apply(ctx: Context): void {
 
   ctx.provide(DISCOVERY_SERVICE, createDiscoveryRegistry())
   ctx.provide(MANIFEST_CHECK_SERVICE, createManifestCheckReader(modulesDir()))
-
-  installPreStepCoordinator(ctx)
 
   const personaCapture = installPersonaCapture(ctx)
   ctx.effect(function* () {

@@ -204,6 +204,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const excluded = new Set()
   const activities = installSessionActivities(root)
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
+  const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
+  const coordinator = installPreStepCoordinator(root)
   installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
   registerManageSoulTool(root, host, undefined, () => variables, () => owner)
@@ -1409,16 +1411,18 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     registry.register(ctx.tools.get('soul_ledger', agent))
     ctx.tools.include(registry)
   } })
-  agent.session.append('user/message', createUserMessage({
-    content: [{ type: 'text', text: '已有普通账本提示' }],
-    source: { kind: 'plugin:soul-ledger', plugin: 'soul-ledger', form: 'notice', ruleId: 'guide' },
-  }), { surfaceOp: 'append' })
+  const { createPromptConfigs } = await import('../../src/engine/schema.ts')
+  const removeGuide = coordinator.registerPreset('ledger-guide', {
+    sourceId: 'ledger-guide', ctx: root,
+    configs: createPromptConfigs([{ id: 'soul-ledger', position: 'after-all', text: '普通账本提示', dedupe: 'none' }]),
+  })
   const recordTurn = createUserMessage({ content: [{ type: 'text', text: '记录进展' }], source: { kind: 'user' } })
   const append = 'await tools.soul_ledger({moduleId:"alice",action:"append",type:"fact",text})'
   programs.push(`const text="visible"; inspect((${append}).reference.entryId)`,
     `for (const text of ["one","two","three"]) ${append}; inspect("saved")`, `const text="later"; ${append}; inspect("saved")`)
   const start = primaryRequests.length
   await send(recordTurn)
+  removeGuide()
   const ids = await owner.withProject([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id)
     .filter(row => row.rootMessageId === recordTurn.id && row.pending).map(row => row.entryId))
   assert.equal(ids.length, 5)
@@ -1426,6 +1430,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const notices = messages => messages.filter(row => row.source?.kind === 'plugin:soul-ledger-receipt')
   assert.deepEqual(requests.map(messages => notices(messages).length), [0, 0, 1, 1])
   const notice = notices(requests[2])[0]
+  assert.equal(requests[2].at(-2).source.kind, 'plugin:soul-ledger')
+  assert.equal(requests[2].at(-1), notice)
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
   assert.equal(requests[2].findLast(row => row.role === 'tool').content[0].text.trim(), 'saved')
   assert.deepEqual(requests[2].slice(0, requests[1].length), requests[1], '补充引用时保留已有请求前缀')
