@@ -513,8 +513,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
       return candidates.filter(row => evidenceRoot(row) && allowedSource(row))
     }
-    const boundary = memory === 'delegated' ? participant?.recordBoundary : undefined
-    const evidenceBoundary = evidence === 'delegated' ? participant?.evidenceBoundary ?? participant?.recordBoundary : undefined
+    const boundary = memory === 'delegated' && participant?.parent ? participant.recordBoundary ?? 0 : undefined
+    const evidenceBoundary = evidence === 'delegated' && participant?.parent ? participant.evidenceBoundary ?? participant.recordBoundary ?? 0 : undefined
     return { project, participant, local, allowedSource, authorized, authorizedRoot, histories, boundary, evidenceRoot, evidenceBoundary }
   }
   const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number) => {
@@ -1384,8 +1384,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       for (const path of new Set(next.projects?.map(row => row.path))) {
         try { await projects.prepare(path) } catch {}
       }
+      let migrated = false
+      for (const participant of next.participants ?? []) {
+        if (!participant.parent || participant.recordBoundary !== undefined) continue
+        participant.recordBoundary = value.records?.length ?? 0
+        migrated = true
+      }
       reconcile(value.directory, next)
-      if (next.records?.length !== value.records?.length) {
+      if (migrated || next.records?.length !== value.records?.length) {
         next.revision = revisionOf(randomUUID())
         await saveBinding(id, next)
       }

@@ -1220,8 +1220,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.ok((await lookup(priorSource, 'open_reference', restricted)).content)
   assert.equal((await lookup(priorDetail, 'soul_ledger', restricted)).entry.id, priorDetail.targetId)
   explicit.dispose()
+  const legacyChild = await delegate('prior-format')
+  const previousFormat = structuredClone(bindingsTable.get(bindingId))
+  const priorGrant = previousFormat.participants.find(row => row.sessionId === legacyChild.session.id)
+  delete priorGrant.recordBoundary
+  delete priorGrant.evidenceBoundary
+  delete priorGrant.evidenceGrants
+  await bindingsTable.put(bindingId, previousFormat)
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  assert.equal((await lookup(priorDetail, 'soul_ledger', legacyChild)).entry.id, priorDetail.targetId)
   await deliveryService.attached('alice', restricted, restricted.session.seq - 1)
   assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true)
   assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
@@ -1269,6 +1277,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const lateEntrySource = { reference: (await lookup(lateEntryQuery)).reference }
   assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', child)).isError, true)
   assert.equal((await runLookup(lateEntrySource, 'open_reference', child)).isError, true)
+  assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', legacyChild)).isError, true, '旧会话重开后不得扩展到同源新增记录')
+  assert.equal((await runLookup(lateEntrySource, 'open_reference', legacyChild)).isError, true)
   await interruptLearning(child, childResult.value.reference.entryId)
   const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
   handles.push(rewindHandle)
