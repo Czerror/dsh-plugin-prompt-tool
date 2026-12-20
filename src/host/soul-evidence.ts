@@ -3,7 +3,9 @@ import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.
 import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
 import { revisionOf } from './module-write.ts'
 
-interface EvidenceSelection { key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
+type SoulLevel = 'global' | 'delegated' | 'none'
+export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
+interface EvidenceSelection { search?: boolean; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
@@ -153,7 +155,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
     assert(key: string) {
       const scope = current().scopes.get(key)
       if (!scope) throw new Error('当前操作未准备该会话作用域')
-      return scope.sessionIds
+      return scope
     },
     reference(id: string, seq: number): Reference | undefined { return current().references.get(id)?.get(seq) },
     includes(id: string, seq: number): boolean { return current().selected.get(id)?.has(seq) ?? false },

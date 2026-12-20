@@ -1,3 +1,9 @@
+export const BUILTIN_ACTIVITY_STATES = {
+  'soul-overview': ['pending'],
+  'soul-assisted': ['backlog', 'preparing', 'generating', 'candidate', 'published', 'cancelled', 'failed', 'unavailable', 'missing-evidence'],
+  'soul-maintenance': ['idle', 'waiting', 'indexing', 'refreshing', 'deferred', 'done', 'failed', 'canceled'],
+} as const
+
 export type SessionActivityStatus =
   | 'running'
   | 'attention'
@@ -27,6 +33,8 @@ export interface SessionActivityNavigateTarget {
 }
 
 export interface SessionActivityItemSnapshot {
+  readonly state?: string
+  readonly value?: string
   readonly id: string
   readonly producerId: string
   readonly producerLabel?: string

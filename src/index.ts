@@ -7,6 +7,7 @@ import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './ru
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
+import { installRuleActivities } from './runtime/rule-activities.ts'
 import { installModuleCapabilities } from './runtime/capabilities/module-tool-providers.ts'
 import { installPreStepCoordinator } from './runtime/pre-step-coordinator.ts'
 import { installPersonaCapture } from './runtime/persona-registration.ts'
@@ -60,6 +61,7 @@ export function apply(ctx: Context): void {
     rebuild: refreshModuleRuntime,
   }
   const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
+  installRuleActivities(ctx, moduleToolHost.root, sessionActivities, id => assembly?.moduleIds(id) ?? [], sessionVariables)
   registerSettingsBridge(ctx, {
     knowledge,
     models: getModelsState,

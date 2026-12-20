@@ -1,4 +1,5 @@
 import { failureReason } from '../host/module-write.ts'
+import type { ActivityFact } from '../engine/session-activity.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   SessionActivityDetails,
@@ -11,6 +12,10 @@ import type {
 const MAX_SESSION_ACTIVITY_ITEMS = 64
 
 export interface SessionActivityProducerItem {
+  readonly state?: string
+  readonly activityId?: string
+  readonly value?: string
+  readonly exposeValue?: boolean
   readonly id: string
   readonly status: SessionActivityStatus
   readonly text: string
@@ -33,6 +38,7 @@ interface SessionActivityProducer {
 type SessionActivityListener = (event: SessionActivitySnapshotEvent) => void
 
 export interface SessionActivitiesService {
+  facts(sessionId: string, reader: string, modules: readonly string[], activities?: readonly string[]): ActivityFact[]
   registerProducer(producer: SessionActivityProducer): () => void
   snapshot(sessionId: string): SessionActivitySnapshotEvent
   subscribe(sessionId: string, listener: SessionActivityListener): () => void
@@ -117,6 +123,8 @@ function normalizeItem(
   return {
     id: encodeSessionActivityItemId(producer.id, item.id),
     producerId: producer.id,
+    ...(item.state === undefined ? {} : { state: item.state }),
+    ...(item.value === undefined ? {} : { value: item.value }),
     ...(producer.label === undefined ? {} : { producerLabel: producer.label }),
     status: item.status,
     text: item.text,
@@ -377,6 +385,23 @@ export function installSessionActivities(ctx: Context): SessionActivitiesService
 
   return {
     registerProducer,
+    facts(sessionId, reader, modules, activities) {
+      const facts: ActivityFact[] = []
+      for (const { producer } of producers.values()) {
+        if (activities?.length && producer.id !== 'module-activities' && !activities.includes(producer.id)) continue
+        for (const item of listItems(producer, sessionId)) {
+          const moduleId = item.navigate?.moduleId
+          if (!item.state || !moduleId || !modules.includes(moduleId)) continue
+          facts.push({
+            moduleId, activityId: item.activityId ?? producer.id, state: item.state, status: item.status,
+            name: item.details?.title ?? producer.label ?? producer.id,
+            label: item.details?.statusText ?? item.state,
+            ...(moduleId === reader || item.exposeValue ? { value: item.value } : {}),
+          })
+        }
+      }
+      return facts
+    },
     snapshot,
     subscribe,
     stop,

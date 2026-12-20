@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { appendFileSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { resolveLedgerPath } from './capability-resources.ts'
@@ -22,8 +22,8 @@ const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(mo
 interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
 
 function assertRevision(type: string, scope: string | undefined, target: LedgerRow | undefined): asserts target is LedgerRow {
-  if (!target || !isTraceable(target.type) || originOf(target)?.scope !== scope
-    || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或范围不匹配')
+  if (!target || !isTraceable(target.type) || !!originOf(target)?.scope !== !!scope
+    || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或账本来源不匹配')
 }
 
 function boundaryOf(moduleDir: string, content: string): Boundary | undefined {
@@ -204,6 +204,15 @@ function createLedgerIndex() {
 
 const ledgerIndex = createLedgerIndex()
 export const clearLedgerIndex = ledgerIndex.clear
+export function ledgerVersion(moduleDir: string) {
+  const path = resolveLedgerPath(moduleDir)
+  return JSON.stringify([path, ...[path, METADATA_PATH].map(file => {
+    const stat = lstatSync(join(moduleDir, file), { throwIfNoEntry: false, bigint: true })
+    if (!stat) return null
+    if (!stat.isFile()) throw new Error('账本版本不可用')
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)
+  })])
+}
 export function readLedgerIndex(moduleDir: string) {
   const { origins, fields } = ledgerIndex.acquire(moduleDir)
   return {

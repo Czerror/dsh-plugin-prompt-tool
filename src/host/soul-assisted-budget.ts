@@ -7,7 +7,7 @@ import { createTargetQueue } from '../shared/target-queue.ts'
 import { revisionOf } from './module-write.ts'
 
 export interface AssistedLimits { inputTarget: number; outputTokens: number; timeoutMs: number; sessionTokens: number; sessionMs: number; backlogTurns: number }
-const attempt = z.object({ id: z.string(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
+const attempt = z.object({ id: z.string(), sessionId: z.string().optional(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
 const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_assisted', version: 1, tables: { budgets: domainTable(budget) } })
 type AssistedBudget = z.infer<typeof budget>
@@ -53,13 +53,15 @@ export async function openAssistedBudget(facility: DomainFacility) {
         },
       }
     },
-    clearBacklog: (key: string) => mutate(key, value => { value.backlog = []; value.notified = false }),
-    reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits) => mutate(key, value => {
+    clearBacklog: (key: string) => table.get(revisionOf(key))?.backlog.length
+      ? mutate(key, value => { value.backlog = []; value.notified = false })
+      : Promise.resolve(),
+    reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits, sessionId?: string) => mutate(key, value => {
       if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少真实回合或合法估算')
       const tokens = value.attempts.reduce((sum, row) => sum + row.tokens, 0), elapsedMs = value.attempts.reduce((sum, row) => sum + row.elapsedMs, 0)
       if (value.stopped || value.attempts.some(row => row.message === message)) return { state: 'deferred' as const, reason: value.stopped ? '实际用量超限，后续辅助已停止' : '本根用户回合已消费一次辅助额度' }
       if (tokens + inputTokens + limits.outputTokens > limits.sessionTokens || elapsedMs + limits.timeoutMs > limits.sessionMs) return { state: 'deferred' as const, reason: '根会话累计预留预算不足' }
-      const row = { id: randomUUID(), message, state: 'reserved', tokens: inputTokens + limits.outputTokens, elapsedMs: limits.timeoutMs, estimated: true }
+      const row = { id: randomUUID(), ...(sessionId ? { sessionId } : {}), message, state: 'reserved', tokens: inputTokens + limits.outputTokens, elapsedMs: limits.timeoutMs, estimated: true }
       value.attempts.push(row)
       return { state: 'reserved' as const, id: row.id }
     }),

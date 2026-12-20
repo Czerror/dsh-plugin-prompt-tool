@@ -11,6 +11,7 @@ import { createScopePredicate, createSessionStatePredicate } from './session.ts'
 import { createPresetPredicate } from './preset.ts'
 import { createAnchorPredicate, ANCHOR_DEFAULTS, ANCHOR_FIELDS, ANCHOR_SUBJECTS } from './anchor.ts'
 import { createVariablePredicate, VARIABLE_DEFAULTS, VARIABLE_OPTIONS } from './variable.ts'
+import { createActivityPredicate, activityStatuses } from '../session-activity.ts'
 import { createManifestPredicate, createSoulPredicate } from './manifest.ts'
 import { createToolPredicate } from './tool.ts'
 import { withAvailableInput } from './availability.ts'
@@ -66,6 +67,10 @@ export const CONDITIONS = indexDefinitions<ConditionDefinition>('规则条件', 
   manifest: { factory: createManifestPredicate, fields: ['ok'], example: { ok: true }, dependencies: ['manifestCheck', 'moduleId'] },
   soul: { factory: createSoulPredicate, fields: ['pending'], example: { pending: true }, dependencies: ['soulReminder', 'moduleId'] },
   tool: { factory: createToolPredicate, fields: ['name'], example: { name: 'tool_name' }, dependencies: ['ctx'] },
+  activity: { factory: createActivityPredicate, fields: ['moduleId', 'activityId', 'state', 'status', 'match', 'op', 'value'],
+    example: { activityId: 'soul-assisted', state: 'backlog' }, defaults: { match: 'any' },
+    options: { status: activityStatuses, match: ['any', 'all', 'none'], op: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte'] },
+    dependencies: ['ctx', 'moduleId'] },
 }))
 export const PREDICATE_FACTORIES = Object.freeze(Object.fromEntries(Object.entries(CONDITIONS).map(([id, entry]) => [id, entry.factory])))
 export const PREDICATE_EXAMPLES = Object.fromEntries(Object.entries(CONDITIONS).map(([id, entry]) => [id, entry.example]))

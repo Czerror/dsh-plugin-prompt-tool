@@ -14,6 +14,8 @@ import { prepareInstructionPolicy } from './instruction-policy.ts'
 import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
+import { permissionFields, validateSoulPermissions } from '../soul-permissions.ts'
+import { activityStatuses, prepareActivity } from '../session-activity.ts'
 import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
 
 const initialControl = hostControlEditorMeta().find(item => item.scope === 'agent' && item.default)!
@@ -202,6 +204,24 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     degrade: ACTION_DEGRADE.exposeAll,
     timing: '仅在当前真实 Agent 的官方指令消息中关闭声明的既有 fileId；持久策略与原文件不变。',
     note: '只叠加关闭贡献或转换准确导语，不提供强制开启或正文复制；身份与分段无法确认时原样放行。',
+  },
+  activity: {
+    example: { operation: 'set', activityId: 'progress', state: 'pending', status: 'attention' },
+    prepare: prepareActivity, stages: ['pre-step'] as const, title: '会话活动',
+    fields: ['operation', 'activityId', 'state', 'name', 'label', 'status', 'scope', 'variable', 'variableScope', 'op', 'value', 'exposeValue'],
+    options: { operation: ['set', 'clear'], scope: ['global', 'session'], op: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'present'], status: activityStatuses, variableScope: ['module', 'global', 'session'] },
+    events: ['agent/pre-step'], phase: 'after-next', services: [], degrade: ACTION_DEGRADE.keep,
+    timing: '下一步获准时更新所属模块的活动，按变量变化刷新显示。',
+    note: '同一活动可保留多个状态。全局绑定适用于启用了此模块的会话，引用其他模块的值需来源明确开放。',
+  },
+  'soul-permissions': {
+    example: { append: false },
+    validate: validateSoulPermissions, stages: ['soul-permissions'] as const,
+    title: 'Soul 权限', fields: [...permissionFields],
+    events: ['system-prompt/assemble'], phase: 'before-assemble',
+    services: [], degrade: ACTION_DEGRADE.keep,
+    timing: '按当前 Agent 和来源模块核对每次访问，主会话与子代理独立判断。',
+    note: '未设置的字段沿用默认权限。多条规则命中同一字段时取限制更严的值。',
   },
 }))
 

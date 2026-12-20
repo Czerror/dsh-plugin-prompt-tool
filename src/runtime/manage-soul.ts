@@ -7,6 +7,7 @@ import { markSoulState, readSoulState } from '../host/soul-state.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
+import { captureSoulPermissions } from './soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { SOUL_SELF_SERVICE } from '../engine/service-names.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -26,7 +27,7 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulState,
     description: [
-      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。绑定后看 knowledge.continuity 的项目、启用和参与状态，需用户操作时转达 guidance。',
+      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。绑定后看 knowledge.continuity 的全局启用状态，需用户操作时转达 guidance。',
       'check 只读诊断。仅知识库未绑定时可用 includeUpgrade=true 查看完整升级候选。',
       'mark 用 text 记录短状态，expectedRevision 取 status 返回的 revision，无版本时传 null。记录时间不代表实际活动时间，也不关闭账本事项。',
       'consolidate 在阶段结束时提交 text 和 refs，expectedRevision 取生成前的 knowledge.consolidationRevision。refs 至少包含一条待整理正式记录的 entryId，可补充已授权来源或已发布摘要。本次 refs 未含待整理条目时返回 no-work。只整理新增材料，不额外调用模型。published 表示已生效，candidate 仅表示已保存。',
@@ -66,14 +67,17 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       exec.signal.throwIfAborted()
       const target = host.target(exec, args.moduleId), sessionId = exec.agent?.session.id
       if (!sessionId) throw new Error('Soul状态缺少实际会话身份')
+      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
       if (args.action === 'learn') {
+        if (permissions.learn === 'deny') throw new Error('未获准提交学习')
         const owner = knowledge?.()
         if (!owner) throw new Error('知识库持久状态不可用')
         const assertAuthorized = () => {
           exec.signal.throwIfAborted()
+          verify()
           if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('学习来源或会话已变化')
         }
-        const learning = await owner.learn(target.dir, sessionId, { text: args.text as string, layer: args.layer as string, ref: args.ref as string, expectedRevision: args.expectedRevision as string, ...(args.refs === undefined ? {} : { refs: args.refs as string[] }), ...(args.assessment === undefined ? {} : { assessment: args.assessment as Parameters<SoulKnowledgeOwner['learn']>[2]['assessment'] }), ...(args.basis === undefined ? {} : { basis: args.basis as string }), ...(args.previous === undefined ? {} : { previous: args.previous as string }) }, exec.signal, assertAuthorized)
+        const learning = await owner.learn(target.dir, sessionId, { text: args.text as string, layer: args.layer as string, ref: args.ref as string, expectedRevision: args.expectedRevision as string, ...(args.refs === undefined ? {} : { refs: args.refs as string[] }), ...(args.assessment === undefined ? {} : { assessment: args.assessment as Parameters<SoulKnowledgeOwner['learn']>[2]['assessment'] }), ...(args.basis === undefined ? {} : { basis: args.basis as string }), ...(args.previous === undefined ? {} : { previous: args.previous as string }) }, exec.signal, assertAuthorized, permissions)
         return { sessionId, learning: learning as Observation }
       }
       if (args.layer !== undefined || args.ref !== undefined || args.previous !== undefined || args.basis !== undefined || args.assessment !== undefined) throw new Error('只有learn接受学习字段')
@@ -84,19 +88,23 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       }
       if (args.refs !== undefined && args.action !== 'consolidate') throw new Error('refs 仅限学习或整理')
       if (args.action === 'consolidate') {
+        if (!permissions.consolidate) throw new Error('未获准直接整理')
         const owner = knowledge?.()
         if (!owner) throw new Error('知识库持久状态不可用')
         const assertAuthorized = () => {
           exec.signal.throwIfAborted()
+          verify()
           if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('整理来源或会话已变化')
         }
-        const publication = await owner.consolidate(target.dir, sessionId, { text: args.text as string, refs: args.refs as string[], expectedRevision: args.expectedRevision as string }, exec.signal, assertAuthorized)
+        const publication = await owner.consolidate(target.dir, sessionId, { text: args.text as string, refs: args.refs as string[], expectedRevision: args.expectedRevision as string }, exec.signal, assertAuthorized, permissions)
         return { sessionId, publication: publication as Observation }
       }
       if (args.action === 'mark') {
+        if (!permissions.append) throw new Error('未获准标记状态')
         const owner = sessionOwner()
         const assertAuthorized = () => {
           exec.signal.throwIfAborted()
+          verify()
           if (sessionOwner() !== owner) throw new Error('会话变量来源已变化')
           if (host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('Soul状态来源或会话已变化')
           if (!readModuleVariables(target.dir).enabled) throw new Error('模块变量已关闭，不能写入mark')
@@ -110,6 +118,9 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       if (args.action !== 'status' && args.action !== 'check') throw new Error('Soul状态action无效')
       if (args.text !== undefined || args.expectedRevision !== undefined) throw new Error('Soul状态读取不接受写入字段')
       const assertUpgradeAllowed = () => {
+        verify()
+        if (!permissions.overview) throw new Error('未获准读取 Soul 状态')
+        if (args.includeUpgrade && permissions.memory !== 'global') throw new Error('未获准读取完整升级候选')
         if (!args.includeUpgrade || !knowledge) return
         const owner = knowledge()
         if (!owner || owner.status(target.dir).state !== 'unbound') throw new Error('受控知识库已接入或授权不可用，模型不能展开完整升级正文；请使用用户升级入口')
@@ -121,13 +132,15 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       if (host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('Soul状态来源或会话已变化')
       const owner = knowledge?.(), access = owner?.status(target.dir, sessionId)
       const read = () => {
+        verify()
         const { binding, ...summary } = access ?? { state: 'unavailable', reason: '知识库持久状态不可用' }
-        const recording = access?.state === 'bound' ? owner!.recording(target.dir, sessionId) : { persisted: 0, pending: 0, derivedFailed: 0 }
+        const recording = access?.state === 'bound' ? { ...owner!.recording(target.dir, sessionId), pending: owner!.pendingCount(target.dir) ?? 0 } : { persisted: 0, pending: 0, derivedFailed: 0 }
         const assistedConsolidation = exec.agent && assisted?.assistedStatus?.(target.id, exec.agent) as Observation
-        return { sessionId, ...readSoulState(target.dir, sessionId, sessionOwner()), knowledge: binding ? { ...summary, revision: binding.revision } : summary, recording,
+        const state = readSoulState(target.dir, sessionId, sessionOwner())
+        return { sessionId, revision: state.revision, mark: permissions.memory === 'none' ? null : state.mark, knowledge: binding ? { ...summary, revision: binding.revision } : summary, recording,
           ...(assistedConsolidation === undefined ? {} : { assistedConsolidation }), ...(observation === undefined ? {} : { observation }) }
       }
-      return access?.state === 'bound' ? owner!.withProject([{ directory: target.dir, sessionId }], exec.signal, read) : read()
+      return access?.state === 'bound' ? owner!.withProject([{ directory: target.dir, sessionId, permissions }], exec.signal, read) : read()
     },
   })))
   return () => { void fiber.dispose() }

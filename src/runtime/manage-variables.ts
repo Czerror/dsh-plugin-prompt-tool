@@ -7,6 +7,7 @@ import { assertVariableValues } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
+import { assertMarkWritable, visibleSessionVariables } from './module-variable-adapter.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 
 export function registerManageVariablesTool(ctx: Context, host: Pick<ModuleToolHost, 'target'>, sessions?: () => SessionVariableOwner | undefined): () => void {
@@ -63,6 +64,7 @@ export function registerManageVariablesTool(ctx: Context, host: Pick<ModuleToolH
           exec.signal.throwIfAborted()
           if (sessions?.() !== owner || exec.agent?.session.id !== sessionId || host.target(exec, args.moduleId).dir !== target.dir) throw new ModuleWriteError('会话变量来源或身份已变化')
           if (!readModuleVariables(target.dir).enabled) throw new ModuleWriteError('变量求值已关闭')
+          if (args.key === 'soul.mark') assertMarkWritable(target.id, exec.agent!)
         }
         const result = writing ? await owner.edit(target.dir, sessionId, {
           changes: { [args.key!]: args.action === 'delete' ? null : args.value! }, expectedRevision: expectedRevision!, expectedDependencies,
@@ -71,8 +73,9 @@ export function registerManageVariablesTool(ctx: Context, host: Pick<ModuleToolH
           try { assertAuthorized() }
           catch { return { moduleId: target.id, scope: args.scope, revisions: { ...state.revisions, session: result.revision }, enabled: false, persisted: true, publicationSuppressed: true } }
         }
-        const current = state, variables = { ...current.effective, ...result.variables }
-        const source = (key: string): 'session' | 'module' | 'global' | null => Object.hasOwn(result.variables, key) ? 'session'
+        const session = visibleSessionVariables(result.variables, target.id, exec.agent!)
+        const current = state, variables = { ...current.effective, ...session }
+        const source = (key: string): 'session' | 'module' | 'global' | null => Object.hasOwn(session, key) ? 'session'
           : Object.hasOwn(current.module, key) ? 'module' : Object.hasOwn(current.global, key) ? 'global' : null
         return { moduleId: target.id, scope: args.scope, revisions: { ...current.revisions, session: result.revision }, enabled: current.enabled,
           ...(args.action === 'list' ? { variables, sources: Object.fromEntries(Object.keys(variables).map(key => [key, source(key)])) }

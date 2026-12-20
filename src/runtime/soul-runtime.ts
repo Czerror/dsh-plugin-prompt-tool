@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText } from './soul-delivery.ts'
 import { revisionOf as digest, namedRuleFileStamp } from '../host/module-write.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
@@ -27,10 +28,12 @@ import { createSoulReminder } from './soul-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
-import { loadKnowledgeSession } from './soul-knowledge.ts'
+import { visibleSessionVariables } from './module-variable-adapter.ts'
+import { soulPermissions } from '../engine/soul-permissions.ts'
+import { captureSoulPermissions, loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
-import type { SessionActivitiesService } from './session-activities.ts'
+import type { SessionActivitiesService, SessionActivityProducerItem } from './session-activities.ts'
 import { SESSION_ACTIVITIES_SERVICE, SOUL_MAINTENANCE_SERVICE, SOUL_SELF_SERVICE, toolServiceName } from '../engine/service-names.ts'
 
 export interface SoulRuntimeHooks {
@@ -61,20 +64,24 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const withProject = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
     const owner = knowledge?.()
     if (knowledge && !owner) throw new Error('学习授权持久状态不可用')
-    const scopes = ids.map(id => ({ directory: source(id, agent, signal), sessionId: agent.session.id })).filter(scope => owner?.bindingState(scope.directory) !== 'unbound')
+    const scopes = ids.map(id => ({ directory: source(id, agent, signal), sessionId: agent.session.id, ...captureSoulPermissions(agent, id) })).filter(scope => owner?.bindingState(scope.directory) !== 'unbound')
     const consume = () => {
       if (knowledge?.() !== owner) throw new Error('学习持久状态已变化')
+      for (const scope of scopes) scope.verify()
       for (const id of ids) source(id, agent, signal)
       return callback()
     }
     return owner && scopes.length ? owner.withProject(scopes, signal, consume) : consume()
   }
+  let watchOverview: ((owner: SoulKnowledgeOwner | undefined) => void) | undefined
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
+    watchOverview?.(owner)
     if (!owner || owner.bindingState(dir) === 'unbound') return
     const { origin, parentSession, cwd, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
+    if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
     if (parentId) {
       const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
       const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
@@ -157,6 +164,39 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
     scope.effect(() => activities.registerProducer(assisted.producer))
     scope.effect(() => activities.registerProducer(maintenance.producer))
+    scope.effect(() => activities.registerProducer({
+      id: 'soul-overview',
+      label: 'Soul 待整理',
+      list(sessionId) {
+        const agent = (ctx.get('agents') as { get(id: string): Agent | undefined } | undefined)?.get(sessionId)
+        const owner = knowledge?.()
+        watchOverview?.(owner)
+        const items: SessionActivityProducerItem[] = []
+        if (!agent || !owner) return items
+        for (const id of moduleIds(agent.id)) {
+          if (!owner.hasOverview(id) || !soulPermissions(agent, id).overview) continue
+          try {
+            const pending = owner.pendingCount(join(host.root, id))
+            if (pending !== undefined) items.push({
+              id, state: 'pending', value: String(pending), exposeValue: true, status: 'inactive',
+              text: `Soul 待整理 ${pending} 条 · ${id}`, navigate: { kind: 'workbench', moduleId: id },
+            })
+          } catch {}
+        }
+        return items
+      },
+      subscribe(notify) {
+        let current: SoulKnowledgeOwner | undefined, release: (() => void) | undefined
+        watchOverview = owner => {
+          if (current === owner) return
+          release?.()
+          current = owner
+          release = owner?.onOverviewChange(notify)
+        }
+        watchOverview(knowledge?.())
+        return () => { release?.(); watchOverview = undefined }
+      },
+    }))
   })
   const legacyAllowed = (dir: string): boolean => {
     if (!knowledge) return true
@@ -166,7 +206,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const reminder = createSoulReminder((id, agent) => {
     const dir = source(id, agent as Agent)
-    if (!legacyAllowed(dir)) throw new Error('旧账本待归类，停止自动提醒贡献')
+    if (soulPermissions(agent as Agent, id).memory !== 'global' || !legacyAllowed(dir)) throw new Error('当前账本不可用于自动提醒')
     return readSoulLedgerProjection(dir)
   })
   const pressure = (dir: string, agent: Agent): SoulPressure | { state: 'disabled' } | { state: 'unknown'; reason: string } => {
@@ -180,7 +220,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const status = (id: string, agent: Agent) => {
     const dir = source(id, agent), ledger = readSoulLedgerProjection(dir), state = readSoulState(dir, agent.session.id, sessionOwner())
     return { clock: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      sessionId: agent.session.id, revision: state.revision, mark: state.mark ? { ...state.mark } : null, activityAt: activityOf(agent),
+      sessionId: agent.session.id, revision: state.revision, mark: state.mark && soulPermissions(agent, id).memory !== 'none' ? { ...state.mark } : null, activityAt: activityOf(agent),
       ledger: { total: ledger.total, open: ledger.open, pendingReview: ledger.pendingReview, initialized: ledger.initialized, pendingVersion: ledger.pendingVersion },
       index: { ...retrieval.status(agent, id) }, pressure: pressure(dir, agent),
       renderedAt: rendered.get(keyOf(id, agent))?.at ?? null, deliveredAt: delivered.get(keyOf(id, agent)) ?? null }
@@ -199,7 +239,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (key === 'clock.timeZone') return Intl.DateTimeFormat().resolvedOptions().timeZone
     if (key.startsWith('soul.')) {
       if (key === 'soul.learning') return legacyAllowed(dir) ? undefined : confirmedLearning(dir, agent).map(row => row.text).join('\n')
-      if (!legacyAllowed(dir)) return undefined
+      if (!legacyAllowed(dir) || soulPermissions(agent, id).memory !== 'global') return undefined
       if (key === 'soul.mark' || key === 'soul.markAt') {
         const mark = readSoulState(dir, agent.session.id, sessionOwner()).mark
         return key === 'soul.mark' ? mark?.text : mark?.recordedAt
@@ -226,7 +266,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const snapshot = readModuleVariables(dir)
     if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text
     const session = sessionOwner().read(dir, agent.session.id)
-    return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
+    return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: visibleSessionVariables(session.variables, id, agent),
       session: agent.session, readOnly: true, sourceId: `${id}:self`, readRuntime: key => readValue(id, key, agent, signal) }).text
   }
   const selfTemplate = (dir: string, id: string, agent: Agent, persona: string, signal?: AbortSignal) => (source: string) => {
@@ -260,7 +300,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
       const facts: Array<{ id: string; text: string }> = []
       const state = readSoulState(dir, agent.session.id, sessionOwner())
-      if (state.mark) facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
+      if (state.mark && soulPermissions(agent, id).memory !== 'none') facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
       const water = pressure(dir, agent)
       if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
       const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, persona, signal))
@@ -285,15 +325,16 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
         const state = readSoulState(dir, agent.session.id, sessionOwner())
         const water = pressure(dir, agent)
-        const assistedState = assisted.status(id, agent)
+        const permissions = soulPermissions(agent, id)
+        const assistedState = permissions.overview ? assisted.status(id, agent) : {}
         const learning = confirmedLearning(dir, agent).map(row => ({ text: `- ${row.text}`, protected: true }))
         const text = renderSoulSelf(dir, agent, signal, budget, undefined, [
-          `- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`,
+          ...(permissions.memory === 'none' ? [] : [`- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`]),
           ...(typeof assistedState.notice === 'string' ? [`- 整理提示：${assistedState.notice}`] : []),
           ...(water.state === 'disabled' ? [] : [water.state === 'known'
             ? `- 上下文水位：${water.guidance}。此为提示，不自动压缩。`
             : `- 上下文水位：未知；${water.reason}`]),
-        ], selfTemplate(dir, id, agent, persona, signal), legacyAllowed(dir), learning)
+        ], selfTemplate(dir, id, agent, persona, signal), legacyAllowed(dir) && permissions.memory === 'global', learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
         const key = keyOf(id, agent), candidates = [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16)
@@ -311,7 +352,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
         const operations = added?.get(id)
-        if (operations?.size && ['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')
+        if (operations?.size && soulPermissions(agent, id).autoAssist && ['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')
           && readModuleFacts(source(id, agent)).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }

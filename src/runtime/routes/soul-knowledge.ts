@@ -14,6 +14,7 @@ const request = z.discriminatedUnion('action', [
   change.extend({ action: z.literal('bind'), root: directory }),
   change.extend({ action: z.literal('project'), projectDirectory: directory }),
   change.extend({ action: z.literal('disable') }),
+  change.extend({ action: z.literal('enable') }),
 ])
 
 export function registerSoulKnowledge(runtime: BridgeRuntime) {

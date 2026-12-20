@@ -4,6 +4,26 @@ import { openSoulKnowledge } from '../host/soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { isProtectedDataPath } from '../host/capability-resources.ts'
+import { permissionFields, soulPermissions } from '../engine/soul-permissions.ts'
+
+export function captureSoulPermissions(agent: Agent | undefined, moduleId: string) {
+  if (!agent) throw new Error('Soul 权限需要真实会话')
+  const permissions = soulPermissions(agent, moduleId)
+  const verify = () => {
+    const latest = soulPermissions(agent, moduleId)
+    if (permissionFields.some(field => latest[field] !== permissions[field])) throw new Error('Soul 权限已变化，请重新操作')
+  }
+  return { permissions, verify }
+}
+
+export function assertSoulFileAccess(agent: Agent | undefined, moduleId: string, path: string) {
+  const local = path.replaceAll('\\', '/').toLowerCase()
+  if ((isProtectedDataPath(local) || local === 'data/.soul/self.md') && (!agent || soulPermissions(agent, moduleId).memory !== 'global')) {
+    throw new Error('未获准读取完整账本或 SELF 快照')
+  }
+}
 
 const MAX_KNOWLEDGE_EVENTS = 100000
 const MAX_KNOWLEDGE_BYTES = 32 * 1024 * 1024

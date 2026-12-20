@@ -4,6 +4,7 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 import { appendModuleLine, readModuleFile } from '../host/module-files.ts'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
+import { assertSoulFileAccess, captureSoulPermissions } from './soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
 
@@ -41,15 +42,18 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
           const read = () => {
             exec.signal?.throwIfAborted()
             if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('模块文件读取来源或会话已变化')
+            assertSoulFileAccess(exec.agent, target.id, args.path)
             owner?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }), sessionId)
             return readModuleFile(target.dir, args.path)
           }
           if (!owner || owner.bindingState(target.dir) === 'unbound') return read()
-          const scope = { directory: target.dir, sessionId: sessionId ?? '' }
+          const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
+          const scope = { directory: target.dir, sessionId: sessionId ?? '', permissions }
+          const authorizedRead = () => { verify(); return read() }
           const sessionIds = owner.fileEvidence(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
           return sessionIds.length
-            ? owner.withEvidence([{ ...scope, sessionIds }], exec.signal, read)
-            : owner.withProject([scope], exec.signal, read)
+            ? owner.withEvidence([{ ...scope, sessionIds }], exec.signal, authorizedRead)
+            : owner.withProject([scope], exec.signal, authorizedRead)
         },
       })),
       toolsCtx.tools.register(defineTool({

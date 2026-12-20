@@ -5,6 +5,7 @@ import { scopeOf } from '@deepseek-ai/dsh-scope'
 import type { AgentAssemblyOptions } from '../agent-assembly.ts'
 import type { RuleDiagnosticsLedger } from '../rule-diagnostics.ts'
 import { createRuleRuntime } from '../../engine/rule-runtime.ts'
+import { RULE_ACTIVITIES, activityRuntimeValue, type RuleActivities } from '../../engine/session-activity.ts'
 import { ensureProgramRoot } from '../../engine/tool-registry-root.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.ts'
 import { loadStandingMountFor } from '../../engine/conditions/index.ts'
@@ -59,7 +60,9 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   }
   const variableStore = createModuleVariableAdapter(options.moduleRoot, {
     sessionVariables: options.sessionVariables,
-    runtimeValue: (id, key, agent, signal) => soul()?.readValue(id, key, agent, signal),
+    runtimeValue: (id, key, agent, signal) => key.startsWith('activity.')
+      ? activityRuntimeValue(ctx.get(RULE_ACTIVITIES) as RuleActivities | undefined, id, agent.session.id, key)
+      : soul()?.readValue(id, key, agent, signal),
   })
   const manifestCheck = ctx.get(MANIFEST_CHECK_SERVICE)
   const recoveryState = createGenerationRecoveryState(join(dirname(options.moduleRoot), 'generation-recovery'))
