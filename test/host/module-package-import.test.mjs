@@ -244,14 +244,8 @@ test('世界书递归开关在实际安装和混合导入后按来源生效', as
   assert.ok(mixed.report.diagnostics.some(row => row.field === 'recursive_scanning'))
 })
 
-test('世界书按展开正文递归，只有获准投递的会话变量按配套名单共享', async t => {
-  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
-  const { prepareAssembly } = await import('../../src/runtime/capabilities/prepare-module.ts')
-  const { openSessionVariables, subscribeSessionVariables } = await import('../../src/host/session-variables.ts')
-  const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
-  const { readModuleVariables, editModuleVariables } = await import('../../src/host/module-variables.ts')
-  const { runPreStepBatch } = await import('../../src/engine/executor.ts')
-  const { createEpochPromotion } = await import('../../src/engine/compaction-epoch.ts')
+async function sessionVariables(t) {
+  const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const ctx = new Context()
   const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
   const load = name => import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-' + name)).href)
@@ -263,9 +257,22 @@ test('世界书按展开正文递归，只有获准投递的会话变量按配�
   await ctx.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
   await ctx.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
   const owner = await openSessionVariables(ctx.storageDomain)
+  t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
+  return { ctx, owner }
+}
+
+test('世界书按展开正文递归，只有获准投递的会话变量按配套名单共享', async t => {
+  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
+  const { prepareAssembly } = await import('../../src/runtime/capabilities/prepare-module.ts')
+  const { subscribeSessionVariables } = await import('../../src/host/session-variables.ts')
+  const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
+  const { readModuleVariables, editModuleVariables } = await import('../../src/host/module-variables.ts')
+  const { runPreStepBatch } = await import('../../src/engine/executor.ts')
+  const { createEpochPromotion } = await import('../../src/engine/compaction-epoch.ts')
+  const { ctx, owner } = await sessionVariables(t)
   let writes = 0
   const unsubscribe = subscribeSessionVariables(() => { writes++ })
-  t.after(async () => { unsubscribe(); await owner.dispose(); await ctx.fiber.dispose() })
+  t.after(unsubscribe)
   const book = JSON.stringify({ recursive_scanning: true, token_budget: 50, entries: [
     { id: 1, keys: ['{{runtime.get::key}}'], content: '{{incvar::counter}}{{runtime.get::body}}:{{session.get::old}}:{{getglobalvar::counter}}:{{getvar::old}}', role: 1, order: 100 },
     { id: 2, keys: ['finish'], content: '{{getvar::counter}}', role: 1, order: 200 },
@@ -313,6 +320,51 @@ test('世界书按展开正文递归，只有获准投递的会话变量按配�
   assert.deepEqual(owner.read(reader, 's').variables, { counter: '1' })
   group(writer, null)
   assert.deepEqual(owner.read(writer, 's').variables, { 'soul.mark': 'private' })
+})
+
+test('世界书按投递顺序读取开场白写入的值，外层过滤剔除的消息不写变量', async t => {
+  const { createDetachedSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
+  const { createScope, scopeTarget } = await import('@deepseek-ai/dsh-scope')
+  const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
+  const { createRuleRuntime } = await import('../../src/engine/rule-runtime.ts')
+  const { compileRules } = await import('../../src/engine/rule-spec.ts')
+  const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
+  const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
+  const { ctx, owner } = await sessionVariables(t)
+  const files = [{ path: 'greeting.json', content: JSON.stringify({
+    first_mes: '{{setvar::x::new}}开场',
+    character_book: { recursive_scanning: true, token_budget: 100, entries: [
+      { id: 1, constant: true, content: '值={{getvar::x}}', role: 1 },
+      { id: 2, constant: true, content: '{{getvar::x}}', role: 1 },
+      { id: 3, constant: true, content: '次数={{incvar::count}}', role: 1 },
+    ] },
+  }) }]
+  const preview = moduleImportPreview(PRESETS, files, {})
+  const { id } = await installModulePackage(PRESETS, files, { expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision })
+  const { rules, configOrder, contextActivationRecursive } = preview.prepared.spec
+  const variableStore = createModuleVariableAdapter(PRESETS, { sessionVariables: () => owner })
+  for (const coordinated of [false, true]) {
+    if (coordinated) installPreStepCoordinator(ctx)
+    const session = await createDetachedSession(ctx, { id: 'greeting-' + coordinated })
+    session.append('turn/start', { turn: 1 })
+    const agent = { id: session.id, session, status: 'running', options: {} }
+    agent.ctx = createScope(ctx, agent, {}).ctx
+    const runtime = createRuleRuntime(agent.ctx, { agent, variableStore })
+    const messages = [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }]
+    const run = async options => {
+      const filter = { id: 'filter', then: [{ id: 'keep', kind: 'pre-step-filter', waterfallPosition: 'outermost', channelOrder: 1000, ...options }] }
+      runtime.replace([{ moduleId: id, rules: compileRules([...rules, filter], { moduleId: id, configOrder, contextActivationRecursive }) }])
+      const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step',
+        { agent, messages, signal: new AbortController().signal }, async () => ({ kind: 'enter', messages }))
+      return result.messages.flatMap(message => message.content.map(block => block.text))
+    }
+    try {
+      assert.deepEqual(await run({ sources: ['user'] }), ['hello'])
+      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, {})
+      assert.deepEqual(await run({ blockKinds: ['skill-catalog'] }), ['开场', '值=new', 'new', '次数=1', 'hello'])
+      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, { x: 'new', count: '1' })
+    } finally { runtime.dispose() }
+  }
 })
 
 test('旧原生角色片段按已保存的层设置装配能力', async () => {
