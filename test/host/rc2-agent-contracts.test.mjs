@@ -8,6 +8,11 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
+import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { compileRules } from '../../src/engine/rule-spec.ts'
 import { createRuleRuntime } from '../../src/engine/rule-runtime.ts'
 import { delegationLimitsStatus } from '../../src/engine/delegation-limits.ts'
@@ -119,6 +124,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   let modelCalls = 0
   const auxiliary = []
   const primaryRequests = []
+  const programs = []
   let heldAuxiliary = false, omitUsage = false
   class Model extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id } }
@@ -126,6 +132,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       modelCalls++
       if (request.purpose) auxiliary.push(request)
       else primaryRequests.push(structuredClone(request.messages))
+      if (!request.purpose && programs.length) {
+        const code = programs.shift()
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'record-' + modelCalls, name: 'run_code', arguments: JSON.stringify({ code, description: 'record facts' }) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
       if (request.purpose && heldAuxiliary) await new Promise((_, reject) => {
         if (request.signal.aborted) reject(request.signal.reason)
         else request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true })
@@ -191,6 +204,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const excluded = new Set()
   const activities = installSessionActivities(root)
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
+  const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
+  const coordinator = installPreStepCoordinator(root)
   installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
   registerManageSoulTool(root, host, undefined, () => variables, () => owner)
@@ -1388,6 +1403,38 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await publish([b], '新决定的摘要')
   await lookup({ action: 'append', type: 'invalidate', targetId: b, text: '作废', ref: 'fixture' })
   assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
+  for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
+  await root.plugin(SandboxPolicyService, { workspaceRoot: home })
+  await root.plugin(NodePtcRuntime, { executionMode: 'persistent-in-memory', scriptPersistence: false })
+  await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
+    const registry = new PtcToolRegistry(ctx, { name: 'run_code', runtime: ctx.ptcRuntime })
+    registry.register(ctx.tools.get('soul_ledger', agent))
+    ctx.tools.include(registry)
+  } })
+  const { createPromptConfigs } = await import('../../src/engine/schema.ts')
+  const removeGuide = coordinator.registerPreset('ledger-guide', {
+    sourceId: 'ledger-guide', ctx: root,
+    configs: createPromptConfigs([{ id: 'soul-ledger', position: 'after-all', text: '普通账本提示', dedupe: 'none' }]),
+  })
+  const recordTurn = createUserMessage({ content: [{ type: 'text', text: '记录进展' }], source: { kind: 'user' } })
+  const append = 'await tools.soul_ledger({moduleId:"alice",action:"append",type:"fact",text})'
+  programs.push(`const text="visible"; inspect((${append}).reference.entryId)`,
+    `for (const text of ["one","two","three"]) ${append}; inspect("saved")`, `const text="later"; ${append}; inspect("saved")`)
+  const start = primaryRequests.length
+  await send(recordTurn)
+  removeGuide()
+  const ids = await owner.withProject([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id)
+    .filter(row => row.rootMessageId === recordTurn.id && row.pending).map(row => row.entryId))
+  assert.equal(ids.length, 5)
+  const requests = primaryRequests.slice(start)
+  const notices = messages => messages.filter(row => row.source?.kind === 'plugin:soul-ledger-receipt')
+  assert.deepEqual(requests.map(messages => notices(messages).length), [0, 0, 1, 1])
+  const notice = notices(requests[2])[0]
+  assert.equal(requests[2].at(-2).source.kind, 'plugin:soul-ledger')
+  assert.equal(requests[2].at(-1), notice)
+  assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
+  assert.equal(requests[2].findLast(row => row.role === 'tool').content[0].text.trim(), 'saved')
+  assert.deepEqual(requests[2].slice(0, requests[1].length), requests[1], '补充引用时保留已有请求前缀')
   const autoTurn = async turn => {
     agent.session.append('turn/start', { turn })
     assert.equal((await call('auto-' + turn)).isError, false)
