@@ -30,6 +30,7 @@ export interface ModuleSpec {
   customTools?: unknown[]
   /** @deprecated */
   triggers?: unknown[]
+  variableGroup?: string
   variablesEnabled?: boolean
   contextActivationRecursive?: boolean
   /** @deprecated */

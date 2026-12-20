@@ -181,7 +181,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const id = 'roundtrip-source', dir = fixture(id)
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'PACKAGED TEMPLATE')
-  const spec = source(id, { rules: [{
+  const spec = source(id, { variableGroup: 'partner,roundtrip-source', rules: [{
     ...rule('hello', 'TOP'), if: { scope: { audience: 'main' } },
     then: [...rule('hello', 'TOP').then, { id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }],
     else: [{ if: { scope: { audience: 'subagent' } }, then: [{ id: 'nested', kind: 'inject-text', config: { templateFile: './assets/notice.txt' } }],
@@ -217,6 +217,8 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const copiedRoot = readFileSync(join(moduleRoot, copy.id, 'module.yml'), 'utf8')
   assert.match(copiedRoot, /EXTERNAL/)
   assert.equal(parse(copiedRoot).id, copy.id)
+  assert.equal(parse(copiedRoot).variableGroup, undefined)
+  assert.equal(loadValidatedModuleDefinition(dir).variableGroup, spec.variableGroup)
   const copiedDefinition = await exportModulePackage(moduleRoot, { id: copy.id, mode: 'definition' })
   assert.match(copiedDefinition.content, /EXTERNAL/)
   assert.equal(readFileSync(join(moduleRoot, copy.id, 'memory.md'), 'utf8'), 'PRIVATE MEMORY')
@@ -255,6 +257,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     assert.equal(parse(installedRoot).id, id)
     assert.match(installedRoot, /EXTERNAL/)
     const restored = loadValidatedModuleDefinition(copied)
+    assert.equal(restored.variableGroup, undefined)
     assert.equal(restored.rules[0].id, 'hello')
     assert.deepEqual(restored.rules[0].then, spec.rules[0].then)
     assert.deepEqual(restored.rules[0].else, spec.rules[0].else)

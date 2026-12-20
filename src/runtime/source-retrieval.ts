@@ -7,6 +7,7 @@ import type { ModuleToolHost } from './module-tool-target.ts'
 import { createModuleRetrieval, isRetrievalUserEvent, retrievalEventRevision } from '../host/module-retrieval.ts'
 import type { LoadRetrievalSession, RetrievalReference } from '../host/module-retrieval.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
+import { assertSoulFileAccess, captureSoulPermissions } from './soul-knowledge.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import { resolveModuleReadPath } from '../host/module-file-path.ts'
 import { importHostPackage } from '../engine/host-package.ts'
@@ -104,12 +105,18 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
-          record: bound ? (id: string) => owner.records(current.dir, agent.session.id).find(row => row.entryId === id) : undefined,
+          record: bound ? (id: string) => owner.evidenceRecord(current.dir, agent.session.id, id) : undefined,
           eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))
           } : undefined,
-          fileAllowed: owner ? (path: string) => { try { owner.assertFile(current.dir, resolveModuleReadPath(current.dir, path, ['assets', 'data'], { allowRootMemory: true }), agent.session.id); return true } catch { return false } } : undefined }
+          fileAllowed: (path: string) => {
+            try {
+              assertSoulFileAccess(agent, moduleId, path)
+              owner?.assertFile(current.dir, resolveModuleReadPath(current.dir, path, ['assets', 'data'], { allowRootMemory: true }), agent.session.id)
+              return true
+            } catch { return false }
+          } }
       }, (id, signal) => {
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
@@ -120,9 +127,11 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
         if (!owner || owner.bindingState(current.dir) === 'unbound') return callback()
-        const scope = { directory: current.dir, sessionId: agent.session.id }
-        return sessionIds?.length === 0 ? owner.withProject([scope], signal, callback)
-          : owner.withEvidence([{ ...scope, sessionIds }], signal, callback)
+        const { permissions, verify } = captureSoulPermissions(agent, moduleId)
+        const scope = { directory: current.dir, sessionId: agent.session.id, permissions }
+        const result = await owner.withEvidence([{ ...scope, sessionIds, search: sessionIds === undefined }], signal, callback)
+        verify()
+        return result
       })
       state.indexes.set(moduleId, retrieval)
     }

@@ -20,19 +20,21 @@
 
 ## 资料归属与回取
 
-- 绑定知识库后，用 `soul_ledger` 和当前 `moduleId` 查项目及通用记忆。按主题用 `action: recall` 和 `query`，最多返回 3 条，共 2 KiB。用户明确要求续做时用 `action: resume`，读取最多 1 KiB 的交接或未结摘要。
+- 启用共享记忆后，用 `soul_ledger` 和当前 `moduleId` 跨项目查询获准读取的正式记忆、学习和摘要。按主题用 `action: recall` 和 `query`，最多返回 3 条，共 2 KiB。用户明确要求续做时用 `action: resume`，读取最多 1 KiB 的交接或未结摘要。
 - 查单条用 `action: detail`，将命中的 `id` 填入 `targetId`，最多返回 4 KiB。以上三种查询每轮合计最多 8 KiB。核对出处时，把详情提供的 `reference` 原样交给 `open_reference`。原会话缺失时说明无法核对原文。
 - 身份与固定原则以当前会话投递的 SELF 为准。会话短状态用 `soul.mark`。交接时写一条 `container`，说明进度、成果位置、下一步和接手人。需要更早的交接时用 `soul_ledger` 的 `list` 按 `type: container` 翻页。
-- 事件、收获和问题用 `fact`、`gain`、`loss`。长文、方法和决定依据保留在已授权知识库或原项目，账本只留索引。按项目归属查询，不自行推广为通用偏好。
+- 事件、收获和问题用 `fact`、`gain`、`loss`。长文、方法和决定依据保留在已授权知识库或原项目，账本只留索引。查阅跨项目记录时核对来源，不自行推广为通用偏好。
 - 决定用 `decision`，否决用 `rejection` 并填 `reason`，已知重议条件时填 `revisit`。成果用 `artifact` 并填 `location`。三者都要填 `topic` 和 `ref`。先用 `list` 的 `query` 查主题、出处或位置，避免重复记账。
 - 改变决定或替换成果时，追加同类新记录并填旧条目 `targetId`。明确失效且没有替代时用 `invalidate`，填 `targetId`、`ref` 和失效原因概要。查到 `supersededBy` 或 `invalidatedBy` 时，将该 ID 传给 `list` 的 `targetId` 查后续依据。
 - 先核实否决前提是否改变。按实际权限核对成果原件和版本。`ref` 和 `location` 只提供线索，不授予读取权限。无法核实时说明缺口，不把查无后续记录当作仍然有效。
 
 ## 持续记忆的实际操作
 
-新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity`。未绑定时请用户在主会话中绑定知识库。已绑定时分别核对项目、启用状态和当前会话是否参与。缺少条件时按 `guidance` 告知用户。旧账由用户逐条授权，仅供主会话查询历史。不得替用户授权或据此补写经历。
+新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity`。未绑定时请用户在主会话中绑定知识库。已绑定时核对 `knowledge.continuity.enabled`。开关和待整理记录由同一模块的各项目共享。未启用时按 `guidance` 告知用户。旧账由用户逐条授权，仅供主会话查询历史。不得替用户授权或据此补写经历。
 
-收到明确长期反馈、做出重要决定或完成事项时，及时用 `soul_ledger action: append` 保存一句话索引。追加时的 `ref` 表示证据出处。登记成功后，取返回的 `reference.entryId` 作为正式条目 ID。若原始记录已保存但登记失败，按返回提示恢复，不重复追加。
+子代理默认只看概况及委派范围内的记忆和证据。按「Soul 权限」规则执行获准的操作。学习权限为 `candidate` 时仅提交候选。其他会话自动采集的临时消息不供搜索，正式记忆的证据按引用和授权回取。
+
+获准追加且收到明确长期反馈、做出重要决定或完成事项时，及时用 `soul_ledger action: append` 保存一句话索引。追加时的 `ref` 表示证据出处。登记成功后，取返回的 `reference.entryId` 作为正式条目 ID。若原始记录已保存但登记失败，按返回提示恢复，不重复追加。
 
 有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul action: learn`，传入 `text` 和 `layer`。`ref` 填正式条目 ID，必要时用 `refs` 补充证据。明确长期反馈用 `basis: explicit-long-term`，推断用 `basis: inference`。在 `assessment` 中用 `decision` 选择 `adopt` 或 `candidate`，用 `reason` 解释采纳、保留或替换依据及反证处理，`unresolved` 标明是否仍有未解决的反证，`counterRefs` 列出反证引用。同源摘要不重复计数。核心与锁定偏好只能成为待用户确认的候选，不自报确认。
 

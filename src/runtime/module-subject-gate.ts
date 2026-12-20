@@ -18,7 +18,7 @@ type GateWrite = (status: number, body: unknown) => void
 
 const DECLARED_SECTIONS: Partial<Record<BridgeEndpointKey, readonly string[]>> = {
   customTools: ['customTools'],
-  moduleVariables: ['variables', 'variablesEnabled'],
+  moduleVariables: ['variables', 'variablesEnabled', 'variableGroup'],
   paramOverrides: ['params', 'layerSettings', 'modules', 'capabilities', 'moduleConfigs'],
   rules: ['rules'],
   moduleCapability: ['modules', 'capabilities'],

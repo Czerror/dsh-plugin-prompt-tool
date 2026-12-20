@@ -11,7 +11,9 @@ interface TemplateOptions {
   variableStore?: VariableAdapter
   enabled?: boolean
   warn?: WarnOnce
-  preview?: boolean
+  preview?: boolean | ((writes: boolean, reads: boolean, assertCurrent: VariableSnapshot['assertCurrent']) => void)
+  samples?: Map<string, string>
+  checkDelivery?: (text: string) => void
 }
 interface Entry {
   samples?: Map<string, string>
@@ -36,16 +38,19 @@ export function templateExecutionKey(agent?: VariableContext['agent'], signal?: 
   return `${turn.seq}:${step?.seq ?? -1}`
 }
 
-function* templateExecution(config: TemplateConfig, context: VariableContext = {}, { variableStore = config.variableStore, enabled = true, warn = () => {}, preview = false }: TemplateOptions = {}, asynchronous = false): Generator<Promise<Resolved>, string, Resolved> {
+function* templateExecution(config: TemplateConfig, context: VariableContext = {}, { variableStore = config.variableStore, enabled = true, warn = () => {}, preview = false, samples: initialSamples, checkDelivery }: TemplateOptions = {}, asynchronous = false): Generator<Promise<Resolved>, string, Resolved> {
   const text = config.texts.join('\n\n'), agent = context.agent, signal = context.signal
   signal?.throwIfAborted()
   const disabledText = () => stripUnresolvedRefs(interpolateVariables(text, {}, agent?.session, undefined, config.id)).text
   if (!enabled) return disabledText()
-  const execution = preview ? undefined : templateExecutionKey(agent, signal)
+  const execution = preview === true ? undefined : templateExecutionKey(agent, signal)
   let frame: ExecutionFrame | undefined
   if (execution !== undefined && agent) {
     frame = frames.get(agent)
-    if (frame?.execution !== execution) { frame = { execution, cards: new Map() }; frames.set(agent, frame) }
+    if (frame?.execution !== execution) {
+      frame = preview ? undefined : { execution, cards: new Map() }
+      if (frame) frames.set(agent, frame)
+    }
   }
   const identity = JSON.stringify([config.sourceModuleId!, config.ruleId, config.id])
   const previous = frame?.cards.get(identity)
@@ -62,11 +67,13 @@ function* templateExecution(config: TemplateConfig, context: VariableContext = {
     signal?.throwIfAborted()
     if (variableStore?.read(config.sourceModuleId!, context).enabled === false) return disabledText()
     entry.assertCurrent?.(context)
-    publish(entry); return entry.text!
+    if (typeof preview === 'function') preview(false, false, entry.assertCurrent)
+    else publish(entry)
+    return entry.text!
   }
   if (!previous && frame && frame.cards.size >= MAX_CARDS) throw new RangeError('Template execution card limit exceeded')
-  const samples = previous?.samples ?? new Map()
-  if (!previous) frame?.cards.set(identity, { samples })
+  const samples = previous?.samples ?? initialSamples ?? new Map()
+  if (!previous && !preview) frame?.cards.set(identity, { samples })
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot: VariableSnapshot = variableStore?.read(config.sourceModuleId!, context) ?? { module: config.variables ?? {}, global: {}, revisions: {} }
     if (snapshot.enabled === false) return disabledText()
@@ -74,7 +81,12 @@ function* templateExecution(config: TemplateConfig, context: VariableContext = {
       readRuntime: key => variableStore?.readRuntime?.(config.sourceModuleId!, key, context), session: agent?.session,
       sourceId: `${config.sourceModuleId ?? ''}:${config.id}`, readOnly: execution === undefined && !preview, samples })
     const entry = { text: stripUnresolvedRefs(result.text).text, pending: false, assertCurrent: snapshot.assertCurrent }
+    if (typeof preview === 'function') {
+      preview(!!result.changes, result.reads.length > 0, snapshot.assertCurrent)
+      return entry.text
+    }
     if (result.changes?.scope === 'session' && (!asynchronous || preview)) throw new TypeError('Session template writes require an asynchronous rule or tool')
+    checkDelivery?.(entry.text)
     if (result.changes && !preview) {
       if (!variableStore?.commit) throw new Error('Persistent template writes require a variable adapter')
       signal?.throwIfAborted()
@@ -90,7 +102,7 @@ function* templateExecution(config: TemplateConfig, context: VariableContext = {
         entry.pending = saved.publicationPending === true
       } catch (error) {
         if (error && typeof error === 'object' && 'persisted' in error && error.persisted === true) entry.pending = true
-        else if (error && typeof error === 'object' && 'status' in error && error.status === 409 && attempt < 2) continue
+        else if (error && typeof error === 'object' && 'status' in error && error.status === 409 && attempt < 2) { snapshot.assertCurrent?.(context); continue }
         else throw error
       }
     }

@@ -46,7 +46,7 @@
   box-shadow: var(--pt-floating-shadow);
 }
 .moduleSettingsInspector .inspectorHeading { align-items: center; padding: 8px 10px 8px 16px; }
-.moduleSettingsInspector .inspectorHeading > div { display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.moduleSettingsInspector .inspectorHeading > div { display: flex; flex: 1; min-inline-size: 0; align-items: baseline; gap: 8px; overflow: hidden; }
 .moduleSettingsInspector .inspectorHeading h2 { margin: 0; color: var(--pt-muted); font-size: 12px; font-weight: 400; line-height: 18px; white-space: nowrap; min-inline-size: 0; }
 .moduleSettingsInspector .inspectorHeading h2 span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .moduleSettingsInspector .inspectorHeading small { order: -1; flex: none; max-inline-size: 50%; color: var(--pt-text); font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -593,7 +593,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .condition > button { align-self: flex-start; }
 .status { margin: 0; color: var(--pt-muted); font: 12px/18px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .surfaceFields, .surfaceSection, .surfaceGroup, .surfaceEntry { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
-.entryEditors { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.activityStatuses, .entryEditors { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
 .entryEditors > :not(.surfaceGroup), .entryEditors > .surfaceGroup:has(.surfaceEntry) { flex: 1 1 100%; }
 .toolLists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .surfaceFields { gap: 8px; }

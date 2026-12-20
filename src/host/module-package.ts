@@ -160,7 +160,8 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
     prepared, sourceDigest, previewRevision,
     summary: { sourceName: prepared.sourceName, kind: prepared.kind, targetId: id, targetName: request.targetName ?? prepared.spec.name,
       exists: version !== null, files: installedFiles.map((file) => ({ path: file.path, bytes: file.bytes.length })),
-      configCount: prepared.spec.rules?.length ?? 0, warnings: [] },
+      configCount: prepared.spec.rules?.length ?? 0,
+      warnings: id !== prepared.spec.id && snapshot.variableGroup ? ['另存为新 ID 后不再加入原会话变量共享组。'] : [] },
   }
 }
 

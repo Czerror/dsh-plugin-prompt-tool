@@ -1,6 +1,6 @@
 import type { RuleAction, RuleBranch, RuleCondition, RuleNode } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { triggerLabel } from './rule-labels.ts'
+import { permissionLabel, permissionOptions, triggerLabel } from './rule-labels.ts'
 import {
   AUDIENCE_LABEL_KEYS, LAYER_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, POSITION_LABEL_KEYS,
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
@@ -90,6 +90,17 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 }
 
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
+  if (action.kind === 'activity') {
+    const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')
+    return [operation, action.name || action.activityId, action.label || action.state].filter(Boolean).join(' · ')
+  }
+  if (action.kind === 'soul-permissions') {
+    const fields = Object.entries(permissionOptions).flatMap(([key, choices]) => {
+      const choice = choices.find(value => value === action[key])
+      return choice === undefined ? [] : [`${triggerLabel(t, key)}=${permissionLabel(t, choice)}`]
+    })
+    return clipped(t, fields, t('rules.steps.listSeparator'))
+  }
   if (action.kind === 'inject-text') {
     const config = asRecord(action.config)
     if (typeof config.text === 'string' && config.text.trim()) return textLead(config.text)

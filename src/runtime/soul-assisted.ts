@@ -12,6 +12,8 @@ import { readSoulLedgerProjection } from '../host/soul-ledger.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
+import { soulPermissions } from '../engine/soul-permissions.ts'
+import { captureSoulPermissions } from './soul-knowledge.ts'
 import { waitForAgentIdle } from './agent-idle.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
 import type { SessionActivityProducerItem } from './session-activities.ts'
@@ -41,10 +43,11 @@ interface AssistedJob {
   readonly key: string
   readonly moduleId: string
   readonly rootSessionId: string
-  readonly sessionIds: ReadonlySet<string>
+  readonly sessionId: string
   readonly controller: AbortController
   readonly time: number
   readonly observation: Record<string, unknown>
+  showBacklog(): boolean
   readonly backlog: ReturnType<SoulKnowledgeOwner['assisted']['observeBacklog']>
   description?: string
   tokens?: number
@@ -74,6 +77,7 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
   const [status, statusText] = phase
   return {
     id: job.id,
+    state: state === 'candidate' && error !== undefined ? 'failed' : String(state),
     time: job.time,
     text: `${activityLabel} · ${job.moduleId}`,
     status,
@@ -111,10 +115,10 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       for (const job of bySession.get(sessionId) ?? []) {
         const item = activityItem(job)
         if (item) items.push(item)
-        if (item?.status !== 'running' && job.backlog.current()) {
+        if (item?.status !== 'running' && job.backlog.current() && job.showBacklog()) {
           items.push({
             id: `backlog-${revisionOf(job.key)}`,
-            status: 'attention',
+            status: 'attention', state: 'backlog',
             text: `${activityLabel} · ${job.moduleId}`,
             time: job.time,
             navigate: { kind: 'soul-organize', moduleId: job.moduleId },
@@ -127,17 +131,15 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   }
   const publish = (job: AssistedJob, previous?: AssistedJob) => {
     if (!active || observations.get(job.key) !== job) return
-    const sessionIds = previous ? new Set([...job.sessionIds, ...previous.sessionIds]) : job.sessionIds
-    for (const sessionId of sessionIds) activities.notify(sessionId)
+    if (previous && previous.sessionId !== job.sessionId) activities.notify(previous.sessionId)
+    activities.notify(job.sessionId)
   }
   const remove = (job: AssistedJob) => {
     observations.delete(job.key)
     job.backlog.release()
-    for (const sessionId of job.sessionIds) {
-      const jobs = bySession.get(sessionId)
-      jobs?.delete(job)
-      if (jobs?.size === 0) bySession.delete(sessionId)
-    }
+    const jobs = bySession.get(job.sessionId)
+    jobs?.delete(job)
+    if (jobs?.size === 0) bySession.delete(job.sessionId)
   }
   const attachCancel = (target: Agent, abort: () => void) => {
     let hook = cancelHooks.get(target)
@@ -166,26 +168,39 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   }
   const status = (id: string, agent: Agent): Record<string, unknown> => {
     try {
-      const { owner, key, directory } = identity(id, agent)
-      const view: Record<string, unknown> = { state: 'idle', ...observations.get(key)?.observation, budget: owner.assisted.read(key) }
-      try { if (!owner.recording(directory, agent.session.id).pending) delete view.notice }
+      const { owner, key, directory, participant } = identity(id, agent)
+      const job = observations.get(key)
+      const observation = job?.sessionId === agent.session.id ? job.observation : undefined
+      if (!soulPermissions(agent, id).overview) return { state: observation?.state ?? 'idle' }
+      const budget = owner.assisted.read(key)
+      const attempts = budget.attempts.map(row => (row.sessionId ?? participant.rootSessionId) === agent.session.id
+        ? row : { tokens: row.tokens, elapsedMs: row.elapsedMs, estimated: row.estimated })
+      const view: Record<string, unknown> = { state: 'idle', ...observation, budget: { ...budget, attempts } }
+      try { if (view.notice && !owner.pendingCount(directory)) delete view.notice }
       catch {}
       return view
     } catch (error) { return { state: 'unavailable', reason: String(error) } }
   }
   const request = async (id: string, agent: Agent, operations?: ReadonlySet<string>): Promise<Record<string, unknown>> => {
+    const { permissions, verify } = captureSoulPermissions(agent, id)
+    if (!(operations ? permissions.autoAssist : permissions.assist)) throw new Error('未获准辅助整理')
     await admit(id, agent)
+    verify()
     const initial = identity(id, agent), { directory, owner, participant, key } = initial
-    const assertControl = owner.control(directory, agent.session.id)
+    const assertControl = owner.control(directory, agent.session.id, permissions)
     if (!active) throw new Error('辅助整理已释放')
     if (running.has(key)) return status(id, agent)
     const controller = new AbortController(), signal = controller.signal
     const observation: Record<string, unknown> = { state: 'preparing', estimated: true }
     const job: AssistedJob = {
       id: randomUUID(), key, moduleId: id, rootSessionId: participant.rootSessionId,
-      sessionIds: new Set([agent.session.id, participant.rootSessionId]),
+      sessionId: agent.session.id,
       controller, time: Date.now(), observation,
       backlog: owner.assisted.observeBacklog(key, () => publish(job)),
+      showBacklog() {
+        try { return knowledge() === owner && soulPermissions(agent, id).overview && !!owner.pendingCount(directory) }
+        catch { return false }
+      },
     }
     const previous = observations.get(key), activityStarted = performance.now()
     const releases: Array<() => void> = []
@@ -219,17 +234,16 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
     if (previous) remove(previous)
     observations.set(key, job)
     running.set(key, job)
-    for (const sessionId of job.sessionIds) {
-      let jobs = bySession.get(sessionId)
-      if (!jobs) bySession.set(sessionId, jobs = new Set())
-      jobs.add(job)
-    }
+    let jobs = bySession.get(job.sessionId)
+    if (!jobs) bySession.set(job.sessionId, jobs = new Set())
+    jobs.add(job)
     const work = Promise.resolve().then(async () => {
       let rootSession: RetrievalSession | undefined
       const selectedSources: string[] = []
       const valid = () => {
         signal.throwIfAborted()
         if (!active || knowledge() !== owner || source(id, agent) !== directory) throw new Error('辅助整理所属模块已变化')
+        verify()
         assertControl(selectedSources)
         const latestHuman = rootSession?.snapshotEvents().findLast(event => event.type === 'user/message' && (event as unknown as { data?: { source?: { kind?: string } } }).data?.source?.kind === 'user') as unknown as { data?: { id?: string } } | undefined
         if (rootSession && latestHuman?.data?.id !== participant.rootMessageId) throw new Error('子任务所属根用户回合已失效')
@@ -242,12 +256,12 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         }
         const jobLimits = limitsOf(directory)
         limits = jobLimits
-        const scope = { directory, sessionId: agent.session.id }
+        const scope = { directory, sessionId: agent.session.id, permissions }
         const records = await owner.withProject([scope], signal, () => owner.records(directory, scope.sessionId)
           .filter(row => row.pending && (!operations || operations.has(row.operation))))
         valid()
         if (!records.length) {
-          if (!operations) await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
+          if (!operations && owner.pendingCount(directory) === 0) await owner.assisted.clearBacklog(key)
           valid()
           setState('no-work')
           return
@@ -310,7 +324,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         valid()
         if (call.config.maxTokens !== jobLimits.outputTokens) { routeUnavailable('当前路由不能约束辅助输出上限'); return }
         failure = '无法预留辅助整理预算。'
-        const reserved = await owner.assisted.reserve(key, participant.rootMessageId!, inputTokens, jobLimits)
+        const reserved = await owner.assisted.reserve(key, participant.rootMessageId!, inputTokens, jobLimits, agent.session.id)
         if (reserved.state !== 'reserved') {
           valid()
           observation.reason = reserved.reason
@@ -361,7 +375,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         await agent.runMaintenance(async activitySignal => {
           valid()
           committing = true
-          const result = await owner.consolidate(directory, agent.session.id, { text: candidate, refs: selected.map(row => row.ref), expectedRevision: initial.access.consolidationRevision! }, AbortSignal.any([signal, activitySignal]), valid)
+          const result = await owner.consolidate(directory, agent.session.id, { text: candidate, refs: selected.map(row => row.ref), expectedRevision: initial.access.consolidationRevision! }, AbortSignal.any([signal, activitySignal]), valid, permissions)
           if (result.state !== 'published') signal.throwIfAborted()
           Object.assign(observation, result)
           if (result.state === 'candidate' && result.error !== undefined) job.description = '整理候选已保存，提交失败。'
@@ -369,7 +383,6 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           measureActivity()
           publish(job)
         })
-        if (observation.state === 'published' && !await owner.withProject([scope], signal, () => owner.recording(directory, scope.sessionId).pending)) await owner.assisted.backlog(key, participant.rootMessageId!, false, jobLimits)
       } catch (error) {
         if (observation.state !== 'published') {
           observation.reason = String(error)
@@ -414,7 +427,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       if (moduleId !== undefined && job.moduleId !== moduleId) continue
       remove(job)
       job.controller.abort(new Error(reason))
-      for (const id of job.sessionIds) activities.notify(id)
+      activities.notify(job.sessionId)
     }
   }
   const offDisposed = ctx.on('agent/disposed', ({ agent }) => releaseSession(agent.session.id, '会话已释放'), { global: true })

@@ -99,7 +99,7 @@ test('账本按主题分页追溯决定、否决依据与历史成果，只展�
   assert.equal((await list({})).total, 7)
 })
 
-test('账本修订只引用同范围已授权原件，重复操作不能改写或读回已撤权来源', () => {
+test('账本允许跨项目修订已授权正式原件，重复操作不能改写或读回已撤权来源', () => {
   const dir = join(tempDir('pt-revision-'), 'alice'), allowed = new Set()
   mkdirSync(dir)
   const write = (input, operation, scope = 'general', sourceId = operation) => appendSoulLedger(dir, input, {
@@ -110,20 +110,21 @@ test('账本修订只引用同范围已授权原件，重复操作不能改写�
   write(decision, 'first')
   const targetId = readSoulLedger(dir).entries[0].id
   const update = { ...decision, targetId, text: '采用离线安装包' }
-  assert.throws(() => write(update, 'second'))
-  allowed.add(targetId)
   assert.throws(() => write(update, 'second', 'project'))
-  write(update, 'second')
+  allowed.add(targetId)
+  write(update, 'second', 'project')
+  assert.deepEqual(readSoulLedger(dir).entries.map(row => row.origin.scope), ['general', 'project'])
   const updatedId = readSoulLedger(dir).entries[1].id
   assert.throws(() => write({ ...update, text: '改为在线安装' }, 'third'))
   assert.throws(() => write({ type: 'invalidate', targetId, text: '撤回', ref: '复议' }, 'withdraw'))
   assert.equal(readSoulLedger(dir, {}, allowed).entries[0].supersededBy, undefined)
   allowed.add(updatedId)
-  write(update, 'second')
-  write(update, 'second', 'general', 'other')
-  assert.throws(() => write({ ...update, topic: '其他' }, 'second'))
+  write(update, 'second', 'project')
+  write(update, 'second', 'project', 'other')
+  assert.throws(() => write(update, 'second', 'other-project'))
+  assert.throws(() => write({ ...update, topic: '其他' }, 'second', 'project'))
   allowed.delete(updatedId)
-  assert.throws(() => write(update, 'second', 'general', 'other'))
+  assert.throws(() => write(update, 'second', 'project', 'other'))
   assert.equal(readSoulLedger(dir).total, 2)
 })
 

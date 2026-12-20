@@ -32,7 +32,7 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         const meta = await runtime.loadEngineMeta(deployment)
         const extras = await runtime.collectBootstrapExtras(dir, deployment)
         const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
-        const variables = dir.length > 0 && declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled'])
+        const variables = dir.length > 0 && declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled', 'variableGroup'])
           ? runtime.variableView(dir)
           : undefined
         tx.write(200, {

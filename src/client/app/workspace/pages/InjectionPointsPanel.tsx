@@ -74,7 +74,7 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
 function layerCardSearchText(id: string, t: PromptToolTranslate): string {
   const label = CARD_LABEL_KEYS[id]
   return [editorGroupSearchText(id, t), byLegacy.get(id)?.use, capabilityLabel(id, t), label === undefined ? '' : t(label),
-    id === 'variables' ? t('variables.globalTitle') : ''].join(' ').toLowerCase()
+    id === 'variables' ? [t('variables.globalTitle'), t('variables.group'), 'variableGroup'].join(' ') : ''].join(' ').toLowerCase()
 }
 
 function LayerSettingsContent(props: {
@@ -187,10 +187,12 @@ function LayerSettingsContent(props: {
               variables={variables}
               onScopeChange={scope => store.setModuleVariablesScope(moduleId, scope)}
               setTemplateVariables={value => store.setModuleVariables(moduleId, value)}
-              setTemplateVariablesEnabled={value => store.setModuleVariablesEnabled(moduleId, value)}
+              setVariableSettings={patch => store.setModuleVariableSettings(moduleId, patch)}
               saveTemplateVariables={async action => {
                 const saved = await store.saveModuleVariables(moduleId, action)
-                if (saved && inCreateMode('variables')) afterDeclared()
+                const removedGroup = variables.scope === 'module' && !variables.variableGroup.trim()
+                  && moduleDeclares(store.meta.modules, moduleId, 'variableGroup')
+                if (saved && (inCreateMode('variables') || removedGroup)) afterDeclared()
                 return saved
               }}
               retryPublication={() => store.retryModuleVariablesPublication(moduleId)}
@@ -278,7 +280,7 @@ export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionP
       <EngineParamField store={store} param="instructionHint" t={t} instanceId={`instruction-${config.id}`} global />
     ),
     layerCards: (layer: string, moduleId: string) => cardsOfLayer(store.meta.modules, layer, moduleId, excluded)
-      .filter((card) => card.kind !== 'add' && card.kind !== 'missingCapability')
+      .filter((card) => (card.kind !== 'add' || card.id === 'variables') && card.kind !== 'missingCapability')
       .map((card) => ({ ...card, searchText: layerCardSearchText(card.id, t) })),
   }
 }

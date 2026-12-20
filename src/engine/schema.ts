@@ -274,7 +274,7 @@ function resolveConfigFields(spec: ConfigInput, label: string, layer: string) {
   return resolved as Pick<PromptConfig, 'name' | 'group' | 'exclusive' | 'order' | 'role' | 'position' | 'dedupe' | 'promotion' | 'audience' | 'modelScope' | 'identity' | 'mergeMode' | 'variables'>
 }
 
-const ACTIVATION_FIELDS = new Set(['scan', 'scanDepth', 'scanVariables', 'selective', 'probability', 'useProbability', 'selectionGroup', 'groupOverride', 'groupWeight', 'useGroupScoring', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion', 'delayUntilRecursion'])
+const ACTIVATION_FIELDS = new Set(['scan', 'scanDepth', 'tokenBudget', 'budgetGroup', 'ignoreBudget', 'scanVariables', 'selective', 'probability', 'useProbability', 'selectionGroup', 'groupOverride', 'groupWeight', 'useGroupScoring', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion', 'delayUntilRecursion'])
 const ACTIVATION_LOGIC = new Set(['AND_ANY', 'NOT_ALL', 'NOT_ANY', 'AND_ALL'])
 function validateActivation(params: PromptParams, strategy: string, label: string) {
   for (const key of ['stWorldBook', 'stMacros', 'stSource', 'stWords']) {
@@ -290,12 +290,12 @@ function validateActivation(params: PromptParams, strategy: string, label: strin
   const invalid = Object.keys(activation).filter(key => !ACTIVATION_FIELDS.has(key))
   if (invalid.length) throw new TypeError(`${label}.params.activation unknown fields: ${invalid.join(', ')}`)
   if (!['batch', 'history'].includes(activation.scan)) throw new TypeError(`${label}.params.activation.scan must be batch or history`)
-  for (const key of ['scanDepth', 'sticky', 'cooldown', 'delay'] as const) {
+  for (const key of ['scanDepth', 'tokenBudget', 'budgetGroup', 'sticky', 'cooldown', 'delay'] as const) {
     if (activation[key] !== undefined && (!Number.isSafeInteger(activation[key]) || activation[key] < 0)) throw new TypeError(`${label}.params.activation.${key} must be a non-negative integer`)
   }
   if (activation.delayUntilRecursion !== undefined && typeof activation.delayUntilRecursion !== 'boolean'
     && (!Number.isSafeInteger(activation.delayUntilRecursion) || activation.delayUntilRecursion < 0)) throw new TypeError(`${label}.params.activation.delayUntilRecursion must be boolean or a non-negative integer`)
-  for (const key of ['selective', 'useProbability', 'groupOverride', 'useGroupScoring', 'excludeRecursion', 'preventRecursion'] as const) {
+  for (const key of ['selective', 'ignoreBudget', 'useProbability', 'groupOverride', 'useGroupScoring', 'excludeRecursion', 'preventRecursion'] as const) {
     if (activation[key] !== undefined && typeof activation[key] !== 'boolean') throw new TypeError(`${label}.params.activation.${key} must be boolean`)
   }
   for (const key of ['probability', 'groupWeight'] as const) {

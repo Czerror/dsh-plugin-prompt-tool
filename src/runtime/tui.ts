@@ -143,10 +143,11 @@ export function registerTuiCommand(
           const session = invocation.agent.session, sessionId = session.id
           const assertUser = () => {
             invocation.signal.throwIfAborted()
-            if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) throw new Error('仅允许用户在主会话中管理旧账')
+            if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) throw new Error('仅允许用户在主会话中管理知识库')
             const sessions = ctx.get('sessions') as { get(id: string): Agent['session'] | undefined } | undefined
             if (sessions && sessions.get(sessionId) !== session || invocation.agent.session !== session || session.id !== sessionId || knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('会话或模块已变化，请重新预览')
           }
+          assertUser()
           const result = request.action === 'preview' ? await owner.preview(directory, request, invocation.signal)
             : request.action === 'confirm' ? await owner.confirm(directory, request, invocation.signal)
               : request.action === 'status' ? { ...owner.status(directory, sessionId), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } }

@@ -34,6 +34,18 @@ export const ruleValueRevision = (value: unknown): string => revisionOf(JSON.str
 const digest = ruleValueRevision
 const yaml = (value: unknown): string => new Document(value).toString()
 
+export function normalizeVariableGroup(input: unknown, moduleId: string): string | undefined {
+  if (input == null) return
+  if (typeof input !== 'string') throw new ModuleWriteError('variableGroup 必须是以英文逗号分隔的模块 ID 名单')
+  if (!input.trim()) return
+  const ids = new Set(input.split(',').map(id => id.trim()))
+  for (const id of ids) {
+    try { assertModuleId(id) } catch { throw new ModuleWriteError('variableGroup 含无效模块 ID') }
+  }
+  if (ids.size < 2 || !ids.has(moduleId)) throw new ModuleWriteError('variableGroup 必须包含当前模块和至少一个配套模块')
+  return [...ids].sort().join(',')
+}
+
 export function assertVariableValues(value: unknown): asserts value is Record<string, string> {
   if (!record(value)) throw new ModuleWriteError('variables 必须是平铺字符串对象')
   const entries = Object.entries(value)
@@ -105,12 +117,14 @@ export interface ModuleDefinitionSnapshot {
   configOrder: Record<string, number>
   variables: Record<string, string>
   variablesEnabled: boolean
+  variableGroup?: string
 }
 interface Projection {
   contents: RuleContent[]
   settings: Record<string, RuleSettings>
   variables: Record<string, string>
   variablesEnabled: boolean
+  variableGroup?: string
   revisions: RuleRevisions
 }
 interface ModuleDefinitionValidationOptions {
@@ -139,6 +153,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
   if (source.contextActivationRecursive !== undefined && typeof source.contextActivationRecursive !== 'boolean') throw new ModuleWriteError('contextActivationRecursive 必须是布尔值')
   const variables = structuredClone((source.variables ?? {}) as Record<string, string>)
   const variablesEnabled = source.variablesEnabled !== false
+  const variableGroup = normalizeVariableGroup(source.variableGroup, basename(directory))
   if (validateRules) try {
     compileRules(rules, { moduleId: basename(directory), configOrder: order, variables, variablesEnabled,
       promptConfigOptions: rulePromptConfigOptions(directory, dependOn, validation.loadTemplate) })
@@ -160,8 +175,8 @@ function projection(source: Record<string, unknown>, directory: string, validati
     settings[rule.id] = { order: sequence, ...(enabled === undefined ? {} : { enabled }), ...(group === undefined ? {} : { group }), ...(groupScope === undefined ? {} : { groupScope }), ...(exclusive === undefined ? {} : { exclusive }) }
     if (revisions === undefined) ruleRevisions[rule.id] = digest(content)
   }
-  const state = { rules: settings, variablesEnabled }
-  return { contents, settings, variables, variablesEnabled,
+  const state = { rules: settings, variablesEnabled, variableGroup }
+  return { contents, settings, variables, variablesEnabled, variableGroup,
     revisions: revisions ?? { rules: ruleRevisions, settings: digest(state), variables: digest(variables) } }
 }
 
@@ -224,7 +239,7 @@ function snapshotFromDocument(dir: string, raw: string | undefined, getDocument:
       return document
     },
     get text() { return text ??= this.doc.toString() },
-    source, revision, revisions: projected.revisions, rules, configOrder, variables: projected.variables, variablesEnabled: projected.variablesEnabled }
+    source, revision, revisions: projected.revisions, rules, configOrder, variables: projected.variables, variablesEnabled: projected.variablesEnabled, variableGroup: projected.variableGroup }
   projections.set(snapshot, { projected, dependencies })
   projectedSnapshot(snapshot)
   return snapshot
@@ -457,7 +472,7 @@ function readNamedYaml(rules: string, file: string, previous?: NamedYaml): Named
   }
 }
 
-type NamedSettings = NamedYaml & { module: Record<string, unknown>; rules: Map<string, RuleSettings>; variablesEnabled: boolean; revision: string }
+type NamedSettings = NamedYaml & { module: Record<string, unknown>; rules: Map<string, RuleSettings>; variablesEnabled: boolean; variableGroup?: string; revision: string }
 const settingsCache = new Map<string, { stamp: string; settings: NamedSettings }>()
 function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings {
   let stamp: string
@@ -472,13 +487,13 @@ function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings 
     cached.stamp = stamp
     return cached.settings
   }
-  const settings = parseNamedSettings(yaml)
+  const settings = parseNamedSettings(yaml, basename(dir))
   if (settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
   settingsCache.set(dir, { stamp, settings })
   return settings
 }
 
-function parseNamedSettings(yaml: NamedYaml): NamedSettings {
+function parseNamedSettings(yaml: NamedYaml, moduleId: string): NamedSettings {
   const { doc, value, textRevision } = yaml
   const states = doc.get('rules', true)
   if (!record(value) || !record(value.module)) throw new ModuleWriteError('_settings.yml 缺少 module 定义，请重新安装或导入模块')
@@ -498,12 +513,13 @@ function parseNamedSettings(yaml: NamedYaml): NamedSettings {
     rules.set(id, Object.fromEntries(['order', 'enabled', 'group', 'groupScope', 'exclusive']
       .filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]])) as unknown as RuleSettings)
   }
-  return { doc, value, textRevision, module: value.module, rules, variablesEnabled: value.variablesEnabled !== false,
-    revision: digest([Array.from(rules), value.variablesEnabled !== false]) }
+  const variableGroup = normalizeVariableGroup(value.module.variableGroup, moduleId)
+  return { doc, value, textRevision, module: value.module, rules, variablesEnabled: value.variablesEnabled !== false, variableGroup,
+    revision: digest([Array.from(rules), value.variablesEnabled !== false, ...(variableGroup ? [variableGroup] : [])]) }
 }
 
 function validateRulesBackup(backup: string, dir: string): void {
-  const settings = parseNamedSettings(readNamedYaml(backup, RULES_SETTINGS_FILE))
+  const settings = parseNamedSettings(readNamedYaml(backup, RULES_SETTINGS_FILE), basename(dir))
   if (settings.module.id !== undefined && settings.module.id !== basename(dir)) throw new ModuleWriteError('规则备份的模块身份不匹配')
   const variables = readNamedYaml(backup, RULES_VARIABLES_FILE).value
   const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(backup, id)]))
@@ -601,7 +617,7 @@ export function readModuleVariableMembers(directory: string) {
   const settings = meta.settings
   if (!settings) return snapshotFromDocument(meta.dir, meta.text, () => meta.doc, meta.source, {}, undefined, false)
   const variables = readNamedVariables(meta.dir)
-  return { variables: variables.value, variablesEnabled: settings.variablesEnabled,
+  return { variables: variables.value, variablesEnabled: settings.variablesEnabled, variableGroup: settings.variableGroup,
     revisions: { variables: variables.revision, settings: settings.revision } }
 }
 

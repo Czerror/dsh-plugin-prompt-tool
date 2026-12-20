@@ -14,6 +14,7 @@ export function setModuleDefinitionId(doc: ReturnType<typeof parseDocument>, id:
   assertModuleId(id)
   const previous = doc.get('id')
   if (previous === id) return
+  if (previous !== undefined) doc.delete('variableGroup')
   doc.set('id', id)
 }
 

@@ -5,12 +5,13 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isScalar, parseDocument } from 'yaml'
 import { dshHome, globalVariablesFile } from './paths.ts'
 import { replaceVersionedText } from './versioned-text.ts'
-import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
+import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, normalizeVariableGroup, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
 import { record, ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
 import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 export type { ModuleVariableRevisions } from '../shared/module-variables.ts'
 
 export interface ModuleVariablesEdit {
+  variableGroup?: string | null
   scope: 'global' | 'module'
   changes?: Record<string, string | null>
   values?: Record<string, string>
@@ -58,6 +59,7 @@ function readGlobal(): GlobalSnapshot {
 type ModuleVariableMembers = ReturnType<typeof readModuleVariableMembers>
 function snapshot(module: ModuleVariableMembers, global: GlobalSnapshot): ModuleVariablesSnapshot {
   return { global: { ...global.values }, module: { ...module.variables }, effective: { ...global.values, ...module.variables },
+    ...(module.variableGroup ? { variableGroup: module.variableGroup } : {}),
     revisions: { global: global.revision, module: module.revisions.variables, settings: module.revisions.settings }, enabled: module.variablesEnabled }
 }
 
@@ -67,9 +69,10 @@ export function readModuleVariables(directory: string): ModuleVariablesSnapshot 
 
 function validateRequest(request: ModuleVariablesEdit): void {
   if (!record(request) || !['global', 'module'].includes(request.scope)
-    || Object.keys(request).some(key => !['scope', 'changes', 'values', 'enabled', 'expectedRevisions'].includes(key))) throw new ModuleWriteError('变量请求 scope 或字段非法')
+    || Object.keys(request).some(key => !['scope', 'changes', 'values', 'enabled', 'variableGroup', 'expectedRevisions'].includes(key))) throw new ModuleWriteError('变量请求 scope 或字段非法')
+  if (request.variableGroup !== undefined && request.scope !== 'module') throw new ModuleWriteError('共享组只能在模块范围设置')
   if (request.changes !== undefined && request.values !== undefined
-    || request.changes === undefined && request.values === undefined && request.enabled === undefined) throw new ModuleWriteError('变量请求必须声明 changes、values 或模块开关，changes 与 values 不能混用')
+    || request.changes === undefined && request.values === undefined && request.enabled === undefined && request.variableGroup === undefined) throw new ModuleWriteError('变量请求必须声明 changes、values、共享组或模块开关，changes 与 values 不能混用')
   if (request.enabled !== undefined && (request.scope !== 'module' || typeof request.enabled !== 'boolean')) throw new ModuleWriteError('enabled 只接受模块范围的布尔值')
   if (request.values !== undefined) assertVariableValues(request.values)
   else if (request.changes !== undefined) {
@@ -78,7 +81,7 @@ function validateRequest(request: ModuleVariablesEdit): void {
   }
   const revisions = request.expectedRevisions
   if (!record(revisions) || (request.values !== undefined || request.changes !== undefined) && !Object.hasOwn(revisions, request.scope)
-    || request.enabled !== undefined && !Object.hasOwn(revisions, 'settings')
+    || (request.enabled !== undefined || request.variableGroup !== undefined) && !Object.hasOwn(revisions, 'settings')
     || Object.entries(revisions).some(([key, value]) => !['global', 'module', 'settings'].includes(key)
       || !(key === 'global' && value === null) && !(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))) throw new ModuleWriteError('写变量必须提供有效的目标版本及读取依赖版本')
 }
@@ -122,20 +125,34 @@ function replaceVariables(doc: ReturnType<typeof parseDocument>, values: Record<
   assertUnownedUnchanged(before, doc, ['variables'], '变量 YAML 引用会改变其他字段，拒绝写入')
 }
 
+type VariableListener = (directory: string, scope: 'module' | 'global') => void
+const listeners = new Set<VariableListener>()
+export function subscribeModuleVariables(listener: VariableListener) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
 export function editModuleVariables(directory: string, request: ModuleVariablesEdit, options: { checkSession?: () => void } = {}): ModuleVariablesResult {
   validateRequest(request)
   const initial = readNamedModuleMeta(directory)
   readGlobal()
   mkdirSync(dirname(globalVariablesFile()), { recursive: true })
   plain(dirname(globalVariablesFile()), true)
-  return withModuleLock(dirname(globalVariablesFile()), 'variables', () => {
+  let changed = false
+  const saved = withModuleLock(dirname(globalVariablesFile()), 'variables', (): ModuleVariablesResult => {
     if (request.scope === 'module') {
       const module = loadModuleDefinition(initial.dir), global = readGlobal()
       checkRevisions(request, module, global)
       options.checkSession?.()
       const values = changedValues(module.variables, request)
       const enabled = request.enabled ?? module.variablesEnabled
-      if (isDeepStrictEqual(values, module.variables) && enabled === module.variablesEnabled) return { ...snapshot(module, global), persisted: true }
+      const variableGroup = request.variableGroup === undefined ? module.variableGroup : normalizeVariableGroup(request.variableGroup, basename(initial.dir))
+      if (isDeepStrictEqual(values, module.variables) && enabled === module.variablesEnabled && variableGroup === module.variableGroup) return { ...snapshot(module, global), persisted: true }
+      changed = true
+      if (variableGroup !== module.variableGroup) {
+        if (variableGroup === undefined) module.doc.delete('variableGroup')
+        else module.doc.set('variableGroup', variableGroup)
+      }
       if (!isDeepStrictEqual(values, module.variables)) replaceVariables(module.doc, values)
       if (request.enabled !== undefined) {
         if (enabled) module.doc.delete('variablesEnabled')
@@ -144,10 +161,10 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
       try { return { ...snapshot(commitModuleDefinition(module, module.doc), global), persisted: true } }
       catch (error) {
         if (!(error instanceof ModuleWriteError) || !error.persisted || !error.revisions) throw error
-        return { ...snapshot({ ...module, variables: values, variablesEnabled: enabled, revisions: error.revisions }, global), persisted: true, publicationPending: true, publicationError: error.message }
+        return { ...snapshot({ ...module, variables: values, variablesEnabled: enabled, variableGroup, revisions: error.revisions }, global), persisted: true, publicationPending: true, publicationError: error.message }
       }
     }
-    return withModuleLock(dirname(initial.dir), basename(initial.dir), () => {
+    return withModuleLock(dirname(initial.dir), basename(initial.dir), (): ModuleVariablesResult => {
       const module = readModuleVariableMembers(initial.dir), global = readGlobal()
       checkRevisions(request, module, global)
       options.checkSession?.()
@@ -167,7 +184,10 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
         recheck: current => { checkRevisions(request, readModuleVariableMembers(initial.dir), current); options.checkSession?.() },
         conflict,
       })
+      changed = true
       return { ...snapshot(module, { ...global, values, revision: revisionOf(text) }), persisted: true }
     })
   })
+  if (changed) for (const listener of listeners) listener(initial.dir, request.scope)
+  return saved
 }

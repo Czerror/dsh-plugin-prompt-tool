@@ -1,5 +1,7 @@
 import { Children, useState, type ReactNode } from 'react'
 import type { RuleCondition, RuleEditorMeta } from '../../../shared/rules.ts'
+import type { RuleEntry } from '../../data/rule-drafts.ts'
+import { ActivityConditionFields } from './ActivityFields.tsx'
 import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
@@ -147,7 +149,8 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
-    return <FormField key={key} className={multiline ? css.full : row} label={label}>
+    return <FormField key={key} className={multiline ? css.full : row} label={label}
+      hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
       {multiline ? <textarea className={injectionConfig && key === 'text' ? `${ui.configTextarea} ${css.inspectorPrompt}` : ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
         : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}
     </FormField>
@@ -162,7 +165,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     {placement.length > 0 && <fieldset className={`${css.inspectorGroup} ${css.fields}`}><legend>{t('rules.injectionPlacement')}</legend>{placement.map(renderField)}</fieldset>}
   </>
 }
-export function RuleConditionFields(props: FieldContext & { expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
+export function RuleConditionFields(props: FieldContext & { entries: readonly RuleEntry[]; moduleId: string; expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
   const { t, value, meta } = props
   const [addKind, setAddKind] = useState('')
   const viewKey = (path: string): string => `${props.prefix}:${path}`
@@ -224,7 +227,10 @@ export function RuleConditionFields(props: FieldContext & { expanded: Map<string
     <FormField className={css.fieldRow} label={t('triggers.conditionType')}><MenuSelect compact className={css.control} ariaLabel={t('triggers.conditionType')} value={kind} disabled={props.disabled}
       options={[{ value: '', label: t('triggers.unconditional'), disabled: props.required }, ...meta.predicates.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))]}
       onChange={selectKind} /></FormField>
-    {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div> : entry && <div className={css.fields}>
+    {composite ? <div className={css.conditionChildren} data-dense={Children.count(props.childrenLinks) > 32 || undefined}>{props.childrenLinks}</div>
+      : kind === 'activity' ? <ActivityConditionFields t={t} options={entry?.options} moduleId={props.moduleId} entries={props.entries} disabled={props.disabled}
+        value={asTriggerRecord(value?.activity)} onChange={activity => props.onChange({ activity })} />
+      : entry && <div className={css.fields}>
       {(kind === 'anchor' ? ['after', 'fallbackAfter'] : kind === 'text' ? ['minChars', 'maxChars'] : []).map(key => {
         const parameters = asTriggerRecord(value?.[kind]), present = Object.hasOwn(parameters, key)
         return <div key={key} className={css.toggle}><span>{triggerLabel(t, key)}</span><Switch label={triggerLabel(t, key)} checked={present} disabled={props.disabled} onChange={enabled => {
