@@ -1001,6 +1001,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const crossRecord = await lookup({ action: 'append', type: 'fact', text: 'second project fact' }, 'soul_ledger', otherProject.agent)
   assert.equal(pendingChanges.at(-1), String(startCount + 1))
   assert.equal(overview(otherProject.agent.session.id).value, String(startCount + 1))
+  assert.deepEqual(overview(otherProject.agent.session.id).navigate, { kind: 'soul-organize', moduleId: 'alice' })
   assert.deepEqual((await lookup({ action: 'recall', query: '承诺维修时间前先核实零件交期' }, 'soul_ledger', otherProject.agent)).entries.map(row => row.id), [judgment.value.learning.id])
   const crossRefs = [crossRecord.reference.entryId, planning.value.reference.entryId]
   const shared = await lookup({ action: 'consolidate', refs: crossRefs, text: '跨项目整理验证', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
@@ -1358,6 +1359,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const settled = await lookup({ action: 'consolidate', refs: owed, text: '另一会话清空积压', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
   assert.equal(settled.publication.state, 'published')
   assert.equal(overview(agent.session.id).value, '0')
+  assert.deepEqual(overview(agent.session.id).navigate, { kind: 'workbench', moduleId: 'alice' })
   assert.equal(backlogItem(), undefined)
   assert.equal((await assistTool('status')).value.assistedConsolidation.budget.notified, false)
   assert.equal(assistedItem()?.status, 'failed', '其他会话清零不抹去发起会话的失败')

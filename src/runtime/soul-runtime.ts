@@ -187,7 +187,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
             const pending = owner.pendingCount(join(host.root, id))
             if (pending !== undefined) items.push({
               id, state: 'pending', value: String(pending), exposeValue: true, status: 'inactive',
-              text: `Soul 待整理 ${pending} 条 · ${id}`, navigate: { kind: 'workbench', moduleId: id },
+              text: `Soul 待整理 ${pending} 条 · ${id}`,
+              navigate: { kind: pending > 0 ? 'soul-organize' : 'workbench', moduleId: id },
             })
           } catch {}
         }
