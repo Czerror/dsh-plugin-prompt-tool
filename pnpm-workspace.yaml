@@ -2,7 +2,7 @@ allowBuilds:
   koffi: true
   node-pty: true
   '@deepseek-ai/dsh-subprocess-local': true
-  '@0.4.0-alpha.1': false
+  '@google/genai': false
   protobufjs: false
 minimumReleaseAgeExclude:
   - '@deepseek-ai/cordis-plugin-group@1.2.2-alpha.3'
