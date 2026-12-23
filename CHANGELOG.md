@@ -4,6 +4,42 @@
 
 ## [Unreleased]
 
+## [6.9.0] - 2026-12-23
+
+### 升级前检查
+
+- **工具更名，旧名称不再接受调用。** 升级保留已安装的模块副本。请按下表更新自定义模块、工具名单、规则条件、提示词和委派目标。旧会话里的普通工具申请需重新提交。
+- **已启用持续记忆的 Soul 模块会跨项目共享正式记忆。** 升级前请核对每个模块的开关和授权。同一模块下的项目和会话按权限共享正式记录、已采纳学习、已发布摘要和待整理记录。关闭共享记忆会停止新处理，已授权查询仍保留。项目文件和手动登记的历史仍按原授权范围查阅。
+- DSH 最低版本仍为 `0.3.0-rc.1`。更新内置模块副本前请备份模块目录，按[资产交换与升级说明](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/v6.9.0/docs/asset-transfer.md)核对预览、私有数据和授权。
+
+| 旧入口 | 新入口 |
+| --- | --- |
+| `tool_search` | `unlock_tools` |
+| `plugin.tool-search`、`engine/tool-search.mjs` | `plugin.unlock-tools`、`engine/unlock-tools.mjs` |
+| `module_rules_read`、`module_rules_edit` | `read_rules`、`edit_rules` |
+| `module_file_read`、`module_file_append` | `module_read`、`module_append` |
+| `module_search`、`module_open` | `search_sources`、`open_reference` |
+| `module_variables`、`soul_state` | `manage_variables`、`manage_soul` |
+
+### Soul 记忆与整理
+
+- 在工作台绑定外部知识库时，会为当前模块启用持续记忆，授权写入 `general/` 和 `projects/`。读取已有资料需另行授权。子代理默认只能读取委派范围内的记忆和证据，不能写入、学习或整理。可在「Soul 权限」规则中分别配置。
+- 账本支持记录决定、否决依据、成果和修订关系。用 `soul_ledger` 的 `recall`、`resume` 和 `detail` 查主题、续做和详情。缺少受控来源的旧账可由用户逐条预览并授权查阅，不会自动参与学习或整理。
+- 点击会话面板的待整理数量或积压提醒即可填入草稿，确认后再发送。`manage_soul pending` 按授权分页列出待整理 ID、概要和版本，`consolidate` 回报实际处理数量、剩余数量及新版本。仅 `published` 表示已发布。`soul_ledger` 的 `view: pending` 仍查未结事项。
+- 辅助整理会区分空正文、输出上限、超时等原因。积压清零后移除旧提醒，保留失败记录。删除来源会话后，已登记的正式记忆仍按授权保留，缺失的原文无法回取。
+- 工作台可直接编辑 SELF 固定人设。**规则正文随模块导出**，私有 `data/SELF.src.md` 仍会拼在规则正文之前，文件本身不导出。新模板按需查询普通记忆，不再预建或默认扫描旧版编号目录。
+
+### 工具与会话活动
+
+- `unlock_tools` 用 `query` 查找，用 `toolNames` 申请普通工具。随包「工具面收窄」启用 `discovery.releaseIdle`，真实用户回合正常结束后收回当轮未调用的普通工具申请。需要跨轮保留时可关闭该选项。
+- PTC 按步骤投递和撤回获准工具的类型声明与说明。支持按服务器展示 MCP 目录并按需查询加载参数，加载与执行权限仍由宿主管理。
+- 会话面板可绑定会话或全局变量，规则可按活动状态触发。其他模块读取绑定值需来源明确开放。修复工作台输入时光标跳动、窄栏切换时列表跳动和切换模型后残留旧档位的问题。
+
+### ST 导入与世界书
+
+- 新导入的 ST 局部变量按会话和模块隔离。配套模块可通过 `variableGroup` 共享同一会话的变量，复制或另存为新模块后退出原组。已安装模块沿用原作用域，历史值不自动迁移。
+- 世界书保留各自的递归扫描设置。只有最终获准投递的条目才会按动作顺序提交变量变更。
+
 ## [6.8.2] - 2026-12-18
 
 ### 工具面与 Git Bash
