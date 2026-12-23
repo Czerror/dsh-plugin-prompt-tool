@@ -10,6 +10,8 @@ import { Context, symbols } from '@deepseek-ai/cordis'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Agents from '@deepseek-ai/dsh-agent'
+import { Peer } from '@deepseek-ai/dsh-client-connection'
+import WebServer from '@deepseek-ai/dsh-host-webserver'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -27,6 +29,8 @@ import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
 import { createDiscoveryRegistry } from '../../src/engine/discovery.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
+import { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } from '../../src/shared/bridge-contract.ts'
+import { registerSettingsBridge } from '../../src/runtime/settings-bridge.ts'
 
 const { home, moduleRoot } = isolatedHome('pt-tool-step-')
 const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
@@ -201,6 +205,33 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
   } })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
   handle = await root.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: home } })
+  await root.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  const peerConnection = new Peer(root, { principal: { kind: 'owner' } })
+  root.on('webserver/authorize', () => ({ kind: 'allow', peer: peerConnection }))
+  await root.plugin({ apply(ctx) { registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }) }) } })
+  const catalog = async sessionId => {
+    const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.toolCatalog,
+      { method: 'POST', body: JSON.stringify({ sessionId }) })
+    assert.equal(response.status, 200)
+    return (await response.json()).value
+  }
+  assert.deepEqual(await catalog('absent'), { complete: false, tools: [] })
+  const scoped = new AgentToolRegistry()
+  for (const name of ['mcp__fixture__label', 'unassigned']) scoped.register({
+    name, description: 'token=synthetic', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: () => [] }, execute: () => assert.fail('read only'),
+  })
+  scoped.set(handle.agent, ['mcp__fixture__label'])
+  const detach = root.tools.include(scoped)
+  const directory = await catalog(id)
+  detach()
+  assert.equal(directory.complete, !opaque)
+  assert.equal(directory.tools.some(tool => ['run_code', 'unassigned'].includes(tool.name)), false)
+  if (!opaque) {
+    assert.deepEqual(directory.tools.find(tool => tool.name === 'fixture_hidden'), { name: 'fixture_hidden', description: 'fixture_hidden' })
+    assert.equal(directory.tools.some(tool => tool.name === 'mcp__fixture__label'), true)
+    assert.doesNotMatch(JSON.stringify(directory), /synthetic/)
+  }
   handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Present tools.' }], source: { kind: 'user' } }))
   await handle.agent.whenIdle()
   assert.equal(requests.length, 1)

@@ -406,7 +406,7 @@ export function RuleCard(props: {
       }} />)}
       {unsupported && !scopeMismatch && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
         <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
-          t={t} rule={rule} entries={draft.entries} moduleId={props.moduleId} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
+          t={t} rule={rule} entries={draft.entries} sessionId={sessionId} moduleId={props.moduleId} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}

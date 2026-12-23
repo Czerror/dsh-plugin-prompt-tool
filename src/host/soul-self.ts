@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { readModuleFile } from './module-files.ts'
+import { redactCredentials as seal } from './redact-credentials.ts'
 import { readSoulLedgerProjection } from './soul-ledger.ts'
 import { DEFAULT_SELF_BUDGET_BYTES } from '../engine/capabilities/options.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
@@ -60,11 +61,6 @@ export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, bud
     text += '\n' + sealed
   }
   return parts
-}
-
-function seal(text: string): string {
-  return text.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[凭据已屏蔽]')
-    .split('\n').map(line => /sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+\S+|(?:api[_-]?key|token|secret|password|passwd|pwd|cookie)["']?\s*[:=]/i.test(line) ? '[凭据已屏蔽]' : line).join('\n')
 }
 
 export function validateSelfBudget(value: unknown = DEFAULT_SELF_BUDGET_BYTES): number {
