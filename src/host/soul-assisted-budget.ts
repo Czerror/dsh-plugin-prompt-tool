@@ -11,17 +11,18 @@ const attempt = z.object({ id: z.string(), sessionId: z.string().optional(), mes
 const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean() }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_assisted', version: 1, tables: { budgets: domainTable(budget) } })
 type AssistedBudget = z.infer<typeof budget>
+interface BacklogObserver { notify(): void; cleared: boolean }
 
 export async function openAssistedBudget(facility: DomainFacility) {
   const domain = await facility.open(definition), table = domain.table('budgets'), queue = createTargetQueue()
   const empty = (): AssistedBudget => ({ attempts: [], backlog: [], notified: false, stopped: false })
   let active = true
   const pending = new Set<Promise<unknown>>()
-  const backlogListeners = new Map<string, Set<() => void>>()
+  const backlogListeners = new Map<string, Set<BacklogObserver>>()
   const read = (key: string): AssistedBudget => structuredClone(table.get(revisionOf(key)) ?? empty())
-  const notifyBacklog = (listeners: Set<() => void> | undefined) => {
-    for (const listener of listeners ?? []) {
-      try { listener() } catch {}
+  const notifyBacklog = (listeners: Set<BacklogObserver> | undefined) => {
+    for (const observer of listeners ?? []) {
+      try { observer.notify() } catch {}
     }
   }
   const mutate = <T>(key: string, update: (value: AssistedBudget) => T): Promise<T> => {
@@ -44,18 +45,24 @@ export async function openAssistedBudget(facility: DomainFacility) {
       const id = revisionOf(key)
       let listeners = backlogListeners.get(id)
       if (!listeners) backlogListeners.set(id, listeners = new Set())
-      listeners.add(listener)
+      const observer = { notify: listener, cleared: false }
+      listeners.add(observer)
       return {
-        current: () => active && table.get(id)?.notified === true,
+        get cleared() { return observer.cleared },
+        current: () => active && !observer.cleared && table.get(id)?.notified === true,
         release: () => {
-          listeners.delete(listener)
+          listeners.delete(observer)
           if (!listeners.size && backlogListeners.get(id) === listeners) backlogListeners.delete(id)
         },
       }
     },
-    clearBacklog: (key: string) => table.get(revisionOf(key))?.backlog.length
-      ? mutate(key, value => { value.backlog = []; value.notified = false })
-      : Promise.resolve(),
+    clearBacklog(key: string) {
+      const id = revisionOf(key)
+      for (const observer of backlogListeners.get(id) ?? []) observer.cleared = true
+      return table.get(id)?.backlog.length
+        ? mutate(key, value => { value.backlog = []; value.notified = false })
+        : Promise.resolve()
+    },
     reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits, sessionId?: string) => mutate(key, value => {
       if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少真实回合或合法估算')
       const tokens = value.attempts.reduce((sum, row) => sum + row.tokens, 0), elapsedMs = value.attempts.reduce((sum, row) => sum + row.elapsedMs, 0)

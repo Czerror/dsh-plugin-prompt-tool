@@ -1389,10 +1389,23 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assistedItem()?.status, 'failed', '其他会话清零不抹去发起会话的失败')
   assert.deepEqual(assistedItems(otherProject.agent.session.id), [])
   agent.model.select(selection)
-  assert.equal((await call('after-backlog-cleared')).isError, false)
+  const nextMaterial = await call('after-backlog-cleared')
+  assert.equal(nextMaterial.isError, false)
   const afterClear = (await assistTool('status')).value.assistedConsolidation
   assert.equal(afterClear.notice, undefined, '新材料不能恢复旧失败提示')
   assert.equal(afterClear.reason, assisted.reason)
+  const noEvidence = permissionsFor(agent, { evidence: 'none' })
+  try {
+    await assistTool('assist')
+    await t.waitFor(() => assert.equal(assistedItem()?.state, 'missing-evidence'))
+    assert.ok((await assistTool('status')).value.assistedConsolidation.notice)
+  } finally { noEvidence.dispose() }
+  const resolvedElsewhere = await lookup({ action: 'consolidate', refs: [nextMaterial.value.reference.entryId], text: '另一会话整理', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
+  assert.equal(resolvedElsewhere.publication.state, 'published')
+  assert.equal((await call('new-after-missing-evidence')).isError, false)
+  const nextStatus = (await assistTool('status')).value.assistedConsolidation
+  assert.equal(nextStatus.state, 'missing-evidence')
+  assert.equal(nextStatus.notice, undefined, '清零后新材料不能恢复缺少证据的旧提示')
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '关闭不能丢失子任务范围上限')
   await manage({ action: 'enable' })
