@@ -58,6 +58,7 @@ export function ImportDialog(props: {
   const close = (): void => { if (!busy) props.onClose() }
   useEffect(() => {
     if (flow.error) errorRef.current?.focus()
+    else if (phase === 'complete') headingRef.current?.focus()
     else if (phase === 'idle' && document.activeElement === document.body) fileActions.current?.querySelector('button')?.focus()
   }, [flow.error, phase])
   useEffect(() => { setConfirming(false) }, [preview?.previewRevision, phase])
