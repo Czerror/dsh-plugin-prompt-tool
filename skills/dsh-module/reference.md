@@ -15,7 +15,9 @@
 | 能力与工具 | 包主入口的 `CAPABILITY_CATALOG`、`parseCapabilities`，以及 `modules/` 中的组合 |
 | 共享参数 | 工作台参数信息及包主入口的 `SETTING_DEFINITIONS` |
 
-源码中的能力与参数定义在 `src/shared/capabilities/`。新模块用 `capabilities`，如 `{ use: official.filesystem, tools: [read], audience: main }`。按目录选取 `mode` 和 `with`。使用能力目录时，运行规则须声明 `plugin.rules`，自定义工具须声明 `plugin.custom-tools`，使用委派时还需确保目标工具在相同作用域可用。保存工具内容不授予能力。移除声明会停用对应能力，保留参数和内容。旧 `modules` 继续可用，同一能力只能选一种声明方式。共享参数沿用已有键名，新增项使用目录中的规范名。
+源码中的能力与参数定义在 `src/shared/capabilities/`。新模块用 `capabilities`，如 `{ use: official.filesystem, tools: [read], audience: main }`。按目录选取 `mode` 和 `with`。使用能力目录时，运行规则须声明 `plugin.rules`，自定义工具须声明 `plugin.custom-tools`，使用委派时还需确保目标工具在相同作用域可用。保存工具内容不授予能力。旧 `modules` 继续可用，同一能力只能选一种声明方式。共享参数沿用已有键名，新增项使用目录中的规范名。
+
+停用能力用 `mode: disable`，保留行级配置和内容。`skill-surface` 会自动补齐未声明的 `plugin.skill-search`。未写 `capabilities` 的旧模块也有此行为，`tool-surface` 除外。
 
 ## 条件与事实
 
@@ -39,7 +41,7 @@
 
 ## 参数与宿主控制
 
-共享参数按 `storageLayer` 写入 `layerSettings.<层>.<键>`，显示位置不能决定磁盘路径。模块显式值优先于全局值。`moduleConfigs` 保留行级配置。温度和输出上限分别生成请求规则，同 ID 的显式规则即使关闭也会阻止生成。模型与推理强度由宿主在步骤前确定，子代理通过 `official.subagent` 的选模能力在委派时按授权选择。
+共享参数按 `storageLayer` 写入 `layerSettings.<层>.<键>`，显示位置不能决定磁盘路径。模块显式值优先于全局值。`moduleConfigs` 保留行级配置。同一受众的温度和输出上限合并为一条请求规则。若已显式声明同 ID 规则，即使该规则已停用，也会跳过这一组参数。模型与推理强度由宿主在步骤前确定，子代理通过 `official.subagent` 的选模能力在委派时按授权选择。
 
 先核对 `getRuleEditorMeta().hostControls`。进程级能力要求 `executionScope: process` 且不能依赖 Agent 条件。审批、文件、沙箱和委派设置必须取得相应授权。保留官方预设提供的工具，不重复声明。
 
@@ -55,7 +57,7 @@
 
 用 `persona` 动作声明人设。省略字段才继承，空串阻止该字段继承。布尔选项冲突时拒绝候选。
 
-裸变量依次查会话、模块、全局。空串有效，删除后才回落。赋值须显式开启 `params.templateEvaluation`，一次只写一个持久范围，提交复核所有已读和已写范围。运行事实、预览和扫描只读。同步人设不能写会话变量。重试发布时不重放赋值。
+裸变量依次查会话、模块、全局。空串有效，删除后才回落。`inject-text` 模板赋值须开启 `config.params.templateEvaluation`。`persona` 的 `prefix` 和 `suffix` 直接求值，启用变量后可在运行时写入模块或全局变量，不能写会话变量。变量缺失时，`get` 也会写入非空默认值。每个模板只写一个持久范围，提交时复核所有已读和已写范围。运行事实、预览和扫描只读。重试发布时不重放赋值。
 
 ## 上下文激活
 
