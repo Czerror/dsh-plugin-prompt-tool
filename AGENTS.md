@@ -45,8 +45,10 @@
 ## 任务与交付
 
 - **流程入口**　开工建分支与 worktree、大型改造规划拆票、提 PR 前双轴审查、封板门禁、PR 合入收尾或发版，按阶段读取 `ask-me` 技能执行。
-- **不可逆红线**　主目录固定 `dev`，所有改动在任务独占临时目录的独立 worktree 中完成；**禁 `reset --hard`、`clean` 和直推 `dev`/`main`**。
+- **不可逆红线**　主目录固定 `dev`，所有改动在任务独占临时目录的独立 worktree 中完成。**禁 `reset --hard`、`clean` 和直推 `main`。仅发布 PR 合入后可将远端 `dev` 快进到该合并提交，其他情况禁止直推 `dev`。**
 - **改造分级参数**　新增或删除公开接口、Bridge 端点、页面、模块目录、子系统、依赖或用户可见功能，均属本仓大型改造；跨至少 3 个 `src/` 子目录或改至少 10 个文件时复核风险与依赖。
 - **工单与标签参数**　工单使用 [GitHub Issues](https://github.com/Czerror/dsh-plugin-prompt-tool/issues)；Map 和决策子票**仅用 `wayfinder:*` 标签**；普通票类别选 `bug` 或 `enhancement`，状态选 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix` 之一（可实施票用 `ready-for-agent`）；决定变化以实际角色（**架构师**、**评审者**、**工程师**）首行加粗署名追加原因。
 - **PR 标题**　采用 `类型(中文作用域): 中文摘要`，例如 `fix(工作台): 修正规则保存提示`。
-- **分支、合入与发版参数**　`main` 兼容上游 DSH RC 发布版（发版时从 `dev` 快进），`dev` 跟进上游 DSH alpha 实验版，`archive/beta` 只作参照。PR 目标为 `dev` 且以 Merge Commit 合入；**代码改动合入快进后在主目录直接执行一次 `pnpm build`**（仅文档改动免构建）。版本号按大重构 `+0.1.0`（清零补丁）、小改 `+0.0.1` 递增，主版本仅用户指定时递增并清零其余位。
+- **分支与合入**　`main` 兼容上游 DSH RC 发布版，`dev` 跟进上游 DSH alpha 实验版，`archive/beta` 只作参照。仅发布 PR 以 `main` 为目标，其余 PR 均以 `dev` 为目标。所有 PR 以 Merge Commit 合入。**代码改动同步到主目录后直接执行一次 `pnpm build`**（仅文档改动免构建）。
+- **发版**　从 `origin/dev` 建发布分支，在该分支更新版本和 `CHANGELOG.md`，向 `main` 提交包含本版全部变更的发布 PR。合入后快进 `dev`，若已分叉则通过同步 PR 保留两侧提交。确认 `dev` 包含发布提交后，**在发布 PR 合入 `main` 的提交上打注解版本标签**。
+- **版本号**　大重构 `+0.1.0`（清零补丁），小改 `+0.0.1`。主版本仅用户指定时递增并清零其余位。
