@@ -242,7 +242,7 @@ async function rootSnapshot(root: string, check: () => void, writeOnly?: readonl
   if (await asyncIdentity(root, check) !== rootIdentity || await asyncIdentity(dirname(root), check) !== parent) throw changed()
   return { identity: rootIdentity, parent, entries }
 }
-export async function openSoulKnowledge(facility: DomainFacility, loadSession?: LoadRetrievalSession): Promise<SoulKnowledgeOwner> {
+export async function openSoulKnowledge(facility: DomainFacility, loadSession?: LoadRetrievalSession, warn?: (message: string) => void): Promise<SoulKnowledgeOwner> {
   const assisted = await openAssistedBudget(facility)
   const changeListeners = new Set<() => void>()
   const overviewListeners = new Set<() => void>()
@@ -668,7 +668,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       if (owner.pendingCount(directory) !== 0) return
       const roots = new Set(value.participants?.map(row => row.rootSessionId))
       await Promise.all([...roots].map(root => assisted.clearBacklog(JSON.stringify([directory, value.assistedIdentity ?? value.moduleIdentity, root]))))
-    } catch {}
+    } catch { warn?.('Soul 记录变更已保存，积压提醒清理失败。请核对整理状态。') }
   }
   const owner: SoulKnowledgeOwner = {
     bindingState(directory) {

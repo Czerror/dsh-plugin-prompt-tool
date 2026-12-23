@@ -79,7 +79,8 @@ export function installSoulKnowledge(ctx: Context): () => SoulKnowledgeOwner | u
   let owner: SoulKnowledgeOwner | undefined
   ctx.inject(['storageDomain'], scope => {
     let active = true
-    const opening = openSoulKnowledge(scope.storageDomain, (id, signal) => loadKnowledgeSession(scope, id, signal)).then(async value => {
+    const opening = openSoulKnowledge(scope.storageDomain, (id, signal) => loadKnowledgeSession(scope, id, signal),
+      message => scope.logger?.warn?.(message)).then(async value => {
       if (!active) await value.dispose()
       else owner = value
     }).catch(error => { scope.logger?.warn?.(`知识库持久状态不可用：${String(error)}`) })
