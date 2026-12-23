@@ -1,4 +1,5 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { ConditionInput, Reminder } from '../compile/condition-tree.ts'
 import type { WarnOnce } from '../shared.ts'
 import type { HostDependency } from './host-dependencies.ts'
@@ -23,6 +24,7 @@ export interface Entry {
   action?: object
   ruleActionId?: string
   actionWhen?: Predicate
+  takeAssembly?(context: AssembleContext): boolean
   bypassRuleWhen?: boolean
 }
 export type Decision = { hit: boolean; outcome: Outcome; reminders?: Reminder[] }
@@ -104,7 +106,7 @@ export function actionMatches(entry: Entry, frame: RuleFrame) {
     frame.actionOutcomes.set(entry, 'unavailable')
     if (!frame.actionDecisions.has(entry)) { frame.actionDecisions.add(entry); report(frame, entry.rule, 'unavailable') }
   })) return false
-  const branched = entry.actionWhen !== undefined || entry.bypassRuleWhen === true
+  const branched = entry.actionWhen !== undefined || entry.bypassRuleWhen === true || entry.takeAssembly !== undefined
   if (!branched) {
     const cached = entry.rule !== undefined && frame.decisions.has(entry.rule)
     const ruled = decideRule(entry.rule, frame)
@@ -138,6 +140,10 @@ export function actionMatches(entry: Entry, frame: RuleFrame) {
   if (hit && entry.rule?.resultTextAvailable?.(entry, frame) === false) {
     hit = false
     outcome = 'unavailable'
+  }
+  if (hit && entry.takeAssembly?.(frame.args[1] as AssembleContext) === false) {
+    hit = false
+    outcome = 'miss'
   }
   if (!frame.actionDecisions.has(entry)) {
     frame.actionDecisions.add(entry)

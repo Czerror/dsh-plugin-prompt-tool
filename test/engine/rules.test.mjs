@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import { createScope } from '@deepseek-ai/dsh-scope'
+import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
@@ -9,6 +10,7 @@ import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
+import { installPreStepCoordinator } from '../../src/runtime/pre-step-coordinator.ts'
 import { compileRulePlan, compileRules, getRuleEditorMeta, instantiateCompiledRules } from '../../src/engine/rule-spec.ts'
 import { compileWhen } from '../../src/engine/conditions/index.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
@@ -67,6 +69,61 @@ test('统一规则：条件注入复用批处理，未命中不占去重，多�
   dispose()
 })
 
+test('协调器接收最外层指令策略和自定义 ID，独立动作释放后停止判定', async t => {
+  const { ctx, agent } = await startRuleAgent(t)
+  const coordinator = installPreStepCoordinator(ctx)
+  const policy = { kind: 'instruction-policy', id: 'hide', fileIds: ['README.md'] }
+  const rules = compileRules([{ id: 'local', then: [
+    { ...policy, id: 'default', fileIds: ['DEFAULT.md'] },
+    { ...policy, waterfallPosition: 'outermost', maxPerTurn: 1 },
+    textAction('agents-file-example', 'CUSTOM', { position: 'after-all' }),
+  ] }])
+  const warnings = []
+  t.after(mountRuleSources(agent.ctx, [{ moduleId: 'policy', rules }], { agent, warnOnce: message => warnings.push(message) }))
+  let checks = 0
+  const off = registerAction(agent.ctx, policy, { when: () => { checks++; return true } })
+  const run = () => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [] }, () => ({ kind: 'enter', messages: [] }))
+  const first = await run()
+  off()
+  await run()
+  assert.equal(checks, 1)
+  assert.deepEqual(coordinator.instructionPolicyOf(agent, []), { 'README.md': ['local'], 'DEFAULT.md': ['local'] })
+  assert.ok(first.messages.some(message => message.content.some(block => block.text === 'CUSTOM')))
+  assert.ok(warnings.some(message => message.includes('maxPerTurn')))
+})
+
+test('装配动作每轮共享一次工具描述与章节修改额度，旧工具限制持续生效', async t => {
+  const { ctx, agent } = await startRuleAgent(t)
+  for (const name of ['available', 'hidden']) ctx.tools.register({
+    name, description: 'original', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'number' }, render: () => [] }, execute: async () => 1,
+  })
+  const section = id => ({ id, kind: 'assembly', maxPerTurn: 1, target: { sections: { add: [{ name: id, text: id }] } } })
+  t.after(registerAction(agent.ctx, section('STANDALONE')))
+  const rules = compileRules([{ id: 'limited', then: [
+    section('PLAIN'),
+    { id: 'edit', kind: 'assembly', maxPerTurn: 1, target: {
+      toolDescriptions: [{ name: 'available', match: 'original', text: 'edited' }],
+      sections: { add: [{ name: 'note', text: 'NOTE' }] },
+    } },
+    { id: 'hide', kind: 'tool-visibility', maxPerTurn: 1, deny: ['hidden'] },
+  ] }])
+  const warnings = []
+  t.after(mountRuleSources(agent.ctx, [{ moduleId: 'limits', rules }], { agent, warnOnce: message => warnings.push(message) }))
+  const assemble = async () => {
+    const result = await agent.ctx.systemPrompt.assemble({ agent, scope: agent, toolStep: ToolStep.capture(agent.ctx.tools, agent) })
+    assert.ok(!result.tools.some(tool => tool.name === 'hidden'))
+    return [result.tools.find(tool => tool.name === 'available')?.description,
+      ...['NOTE', 'PLAIN', 'STANDALONE'].filter(text => result.sections.some(section => section.text === text))]
+  }
+  agent.session.append('turn/start', { turn: 1 })
+  assert.deepEqual(await assemble(), ['edited', 'NOTE', 'PLAIN', 'STANDALONE'])
+  assert.deepEqual(await assemble(), ['original'])
+  agent.session.append('turn/start', { turn: 2 })
+  assert.deepEqual(await assemble(), ['edited', 'NOTE', 'PLAIN', 'STANDALONE'])
+  assert.ok(warnings.some(message => message.includes('maxPerTurn')))
+})
+
 test('统一规则：编译拒绝多启用互斥组、重复身份与动态 registration 效果', () => {
   const a = { id: 'a', group: 'mode', exclusive: true, then: [textAction('one', 'A')] }
   const b = { id: 'b', group: 'mode', then: [textAction('two', 'B')] }
@@ -94,6 +151,7 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
   ] }])[0]
   assert.ok(planned.actions[0].execution.stages.includes('tool-description'))
   const meta = getRuleEditorMeta()
+  for (const kind of ['tool-visibility', 'instruction-policy']) assert.ok(!meta.actions.find(action => action.kind === kind).fields.includes('maxPerTurn'))
   const { capability, value } = meta.hostControls.find(item => item.scope === 'process' && item.default)
   assert.deepEqual({ capability, value }, { capability: 'ptc-disable-node-api', value: true })
   const processRule = { id: 'process', executionScope: 'process', then: [{ id: 'control', kind: 'host-control', capability, value }] }

@@ -208,10 +208,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       : { ...decision, messages: filteredMessages as typeof decision.messages }
     if (agent === undefined || session === undefined) return filteredDecision
     try {
-      const filtered = sources.map(source => ({
-        ...source,
-        configs: source.configs.filter(config => !config.id.startsWith('agents-file-')),
-      }))
       if (instructionSnapshot !== undefined) {
         const filteredFrame = ruleFrame('agent/pre-step', [{ ...(isRecord(payload) ? payload : {}), agent, messages: filteredDecision.messages ?? [] }], warnOnce, ctx)
         instructionSnapshot.frame.args = filteredFrame.args
@@ -219,7 +215,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         instructionSnapshot.frame.decisions = new Map()
       }
       return await runPreStepBatch({
-        sources: filtered,
+        sources,
         ctx, agent, payload, decision: filteredDecision, memo, warnOnce,
         ...(instructionSnapshot === undefined ? {} : { ruleFrame: instructionSnapshot.frame }),
       })
