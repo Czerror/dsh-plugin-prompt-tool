@@ -43,7 +43,7 @@ export function ImportDialog(props: {
   onUse: (moduleId: string) => void
 }): ReactNode {
   const { t, flow } = props
-  const { phase, preview, choices, progress, resultLabel, updateChoices } = flow
+  const { phase, preview, choices, resultLabel, updateChoices } = flow
   const [confirming, setConfirming] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const errorRef = useRef<HTMLParagraphElement>(null)
@@ -83,11 +83,10 @@ export function ImportDialog(props: {
         {flow.refreshError ? <HintTooltip label={t('assetImport.refresh')}>
           <Button icon variant="primary" size="md" aria-label={t('assetImport.refresh')} onClick={flow.retryRefresh}><IconRefreshOutlineRegular /></Button>
         </HintTooltip>
-          : resultLabel !== undefined && progress.imported > 0 ? <Button variant="primary" size="md" onClick={() => { props.onUse(resultLabel); close() }}>{t('assetImport.switch')}</Button> : null}
+          : resultLabel !== undefined ? <Button variant="primary" size="md" onClick={() => { props.onUse(resultLabel); close() }}>{t('assetImport.switch')}</Button> : null}
       </> : <>
-        {phase !== 'idle' && progress.total <= 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.cancel}>{t('assetImport.reselect')}</Button>}
-        {progress.total > 1 && <Button variant="outline" size="md" disabled={busy} onClick={flow.skip}>{t('assetImport.skip')}</Button>}
-        <Button variant="outline" size="md" disabled={busy} onClick={progress.total > 1 ? flow.end : close}>{t(progress.total > 1 ? 'assetImport.end' : 'common.cancel')}</Button>
+        {phase !== 'idle' && <Button variant="outline" size="md" disabled={busy} onClick={flow.cancel}>{t('assetImport.reselect')}</Button>}
+        <Button variant="outline" size="md" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
         {(phase === 'error' || phase === 'stale') ? <HintTooltip label={t('assetImport.repreview')}>
           <Button icon variant="primary" size="md" aria-label={t('assetImport.repreview')} onClick={flow.repreview}><IconRefreshOutlineRegular /></Button>
         </HintTooltip>
@@ -99,7 +98,6 @@ export function ImportDialog(props: {
       <ol className={css.steps} aria-label={t('assetImport.steps')}>
         {(['assetImport.select', 'assetImport.inspect', 'assetImport.result'] as const).map((key, step) => <li key={key} aria-current={step === (complete ? 2 : phase === 'idle' ? 0 : 1) ? 'step' : undefined}>{t(key)}</li>)}
       </ol>
-      {progress.total > 1 && !complete && <p>{t('assetImport.queue', { index: progress.index, total: progress.total })}</p>}
       {phase === 'idle' ? <>
         <p>{t('assetImport.formats')}</p><p>{t('assetImport.noWrite')}</p>
         <div ref={fileActions} className={css.actions}>
@@ -107,8 +105,7 @@ export function ImportDialog(props: {
           <ImportFileButton label={t('assetImport.folder')} directory onFiles={flow.run} />
         </div>
       </> : complete ? <>
-        <p role="status">{t('assetImport.counts', { imported: progress.imported, skipped: progress.skipped, failed: progress.failed })}</p>
-        {progress.failures.length > 0 && <ul>{progress.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>}
+        <p role="status">{t('moduleSwitcher.notice.imported', { id: resultLabel ?? flow.sourceName })}</p>
         <PublicationNotice publication={flow.publication} onRetry={flow.retryPublication}
           pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} />
         {flow.refreshError && <p role="alert">{t('assetImport.refreshFailed', { reason: flow.refreshError })}</p>}

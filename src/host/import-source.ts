@@ -87,11 +87,11 @@ function validateCharacterSpec(spec: ModuleSpec): void {
 
 type PreparedImport = {
   state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: AssetFile[]
-  sourceName: string; sourceDigest: string; report?: StConversionReport; avatar?: Buffer; sourceText?: string
+  sourceName: string; report?: StConversionReport
 } | { state: 'needs-order-selection'; candidates: StOrderGroupSummary[]; sourceName: string }
   | { state: 'needs-kind-selection'; kinds: ImportKind[]; sourceName: string }
 
-function classify(raw: unknown, target: 'preset' | 'character'): ImportKind {
+function classify(raw: unknown): ImportKind {
   if (!isRecord(raw)) throw new Error('内容必须是已知格式的对象，不能是 null 或数组')
   const native = ['modules', 'capabilities', 'rules', 'promptConfigs', 'layerSettings', 'params', 'engineCompat', 'composition', 'content'].some(key => key in raw)
     || (typeof raw.id === 'string' && typeof raw.name === 'string')
@@ -109,16 +109,15 @@ function classify(raw: unknown, target: 'preset' | 'character'): ImportKind {
     for (const field of ['layerSettings', 'params', 'meta', 'variables', 'moduleConfigs', 'content']) if (raw[field] !== undefined && !isRecord(raw[field])) throw new Error(`${field} 必须是对象`)
     readModuleLayerSettings(raw)
     if (raw.modules !== undefined && (raw.modules as unknown[]).some(value => typeof value !== 'string')) throw new Error('modules 必须是字符串数组')
-    return target === 'character' ? 'native-character' : 'native-preset'
+    return 'native-preset'
   }
   if (prompts) { if (!Array.isArray(raw.prompts) || raw.prompts.some(prompt => !isRecord(prompt))) throw new Error('prompts 必须是对象数组'); return 'st-preset' }
   if (worldBook) { if (!isRecord(raw.entries) && !Array.isArray(raw.entries)) throw new Error('entries 必须是对象或数组'); return 'world-book' }
   return 'st-character'
 }
 
-export function prepareImport(input: AssetFile[], target: 'preset' | 'character', choices: ImportChoices = {}): PreparedImport {
-  const files = normalizeAssetFiles(input)
-  const sourceDigest = assetSourceDigest(files)
+export function prepareImport(files: AssetFile[], choices: Pick<ImportChoices, 'sourceKind' | 'promptOrderCharacterId'>): PreparedImport {
+  if (files.length === 0) throw new Error('导入文件数量为空或超限')
   const named = files.filter(file => /^(?:module|preset|converted)\.ya?ml$/i.test(file.path))
   if (named.length > 1) throw new Error(`存在多个定义候选：${named.map(file => file.path).join('、')}`)
   const topFiles = files.filter(file => !file.path.includes('/'))
@@ -127,14 +126,13 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
     try {
       const raw = decodeAssetFile(file).toString('utf8')
       const value: unknown = /\.json$/i.test(file.path) ? JSON.parse(raw) : parseDocument(raw).toJS({ maxAliasCount: 100 })
-      return classify(value, target).startsWith('native-')
+      return classify(value) === 'native-preset'
     } catch { return false }
   }) : []
   if (native.length > 1) throw new Error(`存在多个原生定义候选：${native.map(file => file.path).join('、')}`)
   const candidates = named.length === 1 ? named : native.length === 1 ? native : topFiles.filter(file => structured.includes(file)
     || (isPngBuffer(decodeAssetFile(file)) && !(structured.length === 1 && /^avatar\.png$/i.test(file.path))))
   if (candidates.length === 0) throw new Error(`${files[0]!.path}: 未发现可识别的预设或角色内容`)
-  if (target === 'character' && candidates.length !== 1) throw new Error('角色库每次只能导入一张角色卡，请逐张预览')
   const parts: Array<{ spec: ModuleSpec; report?: StConversionReport; kind: ImportKind; doc: ReturnType<typeof parseDocument>; file: AssetFile; sourceText: string; avatar?: Buffer }> = []
   for (const file of candidates) {
     try {
@@ -145,7 +143,7 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
       let doc: ReturnType<typeof parseDocument> = parseDocument(sourceText, { logLevel: 'silent' })
       if (doc.errors.length > 0 || !(doc.contents instanceof YAMLMap)) throw new Error(doc.errors[0]?.message ?? '内容必须是已知格式的对象')
       const raw: unknown = doc.toJS({ maxAliasCount: 100 })
-      let kind = classify(raw, target)
+      let kind = classify(raw)
       if (kind === 'native-preset' && isRecord(raw)) {
         const fragment = Array.isArray(raw.rules) && !['version', 'engineCompat', 'modules', 'capabilities', 'composition', 'customTools', 'content'].some(key => key in raw)
         if (fragment && named.length === 0 && choices.sourceKind === undefined) {
@@ -158,7 +156,6 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
           kind = 'native-character'
         }
       }
-      if (target === 'character' && kind !== 'st-character' && kind !== 'native-character') throw new Error('角色库只接受角色卡；预设和独立世界书请从预设页导入')
       if (choices.sourceKind !== undefined && choices.sourceKind !== kind) throw new Error(`所选类型 ${choices.sourceKind} 与实际 ${kind} 不一致`)
       const options = { characterId: choices.promptOrderCharacterId }
       if (kind === 'st-preset') {
@@ -172,7 +169,6 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         spec = raw as ModuleSpec
         if (spec.id === undefined) doc.set('id', stModuleId(posix.basename(file.path).replace(/\.[^.]+$/, '')))
         if (spec.name === undefined) doc.set('name', String(doc.get('id')))
-        if (kind === 'native-character' && target === 'character') validateCharacterSpec(spec)
         if (kind === 'native-character' && spec.modules === undefined && spec.capabilities === undefined && spec.composition === undefined) {
           const hasActivation = ruleInjections(spec.rules).some(({ config }) => config.strategy === 'context-activation')
           doc.set('modules', hasActivation ? ['module-rule-tools', 'module-file-tools'] : [])
@@ -183,7 +179,6 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
         const converted = convertStToModuleWithReport(raw, posix.basename(file.path).replace(/\.[^.]+$/, ''), options)
         spec = converted.spec
         report = converted.report
-        if (target === 'character') validateCharacterRules(spec)
         doc = new Document<YAMLMap>(spec)
       }
       parts.push({ spec, report, kind, doc, file, sourceText, ...(png === undefined ? {} : { avatar: png.avatar }) })
@@ -199,14 +194,11 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
     report = mergeStConversionReports(parts.map(part => part.report!),
       parts.map((part, index) => ({ sourceName: part.file.path, idMap: merged.idMap.get(index) })), merged.diagnostics)
   }
-  if (choices.targetId !== undefined) doc.set('id', choices.targetId)
-  if (choices.targetName !== undefined) doc.set('name', choices.targetName)
   const spec = doc.toJS() as ModuleSpec
   try { assertModuleId(spec.id) } catch (error) { throw new Error(`${first.file.path}: ${String(error)}`) }
   if (typeof spec.name !== 'string' || spec.name.trim().length === 0) throw new Error(`${first.file.path}: 名称必须为非空字符串`)
   const yaml = doc.toString()
   const resources = files.filter(file => !candidates.includes(file))
-  if (target === 'character' && resources.some(file => !/^avatar\.png$/i.test(file.path))) throw new Error('角色片段只支持内嵌内容和 avatar.png；其他附件请从预设页导入')
   const avatarFile = resources.find(file => /^avatar\.png$/i.test(file.path))
   const avatar = first.avatar ?? (avatarFile === undefined ? undefined : decodeAssetFile(avatarFile))
   if (avatar !== undefined && !isPngBuffer(avatar)) throw new Error('avatar.png 必须提供显式编码的 PNG 原始字节')
@@ -215,6 +207,6 @@ export function prepareImport(input: AssetFile[], target: 'preset' | 'character'
     preparedFiles.push({ path: 'card.json', content: first.sourceText, encoding: 'utf8' })
   }
   if (first.avatar !== undefined && !resources.some(file => file.path.toLowerCase() === 'avatar.png')) preparedFiles.push({ path: 'avatar.png', content: first.avatar.toString('base64'), encoding: 'base64' })
-  return { state: 'ready', kind: first.kind, spec, doc, yaml, files: preparedFiles, sourceName: candidates.map(file => file.path).join('、'), sourceDigest,
-    ...(report === undefined ? {} : { report }), ...(avatar === undefined ? {} : { avatar }), sourceText: first.sourceText }
+  return { state: 'ready', kind: first.kind, spec, doc, yaml, files: preparedFiles, sourceName: candidates.map(file => file.path).join('、'),
+    ...(report === undefined ? {} : { report }) }
 }

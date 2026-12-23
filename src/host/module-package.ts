@@ -140,7 +140,7 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
 
 export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
   const normalized = normalizeAssetFiles(files)
-  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), 'preset', { ...request, targetId: undefined, targetName: undefined })
+  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), request)
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
