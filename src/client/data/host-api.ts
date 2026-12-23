@@ -13,7 +13,6 @@ export interface SessionModelFace {
 export interface PromptToolHostApi {
   isConnected(): boolean
   pickDirectory(): Promise<string | null>
-  openPath(path: string): Promise<void>
   sessionModel: SessionModelFace
   currentSessionId(): string | undefined
 }

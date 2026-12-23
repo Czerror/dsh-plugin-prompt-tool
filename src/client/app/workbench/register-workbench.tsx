@@ -17,37 +17,35 @@ interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props:
 
 export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbenchFace): () => void {
   const disposers: Array<() => void> = []
-  const own = (value: unknown): void => { if (typeof value === 'function') disposers.push(value as () => void) }
   const renderView = ({ sessionId }: { sessionId?: string }) => face.renderWorkspace({ sessionId, visible: true })
-  own(ctx.slots.inject('main', () => ctx.slots.register(
+  disposers.push(ctx.slots.inject('main', () => ctx.slots.register(
     { name: 'main', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
     renderView,
   )))
-  own(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+  disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
     { name: 'sidebar.panellist', id: WORKBENCH_ENTRY_ID, order: 60, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
     WorkbenchSidebarEntry,
   )))
-  own(ctx.slots.inject('conversation.view', () => ctx.slots.register(
+  disposers.push(ctx.slots.inject('conversation.view', () => ctx.slots.register(
     { name: 'conversation.view', id: WORKBENCH_VIEW_ID, order: 20, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
     renderView,
   )))
   const fiber = ctx.inject(['sidebarRightTabs'], (injected) => {
     const tabs = injected.sidebarRightTabs
     const local: Array<() => void> = []
-    const keep = (value: unknown): void => { if (typeof value === 'function') local.push(value as () => void) }
-    keep(tabs.register({ id: WORKBENCH_ENTRY_ID, kind: WORKBENCH_ENTRY_ID, title: () => face.t('app.title'), guide: [{ id: WORKBENCH_ENTRY_ID, order: 60, title: () => face.t('app.title'), description: () => face.t('app.title'), icon: WorkbenchSidebarEntry }] }))
-    keep(injected.slots.inject('sidebar.right.pane.tab', () => injected.slots.register(
+    local.push(tabs.register({ id: WORKBENCH_ENTRY_ID, kind: WORKBENCH_ENTRY_ID, title: () => face.t('app.title'), guide: [{ id: WORKBENCH_ENTRY_ID, order: 60, title: () => face.t('app.title'), description: () => face.t('app.title'), icon: WorkbenchSidebarEntry }] }))
+    local.push(injected.slots.inject('sidebar.right.pane.tab', () => injected.slots.register(
       { name: 'sidebar.right.pane.tab', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
       (props: PropsRuntime<'sidebar.right.pane.tab'>) => {
         const info = props.useTabInfo()
         return face.renderWorkspace({ sessionId: props.sessionId, visible: info.tab.visible })
       },
     )))
-    keep(injected.slots.inject('sidebar.right.pane.tab.title', () => injected.slots.register(
+    local.push(injected.slots.inject('sidebar.right.pane.tab.title', () => injected.slots.register(
       { name: 'sidebar.right.pane.tab.title', key: WORKBENCH_ENTRY_ID }, () => h('span', null, face.t('app.title')),
     )))
     return () => { for (const dispose of local.splice(0)) dispose() }
   })
-  if (fiber !== undefined) own(() => { (fiber as { dispose?: () => unknown }).dispose?.() })
+  disposers.push(fiber.dispose)
   return () => { for (const dispose of disposers.splice(0)) dispose() }
 }

@@ -1,4 +1,4 @@
-.workspaceTheme, .templateModal, .templatePopover {
+.workspaceTheme, .templateModal {
   --pt-text: var(--dsw-alias-label-primary);
   --pt-row-bg: light-dark(var(--dsw-static-neutral-bluish-75), var(--dsw-alias-bg-layer-2));
   --pt-row-hover: var(--dsw-alias-interactive-bg-active);
@@ -14,18 +14,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .workspaceTheme, .templateModal, .templatePopover {
+  .workspaceTheme, .templateModal {
     --pt-row-transition: background-color var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease-in-out);
   }
 }
 
-:is(.workspaceTheme, .templateModal, .templatePopover) summary,
+:is(.workspaceTheme, .templateModal) summary,
 .templateModalItem {
   border-radius: var(--pt-row-radius);
   background: var(--pt-row-bg);
   transition: var(--pt-row-transition);
 }
-:is(.workspaceTheme, .templateModal, .templatePopover) summary {
+:is(.workspaceTheme, .templateModal) summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -37,20 +37,20 @@
   > svg:first-child { flex: none; color: var(--pt-muted); }
   &::-webkit-details-marker { display: none; }
 }
-:is(.workspaceTheme, .templateModal, .templatePopover) details:not([open]) > summary > svg:first-child {
+:is(.workspaceTheme, .templateModal) details:not([open]) > summary > svg:first-child {
   transform: rotate(-90deg);
 }
-:where(.workspaceTheme, .templateModal, .templatePopover) summary:is(:hover, :focus-visible),
+:where(.workspaceTheme, .templateModal) summary:is(:hover, :focus-visible),
 .templateModalItem:is(:hover, :focus-visible):not(:disabled) {
   background: var(--pt-row-hover);
 }
-:is(.workspaceTheme, .templateModal, .templatePopover) details > summary:focus-visible {
+:is(.workspaceTheme, .templateModal) details > summary:focus-visible {
   outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .disclosureBody,
-  :is(.workspaceTheme, .templateModal, .templatePopover) details[open] > :not(summary) {
+  :is(.workspaceTheme, .templateModal) details[open] > :not(summary) {
     animation: disclosureIn 140ms ease-out;
   }
 }
@@ -81,7 +81,7 @@
   background-color: var(--dsw-alias-interactive-bg-hover);
 }
 @media (pointer: coarse) {
-  :is(.workspaceTheme, .templateModal, .templatePopover) details > summary { min-block-size: 44px; }
+  :is(.workspaceTheme, .templateModal) details > summary { min-block-size: 44px; }
 }
 
 .workspaceTheme {
@@ -125,7 +125,7 @@
   backdrop-filter: none;
 }
 
-.templateModal, .templatePopover {
+.templateModal {
   --pt-muted: color-mix(in srgb, var(--pt-text) 72%, var(--dsw-alias-bg-layer-2));
   --pt-hover: var(--dsw-alias-interactive-bg-hover);
   --pt-focus: var(--dsw-alias-state-business-primary, currentColor);
@@ -138,19 +138,10 @@
   color: var(--pt-text);
   font: 12px/18px system-ui, sans-serif;
   box-shadow: 0 0 0 .5px var(--dsw-alias-border-l4), 0 3px 8px color-mix(in srgb, var(--pt-text) 4%, transparent), 0 0 20px color-mix(in srgb, var(--pt-text) 5%, transparent);
-}
-
-.templateModal {
   width: min(440px, 100%);
   max-height: calc(100dvh - 24px - var(--dsh-frame-chrome-top, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
-.templatePopover {
-  position: fixed;
-  z-index: 1200;
-  width: min(440px, calc(100vw - 24px));
-  max-height: min(72dvh, calc(100dvh - 24px));
-}
 .templateModalHead {
   display: flex;
   align-items: center;
@@ -552,7 +543,6 @@
 
 @media (forced-colors: active) {
   .tagChip { border-color: CanvasText; }
-  .templatePopover,
   .templateModal { outline: 1px solid CanvasText; }
 }
 

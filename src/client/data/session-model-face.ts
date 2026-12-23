@@ -7,8 +7,7 @@ interface SnapshotLike<T> {
 }
 
 interface SessionModelSessionsLike {
-  currentSessionId(): string | undefined
-  subscribeCurrent(listener: () => void): () => void
+  sessionId: string | undefined
   binding(id: string): { session: { projections: { faceOf(key: string): SnapshotLike<unknown> } } } | undefined
   subagentAddress(id: string): unknown
 }
@@ -38,13 +37,12 @@ function projectionSelection(value: unknown): SessionModelSnapshot['selection'] 
 }
 
 export function createSessionModelFace(sessions: SessionModelSessionsLike, selectModel: SessionModelSelectFn, t: PromptToolTranslate): SessionModelFace {
+  const { sessionId } = sessions
+  const projection = () => sessionId === undefined ? undefined : sessions.binding(sessionId)?.session.projections.faceOf('modelSelection')
   let cached: SessionModelSnapshot = { selectable: false }
   const snapshot = (): SessionModelSnapshot => {
-    const sessionId = sessions.currentSessionId()
     const selectable = sessionId !== undefined && sessions.subagentAddress(sessionId) === undefined
-    const selection = sessionId === undefined
-      ? undefined
-      : projectionSelection(sessions.binding(sessionId)?.session.projections.faceOf('modelSelection').getSnapshot())
+    const selection = projectionSelection(projection()?.getSnapshot())
     if (cached.sessionId === sessionId && cached.selectable === selectable
       && cached.selection?.provider === selection?.provider
       && cached.selection?.model === selection?.model
@@ -59,30 +57,9 @@ export function createSessionModelFace(sessions: SessionModelSessionsLike, selec
   return {
     snapshot,
     subscribe(listener) {
-      let watched: string | undefined
-      let stopProjection: (() => void) | undefined
-      const watchCurrent = (): void => {
-        const id = sessions.currentSessionId()
-        if (id === watched) return
-        watched = id
-        stopProjection?.()
-        stopProjection = undefined
-        if (id !== undefined) {
-          stopProjection = sessions.binding(id)?.session.projections.faceOf('modelSelection').subscribe(listener)
-        }
-      }
-      watchCurrent()
-      const stopList = sessions.subscribeCurrent(() => {
-        watchCurrent()
-        listener()
-      })
-      return () => {
-        stopList()
-        stopProjection?.()
-      }
+      return projection()?.subscribe(listener) ?? (() => {})
     },
     async select(selection) {
-      const sessionId = sessions.currentSessionId()
       if (sessionId === undefined) throw new Error(t('store.noSession'))
       const result = await selectModel({ sessionId, ...selection })
       if (!result.ok) throw new Error(`${result.error.code ?? 'session/model-unavailable'}: ${result.error.message ?? t('store.selectModelFailed')}`)
