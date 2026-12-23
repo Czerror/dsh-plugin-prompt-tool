@@ -220,6 +220,7 @@ export function readLedgerIndex(moduleDir: string) {
   const { origins, fields } = ledgerIndex.acquire(moduleDir)
   return {
     origins: origins as ReadonlyMap<string, ContinuitySource | undefined>,
+    entry(id: string): Readonly<LedgerRow> | undefined { return fields.get(id)?.row },
     current(id: string, allowed: ReadonlySet<string>) {
       const item = fields.get(id)
       return !!item && isCurrent(item, allowed)

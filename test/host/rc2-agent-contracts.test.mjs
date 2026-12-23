@@ -133,7 +133,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       if (request.purpose) auxiliary.push(request)
       else primaryRequests.push(structuredClone(request.messages))
       if (!request.purpose && programs.length) {
-        const code = programs.shift()
+        const program = programs.shift()
+        const code = typeof program === 'function' ? program(JSON.parse(request.messages.findLast(row => row.role === 'tool').content[0].text)) : program
         yield { type: 'block-start', index: 0, blockType: 'tool-call' }
         yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'record-' + modelCalls, name: 'run_code', arguments: JSON.stringify({ code, description: 'record facts' }) } }
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
@@ -775,6 +776,18 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(evidenceLoads, loadsBeforeStatus, '查询记忆状态不打开历史会话')
   assert.equal(statusResult.value.knowledge.binding, undefined, '默认状态不向模型发送整份绑定')
   assert.equal(statusResult.value.recording.persisted, 4)
+  const pending = (options = {}, from = agent) => lookup({ action: 'pending', ...options }, 'manage_soul', from)
+  const page = await pending({ limit: 2 })
+  assert.equal(page.total, 4)
+  assert.equal(page.entries.length, 2)
+  assert.equal(page.consolidationRevision, publication.expectedRevision)
+  const more = await pending({ limit: 2, cursor: page.nextCursor })
+  assert.equal(more.nextCursor, undefined)
+  assert.deepEqual([...page.entries, ...more.entries].map(row => row.entryId), publication.refs)
+  assert.equal(evidenceLoads, loadsBeforeStatus, '待整理清单不打开历史会话')
+  for (const options of [{ limit: 0 }, { limit: 51 }, { cursor: page.nextCursor }, { refs: [] }]) {
+    assert.equal((await runLookup({ action: 'pending', ...options }, 'manage_soul')).isError, true)
+  }
   assert.equal(statusResult.value.assistedConsolidation?.state, 'idle')
   assert.equal(statusResult.value.assistedConsolidation.budget.attempts.length, 0)
   const toolEvent = agent.session.append({ type: 'tool/result', data: { id: 'publication-status', result: statusResult } })
@@ -787,8 +800,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   learningObservation = async () => writeFileSync(join(dir, 'data', '02-soul.jsonl'), ledgerBeforeChange.replace('project decision', 'replaced decision'))
   try { await consolidate(oldPublication, true) }
   finally { writeFileSync(join(dir, 'data', '02-soul.jsonl'), ledgerBeforeChange) }
-  assert.equal((await consolidate(oldPublication)).state, 'published')
-  publication.expectedRevision = owner.status(dir).consolidationRevision
+  const firstBatch = await consolidate(oldPublication)
+  assert.equal(firstBatch.state, 'published')
+  assert.equal(firstBatch.processed, 1)
+  assert.equal(firstBatch.remaining, 3)
+  assert.equal((await runLookup({ action: 'pending', limit: 2, cursor: page.nextCursor }, 'manage_soul')).isError, true)
+  assert.equal((await consolidate(oldPublication)).processed, 0, '重复回执不重复计入进度')
+  publication.expectedRevision = firstBatch.consolidationRevision
+  const missed = await consolidate({ ...oldPublication, expectedRevision: publication.expectedRevision })
+  assert.equal(missed.state, 'no-work')
+  assert.equal(missed.remaining, 3)
   const checkSelected = owner.control(dir, agent.session.id)
   const independent = owner.status(dir).binding.histories.find(row => row.sessionId === agent.session.id && row.automatic && row.seqs[0] !== first.value.reference.seq)
   const duringWrites = []
@@ -833,6 +854,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const publishedPath = 'data/' + (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).path
   assert.equal(modelCalls, callsBeforePublication, '不可用状态查询和直接整理不额外调用模型')
   const denyPublication = permissionsFor(agent, { memory: 'none', evidence: 'none' })
+  assert.equal((await runLookup({ action: 'pending' }, 'manage_soul')).isError, true)
   try {
     assert.equal((await runLookup({ path: publishedPath }, 'module_read')).isError, true)
     assert.deepEqual((await lookup({ query: publication.text }, 'search_sources')).hits, [])
@@ -1355,9 +1377,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'resolve pending records' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
   await owner.observe(dir, otherProject.agent.session.id)
-  const owed = await owner.withProject([{ directory: dir, sessionId: otherProject.agent.session.id }], signal, () => owner.records(dir, otherProject.agent.session.id).filter(row => row.pending).map(row => row.entryId))
-  const settled = await lookup({ action: 'consolidate', refs: owed, text: '另一会话清空积压', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
+  const owed = await pending({}, otherProject.agent)
+  const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'manage_soul', otherProject.agent)
   assert.equal(settled.publication.state, 'published')
+  assert.equal(settled.publication.processed, owed.total)
+  assert.equal(settled.publication.remaining, 0)
+  assert.equal((await pending()).total, 0)
   assert.equal(overview(agent.session.id).value, '0')
   assert.deepEqual(overview(agent.session.id).navigate, { kind: 'workbench', moduleId: 'alice' })
   assert.equal(backlogItem(), undefined)
@@ -1400,10 +1425,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 0)
   assert.equal(await revisionLearning(), false)
   assert.equal((await lookup({ action: 'list', targetId: a })).entries[0].supersededBy, b)
+  assert.deepEqual((await pending()).entries.filter(row => [a, b].includes(row.entryId)).map(row => row.entryId), [b])
   await publish([a, b], '拒绝旧引用', true)
   await publish([revisionSummary.candidateId, b], '拒绝旧派生', true)
   await publish([b], '新决定的摘要')
   await lookup({ action: 'append', type: 'invalidate', targetId: b, text: '作废', ref: 'fixture' })
+  assert.equal((await pending()).entries.some(row => row.entryId === b || row.type === 'invalidate'), false)
   assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
   for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
   await root.plugin(SandboxPolicyService, { workspaceRoot: home })
@@ -1411,6 +1438,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
     const registry = new PtcToolRegistry(ctx, { name: 'run_code', runtime: ctx.ptcRuntime })
     registry.register(ctx.tools.get('soul_ledger', agent))
+    registry.register(ctx.tools.get('manage_soul', agent))
     ctx.tools.include(registry)
   } })
   const { createPromptConfigs } = await import('../../src/engine/schema.ts')
@@ -1437,6 +1465,21 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
   assert.equal(requests[2].findLast(row => row.role === 'tool').content[0].text.trim(), 'saved')
   assert.deepEqual(requests[2].slice(0, requests[1].length), requests[1], '补充引用时保留已有请求前缀')
+  const readPending = 'inspect(JSON.stringify(await tools.manage_soul({moduleId:"alice",action:"pending",limit:1})))'
+  const startOrganizing = primaryRequests.length
+  programs.push(readPending, page => {
+    const { entryId, summary } = page.entries[0]
+    const args = { moduleId: 'alice', action: 'consolidate', text: '整理：' + summary, refs: [entryId], expectedRevision: page.consolidationRevision }
+    return `inspect(JSON.stringify((await tools.manage_soul(${JSON.stringify(args)})).publication))`
+  }, readPending)
+  await send(createUserMessage({ content: [{ type: 'text', text: '整理一条' }], source: { kind: 'user' } }))
+  const [before, receipt, after] = primaryRequests.slice(startOrganizing + 1).map(messages => JSON.parse(messages.findLast(row => row.role === 'tool').content[0].text))
+  assert.equal(receipt.state, 'published')
+  assert.equal(receipt.processed, 1)
+  assert.equal(receipt.remaining, before.total - 1)
+  assert.equal(receipt.remaining, after.total)
+  assert.equal(receipt.consolidationRevision, after.consolidationRevision)
+  assert.notEqual(after.entries[0]?.entryId, before.entries[0].entryId)
   const autoTurn = async turn => {
     agent.session.append('turn/start', { turn })
     assert.equal((await call('auto-' + turn)).isError, false)
