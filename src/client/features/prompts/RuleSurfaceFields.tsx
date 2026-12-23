@@ -210,7 +210,7 @@ export function VisibilityFields(props: VisibilityProps): ReactNode {
         </div>
       </HintTooltip>
     </div>
-    <RuleParameterFields {...props} omit={['id', 'kind', 'allow', 'deny', 'discovery', 'requireMatch']} />
+    <RuleParameterFields {...props} omit={['id', 'kind', 'allow', 'deny', 'discovery', 'requireMatch', 'maxPerTurn']} />
   </>
 }
 

@@ -339,7 +339,7 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   }
   for (const entry of entries) {
     if ('config' in entry) { pending.push(entry.config); continue }
-    await flush()
+    if (entry.kind !== 'instruction-policy') await flush()
     if (actionMatches(entry, initialFrame)) decision = await entry.handler(options.payload ?? initialFrame.args[0], () => decision, initialFrame)
   }
   await flush()

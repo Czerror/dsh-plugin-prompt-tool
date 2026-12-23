@@ -50,7 +50,11 @@ const actor = () => ({ session: { id: 'session', header: {}, snapshotEvents: () 
 const textAction = (id, text, extra = {}) => ({ id, kind: 'inject-text', config: { id, layer: 'pre-step', text, ...extra } })
 
 test('统一规则：条件注入复用批处理，未命中不占去重，多个动作合并且只判定一次', async () => {
-  const rules = compileRules([{ id: 'notices', then: [textAction('a', 'A', { mergeMode: 'merged', dedupe: 'batch' }), textAction('b', 'B', { mergeMode: 'merged', dedupe: 'batch' })] }])
+  const rules = compileRules([{ id: 'notices', then: [
+    textAction('a', 'A', { mergeMode: 'merged', dedupe: 'batch' }),
+    { id: 'hide', kind: 'instruction-policy', fileIds: ['README.md'], waterfallPosition: 'outermost' },
+    textAction('b', 'B', { mergeMode: 'merged', dedupe: 'batch' }),
+  ] }])
   let hit = false; let reads = 0
   rules[0].when = () => { reads++; return hit }
   const h = harness()
@@ -73,10 +77,12 @@ test('协调器接收最外层指令策略和自定义 ID，独立动作释放�
   const { ctx, agent } = await startRuleAgent(t)
   const coordinator = installPreStepCoordinator(ctx)
   const policy = { kind: 'instruction-policy', id: 'hide', fileIds: ['README.md'] }
+  const merged = { position: 'after-all', mergeMode: 'merged', dedupe: 'batch' }
   const rules = compileRules([{ id: 'local', then: [
+    textAction('agents-file-example', 'CUSTOM', merged),
     { ...policy, id: 'default', fileIds: ['DEFAULT.md'] },
     { ...policy, waterfallPosition: 'outermost', maxPerTurn: 1 },
-    textAction('agents-file-example', 'CUSTOM', { position: 'after-all' }),
+    textAction('tail', 'TAIL', merged),
   ] }])
   const warnings = []
   t.after(mountRuleSources(agent.ctx, [{ moduleId: 'policy', rules }], { agent, warnOnce: message => warnings.push(message) }))
@@ -88,7 +94,7 @@ test('协调器接收最外层指令策略和自定义 ID，独立动作释放�
   await run()
   assert.equal(checks, 1)
   assert.deepEqual(coordinator.instructionPolicyOf(agent, []), { 'README.md': ['local'], 'DEFAULT.md': ['local'] })
-  assert.ok(first.messages.some(message => message.content.some(block => block.text === 'CUSTOM')))
+  assert.deepEqual(first.messages.map(message => message.content.map(block => block.text)), [['CUSTOM', 'TAIL']])
   assert.ok(warnings.some(message => message.includes('maxPerTurn')))
 })
 

@@ -204,6 +204,7 @@ function ActionFields(props: {
   const { context, action, entry, fieldKey } = props
   const { t } = context
   const host = action.kind === 'host-control'
+  const continuous = action.kind === 'instruction-policy' || action.kind === 'tool-visibility'
   const control = host ? context.meta.hostControls?.find(item => item.capability === action.capability) : undefined
   const layer = injectionLayer(action.config, context.rule.layer) ?? DEFAULT_INJECTION_LAYER
   const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
@@ -219,6 +220,7 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
+        {continuous && action.maxPerTurn !== undefined && <p role="note">{t('rules.continuousPolicy')}</p>}
         {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
           value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}
           disabled={context.disabled || !props.controls?.length || !props.choices.some(item => item.kind === action.kind)}
@@ -236,7 +238,7 @@ function ActionFields(props: {
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} requestPatch={action.kind === 'request-params'} defaults={defaults} fieldOptions={entry.options}
-          omit={['id', 'kind', ...(host ? ['capability'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
+          omit={['id', 'kind', ...(continuous ? ['maxPerTurn'] : []), ...(host ? ['capability'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
           configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', ...staticAudience ? [] : ['audience']] : undefined}
           onChange={next => props.onChange({ ...next, id: action.id, kind: String(next.kind ?? action.kind) } as unknown as RuleAction)} /></div>}
       </>}
