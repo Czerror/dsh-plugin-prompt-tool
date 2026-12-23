@@ -91,7 +91,6 @@ export interface CompileRulesOptions {
   contextActivationRecursive?: boolean
   promptConfigOptions?: PromptConfigCompileOptions
   ctx?: unknown
-  standingMountFor?: unknown
 }
 
 export type RulePlan = readonly CompiledRule[]

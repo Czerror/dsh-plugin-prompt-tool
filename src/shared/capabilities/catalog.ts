@@ -75,7 +75,6 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   official('jobs', '后台任务', 'tool-jobs', ['job_output', 'job_list', 'job_kill']),
   official('schedule', '定时任务', 'tool-schedule', ['schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit']),
   official('goal', '目标管理', 'tool-goal', ['get_goal', 'create_goal', 'update_goal']),
-  official('workflow', '工作流', 'tool-workflow', ['workflow']),
   official('session-list', '会话列表', 'tool-session-list', ['list_workspace', 'list_session']),
   official('session-control', '会话通信', 'tool-session-control', ['session_send_message']),
   official('agent-team', '代理团队', 'tool-agent-team', ['team_task_create', 'team_task_list', 'team_task_get', 'team_task_update']),

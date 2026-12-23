@@ -1065,7 +1065,6 @@ test('部署人设 Volatile 热更新立即反映在继承人设的装配结果�
   await runtime.refresh('persona-compat')
   const fromDataSession = await createUnpublishedSession(root, { id: 'from-data-session' })
   const handle = await root.agents.createFromData({ id: 'from-data-agent', session: fromDataSession }, {
-    mode: 'restore',
     setup: async agentCtx => {
       await agentCtx.plugin({ inject: ['systemPrompt'], apply(sctx) {
         sctx.systemPrompt.section({ name: PERSONA_PREFIX_SECTION, order: 0, text: 'OFFICIAL-SAME-SCOPE' })

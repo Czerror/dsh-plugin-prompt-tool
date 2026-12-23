@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentStartOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
@@ -65,7 +65,7 @@ export function installPersonaCapture(ctx: Context): PersonaCapture {
       get(target, property, receiver) {
         const method = Reflect.get(target, property, receiver)
         if (property !== 'create' && property !== 'resume' && property !== 'createFromData') return method
-        const wrapOptions = (options?: CreateAgentOptions | ResumeAgentOptions | CreateAgentFromDataOptions) => ({
+        const wrapOptions = (options?: AgentStartOptions) => ({
           ...options,
           setup: async (agentCtx: Context, agent: Agent) => {
             const scope = scopeOf(agentCtx)
@@ -75,7 +75,7 @@ export function installPersonaCapture(ctx: Context): PersonaCapture {
           },
         })
         if (property === 'createFromData') {
-          return (data: SessionData, options: CreateAgentFromDataOptions) =>
+          return (data: SessionData, options?: AgentStartOptions) =>
             Reflect.apply(method, target, [data, wrapOptions(options)])
         }
         return (options: CreateAgentOptions | ResumeAgentOptions) => Reflect.apply(method, target, [wrapOptions(options)])
