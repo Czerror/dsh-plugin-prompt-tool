@@ -40,7 +40,7 @@ export function PromptWorkspace(props: PromptWorkspaceProps): ReactNode {
 
   return (
     <WorkspaceFrame store={store} t={t}>
-      <AudiencePage store={store} t={t} browse={browse} onRuleEdit={diagnostics.invalidate}
+      <AudiencePage store={store} t={t} browse={browse} diagnostics={diagnostics} sessionId={sessionId}
         onReturnToDiagnostics={returnToDiagnostics} renderDiagnostics={renderDiagnostics} />
     </WorkspaceFrame>
   )

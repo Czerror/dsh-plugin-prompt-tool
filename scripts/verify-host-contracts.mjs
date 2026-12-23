@@ -50,15 +50,17 @@ function verifyGraph(directory) {
 function installedPackage(name) {
   const dir = join(root, 'node_modules', ...name.split('/'))
   const file = join(dir, 'package.json')
-  if (!existsSync(file)) return undefined
-  let version
+  let version, packageName
   try {
-    version = JSON.parse(readFileSync(file, 'utf8')).version
+    const pkg = JSON.parse(readFileSync(file, 'utf8'))
+    version = pkg.version
+    packageName = pkg.name
   } catch (error) {
-    failures.push(`${name}: package.json 无法解析（${String(error?.message ?? error)}）`)
-    return undefined
+    const status = error.code === 'ENOENT' ? '缺少安装' : error.code ? '读取失败' : '解析失败'
+    failures.push(`${name}: package.json ${status}（${error.message}）`)
+    return { status }
   }
-  return { dir, version, name: JSON.parse(readFileSync(file, 'utf8')).name, realPath: realpathSync(dir) }
+  return { dir, version, name: packageName, realPath: realpathSync(dir) }
 }
 
 function shortTarget(target) {
@@ -66,15 +68,18 @@ function shortTarget(target) {
   return relativeTarget.startsWith('..') ? target : relativeTarget
 }
 
+const installedPackages = new Map()
+const dshVersions = {}
 for (const section of ['peerDependencies', 'devDependencies', 'dependencies']) {
   for (const [name, range] of Object.entries(manifest[section] ?? {})) {
     if (!name.startsWith(OFFICIAL_SCOPE)) continue
-    const installed = installedPackage(name)
-    if (installed === undefined) {
-      failures.push(`${section}.${name}: 未安装（node_modules/${name} 缺失）`)
-      rows.push({ name, section, range, version: '—', target: '未解析', status: '缺少安装' })
+    if (!installedPackages.has(name)) installedPackages.set(name, installedPackage(name))
+    const installed = installedPackages.get(name)
+    if (installed.status) {
+      rows.push({ name, section, range, version: '—', target: '未解析', status: installed.status })
       continue
     }
+    if (section === 'devDependencies' && name.startsWith(`${OFFICIAL_SCOPE}dsh-`)) dshVersions[name] = installed.version
 
     const locked = section === 'peerDependencies'
       ? lockedImporter.devDependencies?.[name] ?? lockedImporter.dependencies?.[name]
@@ -121,12 +126,6 @@ for (const specifier of manifest.dsh?.client?.external ?? []) {
   }
 }
 
-const dshVersions = {}
-for (const [name] of Object.entries(manifest.devDependencies ?? {})) {
-  if (!name.startsWith(`${OFFICIAL_SCOPE}dsh-`)) continue
-  const installed = installedPackage(name)
-  if (installed !== undefined) dshVersions[name] = installed.version
-}
 for (const problem of enginesDshProblems(manifest.engines?.dsh, dshVersions)) {
   failures.push(`engines.dsh: ${problem}`)
 }

@@ -12,7 +12,7 @@ export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown)
   const mutations: Partial<Record<BridgeEndpointKey, () => boolean>> = {
     agentsFile: () => typeof request.content === 'string',
     instructionsPolicy: () => request.policy !== undefined,
-    paramOverrides: () => request.overrides !== undefined || request.promptConfigs !== undefined,
+    paramOverrides: () => request.overrides !== undefined,
     rules: () => request.validateOnly !== true && (request.createRule !== undefined || request.edits !== undefined || request.activateRuleId !== undefined),
     moduleVariables: () => request.variables !== undefined || request.enabled !== undefined || request.variableGroup !== undefined,
     customTools: () => request.customTools !== undefined,

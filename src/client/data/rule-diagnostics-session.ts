@@ -14,6 +14,7 @@ export interface RuleDiagnosticTarget {
 }
 
 export interface RuleDiagnosticsSnapshot {
+  sessionId?: string
   busy: boolean
   status: 'idle' | 'running' | 'ready' | 'stale' | 'error'
   unavailableCount: number
@@ -70,6 +71,7 @@ export function createRuleDiagnosticsSession(t: PromptToolTranslate): RuleDiagno
       publish({
         busy: true,
         status: 'ready',
+        sessionId,
         unavailableCount: records.filter(record => record.unavailable > 0).length,
         dropped: result.value.dropped ?? 0,
         configs: result.value.configs === undefined ? undefined : countEnabledConfigs(result.value.configs.entries),

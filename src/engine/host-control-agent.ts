@@ -20,7 +20,7 @@ export type HostControlAgent = ReturnType<typeof createHostControlAgent>
 export function createHostControlAgent(records: () => Iterable<ControlRecord>, onOutcome: ReportOutcome, agent: Agent | undefined, ctx: Context, eventFrame: EventFrame) {
   const controls = agentHostControls()
   const dependencies = [...controls].sort((a, b) => a.dependencyOrder - b.dependencyOrder)
-  const preparation = controls.filter(control => control.prepareOrder !== undefined).sort((a, b) => a.prepareOrder - b.prepareOrder)
+  const preparation = [...controls].sort((a, b) => a.prepareOrder - b.prepareOrder)
   const entries = (key: ControlKey) => [...records()].flatMap(record => record.hostControls.get(key) ?? [])
   const owners = new Map(controls.filter(control => control.create !== undefined).map(control => {
     const owner = agent === undefined && !control.contextOwner ? undefined : control.create!(agent, ctx, onOutcome, () => entries(control.key), eventFrame)
@@ -37,7 +37,7 @@ export function createHostControlAgent(records: () => Iterable<ControlRecord>, o
     },
     has(record: ControlRecord) { return controls.some(control => control.needsAssembly && record.hostControls.has(control.key)) },
     bind(rule: CompiledRule, moduleId: string) {
-      for (const descriptor of dependencies) descriptor.bind?.(rule, moduleId, () => entries(descriptor.key), onOutcome, owners.get(descriptor.key))
+      for (const descriptor of dependencies) descriptor.bind(rule, moduleId, () => entries(descriptor.key), onOutcome, owners.get(descriptor.key))
     },
     preflight(frame: () => RuleFrame, position: 'before' | 'after') {
       for (const control of controls) if (control.preflight === position) {
@@ -46,8 +46,7 @@ export function createHostControlAgent(records: () => Iterable<ControlRecord>, o
     },
     prepare(frame: () => RuleFrame, step: ControlStep | null | undefined, context?: AssembleContext) {
       const policyFrame = frame()
-      for (const { key, prepare, requiresStep, sharedFrame } of preparation) {
-        if (requiresStep && step == null) continue
+      for (const { key, prepare, sharedFrame } of preparation) {
         const plan = prepare(entries(key), sharedFrame ? policyFrame : frame(), false, owners.get(key), context)
         if (plan === undefined) continue
         if (step != null) { step[key] = plan.values; step[`${key}Observations`] = plan.observations }

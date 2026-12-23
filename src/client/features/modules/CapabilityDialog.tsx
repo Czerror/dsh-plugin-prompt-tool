@@ -1,6 +1,7 @@
 import { isVersionConflict } from '../../data/resource-track.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
+import { fillOnlyTemplate } from '../../../shared/capabilities/module-configuration.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
 import type { DraftsPort, HostApiPort, ModuleActionsPort } from '../../data/store-ports.ts'
@@ -72,6 +73,7 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
   const definition = capabilityDefinition(row.use)
   const title = t(`capability.title.${row.use}`)
   const tools = row.tools ?? definition.tools
+  const editableOptions = definition.options.filter(key => !fillOnlyTemplate(definition.legacy, key))
   const hint = [title, row.use, definition.package, !definition.selectable && definition.tools.join(' · ')].filter(Boolean).join('\n')
   const configurable = row.mode !== 'disable' && row.mode !== 'inherit'
   return <fieldset disabled={disabled} className={css.entry} aria-label={title}>
@@ -101,10 +103,10 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
         }} />{tool}</label>)}
     </div>}
     {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
-    {configurable && definition.options.length > 0 && <details open={Object.keys(row.options).length > 0 || undefined}>
+    {configurable && editableOptions.length > 0 && <details open={editableOptions.some(key => Object.hasOwn(row.options, key)) || undefined}>
       <summary><IconChevronDownOutlineRegular />{t('capability.options')}</summary>
       <div className={css.fields}>
-        {definition.options.map(key => {
+        {editableOptions.map(key => {
           const kind = capabilityOptionKind(definition, key)
           const value = row.options[key] ?? ''
           const change = (next: string) => {

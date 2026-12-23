@@ -251,7 +251,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   const create = async (request: RulesRequest): Promise<BridgeResult<RulesSnapshot>> => {
     if (draft.pending) return { ok: false, message: draft.error ?? t('rules.savePending') }
     if (draft.busy !== undefined) return { ok: false, code: 'rules-busy', message: t('rules.busy') }
-    const sequence = beginLatest(draft)
     const operation = { request, retryCreate: async () => {
       const result = await create(request)
       if (result.ok) await deps.onRetriedCreate?.(result.value)
@@ -262,7 +261,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     try {
       const result = await deps.enqueue(moduleId, () => deps.request(request))
       if (!result.ok) {
-        if (!isLatest(draft, sequence)) return result
         if (result.code === 'bridge-response-unknown') {
           unknown(operation)
           return { ok: false, message: draft.error }
@@ -274,20 +272,17 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       }
       const value = result.value
       if (!validSnapshot(value) || !value.rules.some(item => item.id === value.createdRuleId)) {
-        if (!isLatest(draft, sequence)) return { ok: false, code: 'bridge-response-unknown' }
         unknown(operation)
         return { ok: false, message: draft.error }
       }
-      if (isLatest(draft, sequence)) {
-        receive(value)
-        draft.rulesDeclared = true
-        publication(value)
-      }
+      receive(value)
+      draft.rulesDeclared = true
+      publication(value)
       return { ok: true, value }
     } catch (error) {
-      if (isLatest(draft, sequence)) unknown(operation)
+      unknown(operation)
       return { ok: false, message: String(error) }
-    } finally { if (isLatest(draft, sequence)) { draft.retryCreate = undefined; draft.busy = undefined; deps.changed() } }
+    } finally { draft.retryCreate = undefined; draft.busy = undefined; deps.changed() }
   }
   const load = async (force = false): Promise<boolean> => {
     if (draft.pending) return force ? reconcile(true) : false
@@ -343,12 +338,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   const retryPublication = async (): Promise<boolean> => {
     if (!deps.isCurrent() || !draft.loaded || draft.busy !== undefined || draft.pending || draft.retry === 'read' || draft.remote
       || draft.activationPending !== undefined || !draft.publicationPending) return false
-    const sequence = beginLatest(draft)
     draft.busy = 'save'; deps.changed()
     try {
-      const result = await deps.enqueue(moduleId, async () => isLatest(draft, sequence)
-        ? deps.request(refreshOnly(moduleId, { expectedDefinitionRevision: draft.definitionRevision })) : undefined)
-      if (!isLatest(draft, sequence) || result === undefined) return false
+      const result = await deps.enqueue(moduleId, () =>
+        deps.request(refreshOnly(moduleId, { expectedDefinitionRevision: draft.definitionRevision })))
       if (result.ok) {
         if (!validSnapshot(result.value)) {
           clearFailure()
@@ -367,8 +360,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
         return false
       }
       return !draft.publicationPending
-    } catch (error) { if (isLatest(draft, sequence)) draft.publicationError = String(error); return false }
-    finally { if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() } }
+    } catch (error) { draft.publicationError = String(error); return false }
+    finally { draft.busy = undefined; deps.changed() }
   }
   const submit = async ({ activateRuleId, target }: RuleSave = {}): Promise<boolean> => {
     if (!deps.isCurrent()) return false
@@ -391,7 +384,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const writesSettings = activateRuleId !== undefined || edits.some(edit => edit.settingsChanged || edit.previousId === null
       || edit.rule === null || edit.previousId !== edit.rule.id)
     if (edits.length === 0 && activateRuleId === undefined) return target === undefined && draft.publicationPending ? retryPublication() : true
-    const sequence = beginLatest(draft), entries = structuredClone(selected)
+    const entries = structuredClone(selected)
     const completed = Promise.withResolvers<void>()
     draft.saving = { target, done: completed.promise }
     const compactEdit = activateRuleId === undefined && key !== undefined
@@ -403,12 +396,10 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (!draft.retrySave || draft.retrySave.target === target || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
     deps.changed()
     try {
-      const result = await deps.enqueue(moduleId, async () => {
-        if (!isLatest(draft, sequence)) return undefined
+      const result = await deps.enqueue(moduleId, () => {
         if (writesSettings) expectedRevisions.settings = draft.revisions.settings
         return deps.request(request)
       })
-      if (!isLatest(draft, sequence) || result === undefined) return false
       if (!result.ok) {
         if (result.code === 'bridge-response-unknown') return unknown({ request, entries, target })
         clearFailure()
@@ -431,11 +422,11 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       publication(value)
       return !draft.publicationPending
     } catch {
-      return isLatest(draft, sequence) ? unknown({ request, entries, target }) : false
+      return unknown({ request, entries, target })
     }
     finally {
       draft.saving = undefined; completed.resolve()
-      if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() }
+      draft.busy = undefined; deps.changed()
     }
   }
   const submitRule = (key: string, options?: { activateRuleId?: string }): Promise<boolean> => submit({ ...options, target: key })

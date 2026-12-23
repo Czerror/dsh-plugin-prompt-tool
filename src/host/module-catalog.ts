@@ -44,7 +44,7 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
     const directory = entry.dir
     try {
       const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
-      const params = resolveModuleParams(spec, {})
+      const params = resolveModuleParams(spec)
       const modelRules = modelRequestRules(params)
       return {
         ...base,

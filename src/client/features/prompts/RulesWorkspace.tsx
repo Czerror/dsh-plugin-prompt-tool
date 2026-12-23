@@ -7,7 +7,7 @@ import type { DraftsPort, HostApiPort, InstructionFilesPort, ModuleActionsPort, 
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import { moduleDeclares, writableModuleTargets } from '../../data/module-subject.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
-import type { RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
+import type { RuleDiagnosticsSession, RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
 import { configPositionKey, swapConfigOrder } from '../../data/prompt-config-order.ts'
 import { canSubmitRules, hasRuleFields, invalidateRules, rulesDirty } from '../../data/rule-drafts.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
@@ -88,7 +88,8 @@ interface RulesWorkspaceProps {
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
   browse: ConfigPageBrowse
-  onRuleEdit?: () => void
+  diagnostics: RuleDiagnosticsSession
+  sessionId?: string
   onReturnToDiagnostics?: () => void
   createdHidden?: boolean; onShowCreated?: () => void
   beforeCards?: ReactNode
@@ -640,7 +641,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           openRule(visibleRows[0]!.key)
         }} />
       {showList && <RuleBatchMenu key={JSON.stringify([moduleFilter, allModules, query, view])} t={t} store={store}
-        rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.onRuleEdit} />}
+        rows={visibleRows} owners={owners} selection={expanded} disabled={modulePending || order.busy} onEdit={props.diagnostics.invalidate} />}
       <MenuSelect compact className={css.ruleLayerFilter} ariaLabel={t('rules.layerFilter')} value={view}
         options={[
           { value: 'all', label: t('rules.all') },
@@ -806,7 +807,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         onCanvasInteract={closeRightEditor}
         diagnosticFocusToken={diagnosticKey === selected.key ? diagnosticTarget : undefined}
         diagnosticActionId={diagnosticKey === selected.key ? diagnosticTarget?.actionId : undefined}
-        onRuleEdit={props.onRuleEdit}
+        diagnostics={props.diagnostics} sessionId={props.sessionId}
         onActivate={() => refreshExclusivePeers(selected.moduleId, selected.entry.value)}
         onRetry={activationTarget => retryRules(selected, activationTarget)}
         expandedRows={store.editorDrafts.expanded}

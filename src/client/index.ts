@@ -41,20 +41,13 @@ export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
   ctx.effect(() => subscribeConfigurationChanges(() => diagnostics.invalidate()))
   const sessionApi = (sessionId?: string): PromptToolHostApi => {
-    const currentSessionId = () => sessionId
-    const subscribeCurrent = () => () => {}
     return {
-      currentSessionId,
+      currentSessionId: () => sessionId,
       isConnected: () => connection.generation.getSnapshot() !== undefined,
       pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
-      openPath: async (path) => {
-        const result = await ctx.remote.desktopFiles.open({ path })
-        if (!result.ok) throw new Error(result.error.message)
-      },
       sessionModel: createSessionModelFace(
         {
-          currentSessionId,
-          subscribeCurrent,
+          sessionId,
           binding: (id) => ctx.sessions.binding(id as Parameters<typeof ctx.sessions.binding>[0]),
           subagentAddress: (id) => ctx.sessions.subagentAddress(id as Parameters<typeof ctx.sessions.subagentAddress>[0]),
         },

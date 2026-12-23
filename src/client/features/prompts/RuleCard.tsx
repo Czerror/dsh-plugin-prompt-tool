@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { assertRuleId } from '../../../engine/compile/rule-definition.ts'
 import type { RuleDefinition } from '../../../shared/rules.ts'
 import { isReservedRuleFileName } from '../../../shared/rules.ts'
-import type { RuleDiagnosticRecord } from '../../../shared/bridge-contract.ts'
+import type { RuleDiagnosticsSession } from '../../data/rule-diagnostics-session.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
 import { useAutosave } from '../../data/use-autosave.ts'
@@ -27,7 +27,6 @@ import { RuleStepsPanel } from './RuleSteps.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import type { CanvasInstructionFile } from './RuleCanvas.tsx'
 import { conditionalActions, countConditions, countNodes, isValidNode, nodeList } from './rule-steps.ts'
-import { deepEqual } from '../../data/dirty-state.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
@@ -62,7 +61,8 @@ export function RuleCard(props: {
   sameNameInModule: boolean
   sameNameAcrossModules: boolean
   moduleEnabled: boolean
-  diagnostics?: readonly RuleDiagnosticRecord[]
+  diagnostics: RuleDiagnosticsSession
+  sessionId?: string
   leaveSave?: MutableRefObject<(() => void) | undefined>
   nodeBrowse?: Map<string, string>
   canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
@@ -79,7 +79,6 @@ export function RuleCard(props: {
   dismissDrawer: MutableRefObject<(() => void) | undefined>
   diagnosticActionId?: string
   diagnosticFocusToken?: object
-  onRuleEdit?: () => void
   onActivate?: () => void
   onRetry: (activationTarget?: string) => void
   renderSettings?: (rule: RuleDefinition, moduleId: string) => ReactNode
@@ -166,7 +165,7 @@ export function RuleCard(props: {
   const replaceRule = (next: RuleDefinition): void => {
     if (disabled) return
     editor.patch(entry.key, next)
-    props.onRuleEdit?.()
+    props.diagnostics.invalidate()
   }
   const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
@@ -179,7 +178,7 @@ export function RuleCard(props: {
     props.leaveSave.current = save
     return () => { if (props.leaveSave) props.leaveSave.current = undefined }
   })
-  const onDraft = (): void => { editor.changed(); if (hasRuleFields(draft, entry.key)) props.onRuleEdit?.() }
+  const onDraft = (): void => { editor.changed(); if (hasRuleFields(draft, entry.key)) props.diagnostics.invalidate() }
   const fieldContext = { t, fields: draft.fields, disabled, engineMeta: props.meta, onDraft }
   const targets = new Set<string>()
   let scopeMismatch = scope === 'process' && conditional
@@ -204,20 +203,27 @@ export function RuleCard(props: {
   collectTargets(nodes)
   const unsupported = scopeMismatch || conditionalActions(nodes, rule.if !== undefined)
     .some(action => draft.meta?.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
-  const saved = draft.saved.find(value => value.id === entry.previousId)
-  const contentRevision = deepEqual(saved, rule) ? draft.revisions?.rules[rule.id] : undefined
-  const revision = contentRevision === undefined ? undefined : `${contentRevision}:${draft.revisions?.settings}`
-  const observed = props.diagnostics?.filter(record => revision !== undefined && record.definitionRevision === revision
-    && record.moduleId === props.moduleId && record.ruleId === rule.id && targets.has(record.channel)) ?? []
+  const dirty = rulesDirty(draft, entry.key)
+  const { diagnostics, sessionId } = props
+  const getRecords = () => {
+    const snapshot = diagnostics.getSnapshot()
+    return snapshot.status === 'ready' && (scope === 'process' || sessionId !== undefined && snapshot.sessionId === sessionId)
+      ? snapshot.records : undefined
+  }
+  const records = useSyncExternalStore(diagnostics.subscribe, getRecords, getRecords)
+  const contentRevision = draft.revisions?.rules[rule.id]
+  const revision = `${contentRevision}:${draft.revisions?.settings}`
+  const observed = !records || !targets.size || dirty || !draft.loaded || !moduleEnabled || rule.enabled === false || !contentRevision
+    ? [] : records.filter(record => record.definitionRevision === revision && record.agentId === (scope === 'process' ? undefined : sessionId)
+      && record.moduleId === props.moduleId && record.ruleId === rule.id && targets.has(record.channel))
   const effective = observed.filter(record => record.identityOutcome !== 'condition-miss')
   const availability = effective.some(record => record.identityOutcome !== 'matched') ? 'rules.identity.unavailable'
     : effective.length > 0 ? 'rules.identity.matched' : 'rules.identity.unverified'
   const reason = observed.filter(record => record.reason).map(record => record.reason).join(' · ')
   const status = t(rule.enabled === false ? 'rules.identity.disabled' : 'rules.identity.enabled') + ' · '
-    + t(rule.enabled === false || props.disabled ? 'rules.identity.unverified' : rule.executionScope === 'process' && availability === 'rules.identity.matched' ? targets.has('host:command-confine') ? 'rules.commandReady' : 'rules.processReady' : availability)
+    + t(scope === 'process' && availability === 'rules.identity.matched' ? targets.has('host:command-confine') ? 'rules.commandReady' : 'rules.processReady' : availability)
   const feedback = ruleFeedback(draft, editor, t)
   const publicationError = feedback.publication ? draft.publicationError : undefined
-  const dirty = rulesDirty(draft, entry.key)
   const ruleEnabled = rule.enabled !== false
   const fieldsPending = hasRuleFields(draft, entry.key)
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
@@ -411,7 +417,7 @@ export function RuleCard(props: {
           })} />}</section>
     </div>
     {confirming && <ConfirmDialog title={t('rules.delete')} description={t('rules.deleteHint', { id: rule.id })} confirmLabel={t('rules.deleteButton')} cancelLabel={t('triggers.cancel')}
-      onCancel={() => setConfirming(false)} onConfirm={() => { editor.remove(entry.key); props.onRuleEdit?.(); void editor.submitRule(entry.key) }} />}
+      onCancel={() => setConfirming(false)} onConfirm={() => { editor.remove(entry.key); props.diagnostics.invalidate(); void editor.submitRule(entry.key) }} />}
     {discarding && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('rules.discardButton')} cancelLabel={t('triggers.cancel')}
       onCancel={() => setDiscarding(false)} onConfirm={() => { editor.discard(); setDiscarding(false) }} />}
   </section></AutoSaveSelection.Provider>

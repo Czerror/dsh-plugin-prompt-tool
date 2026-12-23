@@ -101,7 +101,7 @@ export function editModuleRuleContent(directory: string, edit: RuleEdit, expecte
     settingsRevision: saved.revisions.settings, variablesRevision: saved.revisions.variables, deferUntilRequest: false }
 }
 
-export function editModuleRules(directory: string, request: ModuleRuleEditRequest, onCommitted?: (revision: string) => void): ModuleRulesSnapshot {
+export function editModuleRules(directory: string, request: ModuleRuleEditRequest): ModuleRulesSnapshot {
   const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
   if (!record(request) || !record(request.expectedRevisions)
     || Object.keys(request).some(key => !['expectedRevisions', 'expectedRulesAbsent', 'edits', 'activateRuleId', 'validateOnly'].includes(key))
@@ -193,7 +193,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   if (request.activateRuleId === undefined && previous.length === rules.length
     && previous.every((rule, index) => rule === rules[index] || JSON.stringify(rule) === JSON.stringify(rules[index]))
     && JSON.stringify(snapshot.source.configOrder ?? {}) === JSON.stringify(order)) {
-    onCommitted?.(snapshot.revision)
     return publicSnapshot(snapshot)
   }
   snapshot.doc.set('rules', request.activateRuleId === undefined ? ruleNodes : replaceNode(snapshot.doc, ruleNodes, rules))
@@ -247,7 +246,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   let saved: ModuleDefinitionSnapshot | undefined
   try {
     saved = commitModuleDefinition(snapshot, text, prepared, renamed)
-    onCommitted?.(saved.revision)
     for (const candidate of crossCandidates) {
       commitModuleDefinition(candidate.snapshot, candidate.text, candidate.prepared)
     }

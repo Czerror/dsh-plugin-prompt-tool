@@ -65,9 +65,7 @@ export interface BridgeDeps {
 
 type BridgeWrite = (status: number, body: unknown) => void
 
-export function readSessionIdField(body: unknown): { ok: true; sessionId?: string } | { ok: false; message: string } {
-  if (body === undefined || body === null) return { ok: true }
-  if (!isRecord(body)) return { ok: false, message: 'body must be an object' }
+export function readSessionIdField(body: Record<string, unknown>): { ok: true; sessionId?: string } | { ok: false; message: string } {
   const value = body.sessionId
   if (value === undefined || value === null) return { ok: true }
   if (typeof value !== 'string') return { ok: false, message: 'sessionId must be a string' }
@@ -300,7 +298,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     if (activeDir.length > 0) {
       const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
       const paramsDeclared = declaresAny(new Set(declaredKeys), ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
-      const params = resolveModuleParams(spec, {})
+      const params = resolveModuleParams(spec)
       const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
       if (paramsDeclared || facts.effectiveModules?.length) {
         moduleParams = effectiveModuleParams(params, facts)
@@ -324,7 +322,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
     const spec = loadModuleMetadataSpec(dir)
-    const params = resolveModuleParams(spec, {})
+    const params = resolveModuleParams(spec)
     const facts = resolveModuleFacts(spec, params, dir, isEditableModuleDir(dir))
     return Object.fromEntries(Object.entries(effectiveModuleParams(params, facts)).filter(([key]) => PARAM_KEYS.has(key)))
   }

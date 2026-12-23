@@ -4,8 +4,14 @@ import type { RuleLayer as InjectionPoint } from '../../engine/registry/injectio
 import { CAPABILITY_CATALOG, type CapabilityDeclaration } from './catalog.ts'
 export { MODULE_TOOL_NAMES, OFFICIAL_RECIPE_ROWS } from './catalog.ts'
 
+export const fillOnlyTemplate = (row?: string, option?: string) =>
+  row === 'instruction-hint' && (option === 'projectTemplate' || option === 'globalTemplate')
+
 export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
-  return ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === id)
+  return ENGINE_PARAM_KEYS.filter((key) => {
+    const { card, module } = ENGINE_PARAM_DEFINITIONS[key]
+    return card === id && !fillOnlyTemplate(module?.row, module?.key)
+  })
 }
 
 export type ModuleSourceMode = 'explicit' | 'composition' | 'official' | 'unknown'

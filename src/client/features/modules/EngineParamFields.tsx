@@ -4,7 +4,7 @@ import { IconTerminalOutlineRegular } from '../../ui/icons.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { byLegacy } from '../../../shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, validateEngineParamValues } from '../../../shared/capabilities/setting-definitions.ts'
-import { SHARED_PARAM_KEYS, type SharedParamKey } from '../../data/prompt-tool-fields.ts'
+import type { SharedParamKey } from '../../data/prompt-tool-fields.ts'
 import { engineGroupParamKeys } from '../../../shared/capabilities/module-configuration.ts'
 import { moduleFactsOf, paramDraftKey } from '../../data/module-subject.ts'
 import type { DraftsPort, ModuleFactsPort, ParamsPort } from '../../data/store-ports.ts'
@@ -40,8 +40,8 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
 }
 
 export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {
-  const keys = SHARED_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === card
-    && (audience === undefined || ENGINE_PARAM_DEFINITIONS[key].audience === undefined || ENGINE_PARAM_DEFINITIONS[key].audience === audience))
+  const keys = engineGroupParamKeys(card).filter((key) => audience === undefined
+    || ENGINE_PARAM_DEFINITIONS[key].audience === undefined || ENGINE_PARAM_DEFINITIONS[key].audience === audience)
   const primary = keys.find((key) => ENGINE_PARAM_DEFINITIONS[key].module?.key === 'enabled')
   const subagents = keys.find((key) => ENGINE_PARAM_DEFINITIONS[key].module?.key === 'includeSubagents')
   const paired = primary !== undefined && subagents !== undefined ? [primary, subagents] : []
@@ -64,15 +64,14 @@ type EngineParamSubject =
 export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   store: EngineParamStore; param: SharedParamKey; t: PromptToolTranslate; instanceId?: string
 } & EngineParamSubject): ReactNode {
-  const moduleId = subject.global === true ? undefined : subject.moduleId
   const isGlobal = subject.global === true
   const { openParams } = store
   useEffect(() => { if (isGlobal) return openParams() }, [isGlobal, openParams])
   const definition = ENGINE_PARAM_DEFINITIONS[param]
-  const facts = isGlobal || moduleId === undefined ? undefined : moduleFactsOf(store.meta.modules, moduleId)
-  const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(moduleId ?? '')[param]
+  const facts = isGlobal ? undefined : moduleFactsOf(store.meta.modules, subject.moduleId)
+  const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(subject.moduleId)[param]
   const disabled = isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true
-  const draftKey = paramDraftKey(isGlobal ? 'global' : moduleId!, param)
+  const draftKey = paramDraftKey(isGlobal ? 'global' : subject.moduleId, param)
   const getDraftRevision = store.getDraftRevision
   useSyncExternalStore(store.subscribe, getDraftRevision, getDraftRevision)
   const draft = store.editorDrafts.fields.get(draftKey)
@@ -84,15 +83,15 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     store.publishDrafts()
   }
   const save = (): void => {
-    const current = (isGlobal ? store.globalParams : store.moduleParamsOf(moduleId ?? ''))[param]
+    const current = (isGlobal ? store.globalParams : store.moduleParamsOf(subject.moduleId))[param]
     const reason = validateEngineParamValues({ [param]: current })[0]?.message
     if (reason !== undefined) { writeDraft({ source: String(current ?? ''), text: String(current ?? ''), error: reason }); return }
     if (definition.kind === 'string-list' && error !== undefined) writeDraft(undefined)
-    void (isGlobal ? store.persistGlobalParams() : store.persistParamOverrides(moduleId ?? ''))
+    void (isGlobal ? store.persistGlobalParams() : store.persistParamOverrides(subject.moduleId))
   }
   const patch = (next: unknown): void => {
     if (isGlobal) store.setGlobalParam(param, next)
-    else store.setModuleParam(moduleId ?? '', param, next)
+    else store.setModuleParam(subject.moduleId, param, next)
   }
   const commitNumber = (): void => {
     if (definition.kind !== 'number') return

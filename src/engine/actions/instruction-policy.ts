@@ -16,5 +16,5 @@ export function prepareInstructionPolicy(action: Action, plugin: string): BindAc
     throw new TypeError(`${plugin}: ${label}.intro must be a non-empty string`)
   }
   action.fileIds = fileIds
-  return (_ctx, { on }) => on('agent/pre-step', async (_payload, next) => next())
+  return (_ctx, { on, collect }) => collect(on('agent/pre-step', async (_payload, next) => next()))
 }

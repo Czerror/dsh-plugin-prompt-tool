@@ -190,9 +190,10 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
     throw new TypeError(`${plugin}: assembly.sections cannot combine keep with remove — 一种是白名单、一种是黑名单，同时声明语义不明`)
   }
   const additions = sectionsAdd?.map(entry => addedSection(entry, sectionOwner ?? [plugin, action.id]))
-  return (ctx, { warnOnce, on, collect, standalone }) => {
+  return (ctx, { warnOnce, on, collect, standalone, take }) => {
     collect(on('system-prompt/assemble', async (assembly, context, next, _frame, replacementFrame) => {
     const assembled = await next()
+    if (standalone && !take(context)) return assembled
     try {
       let result: PromptPresentation & { [filteredSections]?: AssembledSection[] } = assembled
       let contextPlan
@@ -243,7 +244,6 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
             seen.add(key)
           }
           const text = section.text.length === 0 ? rendered : `${section.text}\n${rendered}`
-          if (text === section.text) continue
           if (nextSections === result.sections) nextSections = [...result.sections]
           nextSections[index] = { ...section, text }
         }

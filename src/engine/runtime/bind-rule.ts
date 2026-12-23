@@ -4,7 +4,7 @@ import type { CompiledRule, CompiledRuleAction } from '../compile/rule-definitio
 import type { PromptConfig } from '../compile/prompt-config.ts'
 import type { BindChannel } from '../actions/shared.ts'
 import type { PersonaEntry } from '../actions/persona.ts'
-import type { Rule, RuleFrame } from '../conditions/evaluation.ts'
+import type { Entry, Rule, RuleFrame } from '../conditions/evaluation.ts'
 import type { TurnLimits } from '../execution/turn-limits.ts'
 import type { HostControlAgent } from '../host-control-agent.ts'
 import type { PreStepAction } from '../pre-step-source.ts'
@@ -14,6 +14,7 @@ import type { WarnOnce } from '../shared.ts'
 import type { SubagentParams } from '../subagent-params.ts'
 import { actionFailure } from '../actions/shared.ts'
 import { prepareAction } from '../actions/index.ts'
+import { supportsTurnLimit } from '../actions/registration.ts'
 import { instantiateCompiledRules, rebindConditions } from '../rule-spec.ts'
 import { bindResultTextDependencies } from '../result-text.ts'
 import { subagentParamsStatus } from '../subagent-params.ts'
@@ -51,7 +52,7 @@ export interface DispatchHandler {
   prepareToolSurface?(context: AssembleContext, candidates?: ReadonlySet<string>): void
 }
 
-export interface BoundHandler extends BoundEntry {
+export interface BoundHandler extends BoundEntry, Pick<Entry, 'takeAssembly'> {
   handler: DispatchHandler
   observe?: ReturnType<typeof observation>
   miss?(frame: RuleFrame): void
@@ -155,9 +156,9 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
       }
       if (stages.includes('persona')) { binding.personas.push(entry); continue }
       if (stages.includes('subagent-params')) { binding.subagentParams.push(entry as BoundEntry & { action: SubagentParams }); continue }
-      let budget
+      let budget: ReturnType<TurnLimits['bind']> | undefined
       const identity = [moduleId, rule.id, action.id]
-      if (action.maxPerTurn !== undefined) {
+      if (action.maxPerTurn !== undefined && supportsTurnLimit(action.kind)) {
         const key = JSON.stringify([...identity, action.kind])
         budget = limits.bind(key, action.maxPerTurn)
         binding.budgetKeys.push(key)
@@ -167,13 +168,14 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         if (channel !== point.channel) throw new TypeError(`rule action registered outside ${point.channel}: ${channel}`)
         const handler = callback as DispatchHandler
         const bound: BoundHandler = { ...entry, handler }
+        if (action.kind === 'assembly' && budget) bound.takeAssembly = budget.take
         if (stages.includes('request-params')) bound.observe = observation(options, entry, 'request:controls')
         if (handler.resultTextPlan !== undefined) {
           const report = observation(options, entry, 'tool:results')
           handler.resultTextPlan.onUnavailable = (reason, exec) => report?.('unavailable', reason, exec?.agent?.id)
           handler.resultTextPlan.onApplied = exec => report?.('hit', undefined, exec?.agent?.id)
         }
-        if (channel === 'agent/pre-step' && point.waterfallPosition === 'default') binding.ruleActions.push(bound as PreStepAction)
+        if (channel === 'agent/pre-step' && (point.waterfallPosition === 'default' || stages.includes('instruction-policy'))) binding.ruleActions.push(bound as PreStepAction)
         else binding.handlers.push(bound)
         installed.push(bound)
         return () => {}

@@ -170,8 +170,7 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (action.kind === 'inject-text' && waterfallPosition !== 'default') throw new TypeError(`action ${action.id}: inject-text placement belongs to its official layer, not waterfallPosition`)
     if (action.kind === 'inject-text') {
       validateActionOptions(action)
-      if (!record(action.config)) throw new TypeError(`action ${action.id}: config must be an object`)
-      pendingConfigs.push({ action, source: action.config, sequence: channelOrder, ruleId: spec.id, actionIndex })
+      pendingConfigs.push({ action, source: action.config!, sequence: channelOrder, ruleId: spec.id, actionIndex })
     } else {
       if (action.kind === 'request-retry' && action.templateFile !== undefined) {
         action.text = retryTextOf(action, 'prompt-actions', options.promptConfigOptions)

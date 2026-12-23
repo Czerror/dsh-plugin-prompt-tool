@@ -46,7 +46,7 @@ export function readStorageConfig(moduleRoot: string): StorageConfigSnapshot {
   return { doc, source, text, revision: revisionOf(bytes), mode: stat.mode }
 }
 
-function updateStorageConfig(moduleRoot: string, expectedRevision: string | null | undefined,
+function updateStorageConfig(moduleRoot: string,
   update: (doc: ReturnType<typeof parseDocument>, source: Record<string, unknown>) => Record<string, unknown>,
 ): StorageConfigSnapshot {
   const file = enableTablePath(moduleRoot), storageRoot = dirname(file)
@@ -54,7 +54,6 @@ function updateStorageConfig(moduleRoot: string, expectedRevision: string | null
   mkdirSync(storageRoot, { recursive: true })
   return withModuleLock(storageRoot, 'config', () => {
     const current = readStorageConfig(moduleRoot)
-    if (expectedRevision !== undefined && expectedRevision !== current.revision) throw new ModuleWriteError('存储配置已变化，请重新读取', 409, 'storage-config-conflict')
     const expected = update(current.doc, current.source)
     const text = serializeWithoutSharedAlias(current.doc, expected, 'YAML 共享引用会改变其他配置；请先解除相关引用')
     if (text === current.text || isDeepStrictEqual(expected, current.source)) return current
@@ -121,7 +120,7 @@ function validateEnabledCandidate(moduleRoot: string, id: string, enabled: boole
 
 export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {
   validateModuleEnabled(moduleRoot, id, enabled)
-  const saved = updateStorageConfig(moduleRoot, undefined, (doc, source) => {
+  const saved = updateStorageConfig(moduleRoot, (doc, source) => {
     const current = enabledIdsFromSource(source)
     validateEnabledCandidate(moduleRoot, id, enabled, current)
     const next = enabled ? current.includes(id) ? current : [...current, id] : current.filter(existing => existing !== id)
@@ -153,7 +152,7 @@ export function readGlobalLayerSettingsSafe(moduleRoot: string): ModuleDeploymen
 
 export function writeGlobalLayerSettings(moduleRoot: string, params: Record<string, unknown>): void {
   assertUniqueSettings(params)
-  updateStorageConfig(moduleRoot, undefined, (doc, source) => {
+  updateStorageConfig(moduleRoot, (doc, source) => {
     const expected: Record<string, unknown> = { ...source }
     readLayerSettings(source.layerSettings)
     const next = { ...(source.layerSettings === null || typeof source.layerSettings !== 'object' || Array.isArray(source.layerSettings)

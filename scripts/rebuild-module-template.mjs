@@ -69,6 +69,8 @@ specs.push(doc.createNode({ id: 'example-persona', name: '示例：动态人设'
 doc.set('rules', doc.createNode(specs))
 const reference = new Document({ layerSettings: Object.fromEntries(LAYER_ORDER.map(layer => [layer, {}])) })
 const notes = {
+  instructionHintProjectTemplate: '仅兼容旧配置；项目模板请在 fill 为 instruction-hint 时设置 params.projectTemplate',
+  instructionHintGlobalTemplate: '仅兼容旧配置；全局模板请在 fill 为 instruction-hint 时设置 params.globalTemplate',
   modelTemperature: '有限数；空继承宿主，不写入请求 patch',
   modelMaxTokens: '正整数；空继承宿主',
   subagentTemperature: '子代理采样最终通过 agent-request 生效',

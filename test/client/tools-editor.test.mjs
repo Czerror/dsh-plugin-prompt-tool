@@ -39,7 +39,7 @@ test('重新开启按需解锁可通过引擎校验，留空可选项不覆盖�
 test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
   const inspect = definition => {
     const spec = { id: 'sample', ...definition }
-    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec, {}), undefined, true))
+    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec), undefined, true))
     const module = { id: spec.id, declares: Object.keys(spec), facts }
     const cards = layerCards([module], 'tool-pipeline', spec.id)
     const parameters = cards.filter(card => card.kind === 'param').flatMap(card => engineGroupParamKeys(card.id))

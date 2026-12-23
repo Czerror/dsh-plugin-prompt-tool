@@ -52,7 +52,6 @@ interface InstructionEditor {
   getPool: () => InstructionDraftPool
   getPolicy: () => InstructionPolicySnapshot
   projectCards: () => PromptConfigDraft[]
-  clearShells: () => void
   switchSession: (sessionId: string | undefined) => void
   ingestSnapshot: (input: InstructionIngestInput) => { stranded: InstructionDraft[] }
   patchText: (fileId: string, text: string) => boolean
@@ -102,7 +101,6 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
     getPool: () => pool,
     getPolicy: policy.get,
     projectCards: () => projectInstructionCards(shells, pool, policy.get(), t),
-    clearShells: () => { shells = []; deps.onChange() },
     switchSession: (sessionId) => {
       if (sessionId === session) return
       session = sessionId
