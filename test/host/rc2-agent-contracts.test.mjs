@@ -790,7 +790,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(page.consolidationRevision, publication.expectedRevision)
   const more = await pending({ limit: 2, cursor: page.nextCursor })
   assert.equal(more.nextCursor, undefined)
-  assert.deepEqual([...page.entries, ...more.entries].map(row => row.entryId), publication.refs)
+  const listed = [...page.entries, ...more.entries]
+  assert.deepEqual(listed.map(row => row.entryId), publication.refs)
+  assert.equal(listed.find(row => row.entryId === first.value.reference.entryId).summary, 'project decision')
   assert.equal(evidenceLoads, loadsBeforeStatus, '待整理清单不打开历史会话')
   for (const options of [{ limit: 0 }, { limit: 51 }, { cursor: page.nextCursor }, { refs: [] }]) {
     assert.equal((await runLookup({ action: 'pending', ...options }, 'manage_soul')).isError, true)
@@ -1319,6 +1321,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const lateEntry = await call('after-dispatch-on-same-source')
   assert.ok(parentSourceIds.includes(lateEntry.value.reference.sourceId))
   const lateEntryQuery = { action: 'detail', targetId: lateEntry.value.reference.entryId }
+  assert.ok((await pending()).entries.some(row => row.entryId === lateEntryQuery.targetId))
+  assert.equal((await pending({}, child)).entries.some(row => row.entryId === lateEntryQuery.targetId), false)
   const lateEntrySource = { reference: (await lookup(lateEntryQuery)).reference }
   assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', child)).isError, true)
   assert.equal((await runLookup(lateEntrySource, 'open_reference', child)).isError, true)
@@ -1396,7 +1400,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(failureReasons.size, failedFinishes.size)
   assert.equal(auxiliary.length - beforeFailures, failedFinishes.size)
   const hiddenBacklog = permissionsFor(agent, { overview: false })
-  try { assert.equal(backlogItem(), undefined) } finally { hiddenBacklog.dispose() }
+  try {
+    assert.equal(backlogItem(), undefined)
+    assert.equal((await runLookup({ action: 'pending' }, 'manage_soul')).isError, true)
+  } finally { hiddenBacklog.dispose() }
   assert.equal(backlogItem()?.state, 'backlog')
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'resolve pending records' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
