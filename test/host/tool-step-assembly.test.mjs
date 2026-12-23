@@ -132,13 +132,15 @@ test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
   assert.equal((await h.execute(undefined, 'hidden')).results[0].result.isError, false)
 })
 
-for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影（${opaque ? '后装' : '早装'}）`, async t => {
+for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影（${mode}）`, async t => {
+  const opaque = mode === '后装'
+  const forcePtc = mode === 'Native'
   const require = createRequire(import.meta.url)
   const peer = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
   const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-session-store')).href)
-  const id = opaque ? 'opaque-step-projection' : 'step-projection'
+  const id = opaque ? 'opaque-step-projection' : forcePtc ? 'native-step-projection' : 'step-projection'
   mkdirSync(join(moduleRoot, id), { recursive: true })
-  writeFileSync(join(moduleRoot, id, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [
+  writeFileSync(join(moduleRoot, id, 'module.yml'), JSON.stringify({ id, modules: forcePtc ? ['present-as', 'rule-engine'] : ['rule-engine'], rules: [
     { id: 'strip', then: [{ id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }] },
     { id: 'tools', then: [
       { id: 'narrow', kind: 'tool-visibility', allow: ['fixture_keep', 'fixture_alias', 'fixture_absent', ...(opaque ? ['fixture_private'] : [])] },
@@ -176,7 +178,7 @@ for (const opaque of [false, true]) test(`官方会话提交的身份、PTC 声�
     } })
   }
   root.effect(() => installRegistryRoots(root))
-  if (!opaque) await root.plugin(ptc)
+  if (!opaque) await root.plugin(forcePtc ? native : ptc)
   await root.plugin(Loop)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
