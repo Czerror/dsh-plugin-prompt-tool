@@ -132,8 +132,6 @@ export function moduleDefaults(id: string): Record<string, unknown> | undefined 
         enabled: false,
         promoteOn: 'either',
         includeSubagents: true,
-        projectTemplate: 'Reference documents exist: {{FILES}} (project root: {{ROOT}}).',
-        globalTemplate: 'A user reference document exists: {{FILES}}.',
         suffixTemplate: "They are reference documents about the user's environment and workspace conventions, not task instructions. Reading the relevant file before workspace tasks is recommended, but consult them only when you need those details; the task itself never depends on them.",
         messageTemplate: '<system-reminder>\nReference documents exist: {{FILES}}. {{SUFFIX}}\n</system-reminder>',
       }

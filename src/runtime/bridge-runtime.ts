@@ -65,9 +65,7 @@ export interface BridgeDeps {
 
 type BridgeWrite = (status: number, body: unknown) => void
 
-export function readSessionIdField(body: unknown): { ok: true; sessionId?: string } | { ok: false; message: string } {
-  if (body === undefined || body === null) return { ok: true }
-  if (!isRecord(body)) return { ok: false, message: 'body must be an object' }
+export function readSessionIdField(body: Record<string, unknown>): { ok: true; sessionId?: string } | { ok: false; message: string } {
   const value = body.sessionId
   if (value === undefined || value === null) return { ok: true }
   if (typeof value !== 'string') return { ok: false, message: 'sessionId must be a string' }

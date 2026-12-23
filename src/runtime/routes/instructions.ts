@@ -34,34 +34,9 @@ function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
 }
 
-function withSnapshot(
-  card: ReturnType<typeof agentsFileCardSpecs>[number],
-  file: InstructionFileSnapshot,
-): Record<string, unknown> {
-  return {
-    ...card,
-    ...(file.agentControl === undefined ? {} : { agentControl: file.agentControl }),
-    params: {
-      ...card.params,
-      scope: file.scope,
-      file: file.path,
-      displayPath: file.displayPath,
-      fileId: file.fileId,
-      revision: file.revision,
-      readStatus: file.status,
-      ...(file.message === undefined ? {} : { readMessage: file.message }),
-      text: file.text,
-    },
-  }
-}
-
 export async function readInstructions(ctx: Context, sessionId: string | undefined): Promise<BridgeValueMap['instructions']> {
   const { context, files } = await resolveInstructionScope(ctx, sessionId)
-  const defaults = agentsFileCardSpecs(files)
-  const promptConfigs = files.flatMap((file, index) => {
-    const fallback = defaults[index]
-    return fallback === undefined ? [] : [withSnapshot(fallback, file)]
-  })
+  const promptConfigs = agentsFileCardSpecs(files)
   return { promptConfigs, instructions: { context, files, owner: { officialInstructions: null } } }
 }
 

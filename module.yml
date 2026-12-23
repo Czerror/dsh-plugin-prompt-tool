@@ -517,8 +517,8 @@ rules:
 #     instructionHint: false # 指令路径提示；boolean
 #     instructionHintPromoteOn: "" # 指令提示晋升触发；string；either | tool-call | assistant-message
 #     instructionHintIncludeSubagents: true # 指令提示包含子代理；boolean
-#     instructionHintProjectTemplate: "" # 项目文件提示文本；string
-#     instructionHintGlobalTemplate: "" # 全局文件提示文本；string
+#     instructionHintProjectTemplate: "" # 项目文件提示文本；string；仅兼容旧配置；项目模板请在 fill 为 instruction-hint 时设置 params.projectTemplate
+#     instructionHintGlobalTemplate: "" # 全局文件提示文本；string；仅兼容旧配置；全局模板请在 fill 为 instruction-hint 时设置 params.globalTemplate
 #     instructionHintSuffixTemplate: "" # 附加提示文本；string
 #     instructionHintMessageTemplate: "" # 消息提示文本；string
 #   system-section:

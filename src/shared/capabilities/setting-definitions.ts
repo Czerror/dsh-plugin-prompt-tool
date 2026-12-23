@@ -152,7 +152,6 @@ function validateParamValue(key: string, rule: ParamRule, value: unknown): strin
     case 'boolean':
       return typeof value === 'boolean' ? undefined : `${key}: 必须是布尔值`
     case 'number': {
-      if (value === '') return undefined
       if (typeof value === 'number') {
         if (!Number.isFinite(value)) return `${key}: 必须是有限数字（留空 = 不设置）`
         const reason = rule.check(value)
@@ -170,7 +169,7 @@ function validateParamValue(key: string, rule: ParamRule, value: unknown): strin
     }
     case 'string':
       if (typeof value !== 'string') return `${key}: 必须是字符串`
-      return value === '' || rule.options === undefined || rule.options.includes(value)
+      return rule.options === undefined || rule.options.includes(value)
         ? undefined : `${key}: 必须为 ${rule.options.join('/')} 或留空`
     case 'string-list':
       if (typeof value === 'string' || (Array.isArray(value) && value.every((item) => typeof item === 'string'))) {

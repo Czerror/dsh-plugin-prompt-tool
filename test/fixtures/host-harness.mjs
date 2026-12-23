@@ -1,9 +1,8 @@
 import { after } from 'node:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { SETTINGS_BRIDGE_PREFIX } from '../../src/shared/bridge-contract.ts'
 import { isFixedRegistration } from '../../src/engine/compile/execution-point.ts'
 
 /** @typedef {import('../../src/shared/rules.ts').RuleDefinition} RuleDefinition */
@@ -94,36 +93,15 @@ export function fakeRes() {
   }
 }
 
-/**
- * @param {FakeRes} res
- * @returns {{ status: number, ok: boolean, value?: unknown, code?: string, message?: string, raw?: string }}
- */
-export function readBridge(res) {
-  let parsed
-  try {
-    parsed = JSON.parse(res.body)
-  } catch {
-    return { status: res.status, ok: false, raw: res.body }
-  }
-  return {
-    status: res.status,
-    ok: parsed.ok === true,
-    value: parsed.value,
-    code: parsed.code,
-    message: parsed.message,
-  }
-}
-
 /** @typedef {(req: FakeReq, res: FakeRes) => Promise<void>} BridgeHandler */
 
 /** @typedef {{ kind?: string, path: string, handler: BridgeHandler }} BridgeRoute */
 
-/** @returns {{ handlers: Map<string, BridgeHandler>, handler: (path: string) => BridgeHandler | undefined, register: (route: BridgeRoute) => () => void }} */
+/** @returns {{ handlers: Map<string, BridgeHandler>, register: (route: BridgeRoute) => () => void }} */
 export function handlerTable() {
   const handlers = new Map()
   return {
     handlers,
-    handler: (path) => handlers.get(path),
     register: ({ path, handler }) => { handlers.set(path, handler); return () => { handlers.delete(path) } },
   }
 }
@@ -159,34 +137,5 @@ export function makeHostContext(options = {}) {
   }
   /** @type {{ inject: (deps: string[], cb: (scope: HostScope) => void) => void }} */
   const ctx = { inject: (_deps, cb) => cb(sctx) }
-  /**
-   * @param {string} endpoint
-   * @param {unknown} [body]
-   * @param {FakeReqInit} [overrides]
-   */
-  const call = async (endpoint, body = {}, overrides = {}) => {
-    const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)
-    if (handler === undefined) throw new Error(`端点未注册：${endpoint}`)
-    const res = fakeRes()
-    await handler(fakeReq({ body, ...overrides }), res)
-    return readBridge(res)
-  }
-  return { ctx, handlers, call }
-}
-
-/**
- * @param {string} path
- * @returns {Buffer}
- */
-export function fileBytes(path) {
-  return readFileSync(path)
-}
-
-/**
- * @param {string} path
- * @param {Buffer} before
- * @returns {boolean}
- */
-export function expectUnchanged(path, before) {
-  return readFileSync(path).equals(before)
+  return { ctx, handlers }
 }
