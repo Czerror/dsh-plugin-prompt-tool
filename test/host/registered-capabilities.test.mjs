@@ -160,7 +160,7 @@ test('显式能力遵守模块参数与共享层参数，按受众使用各自�
       { use: 'plugin.presentation', audience: 'subagent', with: { mode: 'ptc' } },
     ],
   }
-  const params = resolveModuleParams(spec, {})
+  const params = resolveModuleParams(spec)
   const facts = resolveModuleFacts(spec, params)
   const providers = await prepareCapabilities(selectCapabilities(spec, facts, []), tmpdir())
   assert.deepEqual(providers.map(row => row.config.enabled), [false, false, false])
@@ -179,7 +179,7 @@ test('工作台只保存用户修改的参数，清空值时保留其他字段�
     layerSettings: { 'tool-pipeline': { ptcMainMode: 'ptc', ptcSubagentMode: 'native', customToolRequireApproval: ['shell'] } },
     capabilities: [{ use: 'plugin.presentation', with: { mainMode: 'native' } }],
   }
-  const params = resolveModuleParams(spec, {})
+  const params = resolveModuleParams(spec)
   const effective = effectiveModuleParams(params, resolveModuleFacts(spec, params))
   const baseline = paramSnapshot(readParamOverridesPatch(effective))
   assert.equal(baseline.mainToolMode, 'native')

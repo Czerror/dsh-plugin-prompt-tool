@@ -117,9 +117,14 @@ export async function prepareCapabilities(selection: ReturnType<typeof selectCap
       })
       continue
     }
-    const config = id === 'tool-config-engine' ? { ...request.config, resourceRoot: pathToFileURL(moduleRoot + sep).href } : request.config
     const driver = await drivers[id]!()
-    driver.configContract?.parse(config, id)
+    let config = request.config
+    if (id === 'tool-config-engine') {
+      const { tools, ...options } = config
+      options.resourceRoot = pathToFileURL(moduleRoot + sep).href
+      driver.configContract?.parse(options, id)
+      config = { ...options, tools }
+    } else driver.configContract?.parse(config, id)
     prepared.push({ ...request, config, services: [...(driver.inject ?? [])], apply: driver.apply })
   }
   return prepared

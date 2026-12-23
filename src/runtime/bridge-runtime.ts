@@ -300,7 +300,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     if (activeDir.length > 0) {
       const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
       const paramsDeclared = declaresAny(new Set(declaredKeys), ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
-      const params = resolveModuleParams(spec, {})
+      const params = resolveModuleParams(spec)
       const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
       if (paramsDeclared || facts.effectiveModules?.length) {
         moduleParams = effectiveModuleParams(params, facts)
@@ -324,7 +324,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   }
   const readParamEffective = (dir: string): Record<string, unknown> => {
     const spec = loadModuleMetadataSpec(dir)
-    const params = resolveModuleParams(spec, {})
+    const params = resolveModuleParams(spec)
     const facts = resolveModuleFacts(spec, params, dir, isEditableModuleDir(dir))
     return Object.fromEntries(Object.entries(effectiveModuleParams(params, facts)).filter(([key]) => PARAM_KEYS.has(key)))
   }

@@ -54,7 +54,7 @@ export async function prepareDefinition(
   moduleRoot: string, moduleId: string, moduleDir: string, spec: ModuleSpec,
   dependOn?: (file: string) => void, previousPlan?: RulePlan,
 ): Promise<PreparedAssembly> {
-  const params = resolveModuleParams(spec, {})
+  const params = resolveModuleParams(spec)
   const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
     dependOn?.(file)
     return readFileSync(file, 'utf8')

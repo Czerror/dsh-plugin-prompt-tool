@@ -14,7 +14,7 @@ function normalizeParam(value: unknown): unknown {
   if (value === 'off') return false
   return value
 }
-export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, unknown>): Record<string, unknown> {
+export function resolveModuleParams(spec: ModuleSpec): Record<string, unknown> {
   const params: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(spec.globalParams ?? {})) {
     params[key] = normalizeParam(value)
@@ -22,12 +22,7 @@ export function resolveModuleParams(spec: ModuleSpec, runtime: Record<string, un
   for (const [key, value] of Object.entries(readModuleLayerSettings(spec))) {
     params[key] = normalizeParam(value)
   }
-  for (const [key, value] of Object.entries(runtime)) {
-    if (value !== undefined) params[key] = value
-  }
-  if (typeof params.promptText !== 'string' || params.promptText.length === 0) {
-    params.promptText = typeof runtime.promptText === 'string' ? runtime.promptText : ''
-  }
+  if (typeof params.promptText !== 'string') params.promptText = ''
   return params
 }
 
@@ -172,5 +167,5 @@ export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
 export function readModuleFacts(target: string, moduleRoot?: string): ModuleFacts {
   const dir = isAbsolute(target) ? target : resolveModuleDir(target, moduleRoot)
   const spec = loadModuleMetadataSpec(dir)
-  return resolveModuleFacts(spec, resolveModuleParams(spec, {}), dir, isEditableModuleDir(dir))
+  return resolveModuleFacts(spec, resolveModuleParams(spec), dir, isEditableModuleDir(dir))
 }
