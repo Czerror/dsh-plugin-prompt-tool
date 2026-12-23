@@ -8,7 +8,6 @@ import { createRuleRuntime } from '../../engine/rule-runtime.ts'
 import { RULE_ACTIVITIES, activityRuntimeValue, type RuleActivities } from '../../engine/session-activity.ts'
 import { ensureProgramRoot } from '../../engine/tool-registry-root.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.ts'
-import { loadStandingMountFor } from '../../engine/conditions/index.ts'
 import { MANIFEST_CHECK_SERVICE, SOUL_SELF_SERVICE } from '../../engine/service-names.ts'
 import { createTargetQueue } from '../../shared/target-queue.ts'
 import { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
@@ -115,7 +114,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       try { await root } catch (error) { await root.dispose(); throw error }
       if (scope === undefined) { await root.dispose(); throw new Error('运行时配装作用域未初始化') }
       let rules: ReturnType<typeof createRuleRuntime>
-      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, standingMountFor: await loadStandingMountFor(), manifestCheck, soulReminder: soul()?.reminder, persona: {
+      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, manifestCheck, soulReminder: soul()?.reminder, persona: {
         inherited: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : persona.section(key, name) },
         suspend: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : options.personaCapture?.records(key).find(record => record.name === name)?.suspend() },
       } }) }

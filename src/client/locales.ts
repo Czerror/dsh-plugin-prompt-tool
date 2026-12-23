@@ -256,7 +256,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'capability.title.official.jobs': 'Background jobs',
   'capability.title.official.schedule': 'Scheduled tasks',
   'capability.title.official.goal': 'Goal management',
-  'capability.title.official.workflow': 'Workflows',
   'capability.title.official.session-list': 'Session list',
   'capability.title.official.session-control': 'Session communication',
   'capability.title.official.agent-team': 'Agent teams',
