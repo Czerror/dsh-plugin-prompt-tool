@@ -38,7 +38,7 @@ export type ImportPreviewOutcome =
   | { kind: 'ready'; sourceDigest?: string; previewRevision?: string; report?: StConversionReport; summary?: AssetSummary }
   | { kind: 'candidates'; candidates: StOrderGroupCandidate[]; sourceName?: string }
   | { kind: 'kinds'; kinds: ImportKind[] }
-  | { kind: 'error'; message: string; stale?: boolean }
+  | { kind: 'error'; message: string }
 export interface ImportCommitResult {
   ok: boolean
   stale?: boolean
@@ -50,7 +50,6 @@ interface ImportFlowHandlers {
   preview: (request: AssetImportRequest) => Promise<ImportPreviewOutcome>
   commit: (preview: ImportPreviewState) => Promise<ImportCommitResult>
   onCommitted?: (label?: string) => Promise<void> | void
-  onError: (message: string, stale: boolean) => void
   t: PromptToolTranslate
 }
 
@@ -119,9 +118,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       const response = await api.current.preview(request)
       if (!alive.current || seq !== sequence.current) return
       if (response.kind === 'error') {
-        setPhase(response.stale ? 'stale' : 'error')
+        setPhase('error')
         setError(response.message)
-        api.current.onError(response.message, response.stale === true)
         return
       }
       setCandidates(response.kind === 'candidates' ? response : undefined)
@@ -136,10 +134,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       setPhase('confirming')
     } catch (reason) {
       if (!alive.current || seq !== sequence.current) return
-      const message = errorMessage(reason)
-      setError(message)
+      setError(errorMessage(reason))
       setPhase('error')
-      api.current.onError(message, false)
     }
   }, [])
 
@@ -175,9 +171,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       const committed = await api.current.commit(state)
       if (!alive.current) return
       if (!committed.ok) {
-        setError(committed.message ?? '')
+        setError(committed.message || api.current.t('store.bridgeUnavailable'))
         setPhase(committed.stale ? 'stale' : 'error')
-        api.current.onError(committed.message ?? '', committed.stale === true)
         return
       }
       setResultLabel(committed.label)
@@ -196,7 +191,6 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       if (!alive.current) return
       setError(errorMessage(reason))
       setPhase('error')
-      api.current.onError(errorMessage(reason), false)
     } finally { submitting.current = false }
   }, [release])
   const cancel = useCallback((): void => {
