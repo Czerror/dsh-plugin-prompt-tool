@@ -4,7 +4,8 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { bool, defineConfig, enumOf } from './fields.ts'
 import { TOOL_PRESENTATION_MODES } from './capabilities/options.ts'
 import { capabilityAudience } from './agent-capability.ts'
-import { installRegistryRoots, mountProgramRoot, programEntryFor } from './tool-registry-root.ts'
+import { includeNativeProgram, installRegistryRoots, mountProgramRoot, programEntryFor } from './tool-registry-root.ts'
+import { hasToolStepAssembly } from './tool-step-assembly.ts'
 import { programRootFor } from './tool-scope.ts'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 
@@ -37,16 +38,19 @@ function observeRoots(ctx: Context, refresh: () => void) {
   refresh()
 }
 
+function rootEntry(ctx: Context, scope?: object) {
+  try { return ctx.tools.get('run_code', scope) ?? 'native' }
+  catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
+    return 'waiting'
+  }
+}
+
 function observeInheritedRoot(ctx: Context, scope: object | undefined, mode: string, report?: Report) {
   if (!report) return
   let previous: ToolDefinition | 'native' | 'waiting' | undefined
   observeRoots(ctx, () => {
-    let current: ToolDefinition | 'native' | 'waiting'
-    try { current = ctx.tools.get('run_code', scope) ?? 'native' }
-    catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
-      current = 'waiting'
-    }
+    const current = rootEntry(ctx, scope)
     if (previous === current) return
     previous = current
     if (current === 'waiting') return report('waiting', '继承的工具根已卸载，等待宿主重新选择工具根')
@@ -89,8 +93,21 @@ export async function apply(ctx: Context, config: unknown, { agent, report }: { 
   }
   const { PtcToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-ptc')
   await ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], runtimeCtx => {
+    let native: ReturnType<typeof includeNativeProgram> | undefined
     observeRoots(runtimeCtx, () => {
-      if (programEntryFor(runtimeCtx.tools, scope) !== undefined) return
+      const current = rootEntry(runtimeCtx, scope)
+      if (native) {
+        if (current === native.entry || current === 'native') return
+        native.dispose()
+        native = undefined
+      }
+      if (current === 'native' && agent && hasToolStepAssembly(runtimeCtx, agent)) {
+        native = includeNativeProgram(runtimeCtx, agent, PtcToolRegistry)
+        if (rootEntry(runtimeCtx, scope) === native.entry) report?.('mounted')
+        else report?.('conflict', '当前工具根未允许 run_code，沿用宿主的工具限制')
+        return
+      }
+      if (current !== 'native' && current !== 'waiting') return
       if (mountProgramRoot(runtimeCtx, PtcToolRegistry)) installed()
       else report?.('conflict', '当前作用域已有工具根，请先在宿主移除冲突配置')
     })

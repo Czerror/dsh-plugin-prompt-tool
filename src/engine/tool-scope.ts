@@ -21,6 +21,7 @@ export interface ToolStep extends HostControlStep, Replacements {
   readonly agent: Agent
   readonly modelSelection: AssembleContext['modelSelection']
   readonly toolStep: HostToolStep
+  readonly nativeProgram?: ToolDefinition
   readonly candidates: Definitions
   readonly catalogComplete: boolean
   readonly originalToolSet: ToolSet
@@ -54,10 +55,10 @@ const selections = new WeakMap<object, WeakMap<object, ToolStep | null>>()
 const assemblies = new WeakMap<PromptAssembly, { agent: object; step: ToolStep }>()
 const catalogs = new WeakMap<object, { pending: Render[]; wire?: Projection[]; visible?: ReadonlySet<string> }>()
 const standaloneWire = new WeakMap<Context['systemPrompt'], { owners: number; release(): void }>()
-const programRoots = new WeakMap<ToolDefinition, { registry: ProgramRegistry; source: ProgramSource }>()
-export function associateProgramRoot(registry: ProgramRegistry, source: ProgramSource) {
+const programRoots = new WeakMap<ToolDefinition, { registry: ProgramRegistry; source: ProgramSource; nativeProgram?: ToolDefinition }>()
+export function associateProgramRoot(registry: ProgramRegistry, source: ProgramSource, nativeProgram?: ToolDefinition) {
   const entry = registry.get('run_code')!
-  const registration = { registry, source }
+  const registration = { registry, source, nativeProgram }
   programRoots.set(entry, registration)
   return () => { if (programRoots.get(entry) === registration) programRoots.delete(entry) }
 }

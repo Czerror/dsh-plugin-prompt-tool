@@ -179,6 +179,7 @@ function NodeActions(props: { t: PromptToolTranslate; id: string; index: number;
 }
 
 interface StepContext {
+  sessionId?: string
   rule: RuleDefinition
   t: PromptToolTranslate
   meta: RuleEditorMeta
@@ -246,6 +247,7 @@ function ActionFields(props: {
 }
 
 export function RuleStepsPanel(props: {
+  sessionId?: string
   entries: readonly RuleEntry[]
   moduleId: string
   t: PromptToolTranslate
@@ -418,6 +420,7 @@ export function RuleStepsPanel(props: {
   }
   useLayoutEffect(() => { if (libraryDetail) propertyHeading.current?.focus({ preventScroll: true }) }, [libraryDetail])
   const context: StepContext = {
+    sessionId: props.sessionId,
     rule,
     t, meta: props.meta, engineMeta: props.engineMeta, fields: props.fields, expanded: props.expanded,
     prefix: props.prefix, disabled, onDraft: props.onDraft,

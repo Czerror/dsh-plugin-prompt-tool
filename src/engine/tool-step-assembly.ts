@@ -37,10 +37,15 @@ interface AssemblyCall {
 }
 const installations = new WeakMap<Context, ReturnType<typeof createInstallation>>()
 const guardedRoots = new WeakSet<Context>()
+export function hasToolStepAssembly(ctx: Context, agent: Agent) {
+  const installation = installations.get(cordisRoot(ctx) as Context)
+  return installation !== undefined && [...installation.owners].some(owner => owner.knows(agent))
+}
 const unavailable = () => Object.assign(new Error('prompt-tool: tool step is pending or closed'), { code: 'TOOL_STEP_UNAVAILABLE' })
 const guardToolStep: ToolGuard = exec => {
   const step = toolStepOf(exec.toolStep, exec.agent)
   if (hasToolStep(exec.toolStep) && step?.status !== 'sealed') return unavailable().message
+  if (step?.nativeProgram && !exec.parent && exec.definition !== step.nativeProgram) return 'prompt-tool: call tools through run_code'
   if (step?.blocksTool?.(exec.name, exec)) return 'prompt-tool: tool is outside the sealed step'
   if (step?.candidates.has(exec.name) && step.projected !== undefined && exec.name !== 'run_code' && !step.projected.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
   return undefined
@@ -145,11 +150,12 @@ function createInstallation(ctx: Context) {
     const selectedProgram = programRootFor(tools, agent)
     const program = selectedProgram?.registry.declaredBy(toolStep) ? selectedProgram : undefined
     const opaqueProgram = !program && toolStep.declarations.some(tool => tool.name === 'run_code')
-    const definitions = program ? program.source.getAll(agent) : toolStep.declarations
+    const definitions = program?.nativeProgram ? toolStep.declarations.filter(tool => tool !== program.nativeProgram)
+      : program ? program.source.getAll(agent) : toolStep.declarations
     const candidates = new Map(definitions.map(definition => [definition.name, definition]))
     let status: ToolStep['status'] = 'pending'
     const step: ToolStep = {
-      agent, toolStep, candidates, catalogComplete: !opaqueProgram,
+      agent, toolStep, candidates, catalogComplete: !opaqueProgram, nativeProgram: program?.nativeProgram,
       originalToolSet: { view: scope => scope === agent ? candidates : new Map<string, ToolDefinition>() },
       modelSelection: context.modelSelection && Object.freeze({ ...context.modelSelection }),
       get status() { return active ? status : 'closed' },
@@ -157,10 +163,10 @@ function createInstallation(ctx: Context) {
       toolSet: { view(scope) {
         const view = new Map<string, ToolDefinition>()
         if (!active || status === 'closed' || scope !== agent) return view
-        const native = program ? undefined : new Map(tools.getAll(scope).map(tool => [tool.name, tool]))
+        const native = program && !program.nativeProgram ? undefined : new Map(tools.getAll(scope).map(tool => [tool.name, tool]))
         for (const [name, definition] of candidates) {
           if ((step.allowed && !step.allowed.has(name)) || step.blocksTool?.(name)) continue
-          const live = program ? program.source.get(name, scope) : native!.get(name)
+          const live = native ? native.get(name) : program!.source.get(name, scope)
           if (live === definition && toolDependenciesReady(tools, definition, agent, toolStep)) view.set(name, definition)
         }
         return view
@@ -277,6 +283,9 @@ function createInstallation(ctx: Context) {
             if (presentationWork === undefined) final = await settlePresentation(final) as PromptAssembly
             else await presentationWork
             final = settleToolWire(final, captured)
+            if (step?.nativeProgram) {
+              final = { ...final, tools: final.tools.filter(tool => tool.name === 'run_code') }
+            }
             if (step && !step.toolStep.declarations.some(tool => tool.name === 'run_code')) {
               const projected = step.projected!
               final = { ...final, tools: final.tools.filter(tool => projected.has(tool.name)).map(tool => {

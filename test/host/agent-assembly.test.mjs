@@ -300,27 +300,34 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
 test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 和禁用工具', async t => {
   const id = 'discovery-restore'
   installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
-    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'ops_discover_tools'], deny: ['ops_blocked'], discovery: { kind: 'tools' } }] },
   ] })
   const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
   const agent = await makeAgent('discover')
-  for (const name of ['sample', 'sample_extra', 'blocked', 'mcp__fixture__read']) root.tools.register({
+  for (const name of ['sample', 'ops_sample', 'ops_discover_tools', 'ops_blocked', 'mcp__fixture__read']) root.tools.register({
     name, description: name, parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
   })
   const names = async step => (await assemble(agent, step)).tools.map(tool => tool.name).sort()
   const step = ToolStep.capture(root.tools, agent)
-  assert.deepEqual(await names(step), ['unlock_tools'])
-  const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
-  const feedback = await root.tools.get('unlock_tools', agent).execute({
-    toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe', 'sample_extra'],
-  }, { agent, toolStep: step })
-  const groups = feedback.text.split('\n').map(line =>
-    line.match(/\b(?:sample|sample_extra|blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
-  assert.deepEqual(groups.sort(), [['absent_probe'], ['blocked'], ['mcp__fixture__read'], ['sample', 'sample_extra'], ['unlock_tools']])
+  const resident = ['ops_discover_tools', 'unlock_tools']
+  assert.deepEqual(await names(step), resident)
+  const unlock = async args => (await root.tools.get('unlock_tools', agent).execute(args, { agent, toolStep: step })).text
+  const match = await unlock({ query: 'ops_sample' })
+  assert.match(match, /ops_sample/)
+  assert.doesNotMatch(match, /ops_discover_tools/)
+  assert.doesNotMatch(await unlock({ query: 'ops_blocked' }), /ops_discover_tools|ops_blocked/)
+  assert.match(await unlock({ query: 'ops_absent' }), /ops_discover_tools/)
+  assert.match(await unlock({ toolNames: ['ops_absent'] }), /ops_discover_tools/)
+  const args = { toolNames: [' sample ', ' ops_sample ', ' ops_blocked ', ' mcp__fixture__read '] }
+  const feedback = await unlock({ toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe'] })
+  assert.doesNotMatch(feedback, /ops_discover_tools/)
+  const groups = feedback.split('\n').map(line =>
+    line.match(/\b(?:sample|ops_sample|ops_blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
+  assert.deepEqual(groups.sort(), [['absent_probe'], ['mcp__fixture__read'], ['ops_blocked'], ['ops_sample', 'sample'], ['unlock_tools']])
   agent.session.append('tool/ptc-dispatch', { name: 'unlock_tools', arguments: args })
-  assert.deepEqual(await names(step), ['unlock_tools'])
-  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
+  assert.deepEqual(await names(step), resident)
+  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), [...resident, 'sample', 'ops_sample'].sort())
 })
 
 test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
