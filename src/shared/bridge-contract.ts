@@ -397,7 +397,7 @@ export interface BridgeValueMap {
   moduleEnable: { enabled: string[] } & PublicationFields
   moduleConfigOrder: ModuleConfigOrderSnapshot & PublicationFields
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[]; snapshot?: ModuleCapabilitySnapshot } & PublicationFields
-  toolCatalog: { complete: boolean; tools: Array<{ name: string; description?: string }> }
+  toolCatalog: { complete: boolean; unlockTool?: string; tools: Array<{ name: string; description?: string }> }
   contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
   sessionActivityStop: { stopped: boolean }

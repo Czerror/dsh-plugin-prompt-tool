@@ -218,6 +218,11 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
     return (await response.json()).value
   }
   assert.deepEqual(await catalog('absent'), { complete: false, tools: [] })
+  const discovery = createDiscoveryRegistry()
+  root.provide('promptToolDiscovery', discovery)
+  const removeAdapter = discovery.register(handle.agent, 'tools', {
+    kind: 'tools', tool: 'fixture_keep', unlock: { tool: 'fixture_keep', key: 'names' },
+  })
   const scoped = new AgentToolRegistry()
   for (const name of ['mcp__fixture__label', 'unassigned']) scoped.register({
     name, description: 'token=synthetic', parameters: { type: 'object', properties: {} },
@@ -226,6 +231,9 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   scoped.set(handle.agent, ['mcp__fixture__label'])
   const detach = root.tools.include(scoped)
   const directory = await catalog(id)
+  removeAdapter()
+  assert.equal(directory.unlockTool, opaque ? undefined : 'fixture_keep')
+  assert.equal((await catalog(id)).unlockTool, undefined)
   detach()
   assert.equal(directory.complete, !opaque)
   assert.equal(directory.tools.some(tool => ['run_code', 'unassigned'].includes(tool.name)), false)

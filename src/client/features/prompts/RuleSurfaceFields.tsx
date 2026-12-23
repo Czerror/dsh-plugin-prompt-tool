@@ -143,7 +143,7 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
   </details>
 }
 
-function validDiscovery(value: unknown): value is RecordValue & { tool?: string } {
+function validDiscovery(value: unknown): boolean {
   return record(value) && value.kind === 'tools'
     && [value.tool, value.key].every(name => name === undefined || typeof name === 'string' && name.length > 0)
     && (value.releaseIdle === undefined || typeof value.releaseIdle === 'boolean')
@@ -205,7 +205,7 @@ export function VisibilityFields(props: VisibilityProps & { sessionId?: string }
       {!sessionId ? <small className={css.status}>{t('rules.catalog.offline')}</small>
         : (value.allow === undefined || names(value.allow)) && (value.deny === undefined || names(value.deny))
           ? <ToolCatalog key={sessionId} t={t} sessionId={sessionId} disabled={props.disabled}
-              allow={value.allow} deny={value.deny} discoveryTool={validDiscovery(value.discovery) ? value.discovery.tool ?? 'unlock_tools' : undefined}
+              allow={value.allow} deny={value.deny} discovery={validDiscovery(value.discovery)}
               onChange={lists => props.onChange({ ...value, ...lists })} />
           : <small className={css.status}>{t('rules.surface.invalidList')}</small>}
       <ToolNames {...props} list="allow" />

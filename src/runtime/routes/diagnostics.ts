@@ -1,5 +1,7 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lastContextActivationDiagnostics } from '../../engine/context-activation.ts'
+import type { DiscoveryRegistry } from '../../engine/discovery.ts'
+import { DISCOVERY_SERVICE } from '../../engine/service-names.ts'
 import { readModuleConfigOrder } from '../../host/module-config-order.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { redactCredentials } from '../../host/redact-credentials.ts'
@@ -28,7 +30,9 @@ function toolCatalog(scope: BridgeRuntime['agentScope'], sessionId: Agent['id'])
     const summary = redactCredentials(firstLine.trim()).slice(0, 160)
     tools.push(summary ? { name, description: summary } : { name })
   }
-  return { complete, tools }
+  const discovery: DiscoveryRegistry | undefined = scope.get(DISCOVERY_SERVICE)
+  const unlockTool = discovery?.get(agent, 'tools')?.unlock?.tool
+  return unlockTool && tools.some(tool => tool.name === unlockTool) ? { complete, tools, unlockTool } : { complete, tools }
 }
 
 export function registerDiagnostics(runtime: DiagnosticsRuntime): Array<() => void> {

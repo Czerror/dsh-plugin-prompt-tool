@@ -24,10 +24,10 @@ export function ToolCatalog(props: ToolLists & {
   t: PromptToolTranslate
   sessionId: string
   disabled?: boolean
-  discoveryTool?: string
+  discovery: boolean
   onChange: (lists: ToolLists) => void
 }): ReactNode {
-  const { t, sessionId, allow, deny, discoveryTool, disabled } = props
+  const { t, sessionId, allow, deny, discovery, disabled } = props
   const save = useContext(AutoSaveSelection)
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState<BridgeResponse<'toolCatalog'>>()
@@ -60,8 +60,8 @@ export function ToolCatalog(props: ToolLists & {
     name.toLowerCase().includes(needle) || description?.toLowerCase().includes(needle)) : tools
   const next = updateLists(props, edits)
   const clearsLast = !!allow?.length && !next.allow?.length
-  const dynamic = discoveryTool && !next.deny?.includes('unlock_tools') && !next.deny?.includes(discoveryTool)
-    && tools.some(tool => tool.name === discoveryTool)
+  const unlockTool = discovery && result?.ok ? result.value.unlockTool : undefined
+  const dynamic = unlockTool && !next.deny?.includes(unlockTool)
   const excluded = new Set(deny)
   const resident = new Set(allow)
   const footer = <div className={css.catalogFooter}>
@@ -87,14 +87,14 @@ export function ToolCatalog(props: ToolLists & {
       {result && (!result.ok || !result.value.complete) && <Button variant="outline" disabled={!!edits.size} onClick={load}>{t('workspace.retry')}</Button>}
       {result?.ok && result.value.complete && !tools.length && <p role="status">{t('rules.catalog.empty')}</p>}
       {tools.length > 0 && <p className={css.status}>{t('rules.catalog.hint')}</p>}
-      {tools.length > 0 && discoveryTool && !dynamic && <p role="status">{t('rules.catalog.noUnlock')}</p>}
+      {tools.length > 0 && discovery && !dynamic && <p role="status">{t('rules.catalog.noUnlock')}</p>}
       {tools.length > 0 && !matches.length && <p role="status">{t('choice.noMatch')}</p>}
       <AutoSaveSelection.Provider value={undefined}>
         {matches.map(({ name, description }) => {
           const mode = excluded.has(name) ? 'deny' : resident.has(name) ? 'allow' : 'default'
           const middle = !allow ? 'rules.catalog.visible'
             : name.startsWith('mcp__') ? 'rules.catalog.mcp'
-            : discoveryTool && (name === 'unlock_tools' || name === discoveryTool) ? 'rules.catalog.entry'
+            : name === unlockTool ? 'rules.catalog.entry'
             : dynamic ? 'rules.catalog.dynamic' : 'rules.catalog.unlisted'
           return <div key={name} className={css.catalogRow}>
             <code>{name}</code>
