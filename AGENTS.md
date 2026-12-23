@@ -50,5 +50,5 @@
 - **工单与标签参数**　工单使用 [GitHub Issues](https://github.com/Czerror/dsh-plugin-prompt-tool/issues)；Map 和决策子票**仅用 `wayfinder:*` 标签**；普通票类别选 `bug` 或 `enhancement`，状态选 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix` 之一（可实施票用 `ready-for-agent`）；决定变化以实际角色（**架构师**、**评审者**、**工程师**）首行加粗署名追加原因。
 - **PR 标题**　采用 `类型(中文作用域): 中文摘要`，例如 `fix(工作台): 修正规则保存提示`。
 - **分支与合入**　`main` 兼容上游 DSH RC 发布版，`dev` 跟进上游 DSH alpha 实验版，`archive/beta` 只作参照。仅发布 PR 以 `main` 为目标，其余 PR 均以 `dev` 为目标。所有 PR 以 Merge Commit 合入。**代码改动同步到主目录后直接执行一次 `pnpm build`**（仅文档改动免构建）。
-- **发版**　从 `origin/dev` 建发布分支，在该分支更新版本和 `CHANGELOG.md`，向 `main` 提交包含本版全部变更的发布 PR。合入后快进 `dev`，若已分叉则通过同步 PR 保留两侧提交。确认 `dev` 包含发布提交后，**在发布 PR 合入 `main` 的提交上打注解版本标签**。
+- **发版**　锁定最新 `origin/dev` 的提交，从该提交建发布分支。将版本号、`CHANGELOG.md` 和本版全部变更放在同一个发布 PR 中。合入 `main` 后快进 `dev`，**在发布 PR 的合并提交上打注解版本标签**。
 - **版本号**　大重构 `+0.1.0`（清零补丁），小改 `+0.0.1`。主版本仅用户指定时递增并清零其余位。
