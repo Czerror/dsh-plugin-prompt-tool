@@ -1008,6 +1008,22 @@ test('新参数名编辑旧模块保留原拼写，拒绝同义键同时写入',
   assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, undefined)
 })
 
+test('捕获人设时保留继承的会话 ID，启动回调只读取和执行一次', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
+  const { ctx } = await startRuleAgent(t)
+  const capture = installPersonaCapture(ctx)
+  t.after(() => capture.dispose())
+  let reads = 0, calls = 0
+  const options = Object.create({ sessionId: 'inherited' }, {
+    setup: { enumerable: true, get() { reads++; return () => { calls++ } } },
+  })
+  let handle
+  await ctx.plugin({ inject: ['agents'], async apply(scope) { handle = await scope.agents.create(options) } })
+  t.after(() => handle.dispose())
+  assert.deepEqual([handle.agent.session.id, reads, calls], ['inherited', 1, 1])
+})
+
 test('部署人设 Volatile 热更新立即反映在继承人设的装配结果，createFromData 同层官方人设被捕获与恢复', async (t) => {
   const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
   const { PERSONA_PREFIX_SECTION } = await import('@deepseek-ai/dsh-system-prompt')

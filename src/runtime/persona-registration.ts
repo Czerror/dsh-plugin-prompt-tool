@@ -65,20 +65,24 @@ export function installPersonaCapture(ctx: Context): PersonaCapture {
       get(target, property, receiver) {
         const method = Reflect.get(target, property, receiver)
         if (property !== 'create' && property !== 'resume' && property !== 'createFromData') return method
-        const wrapOptions = (options?: AgentStartOptions) => ({
-          ...options,
-          setup: async (agentCtx: Context, agent: Agent) => {
-            const scope = scopeOf(agentCtx)
-            if (scope === undefined) return options?.setup?.(agentCtx, agent)
-            pending.add(scope)
-            try { return await options?.setup?.(agentCtx, agent) } finally { pending.delete(scope) }
+        const wrapOptions = (options: AgentStartOptions = {}) => new Proxy<AgentStartOptions>({}, {
+          has: (_, key) => key in options,
+          get(_, key) {
+            if (key !== 'setup') return Reflect.get(options, key)
+            const setup = options.setup
+            return async (agentCtx: Context, agent: Agent) => {
+              const scope = scopeOf(agentCtx)
+              if (scope === undefined) return setup?.(agentCtx, agent)
+              pending.add(scope)
+              try { return await setup?.(agentCtx, agent) } finally { pending.delete(scope) }
+            }
           },
         })
         if (property === 'createFromData') {
           return (data: SessionData, options?: AgentStartOptions) =>
             Reflect.apply(method, target, [data, wrapOptions(options)])
         }
-        return (options: CreateAgentOptions | ResumeAgentOptions) => Reflect.apply(method, target, [wrapOptions(options)])
+        return (options?: CreateAgentOptions | ResumeAgentOptions) => Reflect.apply(method, target, [wrapOptions(options)])
       },
     })
   }, { global: true })
