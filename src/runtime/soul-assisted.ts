@@ -3,7 +3,7 @@ import { watch } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type Llm from '@deepseek-ai/dsh-llm'
-import type { TokenUsage } from '@deepseek-ai/dsh-llm'
+import type { FinishReason, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { AssistedLimits } from '../host/soul-assisted-budget.ts'
 import { readModuleFacts } from '../host/module-params.ts'
@@ -38,6 +38,21 @@ const usageTokens = (usage: TokenUsage | undefined): number | undefined => {
   return Math.max(values.reduce((sum, value) => sum + value, 0), usage.totalTokens ?? 0)
 }
 
+function incompleteReason(finish: FinishReason | undefined): string {
+  switch (finish?.kind) {
+    case 'stop': return '辅助模型正常结束，但正文为空。'
+    case 'max-tokens': return '辅助模型达到输出上限，整理未完成。'
+    case 'tool-calls': return '辅助模型请求调用工具，整理未完成。'
+    case 'aborted': return '辅助模型调用已取消。'
+    case 'error':
+      if (finish.failure.code === 'TIMEOUT') return '辅助模型调用超时。'
+      if (finish.failure.code === 'EMPTY_RESPONSE') return '辅助模型返回空响应。'
+      return '辅助模型返回错误，整理未完成。'
+    case undefined: return '辅助模型未返回结束事件，中断原因未知。'
+    default: return '辅助模型结束原因未知，整理未完成。'
+  }
+}
+
 interface AssistedJob {
   readonly id: string
   readonly key: string
@@ -49,6 +64,7 @@ interface AssistedJob {
   readonly observation: Record<string, unknown>
   showBacklog(): boolean
   readonly backlog: ReturnType<SoulKnowledgeOwner['assisted']['observeBacklog']>
+  backlogRecorded?: boolean
   description?: string
   tokens?: number
   durationMs?: number
@@ -176,7 +192,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       const attempts = budget.attempts.map(row => (row.sessionId ?? participant.rootSessionId) === agent.session.id
         ? row : { tokens: row.tokens, elapsedMs: row.elapsedMs, estimated: row.estimated })
       const view: Record<string, unknown> = { state: 'idle', ...observation, budget: { ...budget, attempts } }
-      try { if (view.notice && !owner.pendingCount(directory)) delete view.notice }
+      try { if (view.notice && ((job?.backlogRecorded && !budget.backlog.length) || !owner.pendingCount(directory))) delete view.notice }
       catch {}
       return view
     } catch (error) { return { state: 'unavailable', reason: String(error) } }
@@ -298,6 +314,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           return
         }
         const backlogReached = await owner.assisted.backlog(key, participant.rootMessageId!, true, jobLimits)
+        job.backlogRecorded = true
         valid()
         if (backlogReached) observation.notice = backlogNotice
         const text = JSON.stringify({ materials: selected, omitted: omitted.length }), inputTokens = estimate(rules + text)
@@ -342,23 +359,23 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         releases.push(() => watcher.close())
         const timer = setTimeout(() => abort('辅助整理达到单次时限'), jobLimits.timeoutMs)
         timer.unref(); releases.push(() => clearTimeout(timer))
-        failure = '辅助模型调用失败。'
+        failure = '辅助模型调用未完成，原因未知。'
         started = performance.now()
         setState('generating')
         valid()
-        let candidate = '', finished = false
+        let candidate = '', finish: FinishReason | undefined
         for await (const chunk of call.stream({ ...call.config, sessionId: agent.session.id, purpose: ASSISTED_PURPOSE, system: rules, messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], signal })) {
           if (chunk.type === 'usage') usage = chunk.usage
           if (chunk.type === 'block-end' && chunk.block.type === 'text') candidate += chunk.block.text
-          if (chunk.type === 'finish') finished = chunk.reason.kind === 'stop'
+          if (chunk.type === 'finish') finish = chunk.reason
           valid()
         }
         elapsedMs = performance.now() - started
         clearTimeout(timer)
         streamed = true
         valid()
-        if (!finished || !candidate.trim()) {
-          failure = '辅助模型未返回完整正文。'
+        if (finish?.kind !== 'stop' || !candidate.trim()) {
+          failure = incompleteReason(finish)
           throw new Error(failure)
         }
         if (usage && usage.outputTokens > jobLimits.outputTokens) {
@@ -385,8 +402,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         })
       } catch (error) {
         if (observation.state !== 'published') {
-          observation.reason = String(error)
-          observation.notice = '辅助整理受阻：' + String(error) + '；原始记录保留，请查看整理状态。'
+          if (!signal.aborted) observation.reason = observation.state === 'generating' ? failure : String(error)
+          observation.notice = '辅助整理受阻：' + observation.reason + ' 原始记录保留，请查看整理状态。'
           if (!signal.aborted) {
             job.description = failure
             measureActivity()
