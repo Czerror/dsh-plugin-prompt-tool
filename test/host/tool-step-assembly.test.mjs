@@ -311,7 +311,7 @@ test('并发装配复用同一步，失败、取消与 owner 卸载关闭旧步�
   assert.equal(h.count(), 0)
 })
 
-async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst = false }) {
+async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostRoot, rootConfig }) {
   const modulesDirectory = mkdtempSync(join(home, 'real-ptc-modules-'))
   const workspaceRoot = mkdtempSync(join(home, 'real-ptc-workspace-'))
   const root = new Context()
@@ -330,7 +330,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst =
   root.provide('llm', {})
   root.provide('promptToolDiscovery', createDiscoveryRegistry())
   root.provide('workingDirectory', { get: () => workspaceRoot, ensure: async () => workspaceRoot, set: async () => workspaceRoot })
-  if (hostFirst) await root.plugin(ptc)
+  if (hostRoot) await root.plugin(hostRoot, rootConfig)
 
   const spawnedHandles = []
   const rawSubprocess = root.subprocess[symbols.original] ?? root.subprocess
@@ -434,11 +434,30 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostFirst =
   }
 }
 
-for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投递，申请与回收遵守真实步骤权限（${hostFirst ? '宿主已有根' : '模块挂载根'}）`, async t => {
-  const { root, agent, services, makeAgent } = await realPtcAssemblyHarness(t, {
-    hostFirst,
+test('Native 根限制入口时保留宿主允许的工具，不放宽名单或拦截直调', async t => {
+  const { root, agent, services } = await realPtcAssemblyHarness(t, {
+    hostRoot: native, rootConfig: { allow: ['resident'] },
+    modules: { presentation: { modules: ['present-as'] } },
+  })
+  for (const name of ['resident', 'hidden']) root.tools.register({
+    name, description: name, parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: () => [] }, execute: () => name,
+  })
+  const signal = AbortSignal.timeout(5000)
+  const toolStep = ToolStep.capture(services.tools, agent)
+  const assembly = await services.prompt.assemble({ agent, scope: agent, toolStep, signal })
+  assert.deepEqual(assembly.tools.map(tool => tool.name), ['resident'])
+  const response = await services.tools.execute({ agent, toolStep, signal,
+    calls: [{ type: 'tool-call', id: 'direct', name: 'resident', arguments: '{}' }],
+  })
+  assert.equal(response.results[0].result.isError, false)
+})
+
+for (const [label, hostRoot] of [['模块挂载根'], ['宿主 PTC', ptc], ['Native', native]]) test(`PTC 动态声明按工具独立投递，申请与回收遵守真实步骤权限（${label}）`, async t => {
+  const { root, agent, services, makeAgent, runtime, disableModule } = await realPtcAssemblyHarness(t, {
+    hostRoot,
     modules: { discovery: {
-      modules: [...(hostFirst ? [] : ['present-as']), 'rule-engine', 'unlock-tools'],
+      modules: [...(hostRoot === ptc ? [] : ['present-as']), 'rule-engine', 'unlock-tools'],
       rules: [{ id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'resident'], deny: ['blocked'], discovery: { kind: 'tools', releaseIdle: true } }] }],
     } },
     nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
@@ -477,6 +496,14 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   const declares = name => section => section.text.includes(name + ':')
   session.append('turn/start', { turn })
   const first = await advance()
+  const direct = async step => (await services.tools.execute({ agent, toolStep: step, signal,
+    calls: [{ type: 'tool-call', id: 'direct-' + ++call, name: 'resident', arguments: '{}' }],
+  })).results[0].result
+  if (hostRoot === native) {
+    assert.ok(services.tools.get('resident', agent))
+    assert.deepEqual(assembly.tools.map(tool => tool.name), ['run_code'])
+    assert.equal((await direct(toolStep)).isError, true)
+  }
   const base = first.find(declares('resident'))
   assert.ok(base && declares('unlock_tools')(base))
   assert.equal(first.some(declares('extra_one')), false)
@@ -503,6 +530,7 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   await request({ toolNames: ['extra_two'] })
   assert.deepEqual(await advance(), [])
   removeFirst()
+  assert.equal((await execute('await tools.extra_one({})')).isError, true)
   register('extra_one', 'Changed fixture')
   const changed = await advance()
   assert.deepEqual(changed.map(row => row.name), [one.name])
@@ -527,7 +555,7 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   assert.ok(rebuilt.some(declares('resident')) && rebuilt.some(declares('extra_one')) && rebuilt.some(declares('extra_two')))
   assert.equal(rebuilt.some(declares('extra_three')), false)
   assert.deepEqual(commit(true), [])
-  const { agent: other, services: otherServices } = await makeAgent('other-ptc', hostFirst ? agent : undefined)
+  const { agent: other, services: otherServices } = await makeAgent('other-ptc', hostRoot ? agent : undefined)
   const otherStep = ToolStep.capture(otherServices.tools, other)
   const isolated = await otherServices.prompt.assemble({ agent: other, scope: other, session: other.session, toolStep: otherStep, signal })
   const blocks = isolated.systemUpdates(false).flatMap(({ message }) => message.content)
@@ -535,6 +563,14 @@ for (const hostFirst of [false, true]) test(`PTC 动态声明按工具独立投�
   assert.equal(blocks.some(declares('extra_two')), false)
   assert.equal((await execute('await tools.extra_two({})', other, otherServices.tools, otherStep)).isError, true)
   assert.deepEqual(calls, ['extra_one', 'resident', 'extra_two'])
+  if (hostRoot === native) {
+    disableModule('discovery')
+    await runtime.refresh()
+    assert.equal(services.tools.get('run_code', agent), undefined)
+    assert.equal((await direct(toolStep)).isError, true)
+    await advance()
+    assert.equal((await direct(toolStep)).isError, false)
+  }
 })
 
 test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显式拒绝仍优先', async t => {
