@@ -38,6 +38,8 @@
 
 有明确长期反馈或多次独立经历支持调整时，调用 `manage_soul action: learn`，传入 `text` 和 `layer`。`ref` 填正式条目 ID，必要时用 `refs` 补充证据。明确长期反馈用 `basis: explicit-long-term`，推断用 `basis: inference`。在 `assessment` 中用 `decision` 选择 `adopt` 或 `candidate`，用 `reason` 解释采纳、保留或替换依据及反证处理，`unresolved` 标明是否仍有未解决的反证，`counterRefs` 列出反证引用。同源摘要不重复计数。核心与锁定偏好只能成为待用户确认的候选，不自报确认。
 
-阶段收尾有新增材料时，调用 `manage_soul action: consolidate` 提交有来源的正文 `text`。`refs` 数组至少包含一个待整理条目的 `reference.entryId`，可补充已授权的来源 ID。`no-work` 表示本次 `refs` 未含待整理条目。仅 `published` 表示已发布，候选、取消或失败的材料仍待整理。优先由当前会话整理，必要时用 `assist` 请求受预算限制的辅助整理。新输入优先，排队不代表成功。
+整理时用 `manage_soul action: pending` 查询当前会话获准读取的待整理记录。翻页时保持 `limit` 不变，将 `nextCursor` 传给 `cursor`。概要不足时用 `soul_ledger detail` 核对详情，按需用 `open_reference` 回取原文。
 
-从生成前的 `manage_soul status` 读取版本。学习用 `knowledge.learningRevision`，整理用 `knowledge.consolidationRevision`。用户授权时，状态工具返回 `knowledge.revision`，用户命令 `/prompt-tool knowledge` 的 `status` 返回 `binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
+按主题用 `consolidate` 提交 `text`，`refs` 至少含一个待整理的 `entryId`，可补充授权来源或已发布摘要。用生成前的 `consolidationRevision` 填 `expectedRevision`。仅 `published` 表示已发布，按 `publication.processed` 和 `remaining` 核对进度。发布后用回执中的新整理版本，重新查询从首页开始。`no-work` 仅表示本批未命中。候选、取消或失败仍待整理。必要时用 `assist` 请求一次预算内辅助整理，新输入优先，排队不代表成功。
+
+学习用 `manage_soul status` 的 `knowledge.learningRevision`。用户授权时，状态工具返回 `knowledge.revision`，用户命令 `/prompt-tool knowledge` 的 `status` 返回 `binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。

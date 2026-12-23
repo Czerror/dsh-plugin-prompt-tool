@@ -1,5 +1,6 @@
 import type { SoulKnowledgeOwner } from './soul-knowledge.ts'
-import { findProjectEntries } from './soul-ledger.ts'
+import { findProjectEntries, readLedgerIndex } from './soul-ledger.ts'
+import { revisionOf } from './module-write.ts'
 import { MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
 import type { RetrievalReference } from './module-retrieval.ts'
 
@@ -30,6 +31,33 @@ function compact(row: Entry, bytes: number, detail: boolean) {
   }
   entry['概要'] = excerpt(row['概要'], bytes - size(entry) - 3)
   return entry
+}
+
+export function pendingPage(dir: string, sessionId: string, ids: string[], consolidationRevision: string, limit = 20, cursor?: string) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('待整理记录 limit 必须为 1–50')
+  const page = (offset: number) => offset + '.' + revisionOf(JSON.stringify([sessionId, consolidationRevision, ids, limit, offset]))
+  const offset = cursor === undefined ? 0 : Number(cursor.split('.')[0])
+  if (cursor !== undefined && (!Number.isSafeInteger(offset) || offset < 1 || offset >= ids.length || cursor !== page(offset))) {
+    throw new Error('待整理记录游标已失效，请从首页重新读取')
+  }
+  const entries = []
+  let bytes = 0
+  if (ids.length) {
+    const ledger = readLedgerIndex(dir)
+    for (const entryId of ids.slice(offset, offset + limit)) {
+      const row = ledger.entry(entryId)
+      if (!row) throw new Error('待整理记录已变化，请重新读取')
+      const item = {
+        entryId, type: row.type, recordedAt: row.t, summary: excerpt(row['概要'], 768),
+        ...(typeof row.topic === 'string' ? { topic: excerpt(row.topic, 160) } : {}),
+      }
+      bytes += size(item) + 1
+      if (bytes > 16 * 1024) break
+      entries.push(item)
+    }
+  }
+  const next = offset + entries.length
+  return { entries, total: ids.length, consolidationRevision, ...(next < ids.length ? { nextCursor: page(next) } : {}) }
 }
 
 export function recallProject(owner: SoulKnowledgeOwner, dir: string,

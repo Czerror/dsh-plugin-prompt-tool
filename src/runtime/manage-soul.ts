@@ -30,14 +30,16 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。绑定后看 knowledge.continuity 的全局启用状态，需用户操作时转达 guidance。',
       'check 只读诊断。仅知识库未绑定时可用 includeUpgrade=true 查看完整升级候选。',
       'mark 用 text 记录短状态，expectedRevision 取 status 返回的 revision，无版本时传 null。记录时间不代表实际活动时间，也不关闭账本事项。',
-      'consolidate 在阶段结束时提交 text 和 refs，expectedRevision 取生成前的 knowledge.consolidationRevision。refs 至少包含一条待整理正式记录的 entryId，可补充已授权来源或已发布摘要。本次 refs 未含待整理条目时返回 no-work。只整理新增材料，不额外调用模型。published 表示已生效，candidate 仅表示已保存。',
+      '整理先用 pending 取当前授权的待整理记录、总数和 consolidationRevision。limit 为 1–50，默认 20，翻页时保持 limit 并传 cursor=nextCursor。需要详情用 soul_ledger detail。',
+      '按主题用 consolidate 提交 text 和 refs。refs 至少含一个待整理 entryId，可补充已授权来源或已发布摘要。expectedRevision 用生成前的 consolidationRevision。仅 published 生效，candidate 只保存，no-work 表示本批未命中。按 publication.processed 和 remaining 核对进度。发布后使用新版本，重新查询从首页开始。直接整理不额外调用模型。',
       'learn 提交 text 和 layer，在 ref 中填写正式记录的 entryId。expectedRevision 取 knowledge.learningRevision。previous 可指定要替换的同范围、同层学习条目 ID。核心和锁定项仅保存为候选，由用户通过 /prompt-tool knowledge 确认。不能自行指定作者或确认。',
       '明确的长期用户反馈可标 basis=explicit-long-term，符合条件时一条即可自动采纳。推断用 basis=inference，可用 refs 补充正式条目或已发布摘要。推断自动采纳须有同范围至少两次独立经历支持，评估为 adopt 且无未解反证。同源摘要不重复计数。不得把推断称为用户意见，也不得将局部经历推广到全局。',
       'assessment 包含 decision（adopt 或 candidate）、reason（采纳、替代或保留的依据及反证处理）、unresolved（是否有未解反证）和 counterRefs（反证引用数组）。不确定时保留 candidate。',
       'assist 在当前根用户回合的共享预算内请求一次无工具辅助整理，立即返回请求状态。不接受自报来源或用量。',
     ].join('\n'),
     parameters: {
-      moduleId: MODULE_ID_PARAM, action: { type: 'string', enum: ['status', 'mark', 'check', 'consolidate', 'learn', 'assist'], required: true },
+      moduleId: MODULE_ID_PARAM, action: { type: 'string', enum: ['status', 'mark', 'check', 'pending', 'consolidate', 'learn', 'assist'], required: true },
+      limit: { type: 'integer' }, cursor: { type: 'string' },
       layer: { type: 'string', enum: ['expression', 'judgment', 'experience', 'core', 'locked'] }, ref: { type: 'string' }, previous: { type: 'string' },
       basis: { type: 'string', enum: ['explicit-long-term', 'inference'] },
       assessment: { type: 'json' },
@@ -51,6 +53,11 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       observation: { type: 'json' },
       knowledge: { type: 'json' },
       recording: { type: 'json' },
+      entries: { type: 'array', items: { type: 'object', properties: {
+        entryId: { type: 'string', required: true }, type: { type: 'string', required: true }, recordedAt: { type: 'string', required: true },
+        topic: { type: 'string' }, summary: { type: 'string', required: true },
+      }, additionalProperties: false } },
+      total: { type: 'integer' }, nextCursor: { type: 'string' }, consolidationRevision: { type: 'string' },
       publication: { type: 'json' },
       learning: { type: 'json' },
       assistedConsolidation: { type: 'json' },
@@ -62,12 +69,23 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       return [{ type: 'text', text }]
     } },
     execute: async (args, exec) => {
-      if (Object.keys(args).some(key => !['moduleId', 'action', 'text', 'expectedRevision', 'includeUpgrade', 'refs', 'layer', 'ref', 'previous', 'basis', 'assessment'].includes(key))) throw new Error('Soul状态请求含未知字段，不能指定其他会话')
+      const fields = args.action === 'pending' ? ['limit', 'cursor'] : ['text', 'expectedRevision', 'includeUpgrade', 'refs', 'layer', 'ref', 'previous', 'basis', 'assessment']
+      if (Object.keys(args).some(key => !['moduleId', 'action', ...fields].includes(key))) throw new Error('Soul状态请求含未知字段，不能指定其他会话')
       if (args.includeUpgrade !== undefined && (typeof args.includeUpgrade !== 'boolean' || args.action !== 'check')) throw new Error('只有check接受布尔includeUpgrade')
       exec.signal.throwIfAborted()
       const target = host.target(exec, args.moduleId), sessionId = exec.agent?.session.id
       if (!sessionId) throw new Error('Soul状态缺少实际会话身份')
       const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
+      if (args.action === 'pending') {
+        if (!permissions.overview || permissions.memory === 'none') throw new Error('未获准读取 Soul 待整理记录')
+        const owner = knowledge?.()
+        if (!owner) throw new Error('知识库持久状态不可用')
+        const page = await owner.pendingPage({ directory: target.dir, sessionId, permissions }, args, exec.signal, () => {
+          verify()
+          if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('Soul 待整理来源或会话已变化')
+        })
+        return { sessionId, ...page }
+      }
       if (args.action === 'learn') {
         if (permissions.learn === 'deny') throw new Error('未获准提交学习')
         const owner = knowledge?.()
