@@ -64,7 +64,6 @@ interface AssistedJob {
   readonly observation: Record<string, unknown>
   showBacklog(): boolean
   readonly backlog: ReturnType<SoulKnowledgeOwner['assisted']['observeBacklog']>
-  backlogRecorded?: boolean
   description?: string
   tokens?: number
   durationMs?: number
@@ -192,7 +191,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       const attempts = budget.attempts.map(row => (row.sessionId ?? participant.rootSessionId) === agent.session.id
         ? row : { tokens: row.tokens, elapsedMs: row.elapsedMs, estimated: row.estimated })
       const view: Record<string, unknown> = { state: 'idle', ...observation, budget: { ...budget, attempts } }
-      try { if (view.notice && ((job?.backlogRecorded && !budget.backlog.length) || !owner.pendingCount(directory))) delete view.notice }
+      try { if (view.notice && (job?.backlog.cleared || !owner.pendingCount(directory))) delete view.notice }
       catch {}
       return view
     } catch (error) { return { state: 'unavailable', reason: String(error) } }
@@ -314,7 +313,6 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           return
         }
         const backlogReached = await owner.assisted.backlog(key, participant.rootMessageId!, true, jobLimits)
-        job.backlogRecorded = true
         valid()
         if (backlogReached) observation.notice = backlogNotice
         const text = JSON.stringify({ materials: selected, omitted: omitted.length }), inputTokens = estimate(rules + text)
