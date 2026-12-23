@@ -123,6 +123,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await root.plugin(Loop)
   let modelCalls = 0
   const auxiliary = []
+  const failedFinishes = new Map([
+    ['truncated', { kind: 'max-tokens' }],
+    ['tool-request', { kind: 'tool-calls' }],
+    ['timeout', { kind: 'error', failure: { code: 'TIMEOUT', message: 'private provider detail' } }],
+    ['unknown', { kind: 'fixture-unknown' }],
+    ['empty-output', { kind: 'stop' }],
+  ])
   const primaryRequests = []
   const programs = []
   let heldAuxiliary = false, omitUsage = false
@@ -148,7 +155,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       if (request.model === 'held') await new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }))
       yield { type: 'block-end', index: 0, block: { type: 'text', text: request.model === 'empty-output' ? '' : 'fixture response' } }
       if (request.purpose && !omitUsage) yield { type: 'usage', usage: { inputTokens: 13, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 2, totalTokens: 23 } }
-      yield { type: 'finish', reason: { kind: 'stop' } }
+      yield { type: 'finish', reason: failedFinishes.get(request.model) ?? { kind: 'stop' } }
     }
   }
   root.llm.registerAdapter(['fixture'], new Model())
@@ -1364,13 +1371,30 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assistedItem().status, 'canceled')
   const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
-  heldAuxiliary = false
-  await send(createUserMessage({ content: [{ type: 'text', text: 'retry pending material' }], source: { kind: 'user' } }))
-  agent.model.select({ provider: 'fixture', model: 'empty-output' })
-  await assistTool('assist')
-  await t.waitFor(() => assert.equal(assistedItem()?.status, 'failed'))
-  assert.ok(backlogItem(), '整理失败后保留仍待处理的积压提醒')
-  assert.ok(assistedItem().details.description.length > 0)
+  heldAuxiliary = false; omitUsage = false
+  const failureReasons = new Set(), beforeFailures = auxiliary.length
+  const pendingBeforeFailures = overview(agent.session.id).value
+  for (const model of failedFinishes.keys()) {
+    agent.model.select(selection)
+    await send(createUserMessage({ content: [{ type: 'text', text: 'retry pending material' }], source: { kind: 'user' } }))
+    agent.model.select({ provider: 'fixture', model })
+    await assistTool('assist')
+    await t.waitFor(async () => {
+      assisted = (await assistTool('status')).value.assistedConsolidation
+      assert.equal(assisted.state, 'failed')
+      assert.equal(assisted.budget.attempts.at(-1).state, 'failed')
+    })
+    assert.equal(assistedItem()?.status, 'failed')
+    assert.equal(overview(agent.session.id).value, pendingBeforeFailures)
+    assert.ok(backlogItem(), '整理失败后保留仍待处理的积压提醒')
+    assert.equal(assisted.budget.attempts.at(-1).reason, assisted.reason)
+    assert.equal(assistedItem().details.description[0], assisted.reason)
+    assert.ok(assisted.notice.includes(assisted.reason))
+    assert.doesNotMatch(JSON.stringify(assisted), /private provider detail|fixture response/)
+    failureReasons.add(assisted.reason)
+  }
+  assert.equal(failureReasons.size, failedFinishes.size)
+  assert.equal(auxiliary.length - beforeFailures, failedFinishes.size)
   const hiddenBacklog = permissionsFor(agent, { overview: false })
   try { assert.equal(backlogItem(), undefined) } finally { hiddenBacklog.dispose() }
   assert.equal(backlogItem()?.state, 'backlog')
@@ -1390,6 +1414,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assistedItem()?.status, 'failed', '其他会话清零不抹去发起会话的失败')
   assert.deepEqual(assistedItems(otherProject.agent.session.id), [])
   agent.model.select(selection)
+  assert.equal((await call('after-backlog-cleared')).isError, false)
+  const afterClear = (await assistTool('status')).value.assistedConsolidation
+  assert.equal(afterClear.notice, undefined, '新材料不能恢复旧失败提示')
+  assert.equal(afterClear.reason, assisted.reason)
   await manage({ action: 'disable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '关闭不能丢失子任务范围上限')
   await manage({ action: 'enable' })
