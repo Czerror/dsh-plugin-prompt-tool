@@ -148,7 +148,6 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
     const preflight = () => ruleFrame('system-prompt/assemble', [{}, { agent: options.agent }], warnOnce, ctx)
     hostControls.preflight(preflight, 'before')
     policies.prepareSubagentParams({}, true)
-    hostControls.preflight(preflight, 'after')
     const personaPlan = policies.preparePersona({}, true)
     publishPoints()
     if (options.externalAssembly !== true && releaseAssembly === undefined && needsAssembly()) {
