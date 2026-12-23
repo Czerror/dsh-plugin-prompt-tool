@@ -596,6 +596,18 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .activityStatuses, .entryEditors { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
 .entryEditors > :not(.surfaceGroup), .entryEditors > .surfaceGroup:has(.surfaceEntry) { flex: 1 1 100%; }
 .toolLists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.catalogSearch { position: sticky; inset-block-start: 0; z-index: 1; padding-block: 6px; background: var(--dsw-alias-bg-layer-2); }
+.catalogRow {
+  --pt-segment: var(--dsw-alias-bg-layer-2);
+  --pt-segment-shadow: 0 1px 2px var(--dsw-alias-border-l3);
+  display: grid; gap: 5px; padding: 10px 2px; overflow-wrap: anywhere;
+  scroll-margin-block-start: 56px;
+}
+.catalogRow input { scroll-margin-block-start: 56px; }
+.catalogRow + .catalogRow { border-block-start: 1px solid var(--dsw-alias-border-l1); }
+.catalogRow code { font-weight: 600; }
+.catalogFooter { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.catalogFooter > [role=alert] { flex-basis: 100%; color: var(--dsw-alias-state-error-primary); }
 .surfaceFields { gap: 8px; }
 .personaGroup { display: grid; min-inline-size: 0; gap: 8px; padding: 2px 4px; }
 .surfaceSection, .inspectorBody > .condition { padding: 8px; gap: 8px; }

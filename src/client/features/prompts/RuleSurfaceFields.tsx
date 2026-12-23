@@ -14,6 +14,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import { RuleParameterFields, cleared, type FieldContext } from './RuleFields.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { RemoveButton } from './RuleStepCard.tsx'
+import { ToolCatalog } from './ToolCatalog.tsx'
 import { toolAllowRemoval, toolDiscovery } from './tool-visibility.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
@@ -142,14 +143,18 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
   </details>
 }
 
+function validDiscovery(value: unknown): value is RecordValue & { tool?: string } {
+  return record(value) && value.kind === 'tools'
+    && [value.tool, value.key].every(name => name === undefined || typeof name === 'string' && name.length > 0)
+    && (value.releaseIdle === undefined || typeof value.releaseIdle === 'boolean')
+}
+
 function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode {
   const { t, value, disabled, fields, hasAllow } = props
   const fieldKey = `${props.fieldKey}:discovery`
   const enabled = value.discovery !== undefined
   const discovery = record(value.discovery) ? value.discovery : undefined
-  const invalid = enabled && (discovery?.kind !== 'tools'
-    || [discovery.tool, discovery.key].some(name => name !== undefined && (typeof name !== 'string' || !name.length))
-    || (discovery.releaseIdle !== undefined && typeof discovery.releaseIdle !== 'boolean'))
+  const invalid = enabled && !validDiscovery(discovery)
   const [confirm, setConfirm] = useState(false)
   const [previous, setPrevious] = useState<{ fields: FieldContext['fields']; fieldKey: string; discovery: RecordValue }>()
   const restore = previous?.fields === fields && previous.fieldKey === fieldKey ? previous.discovery : undefined
@@ -192,11 +197,17 @@ function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode
   </>
 }
 
-export function VisibilityFields(props: VisibilityProps): ReactNode {
-  const { t, value } = props
+export function VisibilityFields(props: VisibilityProps & { sessionId?: string }): ReactNode {
+  const { t, value, sessionId } = props
   const hasAllow = names(value.allow)
   return <>
     <div className={css.toolLists}>
+      {!sessionId ? <small className={css.status}>{t('rules.catalog.offline')}</small>
+        : (value.allow === undefined || names(value.allow)) && (value.deny === undefined || names(value.deny))
+          ? <ToolCatalog key={sessionId} t={t} sessionId={sessionId} disabled={props.disabled}
+              allow={value.allow} deny={value.deny} discoveryTool={validDiscovery(value.discovery) ? value.discovery.tool ?? 'unlock_tools' : undefined}
+              onChange={lists => props.onChange({ ...value, ...lists })} />
+          : <small className={css.status}>{t('rules.surface.invalidList')}</small>}
       <ToolNames {...props} list="allow" />
       <ToolNames {...props} list="deny" />
     </div>
