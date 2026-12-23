@@ -31,7 +31,7 @@ export function useAutosave(identity: string, save: () => void) {
       cancel(); pending.current = false
       if (!composing.current) action()
     },
-    flush, isFocused: () => focused.current, onBlur,
+    flush, onBlur,
     onFocus: () => { focused.current = true; pending.current = false; cancel() },
     onCompositionStart: () => { composing.current = true },
     onCompositionEnd: () => {

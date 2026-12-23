@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs'
 import semver from 'semver'
 import ts from 'typescript'
 import { HOST_CAPABILITY_PACKAGES } from '../src/engine/host-package.ts'
-
-const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 export const OFFICIAL_SCOPE = '@deepseek-ai/'
 
@@ -20,7 +17,7 @@ export function isExactBaseline(version, expected) {
   return parsed !== null && version === `${parsed.version}${parsed.build.length > 0 ? `+${parsed.build.join('.')}` : ''}`
 }
 
-export function dependencyVersionProblems(name, section, version, selectedManifest = manifest, locked) {
+export function dependencyVersionProblems(name, section, version, selectedManifest, locked) {
   const range = selectedManifest[section]?.[name]
   const problems = []
   if (!peerRangeAccepts(range, version)) {
@@ -83,7 +80,7 @@ function packageNameOf(specifier) {
   return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
 }
 
-export function moduleImportEdges(source, filename = 'source.ts') {
+export function moduleImportEdges(source, filename) {
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true)
   const constants = new Map()
   const edges = []
@@ -124,15 +121,7 @@ export function moduleImportEdges(source, filename = 'source.ts') {
   return edges
 }
 
-export function moduleImports(source) {
-  return [...new Set(moduleImportEdges(source).map((edge) => edge.name))].sort()
-}
-
-export function officialImports(source) {
-  return moduleImports(source).filter((name) => name.startsWith(OFFICIAL_SCOPE))
-}
-
-export function importContractProblems(edge, client, selectedManifest = manifest) {
+export function importContractProblems(edge, client, selectedManifest) {
   if (!edge.name.startsWith(OFFICIAL_SCOPE)) return []
   const { name, specifier, typeOnly } = edge
   if (edge.hostCapability && !client && !typeOnly) return HOST_CAPABILITY_PACKAGES.includes(name) ? []

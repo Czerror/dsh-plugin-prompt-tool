@@ -82,6 +82,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     await deps.enqueue(async () => {
       const submitted = entry.values
       const overrides = buildParamOverrides(submitted, entry.baseline)
+      if (!Object.keys(overrides).length) return
       entry.saving = true
       const result = await (target.scope === 'global'
         ? bridgeCall(t, 'paramOverrides', { overrides })

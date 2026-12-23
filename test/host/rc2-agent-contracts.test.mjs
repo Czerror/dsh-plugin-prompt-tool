@@ -435,7 +435,6 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     id: 'self-changes', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'soul-self-changes', text, dedupe: 'none', mergeMode: 'separate' },
   }] }], { moduleId: 'alice', ...options }) }]
   const changeRules = selfRules()
-  learningRuntime.replace(changeRules)
   const deliveryRetrieval = root.get(toolServiceName('retrieval'))
   const retrievalStatus = deliveryRetrieval.status.bind(deliveryRetrieval)
   t.after(() => { deliveryRetrieval.status = retrievalStatus })
@@ -493,6 +492,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '未接纳提议不建立基线')
   assert.ok(await deliveryService.renderChanges('alice', fresh.agent, signal), '取消提议后仍可重提')
   assert.equal(evidenceLoads, beforeDeliveryReads, '两种 SELF 投递均不读取来源会话')
+  const deliveredAt = () => deliveryService.status('alice', fresh.agent).deliveredAt
+  assert.equal(deliveredAt(), null)
+  fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'deliver identity snapshot' }], source: { kind: 'user' } }), 'next-turn', true)
+  await fresh.agent.whenIdle()
+  const snapshot = fresh.agent.session.snapshotEvents().findLast(event => event.type === 'user/message'
+    && event.data.source.kind === 'runtime-context' && event.data.source.sections?.some(section => section.text.includes('FIXED CONTEXT')))
+  assert.ok(snapshot)
+  assert.equal(deliveredAt(), new Date(snapshot.time).toISOString())
+  learningRuntime.replace(changeRules)
   for (const text of ['first identity delivery', 'same identity delivery', 'another unchanged identity delivery']) {
     if (text === 'another unchanged identity delivery') deliveryRetrieval.status = (agent, id) => ({ ...retrievalStatus(agent, id), observedAt: '2099-01-01T00:00:00.000Z', files: 999, sessions: 888, events: 777 })
     fresh.agent.send(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), 'next-turn', true)

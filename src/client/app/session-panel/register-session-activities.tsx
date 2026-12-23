@@ -81,9 +81,7 @@ export function registerSessionActivities(
   ctx: ClientContext,
   options: RegisterSessionActivitiesOptions,
 ): () => void {
-  if (typeof (ctx as { inject?: unknown }).inject !== 'function') return () => {}
-
-  const fiber = ctx.inject(['sessionPanelActivities'], (scope: ClientContext) => {
+  const fiber = ctx.inject(['sessionPanelActivities'], (scope) => {
     const client = createSessionActivitiesClient({
       stopItem: async (sessionId, itemId) => {
         const response = await bridgeCall(options.t, 'sessionActivityStop', { sessionId, itemId })
@@ -100,25 +98,18 @@ export function registerSessionActivities(
       },
     })
 
-    const disposers: Array<() => void> = [() => client.dispose()]
-    const own = (dispose: unknown): void => {
-      if (typeof dispose === 'function') disposers.push(dispose as () => void)
-    }
-
-    const activities = (scope as { sessionPanelActivities?: { register?: (activity: unknown) => unknown } }).sessionPanelActivities
-    if (typeof activities?.register === 'function') {
-      own(activities.register({
-        id: PROMPT_TOOL_NS,
-        title: () => options.t('app.title'),
-        order: SESSION_PANEL_ACTIVITY_ORDER,
-        showOnIsland: true,
-        observe: (sessionId: string) => client.observe(String(sessionId)),
-      }))
-    }
+    scope.effect(() => client.dispose, 'prompt-tool: session-panel-activities')
+    scope.effect(() => scope.sessionPanelActivities.register({
+      id: PROMPT_TOOL_NS,
+      title: () => options.t('app.title'),
+      order: SESSION_PANEL_ACTIVITY_ORDER,
+      showOnIsland: true,
+      observe: client.observe,
+    }))
 
     const slots = scope.get('slots')
     if (slots) {
-      own(slots.inject('conversation.session.panel.activity.icon', () => slots.register(
+      scope.effect(() => slots.inject('conversation.session.panel.activity.icon', () => slots.register(
         { name: 'conversation.session.panel.activity.icon', key: PROMPT_TOOL_NS, locale: PROMPT_TOOL_NS },
         SessionPanelActivityIcon,
       )))
@@ -152,31 +143,8 @@ export function registerSessionActivities(
       )))
     }
 
-    const onEvent = (scope as { on?: (name: string, listener: () => void) => unknown }).on
-    if (typeof onEvent === 'function') {
-      own(onEvent.call(scope, 'connection/reset', () => client.reset()))
-    }
-
-    const cleanup = (): void => {
-      for (const dispose of disposers.splice(0)) {
-        try {
-          dispose()
-        } catch {
-        }
-      }
-    }
-
-    if (typeof (scope as { effect?: unknown }).effect === 'function') {
-      scope.effect(() => cleanup, 'prompt-tool: session-panel-activities')
-      return
-    }
-    return cleanup
+    scope.on('connection/reset', client.reset)
   })
 
-  return () => {
-    try {
-      (fiber as { dispose?: () => unknown } | undefined)?.dispose?.()
-    } catch {
-    }
-  }
+  return fiber.dispose
 }

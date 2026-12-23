@@ -56,6 +56,7 @@ function repeatDetector(threshold: number, maxCycle: number) {
 }
 
 function materialDetector(config: RecoveryConfig, previous: Set<string>[]) {
+  if (!config.lineRepeatChars && !config.crossCallRepeatChars) return
   const counts = new Map<string, number>()
   let line = '', fenced = false, overflow = false, chars = 0, lines = 0, repeated = 0, dominant = 0
   const overlap = [0, 0]
@@ -63,11 +64,12 @@ function materialDetector(config: RecoveryConfig, previous: Set<string>[]) {
     push(text: string) {
       let offset = 0
       for (const char of text) {
+        if (lines >= 128) return
         offset += char.length
         if (char !== '\n') { if (line.length < 1024) line += char; else overflow = true; continue }
         const value = line.trim(); line = ''
         if (value.startsWith('```') || value.startsWith('~~~')) { fenced = !fenced; overflow = false; continue }
-        if (overflow || fenced || value.startsWith('>') || value.length < 12 || lines >= 128) { overflow = false; continue }
+        if (overflow || fenced || value.startsWith('>') || value.length < 12) { overflow = false; continue }
         const key = createHash('sha256').update(value).digest('hex')
         const count = (counts.get(key) ?? 0) + 1
         counts.set(key, count); lines++; chars += value.length
@@ -158,7 +160,7 @@ export function apply(ctx: Context, raw: unknown, options: RecoveryOptions = {})
         if (kind === 'text' && chunk.text.trim()) visibleText = true
         let cutoff = safe ? detectors[kind](chunk.text) : undefined
         let cause = 'repeated-' + kind
-        const material = safe ? materials[kind].push(chunk.text) : undefined
+        const material = safe ? materials[kind]?.push(chunk.text) : undefined
         if (material && (cutoff === undefined || material.offset < cutoff)) { cutoff = material.offset; cause = material.cause }
         if (safe && kind === 'reasoning' && !visibleText && config.silentReasoningChars > 0) {
           const chars = [...chunk.text]
@@ -195,7 +197,7 @@ export function apply(ctx: Context, raw: unknown, options: RecoveryOptions = {})
       }
       if (active && !options.signal?.aborted && !hasToolCall && config.crossCallRepeatChars > 0) {
         for (const kind of ['text', 'reasoning'] as const) {
-          const sample = materials[kind].sample()
+          const sample = materials[kind]?.sample()
           if (sample) { samples[kind].push(sample); if (samples[kind].length > 2) samples[kind].shift() }
         }
       }

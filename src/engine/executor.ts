@@ -154,11 +154,13 @@ function downgradeRole(config: PromptConfig, requested: unknown, warnOnce: WarnO
   return requested
 }
 
-function buildMessage(config: PromptConfig, resolved: ResolvedPrompt, warnOnce: WarnOnce, session: Session) {
-  const text = typeof resolved.text === 'string' ? resolved.text : ''
-  const defaultContent = config.texts.length > 0
-    ? config.texts.map((item) => ({ type: 'text', text: item }))
-    : [{ type: 'text', text }]
+function contentOf({ resolved }: Due): readonly unknown[] {
+  return Array.isArray(resolved.content) ? resolved.content : [{ type: 'text', text: resolved.text }]
+}
+
+function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
+  const base = group[0]!
+  const { config, resolved } = base
   const sourceValue = identityOf(config)
   const requested = downgradeRole(config, typeof resolved.role === 'string' ? resolved.role : config.role, warnOnce)
   const moduleId = moduleIdOf(config, 'sourceModuleId')
@@ -177,7 +179,7 @@ function buildMessage(config: PromptConfig, resolved: ResolvedPrompt, warnOnce: 
   return {
     id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
     role: PRE_STEP_ROLE,
-    content: Array.isArray(resolved.content) ? resolved.content : defaultContent,
+    content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
     source: { ...source, ...actionStamp(config, session), ...(requested === undefined ? {} : { requestedRole: requested }) },
   }
 }
@@ -337,7 +339,7 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   }
   for (const entry of entries) {
     if ('config' in entry) { pending.push(entry.config); continue }
-    await flush()
+    if (entry.kind !== 'instruction-policy') await flush()
     if (actionMatches(entry, initialFrame)) decision = await entry.handler(options.payload ?? initialFrame.args[0], () => decision, initialFrame)
   }
   await flush()
@@ -476,14 +478,8 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
     const planned = []
     for (const group of orderedGroups) {
       const base = group[0]!
-      const message = buildMessage(base.config, base.resolved, warnOnce, agent.session)
+      const message = buildMessage(group, warnOnce, agent.session)
       if (group.length > 1) {
-        message.content = group.flatMap((entry) => {
-          if (Array.isArray(entry.resolved.content)) return entry.resolved.content
-          return typeof entry.resolved.text === 'string' && entry.resolved.text.length > 0
-            ? [{ type: 'text', text: entry.resolved.text }]
-            : []
-        })
         if (message.source !== null && typeof message.source === 'object') {
           message.source = { ...message.source, plugin: identityOf(base.config) }
         }
@@ -492,9 +488,6 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           if (requested !== undefined && message.source.requestedRole === undefined) {
             message.source = { ...message.source, requestedRole: requested }
           }
-        }
-        if (new Set(group.map((entry) => entry.config.position)).size > 1) {
-          warnOnce(`${name}: merged group mixes positions — using ${String(base.config.position)} from the first config`)
         }
       }
       planned.push({ position: base.config.position, message, group })

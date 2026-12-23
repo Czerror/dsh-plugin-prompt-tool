@@ -60,6 +60,10 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const noticePlugin = 'soul-ledger-receipt'
   const noticeKind = `plugin:${noticePlugin}` as const
   const delivered = new Map<string, string>()
+  const recordDelivery = (key: string, time: number) => {
+    delivered.set(key, new Date(time).toISOString())
+    if (delivered.size > 1024) delivered.delete(delivered.keys().next().value!)
+  }
   const source = (id: string, agent: Agent, signal?: AbortSignal): string => {
     signal?.throwIfAborted()
     if (!active || !agent?.session?.id || !moduleIds(agent.id).includes(id)) throw new Error('SELF来源模块未参与本Agent装配')
@@ -412,26 +416,21 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
           && readModuleFacts(source(id, agent)).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
-    const data = event.data as { message?: { source?: { kind?: string; form?: string; sections?: Array<{ text?: string }> } } }
-    const observed = data.message?.source
-    const changeSource = deliverySource(eventMessage(event)?.source)
-    if (event.type === 'user/message' && changeSource
-      && changeSource.sessionId === session.id && changeSource.soulDelivery?.version === 1
-      && changeSource.soulDelivery.sessionId === session.id && typeof changeSource.moduleId === 'string'
-      && typeof changeSource.actionId === 'string'
-      && session.surface.nodes.includes(event.seq)
-      && (() => {
-        const message = session.deriveEventMessage(event), text = messageText(message)
-        return deliverySource(message?.source)?.soulDelivery.digest === changeSource.soulDelivery.digest
-          && text !== undefined && rendered.get(JSON.stringify([changeSource.moduleId, session.id]))?.candidates.includes(digest(text))
-      })()) {
-      delivered.set(JSON.stringify([changeSource.moduleId, session.id]), new Date(event.time).toISOString())
+    if (event.type !== 'user/message') return
+    const observed = eventMessage(event)?.source
+    const changeSource = deliverySource(observed)
+    if (changeSource) {
+      if (changeSource.sessionId !== session.id || !session.surface.nodes.includes(event.seq)) return
+      const message = session.deriveEventMessage(event), text = messageText(message)
+      const key = JSON.stringify([changeSource.moduleId, session.id])
+      if (deliverySource(message?.source)?.soulDelivery.digest === changeSource.soulDelivery.digest
+        && text !== undefined && rendered.get(key)?.candidates.includes(digest(text))) recordDelivery(key, event.time)
+      return
     }
-    if (observed?.kind !== 'runtime-context' || observed.form !== 'snapshot') return
+    if (observed?.kind !== 'runtime-context' || observed.form !== 'snapshot' || !session.surface.nodes.includes(event.seq)) return
     for (const [key, candidate] of rendered) if (candidate.sessionId === session.id
       && observed.sections?.some(section => typeof section.text === 'string' && candidate.candidates.includes(digest(section.text)))) {
-      if (delivered.size > 1024) delivered.delete(delivered.keys().next().value!)
-      delivered.set(key, new Date(event.time).toISOString())
+      recordDelivery(key, event.time)
     }
   }))
   ctx.effect(() => {

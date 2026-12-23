@@ -13,9 +13,9 @@ test('registry 锁定版本与安装版本一致时通过，漂移时失败', ()
 })
 
 test('file 源码 hook 不能替代 registry 锁定输入', () => {
-  const source = { path: '.scratch/harness/packages/agent.tgz', version }
-  const fileLock = { specifier: `file:${source.path}`, version: `file:${source.path}` }
-  assert.ok(contracts.dependencyVersionProblems(name, 'devDependencies', version, manifest, fileLock, source).length > 0)
+  const path = "file:.scratch/harness/packages/agent.tgz"
+  const fileLock = { specifier: path, version: path }
+  assert.ok(contracts.dependencyVersionProblems(name, 'devDependencies', version, manifest, fileLock).length > 0)
 })
 
 test('registry 图记录必须有对应版本及完整性，拒绝 file 产物', () => {

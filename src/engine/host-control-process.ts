@@ -55,7 +55,7 @@ export function createProcessHostControls(ctx: Context, record: (record: Process
       const rules = item?.rules.filter(rule => rule.executionScope === 'process' && rule.enabled !== false) ?? []
       const groups = groupControls(rules)
       for (const owner of groups.keys()) {
-        if (!owner.install || disposers.has(owner)) continue
+        if (disposers.has(owner)) continue
         try { disposers.set(owner, await owner.install(ctx)) } catch {}
       }
       if (!isActive()) {

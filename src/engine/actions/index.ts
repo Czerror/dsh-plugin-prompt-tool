@@ -5,7 +5,7 @@ import type { WarnOnce } from '../shared.ts'
 import { createWarnOnce, keepDisposer } from '../shared.ts'
 import { labelOf } from './shared.ts'
 import { ACTION_KINDS, ACTIONS } from './catalog.ts'
-import { actionSupportsWhen, actionExecutionPoint, createTurnBudget, withWhen, channelBinder } from './registration.ts'
+import { actionSupportsWhen, actionExecutionPoint, createTurnBudget, withWhen, channelBinder, supportsTurnLimit } from './registration.ts'
 
 interface ActionOptions {
   plugin?: string
@@ -49,11 +49,14 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
     descriptor.validate(action)
     return () => { throw new TypeError(`${kind} requires createRuleRuntime.prepareAssembly`) }
   }
-  const max = action?.maxPerTurn
+  const max = supportsTurnLimit(kind) ? action.maxPerTurn : undefined
   const bind = descriptor.prepare(action, plugin, options.promptConfigOptions, options.sectionOwner)
   const phase = actionSupportsWhen(kind) ? actionExecutionPoint(action).phase : undefined
   return (ctx: Context) => {
     const warnOnce = options.warnOnce ?? createWarnOnce(ctx, plugin)
+    if (action.maxPerTurn !== undefined && max === undefined) {
+      warnOnce(`${plugin}: ${kind} 动作 ${labelOf(action)} 不适用 maxPerTurn，已忽略该字段，策略在整轮内持续生效`)
+    }
     const standaloneBudget = options.budget === undefined ? createTurnBudget(max) : undefined
     const budget = options.budget ?? standaloneBudget
     const disposers: Array<() => void> = []

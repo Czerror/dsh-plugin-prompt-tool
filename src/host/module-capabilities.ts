@@ -15,7 +15,7 @@ import { editableDeclarations, usesSkillFallback } from './module-capability-com
 
 function declarations(snapshot: ModuleDefinitionSnapshot) {
   const spec = moduleSpecFromSnapshot(snapshot)
-  const params = resolveModuleParams(spec, {})
+  const params = resolveModuleParams(spec)
   const facts = resolveModuleFacts(spec, params, snapshot.dir)
   return { revision: snapshot.revision, ...editableDeclarations(spec, facts, params) }
 }

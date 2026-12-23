@@ -115,9 +115,10 @@ export function detectAgentsFiles(options: { cwd?: string; home?: string; projec
   return found
 }
 
-export function agentsFileCardSpecs(files: readonly AgentsFileIdentity[] = detectAgentsFiles()): PromptConfigSpec[] {
+export function agentsFileCardSpecs(files: readonly InstructionFileSnapshot[]) {
   return files.map((file, index) => ({
     id: `agents-file-${file.fileId}`,
+    ...(file.agentControl === undefined ? {} : { agentControl: file.agentControl }),
     name: `AGENTS：${file.displayPath}`,
     enabled: true,
     strategy: 'placeholder',
@@ -132,7 +133,7 @@ export function agentsFileCardSpecs(files: readonly AgentsFileIdentity[] = detec
     form: 'instructions',
     fill: 'instruction-hint',
     params: { scope: file.scope, file: file.path, displayPath: file.displayPath, fileId: file.fileId },
-  }))
+  } satisfies PromptConfigSpec))
 }
 
 export function readAgentsFileSnapshot(file: AgentsFileCard): InstructionFileSnapshot {

@@ -190,9 +190,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       if (!await store.moduleActions.refresh()) throw new Error(t('moduleSwitcher.notice.refreshFailed'))
       store.showNotice('ok', t('moduleSwitcher.notice.imported', { id: label ?? '' }))
     },
-    onError: (message, stale) => {
-      store.showNotice('error', t('moduleSwitcher.notice.importFailed', { reason: stale ? t('importPreview.stale') : message }))
-    },
   })
 
   const deleteModule = async (id: string): Promise<void> => {

@@ -1,5 +1,6 @@
 import { memo, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { DraftsPort, HostApiPort, InstructionFilesPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, RuleEditingPort, VariablesPort } from '../../../data/store-ports.ts'
+import type { RuleDiagnosticsSession } from '../../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../../locales.ts'
 import { moduleCapability } from '../../../../shared/capabilities/module-configuration.ts'
 import { RulesWorkspace } from '../../../features/prompts/RulesWorkspace.tsx'
@@ -13,7 +14,7 @@ type AudienceStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort &
 export const AudiencePage = memo(function AudiencePage(props: {
   store: AudienceStore
   t: PromptToolTranslate; browse: ConfigPageBrowse; renderDiagnostics?: () => ReactNode
-  onRuleEdit?: () => void; onReturnToDiagnostics?: () => void
+  diagnostics: RuleDiagnosticsSession; sessionId?: string; onReturnToDiagnostics?: () => void
 }): ReactNode {
   const { store, t, browse } = props
   useSyncExternalStore(browse.subscribe, browse.revision, browse.revision)
@@ -42,7 +43,7 @@ export const AudiencePage = memo(function AudiencePage(props: {
         store={store}
         t={t}
         browse={browse}
-        onRuleEdit={props.onRuleEdit}
+        diagnostics={props.diagnostics} sessionId={props.sessionId}
         onReturnToDiagnostics={props.onReturnToDiagnostics}
         renderDiagnostics={props.renderDiagnostics}
         createdHidden={createdHidden}

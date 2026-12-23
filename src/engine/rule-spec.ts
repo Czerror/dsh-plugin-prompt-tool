@@ -8,6 +8,7 @@ export { assertRuleId }
 import { rulePlanBuilder } from './compile/rule-plan.ts'
 import { ACTION_KINDS } from './actions/index.ts'
 import { ACTION_FIELDS } from './actions/catalog.ts'
+import { supportsTurnLimit } from './actions/registration.ts'
 import { compileConditionTree, bindConditions, CONDITIONS, COMPOSITE_OPERATORS } from './conditions/index.ts'
 import { planPromptConfigs, INJECTION_CHANNELS, KNOWN_LAYERS, SESSION_VARIABLES_DISABLED } from './schema.ts'
 import { bindResolver } from './actions/content.ts'
@@ -186,7 +187,7 @@ export function getRuleEditorMeta(): RuleEditorMeta {
     if (kind === 'inject-text' && record(example.config)) delete example.config.id
     const execution = ruleActionExecution(example)
     return { kind, example, ...execution, supportsWhen: execution.lifecycle === 'event',
-      ...structuredClone({ fields: [...ACTION_FIELDS[kind]!], defaults, options, dependencies: services, degrade,
+      ...structuredClone({ fields: [...ACTION_FIELDS[kind]!].filter(field => field !== 'maxPerTurn' || supportsTurnLimit(kind)), defaults, options, dependencies: services, degrade,
         ...(stages && stages.length > 1 ? { possibleStages: stages } : {}) }) }
   })
   return { predicates, actions, hostControls: hostControlEditorMeta() as RuleEditorMeta['hostControls'], injectionPoints: structuredClone(INJECTION_CHANNELS), composites: [...COMPOSITE_OPERATORS], waterfallPositions: [...WATERFALL_POSITIONS] }

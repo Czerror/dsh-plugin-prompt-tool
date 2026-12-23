@@ -178,9 +178,21 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
     refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal, []),
   }
 }
+function selectHits(hits: RetrievalHit[], offset = 0, limit = hits.length) {
+  const selected: RetrievalHit[] = []
+  let bytes = 0
+  for (let index = offset; index < hits.length && index < offset + limit; index++) {
+    const hit = hits[index]!
+    bytes += Buffer.byteLength(JSON.stringify(hit))
+    if (bytes > 65536) break
+    selected.push(hit)
+  }
+  return selected
+}
+
 function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: LoadRetrievalSession | undefined, verifyEvidence: (() => Promise<void>) | undefined,
   project: (id: string, events: readonly RetrievalEvent[]) => ReturnType<ReturnType<typeof createRetrievalEventProjection>>, signal?: AbortSignal) {
-  const indexes = new Map<string, { events: readonly RetrievalEvent[]; rows: { seq: number; content: string }[]; projection: ReturnType<ReturnType<typeof createRetrievalEventProjection>> }>()
+  const projections = new Map<string, ReturnType<typeof project>>()
   const referenceOf = (scope: RetrievalScope, id: string, event: RetrievalEvent, content: string, start: number, end: number): SessionReference => ({
     kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [event.seq], start, end,
     revision: 'public1:' + digest(JSON.stringify([retrievalEventRevision(event), content])),
@@ -208,21 +220,19 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     const session = await authorizedSession(scope, id), rawEvents = session.snapshotEvents(), projection = project(id, rawEvents)
     const events = rawEvents.filter(event => !scope.eventAllowed || scope.eventAllowed(id, event))
     assertSessionAuthorized(scope, id)
-    const prior = indexes.get(id)
-    const appendOnly = prior !== undefined && events.length >= prior.events.length && prior.events.every((event, i) => events[i] === event)
-    const rows = appendOnly ? [...prior.rows] : []
-    for (const event of events.slice(appendOnly ? prior.events.length : 0)) {
+    const rows = []
+    for (const event of events) {
       if (!Number.isSafeInteger(event.seq) || event.seq < 0) throw new Error('授权会话事件身份无效')
       const content = projection.contents.get(event.seq)
       if (content) rows.push({ seq: event.seq, content })
     }
     if (new Set(rows.map(row => row.seq)).size !== rows.length) throw new Error('授权会话事件身份重复')
     if (rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.content), 0) > MAX_ASSET_BYTES) throw new Error('授权会话检索超过64 MiB上限')
-    indexes.set(id, { events, rows, projection })
+    projections.set(id, projection)
     return { events, rows, session }
   }
   const sessionIds = (scope: RetrievalScope) => new Set([...(scope.session ? [scope.session.id] : []), ...(scope.sessions ?? [])])
-  const resultOf = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
+  const verifyHits = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
     await verifyEvidence?.()
     const current = scopeOf()
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir) throw new Error('检索模块未授权')
@@ -230,28 +240,19 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (reference.kind === 'session') {
         assertSessionAuthorized(current, reference.sessionId)
         if (current.eventAllowed) {
-          if (reference.revision.startsWith('public1:')) {
-            const projection = indexes.get(reference.sessionId)?.projection
-            const event = projection?.bySeq.get(reference.seqs[0]!), content = projection?.contents.get(reference.seqs[0]!)
-            if (!event || !current.eventAllowed(reference.sessionId, event) || !content
-              || referenceOf(current, reference.sessionId, event, content, reference.start, reference.end).revision !== reference.revision) throw new Error('历史来源已撤权或失效')
-          } else {
-            const events = indexes.get(reference.sessionId)?.events.filter(event => current.eventAllowed!(reference.sessionId, event)) ?? []
-            if (digest(sessionReferenceText(events, reference.seqs)) !== reference.revision) throw new Error('历史来源已撤权或失效')
-          }
+          const projection = projections.get(reference.sessionId)
+          const event = projection?.bySeq.get(reference.seqs[0]!), content = projection?.contents.get(reference.seqs[0]!)
+          if (!event || !current.eventAllowed(reference.sessionId, event) || !content
+            || referenceOf(current, reference.sessionId, event, content, reference.start, reference.end).revision !== reference.revision) throw new Error('历史来源已撤权或失效')
         }
       }
       else if (reference.kind === 'knowledge') knowledgeContent(current, reference)
       else if (digest(fileContent(current, reference.path)) !== reference.revision) throw new Error('检索引用已失效，请重新搜索')
     }
-    const selected: RetrievalHit[] = []
-    let bytes = 0
-    for (const hit of hits) {
-      bytes += Buffer.byteLength(JSON.stringify(hit))
-      if (bytes > 65536) break
-      selected.push(hit)
-    }
-    return { hits: selected }
+  }
+  const resultOf = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
+    await verifyHits(scope, hits)
+    return { hits: selectHits(hits) }
   }
   const timeline = async (input: RetrievalQuery, limit: number) => {
     const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = [], revalidate: Array<() => void> = []
@@ -300,7 +301,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         }
       }
     }
-    await resultOf(scope, hits)
+    await verifyHits(scope, hits)
     const current = scopeOf()
     if (JSON.stringify([current.moduleId, current.dir, current.paths, [...sessionIds(current)]]) !== JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)]])) throw new Error('时间线来源声明已变化')
     for (const check of revalidate) check()
@@ -314,13 +315,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (!cursor || Object.keys(cursor).sort().join(',') !== 'offset,version' || cursor.version !== version || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0 || cursor.offset >= hits.length) throw new Error('时间线游标已失效，请重新查询')
       offset = cursor.offset
     }
-    const selected: RetrievalHit[] = []
-    let outputBytes = 0
-    for (const hit of hits.slice(offset, offset + limit)) {
-      outputBytes += Buffer.byteLength(JSON.stringify(hit))
-      if (outputBytes > 65536) break
-      selected.push(hit)
-    }
+    const selected = selectHits(hits, offset, limit)
     const next = offset + selected.length
     return { hits: selected, ...(next < hits.length ? { nextCursor: Buffer.from(JSON.stringify({ version, offset: next })).toString('base64url') } : {}) }
   }
@@ -336,18 +331,19 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       const scope = scopeOf(), query = input.query!, candidates: RetrievalHit[] = []
       const synonyms = synonymTerms(scope, query)
       let candidateBytes = 0
-      const add = (hit: RetrievalHit): void => {
-        const match = matchKind(hit.content, query)
+      const candidateFor = (content: string) => {
+        const match = matchKind(content, query)
         if (!match && !scope.synonymsFile) return
-        candidateBytes += Buffer.byteLength(hit.content)
+        candidateBytes += Buffer.byteLength(content)
         if (candidateBytes > MAX_ASSET_BYTES) throw new Error('检索候选超过64 MiB')
-        candidates.push({ ...hit, ...(match ? { match } : {}) })
+        return { content, match }
       }
       for (const document of scope.knowledge ?? []) {
         const { content, ...reference } = document
         for (let start = 0; start < content.length; start += MAX_CHUNK) {
           const end = Math.min(content.length, start + MAX_CHUNK)
-          add({ reference: { ...reference, start, end }, content: content.slice(start, end) })
+          const candidate = candidateFor(content.slice(start, end))
+          if (candidate) candidates.push({ reference: { ...reference, start, end }, ...candidate })
         }
       }
       for (const path of filePaths(scope)) {
@@ -355,8 +351,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         let offset = 0
         for (const line of content.split('\n')) {
           for (let part = 0; part < line.length; part += MAX_CHUNK) {
-            const text = line.slice(part, part + MAX_CHUNK)
-            add({ reference: { kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + text.length }, content: text })
+            const candidate = candidateFor(line.slice(part, part + MAX_CHUNK))
+            if (candidate) candidates.push({ reference: { kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + candidate.content.length }, ...candidate })
             if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
           }
           offset += line.length + 1
@@ -367,33 +363,25 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         const bySeq = new Map(events.map(event => [event.seq, event]))
         for (const row of rows) {
           for (let start = 0; start < row.content.length; start += MAX_CHUNK) {
-            const end = Math.min(row.content.length, start + MAX_CHUNK), text = row.content.slice(start, end)
-            if (!scope.synonymsFile && !matchKind(text, query)) continue
+            const end = Math.min(row.content.length, start + MAX_CHUNK)
+            const candidate = candidateFor(row.content.slice(start, end))
+            if (!candidate) continue
             const reference = referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, end)
-            add({ reference, content: text })
+            candidates.push({ reference, ...candidate })
             if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
           }
         }
       }
-      const hits: RetrievalHit[] = []
-      for (const candidate of candidates) {
-        const match = matchKind(candidate.content, query)
-        if (match) hits.push({ ...candidate, match })
-      }
+      const hits = candidates.filter(candidate => candidate.match)
       hits.sort((a, b) => Number(a.match === 'normalized') - Number(b.match === 'normalized'))
       if (hits.length < 3 && synonyms.terms.length) for (const candidate of candidates) {
-        if (!matchKind(candidate.content, query) && synonyms.terms.some(term => matchKind(candidate.content, term))) hits.push({ ...candidate, match: 'synonym' })
+        if (!candidate.match && synonyms.terms.some(term => matchKind(candidate.content, term))) hits.push({ ...candidate, match: 'synonym' })
       }
       const current = scopeOf()
       if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
-      const selected: RetrievalHit[] = []
-      let bytes = 0
-      for (const hit of hits.slice(0, limit)) {
-        const size = Buffer.byteLength(JSON.stringify(hit))
-        if (bytes + size > 65536) break
-        bytes += size; selected.push(hit)
-      }
-      return resultOf(scope, selected)
+      const selected = selectHits(hits, 0, limit)
+      await verifyHits(scope, selected)
+      return { hits: selected }
     },
     async open(reference: RetrievalReference) {
       const scope = scopeOf()
@@ -453,7 +441,6 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       for (const id of ids) events += (await indexSession(scope, id)).rows.length
       await verifyEvidence?.()
       signal?.throwIfAborted()
-      for (const id of indexes.keys()) if (!ids.has(id)) indexes.delete(id)
       return { state: 'ready' as const, files: files.length, sessions: ids.size, events }
     },
   }

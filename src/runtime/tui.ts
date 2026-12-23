@@ -22,7 +22,7 @@ function readModuleParams(moduleDir: string | undefined): Record<string, unknown
   if (moduleDir === undefined || moduleDir.length === 0) return {}
   try {
     const spec = loadModuleMetadataSpec(moduleDir)
-    const params = resolveModuleParams(spec, {})
+    const params = resolveModuleParams(spec)
     return effectiveModuleParams(params, resolveModuleFacts(spec, params, moduleDir))
   } catch {
     return {}

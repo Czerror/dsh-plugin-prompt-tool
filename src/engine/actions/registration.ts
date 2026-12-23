@@ -23,6 +23,10 @@ export function actionSupportsWhen(kind: string) {
   return phase === 'before-next' || phase === 'after-next'
 }
 
+export function supportsTurnLimit(kind: string) {
+  return actionSupportsWhen(kind) && kind !== 'tool-visibility' && kind !== 'instruction-policy'
+}
+
 export const NEXT_FREE_CHANNELS = new Set([
   'session/event',
   'agent/inbox/inserted',

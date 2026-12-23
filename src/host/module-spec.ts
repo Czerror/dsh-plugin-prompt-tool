@@ -81,10 +81,8 @@ export function loadModuleMetadataSpec(dir: string): ModuleSpec {
   return readModuleMetadata(dir, readGlobalLayerSettingsSafe(userModulesDir())).spec
 }
 
-export function loadModuleSpec(dir: string, verifyRevision?: (revision: string) => void): ModuleSpec {
-  const snapshot = loadModuleDefinition(dir)
-  verifyRevision?.(snapshot.revision)
-  return moduleSpecFromSnapshot(snapshot)
+export function loadModuleSpec(dir: string): ModuleSpec {
+  return moduleSpecFromSnapshot(loadModuleDefinition(dir))
 }
 
 export function moduleSpecFromSnapshot(snapshot: ReturnType<typeof loadModuleDefinition>): ModuleSpec {

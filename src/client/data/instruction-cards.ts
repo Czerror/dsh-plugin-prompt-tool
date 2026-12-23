@@ -14,12 +14,6 @@ function instructionPolicyFields(
   }
 }
 
-function withoutSnapshotCopies(config: PromptConfigDraft): PromptConfigDraft {
-  if (config.params === undefined) return config
-  const { text: _text, revision: _revision, readStatus: _readStatus, readMessage: _readMessage, ...params } = config.params
-  return { ...config, params }
-}
-
 export function instructionShellsFrom(cards: readonly unknown[] | undefined): PromptConfigDraft[] {
   if (!Array.isArray(cards)) return []
   return cards.filter((config): config is PromptConfigDraft =>
@@ -40,7 +34,7 @@ export function projectInstructionCards(
     const draft = pool.drafts.find((entry) => entry.fileId === fileId)
     if (draft === undefined) {
       return {
-        ...withoutSnapshotCopies(config),
+        ...config,
         ...instructionPolicyFields(resolved),
         text: '',
         contentStatus: 'unreadable' as const,
@@ -52,7 +46,7 @@ export function projectInstructionCards(
     }
     const message = draft.error ?? draft.message
     return {
-      ...withoutSnapshotCopies(config),
+      ...config,
       ...instructionPolicyFields(resolved),
       text: draft.content,
       contentStatus: draft.status,
