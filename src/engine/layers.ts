@@ -550,13 +550,12 @@ function mainSessionForChild(ctx: Context, id: SessionId) {
   }
 }
 
-function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On) {
-  const disposers: Release[] = []
+function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On, keep: Keep) {
   const startConfigs = configs.filter((config) => config.layer === 'subagent-start')
   const endConfigs = configs.filter((config) => config.layer === 'subagent-end')
   const runs = new Map<string, {id: string; mainId?: SessionId; agent?: Agent; session: Agent['session']; model?: string}>()
   if (endConfigs.length > 0) {
-    disposers.push(ctx.on('subagent/start', (info) => {
+    const stop = ctx.on('subagent/start', (info) => {
       if (typeof info?.runId !== 'string' || typeof info?.id !== 'string') return
       const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info.id)
       const session = child?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info.id)
@@ -564,13 +563,11 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       const mainId = mainSessionForChild(ctx, info.id)
       if (runs.size >= MAX_TRACKED_SESSIONS) runs.delete(runs.keys().next().value!)
       runs.set(info.runId, { id: info.id, mainId, agent: child, session, model: modelOf(info, child) })
-    }))
-    const clearRuns = () => runs.clear()
-    disposers.push(clearRuns)
-    ctx.effect?.(() => clearRuns)
+    })
+    keep(() => { stop(); runs.clear() }, `${name}: track subagent runs`)
   }
   if (startConfigs.length > 0) {
-    disposers.push(on('subagent/start', (info, _next, invocation) => {
+    on('subagent/start', (info, _next, invocation) => {
       try {
         const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
         if (child === undefined) return
@@ -587,10 +584,10 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       } catch (error) {
         warnOnce(`${name}: subagent-start failed: ${String(error instanceof Error ? error.message : error)}`)
       }
-    }))
+    })
   }
   if (endConfigs.length > 0) {
-    disposers.push(on('subagent/end', (info, _next, invocation) => {
+    on('subagent/end', (info, _next, invocation) => {
       try {
         const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
         const recorded = runs.get(info?.runId)
@@ -618,7 +615,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (text.length === 0) continue
           let delivered = subagentEndDeliveries.get(main.session)
           if (delivered === undefined) { delivered = new Map(); subagentEndDeliveries.set(main.session, delivered) }
-          const key = `${info.runId}:${config.id}`
+          const key = JSON.stringify([info.runId, config.sourceModuleId, config.id])
           if (delivered.has(key)) continue
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value!)
           delivered.set(key, true)
@@ -627,9 +624,8 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       } catch (error) {
         warnOnce(`${name}: subagent-end failed: ${String(error instanceof Error ? error.message : error)}`)
       }
-    }))
+    })
   }
-  return disposers
 }
 
 function orderedEntry(name: string, config: PromptConfig) {
@@ -697,7 +693,7 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
     wireRuntimeContexts(ctx, regular.filter((config) => config.layer === 'runtime-context'), registry, warnOnce, keep, on, ordered, options.sourceError)
     wireRuleTextContributions(ctx, conditional, registry, warnOnce, keep, on, ordered, options.sourceError)
     wireTurnStops(ctx, configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
-    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on)
+    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on, keep)
     if (options.deliveryOrder !== false) {
       const names = orderedNamesOf(ordered.sections)
       if (names.length > 1) {

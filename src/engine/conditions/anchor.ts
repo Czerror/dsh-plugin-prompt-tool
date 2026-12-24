@@ -65,8 +65,12 @@ export function createAnchorPredicate(options: Fields & AnchorOptions & { subjec
       if (start === undefined) return UNAVAILABLE
     }
     let outputs = 0
-    for (const { event, seq, message } of messages) {
-      if (start !== undefined && seq <= start.seq) continue
+    for (const entry of messages) {
+      if (start !== undefined) {
+        if (entry === start) start = undefined
+        continue
+      }
+      const { event, message } = entry
       const text = outputText(subject, event, message)
       if (text === undefined) continue
       if (matcher.scan(text).active) return true

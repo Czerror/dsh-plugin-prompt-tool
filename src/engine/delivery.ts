@@ -89,19 +89,16 @@ export function textRegistrationName(config: Config, field: string) {
 
 export function findActionDelivery(session: Session, config: Config | undefined, messages = visibleMessages(session)) {
   if (config === undefined || session?.id === undefined) return undefined
-  let found: VisibleMessage | undefined
-  for (const entry of messages) {
-    if (entry.seq < (session?.inheritedEventCount ?? 0)) continue
+  return messages.findLast(entry => {
+    if (entry.seq < (session.inheritedEventCount ?? 0)) return false
     const source = entry.message.source
-    const matches = config.layer === 'runtime-context'
+    return config.layer === 'runtime-context'
       ? source?.kind === 'runtime-context' && source.form === 'snapshot'
         && source.sections?.some(section => section.name === textRegistrationName(config, 'contextName') && typeof section.text === 'string' && section.text.length > 0)
       : (source?.moduleId ?? '') === (config.sourceModuleId ?? '')
         && source?.ruleId === config.ruleId && source?.actionId === config.ruleActionId
         && source?.sessionId === session?.id
-    if (matches && (found === undefined || entry.seq > found.seq)) found = entry
-  }
-  return found
+  })
 }
 
 const PLUGIN_KIND_PREFIX = 'plugin:'

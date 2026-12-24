@@ -191,7 +191,10 @@ test('预设、角色与世界书合并后按声明装配，报告引用最终�
   const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
   const { loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
   const assets = [
-    { path: 'preset.json', content: JSON.stringify({ prompts: [{ identifier: 'lore-1', content: 'first' }] }) },
+    { path: 'preset.json', content: JSON.stringify({ prompts: [
+      { identifier: 'lore-1', content: 'first {{char}}' },
+      { identifier: 'mixed', content: '{{setvar::x::1}}{{setglobalvar::y::2}}bad' },
+    ] }) },
     { path: 'card.json', content: JSON.stringify({ spec: 'chara_card_v2', data: { name: 'Case', first_mes: 'hello' } }) },
     { path: 'lore.json', content: JSON.stringify({ entries: [{ uid: 1, key: ['case'], content: 'second', extensions: { position: 4 } }] }) },
   ]
@@ -205,6 +208,10 @@ test('预设、角色与世界书合并后按声明装配，报告引用最终�
     'plugin.rules', 'plugin.module-import', 'plugin.module-variables', 'plugin.custom-tools', 'plugin.module-rules', 'plugin.module-files',
   ])
   const report = preview.prepared.report
+  const { evaluateTemplate } = await import('../../src/engine/template-evaluation.ts')
+  assert.equal(evaluateTemplate(rules.find(rule => rule.id === 'lore-1').then[0].config.text, { module: source.variables }).text, 'first Case')
+  assert.equal(rules.find(rule => rule.id === 'mixed').enabled, false)
+  assert.equal(report.entries.find(entry => entry.sourceId === 'mixed').classification, 'unsupported')
   const lore = report.entries.find(entry => entry.sourceName === 'lore.json')
   assert.ok(lore.codes.includes('depth-collapsed'))
   assert.notEqual(lore.targetId, report.entries[0].targetId)
@@ -351,18 +358,26 @@ test('世界书按投递顺序读取开场白写入的值，外层过滤剔除�
     agent.ctx = createScope(ctx, agent, {}).ctx
     const runtime = createRuleRuntime(agent.ctx, { agent, variableStore })
     const messages = [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }]
-    const run = async options => {
+    const run = async (options, selected = rules) => {
       const filter = { id: 'filter', then: [{ id: 'keep', kind: 'pre-step-filter', waterfallPosition: 'outermost', channelOrder: 1000, ...options }] }
-      runtime.replace([{ moduleId: id, rules: compileRules([...rules, filter], { moduleId: id, configOrder, contextActivationRecursive }) }])
+      runtime.replace([{ moduleId: id, rules: compileRules([...selected, filter], { moduleId: id, configOrder, contextActivationRecursive }) }])
       const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step',
         { agent, messages, signal: new AbortController().signal }, async () => ({ kind: 'enter', messages }))
       return result.messages.flatMap(message => message.content.map(block => block.text))
     }
     try {
+      const opening = rules.filter(rule => rule.id === 'first-mes')
+      assert.deepEqual(await run({ sources: ['user'], waterfallPosition: 'default' }, opening), ['hello'])
+      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, {})
       assert.deepEqual(await run({ sources: ['user'] }), ['hello'])
       assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, {})
+      const write = { id: 'write', then: [{ id: 'only', kind: 'inject-text', config: {
+        text: '{{session.local.add::only::1}}', params: { templateEvaluation: true },
+      } }] }
+      assert.deepEqual(await run({ sources: ['user'] }, [...opening, write]), ['hello'])
+      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, { only: '1' })
       assert.deepEqual(await run({ blockKinds: ['skill-catalog'] }), ['开场', '值=new', 'new', '次数=1', 'hello'])
-      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, { x: 'new', count: '1' })
+      assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, { only: '1', x: 'new', count: '1' })
     } finally { runtime.dispose() }
   }
 })
