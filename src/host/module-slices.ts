@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Document, isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml'
 import type { Alias, Scalar, YAMLMap } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
-import { isReservedRuleFileName } from '../shared/rules.ts'
+import { isReservedRuleFileName, RULE_SETTING_KEYS } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 
@@ -121,6 +121,19 @@ export interface ModuleDefinitionSnapshot {
   variablesEnabled: boolean
   variableGroup?: string
 }
+
+export function withoutRuleSettings<T extends Partial<RuleDefinition>>(source: T): Omit<T, typeof RULE_SETTING_KEYS[number]> {
+  const content = { ...source }
+  for (const key of RULE_SETTING_KEYS) delete content[key]
+  return content
+}
+
+export function ruleWithSettings(source: RuleDefinition, state: Omit<RuleSettings, 'order'>): RuleDefinition {
+  const rule: RuleDefinition = withoutRuleSettings(source)
+  for (const key of RULE_SETTING_KEYS) if (Object.hasOwn(state, key)) Object.assign(rule, { [key]: state[key] })
+  return rule
+}
+
 interface Projection {
   contents: RuleContent[]
   settings: Record<string, RuleSettings>
@@ -165,7 +178,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
   const ruleRevisions: Record<string, string> = Object.create(null)
   let tail: number | undefined
   for (const rule of rules) {
-    const { enabled, group, groupScope, exclusive, ...content } = rule
+    const content = withoutRuleSettings(rule)
     contents.push(content)
     let sequence = Object.hasOwn(order, rule.id) ? order[rule.id] : undefined
     if (sequence === undefined) {
@@ -174,7 +187,9 @@ function projection(source: Record<string, unknown>, directory: string, validati
       tail += 10
     }
     if (!Number.isSafeInteger(sequence)) throw new ModuleWriteError('规则顺序超出安全整数范围')
-    settings[rule.id] = { order: sequence, ...(enabled === undefined ? {} : { enabled }), ...(group === undefined ? {} : { group }), ...(groupScope === undefined ? {} : { groupScope }), ...(exclusive === undefined ? {} : { exclusive }) }
+    const state: RuleSettings = { order: sequence }
+    for (const key of RULE_SETTING_KEYS) if (rule[key] !== undefined) Object.assign(state, { [key]: rule[key] })
+    settings[rule.id] = state
     if (revisions === undefined) ruleRevisions[rule.id] = digest(content)
   }
   const state = { rules: settings, variablesEnabled, variableGroup }
@@ -226,7 +241,8 @@ function snapshotFromDocument(dir: string, raw: string | undefined, getDocument:
     recordDependency(dependencies, file, templateDependencyRevision(file))
   }, validateRules, named?.revisions)
   const configOrder = Object.fromEntries(Object.entries(projected.settings).map(([id, settings]) => [id, settings.order]))
-  const rules = projected.contents.map(content => { const { order: _order, ...settings } = projected.settings[content.id]!; return { ...content, ...settings } }).sort((left, right) => configOrder[left.id]! - configOrder[right.id]!)
+  const rules = projected.contents.map(content => ruleWithSettings(content, projected.settings[content.id]!))
+    .sort((left, right) => configOrder[left.id]! - configOrder[right.id]!)
   let document: ReturnType<typeof parseDocument> | undefined
   let text = raw
   const snapshot = { dir, file: named === undefined ? join(dir, MODULE_DEFINITION_FILE) : join(dir, RULES_DIR, RULES_SETTINGS_FILE),
@@ -512,7 +528,7 @@ function parseNamedSettings(yaml: NamedYaml, moduleId: string): NamedSettings {
     if (!record(state) || !Number.isSafeInteger(state.order) || (state.order as number) < 0) {
       throw new ModuleWriteError('_settings.yml：规则 ' + id + ' 的顺序无效')
     }
-    rules.set(id, Object.fromEntries(['order', 'enabled', 'group', 'groupScope', 'exclusive']
+    rules.set(id, Object.fromEntries(['order', ...RULE_SETTING_KEYS]
       .filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]])) as unknown as RuleSettings)
   }
   const variableGroup = normalizeVariableGroup(value.module.variableGroup, moduleId)
@@ -535,7 +551,7 @@ export function readNamedRuleBody(rules: string, id: string, previous?: NamedBod
   if (yaml === previous) return previous
   const { value } = yaml
   if (!record(value) || value.id !== id) throw new ModuleWriteError(name + '：规则身份不匹配')
-  const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = value
+  const content = withoutRuleSettings(value)
   return { ...yaml, content: content as unknown as RuleContent, revision: digest(value) }
 }
 
@@ -561,9 +577,9 @@ const namedDocuments = new WeakMap<ModuleDefinitionSnapshot, NamedDocuments>()
 function namedSource(settings: NamedSettings, variables: Record<string, string>,
   bodies: Map<string, ReturnType<typeof readNamedRuleBody>>): Record<string, unknown> {
   const source = { ...settings.module }
-  if (settings.rules.size || Object.hasOwn(source, 'rules')) source.rules = Array.from(settings.rules, ([id, { order: _order, ...fields }]) => ({
-    ...bodies.get(id)!.content, ...fields,
-  }))
+  if (settings.rules.size || Object.hasOwn(source, 'rules')) {
+    source.rules = Array.from(settings.rules, ([id, state]) => ruleWithSettings(bodies.get(id)!.content, state))
+  }
   const order = (source.configOrder ?? {}) as Record<string, number>
   let tail: number | undefined
   for (const [id, state] of settings.rules) {
@@ -819,9 +835,8 @@ export function commitModuleDefinition(snapshot: ModuleDefinitionSnapshot, next:
   const oldState = documents.settings.value as { rules: Record<string, Record<string, unknown>> }
   const metadata = moduleMetadata(candidate.source, new Map(Object.entries(states)))
   const stateValue = { ...oldState, rules: Object.fromEntries(ids.map(id => {
-    const { order: _order, enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...unknown }
-      = oldState.rules[renamed.get(id) ?? id] ?? {}
-    return [id, { ...unknown, ...states[id] }]
+    const { order: _order, ...previous } = oldState.rules[renamed.get(id) ?? id] ?? {}
+    return [id, { ...withoutRuleSettings(previous), ...states[id] }]
   })), module: metadata } as Record<string, unknown>
   if (Object.hasOwn(candidate.source, 'variablesEnabled')) stateValue.variablesEnabled = projected.variablesEnabled
   else delete stateValue.variablesEnabled

@@ -6,6 +6,7 @@ import type { CompiledRule, CompiledRuleAction } from './compile/rule-definition
 import type { ReportOutcome } from './host-control-catalog.ts'
 import type { RuleOutcomeReport } from './rule-runtime.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
+import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { executableToolDefinition, toolStepFor, type ToolStep } from './tool-scope.ts'
 import { actionMatches, type Entry, type RuleFrame } from './conditions/evaluation.ts'
 import { bindHostDependency } from './conditions/host-dependencies.ts'
@@ -115,16 +116,15 @@ export function prepareDelegationLimits(entries: DelegationEntry[], frame: Deleg
 }
 
 export function bindDelegationLimitsDependencies(rule: CompiledRule, moduleId: string, entries: () => DelegationEntry[], onOutcome: ReportOutcome) {
-  const controls = rule.actions.filter(isDelegationLimitsAction).map(action => ({ action,
-    dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)) }))
+  const controls = rule.actions.filter(isDelegationLimitsAction).map(withBranchDependencies(rule.actions))
   if (controls.length === 0) return
   const available = (entry: Entry, frame: DelegationFrame) => {
-    if (!controls.some(({ dependent }) => dependent.has((entry.ruleActionId ?? entry.id)!))) return true
+    if (!controls.some(({ dependent }) => dependent.has(entry.ruleActionId ?? entry.id))) return true
     const checking: RuleFrame = { ...frame, ignoreDelegationLimitsDependency: true, onOutcome: undefined,
       decisions: new Map(), actionDecisions: new Set(), actionOutcomes: new Map(), reminders: new Map() }
     if (!actionMatches(entry, checking)) return true
     return controls.every(({ action, dependent }) => {
-      if (!dependent.has((entry.ruleActionId ?? entry.id)!)) return true
+      if (!dependent.has(entry.ruleActionId ?? entry.id)) return true
       const context = frame.args[frame.channel === 'system-prompt/assemble' ? 1 : 0] as LimitContext | undefined
       const agent = frame.subject?.agent
       const plan = planDelegationLimits(entries(), frame)

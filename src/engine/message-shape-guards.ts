@@ -4,6 +4,7 @@ import type { Action } from './actions/shared.ts'
 import type { CompiledRule, CompiledRuleAction } from './compile/rule-definition.ts'
 import type { ReportOutcome } from './host-control-catalog.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
+import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { actionMatches, type Entry, type RuleFrame } from './conditions/evaluation.ts'
 import { bindHostDependency } from './conditions/host-dependencies.ts'
 import { toolStepFor } from './tool-scope.ts'
@@ -16,10 +17,10 @@ export function validateMessageShapeGuardsAction(action: Action) {
   if (action.maxPerTurn !== undefined || action.waterfallPosition !== undefined && action.waterfallPosition !== 'default') throw new TypeError('message-shape-guards is prepared before assemble')
 }
 export function bindMessageShapeGuardsDependencies(rule: CompiledRule, moduleId: string, onOutcome: ReportOutcome) {
-  const controls = rule.actions.filter(isMessageShapeGuardsAction).map(action => ({ action, dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)) }))
+  const controls = rule.actions.filter(isMessageShapeGuardsAction).map(withBranchDependencies(rule.actions))
   if (controls.length === 0) return
   const available = (entry: Entry, frame: RuleFrame) => {
-    const applicable = controls.find(({ action, dependent }) => dependent.has((entry.ruleActionId ?? entry.id)!)
+    const applicable = controls.find(({ action, dependent }) => dependent.has(entry.ruleActionId ?? entry.id)
       && actionMatches({ rule, action, id: action.id, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }, checkingFrame(frame)))
     if (applicable === undefined) return true
     try { onOutcome?.({ moduleId, ruleId: rule.id, actionId: applicable.action.id, channel: 'host:message-shape-guards', outcome: 'unavailable', identityOutcome: 'condition-unavailable', reason: partialReason, definitionRevision: rule.definitionRevision, agentId: frame.subject?.agent?.id }) } catch {}

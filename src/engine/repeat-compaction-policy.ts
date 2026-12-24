@@ -10,6 +10,7 @@ import type { Action } from './actions/shared.ts'
 import type { CompiledRule, CompiledRuleAction } from './compile/rule-definition.ts'
 import type { ReportOutcome } from './host-control-catalog.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
+import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { resolveHostPackage } from './host-package.ts'
 import { actionMatches, type RuleFrame } from './conditions/evaluation.ts'
 import { bindHostDependency } from './conditions/host-dependencies.ts'
@@ -44,12 +45,11 @@ export function repeatReminderStatus(agent: Agent | undefined) {
 }
 
 export function bindRepeatCompactionDependencies(rule: CompiledRule, moduleId: string, statusFor: ReturnType<typeof registerRepeatCompaction>['status'], onOutcome: ReportOutcome) {
-  const controls = rule.actions.filter(isRepeatCompactionAction).map(action => ({ action,
-    dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, i) => candidate.branchPath[i] === part)).map(candidate => candidate.id)) }))
+  const controls = rule.actions.filter(isRepeatCompactionAction).map(withBranchDependencies(rule.actions))
   bindHostDependency(rule, 'post-tool', { key: 'repeatCompaction', reportUnavailable: true,
     skip: frame => frame.ignoreRepeatCompactionDependency === true,
     available: (entry, frame) => {
-    const applicable = controls.filter(({ dependent }) => dependent.has((entry.ruleActionId ?? entry.id)!))
+    const applicable = controls.filter(({ dependent }) => dependent.has(entry.ruleActionId ?? entry.id))
     if (applicable.length === 0) return true
     if (!frame || !entry) return true
     const controlHit = applicable.some(({ action }) => actionMatches({ rule, action, ruleActionId: action.id, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }, { ...frame, ignoreRepeatCompactionDependency: true }))

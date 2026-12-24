@@ -6,6 +6,7 @@ import type { MountRuleSourcesOptions } from './rule-runtime.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
 import type { WarnOnce } from './shared.ts'
 import { isDeepStrictEqual } from 'node:util'
+import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { actionFailure } from './actions/shared.ts'
 import { record } from './registry/definitions.ts'
 import { resultTextOwners } from './result-text-owners.ts'
@@ -61,9 +62,7 @@ export function resultTextOwnerStatus(definition: ToolDefinition | undefined, re
 
 export function bindResultTextDependencies(rule: CompiledRule & Rule, moduleId: string, onOutcome?: MountRuleSourcesOptions['onOutcome']) {
   const controls = rule.actions.filter((action): action is CompiledRuleAction & { edits: ResultTextEdit[] } =>
-    action.kind === 'tool-result' && action.action === 'edit-text').map(action => ({
-    action, dependent: new Set<string | undefined>(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)),
-  }))
+    action.kind === 'tool-result' && action.action === 'edit-text').map(withBranchDependencies(rule.actions))
   if (controls.length === 0) return
   rule.resultTextAvailable = (entry, frame) => {
     if (frame.channel !== 'system-prompt/assemble') return true

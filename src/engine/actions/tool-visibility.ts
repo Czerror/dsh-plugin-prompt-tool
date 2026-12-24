@@ -7,7 +7,8 @@ import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Context } from '@deepseek-ai/cordis'
 import { actionFailure, RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.ts'
 import { createAgentCapability } from '../agent-capability.ts'
-import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.ts'
+import { SDK_SECTION_NAME } from '../sdk-strip.ts'
+import { parseSdk } from '../../shared/sdk-declarations.ts'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
@@ -63,14 +64,14 @@ interface UnlockState {
   turn?: { id: number; user: boolean; used: Set<string> }
 }
 
-function fillUnlocked(state: UnlockState, session: Agent['session'], offset: number,
+function fillUnlocked(state: UnlockState, session: Agent['session'] | undefined, offset: number,
   { tool, key }: DiscoveryUnlock, releaseIdle: boolean, onError: (error: unknown) => void,
   candidates?: Names, limit = Infinity) {
   const into = state.names
   into.add(tool)
   let events
   try {
-    events = offset === 0 ? historyEvents(session) : session.snapshotEvents(offset as typeof session.seq)
+    events = !session || offset === 0 ? historyEvents(session) : session.snapshotEvents(offset as typeof session.seq)
   } catch (error) {
     onError(error)
     return 'unavailable'
@@ -115,6 +116,35 @@ const MAX_CACHED_NAME_LENGTH = 128
 const cacheable = (names: Names) => names.size <= MAX_RECOVERED_NAMES && [...names].every(name => name.length <= MAX_CACHED_NAME_LENGTH)
 const sameNames = (left: Names, right: Names) => left.size === right.size && [...left].every(name => right.has(name))
 
+function createUnlockRecovery(releaseIdle: boolean, onError: (error: unknown) => void) {
+  const recovered = new WeakMap<object, UnlockState & DiscoveryUnlock & { end: number; candidates?: Names }>()
+  return (session: Agent['session'] | undefined, unlock: DiscoveryUnlock, available: Names) => {
+    const end = session?.seq
+    const valid = session && end !== undefined && Number.isSafeInteger(end)
+    const previous = session && recovered.get(session)
+    const current = valid && previous && previous.tool === unlock.tool && previous.key === unlock.key && end >= previous.end
+      ? previous : undefined
+    const reuse = current?.candidates && !sameNames(current.candidates, available) ? undefined : current
+    if (reuse && reuse.end === end) return new Set(reuse.names)
+
+    let candidates = current?.candidates && available
+    let state: UnlockState = reuse ?? { names: new Set() }
+    let read = fillUnlocked(state, session, reuse?.end ?? 0, unlock, releaseIdle, onError, candidates, MAX_RECOVERED_NAMES)
+    if (read === 'overflow') {
+      candidates = available
+      state = { names: new Set() }
+      read = fillUnlocked(state, session, 0, unlock, releaseIdle, onError, candidates)
+    }
+    if (valid) {
+      if (read === 'ok' && cacheable(state.names) && (!candidates || cacheable(candidates))) {
+        recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names: state.names, turn: state.turn,
+          candidates: candidates && (reuse?.candidates ?? new Set(candidates)) })
+      } else recovered.delete(session)
+    }
+    return read === 'ok' ? new Set(state.names) : undefined
+  }
+}
+
 function isPrivateProgramBinding(step: ToolStep, exec?: ToolExecution) {
   if (!exec?.parent || !exec.definition || exec.schema?.name !== exec.name) return false
   if (step.candidates.has(exec.name) || exec.name.startsWith('mcp__')) return false
@@ -138,7 +168,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
 
   return (mountCtx, { warnOnce, on, collect, onMiss, standalone }) => {
     const onReadError = (error: unknown) => warnOnce(`${plugin}: tool-visibility action ${label}: reading session events for discovery failed: ${actionFailure(error)}`)
-    const recovered = new WeakMap<object, UnlockState & { tool: string; key: string; end: number; candidates?: Names }>()
+    const recoverUnlocked = createUnlockRecovery(discovery?.releaseIdle === true, onReadError)
     const prepared = new WeakMap<object, Gate["blocks"]>()
     if (standalone) collect(installStandaloneToolWire(mountCtx))
     const canUpdateGuard = (agent?: Agent): agent is Agent => agent?.ctx != null && (!standalone || (scopeTarget(agent, scopeOf(agent.ctx)) as VisibilityScope)[Context.filter](mountCtx))
@@ -216,29 +246,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
           if (discovery.key !== undefined && discovery.key !== unlock.key) {
             warnOnce(`${plugin}: tool-visibility action ${label}: discovery.key ${JSON.stringify(discovery.key)} does not match the "${discovery.kind}" adapter key ${JSON.stringify(unlock.key)}`)
           }
-          const session = context?.session ?? agent?.session
-          const end = session?.seq
-          const previous = session && recovered.get(session)
-          const same = previous !== undefined && previous.tool === unlock.tool && previous.key === unlock.key && end !== undefined && Number.isSafeInteger(end) && end >= previous.end
-          let candidates = same && previous.candidates ? available : undefined
-          const reuse = same && (!candidates || sameNames(previous.candidates!, candidates))
-          let state: UnlockState = reuse ? previous : { names: new Set() }
-          const offset = reuse ? previous.end : 0
-          let read = reuse && offset === end ? 'ok'
-            : fillUnlocked(state, session!, offset, unlock, discovery.releaseIdle, onReadError, candidates, MAX_RECOVERED_NAMES)
-          if (read === 'overflow') {
-            candidates = available
-            state = { names: new Set() }
-            read = fillUnlocked(state, session!, 0, unlock, discovery.releaseIdle, onReadError, candidates)
-          }
-          const { names, turn } = state
-          if (session && end !== undefined && Number.isSafeInteger(end)) {
-            if (read === 'ok' && cacheable(names) && (!candidates || cacheable(candidates))) {
-              recovered.set(session, { tool: unlock.tool, key: unlock.key, end, names, turn,
-                candidates: candidates && (reuse && previous.candidates ? previous.candidates : new Set(candidates)) })
-            } else recovered.delete(session)
-          }
-          if (read === 'ok') unlocked = new Set(names)
+          unlocked = recoverUnlocked(context?.session ?? agent?.session, unlock, available)
         }
       }
       const updateGuard = canUpdateGuard(agent)
@@ -302,14 +310,15 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     }
     const project = (assembled: Surface, context: SurfaceContext): Surface => {
       const step = toolStepFor(context)
-      const sdkSection = assembled.sections?.find(section => section?.name === SDK_SECTION_NAME && typeof section.text === 'string')
-      if (step === undefined && !Array.isArray(assembled.tools) && sdkSection === undefined) {
+      const sdkText = assembled.sections?.find(section => section?.name === SDK_SECTION_NAME && typeof section.text === 'string')?.text
+      if (step === undefined && !Array.isArray(assembled.tools) && sdkText === undefined) {
         deferToolWire(context, wire => project(wire, context) as PromptAssembly)
         return assembled
       }
       try {
         let result = assembled
-        const sdkNames = sdkSection === undefined ? undefined : new Set(sdkToolNames(sdkSection.text))
+        const sdk = sdkText === undefined ? undefined : parseSdk(sdkText)
+        const sdkNames = sdk?.names() ?? []
         const blocks = prepared.get(context) ?? (step === undefined
           ? preparePreview(context, result, sdkNames)
           : handler.prepareToolSurface(context)!)
@@ -320,19 +329,15 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         }
         if (Array.isArray(result.tools)) result = projectWire(result)
         else deferToolWire(context, projectWire)
-        if (Array.isArray(result.sections)) {
+        if (sdk && Array.isArray(result.sections)) {
+          const names = new Set(sdkNames.filter(blocks))
+          if (!names.size) return result
           let changed = false
-          let present = sdkNames
           const sections = result.sections.map((section) => {
             if (section?.name !== SDK_SECTION_NAME || typeof section.text !== 'string') return section
-            const presentNames = () => {
-              present ??= new Set(sdkToolNames(section.text))
-              return present
-            }
-            const names = new Set([...presentNames()].filter(blocks))
-            if (names.size === 0) return section
-            const stripped = stripSdkDeclarations(section.text, names)
-            if (stripped === section.text) return section
+            const parsed = section.text === sdkText ? sdk : parseSdk(section.text)
+            const stripped = parsed?.strip(names)
+            if (stripped === undefined || stripped === section.text) return section
             changed = true
             return { ...section, text: stripped }
           })
@@ -345,10 +350,10 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         return assembled
       }
     }
-    const preparePreview = (context: SurfaceContext, result: Surface, sdkNames?: Names) => {
+    const preparePreview = (context: SurfaceContext, result: Surface, sdkNames: string[]) => {
       const tools = mountCtx.get?.('tools')
       const catalog = tools && toolScopeSnapshot(tools, context.agent)
-      const names = new Set([...(result.tools ?? []).map(tool => tool?.name), ...(sdkNames ?? []), ...(catalog?.visible.map(tool => tool.name) ?? [])])
+      const names = new Set([...(result.tools ?? []).map(tool => tool?.name), ...sdkNames, ...(catalog?.visible.map(tool => tool.name) ?? [])])
       return prepare(context, names, catalog?.complete ?? true, catalog?.visible ?? [])
     }
     const handler = async (_assembly: Surface, context: SurfaceContext, next: () => Promise<Surface>) => {

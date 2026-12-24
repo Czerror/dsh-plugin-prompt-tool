@@ -20,8 +20,11 @@ export interface RuleRevisions {
   settings: string
   variables: string
 }
-export type RuleContent = Omit<RuleDefinition, 'enabled' | 'group' | 'groupScope' | 'exclusive'>
-export interface RuleSettings { order: number; enabled?: boolean; group?: string; groupScope?: 'module' | 'cross-module'; exclusive?: boolean }
+
+export const RULE_SETTING_KEYS = ['enabled', 'group', 'groupScope', 'exclusive'] as const satisfies readonly (keyof RuleDefinition)[]
+type RuleSettingKey = typeof RULE_SETTING_KEYS[number]
+export type RuleContent = Omit<RuleDefinition, RuleSettingKey>
+export interface RuleSettings extends Pick<RuleDefinition, RuleSettingKey> { order: number }
 
 export interface RulesRequest {
   expectedModuleId?: string

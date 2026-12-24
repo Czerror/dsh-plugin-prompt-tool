@@ -123,7 +123,7 @@ function targetId(root: string, wanted: string, request: AssetImportRequest): st
 
 type ReadyImport = Extract<ReturnType<typeof prepareImport>, { state: 'ready' }>
 type ReadyModuleImport = {
-  prepared: ReadyImport
+  prepared: Omit<ReadyImport, 'files'> & { files: PackageFile[] }
   summary: AssetSummary
   sourceDigest: string
   previewRevision: string
@@ -145,20 +145,20 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
+  const merged = withBuiltinAssets(provided, builtinFiles)
   const snapshot = validateModuleDefinitionDocument(join(root, prepared.spec.id), prepared.doc, prepared.yaml,
-    { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
+    { loadTemplate: packageTemplate(merged) })
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   const target = assertModuleDirectory(root, id, true)
-  const installedFiles = (id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided)
+  const installedFiles = (id !== prepared.spec.id ? merged : provided)
     .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
   assertAssetFiles(installedFiles, file => file.bytes.length)
-  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(normalized)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
   return {
-    prepared, sourceDigest, previewRevision,
+    prepared: { ...prepared, files: installedFiles }, sourceDigest, previewRevision,
     summary: { sourceName: prepared.sourceName, kind: prepared.kind, targetId: id, targetName: request.targetName ?? prepared.spec.name,
       exists: version !== null, files: installedFiles.map((file) => ({ path: file.path, bytes: file.bytes.length })),
       configCount: prepared.spec.rules?.length ?? 0,
@@ -207,7 +207,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           mkdirSync(dirname(path), { recursive: true })
           const key = file.path.toLowerCase()
           if ((key === 'memory.md' || key.startsWith('data/')) && existsSync(path)) continue
-          writeFileSync(path, decodeAssetFile(file))
+          writeFileSync(path, file.bytes)
         }
         const doc = preview.prepared.doc.clone()
         doc.set('name', preview.summary.targetName)

@@ -2,7 +2,10 @@ import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision } from './module-slices.ts'
+import {
+  assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables,
+  reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings,
+} from './module-slices.ts'
 import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -33,13 +36,12 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     const rulesDir = namedRulesDirectory(dir)
     const before = readNamedRuleBody(rulesDir, id)
     if (before.revision !== expectedRevisions.rules![id]) throw conflict(id)
-    const { order, ...fields } = state
-    const { enabled: _enabled, group: _group, groupScope: _scope, exclusive: _exclusive, ...content } = edit.rule!
-    const rule = { ...content, ...fields }
+    const content = withoutRuleSettings(edit.rule!)
+    const rule = ruleWithSettings(content, state)
     const variables = readNamedVariables(dir)
     const options = {
       moduleId: basename(dir),
-      configOrder: { [id]: order },
+      configOrder: { [id]: state.order },
       variables: variables.value,
       variablesEnabled: settings.variablesEnabled,
       promptConfigOptions: rulePromptConfigOptions(dir),
@@ -48,7 +50,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     try {
       const candidate = compileRules([rule], options)
       let previous
-      try { previous = compileRules([{ ...before.content, ...fields }], options) }
+      try { previous = compileRules([ruleWithSettings(before.content, state)], options) }
       catch { return undefined }
       const beforeCross = ruleCrossValidation(previous, basename(dir))
       const afterCross = ruleCrossValidation(candidate, basename(dir))

@@ -12,6 +12,7 @@ import type { ResultTextEditPlan } from '../result-text.ts'
 import type { MountRuleSourcesOptions } from '../rule-runtime.ts'
 import type { WarnOnce } from '../shared.ts'
 import type { SubagentParams } from '../subagent-params.ts'
+import { withBranchDependencies } from '../../shared/rule-branches.ts'
 import { actionFailure } from '../actions/shared.ts'
 import { prepareAction } from '../actions/index.ts'
 import { supportsTurnLimit } from '../actions/registration.ts'
@@ -88,11 +89,7 @@ export const sourceError = (error: unknown, sourceModuleId?: string) =>
 
 function bindDelegation(rule: CompiledRule & Rule, ctx: Context, agent: AssembleContext['agent']) {
   const requirements = rule.actions.filter((action): action is CompiledRuleAction & SubagentParams =>
-    action.execution.stages.includes('subagent-params')).map(action => ({
-    action,
-    dependent: new Set<string | undefined>(rule.actions.filter(candidate =>
-      action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)),
-  }))
+    action.execution.stages.includes('subagent-params')).map(withBranchDependencies(rule.actions))
   if (!requirements.length) return
   rule.subagentAvailable = (entry, frame) => requirements.every(({ action, dependent }) =>
     !dependent.has(entry.ruleActionId ?? entry.id)
