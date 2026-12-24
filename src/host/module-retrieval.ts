@@ -109,8 +109,14 @@ function chunkReader(terms: readonly string[]) {
     }
     check(exact, s => s.toLowerCase())
     if (/[^\p{ASCII}]|,/u.test(window) || normalized.some((term, i) => term !== exact[i])) check(normalized, normalize)
-    // 为跨界近义词或归一化匹配移动边界时，保留与它重叠的原词。
-    if (cut < end) {
+    if (guard && digit(text[cut]!)) {
+      let first = cut
+      while (first > start && cut - first < 2 * guard && digit(text[first - 1]!)) first--
+      if (cut - first === 2 * guard) cut -= guard
+      else if (first > start) cut = first
+    }
+    // 近义词、归一化和数字边界调整都不能截断原词。纯数字已按完整数字串处理。
+    if (cut < end && !/^\d+$/.test(normalized[0]!)) {
       const original = text.slice(start, end)
       const match = matchKind(original, terms[0]!)
       if (match) {
@@ -120,12 +126,6 @@ function chunkReader(terms: readonly string[]) {
         if (left.length !== MAX_CHUNK) cut = end
         else if (index >= 0) cut = start + index
       }
-    }
-    if (guard && digit(text[cut]!)) {
-      let first = cut
-      while (first > start && cut - first < 2 * guard && digit(text[first - 1]!)) first--
-      if (cut - first === 2 * guard) cut -= guard
-      else if (first > start) cut = first
     }
     return text.slice(start, cut)
   }
