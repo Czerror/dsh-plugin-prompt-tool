@@ -6,7 +6,7 @@ import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-c
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
 import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
-import { isModuleId } from './module-ids.ts'
+import { isWorkbenchModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,
   InstructionPolicy,
@@ -100,7 +100,7 @@ export function readSubjectHeader(value: unknown): SubjectHeaderState {
   if (value === undefined || value === null) return { state: 'absent' }
   if (typeof value !== 'string') return { state: 'invalid' }
   const id = value.trim()
-  return id.length > 0 && id.length <= 64 && isModuleId(id) ? { state: 'ok', id } : { state: 'invalid' }
+  return isWorkbenchModuleId(id) ? { state: 'ok', id } : { state: 'invalid' }
 }
 
 export function readEditTarget(value: unknown): string | undefined {
