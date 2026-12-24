@@ -10,7 +10,7 @@ import { createTemplateRuleWriter } from '../../src/client/data/template-rule-wr
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
-import { planRuleBatch, ruleBatchProgress } from '../../src/client/data/rule-batch.ts'
+import { planRuleBatch, ruleBatchProgress, submitRuleBatch } from '../../src/client/data/rule-batch.ts'
 import { acceptPublication } from '../../src/client/data/resource-track.ts'
 import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
@@ -388,16 +388,21 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   const { editor, draft } = harness(request)
   assert.equal(await editor.load(), true)
   const [first, second, other] = draft.entries
-  const target = new Set([first.key, second.key])
-  const owners = [{ moduleId: 'module-a', draft }]
-  const receipt = { enabled: false, total: 2, members: new Map([['module-a', { keys: target }]]) }
+  const owners = [{ moduleId: 'module-a', draft, editor }]
+  const visible = new Map([['module-a', new Set([first.key, second.key])]])
+  const plan = planRuleBatch(owners, visible, [{ id: 'module-a', enabled: true, facts: { editable: true } }])
   const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
     edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
   rename('concurrent')
   editor.patch(other.key, { ...other.value, name: 'unsubmitted' })
-  editor.setEnabled(target, false)
-  assert.equal(await editor.submit({ target }), false)
+  let submission
+  const submit = editor.submit
+  editor.submit = options => (submission = submit(options))
+  const receipt = submitRuleBatch(owners, plan, 'disable')
+  assert.equal(ruleBatchProgress(receipt, owners).busy, true)
+  assert.equal(await submission, false)
   assert.equal(draft.errorCode, 'rules-conflict')
+  assert.equal(ruleBatchProgress(receipt, owners).clean, false)
   assert.equal(await editor.retry(), false)
   assert.equal(readModuleRules(dir).rules[0].name, 'concurrent')
   rename()
