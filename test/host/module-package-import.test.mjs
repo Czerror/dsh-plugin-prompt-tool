@@ -333,6 +333,7 @@ test('世界书按投递顺序读取开场白写入的值，外层过滤剔除�
   const { createDetachedSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
   const { createScope, scopeTarget } = await import('@deepseek-ai/dsh-scope')
   const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
+  const { lastContextActivationDiagnostics } = await import('../../src/engine/context-activation.ts')
   const { createRuleRuntime } = await import('../../src/engine/rule-runtime.ts')
   const { compileRules } = await import('../../src/engine/rule-spec.ts')
   const { moduleImportPreview, installModulePackage } = await import('../../src/host/module-package.ts')
@@ -366,6 +367,9 @@ test('世界书按投递顺序读取开场白写入的值，外层过滤剔除�
       return result.messages.flatMap(message => message.content.map(block => block.text))
     }
     try {
+      const plain = { id: 'plain', then: [{ id: 'static', kind: 'inject-text', config: { text: '普通正文' } }] }
+      assert.deepEqual(await run({ sources: ['user'] }, [plain]), ['hello'])
+      assert.deepEqual(lastContextActivationDiagnostics(session).preStep.records.map(entry => entry.result), ['removed'])
       const opening = rules.filter(rule => rule.id === 'first-mes')
       assert.deepEqual(await run({ sources: ['user'], waterfallPosition: 'default' }, opening), ['hello'])
       assert.deepEqual(owner.read(join(PRESETS, id), session.id).variables, {})

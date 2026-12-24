@@ -60,13 +60,13 @@ interface Batch extends PreStepBatchOptions<PromptDecision> {
 interface Due {
   config: PromptConfig
   resolved: ResolvedPrompt
+  message?: PromptMessage
   delivery?: { block: { text: string }; confirm: () => Promise<string> }
   record?: PreStepDiagnostics['records'][number]
 }
 interface Placement {
   beforeAll: Set<PromptMessage>
   afterUser: Set<PromptMessage>
-  inserted: Map<PromptMessage, Due[]>
 }
 
 const name = 'prompt-config-engine'
@@ -243,12 +243,13 @@ function batchScope(options: Batch, frame: RuleFrame) {
     const snapshot = config.variableStore?.read(config.sourceModuleId!, context) ?? { module: config.variables, global: {}, session: undefined }
     return { ...snapshot, sessionVariables: snapshot.session, readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.sourceModuleId!, key, context) }
   }, { preview: config => preview(config).text, estimateTokens })
+  const outer = options.payload !== undefined && outerFilters.has(options.payload)
   return {
     preview,
-    deferStatic: contextActivation.size > 0 || options.ruleActions.some(action => action.kind === 'pre-step-filter')
-      || options.payload !== undefined && outerFilters.has(options.payload),
+    deferStatic: outer || contextActivation.size > 0 || options.ruleActions.some(action => action.kind === 'pre-step-filter'),
+    checkMessages: outer || options.ruleActions.some(action => action.kind !== 'instruction-policy'),
     pendingWrite: false,
-    deliveries: new Map<Due, PromptMessage | undefined>(),
+    deliveries: [] as Due[],
     qualified: new Set(qualified),
     preStep: {
       records: [] as PreStepDiagnostics['records'], truncated: false,
@@ -275,13 +276,13 @@ export function withPreStepFilters(dispatch: (...args: unknown[]) => unknown) {
   }
 }
 
-async function confirmActivation(decision: PromptDecision, scope: ReturnType<typeof batchScope>, warn: WarnOnce) {
+async function confirmDeliveries(decision: PromptDecision, scope: ReturnType<typeof batchScope>, warn: WarnOnce) {
   if (!scope) return decision
   scope.contextActivation.diagnostics.preStep = scope.preStep
-  if (!scope.deliveries.size) return decision
+  if (!scope.deliveries.length) return decision
   const messages = new Set(decision.kind === 'reject' ? [] : decision.messages)
-  for (const [entry, message] of [...scope.deliveries].sort(([a], [b]) => compareConfigSequence(a.config, b.config))) {
-    const delivery = entry.delivery
+  for (const entry of scope.deliveries.sort((a, b) => compareConfigSequence(a.config, b.config))) {
+    const { message, delivery } = entry
     if (decision.kind === 'reject' || message && (!messages.has(message) || delivery && !message.content?.includes(delivery.block))) {
       if (entry.record) entry.record.result = decision.kind === 'reject' ? 'rejected' : 'removed'
       continue
@@ -332,8 +333,8 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   }
   const finish = (decision: PromptDecision) => {
     const confirmations = options.payload && outerFilters.get(options.payload)
-    if (!confirmations || !scope?.deliveries.size) return confirmActivation(decision, scope, initialFrame.warnOnce)
-    confirmations.push(final => confirmActivation(final, scope, initialFrame.warnOnce))
+    if (!confirmations || !scope?.deliveries.length) return confirmDeliveries(decision, scope, initialFrame.warnOnce)
+    confirmations.push(final => confirmDeliveries(final, scope, initialFrame.warnOnce))
     return decision
   }
   const orderedConfigs = [...composed.configs].sort(compareConfigSequence)
@@ -345,7 +346,7 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   let decision = options.decision
   if (decision?.kind === 'reject') return decision
   let pending: PromptConfig[] = []
-  const placement: Placement = { beforeAll: new Set(), afterUser: new Set(), inserted: new Map() }
+  const placement: Placement = { beforeAll: new Set(), afterUser: new Set() }
   const flush = async () => {
     if (pending.length) decision = await runPromptConfigBatch({ ...batchOptions, decision, configs: pending, placement, scope })
     pending = []
@@ -356,15 +357,6 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
     if (actionMatches(entry, initialFrame)) decision = await entry.handler(options.payload ?? initialFrame.args[0], () => decision, initialFrame)
   }
   await flush()
-  if (placement.inserted.size) {
-    const rejected = decision.kind === 'reject'
-    if (!rejected) {
-      for (const message of decision.messages!) placement.inserted.delete(message)
-    }
-    for (const group of placement.inserted.values()) {
-      for (const entry of group) if (entry.record) entry.record.result = rejected ? 'rejected' : 'removed'
-    }
-  }
   return finish(decision)
 }
 
@@ -443,7 +435,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
             if (preview.confirm) delivery = { block, confirm: preview.confirm }
             if (orderedTemplate && !scope.contextActivation.size && preview.writes && !preview.text
               && (!scope.pendingWrite || !preview.reads || writesOnly(config))) {
-              if (scope.pendingWrite) scope.deliveries.set({ config, resolved: patched, record, delivery }, undefined)
+              if (scope.pendingWrite) scope.deliveries.push({ config, resolved: patched, record, delivery })
               else {
                 await preview.confirm?.()
                 if (record) record.result = 'empty'
@@ -517,10 +509,10 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
 
     const markGroup = ({ group, message }: {group: Due[]; message: PromptMessage}) => {
       for (const entry of group) {
-        if (entry.delivery || scope.contextActivation.has(entry.config)) scope.deliveries.set(entry, message)
-        if (entry.record) {
-          entry.record.result = 'included'
-          options.placement?.inserted.set(message, group)
+        if (entry.record) entry.record.result = 'included'
+        if (entry.delivery || scope.contextActivation.has(entry.config) || entry.record && scope.checkMessages) {
+          entry.message = message
+          scope.deliveries.push(entry)
         }
       }
     }
