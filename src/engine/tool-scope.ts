@@ -53,7 +53,7 @@ const programSteps = new AsyncLocalStorage<{ step?: ToolStep; exec?: ToolExecuti
 const steps = new WeakMap<object, WeakMap<object, ToolStep>>()
 const selections = new WeakMap<object, WeakMap<object, ToolStep | null>>()
 const assemblies = new WeakMap<PromptAssembly, { agent: object; step: ToolStep }>()
-const catalogs = new WeakMap<object, { pending: Render[]; wire?: Projection[]; visible?: ReadonlySet<string> }>()
+const catalogs = new WeakMap<object, { pending: Render[]; wire?: Projection[]; visible?(): ReadonlySet<string> }>()
 const standaloneWire = new WeakMap<Context['systemPrompt'], { owners: number; release(): void }>()
 const programRoots = new WeakMap<ToolDefinition, { registry: ProgramRegistry; source: ProgramSource; nativeProgram?: ToolDefinition }>()
 export function associateProgramRoot(registry: ProgramRegistry, source: ProgramSource, nativeProgram?: ToolDefinition) {
@@ -194,10 +194,11 @@ export function deferToolCatalog(context: AssembleContext, render: Render) {
 export async function settleToolCatalog(assembly: PromptAssembly, context: AssembleContext) {
   const frame = catalogs.get(context)
   if (frame === undefined) return
-  frame.visible = new Set([...(assembly.tools?.map(tool => tool.name) ?? []),
-    ...assembly.sections.filter(section => !section.retire && (section.name === SDK_SECTION_NAME || section.name.startsWith(OPTIONAL_SDK_PREFIX)))
-      .flatMap(section => sdkToolNames(section.text)),
-  ])
+  const tools = assembly.tools?.map(tool => tool.name) ?? []
+  const sdk = assembly.sections.filter(section => !section.retire && (section.name === SDK_SECTION_NAME || section.name.startsWith(OPTIONAL_SDK_PREFIX)))
+    .map(section => section.text)
+  let names: ReadonlySet<string> | undefined
+  frame.visible = () => names ??= new Set([...tools, ...sdk.flatMap(sdkToolNames)])
   for (const render of frame.pending) await render(assembly)
   frame.pending.length = 0
 }
@@ -206,7 +207,7 @@ export function toolCatalogNames(context: unknown): ReadonlySet<string> | null |
   const step = toolStepFor(context)
   if (step?.projected !== undefined && step.status !== 'closed') return new Set(step.projected.keys())
   const visible = catalogs.get(context as object)?.visible
-  if (visible !== undefined) return step?.allowed ?? visible
+  if (visible !== undefined) return step?.allowed ?? visible()
   if (step !== undefined) return step?.status === 'sealed' ? step.allowed : null
   return undefined
 }

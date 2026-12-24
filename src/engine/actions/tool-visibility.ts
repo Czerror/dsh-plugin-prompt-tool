@@ -7,7 +7,8 @@ import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Context } from '@deepseek-ai/cordis'
 import { actionFailure, RUN_CODE, createMask, labelOf, toolSurfacePlan } from './shared.ts'
 import { createAgentCapability } from '../agent-capability.ts'
-import { SDK_SECTION_NAME, stripSdkDeclarations, sdkToolNames } from '../sdk-strip.ts'
+import { SDK_SECTION_NAME } from '../sdk-strip.ts'
+import { parseSdk } from '../../shared/sdk-declarations.ts'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
@@ -309,14 +310,15 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     }
     const project = (assembled: Surface, context: SurfaceContext): Surface => {
       const step = toolStepFor(context)
-      const sdkSection = assembled.sections?.find(section => section?.name === SDK_SECTION_NAME && typeof section.text === 'string')
-      if (step === undefined && !Array.isArray(assembled.tools) && sdkSection === undefined) {
+      const sdkText = assembled.sections?.find(section => section?.name === SDK_SECTION_NAME && typeof section.text === 'string')?.text
+      if (step === undefined && !Array.isArray(assembled.tools) && sdkText === undefined) {
         deferToolWire(context, wire => project(wire, context) as PromptAssembly)
         return assembled
       }
       try {
         let result = assembled
-        const sdkNames = sdkSection === undefined ? undefined : new Set(sdkToolNames(sdkSection.text))
+        const sdk = sdkText === undefined ? undefined : parseSdk(sdkText)
+        const sdkNames = sdk?.names() ?? []
         const blocks = prepared.get(context) ?? (step === undefined
           ? preparePreview(context, result, sdkNames)
           : handler.prepareToolSurface(context)!)
@@ -327,19 +329,15 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         }
         if (Array.isArray(result.tools)) result = projectWire(result)
         else deferToolWire(context, projectWire)
-        if (Array.isArray(result.sections)) {
+        if (sdk && Array.isArray(result.sections)) {
+          const names = new Set(sdkNames.filter(blocks))
+          if (!names.size) return result
           let changed = false
-          let present = sdkNames
           const sections = result.sections.map((section) => {
             if (section?.name !== SDK_SECTION_NAME || typeof section.text !== 'string') return section
-            const presentNames = () => {
-              present ??= new Set(sdkToolNames(section.text))
-              return present
-            }
-            const names = new Set([...presentNames()].filter(blocks))
-            if (names.size === 0) return section
-            const stripped = stripSdkDeclarations(section.text, names)
-            if (stripped === section.text) return section
+            const parsed = section.text === sdkText ? sdk : parseSdk(section.text)
+            const stripped = parsed?.strip(names)
+            if (stripped === undefined || stripped === section.text) return section
             changed = true
             return { ...section, text: stripped }
           })
@@ -352,10 +350,10 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         return assembled
       }
     }
-    const preparePreview = (context: SurfaceContext, result: Surface, sdkNames?: Names) => {
+    const preparePreview = (context: SurfaceContext, result: Surface, sdkNames: string[]) => {
       const tools = mountCtx.get?.('tools')
       const catalog = tools && toolScopeSnapshot(tools, context.agent)
-      const names = new Set([...(result.tools ?? []).map(tool => tool?.name), ...(sdkNames ?? []), ...(catalog?.visible.map(tool => tool.name) ?? [])])
+      const names = new Set([...(result.tools ?? []).map(tool => tool?.name), ...sdkNames, ...(catalog?.visible.map(tool => tool.name) ?? [])])
       return prepare(context, names, catalog?.complete ?? true, catalog?.visible ?? [])
     }
     const handler = async (_assembly: Surface, context: SurfaceContext, next: () => Promise<Surface>) => {
