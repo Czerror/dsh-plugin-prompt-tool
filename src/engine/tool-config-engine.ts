@@ -1,10 +1,10 @@
-import { readFileSync, readdirSync, writeFileSync, appendFileSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, appendFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { type ChildProcess, execFile, execFileSync } from 'node:child_process'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
-import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import { importHostPackage } from './host-package.ts'
 import { resolveRealWithin } from './path-safety.ts'
@@ -14,7 +14,7 @@ import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
 
-const { ToolArgsError } = await importHostPackage('@deepseek-ai/dsh-tools')
+const { ToolArgsError, validateJsonSchemaValue } = await importHostPackage('@deepseek-ai/dsh-tools')
 const { ToolExecutionPipeline } = await importHostPackage('@deepseek-ai/dsh-tools/pipeline')
 
 export const name = 'tool-config-engine'
@@ -54,64 +54,6 @@ function interpolateArgs(text: string, args: unknown) {
   })
 }
 
-function validateJsonSchemaValue(schema: JsonSchemaNode, value: unknown) {
-  const violations: string[] = []
-  const walk = (node: JsonSchemaNode, value: unknown, path: string) => {
-    if (node === null || typeof node !== 'object' || Array.isArray(node)) {
-      violations.push(path + ': invalid schema node')
-      return
-    }
-    if (Array.isArray(node.oneOf)) {
-      for (const branch of node.oneOf) {
-        const before = violations.length
-        walk(branch, value, path)
-        if (violations.length === before) return
-        violations.length = before
-      }
-      violations.push(path + ': does not match any oneOf branch')
-      return
-    }
-    const type = node.type
-    if (type === undefined) return
-    const actualType = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
-    const matchesType = actualType === type
-      || (type === 'integer' && actualType === 'number' && Number.isInteger(value))
-    if (!matchesType) {
-      violations.push(path + ': expected ' + type + ', got ' + actualType)
-      return
-    }
-    if (node.enum !== undefined && !node.enum.some((item) => Object.is(item, value))) {
-      violations.push(path + ': value not in enum')
-    }
-    if (node.const !== undefined && !Object.is(node.const, value)) {
-      violations.push(path + ': value not equal to const')
-    }
-    if (type === 'array' && node.items !== undefined && Array.isArray(value)) {
-      const items = node.items
-      value.forEach((item, index) => walk(items, item, path + '[' + index + ']'))
-    }
-    if (type === 'object' && record(value)) {
-      if (Array.isArray(node.required)) {
-        for (const key of node.required) {
-          if (!(key in value)) violations.push(path + ': missing required property "' + key + '"')
-        }
-      }
-      if (node.properties !== undefined && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
-        for (const [key, child] of Object.entries(node.properties)) {
-          if (key in value) walk(child, value[key], path + '.' + key)
-        }
-      }
-      if (node.additionalProperties === false && node.properties !== undefined) {
-        for (const key of Object.keys(value)) {
-          if (!(key in node.properties)) violations.push(path + ': unexpected property "' + key + '"')
-        }
-      }
-    }
-  }
-  walk(schema, value, 'arguments')
-  return violations
-}
-
 async function approvalGate(ctx: Context, exec: ToolRunContext, kind: CustomToolDefinition['execute']['kind'], reason: string) {
   const approval: ApprovalService | undefined = ctx.get('approval')
   if (approval === undefined || typeof approval.request !== 'function') {
@@ -131,7 +73,7 @@ async function approvalGate(ctx: Context, exec: ToolRunContext, kind: CustomTool
   return { ok: false, message: `approval for tool ${exec.name} was ${outcome}` }
 }
 
-function mapDelegateArgs(execArgs: Record<string, unknown> | undefined, args: unknown) {
+function interpolateValues(template: unknown, args: unknown, kind: 'http' | 'delegate') {
   const FULL_REF_RE = /^\{\{args\.([A-Za-z0-9_.]+)\}\}$/
   const mapValue = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(mapValue)
@@ -139,7 +81,7 @@ function mapDelegateArgs(execArgs: Record<string, unknown> | undefined, args: un
       return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, mapValue(child)]))
     }
     if (typeof value === 'string') {
-      const ref = FULL_REF_RE.exec(value)
+      const ref = kind === 'delegate' ? FULL_REF_RE.exec(value) : null
       if (ref !== null) {
         const resolved = argumentAt(args, ref[1]!)
         return resolved === undefined ? value : resolved
@@ -148,9 +90,7 @@ function mapDelegateArgs(execArgs: Record<string, unknown> | undefined, args: un
     }
     return value
   }
-  return execArgs !== undefined && execArgs !== null && typeof execArgs === 'object'
-    ? Object.fromEntries(Object.entries(execArgs).map(([key, value]) => [key, mapValue(value)]))
-    : args
+  return mapValue(template)
 }
 
 function sessionCwdOf(run: ToolRunContext) {
@@ -167,7 +107,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
   return async (args, run) => {
     run.signal?.throwIfAborted()
     if (def.parameters !== undefined) {
-      const violations = validateJsonSchemaValue(def.parameters, args)
+      const violations = validateJsonSchemaValue(def.parameters, args, 'arguments')
       if (violations.length > 0) {
         throw new ToolArgsError(violations)
       }
@@ -222,8 +162,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
     if (exec.kind === 'http') {
       const url = interpolateArgs(exec.url, args)
       const headers = Object.fromEntries(Object.entries(exec.headers ?? {}).map(([key, value]) => [key, interpolateArgs(String(value), args)]))
-      const rawBody = exec.body
-      const body = rawBody === undefined ? undefined : JSON.stringify(JSON.parse(interpolateArgs(JSON.stringify(rawBody), args)))
+      const body = JSON.stringify(interpolateValues(exec.body, args, exec.kind))
       const timeout = def.timeoutMs ?? 15000
       const response = await fetch(url, {
         method: interpolateArgs(String(exec.method ?? 'GET'), args).toUpperCase(),
@@ -236,7 +175,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
     }
     if (exec.kind === 'delegate') {
       if ((run.callId.match(/:delegate:/g)?.length ?? 0) >= 32) throw new ToolArgsError(['delegate recursion limit exceeded'])
-      const delegatedArgs = mapDelegateArgs(exec.args, args)
+      const delegatedArgs = exec.args === undefined ? args : interpolateValues(exec.args, args, exec.kind)
       const delegate = pipeline!
       const prepared = await delegate.prepare({
         callId: `${run.callId}:delegate:${exec.tool}:${++delegateSeq}` as ToolRunContext['callId'],
@@ -265,7 +204,9 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
         return { ok: false, error: 'no session cwd; custom tool refuses to guess the host process directory' }
       }
       try {
-        const file = resolveRealWithin(resolve(cwd, interpolateArgs(exec.path, args)), [cwd])
+        const path = interpolateArgs(exec.path, args)
+        const target = resolve(cwd, path)
+        const file = resolveRealWithin(target, [cwd])
         const action = interpolateArgs(exec.action, args)
         if (action === 'read') {
           const raw = readFileSync(file, 'utf8')
@@ -284,6 +225,10 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
           return { ok: true, entries }
         }
         if (action === 'delete') {
+          const root = realpathSync(cwd)
+          const child = relative(root, file)
+          if (!path.trim() || !child) return { ok: false, error: 'refusing to delete an empty path or the workspace root' }
+          if (target !== file && relative(cwd, target) !== child) return { ok: false, error: 'refusing to delete through a link' }
           const info = statSync(file)
           rmSync(file, { recursive: info.isDirectory(), force: true })
           return { ok: true, path: file }

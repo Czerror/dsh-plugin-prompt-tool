@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -74,6 +75,14 @@ test('fs 执行器：真实路径限定 cwd，正常读写照旧', async (t) => 
   assert.deepEqual((await runFs('list', '.')).entries.sort(), ['new.txt', 'notes.txt'])
   assert.equal((await runFs('delete', 'new.txt')).ok, true)
   assert.equal(existsSync(join(cwd, 'new.txt')), false)
+
+  const { tool } = registerTool({
+    ...toolOf({ kind: 'fs', action: 'append', path: 'notes.txt', content: '{{args.value}}' }),
+    parameters: { type: 'object', properties: { value: { oneOf: [{ type: 'number' }, { type: 'integer' }] } } },
+  })
+  await assert.rejects(runTool(tool, cwd, { value: 1 }), ToolArgsError)
+  assert.equal((await runTool(tool, cwd, { value: 1.5 })).ok, true)
+  assert.equal(readFileSync(join(cwd, 'notes.txt'), 'utf8'), 'inside1.5')
 })
 
 test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 上全部拒绝', async (t) => {
@@ -106,6 +115,15 @@ test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 
   assert.equal(listed.ok, false, 'list 不得穿过 junction 列出外部目录')
   assert.match(listed.error, /escapes the trust root/)
   assert.equal(readFileSync(join(outside, 'secret.txt'), 'utf8'), 'outside-secret', '外部文件未被写/删')
+
+  const folder = join(cwd, 'folder')
+  mkdirSync(folder)
+  symlinkSync(folder, join(cwd, 'alias'), process.platform === 'win32' ? 'junction' : 'dir')
+  const { tool } = registerTool(toolOf({ kind: 'fs', action: 'delete', path: '{{args.path}}' }))
+  for (const path of ['', '.', 'folder/..', 'alias']) {
+    assert.equal((await runTool(tool, cwd, { path })).ok, false)
+    assert.ok(existsSync(folder))
+  }
 })
 
 async function realHarness(t, approvals = false) {
@@ -146,22 +164,30 @@ test('HTTP执行器在真实请求中保留caller取消，不等待工具超时'
 
 test('shell执行器转发caller取消并结束本次子进程', async t => {
   const cwd = tempRoot(t), marker = new Error('cancel shell')
-  const startedPath = join(cwd, 'started'), markerPath = join(cwd, 'late-marker')
-  const command = nodeEval("require('fs').writeFileSync(process.env.STARTED,'yes'); setTimeout(()=>require('fs').writeFileSync(process.env.MARKER,'late'),1000)")
-  const { tool } = registerTool(toolOf({ kind: 'shell', command, env: { STARTED: startedPath, MARKER: markerPath } }, 15000))
-  const controller = new AbortController()
-  const pending = tool.execute({}, { agent: { session: { header: { cwd } } }, signal: controller.signal })
-  const deadline = Date.now() + 2000
-  while (!existsSync(startedPath) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(existsSync(startedPath), true, '取消前必须确认子进程已启动')
-  controller.abort(marker)
-  await assert.rejects(pending, error => error === marker)
-  await new Promise(resolve => setTimeout(resolve, 1200))
-  assert.equal(existsSync(markerPath), false, '取消必须结束shell启动的子进程')
-  let sideEffects = 0
-  const server = createServer((_req, res) => { sideEffects++; res.end('OK') })
+  const server = createServer()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + server.address().port
+  const markerPath = join(cwd, 'late-marker')
+  const command = nodeEval(`require('http').get('${url}/'+process.pid); setTimeout(()=>require('fs').writeFileSync(process.env.MARKER,'late'),1000)`)
+  const { tool } = registerTool(toolOf({ kind: 'shell', command, env: { MARKER: markerPath } }, 15000))
+  const controller = new AbortController()
+  const pending = tool.execute({}, { agent: { session: { header: { cwd } } }, signal: controller.signal })
+  const canceled = pending.catch(error => error)
+  let pid
+  try {
+    const [request, response] = await once(server, 'request', { signal: AbortSignal.timeout(2000) })
+    response.end()
+    pid = Number(request.url.slice(1))
+    assert.ok(Number.isSafeInteger(pid) && pid > 0 && process.kill(pid, 0), '取消前必须确认子进程已启动')
+  } finally {
+    controller.abort(marker)
+    assert.equal(await canceled, marker)
+  }
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, '取消后子进程必须已退出')
+  assert.equal(existsSync(markerPath), false, '取消必须结束shell启动的子进程')
+  let sideEffects = 0
+  server.on('request', (_req, res) => { sideEffects++; res.end('OK') })
   const cancelled = new AbortController(), stopped = new Error('cancelled during approval')
   let approvedTool
   apply({ tools: { register: tool => { approvedTool = tool; return () => {} } }, logger: { info() {}, warn() {} },
