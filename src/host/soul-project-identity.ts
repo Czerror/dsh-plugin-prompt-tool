@@ -20,16 +20,15 @@ function footprint(path: string) {
   }
   inspect(path, true)
   const canonical = realpathSync(path)
-  stamps.clear()
-  inspect(canonical, true)
+  if (resolve(path) !== canonical) {
+    stamps.clear()
+    inspect(canonical, true)
+  }
   let ancestor = canonical, git: string | undefined
   for (;;) {
     const candidate = join(ancestor, '.git')
-    try { lstatSync(candidate); git = candidate; break }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      stamps.set(candidate, null)
-    }
+    if (lstatSync(candidate, { throwIfNoEntry: false })) { git = candidate; break }
+    stamps.set(candidate, null)
     const parent = dirname(ancestor)
     if (parent === ancestor) break
     ancestor = parent

@@ -19,10 +19,7 @@ export function setModuleDefinitionId(doc: ReturnType<typeof parseDocument>, id:
 }
 
 export function modulePathExists(path: string): boolean {
-  try { lstatSync(path); return true } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
-  }
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined
 }
 
 export function moduleDirectoryIdentity(path: string): string | undefined {
@@ -32,30 +29,34 @@ export function moduleDirectoryIdentity(path: string): string | undefined {
   return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
 }
 
+function checkModulePath(absolute: string): void {
+  const parent = dirname(absolute)
+  if (parent !== absolute) checkModulePath(parent)
+  if (lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`模块路径包含链接：${absolute}`)
+}
+
 export function assertNoModuleLinks(path: string): void {
-  const absolute = resolve(path), parent = dirname(absolute)
-  if (parent !== absolute) assertNoModuleLinks(parent)
-  if (modulePathExists(absolute) && lstatSync(absolute).isSymbolicLink()) throw new Error(`模块路径包含链接：${absolute}`)
+  checkModulePath(resolve(path))
 }
 
 export function canonicalModulesRoot(root: string, allowMissing = false): string {
   const absoluteRoot = resolve(root)
-  if (!modulePathExists(absoluteRoot)) {
+  const rootStat = lstatSync(absoluteRoot, { throwIfNoEntry: false })
+  if (!rootStat) {
     if (allowMissing) return absoluteRoot
     throw new Error(`预设根不存在：${absoluteRoot}`)
   }
-  const rootStat = lstatSync(absoluteRoot)
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error(`预设根不是普通目录：${absoluteRoot}`)
   return realpathSync(absoluteRoot)
 }
 
 function moduleDirectoryInRoot(canonicalRoot: string, id: string, allowMissing: boolean, enumerated: boolean): string {
   const target = join(canonicalRoot, id)
-  if (!modulePathExists(target)) {
+  const stat = lstatSync(target, { throwIfNoEntry: false })
+  if (!stat) {
     if (allowMissing) return target
     throw new Error(`预设 ${id} 不存在`)
   }
-  const stat = lstatSync(target)
   if (stat.isSymbolicLink() || !stat.isDirectory() || dirname(realpathSync(target)) !== canonicalRoot) {
     throw new Error(`预设路径包含链接或越界：${id}`)
   }

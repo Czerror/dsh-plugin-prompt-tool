@@ -52,16 +52,16 @@ export function resolveModuleReadPath(
   dependOn?: (file: string) => void,
 ): string {
   const { file } = moduleFilePath(moduleDir, path, roots, options)
-  assertNoModuleLinks(file)
   dependOn?.(file)
-  if (modulePathExists(file)) return resolveModuleFilePath(moduleDir, path, roots, options)
+  assertNoModuleLinks(file)
+  if (modulePathExists(file)) return resolveRealWithin(file, [moduleDir], '模块文件路径')
   if (path === 'assets' || path.startsWith('assets/')) {
     const builtin = findModuleDir(packageModulesDir(), basename(moduleDir))
     if (builtin !== undefined) {
       const fallback = moduleFilePath(builtin, path, roots, options).file
-      assertNoModuleLinks(fallback)
       dependOn?.(fallback)
-      if (modulePathExists(fallback)) return resolveModuleFilePath(builtin, path, roots, options)
+      assertNoModuleLinks(fallback)
+      if (modulePathExists(fallback)) return resolveRealWithin(fallback, [builtin], '模块文件路径')
     }
   }
   return file
