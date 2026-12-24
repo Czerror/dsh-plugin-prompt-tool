@@ -269,7 +269,7 @@ export function CustomToolEditor(props: {
         <>
           <FormField className={styles.inlineField} label={t('toolEditor.field.action')}>
             <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.fsActionAria')}
-              value={typeof execute.action === 'string' && (FS_ACTIONS as readonly string[]).includes(execute.action) ? execute.action : 'read'}
+              value={typeof execute.action === 'string' ? execute.action : 'read'}
               options={FS_ACTIONS.map((action) => ({ value: action, label: action }))}
               onChange={(value) => patchExecute({ action: value })} />
           </FormField>

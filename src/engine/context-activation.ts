@@ -22,7 +22,7 @@ import { isSuccessfulCompactionEnd } from './compaction-epoch.ts'
 export function conversationMessages(session: unknown, pending: readonly PromptMessage[] = []) {
   const result: {id: unknown; role: string; text: string}[] = [], ids = new Set<unknown>()
   const add = (message: PromptMessage, role: string) => {
-    if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message)) return
+    if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message, role)) return
     if (message.id && ids.has(message.id)) return
     if (message.id) ids.add(message.id)
     const text = (Array.isArray(message.content) ? message.content : []).filter((block): block is {text?: string} => record(block) && (block.type === 'text' || block.type === undefined)).map(block => block.text ?? '').join('')

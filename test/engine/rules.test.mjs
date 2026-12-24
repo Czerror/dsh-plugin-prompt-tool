@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
@@ -236,6 +237,35 @@ test('按轮计数同时读取轮次边界和可见消息，增量、重建与�
     surfaceOp: { op: 'replace', startSeq: user.seq, endSeq: input.seq }, sourceEventSeqs: [user.seq, reply.seq, input.seq],
   })
   check([false, false, false])
+})
+
+test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消息顺序', async t => {
+  const { agent, ctx, runtime } = await startRuleAgent(t)
+  const { session } = agent
+  const user = text => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+  const first = session.append('user/message', user('first'), { surfaceOp: 'append' })
+  session.append('user/message', { ...user('seed'), source: { kind: 'plugin:seed', moduleId: 'book',
+    ruleId: 'story', actionId: 'seed', sessionId: session.id } }, { surfaceOp: 'append' })
+  session.append('assistant/message', { message: createAssistantMessage({ source: { provider: 'local', model: 'test' },
+    content: [{ type: 'reasoning', text: 'continue' }, { type: 'text', text: 'answer' }] }) }, { surfaceOp: 'append' })
+  session.append('user/message', user('earlier'), {
+    surfaceOp: { op: 'replace', startSeq: first.seq, endSeq: first.seq }, sourceEventSeqs: [first.seq],
+  })
+  runtime.replace([{ moduleId: 'book', rules: compileRules([
+    { id: 'story', then: [textAction('seed', 'seed', { dedupe: 'session', position: 'after-all' }),
+      { if: { anchor: { subject: 'userMessage', keys: ['earlier'], after: { action: 'seed' } } }, then: [textAction('late', 'late', { position: 'after-all' })] },
+      textAction('history', 'matched', { position: 'after-all', strategy: 'context-activation', params: { keys: ['answer'], activation: { scan: 'history', scanDepth: 1 } } }),
+    ] },
+  ]) }])
+  const run = async () => (await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [] },
+    () => ({ kind: 'enter', messages: [] }))).messages.map(row => row.content[0].text)
+  assert.deepEqual(await run(), ['matched'])
+  session.append('user/message', user('earlier'), { surfaceOp: 'append' })
+  assert.deepEqual(await run(), ['late'])
+  const stop = ruleFrame('agent/turn-stopping', [{ agent, turn: 1 }])
+  const matches = key => compileWhen({ text: { subject: 'assistantText', keys: [key] } })(stop.subject)
+  assert.equal(matches('continue'), false)
+  assert.equal(matches('answer'), true)
 })
 
 test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩后可重试', async t => {
@@ -553,6 +583,38 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
   for (const condition of missingFacts) assert.equal(ruleMatches(matchingRule(condition), unrelated), false, '同名参数不能补齐当前通道缺少的事实')
   assert.equal(ruleMatches(matchingRule(missingFacts[1]), ruleFrame('tools/post-execute', [{ agent: actor(), name: 'bash' }, { content: [] }])), true, '合法空工具结果是已知空文本，不是缺事实')
   assert.equal(ruleMatches(matchingRule({ not: { source: { plugin: 'blocked' } } }), ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source: { kind: 'user' }, content: [] } }])), true, '已知source对象明确没有plugin可以判断')
+})
+
+test('移除停止序列按数组内容和顺序比较，相同补丁不消耗次数', async t => {
+  const h = harness(), agent = actor()
+  const rules = compileRules([{ id: 'request', then: [
+    { id: 'patch', kind: 'request-params', patch: { stop: ['a', 'b'] }, maxPerTurn: 1 },
+    { id: 'clear', kind: 'request-params', unset: { stop: ['a', 'b'] } },
+  ] }])
+  t.after(mountRuleSources(h.ctx, [{ moduleId: 'm', rules }]))
+  const request = stop => h.run('agent/request', [{ agent }], () => ({ stop }))
+  assert.deepEqual(await request(['a', 'b']), {})
+  assert.deepEqual(await request(['x']), {})
+  assert.deepEqual(await request(['b', 'a']), { stop: ['b', 'a'] })
+})
+
+test('子代理结束通知按模块独立去重，撤回规则释放启动监听', async t => {
+  const texts = []
+  const main = { ...actor(), inject: message => texts.push(message.content[0].text) }
+  const child = { session: { id: 'child', header: { origin: 'subagent', parentSession: 'session' } } }
+  const h = harness({ agents: new Map([['session', main], ['child', child]]) })
+  const runtime = createRuleRuntime(h.ctx)
+  t.after(() => runtime.dispose())
+  runtime.replace(['one', 'two'].map(moduleId => ({ moduleId, rules: compileRules([{ id: 'end', then: [
+    textAction('notice', moduleId, { layer: 'subagent-end', params: { action: 'inject-main' } }),
+  ] }]) })))
+  const info = { id: 'child', runId: 'run' }
+  await h.emit('subagent/start', info)
+  await h.emit('subagent/end', info)
+  await h.emit('subagent/end', info)
+  assert.deepEqual(texts, ['one', 'two'])
+  runtime.replace([])
+  assert.equal(h.events.get('subagent/start').length, 0)
 })
 
 test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去重', async () => {

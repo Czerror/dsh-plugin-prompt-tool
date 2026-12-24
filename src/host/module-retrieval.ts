@@ -74,17 +74,61 @@ function knowledgeContent(scope: RetrievalScope, reference: KnowledgeReference):
   return item.content
 }
 const normalize = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/(?<![0-9,])[0-9]{1,3}(?:,[0-9]{3})+(?![0-9,])/g, value => value.replaceAll(',', ''))
-function includesQuery(text: string, query: string): boolean {
-  let start = text.indexOf(query)
-  while (start >= 0) {
-    if (!/^[0-9]+$/.test(query) || (!/[0-9]/.test(text[start - 1] ?? '') && !/[0-9]/.test(text[start + query.length] ?? ''))) return true
+function findQuery(text: string, query: string, before = text.length, after = 0): number {
+  let start = text.indexOf(query, Math.max(0, after - query.length + 1))
+  while (start >= 0 && start < before) {
+    if (!/^[0-9]+$/.test(query) || (!/[0-9]/.test(text[start - 1] ?? '') && !/[0-9]/.test(text[start + query.length] ?? ''))) return start
     start = text.indexOf(query, start + 1)
   }
-  return false
+  return -1
 }
 function matchKind(text: string, query: string): 'exact' | 'normalized' | undefined {
-  if (includesQuery(text.toLowerCase(), query.toLowerCase())) return 'exact'
-  if (includesQuery(normalize(text), normalize(query))) return 'normalized'
+  if (findQuery(text.toLowerCase(), query.toLowerCase()) >= 0) return 'exact'
+  if (findQuery(normalize(text), normalize(query)) >= 0) return 'normalized'
+}
+function chunkReader(terms: readonly string[]) {
+  const exact = terms.map(term => term.toLowerCase())
+  const normalized = terms.map(normalize)
+  const guard = Math.max(0, ...normalized.filter(term => /^\d+$/.test(term)).map(term => term.length + 1))
+  const digit = (char: string) => /\d/.test(char.normalize('NFKC'))
+  const half = MAX_CHUNK / 2
+  return (text: string, start: number) => {
+    const end = start + MAX_CHUNK
+    if (end >= text.length || !terms.length) return text.slice(start, end)
+    const window = text.slice(end - half, end + half)
+    let cut = end
+    const check = (queries: string[], transform: (s: string) => string) => {
+      const full = transform(window)
+      if (!queries.some(term => full.includes(term))) return
+      const left = transform(window.slice(0, half)), right = transform(window.slice(half))
+      for (const term of queries) {
+        const index = findQuery(full, term, left.length, full.length - right.length)
+        if (index < 0 || (findQuery(left, term) >= 0 && findQuery(right, term) >= 0)) continue
+        cut = Math.min(cut, end - half + (left.length === half ? index : 0))
+      }
+    }
+    check(exact, s => s.toLowerCase())
+    if (/[^\p{ASCII}]|,/u.test(window) || normalized.some((term, i) => term !== exact[i])) check(normalized, normalize)
+    if (guard && digit(text[cut]!)) {
+      let first = cut
+      while (first > start && cut - first < 2 * guard && digit(text[first - 1]!)) first--
+      if (cut - first === 2 * guard) cut -= guard
+      else if (first > start) cut = first
+    }
+    // 近义词、归一化和数字边界调整都不能截断原词。纯数字已按完整数字串处理。
+    if (cut < end && !/^\d+$/.test(normalized[0]!)) {
+      const original = text.slice(start, end)
+      const match = matchKind(original, terms[0]!)
+      if (match) {
+        const left = match === 'exact' ? original.toLowerCase() : normalize(original)
+        const query = match === 'exact' ? exact[0]! : normalized[0]!
+        const index = findQuery(left, query, cut - start, cut - start)
+        if (left.length !== MAX_CHUNK) cut = end
+        else if (index >= 0) cut = start + index
+      }
+    }
+    return text.slice(start, cut)
+  }
 }
 function synonymTerms(scope: RetrievalScope, query: string): { terms: string[]; content?: string } {
   if (!scope.synonymsFile) return { terms: [] }
@@ -256,6 +300,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
   }
   const timeline = async (input: RetrievalQuery, limit: number) => {
     const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = [], revalidate: Array<() => void> = []
+    const chunk = chunkReader(input.query === undefined ? [] : [input.query])
     const since = input.since === undefined ? undefined : timeOf(input.since), until = input.until === undefined ? undefined : timeOf(input.until)
     if ((input.since !== undefined && since === undefined) || (input.until !== undefined && until === undefined) || (since !== undefined && until !== undefined && since > until)) throw new Error('时间线需要明确有效的since/until时间')
     let bytes = 0
@@ -278,7 +323,11 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           let row: { t?: unknown }
           try { row = JSON.parse(line) } catch { throw new Error('时间线账本含无效记录') }
           if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('时间线账本含无效记录')
-          for (let part = 0; part < line.length; part += MAX_CHUNK) add({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + Math.min(line.length, part + MAX_CHUNK) }, line.slice(part, part + MAX_CHUNK), row.t)
+          for (let part = 0; part < line.length;) {
+            const piece = chunk(line, part)
+            add({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + piece.length }, piece, row.t)
+            part += piece.length
+          }
         }
         offset += line.length + 1
       }
@@ -295,9 +344,10 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       })
       const times = new Map(events.map(event => [event.seq, event.time]))
       for (const row of rows) {
-        for (let start = 0; start < row.content.length; start += MAX_CHUNK) {
-          const end = Math.min(row.content.length, start + MAX_CHUNK)
-          add(referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, end), row.content.slice(start, end), times.get(row.seq))
+        for (let start = 0; start < row.content.length;) {
+          const piece = chunk(row.content, start)
+          add(referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, start + piece.length), piece, times.get(row.seq))
+          start += piece.length
         }
       }
     }
@@ -330,6 +380,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (input.since !== undefined || input.until !== undefined || input.cursor !== undefined) throw new Error('时间过滤和游标只用于时间线')
       const scope = scopeOf(), query = input.query!, candidates: RetrievalHit[] = []
       const synonyms = synonymTerms(scope, query)
+      const chunk = chunkReader([query, ...synonyms.terms])
       let candidateBytes = 0
       const candidateFor = (content: string) => {
         const match = matchKind(content, query)
@@ -340,19 +391,22 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       }
       for (const document of scope.knowledge ?? []) {
         const { content, ...reference } = document
-        for (let start = 0; start < content.length; start += MAX_CHUNK) {
-          const end = Math.min(content.length, start + MAX_CHUNK)
-          const candidate = candidateFor(content.slice(start, end))
+        for (let start = 0; start < content.length;) {
+          const piece = chunk(content, start), end = start + piece.length
+          const candidate = candidateFor(piece)
           if (candidate) candidates.push({ reference: { ...reference, start, end }, ...candidate })
+          start = end
         }
       }
       for (const path of filePaths(scope)) {
         const content = fileContent(scope, path), revision = digest(content)
         let offset = 0
         for (const line of content.split('\n')) {
-          for (let part = 0; part < line.length; part += MAX_CHUNK) {
-            const candidate = candidateFor(line.slice(part, part + MAX_CHUNK))
+          for (let part = 0; part < line.length;) {
+            const piece = chunk(line, part)
+            const candidate = candidateFor(piece)
             if (candidate) candidates.push({ reference: { kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + candidate.content.length }, ...candidate })
+            part += piece.length
             if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
           }
           offset += line.length + 1
@@ -362,12 +416,14 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         const { events, rows } = await indexSession(scope, id)
         const bySeq = new Map(events.map(event => [event.seq, event]))
         for (const row of rows) {
-          for (let start = 0; start < row.content.length; start += MAX_CHUNK) {
-            const end = Math.min(row.content.length, start + MAX_CHUNK)
-            const candidate = candidateFor(row.content.slice(start, end))
-            if (!candidate) continue
-            const reference = referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, end)
-            candidates.push({ reference, ...candidate })
+          for (let start = 0; start < row.content.length;) {
+            const piece = chunk(row.content, start), end = start + piece.length
+            const candidate = candidateFor(piece)
+            if (candidate) {
+              const reference = referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, end)
+              candidates.push({ reference, ...candidate })
+            }
+            start = end
             if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
           }
         }

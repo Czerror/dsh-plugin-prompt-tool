@@ -1110,6 +1110,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   let backlogId
   const backlogItem = (sessionId) => assistedItems(sessionId).find(item => item.id === backlogId)
   const assistedItem = () => assistedItems().find(item => item.id !== backlogId)
+  const waitFor = (check, options) => t.waitFor(check, { interval: 5, ...options })
   const assistedStates = new Set()
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
@@ -1146,11 +1147,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assisted.budget.attempts[0].estimated, false)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 0)
   await assistTool('assist')
-  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'), { timeout: 5000 })
+  await waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'), { timeout: 5000 })
   assert.equal(auxiliary.length, 1, '没有新增材料不重复整理')
   assert.equal((await call('same-root-more-material')).isError, false)
   await assistTool('assist')
-  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
+  await waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
   assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
   backlogId = assistedItems()[0].id
   assert.deepEqual(backlogItem().navigate, { kind: 'soul-organize', moduleId: 'alice' })
@@ -1203,7 +1204,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   commitModuleDefinition(moduleBeforePartial, moduleBeforePartial.text + '    assistedInputTarget: 1\n')
   try {
     await assistTool('assist')
-    await t.waitFor(async () => {
+    await waitFor(async () => {
       assisted = (await assistTool('status')).value.assistedConsolidation
       assert.equal(assisted.state, 'published')
       assert.equal(assisted.budget.attempts.at(-1)?.state, 'published')
@@ -1231,7 +1232,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(backlogItem(), undefined)
   assert.equal(assistedItem()?.status, 'done')
   await assistTool('assist')
-  await t.waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'))
+  await waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'))
   assert.equal(backlogItem(), undefined, '无新增材料时保持清除')
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
@@ -1320,7 +1321,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
   const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
-  await t.waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
+  await waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
   const childBudget = (await lookup({ action: 'status' }, 'manage_soul', child)).assistedConsolidation.budget
   assert.ok(childBudget.attempts.length && childBudget.attempts.every(row => row.state === undefined && row.reason === undefined), '共享预算不公开其他会话的任务状态或失败原因')
@@ -1368,12 +1369,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const selection = agent.model.current()
   agent.model.select({ provider: 'missing-provider', model: 'unavailable' })
   await assistTool('assist')
-  await t.waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
+  await waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
   assert.equal(assistedItem().navigate.kind, 'workbench')
   agent.model.select(selection)
   const beforePanelRequest = auxiliary.length
   await assistTool('assist')
-  await t.waitFor(() => assert.equal(auxiliary.length, beforePanelRequest + 1))
+  await waitFor(() => assert.equal(auxiliary.length, beforePanelRequest + 1))
   const pendingItem = assistedItem()
   assert.equal(pendingItem.stoppable, true)
   assert.equal(await activities.stop(commandAgent.session.id, pendingItem.id), false)
@@ -1391,7 +1392,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await send(createUserMessage({ content: [{ type: 'text', text: 'retry pending material' }], source: { kind: 'user' } }))
     agent.model.select({ provider: 'fixture', model })
     await assistTool('assist')
-    await t.waitFor(async () => {
+    await waitFor(async () => {
       assisted = (await assistTool('status')).value.assistedConsolidation
       assert.equal(assisted.state, 'failed')
       assert.equal(assisted.budget.attempts.at(-1).state, 'failed')
@@ -1437,7 +1438,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const noEvidence = permissionsFor(agent, { evidence: 'none' })
   try {
     await assistTool('assist')
-    await t.waitFor(() => assert.equal(assistedItem()?.state, 'missing-evidence'))
+    await waitFor(() => assert.equal(assistedItem()?.state, 'missing-evidence'))
     assert.ok((await assistTool('status')).value.assistedConsolidation.notice)
   } finally { noEvidence.dispose() }
   const resolvedElsewhere = await lookup({ action: 'consolidate', refs: [nextMaterial.value.reference.entryId], text: '另一会话整理', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
@@ -1555,8 +1556,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   try {
     assert.equal((await assistTool('assist')).isError, true)
     await autoTurn(101)
-    await t.waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
-    await t.waitFor(() => assert.equal(assistedItem()?.state, 'published'))
+    await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
+    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
   } finally { onlyAuto.dispose() }
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
@@ -1835,126 +1836,4 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   assert.equal(longRecord?.boundary, longSession.seq - 1, '长会话 boundary 必须等于 seq - 1')
   assert.equal(emptySnapshotCalls, 0, '空会话计算 boundary 不得调用 snapshotEvents()')
   assert.equal(longSnapshotCalls, 0, '长会话计算 boundary 不得调用 snapshotEvents()')
-})
-
-test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
-  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
-  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
-  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
-  const { tempDir } = await import('../fixtures/host-harness.mjs')
-  const home = tempDir('pt-history-'), dir = join(home, 'modules', 'alice'), sessions = join(home, 'sessions')
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
-  restoreModuleRules(dir)
-  const root = new Context()
-  t.after(() => root.fiber.dispose())
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: sessions, compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin((await import('@deepseek-ai/dsh-storage')).default)
-  await root.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
-  await root.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
-  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
-  t.after(() => owner.dispose())
-  const signal = new AbortController().signal
-  const binding = { moduleId: 'alice', action: 'preview', root: join(home, 'knowledge'), read: [], write: ['general', 'projects'] }
-  mkdirSync(binding.root)
-  await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
-  for (const sessionId of ['lost', 'kept']) {
-    const data = await root.sessionData.create(sessionId, { cwd: home })
-    data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
-    await data.flush()
-    await data.close()
-    for (const action of ['source-preview', 'source-confirm']) {
-      await owner.manage(dir, { moduleId: 'alice', action, sessionId, seqs: [0], scope: 'general', expectedRevision: owner.status(dir).binding.revision }, 'current', signal)
-    }
-    if (sessionId === 'lost') renameSync(sessions, join(home, 'archived'))
-  }
-  await owner.withEvidence([{ directory: dir, sessionId: 'current' }], signal, async verify => {
-    assert.deepEqual(owner.sources(dir, 'current').histories.map(row => row.sessionId), ['kept'])
-    await verify()
-    renameSync(sessions, join(home, 'moved'))
-    await assert.rejects(verify)
-  })
-  assert.equal(owner.status(dir).binding.histories.length, 2)
-  await assert.rejects(owner.withEvidence([{ directory: dir, sessionId: 'lost' }], signal, () => {}))
-  renameSync(join(home, 'archived'), sessions)
-  const restored = await owner.manage(dir, { moduleId: 'alice', action: 'sources' }, 'current', signal)
-  assert.deepEqual(restored.histories.map(row => row.sessionId), ['lost'])
-})
-
-test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
-  const home = mkdtempSync(join(tmpdir(), 'pt-offline-knowledge-'))
-  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-
-  const bare = new Context()
-  t.after(() => bare.fiber.dispose())
-  await assert.rejects(() => loadKnowledgeSession(bare, 'missing'), /历史会话持久服务不可用/)
-
-  const root = new Context()
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin(Projections)
-  t.after(() => root.fiber.dispose())
-
-  const writeOffline = async (id, buildEvents) => {
-    const data = await root.sessionData.create(id, { cwd: home })
-    data.append(buildEvents())
-    await data.flush()
-    await data.close()
-    assert.equal(root.sessions.get(id), undefined)
-  }
-
-  const now = Date.now()
-  await writeOffline('offline-paged', () => {
-    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
-    for (let step = 1; step <= 1024; step++) {
-      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
-      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
-    }
-    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
-    return events
-  })
-  const loaded = await loadKnowledgeSession(root, 'offline-paged')
-  const loadedEvents = loaded.snapshotEvents()
-  assert.equal(loaded.id, 'offline-paged')
-  assert.equal(loadedEvents.length, 2050)
-  assert.equal(loadedEvents[0].seq, 0)
-  assert.equal(loadedEvents.at(-1).seq, 2049)
-
-  const aborted = new AbortController()
-  aborted.abort(new Error('cancelled'))
-  await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', aborted.signal), /cancelled/)
-
-  const { Session } = await peer('@deepseek-ai/dsh-session-store')
-  const bytesData = await root.sessionData.create('offline-over-bytes', { cwd: home })
-  const bytesSession = Session.fromData(bytesData, { mode: 'create' })
-  bytesSession.append('turn/start', { turn: 1 })
-  const chunk = 'x'.repeat(1024 * 1024)
-  for (let i = 1; i <= 34; i++) {
-    bytesSession.append('user/message', {
-      id: `u-${i}`,
-      role: 'user',
-      source: { kind: 'user' },
-      content: [{ type: 'text', text: chunk }],
-    }, { surfaceOp: 'append' })
-  }
-  bytesSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  await bytesData.flush()
-  await bytesData.close()
-  assert.equal(root.sessions.get('offline-over-bytes'), undefined)
-  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /授权会话超出检索预算/)
-
-  await writeOffline('offline-over-count', () => {
-    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
-    for (let step = 1; step <= 50000; step++) {
-      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
-      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
-    }
-    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
-    return events
-  })
-  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-count'), /授权会话超出检索预算/)
 })

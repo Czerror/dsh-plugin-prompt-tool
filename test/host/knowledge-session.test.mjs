@@ -1,0 +1,131 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import Sessions, { Session } from '@deepseek-ai/dsh-session-store'
+import Projections from '@deepseek-ai/dsh-session-projection'
+import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+
+test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
+  const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { tempDir } = await import('../fixtures/host-harness.mjs')
+  const home = tempDir('pt-history-'), dir = join(home, 'modules', 'alice'), sessions = join(home, 'sessions')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
+  restoreModuleRules(dir)
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: sessions, compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  await root.plugin((await import('@deepseek-ai/dsh-storage')).default)
+  await root.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await root.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  t.after(() => owner.dispose())
+  const signal = new AbortController().signal
+  const binding = { moduleId: 'alice', action: 'preview', root: join(home, 'knowledge'), read: [], write: ['general', 'projects'] }
+  mkdirSync(binding.root)
+  await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
+  for (const sessionId of ['lost', 'kept']) {
+    const data = await root.sessionData.create(sessionId, { cwd: home })
+    data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
+    await data.flush()
+    await data.close()
+    for (const action of ['source-preview', 'source-confirm']) {
+      await owner.manage(dir, { moduleId: 'alice', action, sessionId, seqs: [0], scope: 'general', expectedRevision: owner.status(dir).binding.revision }, 'current', signal)
+    }
+    if (sessionId === 'lost') renameSync(sessions, join(home, 'archived'))
+  }
+  await owner.withEvidence([{ directory: dir, sessionId: 'current' }], signal, async verify => {
+    assert.deepEqual(owner.sources(dir, 'current').histories.map(row => row.sessionId), ['kept'])
+    await verify()
+    renameSync(sessions, join(home, 'moved'))
+    await assert.rejects(verify)
+  })
+  assert.equal(owner.status(dir).binding.histories.length, 2)
+  await assert.rejects(owner.withEvidence([{ directory: dir, sessionId: 'lost' }], signal, () => {}))
+  renameSync(join(home, 'archived'), sessions)
+  const restored = await owner.manage(dir, { moduleId: 'alice', action: 'sources' }, 'current', signal)
+  assert.deepEqual(restored.histories.map(row => row.sessionId), ['lost'])
+})
+
+test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'pt-offline-knowledge-'))
+  const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+
+  const bare = new Context()
+  t.after(() => bare.fiber.dispose())
+  await assert.rejects(() => loadKnowledgeSession(bare, 'missing'), /历史会话持久服务不可用/)
+
+  const root = new Context()
+  await root.plugin(Sessions)
+  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.plugin(SessionDataPersisted)
+  await root.plugin(Projections)
+  t.after(() => root.fiber.dispose())
+
+  const writeOffline = async (id, buildEvents) => {
+    const data = await root.sessionData.create(id, { cwd: home })
+    data.append(buildEvents())
+    await data.flush()
+    await data.close()
+    assert.equal(root.sessions.get(id), undefined)
+  }
+
+  const now = Date.now()
+  await writeOffline('offline-paged', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 1024; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  const loaded = await loadKnowledgeSession(root, 'offline-paged')
+  const loadedEvents = loaded.snapshotEvents()
+  assert.equal(loaded.id, 'offline-paged')
+  assert.equal(loadedEvents.length, 2050)
+  assert.equal(loadedEvents[0].seq, 0)
+  assert.equal(loadedEvents.at(-1).seq, 2049)
+
+  const aborted = new AbortController()
+  aborted.abort(new Error('cancelled'))
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', aborted.signal), /cancelled/)
+
+  const bytesData = await root.sessionData.create('offline-over-bytes', { cwd: home })
+  const bytesSession = Session.fromData(bytesData, { mode: 'create' })
+  bytesSession.append('turn/start', { turn: 1 })
+  const chunk = 'x'.repeat(1024 * 1024)
+  for (let i = 1; i <= 34; i++) {
+    bytesSession.append('user/message', {
+      id: `u-${i}`,
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: chunk }],
+    }, { surfaceOp: 'append' })
+  }
+  bytesSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await bytesData.flush()
+  await bytesData.close()
+  assert.equal(root.sessions.get('offline-over-bytes'), undefined)
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /授权会话超出检索预算/)
+
+  await writeOffline('offline-over-count', () => {
+    const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
+    for (let step = 1; step <= 50000; step++) {
+      events.push({ type: 'step/start', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+      events.push({ type: 'step/end', seq: events.length, time: now + events.length, data: { turn: 1, step } })
+    }
+    events.push({ type: 'turn/end', seq: events.length, time: now + events.length, data: { turn: 1, reason: { kind: 'completed' } } })
+    return events
+  })
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-count'), /授权会话超出检索预算/)
+})

@@ -7,6 +7,7 @@ import { rulesConflict, assertPlain, ModuleWriteError, withModuleLock } from './
 import { isRulesSwapStage, RULES_DIR } from './paths.ts'
 
 const installStageName = /^\.(.+)\.install-[A-Za-z0-9]{6}$/
+const installBackup = (stage: string, id: string) => join(stage, id === 'previous' ? '.previous' : 'previous')
 
 function installStages(root: string): Map<string, string[]> {
   const stages = new Map<string, string[]>()
@@ -28,7 +29,7 @@ function restoreMissingTarget(root: string, id: string, stages?: readonly string
     const stat = lstatSync(stage, { throwIfNoEntry: false })
     if (!stat) continue
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`模块安装暂存路径不是普通目录：${stage}`)
-    const backup = join(stage, 'previous')
+    const backup = installBackup(stage, id)
     const candidate = join(stage, id)
     if (!modulePathExists(backup) || !modulePathExists(candidate)) continue
     assertPlain(candidate, true)
@@ -178,7 +179,7 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
         renameSync(candidate, target)
         return { state: 'installed' } as const
       }
-      const backup = join(stage, 'previous')
+      const backup = installBackup(stage, id)
       const recovery = replaceDirectory(target, candidate, backup)
       if (recovery) return recovery
       if ('commit' in options) return Promise.resolve().then(options.commit).then(() => ({ state: 'installed' as const }), error => {

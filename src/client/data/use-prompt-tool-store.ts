@@ -354,7 +354,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
 
   const paramDeps: ParamEditorDependencies = {
-    t, mountEditor,
+    t, mountEditor, entries: editorDrafts.params,
     isPresent: assembledModule,
     declares: moduleId => sectionDeclared(moduleId, 'params', 'layerSettings'),
     canEdit: editableSubject,

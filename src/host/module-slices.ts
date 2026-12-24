@@ -86,7 +86,9 @@ export function assertCanonicalRuleSource(source: unknown): asserts source is Re
   if (names.some(name => retired.includes(String(name)))) throw new ModuleWriteError('旧角色/世界书/会话变量能力已退役；请重新导入或显式转换为模块工具')
 }
 
-export function rulePromptConfigOptions(directory: string, dependOn?: (file: string) => void, fromPackage?: (file: unknown) => unknown) {
+type PackageTemplateLoader = (file: unknown, path?: string) => unknown
+
+export function rulePromptConfigOptions(directory: string, dependOn?: (file: string) => void, fromPackage?: PackageTemplateLoader) {
   const templateBaseUrl = pathToFileURL(join(directory, MODULE_DEFINITION_FILE))
   const templateModuleRoot = pathToFileURL(directory.replace(/[\\/]?$/, '/'))
   return { templateBaseUrl, templateModuleRoot, loadTemplate: (file: unknown): unknown => {
@@ -94,7 +96,7 @@ export function rulePromptConfigOptions(directory: string, dependOn?: (file: str
     const target = fileURLToPath(new URL(file, templateBaseUrl))
     const path = relative(directory, target).split(sep).join('/')
     assertModuleAssetReference(path, 'templateFile')
-    if (fromPackage) return fromPackage(file)
+    if (fromPackage) return fromPackage(file, path)
     if (path.startsWith('assets/')) {
       const resolved = resolveModuleReadPath(directory, path, ['assets'], {}, dependOn)
       return loadTemplate(pathToFileURL(resolved).href, templateBaseUrl, pathToFileURL(dirname(resolved) + '/'))
@@ -128,7 +130,7 @@ interface Projection {
   revisions: RuleRevisions
 }
 interface ModuleDefinitionValidationOptions {
-  loadTemplate?: (file: unknown) => unknown
+  loadTemplate?: PackageTemplateLoader
 }
 
 function projection(source: Record<string, unknown>, directory: string, validation: ModuleDefinitionValidationOptions = {}, dependOn?: (file: string) => void, validateRules = true, revisions?: RuleRevisions): Projection {
@@ -165,7 +167,7 @@ function projection(source: Record<string, unknown>, directory: string, validati
   for (const rule of rules) {
     const { enabled, group, groupScope, exclusive, ...content } = rule
     contents.push(content)
-    let sequence = order[rule.id]
+    let sequence = Object.hasOwn(order, rule.id) ? order[rule.id] : undefined
     if (sequence === undefined) {
       tail ??= nextModuleConfigSequence(order)
       sequence = tail

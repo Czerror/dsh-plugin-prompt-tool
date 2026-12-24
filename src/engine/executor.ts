@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PromptConfig, PromptDecision, PromptMessage, ResolvedPrompt } from './compile/prompt-config.ts'
-import type { PreStepPromotion, PreStepSource } from './pre-step-source.ts'
+import type { PreStepAction, PreStepPromotion, PreStepSource } from './pre-step-source.ts'
 import type { PreStepDiagnostics } from './context-activation.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
 import type { WarnOnce } from './shared.ts'
@@ -20,6 +20,7 @@ import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
 import { renderTemplate, renderTemplateAsync } from './template-frame.ts'
+import { splitTemplateArgument, transformTemplate } from './template-evaluation.ts'
 import { clearContextActivationDiagnostics, DIAGNOSTIC_LIMIT, selectContextActivation } from './context-activation.ts'
 import { compareConfigSequence } from './order.ts'
 import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.ts'
@@ -49,6 +50,7 @@ export interface PreStepBatchOptions<T> {
 interface Batch extends PreStepBatchOptions<PromptDecision> {
   ctx: Context
   configs: PromptConfig[]
+  ruleActions: PreStepAction[]
   promotion: PreStepPromotion
   warnOnce: WarnOnce
   memo: Memo
@@ -184,6 +186,13 @@ function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
   }
 }
 
+function writesOnly(config: PromptConfig) {
+  return transformTemplate(config.texts.join('\n\n'), body => {
+    const [operation] = splitTemplateArgument(body)
+    return /\.(set|add)$/.test(operation.trim()) ? '' : 'text'
+  }) === ''
+}
+
 function batchScope(options: Batch, frame: RuleFrame) {
   const { agent, decision, configs, promotion, warnOnce } = options
   const session = agent?.session
@@ -236,8 +245,10 @@ function batchScope(options: Batch, frame: RuleFrame) {
   }, { preview: config => preview(config).text, estimateTokens })
   return {
     preview,
+    deferStatic: contextActivation.size > 0 || options.ruleActions.some(action => action.kind === 'pre-step-filter')
+      || options.payload !== undefined && outerFilters.has(options.payload),
     pendingWrite: false,
-    deliveries: new Map<Due, PromptMessage>(),
+    deliveries: new Map<Due, PromptMessage | undefined>(),
     qualified: new Set(qualified),
     preStep: {
       records: [] as PreStepDiagnostics['records'], truncated: false,
@@ -271,15 +282,16 @@ async function confirmActivation(decision: PromptDecision, scope: ReturnType<typ
   const messages = new Set(decision.kind === 'reject' ? [] : decision.messages)
   for (const [entry, message] of [...scope.deliveries].sort(([a], [b]) => compareConfigSequence(a.config, b.config))) {
     const delivery = entry.delivery
-    if (!messages.has(message) || delivery && !message.content?.includes(delivery.block)) {
+    if (decision.kind === 'reject' || message && (!messages.has(message) || delivery && !message.content?.includes(delivery.block))) {
       if (entry.record) entry.record.result = decision.kind === 'reject' ? 'rejected' : 'removed'
       continue
     }
     try {
       if (delivery) {
         const text = await delivery.confirm()
-        if (!text) {
+        if (!message || !text) {
           if (entry.record) entry.record.result = 'empty'
+          if (!message) continue
           message.content = message.content?.filter(item => item !== delivery.block)
           if (!message.content?.length) messages.delete(message)
           continue
@@ -290,6 +302,7 @@ async function confirmActivation(decision: PromptDecision, scope: ReturnType<typ
     } catch (error) {
       warn('prompt-config-engine: ' + entry.config.id + ' 变量提交失败：' + String(error instanceof Error ? error.message : error))
       if (entry.record) entry.record.result = 'error'
+      if (!message) continue
       message.content = message.content?.filter(item => item !== delivery?.block)
       if (!message.content?.length) messages.delete(message)
     }
@@ -422,12 +435,21 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
         if (config.fill === 'soul-self' || config.fill === 'soul-self-changes') {
           patched.content = typeof patched.text === 'string' && patched.text.length > 0 ? [{ type: 'text', text: patched.text }] : []
         } else if (config.params?.templateEvaluation === true) {
-          const orderedTemplate = scope.contextActivation.size > 0 && config.strategy === 'static' && config.texts.some(text => text.includes('{{'))
+          const orderedTemplate = scope.deferStatic && config.strategy === 'static' && config.texts.some(text => text.includes('{{'))
           if (config.strategy === 'context-activation' || orderedTemplate) {
             const preview = scope.preview(config)
             patched.text = preview.text
             const block = { type: 'text', text: preview.text }
             if (preview.confirm) delivery = { block, confirm: preview.confirm }
+            if (orderedTemplate && !scope.contextActivation.size && preview.writes && !preview.text
+              && (!scope.pendingWrite || !preview.reads || writesOnly(config))) {
+              if (scope.pendingWrite) scope.deliveries.set({ config, resolved: patched, record, delivery }, undefined)
+              else {
+                await preview.confirm?.()
+                if (record) record.result = 'empty'
+              }
+              continue
+            }
             const deferred = orderedTemplate && preview.writes || scope.pendingWrite && preview.reads && !preview.writes
             patched.content = preview.text.length || deferred ? [block] : []
             if (preview.writes && patched.content.length) scope.pendingWrite = true

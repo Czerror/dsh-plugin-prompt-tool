@@ -5,13 +5,18 @@ import { assertReplacePatch } from '../schema.ts'
 
 const selectedFields = ['provider', 'model', 'reasoningEffort']
 
+function sameParameter(value: unknown, expected: unknown) {
+  return Object.is(value, expected) || Array.isArray(value) && Array.isArray(expected)
+    && value.length === expected.length && value.every((item, index) => item === expected[index])
+}
+
 function applyAgentRequestParams(params: Pick<Action, 'patch' | 'unset' | 'replace'>, base: object) {
   const patch = params.patch ?? {}
   if (params.replace === true) return { ...patch }
   const merged = { ...base, ...patch }
   let result: Record<string, unknown> | undefined
   for (const [key, expected] of Object.entries(params.unset ?? {})) {
-    if (!Object.is(merged[key], expected)) continue
+    if (!sameParameter(merged[key], expected)) continue
     result ??= { ...merged }
     delete result[key]
   }
@@ -55,7 +60,7 @@ export function prepareRequestParams(action: Action, plugin: string): BindAction
       }
       const keys = Object.keys(result)
       const changed = base == null || keys.length !== Object.keys(base).length
-        || keys.some((key) => !Object.hasOwn(base, key) || !Object.is(result[key], base[key as keyof typeof base]))
+        || keys.some((key) => !Object.hasOwn(base, key) || !sameParameter(result[key], base[key as keyof typeof base]))
       if (!changed || !take(payload)) return base
       if (!skipped.length) observe?.('hit')
       return result

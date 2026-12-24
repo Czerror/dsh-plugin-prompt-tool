@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
+import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { IconAddOutlineRegular, IconRefreshOutlineRegular, IconTemplateOutlineRegular, IconToolsOutlineRegular } from '../../ui/icons.tsx'
 import { bridgeCall } from '../../data/bridge-client.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -33,11 +34,19 @@ function useCustomToolsEditor(props: {
   useSyncExternalStore(subscribe, revision, revision)
   const editor = getToolsDraft(editorDrafts, moduleId)
   const refresh = useCallback(() => publishDrafts(moduleId), [publishDrafts, moduleId])
-  const { tools, selected: selectedIndex, saving, error: loadError, saveError } = editor
+  const { tools, selected: selectedIndex, saving, error: loadError, saveError, remote } = editor
+  const [confirmReload, setConfirmReload] = useState(false)
   const [deletedCount, recordDeletion] = useState(0)
   const select = (index: number | undefined): void => { editor.selected = index; refresh() }
   const toolList = useRef<HTMLUListElement>(null)
   const createButton = useRef<HTMLButtonElement>(null)
+  const saveTrigger = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (saving) return
+    const trigger = saveTrigger.current
+    saveTrigger.current = null
+    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true })
+  }, [saving])
   const loading = !editor.loaded
   const publication = { pending: editor.publicationPending === true, error: editor.publicationError }
   const disabled = props.disabled === true || loading || loadError.length > 0
@@ -62,12 +71,14 @@ function useCustomToolsEditor(props: {
   }, [editor, owner, refresh, mountEditor, visible])
   const updateTools = (next: ToolDraft[]): void => { if (!disabled) owner.mutate(next) }
   const save = (): void => {
-    if (disabled || editor.saving || deepEqual(editor.tools, editor.saved)) return
+    if (disabled || editor.saving || editor.remote !== undefined || deepEqual(editor.tools, editor.saved)) return
     if (editor.tools.some(tool => Object.keys(asRecord(tool.parameters)).some(key => key.trim() === ''))) return
     if ([...editor.fields.values()].some((field) => field.error || field.text !== field.source)) {
       props.onNotice('error', t('customTools.invalidDraft'))
       return
     }
+    const trigger = document.activeElement
+    saveTrigger.current = trigger instanceof HTMLElement && toolList.current?.parentElement?.contains(trigger) ? trigger : null
     void owner.save().then((customResult) => {
       if (!active.current || !customResult?.ok) return
       props.onNotice(editor.publicationPending ? 'error' : 'ok', editor.publicationError ?? (editor.publicationPending ? t('publication.pending') : t('customTools.saved', { count: editor.saved.length })))
@@ -130,9 +141,23 @@ function useCustomToolsEditor(props: {
       {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
       {loadError && <p className={styles.configFieldError} role="alert">{loadError === 'customTools.loadFailed' ? t('customTools.loadFailed') : loadError} <Button icon
         aria-label={t('customTools.retry')} data-action-hint="" onClick={() => { void owner.load(true) }}><IconRefreshOutlineRegular /></Button></p>}
-      {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' ? t('customTools.saveFailed') : saveError}</p>}
+      {saveError && <p className={styles.configFieldError} role="alert">{saveError === 'customTools.saveFailed' || saveError === 'customTools.loadFailed' ? t(saveError) : saveError}</p>}
+      {remote !== undefined && !saving && <>
+        <p className={styles.configFieldError} role="alert">{t('capability.conflictHint')}
+          {remote === null
+            ? <Button icon aria-label={t('customTools.retry')} onClick={() => { void owner.load(true) }}><IconRefreshOutlineRegular /></Button>
+            : <Button variant="outline" onClick={() => setConfirmReload(true)}>{t('capability.discard')}</Button>}
+        </p>
+        {remote && <details>
+          <summary>{t('capability.disk')}</summary>
+          <textarea readOnly className={styles.configTextarea} aria-label={t('capability.disk')} rows={6} value={JSON.stringify(remote.tools, null, 2)} />
+        </details>}
+        {remote && confirmReload && <ConfirmDialog title={t('card.reloadTitle', { name: t('customTools.aria') })}
+          description={t('card.reloadDescription')} confirmLabel={t('capability.discard')} cancelLabel={t('common.cancel')}
+          onCancel={() => setConfirmReload(false)} onConfirm={() => { owner.useRemote(); focusSelection() }} />}
+      </>}
       <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
-        disabled={saving}
+        disabled={saving || remote !== undefined}
         onRetry={() => { void owner.retryPublication().then((result) => {
           if (!active.current) return
           if (result === undefined) return

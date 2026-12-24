@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
+import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import { executableToolDefinition, type toolScopeSnapshot } from './tool-scope.ts'
 import { type ScopeKey, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { record } from './registry/definitions.ts'
@@ -140,6 +141,7 @@ export function validateDefinition(def: unknown): asserts def is CustomToolDefin
   if (typeof def.name !== 'string' || !TOOL_NAME_RE.test(def.name)) {
     throw new TypeError(`tool name ${JSON.stringify(def.name)} must match ${TOOL_NAME_RE}`)
   }
+  if (def.name === RUN_CODE_NAME) throw new TypeError(`tool ${def.id}: ${RUN_CODE_NAME} is reserved for PTC`)
   if (typeof def.description !== 'string' || def.description.trim().length === 0) {
     throw new TypeError(`tool ${def.id}: description is required`)
   }

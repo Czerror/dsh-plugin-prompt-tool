@@ -11,7 +11,7 @@ import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
-import { RuleParameterFields, cleared, type FieldContext } from './RuleFields.tsx'
+import { RuleParameterFields, cleared, removeConditionDraft, type FieldContext } from './RuleFields.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { RemoveButton } from './RuleStepCard.tsx'
 import { ToolCatalog } from './ToolCatalog.tsx'
@@ -49,22 +49,29 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace'; tool
   const { t, value } = props
   const key = props.entryKey ?? 'add', label = t(key === 'replace' ? 'rules.surface.replaceEntries' : 'rules.surface.addEntries')
   const entries = value[key]
-  const set = (next: unknown): void => { cleared(props.fields, `${props.fieldKey}:${key}`); props.onChange({ ...value, [key]: next }) }
+  const prefix = `${props.fieldKey}:${key}`
+  const set = (next: unknown): void => props.onChange({ ...value, [key]: next })
   if (entries !== undefined && (!Array.isArray(entries) || !entries.every(record))) return <TriggerJsonField {...props}
-    label={label} fieldKey={`${props.fieldKey}:${key}`} value={entries} shape="array" onChange={set} />
+    label={label} fieldKey={prefix} value={entries} shape="array" onChange={set} />
   return <div className={css.surfaceGroup}>
     {(entries as RecordValue[] | undefined)?.map((entry, index) => <div key={index} className={css.surfaceEntry}>
       <div className={css.surfaceHeading}><FormField label={t('rules.surface.entryName')}><TextInput aria-label={t('rules.surface.entryName')} readOnly={props.disabled}
         value={String(entry.name ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, name: event.target.value } : item))} /></FormField>
         <RemoveButton label={t('rules.surface.removeEntry', { index: index + 1 })} disabled={props.disabled}
-          onClick={() => set((entries as RecordValue[]).filter((_, at) => at !== index))} /></div>
+          onClick={() => {
+            removeConditionDraft(props.fields, prefix, index)
+            set((entries as RecordValue[]).filter((_, at) => at !== index))
+          }} /></div>
       {props.toolDescription && <FormField label={t('rules.surface.parameter')} hint={t('rules.surface.parameterHint')} hintMode="tooltip"><TextInput aria-label={t('rules.surface.parameter')} readOnly={props.disabled}
         value={String(entry.parameter ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? patched(item, { parameter: event.target.value === '' ? undefined : event.target.value }) : item))} /></FormField>}
       {key === 'replace' && <>
         {!props.toolDescription && !props.skillDescription && <div className={css.surfaceSwitchRow}><span>{t('rules.surface.matchEnabled')}</span><Switch label={t('rules.surface.matchEnabled')}
           checked={entry.match !== undefined} disabled={props.disabled}
-          onChange={enabled => set((entries as RecordValue[]).map((item, at) => at === index ? patched(item, { match: enabled ? '' : undefined }) : item))} /></div>}
-        {Array.isArray(entry.match) ? <TriggerJsonField {...props} fieldKey={`${props.fieldKey}:${key}:${index}:match`} label={t('rules.surface.entryMatch')} value={entry.match} shape="array"
+          onChange={enabled => {
+            if (!enabled) cleared(props.fields, `${prefix}:${index}:match`)
+            set((entries as RecordValue[]).map((item, at) => at === index ? patched(item, { match: enabled ? '' : undefined }) : item))
+          }} /></div>}
+        {Array.isArray(entry.match) ? <TriggerJsonField {...props} fieldKey={`${prefix}:${index}:match`} label={t('rules.surface.entryMatch')} value={entry.match} shape="array"
           onChange={match => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, match } : item))} />
           : (props.toolDescription || props.skillDescription || entry.match !== undefined) && <FormField label={t('rules.surface.entryMatch')}><textarea className={ui.configTextarea} aria-label={t('rules.surface.entryMatch')} rows={3} readOnly={props.disabled}
           value={String(entry.match ?? '')} onChange={event => set((entries as RecordValue[]).map((item, at) => at === index ? { ...item, match: event.target.value } : item))} /></FormField>}
@@ -82,7 +89,11 @@ function TextSurfaceFields(props: SurfaceProps & { target: 'sections' | 'context
   const options: [string, PromptToolLocaleKey][] = [['', 'rules.surface.unrestricted'], ...(target === 'sections' ? [['keep', 'rules.surface.keep'] as [string, PromptToolLocaleKey]] : []), ['remove', 'rules.surface.remove'], ...(target === 'contexts' ? [['clear', 'rules.surface.clear'] as [string, PromptToolLocaleKey]] : [])]
   return <>
     <Mode {...props} label={t('rules.surface.textMode')} value={mode} options={options} onChange={next => {
-      cleared(props.fields, props.fieldKey)
+      if (mode) cleared(props.fields, `${props.fieldKey}:${mode}`)
+      if (next === 'clear') {
+        cleared(props.fields, `${props.fieldKey}:add`)
+        cleared(props.fields, `${props.fieldKey}:replace`)
+      }
       props.onChange(patched(value, { ...(target === 'sections' ? { keep: undefined } : { clear: undefined }), remove: undefined,
         ...(next === 'clear' ? { clear: true, add: undefined, replace: undefined } : next === '' ? {} : { [next]: Array.isArray(value[mode]) ? value[mode] : [] }) }))
     }} />

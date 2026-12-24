@@ -110,16 +110,17 @@ function assertWritableRoot(physical: string) {
   const path = relative(realpathSync(packageModulesDir()), physical)
   if (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)) throw new Error('系统模块目录只读，不能写入知识库')
 }
-function identity(path: string): string {
-  const absolute = resolve(path), anchor = parse(absolute).root
-  let current = anchor
-  for (const part of relative(anchor, absolute).split(/[\\/]/).filter(Boolean)) {
-    current = join(current, part)
-    const stat = lstatSync(current)
-    if (stat.isSymbolicLink()) throw new Error('知识库路径含链接，授权不可用')
-  }
+function checkedDirectory(absolute: string, verified?: Set<string>): Stats {
+  const parent = dirname(absolute)
+  if (parent !== absolute && !verified?.has(parent)) checkedDirectory(parent, verified)
   const stat = lstatSync(absolute)
+  if (stat.isSymbolicLink()) throw new Error('知识库路径含链接，授权不可用')
   if (!stat.isDirectory()) throw new Error('知识库根不是目录')
+  verified?.add(absolute)
+  return stat
+}
+function identity(path: string, verified?: Set<string>): string {
+  const absolute = resolve(path), stat = checkedDirectory(absolute, verified)
   return revisionOf(JSON.stringify([realpathSync(absolute), stat.dev, stat.ino, stat.birthtimeMs]))
 }
 const realpathAsync = promisify(realpath)
@@ -334,12 +335,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const assertIdentity = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity' | 'read' | 'write'>, verifiedModuleStamp?: string) => {
     if (verifiedModuleStamp === undefined) assertModuleSnapshotSource(dirname(directory), basename(directory))
     else if (moduleStamp(directory) !== verifiedModuleStamp) throw new Error('来源模块身份已变化，请重新预览确认')
-    if (identity(directory) !== current.moduleIdentity) throw new Error('来源模块身份已变化，请重新预览确认')
-    if (identity(current.root) !== current.identity) throw new Error('知识库真实身份已变化，请重新预览确认')
+    const verified = new Set<string>()
+    if (identity(directory, verified) !== current.moduleIdentity) throw new Error('来源模块身份已变化，请重新预览确认')
+    if (identity(current.root, verified) !== current.identity) throw new Error('知识库真实身份已变化，请重新预览确认')
     for (const path of [...current.read, ...current.write]) {
       safePath(path)
       const absolute = join(current.root, path)
-      identity(dirname(absolute))
+      const parent = dirname(absolute)
+      if (!verified.has(parent)) checkedDirectory(parent, verified)
       const stat = lstatSync(absolute)
       if (stat.isSymbolicLink() || current.read.includes(path) && !stat.isFile() || current.write.includes(path) && !stat.isDirectory()) throw new Error('授权资料类型已变化或被替换为链接')
     }
@@ -422,9 +425,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (value.state !== 'bound' || !value.binding) throw new Error('知识库未接入或授权不可用：' + (value.reason ?? value.state))
     return value.binding
   }
-  const readBinding = (directory: string) => {
+  const readBinding = (directory: string, id = key(directory)) => {
     assertActive()
-    const value = table.get(revisionOf(key(directory)))
+    const value = table.get(revisionOf(id))
     if (!value) throw new Error('知识库未接入或授权不可用')
     assertIdentity(directory, value)
     return value
@@ -552,8 +555,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     return { visible, currentRecords, hasRecord, sourceAt, entryIds }
   }
   const projectView = (directory: string, sessionId: string) => {
-    const { sessionIds, permissions, search } = evidence.assert(JSON.stringify([key(directory), sessionId]))
-    const value = readBinding(directory)
+    const id = key(directory)
+    const { sessionIds, permissions, search } = evidence.assert(JSON.stringify([id, sessionId]))
+    const value = readBinding(directory, id)
     const access = accessFor(value, sessionId, permissions)
     const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorizedRoot, sessionId, access.boundary)
     const evidenceRecords = recordView(directory, value, access.evidenceRoot, sessionId, access.evidenceBoundary)
@@ -673,11 +677,15 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const owner: SoulKnowledgeOwner = {
     bindingState(directory) {
       assertActive()
-      if (!table.get(revisionOf(key(directory)))) return 'unbound'
-      try { readBinding(directory); return 'bound' } catch { return 'unavailable' }
+      const value = table.get(revisionOf(key(directory)))
+      if (!value) return 'unbound'
+      try { assertIdentity(directory, value); return 'bound' } catch { return 'unavailable' }
     },
     continuityEnabled(directory) {
-      return owner.bindingState(directory) === 'bound' && table.get(revisionOf(key(directory)))?.continuity?.enabled === true
+      assertActive()
+      const value = table.get(revisionOf(key(directory)))
+      if (!value?.continuity?.enabled) return false
+      try { assertIdentity(directory, value); return true } catch { return false }
     },
     hasOverview(moduleId) { return active && boundModuleIds.has(directoryKey(moduleId)) },
     pendingCount(directory) {
