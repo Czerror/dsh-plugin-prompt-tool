@@ -1,4 +1,5 @@
 import type { CompactRulesSnapshot, RuleDefinition, RuleEdit, RuleRevisions, RulesRequest, RulesSnapshot } from '../../shared/rules.ts'
+import { RULE_SETTING_KEYS } from '../../shared/rules.ts'
 import type { BridgeResult } from './bridge-client.ts'
 import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
@@ -79,7 +80,7 @@ function ruleEdits(draft: RulesDraft, entries: RuleEntry[]): RuleEdit[] {
     if (!ruleChanged(entry, previous)) return []
     if (entry.deleted) return [{ previousId: entry.previousId, rule: null }]
     return [{ previousId: entry.previousId, rule: structuredClone(entry.value), settingsChanged: previous === undefined
-      || !deepEqual([entry.value.enabled, entry.value.group, entry.value.groupScope, entry.value.exclusive], [previous.enabled, previous.group, previous.groupScope, previous.exclusive]) }]
+      || RULE_SETTING_KEYS.some(key => !deepEqual(entry.value[key], previous[key])) }]
   })
 }
 export function rulesDirty(draft: RulesDraft, target?: RuleTarget): boolean {
