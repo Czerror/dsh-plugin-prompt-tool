@@ -1,7 +1,7 @@
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { isModuleId } from '../shared/module-ids.ts'
-import { assertModuleId, assertModuleTree, canonicalModulesRoot, modulePathExists } from './module-install.ts'
+import { assertModuleId, assertModuleTree, canonicalModulesRoot, createModuleStage, modulePathExists } from './module-install.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { rulesConflict, assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { isRulesSwapStage, RULES_DIR } from './paths.ts'
@@ -135,7 +135,7 @@ export function swapModuleRules(dir: string, apply: (stage: string) => void, ver
   assertPlain(rules, true)
   const rulesVersion = () => directoryVersionOf(dir, name => name.toLowerCase() === RULES_DIR)
   const version = rulesVersion()
-  const stage = mkdtempSync(join(dir, '.rules-swap-'))
+  const stage = createModuleStage(dir, '.rules-swap-')
   const candidate = join(stage, RULES_DIR)
   const backup = join(stage, 'previous')
   let recovery
@@ -160,7 +160,7 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
   mkdirSync(resolve(root), { recursive: true })
   const rootPath = canonicalModulesRoot(resolve(root))
   const target = join(rootPath, id)
-  const stage = mkdtempSync(join(rootPath, '.' + id + '.install-'))
+  const stage = createModuleStage(rootPath, '.' + id + '.install-')
   const candidate = join(stage, id)
   let outcome: ModuleInstallOutcome | Promise<ModuleInstallOutcome>
   try {

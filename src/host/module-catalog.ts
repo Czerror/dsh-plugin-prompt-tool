@@ -1,10 +1,10 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
 import { isModuleId, suffixedModuleId } from '../shared/module-ids.ts'
-import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
+import { assertModuleDirectory, assertModuleId, createModuleStage, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
 import { findModuleDir, isEditableModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
@@ -88,7 +88,7 @@ function restoreModuleDefinition(root: string, id: string): void {
     const identity = moduleDirectoryIdentity(dir)
     const snapshot = loadValidatedModuleDefinition(dir)
     const definition = serializeModuleDefinition(snapshot)
-    const stage = mkdtempSync(join(dir, '.module-definition-'))
+    const stage = createModuleStage(dir, '.module-definition-')
     try {
       const candidate = join(stage, MODULE_DEFINITION_FILE)
       writeFileSync(candidate, definition.text, 'utf8')
