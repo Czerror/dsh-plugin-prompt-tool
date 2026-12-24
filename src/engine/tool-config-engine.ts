@@ -78,7 +78,9 @@ function interpolateValues(template: unknown, args: unknown, kind: 'http' | 'del
   const mapValue = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(mapValue)
     if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, mapValue(child)]))
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [
+        kind === 'http' ? interpolateArgs(key, args) : key, mapValue(child),
+      ]))
     }
     if (typeof value === 'string') {
       const ref = kind === 'delegate' ? FULL_REF_RE.exec(value) : null

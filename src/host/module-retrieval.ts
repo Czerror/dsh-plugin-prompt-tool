@@ -108,7 +108,19 @@ function chunkReader(terms: readonly string[]) {
       }
     }
     check(exact, s => s.toLowerCase())
-    if (/[^\x00-\x7f]|,/.test(window) || normalized.some((term, i) => term !== exact[i])) check(normalized, normalize)
+    if (/[^\p{ASCII}]|,/u.test(window) || normalized.some((term, i) => term !== exact[i])) check(normalized, normalize)
+    // 为跨界近义词或归一化匹配移动边界时，保留与它重叠的原词。
+    if (cut < end) {
+      const original = text.slice(start, end)
+      const match = matchKind(original, terms[0]!)
+      if (match) {
+        const left = match === 'exact' ? original.toLowerCase() : normalize(original)
+        const query = match === 'exact' ? exact[0]! : normalized[0]!
+        const index = findQuery(left, query, cut - start, cut - start)
+        if (left.length !== MAX_CHUNK) cut = end
+        else if (index >= 0) cut = start + index
+      }
+    }
     if (guard && digit(text[cut]!)) {
       let first = cut
       while (first > start && cut - first < 2 * guard && digit(text[first - 1]!)) first--

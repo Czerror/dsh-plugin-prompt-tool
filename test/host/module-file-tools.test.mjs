@@ -544,9 +544,9 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   for (const id of ids) {
     const dir = join(moduleRoot, id)
     mkdirSync(join(dir, 'assets'), { recursive: true })
-    writeFileSync(join(dir, 'assets', 'note.md'), 'x'.repeat(8191) + 'marker')
+    writeFileSync(join(dir, 'assets', 'note.md'), 'x'.repeat(8191) + 'marker\n' + 'x'.repeat(8189) + 'abcd')
     writeFileSync(join(dir, 'assets', 'other.md'), 'unpublished')
-    writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"]]')
+    writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"],["abc","bcd"]]')
     writeFileSync(join(dir, 'module.yml'), definition(id, scope, 'native'))
     restoreModuleRules(dir)
   }
@@ -560,6 +560,8 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   const execute = async (moduleId, args) => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [
     { type: 'tool-call', id: 'retrieve', name: args.reference ? 'open_reference' : 'search_sources', arguments: JSON.stringify({ moduleId, ...args }) },
   ] })).results[0].result
+  const primary = (await execute('lookup', { query: 'abc' })).value.hits
+  assert.ok(primary.some(hit => hit.reference.kind === 'file' && hit.match === 'exact' && hit.content.includes('abc')))
   for (const reduced of [{ paths: ['assets/other.md'] }, { sessions: [] }, { synonymsFile: undefined }]) {
     const hits = (await execute('lookup', { query: 'alias' })).value.hits
     assert.deepEqual(new Set(hits.map(hit => hit.reference.kind)), new Set(['file', 'session']))

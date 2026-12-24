@@ -150,15 +150,23 @@ function mountTools(scope, callback) {
 }
 
 test('HTTP执行器在真实请求中保留caller取消，不等待工具超时', async t => {
-  const entered = Promise.withResolvers(), server = createServer((_req, res) => { entered.resolve(); res.on('close', () => {}) })
+  const entered = Promise.withResolvers(), server = createServer(req => {
+    let body = ''
+    req.setEncoding('utf8').on('data', chunk => { body += chunk })
+    req.on('end', () => entered.resolve(body))
+  })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => { server.closeAllConnections(); server.close() })
   const controller = new AbortController(), marker = new Error('caller stopped')
-  const { tool } = registerTool(toolOf({ kind: 'http', url: 'http://127.0.0.1:' + server.address().port }, 2000))
-  const pending = tool.execute({}, { signal: controller.signal })
-  await entered.promise; controller.abort(marker)
+  const { tool } = registerTool(toolOf({ kind: 'http', url: 'http://127.0.0.1:' + server.address().port,
+    method: 'POST', body: [{ '{{args.field}}': '{{args.value}}' }] }, 2000))
+  const args = { field: 'key"1', value: 'line\n"two"' }
+  const pending = tool.execute(args, { signal: controller.signal })
+  const body = await Promise.race([entered.promise, pending])
+  controller.abort(marker)
   const outcome = await Promise.race([pending.then(() => 'resolved', error => error), new Promise(resolve => setTimeout(() => resolve('still-running'), 100))])
   assert.equal(outcome, marker)
+  assert.deepEqual(JSON.parse(body), [{ [args.field]: args.value }])
   await pending.catch(() => {})
 })
 
