@@ -1,4 +1,4 @@
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
@@ -7,7 +7,7 @@ import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts
 import { failureReason, assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
+import { assertModuleDirectory, assertModuleTree, createModuleStage } from './module-install.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from './module-params.ts'
@@ -80,7 +80,7 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
       if (enabledModuleIds(moduleRoot).includes(id)) throw new Error(`模块「${id}」已启用，请先停用再删除`)
       const target = assertModuleDirectory(moduleRoot, id)
       assertModuleTree(target)
-      stage = mkdtempSync(join(dirname(target), `.${id}.delete-`))
+      stage = createModuleStage(dirname(target), `.${id}.delete-`)
       const trash = join(stage, id)
       try {
         renameSync(target, trash)

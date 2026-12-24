@@ -1,5 +1,5 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, join, resolve, toNamespacedPath } from 'node:path'
 import { parseDocument, YAMLMap } from 'yaml'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { isModuleId } from '../shared/module-ids.ts'
@@ -16,6 +16,11 @@ export function setModuleDefinitionId(doc: ReturnType<typeof parseDocument>, id:
   if (previous === id) return
   if (previous !== undefined) doc.delete('variableGroup')
   doc.set('id', id)
+}
+
+export function createModuleStage(directory: string, prefix: string): string {
+  const stage = mkdtempSync(toNamespacedPath(join(directory, prefix)))
+  return join(directory, basename(stage))
 }
 
 export function modulePathExists(path: string): boolean {
