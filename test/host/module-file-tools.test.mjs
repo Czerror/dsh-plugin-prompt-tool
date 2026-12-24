@@ -544,7 +544,7 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   for (const id of ids) {
     const dir = join(moduleRoot, id)
     mkdirSync(join(dir, 'assets'), { recursive: true })
-    writeFileSync(join(dir, 'assets', 'note.md'), 'marker')
+    writeFileSync(join(dir, 'assets', 'note.md'), 'x'.repeat(8191) + 'marker')
     writeFileSync(join(dir, 'assets', 'other.md'), 'unpublished')
     writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"]]')
     writeFileSync(join(dir, 'module.yml'), definition(id, scope, 'native'))
@@ -613,6 +613,11 @@ test('模块文件工具：读三处根、缺失为空、追加文本与 JSON �
   assert.deepEqual(await append.execute({ moduleId: 'alice', path: 'memory.md', content: '   ' }, {}), { appended: false, path: 'memory.md' })
   assert.equal(readFileSync(join(f.dir, 'memory.md'), 'utf8'), 'UPDATED MEMORY', '空白不写')
   assert.equal(f.rebuilds(), 0, '文件操作不触发重新装配')
+
+  const { appendSoulLedger, readSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  appendSoulLedger(f.dir, { type: 'fact', text: '保存记录' }, { sessionId: 'owner' })
+  await assert.rejects(append.execute({ moduleId: 'alice', path: 'data/.soul-ledger-v2.json', content: 'x' }, {}))
+  assert.equal(readSoulLedger(f.dir).total, 1)
 })
 
 test('模块文件工具：越界、链接与非法请求拒绝，零写盘', async t => {

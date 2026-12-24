@@ -3,7 +3,7 @@ import { appendFileSync, lstatSync, renameSync, rmSync, writeFileSync } from 'no
 import { basename, dirname, join } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
-import { resolveLedgerPath } from './capability-resources.ts'
+import { resolveLedgerPath, SOUL_LEDGER_METADATA_PATH as METADATA_PATH } from './capability-resources.ts'
 import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { revisionOf as hash, canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
@@ -16,7 +16,6 @@ type SoulLedgerInput = { type: string; text?: string; '概要'?: string } & Part
 interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
 type LedgerRow = SoulLedgerEntry & { id: string }
 const originOf = (entry: SoulLedgerEntry) => entry.origin as unknown as ContinuitySource | undefined
-const METADATA_PATH = 'data/.soul-ledger-v2.json'
 interface Boundary { version: 2; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
 interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
