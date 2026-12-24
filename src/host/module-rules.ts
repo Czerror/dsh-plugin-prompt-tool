@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
 import type { Node, Scalar, YAMLMap, YAMLSeq } from 'yaml'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, validateModuleDefinitionDocument } from './module-slices.ts'
+import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, ruleWithSettings, validateModuleDefinitionDocument } from './module-slices.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
 import { record, rulesConflict, ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
@@ -150,12 +150,8 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     if (edit.previousId === null || edit.rule === null || edit.previousId !== edit.rule.id || edit.settingsChanged === true) checkSettings()
     if (edit.rule === null) { rules.splice(index, 1); ruleNodes.items.splice(index, 1); delete order[edit.previousId!]; continue }
     assertRuleFileId(edit.rule.id)
-    const replacement = structuredClone(edit.rule) as unknown as RuleDefinition
-    if (index >= 0 && edit.settingsChanged !== true) {
-      const current = rules[index]!
-      delete replacement.enabled; delete replacement.group; delete replacement.groupScope; delete replacement.exclusive
-      for (const key of ['enabled', 'group', 'groupScope', 'exclusive'] as const) if (Object.hasOwn(current, key)) Object.assign(replacement, { [key]: current[key] })
-    }
+    const submitted = structuredClone(edit.rule) as unknown as RuleDefinition
+    const replacement = index >= 0 && edit.settingsChanged !== true ? ruleWithSettings(submitted, rules[index]!) : submitted
     if (rules.some((rule, at) => at !== index && rule.id === replacement.id)) throw new ModuleWriteError(`重复规则标识：${replacement.id}`)
     if (index < 0) { rules.push(replacement); ruleNodes.items.push(snapshot.doc.createNode(replacement)) }
     else {
