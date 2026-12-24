@@ -6,6 +6,7 @@ import type { CompiledRule, CompiledRuleAction } from './compile/rule-definition
 import type { ReportOutcome } from './host-control-catalog.ts'
 import type { RuleOutcomeReport } from './rule-runtime.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
+import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { executableToolDefinition, toolStepFor, type ToolStep } from './tool-scope.ts'
 import { actionMatches, type Entry, type RuleFrame } from './conditions/evaluation.ts'
 import { bindHostDependency } from './conditions/host-dependencies.ts'
@@ -77,16 +78,15 @@ export function planReadLimits(entries: ReadEntry[], frame: ReadFrame, preview =
 export const isReadLimitsAction = (action: CompiledRuleAction): action is ReadEntry['action'] => action.kind === 'host-control' && action.capability === 'file-read-limits'
 
 export function bindReadLimitsDependencies(rule: CompiledRule, moduleId: string, entries: () => ReadEntry[], onOutcome: ReportOutcome) {
-  const controls = rule.actions.filter(isReadLimitsAction).map(action => ({ action,
-    dependent: new Set(rule.actions.filter(candidate => action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)) }))
+  const controls = rule.actions.filter(isReadLimitsAction).map(withBranchDependencies(rule.actions))
   if (controls.length === 0) return
   const available = (entry: Entry, frame: ReadFrame) => {
-    if (!controls.some(({ dependent }) => dependent.has((entry.ruleActionId ?? entry.id)!))) return true
+    if (!controls.some(({ dependent }) => dependent.has(entry.ruleActionId ?? entry.id))) return true
     const checking: RuleFrame = { ...frame, ignoreReadLimitsDependency: true, onOutcome: undefined,
       decisions: new Map(), actionDecisions: new Set(), actionOutcomes: new Map(), reminders: new Map() }
     if (!actionMatches(entry, checking)) return true
     return controls.every(({ action, dependent }) => {
-      if (!dependent.has((entry.ruleActionId ?? entry.id)!)) return true
+      if (!dependent.has(entry.ruleActionId ?? entry.id)) return true
       const context = frame.args[frame.channel === 'system-prompt/assemble' ? 1 : 0] as LimitContext | undefined
       const agent = frame.subject?.agent
       const plan = planReadLimits(entries(), frame)
