@@ -5,6 +5,7 @@ import { assertModuleId } from '../../host/module-install.ts'
 import { expandModuleSource, exportModulePackage, installModulePackage, moduleImportPreview } from '../../host/module-package.ts'
 import type { ModuleExportRequest } from '../../shared/asset-transfer.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
+import { MAX_MODULE_ID_LENGTH } from '../../shared/module-ids.ts'
 import {
   readBridgeFiles,
   readImportRequestParams,
@@ -92,7 +93,7 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
       const record = tx.record
       try {
         assertModuleId(record.id)
-        if (record.id.length > 128) throw new Error('模块 ID 过长')
+        if (record.id.length > MAX_MODULE_ID_LENGTH) throw new Error('模块 ID 过长')
         if (record.mode !== undefined && record.mode !== 'definition' && record.mode !== 'zip') throw new Error('mode 必须是 definition 或 zip')
         if (record.preview !== undefined && typeof record.preview !== 'boolean') throw new Error('preview 必须是布尔值')
         if (record.expectedRevision !== undefined && (typeof record.expectedRevision !== 'string' || !SHA256_HEX_RE.test(record.expectedRevision))) throw new Error('expectedRevision 必须是 SHA-256 摘要')

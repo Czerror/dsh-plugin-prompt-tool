@@ -21,7 +21,7 @@ import { createAssetSources } from '../host/asset-sources.ts'
 import { storageRoot } from '../host/paths.ts'
 import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
 import { ENGINE_EDITOR_GROUP_MAP, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
-import { isModuleId } from '../shared/module-ids.ts'
+import { isWorkbenchModuleId, MAX_MODULE_ID_LENGTH } from '../shared/module-ids.ts'
 import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 import {
   bridgeTransaction,
@@ -91,7 +91,7 @@ export function readImportRequestParams(record: Record<string, unknown>):
   if ((record.files === undefined) === (record.sourceId === undefined)) return { ok: false, message: 'files 与 sourceId 必须且只能提供一个' }
   if (record.sourceId !== undefined && (typeof record.sourceId !== 'string' || !/^[0-9a-f-]{36}$/i.test(record.sourceId))) return { ok: false, message: 'sourceId 必须是有效上传来源标识' }
   if (record.overwrite !== undefined && typeof record.overwrite !== 'boolean') return { ok: false, message: 'overwrite 必须是布尔值' }
-  if (record.targetId !== undefined && (typeof record.targetId !== 'string' || record.targetId.length > 128 || !isModuleId(record.targetId))) return { ok: false, message: 'targetId 必须是合法小写模块 ID（最多 128 字符）' }
+  if (record.targetId !== undefined && !isWorkbenchModuleId(record.targetId)) return { ok: false, message: `targetId 必须是合法小写模块 ID（最多 ${MAX_MODULE_ID_LENGTH} 字符）` }
   if (record.targetName !== undefined && (typeof record.targetName !== 'string' || record.targetName.trim().length === 0 || record.targetName.length > 256)) return { ok: false, message: 'targetName 必须是 1–256 字符的非空字符串' }
   const kinds: ImportKind[] = ['native-preset', 'native-character', 'st-preset', 'st-character', 'world-book']
   if (record.sourceKind !== undefined && !kinds.includes(record.sourceKind as ImportKind)) return { ok: false, message: 'sourceKind 不是支持的内容类型' }
@@ -242,7 +242,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
         tx.write(400, {
           ok: false,
           code: MODULE_IDENTITY_INVALID,
-          message: `请求头 ${EDIT_TARGET_HEADER} 的模块身份形状非法：只接受小写字母或数字开头、小写字母/数字/连字符组成、长度不超过 64 的模块 id`,
+          message: `请求头 ${EDIT_TARGET_HEADER} 的模块身份形状非法：只接受小写字母或数字开头、小写字母/数字/连字符组成、长度不超过 ${MAX_MODULE_ID_LENGTH} 的模块 id`,
         })
         return
       }
