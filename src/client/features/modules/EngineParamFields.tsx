@@ -87,7 +87,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     const reason = validateEngineParamValues({ [param]: current })[0]?.message
     if (reason !== undefined) { writeDraft({ source: String(current ?? ''), text: String(current ?? ''), error: reason }); return }
     if (definition.kind === 'string-list' && error !== undefined) writeDraft(undefined)
-    void (isGlobal ? store.persistGlobalParams() : store.persistParamOverrides(subject.moduleId))
+    void (isGlobal ? store.persistGlobalParams(param) : store.persistParamOverrides(subject.moduleId, param))
   }
   const patch = (next: unknown): void => {
     if (isGlobal) store.setGlobalParam(param, next)

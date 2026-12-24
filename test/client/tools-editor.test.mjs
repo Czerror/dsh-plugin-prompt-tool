@@ -1,5 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
+import { bridgeCall } from '../../src/client/data/bridge-client.ts'
+import { createPromptToolStore } from '../../src/client/data/use-prompt-tool-store.ts'
 import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
 import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
@@ -11,6 +16,52 @@ import { createMask } from '../../src/engine/actions/shared.ts'
 import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.ts'
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
+
+async function editorBridge(context) {
+  const { moduleRoot } = isolatedHome('pt-editor-')
+  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const id = 'example', dir = join(moduleRoot, id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['tool-git-bash'] }))
+  restoreModuleRules(dir)
+  const { ctx, handlers } = makeHostContext({ effect: run => context.after(run()) })
+  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), moduleDirectory: subject => subject === id ? dir : '' })
+  context.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
+    const res = fakeRes()
+    await handlers.get(path)(fakeReq({ raw: body, headers }), res)
+    return new Response(res.body, { status: res.status })
+  })
+  return id
+}
+
+test('排队的参数只提交已确认字段，覆盖导入识别排队写入和后续草稿', async context => {
+  const id = await editorBridge(context)
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace()
+  const store = owner.getSnapshot()
+  context.after(store.openParams(id))
+  await new Promise(resolve => setImmediate(resolve))
+  const gate = Promise.withResolvers()
+  void store.enqueueRuleTask(() => gate.promise)
+  store.setModuleParam(id, 'gitBashEnabled', false)
+  const pending = store.persistParamOverrides(id, 'gitBashEnabled')
+  store.setModuleParam(id, 'gitBashEnabled', true)
+  assert.equal(poolDirty(store.editorDrafts, id), true)
+  store.setModuleParam(id, 'gitBashEnabled', false)
+  store.setModuleParam(id, 'gitBashExecutable', 'partial')
+  gate.resolve()
+  await pending
+  const result = await bridgeCall(t, 'paramOverrides', {}, id)
+  assert.deepEqual(result.value.overrides, { gitBashEnabled: false })
+  assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'partial')
+  assert.equal(poolDirty(store.editorDrafts, id), true)
+  assert.equal(poolDirty(store.editorDrafts, 'other'), false)
+  store.setModuleParam(id, 'gitBashExecutable', 'complete')
+  await store.persistParamOverrides(id, 'gitBashExecutable')
+  assert.equal(poolDirty(store.editorDrafts, id), false)
+})
 
 test('移除保留限制须解除依赖，空保留名单仍限权，移除后继续执行排除名单', () => {
   const action = { id: 'gate', kind: 'tool-visibility', allow: [], deny: ['read'], extension: 1 }
@@ -239,6 +290,29 @@ test('tools owner：发布重试只发 refreshOnly，不重写工具定义', asy
   assert.equal(result.ok, true)
   assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a', refreshOnly: true })
   assert.equal(h.draft.publicationPending, false)
+})
+
+test('工具保存冲突先重读并保留本地，确认采用磁盘版本后才允许新写入', async context => {
+  const id = await editorBridge(context)
+  const request = body => bridgeCall(t, 'customTools', { ...body, expectedModuleId: id }, id)
+  const original = tool('original', { description: 'sample', output: { schema: { type: 'object', additionalProperties: true } }, execute: { kind: 'shell', command: 'echo example' } })
+  const initial = await request({ customTools: [original] })
+  assert.ok(initial.ok, initial.message)
+  const draft = draftOf(id)
+  const editor = createToolsEditor(id, draft, { reader: { load: request }, request, isCurrent: () => true, changed() {} })
+  assert.ok(await editor.load(), draft.error)
+  editor.applyPatch(0, { description: 'mine' })
+  const other = { ...original, name: 'other' }
+  const changed = await request({ expectedRevision: draft.revision, customTools: [other] })
+  assert.ok(changed.ok, changed.message)
+  assert.equal((await editor.save()).code, 'custom-tools-conflict')
+  assert.equal(draft.tools[0].description, 'mine')
+  assert.deepEqual(draft.remote?.tools, [other])
+  assert.equal(await editor.save(), undefined)
+  editor.useRemote()
+  editor.applyPatch(0, { description: 'updated' })
+  assert.equal((await editor.save()).ok, true)
+  assert.deepEqual((await request()).value.customTools, [{ ...other, description: 'updated' }])
 })
 
 test('tools owner：保存与发布重试跨视图完成，读取与模板不抢提交序号', async () => {

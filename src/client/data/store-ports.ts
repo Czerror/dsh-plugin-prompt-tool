@@ -32,11 +32,11 @@ export interface ParamsPort {
   moduleParamsOf: (moduleId: string) => ParamSnapshot
   openParams: (moduleId?: string) => () => void
   setModuleParam: (moduleId: string, key: SharedParamKey, value: unknown) => void
-  persistParamOverrides: (moduleId: string) => Promise<void>
+  persistParamOverrides: (moduleId: string, key: SharedParamKey) => Promise<void>
   globalParams: ParamSnapshot
   globalParamsLoaded: boolean
   setGlobalParam: (key: SharedParamKey, value: unknown) => void
-  persistGlobalParams: () => Promise<void>
+  persistGlobalParams: (key: SharedParamKey) => Promise<void>
   publicationOf: (scope: 'module' | 'global', moduleId?: string) => { pending: boolean; error?: string }
   retryParamPublication: (scope: 'module' | 'global', moduleId?: string) => Promise<void>
 }

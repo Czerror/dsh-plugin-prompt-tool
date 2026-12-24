@@ -1,5 +1,6 @@
 import { deepEqual } from './dirty-state.ts'
 import type { DraftPublication } from './resource-track.ts'
+import type { ParamSnapshot } from './param-overrides.ts'
 import { rulesDirty, type RulesDraft } from './rule-drafts.ts'
 import { variablesDirty, type VariablesDraft } from './module-variables.ts'
 import { CapabilityEditor } from './capability-editor.ts'
@@ -10,12 +11,24 @@ export interface FieldDraft {
   error: string
 }
 
+export interface ParamEntry extends DraftPublication {
+  values: ParamSnapshot
+  baseline: ParamSnapshot
+  loaded: boolean
+  pending: number
+}
+
+export function paramsDirty(entry: ParamEntry): boolean {
+  return entry.pending > 0 || !deepEqual(entry.values, entry.baseline)
+}
+
 export const cleared = <T,>(fields: Map<string, T>, prefix: string): void => { for (const key of fields.keys()) if (key === prefix || key.startsWith(prefix + ':')) fields.delete(key) }
 
 export type ToolDraft = Record<string, unknown>
 
 export interface ToolsEditorDraft extends DraftPublication {
   revision?: string
+  remote?: { tools: ToolDraft[]; revision?: string } | null
   replaced?: boolean
   refresh?: () => void
   tools: Record<string, unknown>[]
@@ -39,6 +52,7 @@ export function capabilityEditor(drafts: WorkspaceDrafts, moduleId: string): Cap
 }
 
 export interface WorkspaceDrafts {
+  params: Map<string, ParamEntry>
   capabilities: Map<string, CapabilityEditor>
   rules: Map<string, RulesDraft>
   tools: Map<string, ToolsEditorDraft>
@@ -48,12 +62,12 @@ export interface WorkspaceDrafts {
 }
 
 export function createWorkspaceDrafts(): WorkspaceDrafts {
-  return { rules: new Map(), tools: new Map(), capabilities: new Map(),
+  return { params: new Map(), rules: new Map(), tools: new Map(), capabilities: new Map(),
     variables: new Map(), fields: new Map(), expanded: new Map() }
 }
 
 export function toolsDirty(tools: ToolsEditorDraft): boolean {
-  return tools.saving || !deepEqual(tools.tools, tools.saved)
+  return tools.saving || tools.remote !== undefined || !deepEqual(tools.tools, tools.saved)
     || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)
 }
 
@@ -62,7 +76,9 @@ export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {
   const rules = drafts.rules.get(moduleId)
   const tools = drafts.tools.get(moduleId)
   const capabilities = drafts.capabilities.get(moduleId)
+  const params = drafts.params.get(moduleId)
   return capabilities?.draft !== undefined || capabilities?.writing !== undefined
+    || (params !== undefined && paramsDirty(params))
     || (rules !== undefined && (rules.busy === 'save' || rules.pending !== undefined || rulesDirty(rules)))
     || (tools !== undefined && toolsDirty(tools))
     || [...drafts.variables].some(([key, draft]) => owner(key) && variablesDirty(draft))

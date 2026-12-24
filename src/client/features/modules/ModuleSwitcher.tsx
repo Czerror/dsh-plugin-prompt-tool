@@ -374,7 +374,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
             <span data-hint-text>{name}</span>
           </button>
           <div className={css.switchLabel}>
-            <Switch checked={enabled} disabled={blocked || enableState.busy || enableState.refreshFailed}
+            <Switch checked={enabled} disabled={(!enabled && blocked) || enableState.busy || enableState.refreshFailed}
               label={t('rules.moduleSwitchLabel', { name })} onChange={next => void setModuleEnabled(module.id, next)} />
           </div>
         </div>
