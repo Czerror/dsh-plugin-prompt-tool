@@ -1,6 +1,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import { parseDocument } from 'yaml'
+import { MAX_MODULE_ID_LENGTH, suffixedModuleId } from '../shared/module-ids.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from './asset-path.ts'
@@ -33,7 +34,7 @@ function stale(): never { throw new AssetTransferError('module-preview-stale', '
 
 function assertTransferId(id: string): void {
   assertModuleId(id)
-  if (id.length > 128) throw new Error('预设 id 过长')
+  if (id.length > MAX_MODULE_ID_LENGTH) throw new Error('预设 id 过长')
 }
 
 function ownedFile(path: string): boolean {
@@ -116,7 +117,7 @@ function targetId(root: string, wanted: string, request: AssetImportRequest): st
   assertTransferId(wanted)
   if (request.targetId !== undefined || request.overwrite) return wanted
   let id = wanted
-  for (let n = 1; existsSync(join(root, id)); n++) id = `${wanted}-copy${n === 1 ? '' : '-' + n}`
+  for (let n = 1; existsSync(join(root, id)); n++) id = suffixedModuleId(wanted, n === 1 ? '-copy' : `-copy-${n}`)
   return id
 }
 

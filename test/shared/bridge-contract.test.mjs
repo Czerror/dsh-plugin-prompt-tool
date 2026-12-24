@@ -91,6 +91,32 @@ async function scanEveryBridgePath(makeRequest) {
   return seen
 }
 
+test('导入上限内的模块及重名副本都能通过工作台读取规则', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
+  const handlers = register({ moduleDirectory: id => resolveRequestedModuleDir(userModulesDir(), id) })
+  const call = async (endpoint, body, subject, status = 200) => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body, headers: subject ? { 'x-module-id': subject } : {} }), res)
+    assert.equal(res.status, status, res.body)
+    return JSON.parse(res.body).value
+  }
+  const targetId = 'a'.repeat(128)
+  const files = [{ path: 'module.yml', content: 'id: sample\nname: Sample\nmodules: []\nrules: []\n' }]
+  const { sourceDigest, previewRevision } = await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId, preview: true })
+  const { id } = await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId, expectedSourceDigest: sourceDigest, expectedPreviewRevision: previewRevision })
+  assert.equal(id, targetId)
+  const ids = new Set([id])
+  for (let i = 0; i < 2; i++) ids.add((await call(BRIDGE_ENDPOINTS.moduleDuplicate, { id })).id)
+  assert.equal(ids.size, 3)
+  for (const subject of ids) {
+    const rules = await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: subject }, subject)
+    assert.deepEqual(rules.rules, [])
+  }
+  await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId: id + 'a', preview: true }, undefined, 400)
+  await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: id + 'a' }, id + 'a', 400)
+})
+
 test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', async () => {
   let handled = 0
   const oversized = Buffer.alloc(MAX_BRIDGE_BODY_BYTES + 1, 0x20)

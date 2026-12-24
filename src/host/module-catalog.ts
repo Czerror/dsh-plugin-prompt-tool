@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
-import { isModuleId } from '../shared/module-ids.ts'
+import { isModuleId, suffixedModuleId } from '../shared/module-ids.ts'
 import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
@@ -148,7 +148,7 @@ function nextModuleDirId(id: string, root: string, autoSuffix: boolean): { ok: t
   if (free(id)) return { ok: true, id }
   if (!autoSuffix) return { ok: false, message: `用户目录已存在同名预设 ${id}，请先删除再新建` }
   for (let suffix = 2; ; suffix++) {
-    const candidate = `${id}-${suffix}`
+    const candidate = suffixedModuleId(id, `-${suffix}`)
     if (free(candidate)) return { ok: true, id: candidate }
   }
 }
@@ -202,11 +202,9 @@ export function duplicateUserModule(id: string, moduleRoot = userModulesDir(), w
     assertModuleId(id)
     const root = resolve(moduleRoot)
     const source = assertModuleDirectory(root, id)
-    let targetId = `${id}-copy`
-    let target = join(root, targetId)
-    for (let suffix = 2; modulePathExists(target); suffix++) {
-      targetId = `${id}-copy${suffix}`
-      target = join(root, targetId)
+    let targetId = suffixedModuleId(id, '-copy')
+    for (let suffix = 2; modulePathExists(join(root, targetId)); suffix++) {
+      targetId = suffixedModuleId(id, `-copy${suffix}`)
     }
     copyModuleDirectory(source, root, targetId, warn)
     return { ok: true, id: targetId }
