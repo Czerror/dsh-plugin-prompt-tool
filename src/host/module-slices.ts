@@ -1,4 +1,4 @@
-import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { lstatSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageModulesDir } from './module-dirs.ts'
@@ -13,7 +13,7 @@ import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 export function nextModuleConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   try { return nextConfigSequence(current, reserved) } catch (error) { throw new ModuleWriteError(failureReason(error)) }
 }
-import { assertModuleId, assertModuleDefinitionSource, assertNoModuleLinks, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
+import { assertModuleId, assertModuleDefinitionSource, assertNoModuleLinks, createModuleStage, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { recoverMissingRules, swapModuleRules } from './module-install-transaction.ts'
 import { failureReason, rulesConflict,
   assertPlain, assertUnownedUnchanged, canonicalDirectory, initializeNamedModuleFiles, ModuleWriteError, namedRuleFileStamp,
@@ -397,7 +397,7 @@ export function restoreModuleRules(directory: string): void {
     const { text } = readDefinitionText(dir)
     const snapshot = snapshotFromText(dir, text)
     const files = moduleFiles(snapshot)
-    const stage = mkdtempSync(join(dir, '.rules-recovery-'))
+    const stage = createModuleStage(dir, '.rules-recovery-')
     try {
       initializeNamedModuleFiles(stage, files)
       if (moduleDirectoryIdentity(dir) !== identity) throw sourceConflict()
