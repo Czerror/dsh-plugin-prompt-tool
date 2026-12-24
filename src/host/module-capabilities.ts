@@ -8,6 +8,7 @@ import { failureReason, assertUnownedUnchanged, ModuleWriteError, withModuleLock
 import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
+import { enabledModuleIds } from './config-store.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { moduleSpecFromSnapshot } from './module-spec.ts'
@@ -76,6 +77,7 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
   let backupPath: string | undefined
   try {
     withModuleLock(dirname(moduleRoot), 'config', () => withModuleLock(moduleRoot, id, () => {
+      if (enabledModuleIds(moduleRoot).includes(id)) throw new Error(`模块「${id}」已启用，请先停用再删除`)
       const target = assertModuleDirectory(moduleRoot, id)
       assertModuleTree(target)
       stage = mkdtempSync(join(dirname(target), `.${id}.delete-`))

@@ -49,14 +49,14 @@ function shareableFile(path: string): boolean {
 }
 
 type PackageFile = { path: string; bytes: Buffer }
-function packageTemplate(files: readonly PackageFile[]): (file: unknown) => unknown {
+function packageTemplate(files: readonly PackageFile[]) {
   const entries = new Map(files.map(file => [file.path, file.bytes]))
-  return (file: unknown): unknown => {
+  return (file: unknown, path?: string): unknown => {
     if (file === undefined || file === '') return undefined
     if (typeof file !== 'string') throw new Error('templateFile 必须是字符串')
-    const path = posix.normalize(file)
-    if (file.includes('\\') || file.includes(':') || posix.isAbsolute(path) || path === '..' || path.startsWith('../')
-      || path === 'rules' || path.startsWith('rules/')) throw new Error('非法或外部模板资源：' + file)
+    const rawPath = posix.normalize(file)
+    if (!path || file.includes('\\') || file.includes(':') || posix.isAbsolute(rawPath) || rawPath === '..' || rawPath.startsWith('../')
+      || rawPath === 'rules' || rawPath.startsWith('rules/')) throw new Error('非法或外部模板资源：' + file)
     assertSafeRelativePath(path)
     const bytes = entries.get(path)
     if (bytes === undefined) throw new Error('缺失模板资源：' + path)
@@ -133,7 +133,7 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
     files: [{ path: 'source', content: sourceDigest }, { path: 'choices', content: JSON.stringify([id, request.targetName ?? '', request.overwrite === true, request.sourceKind ?? null]) },
       { path: 'builtin-assets', content: JSON.stringify(builtinFiles.map(file => [file.path, sha(file.bytes)])) }],
     ...(request.promptOrderCharacterId === undefined ? {} : { orderCharacterId: request.promptOrderCharacterId }),
-    converter: 'asset-import/1',
+    converter: 'asset-import/2',
     target: { kind: 'module-package', targetId: id, targetVersion, ownerModule: root },
   })
 }
@@ -195,7 +195,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
           for (const entry of readdirSync(target)) {
             if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isModuleRuntimeArtifact(entry)) continue
-            if (!preserveTree && entry !== 'data') continue
+            if (!preserveTree && entry.toLowerCase() !== 'data') continue
             const path = join(target, entry)
             assertModuleTree(path)
             cpSync(path, join(candidate, entry), { recursive: true })
@@ -204,8 +204,8 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
           const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
           mkdirSync(dirname(path), { recursive: true })
-          if (file.path === 'memory.md' && existsSync(path)) continue
-          if (file.path.startsWith('data/') && existsSync(path)) continue
+          const key = file.path.toLowerCase()
+          if ((key === 'memory.md' || key.startsWith('data/')) && existsSync(path)) continue
           writeFileSync(path, decodeAssetFile(file))
         }
         const doc = preview.prepared.doc.clone()

@@ -99,6 +99,7 @@ export function buildModuleCandidate(
     assertModuleDefinitionCurrent(snapshot)
     return parseDocument(definition.text, { logLevel: 'silent' })
   })
+  if (!doc.has('id')) doc.set('id', basename(source))
   finalizeModuleCandidate(candidate, targetId, doc, agentsText, { ...options, builtinSource: isBuiltin ? builtin : undefined })
 }
 

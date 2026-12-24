@@ -184,7 +184,7 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   const spec = source(id, { variableGroup: 'partner,roundtrip-source', rules: [{
     ...rule('hello', 'TOP'), if: { scope: { audience: 'main' } },
     then: [...rule('hello', 'TOP').then, { id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' }],
-    else: [{ if: { scope: { audience: 'subagent' } }, then: [{ id: 'nested', kind: 'inject-text', config: { templateFile: './assets/notice.txt' } }],
+    else: [{ if: { scope: { audience: 'subagent' } }, then: [{ id: 'nested', kind: 'inject-text', config: { templateFile: './assets/%6Eotice.txt' } }],
       else: [{ id: 'fallback', kind: 'request-retry', templateFile: './assets/notice.txt' }] }],
   }] })
   writeFileSync(join(dir, 'module.yml'), '# owner comment\n' + JSON.stringify(spec))
@@ -521,7 +521,7 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
 
   const packaged = [
     { path: 'module.yml', content: JSON.stringify(source('data-keep')) },
-    { path: 'data/ledger.jsonl', content: '{"type":"packaged"}\n' },
+    { path: process.platform === 'win32' ? 'Data/ledger.jsonl' : 'data/ledger.jsonl', content: '{"type":"packaged"}\n' },
     { path: 'data/new.txt', content: 'PACKAGED NEW' },
   ]
   const overwritePreview = moduleImportPreview(moduleRoot, packaged, { targetId: 'data-keep', overwrite: true })

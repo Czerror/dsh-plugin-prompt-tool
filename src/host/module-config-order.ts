@@ -38,7 +38,7 @@ export function readConfigOrder(value: unknown): Record<string, number> {
 function readInput(root: string, moduleId: string): ModuleOrderInput {
   const dir = assertModuleDirectory(root, moduleId)
   const snapshot = loadModuleDefinition(dir)
-  const saved = readConfigOrder(snapshot.source.configOrder)
+  const saved = Object.assign(readConfigOrder(snapshot.source.configOrder), snapshot.configOrder)
   const cards = snapshot.rules
   const seen = new Set<string>()
   const entries = cards.map((card, index): ModuleConfigOrderEntry => {

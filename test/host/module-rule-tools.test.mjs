@@ -77,7 +77,7 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   const file = join(rules, 'mixed.yml')
   mkdirSync(rules, { recursive: true })
   writeFileSync(file, new Document(original).toString())
-  writeFileSync(join(rules, '_settings.yml'), 'module:\n  id: named-source\n  modules: []\nrules:\n  mixed:\n    order: 40\n')
+  writeFileSync(join(rules, '_settings.yml'), 'module:\n  id: named-source\n  name: &label Old\n  description: *label\n  modules: []\nrules:\n  mixed:\n    order: 40\n')
   writeFileSync(join(rules, 'variables.yml'), '{}\n')
   const { readModuleRules, editModuleRuleContent } = await import('../../src/host/module-rules.ts')
   const { loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
@@ -85,6 +85,9 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   body.name = '外部修改'
   writeFileSync(file, new Document(body).toString() + '# 保留作者注释\n')
   const before = readModuleRules(dir)
+  const { writeModuleName } = await import('../../src/host/module-name.ts')
+  assert.throws(() => writeModuleName(dir, { name: 'New', expectedModuleId: id, expectedRevision: before.definitionRevision }), { code: 'shared-alias' })
+  assert.equal(readModuleRules(dir).definitionRevision, before.definitionRevision)
   assert.equal(before.rules[0].name, '外部修改')
   editModuleRuleContent(dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)
   assert.equal(parse(readFileSync(file, 'utf8')).name, '工作台修改')
@@ -110,10 +113,10 @@ test('批量追加和改名保持具名规则的原有顺序', async () => {
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [], rules: ['a', 'b'].map(rule) }))
   restoreModuleRules(dir)
   const save = edits => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions, edits })
-  save(['c', 'd'].map(key => ({ previousId: null, rule: rule(key) })))
-  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'b', 'c', 'd'])
+  save(['toString', 'd'].map(key => ({ previousId: null, rule: rule(key) })))
+  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'b', 'toString', 'd'])
   save([{ previousId: 'b', rule: rule('second') }])
-  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'second', 'c', 'd'])
+  assert.deepEqual(readModuleRules(dir).rules.map(item => item.id), ['a', 'second', 'toString', 'd'])
 })
 
 test('模块声明的策略目录不能让外部策略通过导入和具名规则编辑', async () => {
