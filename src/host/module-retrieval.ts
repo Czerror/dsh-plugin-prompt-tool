@@ -268,9 +268,9 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     for (const event of events) {
       if (!Number.isSafeInteger(event.seq) || event.seq < 0) throw new Error('授权会话事件身份无效')
       const content = projection.contents.get(event.seq)
-      if (content) rows.push({ seq: event.seq, content })
+      if (content) rows.push({ event, content })
     }
-    if (new Set(rows.map(row => row.seq)).size !== rows.length) throw new Error('授权会话事件身份重复')
+    if (new Set(rows.map(row => row.event.seq)).size !== rows.length) throw new Error('授权会话事件身份重复')
     if (rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.content), 0) > MAX_ASSET_BYTES) throw new Error('授权会话检索超过64 MiB上限')
     projections.set(id, projection)
     return { events, rows, session }
@@ -334,7 +334,6 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     }
     for (const id of sessionIds(scope)) {
       const { events, rows, session } = await indexSession(scope, id)
-      const bySeq = new Map(events.map(event => [event.seq, event]))
       const revision = digest(JSON.stringify(events))
       versions.push(['session', id, revision])
       revalidate.push(() => {
@@ -342,11 +341,10 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         const latestScope = scopeOf(), latest = session.snapshotEvents().filter(event => !latestScope.eventAllowed || latestScope.eventAllowed(id, event))
         if (digest(JSON.stringify(latest)) !== revision) throw new Error('时间线来源已变化，请重新查询')
       })
-      const times = new Map(events.map(event => [event.seq, event.time]))
-      for (const row of rows) {
-        for (let start = 0; start < row.content.length;) {
-          const piece = chunk(row.content, start)
-          add(referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, start + piece.length), piece, times.get(row.seq))
+      for (const { event, content } of rows) {
+        for (let start = 0; start < content.length;) {
+          const piece = chunk(content, start)
+          add(referenceOf(scope, id, event, content, start, start + piece.length), piece, event.time)
           start += piece.length
         }
       }
@@ -413,14 +411,13 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         }
       }
       for (const id of sessionIds(scope)) {
-        const { events, rows } = await indexSession(scope, id)
-        const bySeq = new Map(events.map(event => [event.seq, event]))
-        for (const row of rows) {
-          for (let start = 0; start < row.content.length;) {
-            const piece = chunk(row.content, start), end = start + piece.length
+        const { rows } = await indexSession(scope, id)
+        for (const { event, content } of rows) {
+          for (let start = 0; start < content.length;) {
+            const piece = chunk(content, start), end = start + piece.length
             const candidate = candidateFor(piece)
             if (candidate) {
-              const reference = referenceOf(scope, id, bySeq.get(row.seq)!, row.content, start, end)
+              const reference = referenceOf(scope, id, event, content, start, end)
               candidates.push({ reference, ...candidate })
             }
             start = end
