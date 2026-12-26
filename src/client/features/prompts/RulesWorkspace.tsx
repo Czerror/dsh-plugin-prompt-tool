@@ -7,8 +7,7 @@ import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule
 import { filterRuleRows, orderRuleRows, ruleModuleSettings, ruleModules, ruleRows } from '../../data/rule-list.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
 import type { RuleDiagnosticsSession, RuleDiagnosticTarget } from '../../data/rule-diagnostics-session.ts'
-import { swapConfigOrder } from '../../data/prompt-config-order.ts'
-import { canSubmitRules, hasRuleFields, invalidateRules, rulesDirty } from '../../data/rule-drafts.ts'
+import { applyRuleOrder, canSubmitRules, hasRuleFields, invalidateRules, rulesDirty } from '../../data/rule-drafts.ts'
 import { availableRuleId, copyDisabledRule } from '../../data/rule-copy.ts'
 import { instructionFileIdOf } from '../../data/prompt-config-content.ts'
 import { moduleSettingsLayers, type LayerCardView } from '../../data/layer-cards.ts'
@@ -132,15 +131,25 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     : allModules || enabledIds.has(id) || id === diagnosticTarget?.moduleId || id === pinnedModule),
   [modules, moduleFilter, allModules, enabledIds, diagnosticTarget?.moduleId, pinnedModule])
   const ownersRef = useRef<ModuleRuleEditor[]>([])
-  const order = useModuleConfigOrder(store, async () => {
-    const activeIds = new Set(ownersRef.current.map(owner => owner.moduleId))
-    for (const [id, draft] of store.editorDrafts.rules) {
-      if (enabledIds.has(id) && !activeIds.has(id) && draft.loaded) {
+  const order = useModuleConfigOrder(store, async (snapshot, changes) => {
+    const affected = changes && new Map(changes.map(change => [change.moduleId, change]))
+    const reloads: Promise<boolean>[] = []
+    for (const id of affected?.keys() ?? enabledIds) {
+      const draft = store.editorDrafts.rules.get(id)
+      if (!draft || !draft.loaded && !draft.busy) continue
+      const change = affected?.get(id)
+      if (change && applyRuleOrder(draft, change, snapshot.entries)) {
+        store.publishDrafts(id)
+        continue
+      }
+      const owner = ownersRef.current.find(owner => owner.moduleId === id)
+      if (owner && !draft.busy && !draft.pending && !draft.remote) reloads.push(owner.editor.load(true))
+      else {
         invalidateRules(draft, 'settings')
         store.publishDrafts(id)
       }
     }
-    return (await Promise.all(ownersRef.current.filter(owner => enabledIds.has(owner.moduleId)).map(owner => owner.editor.load(true)))).every(Boolean)
+    return (await Promise.all(reloads)).every(Boolean)
   })
   const recoveryIds = creationRecoveryIds ? creationRecoveryIds.slice(0, -1).split('\0') : []
   const { editors: feedbackOwners, revision } = useModuleRuleEditors(store, [...ownerIds, ...recoveryIds], t)
@@ -151,7 +160,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticKey = diagnosticEntry && diagnosticOwner && configIdentityKey({ moduleId: diagnosticOwner.moduleId, configId: diagnosticEntry.key })
   const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
-  const revisionKey = () => JSON.stringify(owners.map(({ moduleId, draft }) => [moduleId, draft.revisions?.settings, draft.orderSourceRevision]))
+  const revisionKey = () => JSON.stringify(owners.map(({ moduleId, draft }) => [moduleId, draft.orderSourceRevision ?? draft.revisions?.settings]))
   const awaitingFirstRead = owners.some(({ draft }) => !draft.loaded && !draft.revisions && !draft.pending
     && !draft.retryCreate && draft.retry !== 'read' && draft.busy !== 'save')
   const revisions = awaitingFirstRead ? null : revisionKey()
@@ -180,13 +189,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   useEffect(() => {
     if (store.meta.layers.length) void order.load(enabledModuleKey, revisions, store.moduleContentRevision)
   }, [revisions, enabledModuleKey, store.meta.layers.length, store.moduleContentRevision, order.load])
-  const saveOrder = async (sourceId: string, targetId: string): Promise<boolean> => {
-    const cards = order.configs
-    if (sortDisabled || order.snapshot === undefined || orderBlocked()) return false
-    const next = swapConfigOrder(cards, sourceId, targetId)
-    if (next === cards) return false
-    return order.save(next)
-  }
   const rowSelection = showList && !pinnedModule ? undefined : selection
   const { rows, ruleNames } = useMemo(() => ruleRows(owners, showList, pinnedModule, rowSelection),
     [owners, revision, showList, pinnedModule, rowSelection])
@@ -219,10 +221,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         aria-disabled={unavailable} tabIndex={unavailable ? -1 : undefined}
         onClick={event => {
           event.stopPropagation()
-          if (unavailable) return
+          if (unavailable || orderBlocked()) return
           const trigger = event.currentTarget
           setOrderFeedback('')
-          void saveOrder(identity, configIdentityKey(target)).then(saved => {
+          void order.move(entry, target).then(saved => {
             if (saved) setOrderFeedback(t('rules.orderSaved', { id }))
             requestAnimationFrame(() => { if (document.activeElement === document.body) trigger.focus({ preventScroll: true }) })
           })

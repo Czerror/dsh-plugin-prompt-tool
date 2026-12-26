@@ -4,17 +4,18 @@ import { cloneBuiltinModule, duplicateUserModule, openModuleLocation } from '../
 import { removeUserModule } from '../../host/module-capabilities.ts'
 import { moduleDirExists, userModulesDir } from '../../host/module-dirs.ts'
 import { appendModuleConfigOrder, readModuleConfigOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
+import { moveModuleConfig } from '../../host/module-order-move.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { enabledModuleIds, setModuleEnabled } from '../../host/config-store.ts'
-import type { ModuleConfigIdentity } from '../../shared/module-config-order.ts'
+import type { ModuleConfigIdentity, ModuleConfigMove } from '../../shared/module-config-order.ts'
 import { readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
 import { SHA256_HEX_RE } from '../bridge-request-shape.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
-  'deps' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
+  'deps' | 'moduleOrderQueue' | 'ruleEdits' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
 
 export function lifecycleRoutes(runtime: LifecycleRuntime) {
   return {
@@ -184,7 +185,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
     moduleConfigOrder: async (tx) => {
       const body = tx.record
       if (body.refreshOnly === true) {
-        if (body.entries !== undefined || body.expectedRevision !== undefined) {
+        if (body.entries !== undefined || body.move !== undefined || body.expectedRevision !== undefined) {
           tx.write(400, { ok: false, code: 'module-config-order-invalid', message: 'refreshOnly 不能与排序写入混用' })
           return
         }
@@ -195,16 +196,19 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         const moduleId = typeof body.moduleId === 'string' ? body.moduleId : undefined
         const run = runtime.moduleOrderQueue.run(async () => {
           const publication = await runtime.runOverridesChange()
-          tx.write(200, { ok: true, value: { ...readModuleConfigOrder(userModulesDir(), moduleId), ...publication } })
+          tx.write(200, { ok: true, value: { ...readModuleConfigOrder(userModulesDir(), moduleId, runtime.ruleEdits), ...publication } })
         })
         await run
         return
       }
-      const writing = body.entries !== undefined || body.expectedRevision !== undefined
+      const items = body.move ?? body.entries
+      const writing = body.entries !== undefined || body.move !== undefined || body.expectedRevision !== undefined
       if ((body.moduleId !== undefined && (typeof body.moduleId !== 'string' || readEditTarget(body.moduleId) !== body.moduleId))
+        || (body.move !== undefined && (body.entries !== undefined || body.moduleId !== undefined || body.refreshOnly !== undefined
+          || !Array.isArray(body.move) || body.move.length !== 2))
         || (writing && (typeof body.expectedRevision !== 'string' || !SHA256_HEX_RE.test(body.expectedRevision)
-          || !Array.isArray(body.entries)
-          || body.entries.some((entry) => !isRecord(entry)
+          || !Array.isArray(items)
+          || items.some((entry) => !isRecord(entry)
           || Object.keys(entry).some((key) => key !== 'moduleId' && key !== 'configId')
           || typeof entry.moduleId !== 'string' || readEditTarget(entry.moduleId) !== entry.moduleId
           || typeof entry.configId !== 'string' || entry.configId.length === 0 || entry.configId.length > 256)))) {
@@ -214,15 +218,19 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
       const run = runtime.moduleOrderQueue.run(async () => {
         try {
           const moduleId = body.moduleId as string | undefined
+          const root = userModulesDir()
+          const move = body.move as ModuleConfigMove | undefined
+          const expected = body.expectedRevision as string
+          const patch = move && moveModuleConfig(root, expected, move, runtime.ruleEdits)
+          const saved = writing && !patch
+            ? saveModuleConfigOrder(root, expected, move ? { tiedMove: move } : items as ModuleConfigIdentity[], moduleId)
+            : undefined
           let publication: PublicationFields = published()
-          if (writing) {
-            const changedIds = saveModuleConfigOrder(userModulesDir(), body.expectedRevision as string, body.entries as ModuleConfigIdentity[], moduleId)
-            for (const id of changedIds) {
-              publication = await runtime.schedulePublication(id)
-              if (publication.publicationPending) break
-            }
+          for (const id of patch?.changes.map(change => change.moduleId) ?? saved?.changedIds ?? []) {
+            publication = await runtime.schedulePublication(id)
+            if (publication.publicationPending) break
           }
-          const snapshot = readModuleConfigOrder(userModulesDir(), moduleId)
+          const snapshot = patch ?? readModuleConfigOrder(root, moduleId, runtime.ruleEdits, saved?.previous)
           tx.write(200, { ok: true, value: writing ? { ...snapshot, ...publication } : snapshot })
         } catch (error) {
           runtime.writeModuleOrderError(tx.write, error)

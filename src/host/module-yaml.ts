@@ -244,8 +244,15 @@ function capabilityIndices(before: unknown[], after: unknown[]) {
 function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, before: unknown, after: unknown): unknown {
   if (isDeepStrictEqual(before, after)) return node
   if (isMap(node) && record(before) && record(after)) {
-    for (const key of Object.keys(before)) if (!Object.hasOwn(after, key)) node.delete(key)
-    for (const [key, child] of Object.entries(after)) node.set(key, reconcileYaml(doc, node.get(key, true), before[key], child))
+    const remaining = new Set(Object.keys(after))
+    node.items = node.items.filter(pair => {
+      const key = isScalar(pair.key) ? String(pair.key.value ?? '') : pair.key
+      if (typeof key !== 'string') return true
+      if (!remaining.delete(key)) return !Object.hasOwn(before, key)
+      pair.value = reconcileYaml(doc, pair.value, before[key], after[key])
+      return true
+    })
+    for (const key of remaining) node.items.push(doc.createPair(key, after[key]))
     return node
   }
   if (isSeq(node) && Array.isArray(before) && Array.isArray(after)) {
@@ -277,10 +284,10 @@ function reconcileYaml(doc: ModuleDefinitionSnapshot['doc'], node: unknown, befo
   return replacement
 }
 
-export function reconcileNamedRuleDocument(original: NamedYaml, value: unknown): string {
+export function reconcileNamedRuleDocument(original: NamedYaml, value: unknown) {
   const doc = original.doc.clone()
   reconcileYaml(doc, doc.contents, original.value, value)
-  return serializeWithoutSharedAlias(doc, value, '保存会改变 YAML 共享引用')
+  return { doc, value, text: serializeWithoutSharedAlias(doc, value, '保存会改变 YAML 共享引用') }
 }
 
 export function planNamedUpdates(documents: NamedDocuments, source: Record<string, unknown>, projected: Projection,
@@ -300,11 +307,11 @@ export function planNamedUpdates(documents: NamedDocuments, source: Record<strin
   for (const body of projected.contents) {
     const original = documents.bodies.get(renamed.get(body.id) ?? body.id)
     if (!original || !isDeepStrictEqual(original.content, body)) {
-      updates.set(body.id + '.yml', original ? reconcileNamedRuleDocument(original, body) : yaml(body))
+      updates.set(body.id + '.yml', original ? reconcileNamedRuleDocument(original, body).text : yaml(body))
     }
   }
   if (!isDeepStrictEqual(documents.variables.value, projected.variables)) {
-    updates.set(RULES_VARIABLES_FILE, reconcileNamedRuleDocument(documents.variables, projected.variables))
+    updates.set(RULES_VARIABLES_FILE, reconcileNamedRuleDocument(documents.variables, projected.variables).text)
   }
   if (!isDeepStrictEqual(ids, currentIds) || !isDeepStrictEqual(documents.settings.value, stateValue)) {
     const doc = documents.settings.doc.clone()

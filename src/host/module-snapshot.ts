@@ -178,10 +178,20 @@ function readNamedRuleSettings(dir: string, verifyBytes = false): NamedSettings 
     cached.stamp = stamp
     return cached.settings
   }
+  return rememberSettings(dir, stamp, yaml)
+}
+
+function rememberSettings(dir: string, stamp: string, yaml: NamedYaml): NamedSettings {
   const settings = parseNamedSettings(yaml, basename(dir))
-  if (!cached && settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
+  if (!settingsCache.has(dir) && settingsCache.size >= 32) settingsCache.delete(settingsCache.keys().next().value!)
   settingsCache.set(dir, { stamp, settings })
   return settings
+}
+
+export function confirmWrittenSettings(dir: string, yaml: NamedYaml): NamedSettings {
+  const stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE)
+  if (revisionOf(readNamedRuleBytes(namedRulesDirectory(dir), RULES_SETTINGS_FILE)) !== yaml.textRevision) throw sourceConflict()
+  return rememberSettings(dir, stamp, yaml)
 }
 
 function parseNamedSettings(yaml: NamedYaml, moduleId: string): NamedSettings {

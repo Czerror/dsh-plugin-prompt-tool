@@ -63,10 +63,11 @@ test('排序在旧读取期间收到失效后补读，冲突重读完成前阻�
   assert.equal(order.state.snapshot.revision, (await bridgeCall(t, 'moduleConfigOrder')).value.revision)
   await reverse()
   hold = Promise.withResolvers()
-  const saving = order.save(order.state.configs.toReversed())
+  const [target, source] = order.state.snapshot.entries
+  const saving = order.move(source, target)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(order.state.busy, true)
-  assert.equal(await order.save(order.state.configs.toReversed()), false)
+  assert.equal(await order.move(source, target), false)
   hold.resolve()
   assert.equal(await saving, false)
   assert.equal(order.state.busy, false)
@@ -95,6 +96,31 @@ test('改名后可直接移动规则，插入点变化仍拒绝旧排序', async
   assert.deepEqual(moved.value.entries.map(entry => entry.name), ['beta', 'renamed'])
   await edit({ id: 'beta', then: [{ id: 'text', kind: 'inject-text', config: { text: 'beta', position: 'before-all' } }] })
   assert.equal((await reverse(moved.value)).code, 'module-config-order-conflict')
+})
+
+test('移动优先占用邻位，越过首位时只交换双方序号并拒绝旧版本', async context => {
+  const ids = ['left', 'right']
+  const rules = ['first', 'last'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
+  await editorBridge(context, { ids, definition: { modules: ['rule-engine'], rules } })
+  for (const id of ids) assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok)
+  const read = async () => (await bridgeCall(t, 'moduleConfigOrder')).value
+  const initial = await read()
+  const [first, last, source, untouched] = initial.entries
+  const up = (expectedRevision, target) => bridgeCall(t, 'moduleConfigOrder', {
+    expectedRevision, move: [source, target].map(({ moduleId, configId }) => ({ moduleId, configId })),
+  })
+  const gap = await up(initial.revision, last)
+  assert.ok(gap.ok, gap.message)
+  const moved = { ...source, sequence: last.sequence - 1 }
+  assert.deepEqual(gap.value.moved, [moved])
+  assert.deepEqual(await read(), { revision: gap.value.revision, entries: [first, moved, last, untouched] })
+  assert.equal((await up(initial.revision, first)).code, 'module-config-order-conflict')
+  const swap = await up(gap.value.revision, first)
+  assert.ok(swap.ok, swap.message)
+  assert.equal(swap.value.changes.length, 2)
+  assert.deepEqual(await read(), { revision: swap.value.revision, entries: [
+    { ...source, sequence: first.sequence }, { ...first, sequence: moved.sequence }, last, untouched,
+  ] })
 })
 
 test('全局变量提交使其他模块的干净副本更新，保留未提交副本和冲突检查', async context => {

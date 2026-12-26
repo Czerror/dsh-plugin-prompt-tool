@@ -32,7 +32,7 @@ const BRIDGE_REQUEST_FIELDS = {
   moduleOpen: { fields: ['id'] },
   moduleName: { fields: ['name', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   moduleEnable: { fields: ['id', 'enabled', 'refreshOnly'] },
-  moduleConfigOrder: { fields: ['moduleId', 'entries', 'expectedRevision', 'refreshOnly'] },
+  moduleConfigOrder: { fields: ['moduleId', 'entries', 'move', 'expectedRevision', 'refreshOnly'] },
   moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   toolCatalog: { fields: ['sessionId'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },

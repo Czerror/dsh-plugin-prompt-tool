@@ -1,6 +1,6 @@
 import type { CompactRulesSnapshot, RuleDefinition, RuleEdit, RuleRevisions, RulesRequest, RulesSnapshot } from '../../shared/rules.ts'
 import { RULE_SETTING_KEYS } from '../../shared/rules.ts'
-import { ruleOrderFields } from '../../shared/module-config-order.ts'
+import { ruleOrderFields, type ModuleConfigOrderEntry, type ModuleConfigOrderPatch } from '../../shared/module-config-order.ts'
 import type { BridgeResult } from './bridge-client.ts'
 import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
@@ -100,12 +100,27 @@ export const canSubmitRules = (draft: RulesDraft, key?: string): draft is RulesD
   draft.loaded && draft.busy === undefined && draft.remote === undefined && draft.pending === undefined && draft.retry !== 'read'
   && draft.revisions !== undefined && !hasRuleFields(draft, key) && !(key === undefined ? draft.composing?.size : draft.composing?.has(key))
 
+export function applyRuleOrder(draft: RulesDraft, change: ModuleConfigOrderPatch['changes'][number],
+  entries: readonly ModuleConfigOrderEntry[]): boolean {
+  if (draft.definitionRevision !== change.previousDefinitionRevision || !canSubmitRules(draft) || rulesDirty(draft)) return false
+  const rank = new Map<string, number>()
+  for (const entry of entries) if (entry.moduleId === change.moduleId) rank.set(entry.configId, rank.size)
+  if (rank.size !== draft.saved.length || draft.saved.some(rule => !rank.has(rule.id))) return false
+  draft.saved = draft.saved.toSorted((a, b) => rank.get(a.id)! - rank.get(b.id)!)
+  draft.entries = draft.entries.toSorted((a, b) => (rank.get(a.previousId ?? a.value.id) ?? rank.size)
+    - (rank.get(b.previousId ?? b.value.id) ?? rank.size))
+  draft.settingsSaved(draft.revisions.settings, change.settingsRevision)
+  draft.revisions = { ...draft.revisions, settings: change.settingsRevision }
+  draft.definitionRevision = change.definitionRevision
+  return true
+}
+
 function saveBaseline(draft: RulesDraft, snapshot: RulesSnapshot): void {
   draft.saved = structuredClone(snapshot.rules)
   draft.meta = snapshot.meta
   draft.revisions = snapshot.revisions
   draft.definitionRevision = snapshot.definitionRevision
-  draft.orderSourceRevision = snapshot.definitionRevision
+  draft.orderSourceRevision = snapshot.definitionRevision ?? snapshot.revisions.settings
   draft.loaded = true
   draft.rulesDeclared = true
 }
@@ -153,6 +168,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (rulesDirty(draft)) {
       if (!deepEqual(snapshot.rules, draft.saved)) return conflict(snapshot)
       draft.revisions = snapshot.revisions; draft.definitionRevision = snapshot.definitionRevision; draft.meta = snapshot.meta
+      draft.orderSourceRevision = snapshot.definitionRevision ?? snapshot.revisions.settings
     } else acceptRules(draft, snapshot)
     draft.loaded = true; draft.rulesDeclared = true; draft.remote = undefined
     if (!keepSaveFailure) clearFailure()
@@ -200,7 +216,9 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     draft.entries = draft.entries.map(entry => entry.key === sent.key ? { ...entry, previousId: savedId, value } : entry)
     draft.saved = draft.saved.map(rule => {
       if (rule.id !== savedId) return rule
-      if (!deepEqual(ruleOrderFields(rule), ruleOrderFields(snapshot.rule))) draft.orderSourceRevision = snapshot.definitionRevision
+      if (draft.revisions?.settings !== snapshot.settingsRevision || !deepEqual(ruleOrderFields(rule), ruleOrderFields(snapshot.rule))) {
+        draft.orderSourceRevision = snapshot.definitionRevision
+      }
       return structuredClone(snapshot.rule)
     })
     draft.revisions = { ...draft.revisions!, rules: { ...draft.revisions!.rules, [savedId]: snapshot.ruleRevision },

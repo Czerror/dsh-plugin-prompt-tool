@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { assertRuleFileId, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings } from './module-projection.ts'
-import { namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables, snapshotInfo, type ModuleDefinitionSnapshot } from './module-snapshot.ts'
-import { moduleDirectoryIdentity } from './module-install.ts'
+import { ruleOrderFields } from '../shared/module-config-order.ts'
+import { namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables } from './module-snapshot.ts'
+import { snapshotIdentity, type RuleEditSession } from './module-edit-session.ts'
 import { reconcileNamedRuleDocument } from './module-yaml.ts'
 import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'
 
@@ -15,53 +16,6 @@ const preStepOnly = (rules: CompiledRule[]): boolean => rules.every(rule => rule
   return action.kind === 'inject-text' && record(execution)
     && execution.channel === 'agent/pre-step' && execution.phase === 'after-next' && execution.lifecycle === 'event'
 }))
-
-interface EditSnapshot {
-  revision: string
-  identity: string
-  members: Map<string, string>
-}
-
-const MAX_EDIT_MODULES = 32
-const MAX_EDIT_MEMBERS = 65_536
-
-function snapshotIdentity(dir: string, settingsRevision: string, rulesDir = namedRulesDirectory(dir)) {
-  return JSON.stringify([moduleDirectoryIdentity(dir), moduleDirectoryIdentity(rulesDir), settingsRevision])
-}
-
-export class RuleEditSession {
-  private readonly snapshots = new Map<string, EditSnapshot>()
-  private count = 0
-
-  capture(snapshot: ModuleDefinitionSnapshot) {
-    const { files } = snapshotInfo(snapshot)
-    if (!files) return
-    const identity = snapshotIdentity(snapshot.dir, files.settings.textRevision)
-    const members = new Map<string, string>()
-    for (const [id, body] of files.bodies) members.set(id, body.textRevision)
-    this.remember(snapshot.dir, { identity, members, revision: snapshot.revision })
-  }
-
-  members(dir: string, identity: string, base?: string) {
-    const current = this.snapshots.get(dir)
-    return current && current.identity === identity && current.revision === base ? current.members : undefined
-  }
-
-  remember(dir: string, snapshot: EditSnapshot) {
-    const discard = (key: string) => {
-      const old = this.snapshots.get(key)
-      if (old) this.count -= old.members.size
-      this.snapshots.delete(key)
-    }
-    discard(dir)
-    if (snapshot.members.size > MAX_EDIT_MEMBERS) return
-    while (this.snapshots.size >= MAX_EDIT_MODULES || this.count + snapshot.members.size > MAX_EDIT_MEMBERS) {
-      discard(this.snapshots.keys().next().value!)
-    }
-    this.snapshots.set(dir, snapshot)
-    this.count += snapshot.members.size
-  }
-}
 
 export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expectedRevisions: Partial<RuleRevisions>,
   session?: RuleEditSession, baseDefinitionRevision?: string) {
@@ -112,11 +66,12 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     }
     const changed = !isDeepStrictEqual(content, before.content)
     const ruleRevision = changed ? ruleValueRevision(content) : before.revision
-    const text = changed ? reconcileNamedRuleDocument(before, content) : undefined
+    const text = changed ? reconcileNamedRuleDocument(before, content).text : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
     const identity = session && snapshotIdentity(dir, settings.textRevision, rulesDir)
-    const known = identity === undefined ? undefined : session?.members(dir, identity, baseDefinitionRevision)
-    const members = known ?? new Map<string, string>()
+    const current = identity === undefined ? undefined : session?.current(dir, identity)
+    const known = current?.revision === baseDefinitionRevision ? current : undefined
+    const members = known?.members ?? new Map<string, string>()
     const definitionRevision = namedDefinitionRevision(settings, variables, member => {
       if (member === id) return targetRevision
       const cached = members.get(member)
@@ -128,7 +83,9 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
     if (session && identity) {
       members.set(id, targetRevision)
-      session.remember(dir, { revision: definitionRevision, identity, members })
+      const placement = known?.placement && isDeepStrictEqual(ruleOrderFields(before.content), ruleOrderFields(rule))
+        ? known.placement : undefined
+      session.remember(dir, { revision: definitionRevision, identity, members, placement })
     }
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,
       deferUntilRequest: deferUntilRequest && changed }

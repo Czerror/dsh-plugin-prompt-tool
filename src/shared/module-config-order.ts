@@ -21,6 +21,14 @@ export interface ModuleConfigOrderSnapshot {
   entries: ModuleConfigOrderEntry[]
 }
 
+export type ModuleConfigMove = [ModuleConfigIdentity, ModuleConfigIdentity]
+
+export interface ModuleConfigOrderPatch {
+  revision: string
+  moved: ModuleConfigOrderEntry[]
+  changes: Array<{ moduleId: string; previousDefinitionRevision: string; definitionRevision: string; settingsRevision: string }>
+}
+
 export const configIdentityKey = (entry: ModuleConfigIdentity): string => JSON.stringify([entry.moduleId, entry.configId])
 
 export function ruleOrderFields(rule: RuleDefinition): Pick<ModuleConfigOrderEntry, 'layer' | 'position' | 'strategy' | 'audience' | 'order'> {

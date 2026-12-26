@@ -11,7 +11,6 @@ import type { InstructionContextView, InstructionFileSnapshot } from '../../shar
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
-import { RuleEditSession } from '../../host/module-rule-content.ts'
 import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
@@ -87,10 +86,10 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
   }
 }
 
-type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication'>
+type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication' | 'ruleEdits'>
 
 export function instructionsRoutes(runtime: InstructionsRuntime) {
-  const ruleEdits = new RuleEditSession()
+  const { ruleEdits } = runtime
   return {
     instructions: async (tx) => {
       const session = readSessionIdField(tx.record)

@@ -2,7 +2,7 @@ import type { PreStepDiagnostics } from '../engine/compile/diagnostics.ts'
 import type { CapabilityDeclaration } from './capabilities/catalog.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
 import type { CompactRulesSnapshot, RuleDefinition, RulesRequest, RulesSnapshot } from './rules.ts'
-import type { ModuleConfigIdentity, ModuleConfigOrderSnapshot } from './module-config-order.ts'
+import type { ModuleConfigIdentity, ModuleConfigMove, ModuleConfigOrderPatch, ModuleConfigOrderSnapshot } from './module-config-order.ts'
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
 import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
@@ -163,8 +163,9 @@ export interface BridgeRequestMap {
   moduleOpen: { id: string }
   moduleName: { name?: string; expectedRevision?: string; expectedModuleId?: string; refreshOnly?: boolean }
   moduleEnable: { id: string; enabled: boolean; refreshOnly?: false } | { refreshOnly: true; id?: never; enabled?: never }
-  moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never }
-    | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false } | undefined
+  moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never; move?: never }
+    | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false; move?: never }
+    | { move: ModuleConfigMove; expectedRevision: string; entries?: never; moduleId?: never; refreshOnly?: never } | undefined
   moduleCapability: (
     | { action: 'create' | 'remove'; capabilityId: string }
     | { action: 'replace'; capabilities: CapabilityDeclaration[]; expectedRevision: string }
@@ -399,7 +400,7 @@ export interface BridgeValueMap {
   moduleOpen: { path: string }
   moduleName: { name: string; revision: string } & PublicationFields
   moduleEnable: { enabled: string[] } & PublicationFields
-  moduleConfigOrder: ModuleConfigOrderSnapshot & PublicationFields
+  moduleConfigOrder: (ModuleConfigOrderSnapshot | ModuleConfigOrderPatch) & PublicationFields
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[]; snapshot?: ModuleCapabilitySnapshot } & PublicationFields
   toolCatalog: { complete: boolean; unlockTool?: string; tools: Array<{ name: string; description?: string }> }
   contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }

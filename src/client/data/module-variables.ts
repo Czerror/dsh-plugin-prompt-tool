@@ -194,6 +194,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   if (!result.ok) throw Object.assign(new Error(result.message ?? result.code ?? t('variables.saveFailed')), { code: result.code })
   if (settingsChanged && rules?.revisions && rules.revisions.settings === settings) {
     rules.revisions = { ...rules.revisions, settings: result.value.revisions.settings }
+    if (settings !== result.value.revisions.settings) rules.orderSourceRevision = result.value.revisions.settings
   }
   const variableGroup = groupChanged ? result.value.variableGroup : baseline.variableGroup
   return accepted({
