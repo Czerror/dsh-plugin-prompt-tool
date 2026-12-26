@@ -19,9 +19,10 @@ interface ViewContext {
   readBinding(directory: string, id: string): Binding
   scopeOf(value: ProjectState, sessionId: string): string | undefined
   conflicted(source: History): boolean
+  sourceAvailability(id: string, available: boolean): void
 }
 
-export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicted }: ViewContext) {
+export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicted, sourceAvailability }: ViewContext) {
   const indexes = new WeakMap<Binding, { byId: Map<string, History>; bySession: Map<string, History[]>; recorded: Set<string> }>()
   const indexOf = (value: Binding) => {
     let index = indexes.get(value)
@@ -112,13 +113,19 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
     const byId = new Map(files.map(row => [row.id, row]))
     const loaded = new Map<string, KnowledgeDocument | undefined>()
     const read = (file: Source) => {
-      if (!loaded.has(file.id)) loaded.set(file.id, readSource(value, file))
-      return loaded.get(file.id)!
+      if (!loaded.has(file.id)) {
+        try { loaded.set(file.id, readSource(value, file)) }
+        catch { loaded.set(file.id, undefined) }
+        sourceAvailability(file.id, loaded.get(file.id) !== undefined)
+      }
+      return loaded.get(file.id)
     }
     let publications: Map<string, Publication> | undefined
     const validRef = (id: string): boolean => {
       visible()
-      if (entryIds.has(id) || byId.has(id)) return true
+      if (entryIds.has(id)) return true
+      const file = byId.get(id)
+      if (file) return !!read(file)
       const history = sourceAt(id)
       if (history) return !history.automatic || hasRecord(id)
       publications ??= new Map(value.publications?.map(row => [row.id, row]))
@@ -146,7 +153,12 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
       } catch { return undefined }
     }
     const documents = (publicationsOnly = false, path?: string) => {
-      const result = publicationsOnly ? [] : files.filter(item => access.authorized(item) && (path === undefined || item.path === path)).map(read)
+      const result: KnowledgeDocument[] = []
+      if (!publicationsOnly) for (const file of files) {
+        if (!access.authorized(file) || path !== undefined && file.path !== path) continue
+        const document = read(file)
+        if (document) result.push(document)
+      }
       for (const row of value.publications ?? []) {
         if (path !== undefined && row.path !== path) continue
         const document = readPublication(row)
@@ -180,18 +192,18 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
       const replaced = new Set(rows.map(row => row.previous))
       return structuredClone(rows.filter(row => !replaced.has(row.id)))
     }
-    const sources = () => {
-      const histories = access.histories(sessionIds).filter(item => {
-        if (item.automatic && !access.local(item) && (search || !evidenceRecords.hasRecord(item.id))) return false
-        if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
-        return !conflicted(item) && item.seqs.every(seq => {
-          const reference = evidence.reference(item.sessionId, seq)
-          return reference && (!item.automatic || reference.public)
-        })
+    const histories = () => access.histories(sessionIds).filter(item => {
+      if (item.automatic && !access.local(item) && (search || !evidenceRecords.hasRecord(item.id))) return false
+      if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
+      return !conflicted(item) && item.seqs.every(seq => {
+        const reference = evidence.reference(item.sessionId, seq)
+        return reference && (!item.automatic || reference.public)
       })
-      return { state: access.project ? 'ready' : 'pending-classification', documents: documents(), histories: structuredClone(histories) }
-    }
-    return { value, participant: access.participant, ledger, visible, currentRecords, evidenceRecords, validRef, sourceAt, documents, learning, sources }
+    })
+    const sources = () => ({
+      state: access.project ? 'ready' : 'pending-classification', documents: documents(), histories: structuredClone(histories()),
+    })
+    return { value, participant: access.participant, ledger, visible, currentRecords, evidenceRecords, validRef, sourceAt, documents, learning, histories, sources }
   }
 
   const reindex = (value: Binding) => {

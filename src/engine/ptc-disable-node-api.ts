@@ -40,9 +40,6 @@ export function validatePtcDisableNodeApi(action: Action) {
 function buildConfigKey(config: Config) {
   return JSON.stringify({
     disableNodeApi: Boolean(config.disableNodeApi),
-    executionMode: config.executionMode ?? 'persistent-in-memory',
-    replScoped: config.replScoped ?? null,
-    scriptPersistence: Boolean(config.scriptPersistence),
     timeoutMs: config.timeoutMs ?? null,
     maxTimeoutMs: config.maxTimeoutMs ?? null,
     maxOutputBytes: config.maxOutputBytes ?? null,
@@ -164,7 +161,6 @@ export function createPtcDisableNodeApi() {
           instance,
           targetIsolate,
           baseConfig,
-          executionMode: baseConfig.executionMode ?? 'persistent-in-memory',
           baselineDisableNodeApi: Boolean(baseConfig.disableNodeApi),
         }
       }
@@ -197,7 +193,6 @@ export function createPtcDisableNodeApi() {
           if (
             conflict
             || official === undefined
-            || (desired === true && official.executionMode === 'per-call')
             || desired === undefined
             || desired === official.baselineDisableNodeApi
           ) {
@@ -304,9 +299,6 @@ export function createPtcDisableNodeApi() {
           const official = findOfficialRuntime()
           if (official === undefined) {
             return { available: false, reason: 'verified official NodePtcRuntime unavailable' }
-          }
-          if (desired === true && official.executionMode === 'per-call') {
-            return { available: false, reason: 'ptc-disable-node-api: true is incompatible with executionMode: per-call' }
           }
           if (lastError !== undefined) {
             return { available: false, reason: `failed to initialize managed NodePtcRuntime: ${(lastError as { message?: unknown } | null)?.message ?? String(lastError)}` }

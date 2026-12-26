@@ -10,7 +10,9 @@ interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
-export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined, checkVersions: (histories: readonly History[], references: ReadonlyMap<number, Reference>) => Promise<void>) {
+export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined,
+  checkVersions: (histories: readonly History[], references: ReadonlyMap<number, Reference>) => Promise<void>,
+  sourceAvailability: (id: string, available: boolean) => void) {
   const storage = new AsyncLocalStorage<Operation>()
   const lifetime = new AbortController()
   const operations = new Set<Operation>()
@@ -234,7 +236,15 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
           release = await reserve(selected, operation.keys, operation.signal)
           for (const [id, seqs] of selected) {
             if (!seqs.size) continue
-            const session = await read(id, operation.signal)
+            let session: RetrievalSession | undefined
+            try { session = await read(id, operation.signal) }
+            catch (error) {
+              current()
+              if (!selections.every(selection => selection.search && selection.sessionId !== id)) throw error
+              sourceAvailability(id, false)
+              continue
+            }
+            sourceAvailability(id, !!session)
             if (!session && loadSession && !selections.some(selection => selection.sessionId === id)) continue
             await capture(operation, id, session)
           }

@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createSoulDelivery, proposeSoulDelivery, deliverySource, messageText } from './soul-delivery.ts'
 import { revisionOf as digest, namedRuleFileStamp } from '../host/module-write.ts'
 import { RULES_SETTINGS_FILE } from '../host/paths.ts'
@@ -70,39 +70,79 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return assertModuleSnapshotSource(host.root, id)
   }
   const keyOf = (id: string, agent: Agent): string => JSON.stringify([id, agent.session.id])
+  const unavailable = new WeakMap<Agent, Set<string>>()
+  const reportUnavailable = (agent: Agent, id: string) => {
+    let ids = unavailable.get(agent)
+    if (!ids) unavailable.set(agent, ids = new Set())
+    if (ids.has(id)) return
+    ids.add(id)
+    ctx.logger?.warn?.(`Soul 模块 ${id} 的知识库或项目暂不可用，已跳过相关资料。`)
+  }
   const withProject = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
     const owner = knowledge?.()
-    if (knowledge && !owner) throw new Error('学习授权持久状态不可用')
-    const scopes = ids.map(id => ({ directory: source(id, agent, signal), sessionId: agent.session.id, ...captureSoulPermissions(agent, id) })).filter(scope => owner?.bindingState(scope.directory) !== 'unbound')
+    signal?.throwIfAborted()
+    const skipped = new Set<string>()
+    const scopes = ids.filter(id => owner?.hasOverview(id)).map(id => ({
+      id, directory: source(id, agent, signal), sessionId: agent.session.id,
+      ...captureSoulPermissions(agent, id, ['memory', 'evidence']),
+      onUnavailable() { skipped.add(id); reportUnavailable(agent, id) },
+    }))
     const consume = () => {
       if (knowledge?.() !== owner) throw new Error('学习持久状态已变化')
-      for (const scope of scopes) scope.verify()
-      for (const id of ids) source(id, agent, signal)
+      for (const scope of scopes) {
+        if (skipped.has(scope.id)) continue
+        scope.verify()
+        source(scope.id, agent, signal)
+        unavailable.get(agent)?.delete(scope.id)
+      }
       return callback()
     }
     return owner && scopes.length ? owner.withProject(scopes, signal, consume) : consume()
   }
   let watchOverview: ((owner: SoulKnowledgeOwner | undefined) => void) | undefined
+  const starting = new WeakMap<Agent, Map<string, number>>()
+  ctx.effect(() => ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.header.origin === 'subagent') starting.set(agent, new Map())
+    return undefined
+  }, { prepend: true }))
   const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     watchOverview?.(owner)
-    if (!owner || owner.bindingState(dir) === 'unbound') return
+    if (!owner || !owner.hasOverview(id)) return
+    if (owner.bindingState(dir) === 'unavailable') { reportUnavailable(agent, id); return }
     const { origin, parentSession, cwd, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
     if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
     let parentAccess
     if (parentId) {
-      const subagents = ctx.get('subagents') as { rootOf(agent: Agent): Agent } | undefined
-      const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
+      const subagents = ctx.get('subagents')
+      const agents = ctx.get('agents')
       const parent = agents?.get(parentId)
-      if (!parent || !subagents || subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
+      if (!parent || !subagents || agents?.get(agent.id) !== agent) throw new Error('子代理真实委派关系不可核实')
+      const pending = starting.get(agent)
+      if (pending && attached && seq !== undefined) {
+        pending.set(id, seq)
+        return
+      }
+      if (subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
       source(id, parent)
       parentAccess = soulPermissions(parent, id)
     }
     await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd, parentAccess)
     source(id, agent)
   }
+  ctx.effect(() => ctx.on('subagent/start', ({ id, parentSessionId, local }) => {
+    if (!local) return
+    const agent = ctx.get('agents')?.get(id)
+    if (!agent || agent.session.header.parentSession !== parentSessionId) return
+    const pending = starting.get(agent)
+    if (!pending) return
+    starting.delete(agent)
+    for (const [moduleId, seq] of pending) {
+      void admit(moduleId, agent, seq, true).catch(error => ctx.logger?.warn?.(`模块参与界线登记失败：${String(error)}`))
+    }
+  }))
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
   type SessionActivity = { time: number | null; latestUserSeq: number; ledgerNotice?: boolean }
   const activityKey = 'promptToolSoulSessionActivity'
@@ -214,8 +254,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const legacyAllowed = (dir: string): boolean => {
     if (!knowledge) return true
     const owner = knowledge()
-    if (!owner) throw new Error('知识来源授权持久状态不可用')
-    return owner.bindingState(dir) === 'unbound'
+    return owner?.bindingState(dir) === 'unbound'
   }
   const reminder = createSoulReminder((id, agent) => {
     const dir = source(id, agent as Agent)
@@ -240,8 +279,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const confirmedLearning = (dir: string, agent: Agent) => {
     const owner = knowledge?.()
-    if (!owner || owner.bindingState(dir) === 'unbound') return []
-    return owner.confirmedLearning(dir, agent.session.id)
+    if (!owner || owner.bindingState(dir) !== 'bound') return []
+    try { return owner.confirmedLearning(dir, agent.session.id) }
+    catch { reportUnavailable(agent, basename(dir)); return [] }
   }
   const readValue = (id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined => {
     const dir = source(id, agent, signal)
@@ -288,7 +328,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const hooks: SoulRuntimeHooks = {
     withProject,
-    detached: assisted.detached,
+    detached(id, agent) {
+      starting.get(agent)?.delete(id)
+      unavailable.get(agent)?.delete(id)
+      assisted.detached(id, agent)
+    },
     attached: (id: string, agent: Agent, boundary: number) => admit(id, agent, boundary + 1, true),
     readValue,
     reminder,

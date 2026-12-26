@@ -158,12 +158,16 @@ async function rootSnapshot(root: string, check: () => void, writeOnly?: readonl
 export const moduleStamp = (directory: string) => {
   return revisionOf(JSON.stringify([identity(directory), readNamedModuleMeta(directory).revision]))
 }
-export const assertIdentity = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity' | 'read' | 'write'>, verifiedModuleStamp?: string) => {
+export const assertRoot = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity'>, verifiedModuleStamp?: string) => {
   if (verifiedModuleStamp === undefined) assertModuleSnapshotSource(dirname(directory), basename(directory))
   else if (moduleStamp(directory) !== verifiedModuleStamp) throw new Error('来源模块身份已变化，请重新预览确认')
   const verified = new Set<string>()
   if (identity(directory, verified) !== current.moduleIdentity) throw new Error('来源模块身份已变化，请重新预览确认')
   if (identity(current.root, verified) !== current.identity) throw new Error('知识库真实身份已变化，请重新预览确认')
+  return verified
+}
+export const assertIdentity = (directory: string, current: Binding, verifiedModuleStamp?: string) => {
+  const verified = assertRoot(directory, current, verifiedModuleStamp)
   for (const path of [...current.read, ...current.write]) {
     safePath(path)
     const absolute = join(current.root, path)

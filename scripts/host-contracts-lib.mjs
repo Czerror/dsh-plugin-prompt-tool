@@ -4,7 +4,7 @@ import { HOST_CAPABILITY_PACKAGES } from '../src/engine/host-package.ts'
 
 export const OFFICIAL_SCOPE = '@deepseek-ai/'
 
-export const DSH_BASELINE = '0.4.0-alpha.1'
+export const DSH_BASELINE = '0.4.0-alpha.2'
 
 export function peerRangeAccepts(range, version) {
   if (typeof range !== 'string' || !semver.validRange(range) || !semver.valid(version)) return false

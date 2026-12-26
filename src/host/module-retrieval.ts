@@ -15,7 +15,19 @@ export { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRev
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>
-interface RetrievalScope { moduleId: string; dir: string; paths: readonly string[]; sessions?: readonly string[]; session?: RetrievalSession; synonymsFile?: string; knowledge?: readonly KnowledgeDocument[]; fileAllowed?: (path: string) => boolean; eventAllowed?: (id: string, event: RetrievalEvent) => boolean; record?: (id: string) => { sessionId: string; seq: number; version: string } | undefined }
+interface RetrievalScope {
+  moduleId: string
+  dir: string
+  paths: readonly string[]
+  sessions?: readonly string[]
+  session?: RetrievalSession
+  synonymsFile?: string
+  knowledge?: readonly KnowledgeDocument[]
+  indexedSessions?: (query: string, ids: string[], signal?: AbortSignal) => Promise<string[] | undefined>
+  fileAllowed?: (path: string) => boolean
+  eventAllowed?: (id: string, event: RetrievalEvent) => boolean
+  record?: (id: string) => { sessionId: string; seq: number; version: string } | undefined
+}
 type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
 type KnowledgeReference = Omit<KnowledgeDocument, 'content'> & { start: number; end: number }
 type SearchReference = FileReference | SessionReference | KnowledgeReference
@@ -378,7 +390,12 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           offset += line.length + 1
         }
       }
-      for (const id of sessionIds(scope)) {
+      const ids = [...sessionIds(scope)]
+      const preferred = await scope.indexedSessions?.(query, ids, signal)
+      signal?.throwIfAborted()
+      let exact = preferred ? candidates.filter(candidate => candidate.match === 'exact').length : 0
+      for (const id of preferred ?? ids) {
+        if (preferred && exact >= limit) break
         const { rows } = await indexSession(scope, id)
         for (const { event, content } of rows) {
           for (let start = 0; start < content.length;) {
@@ -387,6 +404,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
             if (candidate) {
               const reference = referenceOf(scope, id, event, content, start, end)
               candidates.push({ reference, ...candidate })
+              if (candidate.match === 'exact') exact++
             }
             start = end
             if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)

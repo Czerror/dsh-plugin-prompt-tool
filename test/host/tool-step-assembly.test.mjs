@@ -501,7 +501,6 @@ for (const [label, hostRoot] of [['模块挂载根'], ['宿主 PTC', ptc], ['Nat
       modules: [...(hostRoot === ptc ? [] : ['present-as']), 'rule-engine', 'unlock-tools'],
       rules: [{ id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'resident'], deny: ['blocked'], discovery: { kind: 'tools', releaseIdle: true } }] }],
     } },
-    nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
   })
   const calls = []
   const register = (name, description = name) => root.tools.register({
@@ -625,7 +624,6 @@ test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显
         ] }],
       },
     },
-    nodeConfig: { executionMode: 'persistent-in-memory', scriptPersistence: false },
   })
   await root.plugin(native)
   const calls = []
@@ -925,28 +923,4 @@ test('ptc-disable-node-api 进程级控制切换、tool-visibility 协同与释�
     assert.equal(h.root.reflect.get, h.originalGet)
     h.disableModule(conflictId)
   }
-})
-
-test('executionMode: per-call 下请求 ptc-disable-node-api: true 报不可用且保留原运行态', async t => {
-  const h = await realPtcAssemblyHarness(t, {
-    modules: {
-      'ptc-per-call': {
-        modules: ['present-as', 'rule-engine'],
-        rules: [
-          { id: 'disable-node', executionScope: 'process', then: [{ id: 'ctl', kind: 'host-control', capability: 'ptc-disable-node-api', value: true }] },
-        ],
-      },
-    },
-    nodeConfig: { executionMode: 'per-call' },
-  })
-
-  const status = ptcDisableNodeApiState.status()
-  assert.equal(status.available, false)
-  assert.match(status.reason, /per-call/)
-  assert.ok(h.runtime.ruleDiagnostics().records.some(record => record.channel === 'host:ptc-disable-node-api' && record.identityOutcome === 'condition-unavailable'))
-  assert.equal(h.agent.ctx.get('ptcRuntime')[symbols.original] ?? h.agent.ctx.get('ptcRuntime'), h.officialInstance)
-
-  const result = await h.runCode('return typeof process;')
-  assert.equal(result.isError, false)
-  assert.doesNotMatch(h.services.tools.get('run_code', h.agent).description, /Node APIs .* unavailable/i)
 })

@@ -449,9 +449,18 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
   const historyHit = (await ok('search_sources', { query: 'HISTORY ONE' })).hits[0]
   assert.equal(historyHit.reference.kind, 'session')
+  renameSync(join(root, 'old.md'), join(root, 'offline.md'))
+  try {
+    assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 1, '单份外部资料离线不应阻断其他授权来源')
+    assert.equal((await call('open_reference', { reference: hit.reference })).isError, true)
+  } finally { renameSync(join(root, 'offline.md'), join(root, 'old.md')) }
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
   await select({ sessionId: 'old', seqs: [2] })
   await select({ sessionId: 'later', seqs: [1] })
+  onLoad = async id => { if (id === 'old') throw new Error('fixture: storage unavailable') }
+  assert.deepEqual((await ok('search_sources', { query: 'HISTORY ONE' })).hits.map(hit => hit.reference.sessionId), ['later'])
+  assert.equal((await call('open_reference', { reference: historyHit.reference })).isError, true)
   let laterLoads = 0
   onLoad = async id => {
     if (id === 'later' && ++laterLoads === 2) {
