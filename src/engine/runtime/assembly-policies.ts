@@ -5,6 +5,7 @@ import type { AssemblyFrame, MountRuleSourcesOptions, RuleOutcomeReport } from '
 import type { WarnOnce } from '../shared.ts'
 import type { SubagentDepth } from '../subagent-params.ts'
 import type { RuleRecord } from './rule-bindings.ts'
+import type { RuleAudience } from '../audience.ts'
 import { completeRuleSections, hasSectionAppend } from '../rules/link-deliveries.ts'
 import { actionMatches } from '../conditions/evaluation.ts'
 import { getService, isDelegated, matchesAudience } from '../shared.ts'
@@ -21,6 +22,22 @@ export interface AssemblyOptions {
 }
 
 export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFrame, schedule, sources }: AssemblyOptions & { sources(): Iterable<RuleRecord> }) {
+  const sectionPolicies = new Map<RuleAudience, { complete: boolean; append: boolean }>()
+  let published: ReturnType<typeof schedule> | undefined
+  const sectionPolicy = (audience: RuleAudience) => {
+    const current = schedule()
+    if (current !== published) {
+      published = current
+      sectionPolicies.clear()
+    }
+    let policy = sectionPolicies.get(audience)
+    if (!policy) {
+      const rules = [...sources()].flatMap(record => record.source.rules)
+      policy = { complete: completeRuleSections(rules, audience).length > 0, append: hasSectionAppend(rules, audience) }
+      sectionPolicies.set(audience, policy)
+    }
+    return policy
+  }
   let persona: MountedPersona | undefined
   const releasePersona = (current?: MountedPersona) => {
     if (current === undefined) return
@@ -94,11 +111,10 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
         definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id,
         ...(outcome === 'hit' ? { reason: 'persona.instructionsMaxBytes requires the retired early loader; the official instruction limit remains in effect' } : {}) }
     })
-    const rules = [...sources()].flatMap(record => record.source.rules)
-    const complete = completeRuleSections(rules, audience)
+    const sections = sectionPolicy(audience)
     const prefix = plan.sections.find(section => section.name === PERSONA_PREFIX) ?? options.persona?.inherited?.(PERSONA_PREFIX)
-    if (prefix?.complete === true && complete.length > 0) throw new TypeError(`persona and rules have multiple complete sections for ${audience}`)
-    if ((prefix?.complete === true || complete.length > 0) && hasSectionAppend(rules, audience)) {
+    if (prefix?.complete === true && sections.complete) throw new TypeError(`persona and rules have multiple complete sections for ${audience}`)
+    if ((prefix?.complete === true || sections.complete) && sections.append) {
       throw new TypeError(`persona/rules complete conflicts with sections.append for ${audience}`)
     }
     context.signal?.throwIfAborted()
@@ -136,6 +152,11 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
     preparePersona,
     commitPersona,
     prepareSubagentParams,
-    dispose() { releasePersona(persona); persona = undefined },
+    dispose() {
+      published = undefined
+      sectionPolicies.clear()
+      releasePersona(persona)
+      persona = undefined
+    },
   }
 }

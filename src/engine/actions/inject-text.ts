@@ -3,7 +3,7 @@ import { applyPromptConfigSources } from '../executor.ts'
 import { createPreStepSource, presetSourceId } from '../pre-step-source.ts'
 import { wireLayers } from '../layers.ts'
 import { createPromptConfigs } from '../schema.ts'
-import { actionExecutionPoint } from './registration.ts'
+import { injectionPoint } from '../../internal/injection-point.ts'
 
 export function prepareInjectText(action: Action, plugin: string, promptConfigOptions?: PromptConfigCompileOptions): BindAction | undefined {
   const source = action.config
@@ -13,7 +13,7 @@ export function prepareInjectText(action: Action, plugin: string, promptConfigOp
   if (typeof source.layer !== 'string' || source.layer.length === 0) {
     throw new TypeError(`${plugin}: inject-text config.layer is required (九层之一)`)
   }
-  actionExecutionPoint(action)
+  injectionPoint(source.layer)
   const config = typeof source.resolve === 'function' ? source : createPromptConfigs([source], promptConfigOptions)[0]!
   return (ctx, { warnOnce, collect, agent }) => {
     if (config.layer === 'pre-step') {

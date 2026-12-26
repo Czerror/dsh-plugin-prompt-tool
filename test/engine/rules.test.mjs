@@ -99,6 +99,32 @@ test('协调器接收最外层指令策略和自定义 ID，独立动作释放�
   assert.ok(warnings.some(message => message.includes('maxPerTurn')))
 })
 
+test('指令策略按本步已封存的工具选择分支，无法核实时保留原导语', async t => {
+  const { ctx, agent, runtime } = await startRuleAgent(t)
+  installPreStepCoordinator(ctx)
+  ctx.tools.register({
+    name: 'sample', description: 'sample', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'number' }, render: () => [] }, execute: async () => 1,
+  })
+  const messages = [{
+    role: 'user', source: { kind: 'agent-instructions', changes: [{ action: 'set', path: 'AGENTS.md' }] },
+    content: [{ type: 'text', text: '<system-reminder>\nORIGINAL\n\nInstructions from: AGENTS.md\n\nBODY\n</system-reminder>' }],
+  }]
+  const run = async deny => {
+    const modelSelection = { model: 'selected-flash', provider: 'local' }
+    runtime.replace([{ moduleId: 'policy', rules: compileRules([
+      { id: 'surface', then: [{ id: 'scope', kind: 'tool-visibility', deny: deny ?? [] }] },
+      { id: 'message', if: { tool: { name: 'sample' } },
+        then: [{ id: 'allow', kind: 'instruction-policy', intro: 'VISIBLE' }],
+        else: [{ id: 'deny', kind: 'instruction-policy', intro: 'HIDDEN' }] },
+    ]) }])
+    if (deny) await agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection, toolStep: ToolStep.capture(agent.ctx.tools, agent) })
+    const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages, modelSelection }, () => ({ kind: 'enter', messages }))
+    return result.messages[0].content[0].text.split('\n')[1]
+  }
+  assert.deepEqual([await run([]), await run(['sample']), await run()], ['VISIBLE', 'HIDDEN', 'ORIGINAL'])
+})
+
 test('装配动作每轮共享一次工具描述与章节修改额度，旧工具限制持续生效', async t => {
   const { ctx, agent } = await startRuleAgent(t)
   for (const name of ['available', 'hidden']) ctx.tools.register({

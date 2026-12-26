@@ -5,7 +5,7 @@ import type { WarnOnce } from '../shared.ts'
 import { record } from '../registry/definitions.ts'
 import { MAX_TRACKED_SESSIONS } from '../shared.ts'
 import { subjectOf } from '../conditions/subject.ts'
-import { INJECTION_CHANNELS } from '../schema.ts'
+import { injectionPoint } from '../../internal/injection-point.ts'
 import { ACTION_KINDS } from './catalog.ts'
 
 export function channelBinder(ctx: Context, kind: string, plugin: string, prepend: boolean): BindChannel {
@@ -34,14 +34,7 @@ export const NEXT_FREE_CHANNELS = new Set([
 ])
 
 export function actionExecutionPoint(action: Pick<Action, 'kind' | 'config'>) {
-  if (action.kind === 'inject-text') {
-    const layer = action.config?.layer
-    const point = layer === undefined ? undefined : INJECTION_CHANNELS[layer]
-    if (point === undefined) {
-      throw new TypeError(`inject-text layer ${JSON.stringify(layer)} has no single trigger channel — 该层在工具链上不可注入，请改用 tool-gate / append-context 动作`)
-    }
-    return point
-  }
+  if (action.kind === 'inject-text') return injectionPoint(action.config?.layer)
   const { events, phase } = ACTION_KINDS[action.kind]!
   return { channel: events[0]!, phase: phase! }
 }

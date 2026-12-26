@@ -638,12 +638,16 @@ function orderedNamesOf(entries: OrderEntry[]) {
     .map((entry) => entry.name))]
 }
 
-function registerDeliveryOrder(ctx: Context, keep: Keep, collection: 'contexts', names: string[] | (() => string[])) {
-  if (typeof names !== 'function' && names.length < 2) return
+function orderedRanks(entries: OrderEntry[]) {
+  return new Map(orderedNamesOf(entries).map((name, index) => [name, index]))
+}
+
+function registerDeliveryOrder(ctx: Context, keep: Keep, ranks: () => ReadonlyMap<string, number>) {
   keep(ctx.on('system-prompt/assemble', async (assembly, context, next) => {
-    const rank = new Map((typeof names === 'function' ? names() : names).map((entryName, index) => [entryName, index]))
+    const rank = ranks()
     const result = await next()
-    const list = result?.[collection]
+    if (rank.size < 2) return result
+    const list = result?.contexts
     if (!Array.isArray(list)) return result
     const slots: number[] = []
     for (let index = 0; index < list.length; index++) {
@@ -654,8 +658,21 @@ function registerDeliveryOrder(ctx: Context, keep: Keep, collection: 'contexts',
     if (slots.every((slot, index) => list[slot] === ordered[index])) return result
     const nextList = [...list]
     slots.forEach((slot, index) => { nextList[slot] = ordered[index]! })
-    return { ...result, [collection]: nextList }
-  }, { prepend: true }), `${name}: ${collection} order`)
+    return { ...result, contexts: nextList }
+  }, { prepend: true }), `${name}: contexts order`)
+}
+
+function splitText(configs: PromptConfig[]) {
+  const conditional: PromptConfig[] = []
+  const regular: PromptConfig[] = []
+  for (const config of configs) {
+    const dynamic = (config.layer === 'system-section' || config.layer === 'runtime-context')
+      && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
+        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
+    if (dynamic) conditional.push(config)
+    else regular.push(config)
+  }
+  return { conditional, regular }
 }
 
 export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: WarnOnce, options: Options = {}) {
@@ -685,10 +702,7 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
   try {
     const ordered = options.ordered ?? { sections: [], contexts: [] }
     const registry = registerOfficialVariables(ctx, configs.filter((config) => config.layer === 'system-section' || config.layer === 'runtime-context'), warnOnce, keep, options.sharedVariables)
-    const conditional = configs.filter(config => ['system-section', 'runtime-context'].includes(config.layer)
-      && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
-        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true))
-    const regular = configs.filter(config => !conditional.includes(config))
+    const { conditional, regular } = splitText(configs)
     wireSystemSections(ctx, regular.filter((config) => config.layer === 'system-section'), registry, warnOnce, keep, ordered, options.sourceError)
     wireRuntimeContexts(ctx, regular.filter((config) => config.layer === 'runtime-context'), registry, warnOnce, keep, on, ordered, options.sourceError)
     wireRuleTextContributions(ctx, conditional, registry, warnOnce, keep, on, ordered, options.sourceError)
@@ -701,7 +715,8 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
         sections.bind()
         keep(() => sections.dispose(), `${name}: sections order`)
       }
-      registerDeliveryOrder(ctx, keep, 'contexts', orderedNamesOf(ordered.contexts))
+      const ranks = orderedRanks(ordered.contexts)
+      if (ranks.size > 1) registerDeliveryOrder(ctx, keep, () => ranks)
     }
     return dispose
   } catch (error) {
@@ -713,12 +728,13 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
 export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Options = {}) {
   let records: ReturnType<typeof mount>[] = []
   let sectionNames: string[] = []
+  let contextRanks = new Map<string, number>()
   let active = true
   const listeners: Release[] = []
   const sharedVariables: Shared = { bindings: new Map(), usedNames: new Set() }
   const keep: Keep = release => { listeners.push(release); return release }
   try {
-    registerDeliveryOrder(ctx, keep, 'contexts', () => orderedNamesOf(records.flatMap(record => record.ordered.contexts)))
+    registerDeliveryOrder(ctx, keep, () => contextRanks)
   } catch (error) {
     for (const release of listeners.reverse()) release()
     throw error
@@ -726,11 +742,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
   const groupsOf = (configs: PromptConfig[]) => {
     const groups: PromptConfig[][] = []
     for (const layer of ['system-section', 'runtime-context']) {
-      const selected = configs.filter(config => config.layer === layer)
-      const conditional = selected.filter(config => typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
-        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
-      const conditionalSet = new Set(conditional)
-      const regular = selected.filter(config => !conditionalSet.has(config))
+      const { conditional, regular } = splitText(configs.filter(config => config.layer === layer))
       groups.push(...textLayerGroups(conditional))
       if (layer === 'system-section') groups.push(...textLayerGroups(regular))
       else {
@@ -782,6 +794,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
           return record
         })
         sectionNames = orderedNamesOf(records.flatMap(record => record.ordered.sections))
+        contextRanks = orderedRanks(records.flatMap(record => record.ordered.contexts))
       } catch (error) {
         for (const record of created.reverse()) record.dispose()
         const old = records
