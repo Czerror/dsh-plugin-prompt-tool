@@ -35,6 +35,25 @@ export function ImportPreviewCard(props: {
           {target === undefined ? null : t('importPreview.diagTarget', { target })}
         </small>
       )
+  const diagnostics = (kind: 'review' | 'info', items: typeof warnings) => {
+    if (candidateMode || !items.length) return null
+    const review = kind === 'review'
+    const count = items.length
+    return (
+      <div className={css.previewGroup}>
+        <p className={css.previewGroupTitle}>{t(review ? 'importPreview.review' : 'importPreview.info', { count })}</p>
+        <ul className={css.previewList} data-preview-warnings={review || undefined} data-preview-infos={!review || undefined}
+          tabIndex={0} aria-label={t(review ? 'importPreview.reviewAria' : 'importPreview.infoAria', { count })}>
+          {items.map(item => (
+            <li className={css.previewItem} key={`${item.code}:${item.entryId ?? ''}`}>
+              {item.message}
+              {location(item.entryId, item.targetId)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
   return (
     <div className={sharedCss.section}>
       <div className={css.sectionHeading}>
@@ -74,32 +93,8 @@ export function ImportPreviewCard(props: {
             onChange={props.onGroupChange} ariaLabel={t('importPreview.groupsAria')} disabled={busy} />
         </div>
       )}
-      {!candidateMode && report !== undefined && warnings.length > 0 && (
-        <div className={css.previewGroup}>
-          <p className={css.previewGroupTitle}>{t('importPreview.review', { count: warnings.length })}</p>
-          <ul className={css.previewList} data-preview-warnings tabIndex={0} aria-label={t('importPreview.reviewAria', { count: warnings.length })}>
-            {warnings.map((item) => (
-              <li className={css.previewItem} key={`${item.code}:${item.entryId ?? ''}`}>
-                {item.message}
-                {location(item.entryId, item.targetId)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!candidateMode && report !== undefined && infos.length > 0 && (
-        <div className={css.previewGroup}>
-          <p className={css.previewGroupTitle}>{t('importPreview.info', { count: infos.length })}</p>
-          <ul className={css.previewList} data-preview-infos tabIndex={0} aria-label={t('importPreview.infoAria', { count: infos.length })}>
-            {infos.map((item) => (
-              <li className={css.previewItem} key={`${item.code}:${item.entryId ?? ''}`}>
-                {item.message}
-                {location(item.entryId, item.targetId)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {diagnostics('review', warnings)}
+      {diagnostics('info', infos)}
       {!candidateMode && report !== undefined && excluded.length > 0 && (
         <div className={css.previewGroup}>
           <p className={css.previewGroupTitle}>{t('importPreview.excluded', { count: excluded.length })}</p>

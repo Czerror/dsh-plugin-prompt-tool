@@ -1,24 +1,15 @@
-import { isTimelineSource } from './capability-resources.ts'
-import type { KnowledgeDocument } from './module-retrieval.ts'
-import { constants, lstatSync, mkdirSync, realpath, realpathSync, readFileSync, writeFileSync } from 'node:fs'
-import type { Stats } from 'node:fs'
-import { lstat, open, opendir } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
-import { promisify } from 'node:util'
-import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import type { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { canonicalDirectory, directoryKey, revisionOf } from './module-write.ts'
-import { assertModuleSnapshotSource } from './module-install.ts'
-import { packageModulesDir } from './module-dirs.ts'
-import { readNamedModuleMeta } from './module-slices.ts'
-import type { LoadRetrievalSession } from './module-retrieval.ts'
-import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
-import { ledgerVersion, readLedgerIndex, readSoulLedgerProjection } from './soul-ledger.ts'
-import { pendingPage } from './soul-recall.ts'
-import { legacyGrant, manageLegacy, type LegacyRequest } from './soul-legacy.ts'
+import type { KnowledgeDocument, LoadRetrievalSession } from './module-retrieval.ts'
+import { publicEventSequences, retrievalEventRevision } from './soul-events.ts'
+import { ledgerVersion, readSoulLedgerProjection } from './soul-ledger.ts'
+import { pendingPage, recallProject, type RecallRequest } from './soul-recall.ts'
+import { manageLegacy, type LegacyRequest } from './soul-legacy.ts'
 import { isProtectedDataPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
 import { createSoulEvidence, type SoulAccess } from './soul-evidence.ts'
@@ -27,32 +18,14 @@ import { runModuleDataImport, type ModuleDataImportRequest } from './module-data
 import { createProjectIdentities } from './soul-project-identity.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import type { BridgeValueMap } from '../shared/bridge-contract.ts'
+import { definition, conflictDefinition, currentProject, selectedProjects, assessment, learning } from './soul-binding.ts'
+import type { Binding, History, ProjectState, recorded } from './soul-binding.ts'
+import { createSoulViews } from './soul-project.ts'
+import { availableSources, consolidationPlan, latestHumanInput, learningEvidence, verifyConsolidationEvidence } from './soul-writing.ts'
+import { assertIdentity, assertWritableRoot, commitTarget, digestSelection, identity, inspectTarget, moduleStamp, prepareTarget, readSource, safePath, stalePreview } from './soul-root.ts'
 
-const source = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), revoked: z.boolean() }).strict()
-const project = z.object({ sessionId: z.string(), path: z.string(), identity: z.string() }).strict()
-const history = z.object({ id: z.string(), sessionId: z.string(), seqs: z.array(z.number()), versions: z.array(z.string()), scope: z.string(), revoked: z.boolean(), automatic: z.boolean().optional() }).strict()
-const participation = z.object({ sessionId: z.string(), boundary: z.number(), cursor: z.number(), scope: z.string(), generation: z.string(), parent: z.string().optional(), recordBoundary: z.number().optional(), grants: z.array(z.string()), evidenceGrants: z.array(z.string()).optional(), evidenceBoundary: z.number().optional(), rootSessionId: z.string(), rootMessageId: z.string().optional() }).strict()
-const recorded = z.object({ operation: z.string(), entryId: z.string(), sourceId: z.string(), sessionId: z.string(), seq: z.number(), time: z.number(), version: z.string(), scope: z.string(), rootSessionId: z.string(), rootMessageId: z.string().optional(), pending: z.boolean() }).strict()
-const publication = z.object({ id: z.string(), path: z.string(), scope: z.string(), version: z.string(), roots: z.array(z.string()), rootVersions: z.array(z.string()), refs: z.array(z.string()) }).strict()
-const assessment = z.object({ decision: z.enum(['adopt', 'candidate']), reason: z.string().trim().min(1).max(2048), unresolved: z.boolean(), counterRefs: z.array(z.string()).max(200) }).strict()
-const learning = z.object({ id: z.string(), text: z.string(), layer: z.enum(['expression', 'judgment', 'experience', 'core', 'locked']), sourceId: z.string(), sourceVersion: z.string(), scope: z.string(), state: z.enum(['candidate', 'adopted', 'forgotten', 'withdrawn']), evidence: z.array(z.object({ id: z.string(), version: z.string() }).strict()).optional(), roots: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), assessment: assessment.optional(), previous: z.string().optional(), confirmation: z.object({ sessionId: z.string(), revision: z.string() }).strict().optional(), inactiveReason: z.string().optional() }).strict()
-const binding = z.object({ directory: z.string(), moduleIdentity: z.string(), assistedIdentity: z.string().optional(), root: z.string(), identity: z.string(), read: z.array(z.string()), write: z.array(z.string()), revision: z.string(), generation: z.string().optional(), sources: z.array(source).optional(), projects: z.array(project).optional(), histories: z.array(history).optional(), continuity: z.object({ enabled: z.boolean(), enabledAt: z.number(), generation: z.string() }).strict().optional(), participants: z.array(participation).optional(), records: z.array(recorded).optional(), legacy: z.array(legacyGrant).optional(), publications: z.array(publication).optional(), learning: z.array(learning).optional() }).strict()
-const definition = defineDomain({ name: 'prompt_tool_soul_knowledge', version: 1, tables: { bindings: domainTable(binding) } })
-const conflictDefinition = defineDomain({ name: 'prompt_tool_soul_conflicts', version: 1, tables: { conflicts: domainTable(z.literal(true)) } })
-type Binding = z.infer<typeof binding>
-type History = z.infer<typeof history>
 interface ProjectScope { directory: string; sessionId: string; permissions?: SoulAccess }
 interface EvidenceScope extends ProjectScope { search?: boolean; sessionIds?: readonly string[] }
-type ProjectState = Pick<Binding, 'projects' | 'participants' | 'continuity' | 'sources' | 'histories'>
-function currentProject(value: ProjectState, sessionId: string) {
-  return value.projects?.find(row => row.sessionId === sessionId)
-}
-
-function selectedProjects(value: Binding, sessionId?: string) {
-  if (!sessionId) return value.projects ?? []
-  const selected = currentProject(value, sessionId)
-  return selected ? [selected] : []
-}
 function continuityStatus(value: ProjectState, sessionId: string) {
   const current = currentProject(value, sessionId)
   const enabled = value.continuity?.enabled === true
@@ -83,7 +56,7 @@ export interface SoulKnowledgeOwner {
   confirm(directory: string, request: SoulKnowledgeRequest, signal: AbortSignal): Promise<ReturnType<SoulKnowledgeOwner['status']>>
   upgrade(directory: string, files: AssetFile[], request: AssetImportRequest, expectedBindingRevision: string | null, signal: AbortSignal): Promise<{ id: string; backupPath?: string }>
   importData(directory: string, request: ModuleDataImportRequest, signal: AbortSignal): ReturnType<typeof runModuleDataImport>
-  sources(directory: string, sessionId: string): { state: string; documents: KnowledgeDocument[]; histories: z.infer<typeof history>[] }
+  sources(directory: string, sessionId: string): { state: string; documents: KnowledgeDocument[]; histories: History[] }
   withProject<T>(scopes: readonly ProjectScope[], signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T>
   withEvidence<T>(scopes: readonly EvidenceScope[], signal: AbortSignal | undefined, callback: (verify: () => Promise<void>) => T | Promise<T>): Promise<T>
   readEvidence: LoadRetrievalSession
@@ -95,6 +68,7 @@ export interface SoulKnowledgeOwner {
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal, permissions?: SoulAccess): Promise<Record<string, unknown> & { reference?: z.infer<typeof recorded> }>
   evidenceRecord(directory: string, sessionId: string, entryId: string): z.infer<typeof recorded> | undefined
   records(directory: string, sessionId: string): z.infer<typeof recorded>[]
+  recall(directory: string, moduleId: string, sessionId: string, request: RecallRequest): ReturnType<typeof recallProject>
   pendingPage(scope: ProjectScope, options: { limit?: number; cursor?: string }, signal: AbortSignal, verify: () => void): Promise<ReturnType<typeof pendingPage>>
   pendingEntryIds(directory: string, sessionId: string, ids: ReadonlySet<string>): string[]
   recording(directory: string, sessionId: string): { persisted: number; pending: number; derivedFailed: number }
@@ -102,147 +76,7 @@ export interface SoulKnowledgeOwner {
   dispose(): Promise<void>
 }
 export interface ContinuitySource { sourceId: string; sessionId: string; seq: number; time: number; version: string; scope: string; operation: string; rootSessionId: string; rootMessageId?: string }
-const protectedPath = (path: string) => path.split('/').some(part => isTimelineSource(part.toLowerCase()) || /^(?:\.soul|\.runtime|SELF(?:\..*)?|AGENTS\.md|CLAUDE\.md|ledger(?:\..*)?|state(?:-.*)?\.json)$/i.test(part))
-function safePath(path: unknown): asserts path is string {
-  if (typeof path !== 'string' || !path || path.includes('\\') || path.includes(':') || path.includes('\0') || isAbsolute(path) || path.split('/').some(p => !p || p === '.' || p === '..') || protectedPath(path)) throw new Error('知识库资料范围非法或属于保护区域')
-}
-function assertWritableRoot(physical: string) {
-  const path = relative(realpathSync(packageModulesDir()), physical)
-  if (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)) throw new Error('系统模块目录只读，不能写入知识库')
-}
-function checkedDirectory(absolute: string, verified?: Set<string>): Stats {
-  const parent = dirname(absolute)
-  if (parent !== absolute && !verified?.has(parent)) checkedDirectory(parent, verified)
-  const stat = lstatSync(absolute)
-  if (stat.isSymbolicLink()) throw new Error('知识库路径含链接，授权不可用')
-  if (!stat.isDirectory()) throw new Error('知识库根不是目录')
-  verified?.add(absolute)
-  return stat
-}
-function identity(path: string, verified?: Set<string>): string {
-  const absolute = resolve(path), stat = checkedDirectory(absolute, verified)
-  return revisionOf(JSON.stringify([realpathSync(absolute), stat.dev, stat.ino, stat.birthtimeMs]))
-}
-const realpathAsync = promisify(realpath)
-function fileVersion(stat: Stats) {
-  return revisionOf(JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]))
-}
-async function asyncIdentity(path: string, check: () => void): Promise<string> {
-  const absolute = resolve(path), anchor = parse(absolute).root
-  let current = anchor
-  for (const part of relative(anchor, absolute).split(/[\\/]/).filter(Boolean)) {
-    current = join(current, part)
-    const stat = await lstat(current)
-    check()
-    if (!stat.isDirectory()) throw new Error('知识库路径含链接或非目录，授权不可用')
-  }
-  const stat = await lstat(absolute)
-  check()
-  if (!stat.isDirectory()) throw new Error('知识库根不是目录')
-  const physical = await realpathAsync(absolute)
-  check()
-  const resolved = await lstat(physical)
-  check()
-  if (!resolved.isDirectory() || resolved.dev !== stat.dev || resolved.ino !== stat.ino) throw new Error('知识库实际路径已变化，请重新预览')
-  return revisionOf(JSON.stringify([physical, stat.dev, stat.ino, stat.birthtimeMs]))
-}
-async function selectedFileDigest(path: string, version: string, buffer: Buffer, check: () => void) {
-  const changed = () => new Error('所选旧资料已变化，请重新预览')
-  check()
-  await asyncIdentity(dirname(path), check)
-  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
-  try {
-    const stat = await file.stat()
-    check()
-    await asyncIdentity(dirname(path), check)
-    const current = await lstat(path)
-    check()
-    if (!stat.isFile() || !current.isFile() || fileVersion(stat) !== version || fileVersion(current) !== version) throw changed()
-    const hash = createHash('sha256')
-    let remaining = stat.size
-    while (remaining > 0) {
-      const { bytesRead } = await file.read(buffer, 0, Math.min(remaining, buffer.length), null)
-      check()
-      if (bytesRead === 0) throw changed()
-      hash.update(buffer.subarray(0, bytesRead))
-      remaining -= bytesRead
-    }
-    if (fileVersion(await file.stat()) !== version) throw changed()
-    return hash.digest('hex')
-  } finally { await file.close() }
-}
-async function rootSnapshot(root: string, check: () => void, writeOnly?: readonly string[]) {
-  const parent = await asyncIdentity(dirname(root), check)
-  const changed = () => new Error('知识库目录已变化，预览已失效，请重新预览')
-  let rootStat: Stats
-  try { rootStat = await lstat(root) }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    check()
-    if (await asyncIdentity(dirname(root), check) !== parent) throw changed()
-    if (lstatSync(root, { throwIfNoEntry: false })) throw changed()
-    return { identity: null, parent, entries: [] }
-  }
-  check()
-  if (!rootStat.isDirectory()) throw changed()
-  const rootIdentity = await asyncIdentity(root, check)
-  type DirectoryVersion = { path: string; version: string }
-  const rootVersion = { path: root, version: fileVersion(rootStat) }
-  const directories = [rootVersion]
-  async function verify(directory: DirectoryVersion) {
-    const stat = await lstat(directory.path)
-    check()
-    if (!stat.isDirectory() || fileVersion(stat) !== directory.version) throw changed()
-  }
-  async function verifyChain(chain: DirectoryVersion[]) {
-    if (await asyncIdentity(root, check) !== rootIdentity) throw changed()
-    for (const directory of chain) await verify(directory)
-  }
-  const entries: { path: string; size: number; kind: string; version: string }[] = []
-  if (writeOnly) {
-    for (const path of writeOnly) {
-      const stat = lstatSync(join(root, path), { throwIfNoEntry: false })
-      if (stat) entries.push({ path, size: stat.size, kind: stat.isDirectory() ? 'directory' : 'other', version: fileVersion(stat) })
-    }
-    return { identity: rootIdentity, parent, entries }
-  }
-  let enumerated = 0
-  async function visit(chain: DirectoryVersion[], directory: string, prefix: string, depth: number): Promise<void> {
-    await verifyChain(chain)
-    const names: string[] = []
-    const opened = await opendir(directory, { bufferSize: 1 })
-    try {
-      check()
-      await verifyChain(chain)
-      for (;;) {
-        const item = await opened.read()
-        check()
-        if (!item) break
-        enumerated++
-        if (enumerated > 2000) throw new Error('知识库预览超过2000项，请选择更小的根')
-        names.push(item.name)
-      }
-    } finally { await opened.close() }
-    await verifyChain(chain)
-    for (const name of names.sort()) {
-      const path = prefix + name, absolute = join(directory, name), stat = await lstat(absolute)
-      check()
-      const version = fileVersion(stat)
-      entries.push({ path, size: stat.size, kind: stat.isSymbolicLink() ? 'link' : stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'special', version })
-      if (stat.isDirectory() && !protectedPath(path)) {
-        if (depth >= 8) throw new Error('知识库层级过深，请选择更小的根')
-        const child = { path: absolute, version }
-        directories.push(child)
-        await visit([...chain, child], absolute, path + '/', depth + 1)
-      }
-    }
-    await verifyChain(chain)
-  }
-  await visit([rootVersion], root, '', 0)
-  for (const directory of directories) await verify(directory)
-  if (await asyncIdentity(root, check) !== rootIdentity || await asyncIdentity(dirname(root), check) !== parent) throw changed()
-  return { identity: rootIdentity, parent, entries }
-}
+
 export async function openSoulKnowledge(facility: DomainFacility, loadSession?: LoadRetrievalSession, warn?: (message: string) => void): Promise<SoulKnowledgeOwner> {
   const assisted = await openAssistedBudget(facility)
   const changeListeners = new Set<() => void>()
@@ -280,8 +114,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     const changed = table.get(id)?.revision !== value.revision
     await table.put(id, value)
     boundModuleIds.add(directoryKey(basename(value.directory)))
-    indexes.delete(value)
-    indexOf(value)
+    reindex(value)
     const revision = consolidationRevision(value)
     if (controls.get(id)?.revision !== revision) controls.set(id, { revision, token: Symbol() })
     if (changed) notifyOverview()
@@ -322,30 +155,12 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const bindingPreviews = new Map<string, { revision?: string; metadataRevision?: string }>()
   const key = (directory: string) => directoryKey(canonicalDirectory(directory))
   const assertActive = () => { if (!active) throw new Error('知识库持久状态已释放') }
-  const moduleStamp = (directory: string) => {
-    return revisionOf(JSON.stringify([identity(directory), readNamedModuleMeta(directory).revision]))
-  }
   const consolidationRevision = (value: Binding) => {
     const recordedSources = new Set(value.records?.map(record => record.sourceId))
     return revisionOf(JSON.stringify({ ...value, revision: undefined,
       participants: value.participants?.map(({ cursor: _cursor, grants: _grants, evidenceGrants: _evidenceGrants, ...row }) => row),
       histories: value.histories?.filter(row => !row.automatic || recordedSources.has(row.id) || row.revoked),
     }))
-  }
-  const assertIdentity = (directory: string, current: Pick<Binding, 'moduleIdentity' | 'root' | 'identity' | 'read' | 'write'>, verifiedModuleStamp?: string) => {
-    if (verifiedModuleStamp === undefined) assertModuleSnapshotSource(dirname(directory), basename(directory))
-    else if (moduleStamp(directory) !== verifiedModuleStamp) throw new Error('来源模块身份已变化，请重新预览确认')
-    const verified = new Set<string>()
-    if (identity(directory, verified) !== current.moduleIdentity) throw new Error('来源模块身份已变化，请重新预览确认')
-    if (identity(current.root, verified) !== current.identity) throw new Error('知识库真实身份已变化，请重新预览确认')
-    for (const path of [...current.read, ...current.write]) {
-      safePath(path)
-      const absolute = join(current.root, path)
-      const parent = dirname(absolute)
-      if (!verified.has(parent)) checkedDirectory(parent, verified)
-      const stat = lstatSync(absolute)
-      if (stat.isSymbolicLink() || current.read.includes(path) && !stat.isFile() || current.write.includes(path) && !stat.isDirectory()) throw new Error('授权资料类型已变化或被替换为链接')
-    }
   }
   const status = (directory: string, verifiedModuleStamp?: string): ReturnType<SoulKnowledgeOwner['status']> => {
     assertActive()
@@ -359,67 +174,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return { state: 'bound', binding: snapshot, consolidationRevision: revision, learningRevision: revision, entry }
     } catch (error) { return { state: 'unavailable', reason: String((error as Error).message), entry } }
   }
-  const prepareTarget = (directory: string, request: SoulKnowledgeRequest) => {
-    if (!request || Object.keys(request).some(k => !['moduleId', 'action', 'root', 'read', 'write', 'expectedRevision'].includes(k)) || request.moduleId !== basename(directory)) throw new Error('知识库请求必须声明准确模块主语，不能含未知字段')
-    if (request.root !== undefined && (typeof request.root !== 'string' || !isAbsolute(request.root))) throw new Error('知识库根必须为绝对路径')
-    const root = resolve(request.root ?? join(directory, 'data'))
-    if (root.split(/[\\/]/).some(part => /^\.(?:soul|runtime)$/i.test(part))) throw new Error('不能将运行状态保护区域作为知识库根')
-    const read = request.read ?? [], write = request.write ?? []
-    if (!Array.isArray(read) || !Array.isArray(write) || read.length > 200 || write.length > 2) throw new Error('知识库授权范围非法')
-    for (const path of [...read, ...write]) safePath(path)
-    if (write.some(path => !['general', 'projects'].includes(path))) throw new Error('写入范围只能明确选择general或projects')
-    const stamp = moduleStamp(directory)
-    assertModuleSnapshotSource(dirname(directory), basename(directory))
-    if (moduleStamp(directory) !== stamp) throw new Error('来源模块身份已变化，请重新预览确认')
-    return { root, read: [...read], write: [...write], stamp }
-  }
-  const inspectTarget = async (id: string, directory: string, target: ReturnType<typeof prepareTarget>, check: () => void, writeOnly = false) => {
-    const { root, read, write, stamp } = target
-    const snapshot = await rootSnapshot(root, check, writeOnly ? write : undefined)
-    check()
-    if (!snapshot.identity || write.length) assertWritableRoot(realpathSync(snapshot.identity ? root : dirname(root)))
-    if (moduleStamp(directory) !== stamp) throw new Error('来源模块身份已变化，请重新预览确认')
-    const byPath = new Map(snapshot.entries.map(entry => [entry.path, entry]))
-    const selected = [...new Set(read)].map(path => {
-      const entry = byPath.get(path)
-      if (entry?.kind !== 'file') throw new Error('所选旧资料不存在或不是普通文件')
-      return entry
-    })
-    for (const path of write) {
-      const entry = byPath.get(path)
-      if (entry && entry.kind !== 'directory') throw new Error('拟创建范围已被文件或链接占用')
-    }
-    const current = table.get(revisionOf(id))
-    const metadataRevision = revisionOf(JSON.stringify([id, stamp, root, read, write, snapshot, current?.revision ?? null]))
-    return { snapshot, byPath, selected, metadataRevision }
-  }
-  const digestSelection = async (root: string, selected: Awaited<ReturnType<typeof inspectTarget>>['selected'], check: () => void) => {
-    const buffer = Buffer.allocUnsafe(64 * 1024), digests: string[] = []
-    for (const { path, version } of selected) digests.push(await selectedFileDigest(join(root, path), version, buffer, check))
-    return digests
-  }
-  const stalePreview = () => new Error('知识库预览已失效，请重新预览确认')
-  const recheckGrants = (root: string, read: string[], write: string[], value: Awaited<ReturnType<typeof inspectTarget>>) => {
-    if (identity(dirname(root)) !== value.snapshot.parent) throw stalePreview()
-    if (!value.snapshot.identity && lstatSync(root, { throwIfNoEntry: false })) throw stalePreview()
-    if (value.snapshot.identity && identity(root) !== value.snapshot.identity) throw stalePreview()
-    const reviewed = new Set<string>()
-    for (const path of read) {
-      const parts = path.split('/')
-      let prefix = ''
-      for (const [index, part] of parts.entries()) {
-        prefix += prefix ? '/' + part : part
-        if (reviewed.has(prefix)) continue
-        const stat = lstatSync(join(root, prefix), { throwIfNoEntry: false })
-        if (!stat || !(index === parts.length - 1 ? stat.isFile() : stat.isDirectory()) || fileVersion(stat) !== value.byPath.get(prefix)?.version) throw stalePreview()
-        reviewed.add(prefix)
-      }
-    }
-    for (const path of write) {
-      const stat = lstatSync(join(root, path), { throwIfNoEntry: false }), entry = value.byPath.get(path)
-      if (entry ? !stat?.isDirectory() || fileVersion(stat) !== entry.version : stat !== undefined) throw stalePreview()
-    }
-  }
   const requireBinding = (directory: string) => {
     const value = status(directory)
     if (value.state !== 'bound' || !value.binding) throw new Error('知识库未接入或授权不可用：' + (value.reason ?? value.state))
@@ -431,33 +185,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (!value) throw new Error('知识库未接入或授权不可用')
     assertIdentity(directory, value)
     return value
-  }
-  const indexes = new WeakMap<Binding, { byId: Map<string, History>; bySession: Map<string, History[]>; recorded: Set<string> }>()
-  const indexOf = (value: Binding) => {
-    let index = indexes.get(value)
-    if (!index) {
-      const byId = new Map<string, History>(), bySession = new Map<string, History[]>()
-      for (const row of value.histories ?? []) {
-        byId.set(row.id, row)
-        let rows = bySession.get(row.sessionId)
-        if (!rows) { rows = []; bySession.set(row.sessionId, rows) }
-        rows.push(row)
-      }
-      index = { byId, bySession, recorded: new Set(value.records?.map(row => row.sourceId)) }
-      indexes.set(value, index)
-    }
-    return index
-  }
-  const commitTarget = (directory: string, target: ReturnType<typeof prepareTarget>, value: Awaited<ReturnType<typeof inspectTarget>>, previous?: Binding): Binding => {
-    const { root, read, write } = target
-    recheckGrants(root, read, write, value)
-    if (!value.snapshot.identity) mkdirSync(root)
-    for (const path of write) if (!value.byPath.has(path)) mkdirSync(join(root, path))
-    const revision = revisionOf(randomUUID())
-    return previous ? { ...previous, write, revision } : {
-      directory: canonicalDirectory(directory), moduleIdentity: identity(directory), root: realpathSync(root), identity: identity(root),
-      read, write, revision, generation: randomUUID(),
-    }
   }
   const scopeOf = (value: ProjectState, sessionId: string) => {
     const selected = currentProject(value, sessionId)
@@ -489,142 +216,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     if (prior) participants.splice(participants.indexOf(prior), 1)
     participants.push({ sessionId, scope, boundary, cursor: boundary, generation: control.generation, rootSessionId: sessionId, grants })
   }
-  const readSource = (value: Binding, item: z.infer<typeof source>): KnowledgeDocument => {
-    safePath(item.path)
-    if (!value.read.includes(item.path)) throw new Error('来源不在已确认读取范围')
-    identity(dirname(join(value.root, item.path)))
-    const stat = lstatSync(join(value.root, item.path))
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) throw new Error('知识来源不可读取')
-    const content = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(join(value.root, item.path)))
-    const revision = revisionOf(content)
-    if (revision !== item.version) throw new Error('知识来源版本变化，请重新预览确认')
-    return { kind: 'knowledge', moduleId: basename(value.directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: item.path, scope: item.scope, sourceId: item.id, revision, content }
-  }
-  const accessFor = (value: Binding, sessionId: string, permissions?: SoulAccess) => {
-    const project = scopeOf(value, sessionId)
-    const participant = value.participants?.findLast(row => row.sessionId === sessionId)
-    const memory = permissions?.memory ?? (participant?.parent ? 'delegated' : 'global')
-    const evidence = permissions?.evidence ?? memory
-    const permitted = (level: SoulAccess['memory'], ids?: string[]) => {
-      const grants = level === 'delegated' ? new Set(ids) : undefined
-      return (row: History | z.infer<typeof source>) => !row.revoked && (level === 'global' || grants?.has(row.id) === true)
-    }
-    const authorizedRoot = permitted(memory, participant?.grants)
-    const evidenceRoot = permitted(evidence, participant?.evidenceGrants ?? participant?.grants)
-    const local = (row: History) => row.sessionId === sessionId && row.scope === (project ?? 'general')
-    const allowedSource = (row: History | z.infer<typeof source>) => 'seqs' in row && row.automatic
-      ? local(row) || indexOf(value).recorded.has(row.id)
-      : row.scope === 'general' || row.scope === project
-    const authorized = (row: History | z.infer<typeof source>) => authorizedRoot(row) && allowedSource(row)
-    const histories = (sessionIds?: ReadonlySet<string>) => {
-      const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
-      return candidates.filter(row => evidenceRoot(row) && allowedSource(row))
-    }
-    const boundary = memory === 'delegated' && participant?.parent ? participant.recordBoundary ?? 0 : undefined
-    const evidenceBoundary = evidence === 'delegated' && participant?.parent ? participant.evidenceBoundary ?? participant.recordBoundary ?? 0 : undefined
-    return { project, participant, local, allowedSource, authorized, authorizedRoot, histories, boundary, evidenceRoot, evidenceBoundary }
-  }
-  const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number) => {
-    const sourceAt = (id: string) => {
-      const row = indexOf(value).byId.get(id)
-      if (row && authorized(row) && !conflicted(row)) return row
-    }
-    let records: NonNullable<Binding['records']> | undefined
-    const entryIds = new Set<string>(), sourceIds = new Set<string>()
-    const visible = () => {
-      if (records) return records
-      if (!value.records?.length) return []
-      const { origins, current } = readLedgerIndex(directory)
-      records = value.records.filter((record, index) => {
-        if (boundary !== undefined && index >= boundary && sessionId !== record.sessionId) return false
-        const origin = origins.get(record.entryId), row = sourceAt(record.sourceId)
-        return origin && origin.operation === record.operation && origin.sessionId === record.sessionId
-          && origin.sourceId === record.sourceId && origin.scope === record.scope && origin.seq === record.seq && origin.version === record.version
-          && row && row.scope === record.scope && row.sessionId === record.sessionId && row.versions[row.seqs.indexOf(record.seq)] === record.version
-      })
-      const allowed = new Set(records.map(record => record.entryId))
-      records = records.map(row => {
-        if (!current(row.entryId, allowed)) return row.pending ? { ...row, pending: false } : row
-        entryIds.add(row.entryId); sourceIds.add(row.sourceId)
-        return row
-      })
-      return records
-    }
-    const currentRecords = () => visible().filter(row => entryIds.has(row.entryId))
-    const hasRecord = (id: string) => { visible(); return sourceIds.has(id) }
-    return { visible, currentRecords, hasRecord, sourceAt, entryIds }
-  }
-  const projectView = (directory: string, sessionId: string) => {
-    const id = key(directory)
-    const { sessionIds, permissions, search } = evidence.assert(JSON.stringify([id, sessionId]))
-    const value = readBinding(directory, id)
-    const access = accessFor(value, sessionId, permissions)
-    const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorizedRoot, sessionId, access.boundary)
-    const evidenceRecords = recordView(directory, value, access.evidenceRoot, sessionId, access.evidenceBoundary)
-    const registered = (id: string, version: string) => {
-      const row = sourceAt(id)
-      return !!row && revisionOf(JSON.stringify(row)) === version
-    }
-    const files = (value.sources ?? []).filter(access.authorizedRoot)
-    const byId = new Map(files.map(row => [row.id, row]))
-    const loaded = new Map<string, KnowledgeDocument | undefined>()
-    const read = (file: z.infer<typeof source>) => {
-      if (!loaded.has(file.id)) loaded.set(file.id, readSource(value, file))
-      return loaded.get(file.id)!
-    }
-    let publications: Map<string, z.infer<typeof publication>> | undefined
-    const validRef = (id: string): boolean => {
-      visible()
-      if (entryIds.has(id) || byId.has(id)) return true
-      const history = sourceAt(id)
-      if (history) return !history.automatic || hasRecord(id)
-      publications ??= new Map(value.publications?.map(row => [row.id, row]))
-      const row = publications.get(id)
-      return !!row && !!readPublication(row)
-    }
-    function readPublication(row: z.infer<typeof publication>): KnowledgeDocument | undefined {
-      if (loaded.has(row.id)) return loaded.get(row.id)
-      loaded.set(row.id, undefined)
-      if (!value.continuity?.enabled) return
-      if (!row.roots.length || !row.roots.every((id, index) => {
-        const file = byId.get(id)
-        if (file) return revisionOf(JSON.stringify(file)) === row.rootVersions[index] && !!read(file)
-        return registered(id, row.rootVersions[index]!) && (!sourceAt(id)?.automatic || hasRecord(id))
-      }) || !row.refs.every(validRef)) return
-      try {
-        identity(dirname(join(value.root, row.path)))
-        const stat = lstatSync(join(value.root, row.path))
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) return
-        const content = readFileSync(join(value.root, row.path), 'utf8')
-        if (revisionOf(content) !== row.version) return
-        const document: KnowledgeDocument = { kind: 'knowledge', moduleId: basename(directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: row.path, scope: row.scope, sourceId: row.id, revision: row.version, content }
-        loaded.set(row.id, document)
-        return document
-      } catch { return undefined }
-    }
-    const documents = (publicationsOnly = false, path?: string) => {
-      const result = publicationsOnly ? [] : files.filter(item => access.authorized(item) && (path === undefined || item.path === path)).map(read)
-      for (const row of value.publications ?? []) {
-        if (path !== undefined && row.path !== path) continue
-        const document = readPublication(row)
-        if (document) result.push(document)
-      }
-      return result
-    }
-    return { ...access, value, visible, currentRecords, hasRecord, evidenceRecords, validRef, registered, sourceAt, documents, sessionIds, search }
-  }
-  const sources: SoulKnowledgeOwner['sources'] = (directory, sessionId) => {
-    const view = projectView(directory, sessionId)
-    const histories = view.histories(view.sessionIds).filter(item => {
-      if (item.automatic && !view.local(item) && (view.search || !view.evidenceRecords.hasRecord(item.id))) return false
-      if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
-      return !conflicted(item) && item.seqs.every(seq => {
-        const reference = evidence.reference(item.sessionId, seq)
-        return reference && (!item.automatic || reference.public)
-      })
-    })
-    return { state: view.project ? 'ready' : 'pending-classification', documents: view.documents(), histories: structuredClone(histories) }
-  }
+  const { projectView, recordView, accessFor, indexOf, reindex } = createSoulViews({ evidence, key, readBinding, scopeOf, conflicted })
+  const sources = (directory: string, sessionId: string) => projectView(directory, sessionId).sources()
   const tracked = <T>(operation: Promise<T>): Promise<T> => {
     pending.add(operation)
     void operation.then(() => pending.delete(operation), () => pending.delete(operation))
@@ -810,32 +403,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       }))
     },
     confirmedLearning(directory, sessionId) { return owner.learning(directory, sessionId, false, true) },
-    learning(directory, sessionId, includeInactive = false, confirmedOnly = false) {
-      const { value, registered, hasRecord, validRef, sourceAt } = projectView(directory, sessionId)
-      if (!includeInactive && !value.continuity?.enabled) return []
-      const candidates = confirmedOnly ? value.learning?.filter(row => row.confirmation && (row.layer === 'core' || row.layer === 'locked')) : value.learning
-      const learningById = new Map(candidates?.map(row => [row.id, row]))
-      const validity = new Map<string, boolean>()
-      const valid = (row: z.infer<typeof learning>): boolean => {
-        const cached = validity.get(row.id)
-        if (cached !== undefined) return cached
-        validity.set(row.id, false)
-        if (row.previous) {
-          const previous = learningById.get(row.previous)
-          if (!previous || previous.state !== 'adopted' || !valid(previous)) return false
-        }
-        if (row.evidence?.some(item => !registered(item.id, item.version))) return false
-        if ((row.refs && !row.refs.every(validRef)) || (row.assessment && !row.assessment.counterRefs.every(validRef))) return false
-        const result = registered(row.sourceId, row.sourceVersion) && sourceAt(row.sourceId)?.scope === row.scope && hasRecord(row.sourceId)
-        validity.set(row.id, result)
-        return result
-      }
-      if (includeInactive) {
-        return structuredClone((value.learning ?? []).map(row => valid(row) ? row : { ...row, text: '[来源不可用，学习正文未展示]', ...(row.assessment ? { assessment: { ...row.assessment, reason: '[来源不可用，处理依据未展示]' } } : {}), inactiveReason: '来源撤权、缺失或版本变化；不生效，仅保留审阅元信息' }))
-      }
-      const rows = (candidates ?? []).filter(row => row.state === 'adopted' && valid(row))
-      const replaced = new Set(rows.map(row => row.previous))
-      return structuredClone(rows.filter(row => !replaced.has(row.id)))
+    learning(directory, sessionId, includeInactive, confirmedOnly) {
+      return projectView(directory, sessionId).learning(includeInactive, confirmedOnly)
+    },
+    recall(directory, moduleId, sessionId, request) {
+      return recallProject(projectView(directory, sessionId), moduleId, request)
     },
     async learn(directory, sessionId, request, signal, assertAuthorized, permissions) {
       signal.throwIfAborted(); assertAuthorized?.()
@@ -846,9 +418,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const value = requireBinding(directory)
         if (!value.continuity?.enabled || consolidationRevision(value) !== parsed.expectedRevision) throw new Error('学习版本冲突或持续记忆关闭')
         await prepareProjects(value, signal, sessionId)
-        const records = new Map(projectView(directory, sessionId).currentRecords().map(row => [row.entryId, row]))
+        const initial = projectView(directory, sessionId)
+        const records = new Map(initial.currentRecords().map(row => [row.entryId, row]))
         const record = records.get(parsed.ref)
-        const source = sources(directory, sessionId).histories.find(row => row.id === record?.sourceId)
+        const source = initial.sources().histories.find(row => row.id === record?.sourceId)
         if (!source) throw new Error('学习必须引用有效正式记录')
         const session = await loadEvidence(source.sessionId)
         const event = session?.snapshotEvents().find(event => event.seq === record!.seq)
@@ -858,45 +431,15 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const original = data.content?.filter(row => row.type === 'text').map(row => row.text ?? '').join('\n')
         const scopeText = original?.replace(/(?:不|并非|绝非|不是)(?:只|仅仅|仅)?(?:是|限于|限)?(?:这次|本次|暂时|今天|当前任务)|not (?:just |only )(?:this time|temporar\w*)/gi, '')
         const direct = parsed.basis === 'explicit-long-term' && !participant?.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof scopeText === 'string' && /以后|今后|长期|始终|总是|from now on|always|going forward/i.test(scopeText) && !/这次|本次|暂时|今天|当前任务|just this|this time|temporar/i.test(scopeText) && !/身份|核心|原则|锁定|identity|principle|locked/i.test(original!) && !['core', 'locked'].includes(parsed.layer)
-        if (parsed.previous && !owner.learning(directory, sessionId).some(row => row.id === parsed.previous && row.layer === parsed.layer && row.scope === source.scope)) throw new Error('被替换学习不存在或不适用')
-        const access = sources(directory, sessionId), dependencies = new Map<string, string>(), roots = new Set<string>(), supporting = new Set<string>(), derivedRefs = new Set<string>()
-        const historyAt = evidence.histories(access.histories)
+        const view = projectView(directory, sessionId)
+        if (parsed.previous && !view.learning().some(row => row.id === parsed.previous && row.layer === parsed.layer && row.scope === source.scope)) throw new Error('被替换学习不存在或不适用')
         const refs = [...new Set([parsed.ref, ...(parsed.refs ?? [])])]
-        const visit = async (ref: string, support: boolean, trail = new Set<string>()): Promise<void> => {
-          if (trail.has(ref)) throw new Error('学习证据循环')
-          const derived = value.publications?.find(row => row.id === ref)
-          if (derived) {
-            if (!access.documents.some(row => row.sourceId === ref)) throw new Error('学习派生来源失效')
-            derivedRefs.add(ref)
-            for (const child of derived.refs) await visit(child, support, new Set([...trail, ref]))
-            return
-          }
-          const entry = records.get(ref)
-          const selected = historyAt(entry?.sourceId ?? ref)
-          const origin = selected?.source
-          if (!origin || origin.scope !== source.scope) throw new Error('学习证据缺失或范围不一致')
-          if (!selected!.valid) throw new Error('学习证据版本变化')
-          const originalSession = await loadEvidence(origin.sessionId)
-          const events = new Map(originalSession?.snapshotEvents().map(event => [event.seq, event]))
-          for (const [index, seq] of origin.seqs.entries()) {
-            const event = events.get(seq)
-            if (!event || revisionOf(JSON.stringify(event)) !== origin.versions[index]) throw new Error('学习证据版本变化')
-            const data = (event as unknown as { data: { id?: string; source?: { kind?: string } } }).data
-            if (event.type === 'user/message' && data.source?.kind === 'user' && data.id && !value.participants?.some(row => row.sessionId === origin.sessionId && row.parent)) {
-              const root = data.id
-              roots.add(root)
-              if (support) supporting.add(root)
-            }
-          }
-          dependencies.set(origin.id, revisionOf(JSON.stringify(origin)))
-        }
-        for (const ref of refs) await visit(ref, true)
-        for (const ref of parsed.assessment?.counterRefs ?? []) await visit(ref, false)
+        const { dependencies, roots, supporting, derivedRefs } = await learningEvidence(evidence, view, records, source.scope, refs, parsed.assessment?.counterRefs ?? [])
         const currentParticipant = value.participants?.findLast(row => row.sessionId === sessionId && row.generation === value.continuity?.generation)
         const rootSession = await loadEvidence(currentParticipant?.rootSessionId ?? sessionId)
-        const finalAccess = sources(directory, sessionId)
-        const finalHistoryAt = evidence.histories(finalAccess.histories)
         const finalView = projectView(directory, sessionId)
+        const finalAccess = finalView.sources()
+        const finalHistoryAt = evidence.histories(finalAccess.histories)
         if (!refs.every(finalView.validRef) || (parsed.assessment && !parsed.assessment.counterRefs.every(finalView.validRef))) throw new Error('学习引用已失效')
         for (const [id, version] of dependencies) {
           const origin = finalHistoryAt(id)
@@ -905,12 +448,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         for (const ref of derivedRefs) {
           if (!finalAccess.documents.some(item => item.sourceId === ref)) throw new Error('学习提交派生来源已失效')
         }
-        if (parsed.previous && !owner.learning(directory, sessionId).some(row => row.id === parsed.previous)) throw new Error('被替换学习已失效')
-        const latestInput = rootSession?.snapshotEvents().findLast(event => {
-          const data = (event as unknown as { data?: { source?: { kind?: string } } }).data
-          return event.type === 'user/message' && data?.source?.kind === 'user'
-        }) as unknown as { data?: { id?: string } } | undefined
-        if (!currentParticipant || latestInput?.data?.id !== currentParticipant.rootMessageId) throw new Error('新输入已使学习候选失效')
+        if (parsed.previous && !finalView.learning().some(row => row.id === parsed.previous)) throw new Error('被替换学习已失效')
+        if (!currentParticipant || latestHumanInput(rootSession) !== currentParticipant.rootMessageId) throw new Error('新输入已使学习候选失效')
         signal.throwIfAborted(); assertAuthorized?.(); assertActive()
         if (requireBinding(directory).revision !== value.revision) throw new Error('学习提交版本冲突')
         const inferred = parsed.basis === 'inference' && supporting.size >= 2 && parsed.assessment?.decision === 'adopt' && !parsed.assessment.unresolved && !['core', 'locked'].includes(parsed.layer)
@@ -952,7 +491,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const view = projectView(directory, sessionId)
         if (!view.value.continuity?.enabled) throw new Error('持续记忆未启用，请通过 status 查看启用指引')
         const ids = view.visible().filter(row => row.pending).map(row => row.entryId)
-        return pendingPage(directory, sessionId, ids, consolidationRevision(view.value), limit, cursor)
+        return pendingPage(view.ledger, sessionId, ids, consolidationRevision(view.value), limit, cursor)
       })))
     },
     pendingEntryIds(directory, sessionId, ids) {
@@ -967,32 +506,19 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const selection = await queue.run(key(directory), () => writingScope(directory, sessionId, request.refs))
       return owner.withEvidence([{ ...selection, permissions }], signal, async () => {
         signal.throwIfAborted(); assertAuthorized?.()
-        const value = requireBinding(directory), access = sources(directory, sessionId)
+        const value = requireBinding(directory), view = projectView(directory, sessionId), access = view.sources()
         const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, request.text, request.refs]))
         const prior = value.publications?.find(row => row.id === id)
         const revision = consolidationRevision(value)
         if (!prior && (!value.continuity?.enabled || revision !== request.expectedRevision)) throw new Error('整理版本冲突或持续记忆已关闭')
-        const records = projectView(directory, sessionId).currentRecords()
+        const records = view.currentRecords()
         const progress = (processed: number, version = revision) => permissions?.overview && permissions.memory !== 'none'
           ? { processed, remaining: records.filter(row => row.pending).length - processed, consolidationRevision: version }
           : { processed }
         if (prior) return { state: access.documents.some(row => row.sourceId === id) ? 'published' : 'inactive', candidateId: id, ...progress(0) }
-        const available = new Set([...access.documents.map(row => row.sourceId), ...access.histories.map(row => row.id)])
-        const roots = new Set<string>(), scopes = new Set<string>(), processed = new Set<string>()
-        for (const ref of request.refs) {
-          const entry = records.find(row => row.entryId === ref)
-          const derived = value.publications?.find(row => row.id === ref && available.has(row.id))
-          const original = [...(value.sources ?? []), ...(value.histories ?? [])].find(row => row.id === ref && available.has(row.id))
-          if (original && 'automatic' in original && original.automatic && !records.some(row => row.sourceId === original.id)) throw new Error('自动会话材料须先登记稳定条目再整理')
-          if (entry) { roots.add(entry.sourceId); scopes.add(entry.scope); if (entry.pending) processed.add(entry.entryId) }
-          else if (derived) { derived.roots.forEach(root => roots.add(root)); scopes.add(derived.scope) }
-          else if (original) { roots.add(original.id); scopes.add(original.scope) }
-          else throw new Error('整理引用不存在、未发布、循环或已失效')
-        }
+        const { roots, scope, processed } = consolidationPlan(value, access, records, request.refs)
         if (!processed.size) return { state: 'no-work', ...progress(0) }
         const project = scopeOf(value, sessionId)
-        scopes.delete('general')
-        const scope = scopes.size === 1 ? [...scopes][0]! : 'general'
         const area = scope === 'general' ? 'general' : 'projects'
         if (!value.write.includes(area)) throw new Error('整理目标区域未授权写入')
         const verify = async () => {
@@ -1000,26 +526,16 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const current = requireBinding(directory)
           if (consolidationRevision(current) !== request.expectedRevision || scopeOf(current, sessionId) !== project) throw new Error('整理版本、输入或授权已变化')
           const currentAccess = sources(directory, sessionId)
-          const allowed = new Set([...currentAccess.documents.map(row => row.sourceId), ...currentAccess.histories.map(row => row.id)])
+          const allowed = availableSources(currentAccess)
           if (![...roots].every(root => allowed.has(root))) throw new Error('整理证据已失效')
           const historyRoots = currentAccess.histories.filter(row => roots.has(row.id))
           const participant = current.participants?.findLast(row => row.sessionId === sessionId && row.generation === current.continuity?.generation)
-          for (const source of historyRoots) await loadEvidence(source.sessionId)
-          await loadEvidence(sessionId)
-          const session = await loadEvidence(participant?.rootSessionId ?? sessionId)
-          const historyAt = evidence.histories(historyRoots)
-          for (const source of historyRoots) {
-            if (!historyAt(source.id)?.valid) throw new Error('整理原始事件版本已变化')
-          }
-          const finalAccess = sources(directory, sessionId)
-          const finalAllowed = new Set([...finalAccess.documents.map(row => row.sourceId), ...finalAccess.histories.map(row => row.id)])
+          const session = await verifyConsolidationEvidence(evidence, historyRoots, sessionId, participant?.rootSessionId ?? sessionId)
+          const finalView = projectView(directory, sessionId)
+          const finalAllowed = availableSources(finalView.sources())
           if (![...roots].every(root => finalAllowed.has(root))) throw new Error('整理来源版本或授权已变化')
-          const latestInput = session?.snapshotEvents().findLast(event => {
-            const data = (event as unknown as { data?: { source?: { kind?: string } } }).data
-            return event.type === 'user/message' && data?.source?.kind === 'user'
-          }) as unknown as { data?: { id?: string } } | undefined
-          if (!participant || latestInput?.data?.id !== participant.rootMessageId) throw new Error('新输入已使整理候选失效')
-          if (!request.refs.every(projectView(directory, sessionId).validRef)) throw new Error('整理引用已变化')
+          if (!participant || latestHumanInput(session) !== participant.rootMessageId) throw new Error('新输入已使整理候选失效')
+          if (!request.refs.every(finalView.validRef)) throw new Error('整理引用已变化')
           signal.throwIfAborted(); assertAuthorized?.(); assertActive()
           if (requireBinding(directory).revision !== current.revision) throw new Error('整理提交版本冲突')
         }
@@ -1037,8 +553,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           return await tracked(queue.run(key(directory), async () => {
             await verify()
             if (readFileSync(absolute, 'utf8') !== request.text || lstatSync(absolute).isSymbolicLink()) throw new Error('候选正文版本已变化')
-            const next = structuredClone(requireBinding(directory))
-            const row = { id, path, scope, version: revisionOf(request.text), roots: [...roots], rootVersions: [...roots].map(id => revisionOf(JSON.stringify([...(next.sources ?? []), ...(next.histories ?? [])].find(source => source.id === id)))), refs: [...request.refs] }
+            const next = requireBinding(directory)
+            const sources = new Map([...(next.sources ?? []), ...(next.histories ?? [])].map(row => [row.id, row]))
+            const row = { id, path, scope, version: revisionOf(request.text), roots: [...roots], rootVersions: [...roots].map(id => revisionOf(JSON.stringify(sources.get(id)))), refs: [...request.refs] }
             ;(next.publications ??= []).push(row)
             for (const record of next.records ?? []) if (processed.has(record.entryId)) record.pending = false
             next.revision = revisionOf(randomUUID())
@@ -1131,14 +648,13 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         let offset = events.length
         while (offset > 0 && events[offset - 1]!.seq > participant.cursor) offset--
         const delta = events.slice(offset)
-        const projection = createRetrievalEventProjection()(delta.some(event => event.type === 'tool/result')
-          ? [...events.slice(0, offset).filter(event => event.type === 'tool/call'), ...delta] : delta)
+        const visible = publicEventSequences(events, offset)
         for (const event of delta) {
           participant.cursor = event.seq
           const data = (event as unknown as { data: { id?: string; source?: { kind?: string } } }).data
           if (!data || event.time === undefined || event.time < control.enabledAt) continue
           if (!participant.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof data.id === 'string') participant.rootMessageId = data.id
-          if (!projection.contents.has(event.seq)) continue
+          if (!visible.has(event.seq)) continue
           const id = revisionOf(JSON.stringify([value.generation, sessionId, data.id ?? event.seq]))
           if (indexOf(value).byId.has(id) || added.has(id)) continue
           if (!added.size) next.histories = value.histories?.slice()
@@ -1224,7 +740,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         assertAuthorized()
         const previous = table.get(revisionOf(id)) ? requireBinding(directory) : undefined
         const target = prepareTarget(directory, { moduleId: basename(directory), action: 'preview', root, write: ['general', 'projects'] })
-        const value = await inspectTarget(id, directory, target, check, true)
+        const value = await inspectTarget(id, directory, target, check, () => table.get(revisionOf(id))?.revision, true)
         if (previous && value.snapshot.identity !== previous.identity) throw new Error('已有知识库绑定，不能覆盖原授权')
         const next: ProjectState = previous ?? {}
         await selectProject(next, sessionId, cwd, signal)
@@ -1245,7 +761,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (!['project', 'revoke', 'disable', 'learning-forget', 'learning-withdraw'].includes(request.action)) await prepareProjects(value, signal, sessionId)
         const legacy = typeof request.action === 'string' && request.action.startsWith('legacy-')
         if (!legacy && Object.keys(request).some(field => !['moduleId', 'action', 'expectedRevision', 'path', 'scope', 'projectDirectory', 'sourceId', 'sessionId', 'seqs'].includes(field))) throw new Error('知识来源请求含未知字段')
-        if (request.action === 'learning-list') return { learning: owner.learning(directory, sessionId, true), active: owner.learning(directory, sessionId), revision: value.revision }
+        if (request.action === 'learning-list') {
+          const view = projectView(directory, sessionId)
+          return { learning: view.learning(true), active: view.learning(), revision: value.revision }
+        }
         if (request.action === 'sources') return { ...sources(directory, sessionId), registrations: [...(value.sources ?? []), ...(value.histories ?? [])], pending: value.read.filter(path => !value.sources?.some(item => item.path === path)), project: currentProject(value, sessionId) ?? null, projects: value.projects?.filter(row => row.sessionId === sessionId) ?? [], revision: value.revision }
         if (!legacy && request.expectedRevision !== value.revision && request.action !== 'source-preview') throw new Error('知识库状态版本冲突，请重新查询')
         const next = legacy ? requireBinding(directory) : structuredClone(value)
@@ -1350,9 +869,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (bindingPreviews.get(id) !== preview) throw stalePreview()
       }
       const operation = (async () => {
-        const value = await inspectTarget(id, directory, target, check)
+        const value = await inspectTarget(id, directory, target, check, () => table.get(revisionOf(id))?.revision)
         const digests = value.selected.length ? await digestSelection(target.root, value.selected, check) : []
-        if (value.selected.length && (await inspectTarget(id, directory, target, check)).metadataRevision !== value.metadataRevision) throw stalePreview()
+        if (value.selected.length && (await inspectTarget(id, directory, target, check, () => table.get(revisionOf(id))?.revision)).metadataRevision !== value.metadataRevision) throw stalePreview()
         check()
         const { root, read, write } = target
         const { snapshot, metadataRevision } = value
@@ -1375,11 +894,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const operation = queue.run(id, async () => {
         check()
         const target = prepareTarget(directory, request)
-        const value = await inspectTarget(id, directory, target, check)
+        const value = await inspectTarget(id, directory, target, check, () => table.get(revisionOf(id))?.revision)
         if (preview?.metadataRevision !== value.metadataRevision) throw stalePreview()
         const digests = value.selected.length ? await digestSelection(target.root, value.selected, check) : []
         if (preview.revision !== revisionOf(JSON.stringify([value.metadataRevision, digests]))) throw stalePreview()
-        if (value.selected.length && (await inspectTarget(id, directory, target, check)).metadataRevision !== value.metadataRevision) throw stalePreview()
+        if (value.selected.length && (await inspectTarget(id, directory, target, check, () => table.get(revisionOf(id))?.revision)).metadataRevision !== value.metadataRevision) throw stalePreview()
         check()
         const next = commitTarget(directory, target, value)
         signal.throwIfAborted(); assertActive()

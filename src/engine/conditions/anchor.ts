@@ -1,7 +1,8 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
 import type { ConditionContext } from './index.ts'
 import { MATCH_LOGIC, createAnchorMatcher, type AnchorOptions } from '../anchor-match.ts'
-import { findActionDelivery, visibleMessages } from '../delivery.ts'
+import { findActionDelivery, type visibleMessages } from '../delivery.ts'
+import { frameHistory } from '../../internal/history-view.ts'
 import { sessionOf } from './subject.ts'
 import { keyList, optionalBoolean } from './values.ts'
 import { UNAVAILABLE } from './availability.ts'
@@ -55,7 +56,7 @@ export function createAnchorPredicate(options: Fields & AnchorOptions & { subjec
   const predicate: Predicate = (payload: ConditionInput) => {
     const session = sessionOf(payload)
     if (typeof session?.snapshotEvents !== 'function') return UNAVAILABLE
-    const messages = visibleMessages(session)
+    const messages = frameHistory(session, payload).messages
     let start
     if (typeof afterAction === 'string') {
       const target = context.resolveAction?.(afterAction)

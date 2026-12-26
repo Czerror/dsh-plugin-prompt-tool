@@ -1,4 +1,6 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { configIdentityKey } from '../../../shared/module-config-order.ts'
+import type { RuleCanvasBrowse } from '../../data/rule-canvas-browse.ts'
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import type { FieldDraft } from '../../data/workspace-drafts.ts'
@@ -23,10 +25,10 @@ import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
 import { scopedRuleMeta } from '../../data/host-control-policy.ts'
 import { DEFAULT_INJECTION_LAYER, injectionLayer } from '../../../engine/compile/execution-point.ts'
 import { actionDraft, ruleExecutionPoint } from '../../data/rule-execution-point.ts'
-import { instructionNodes, RuleCanvas, type CanvasInstructionFile, type RuleCanvasEdge, type RuleCanvasView } from './RuleCanvas.tsx'
+import { instructionNodes, RuleEditorCanvas, type CanvasInstructionFile, type RuleCanvasEdge } from './RuleCanvas.tsx'
 import { executionPointKey, libraryTargetOptions, projectRuleCanvas, resolveLibraryTarget, type LibraryTarget } from './rule-canvas-projection.ts'
 import {
-  actionDetail, actionSummary, collectActionIds, conditionSummary, nodeList,
+  actionDetail, actionSummary, collectActionIds, conditionSummary, definitionPath, nodeList, valueAt,
 } from './rule-steps.ts'
 import css from './rules.module.css'
 
@@ -137,14 +139,6 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   </div>
 }
 
-function definitionPath(path: string): Array<string | number> {
-  return path.split(':').filter((part, index, parts) => !(part === '0' && parts[index - 1] === 'not'))
-    .map(part => /^\d+$/.test(part) ? Number(part) : part)
-}
-function valueAt(source: unknown, path: string): unknown {
-  return definitionPath(path).reduce<unknown>((value, part) => value !== null && typeof value === 'object'
-    ? (value as Record<string | number, unknown>)[part] : undefined, source)
-}
 function withValue(source: unknown, path: readonly (string | number)[], value: unknown): unknown {
   if (!path.length) return value
   const [key, ...rest] = path
@@ -161,13 +155,6 @@ function withValue(source: unknown, path: readonly (string | number)[], value: u
   else next[String(key)] = child
   return next
 }
-
-interface CanvasIdentity {
-  next: number
-  objects: WeakMap<object, string>
-  paths: Map<string, { value: unknown; id: string }>
-}
-const canvasIdentities = new WeakMap<Map<string, RuleCanvasView>, Map<string, CanvasIdentity>>()
 
 function NodeActions(props: { t: PromptToolTranslate; id: string; index: number; total: number; disabled?: boolean; onMove: (offset: -1 | 1) => void; onRemove: () => void }): ReactNode {
   const { t } = props
@@ -258,13 +245,10 @@ export function RuleStepsPanel(props: {
   expanded: Map<string, boolean>
   prefix: string
   fieldKey: string
-  nodeBrowse?: Map<string, string>
-  canvasBrowse?: Map<string, RuleCanvasView>
-  browseKey: string
+  canvasBrowse: RuleCanvasBrowse
   libraryOpen: boolean
   libraryId: string
   onCloseLibrary: () => void
-  onBrowseChange?: () => void
   renderOverview?: (outline: ReactNode) => ReactNode
   onCanvasInteract: () => void
   instructionFiles: readonly CanvasInstructionFile[]
@@ -292,51 +276,11 @@ export function RuleStepsPanel(props: {
   const [libraryPreview, setLibraryPreview] = useState<string>()
   const libraryTrigger = useRef<HTMLButtonElement>(undefined)
   const lastDiagnosticFocus = useRef(props.diagnosticFocusToken)
-  const [localSelectedNode, selectNode] = useState(props.nodeBrowse?.get(props.browseKey))
-  const selectedNode = props.onBrowseChange ? props.nodeBrowse?.get(props.browseKey) : localSelectedNode
-  const [localView, setLocalView] = useState<RuleCanvasView>({ x: 260, y: 110, scale: 0.8, positions: {} })
-  const view = props.canvasBrowse?.get(props.browseKey) ?? localView
-  const changeView = useCallback((next: RuleCanvasView): void => {
-    props.canvasBrowse?.set(props.browseKey, next)
-    if (props.onBrowseChange) props.onBrowseChange()
-    else setLocalView(next)
-  }, [props.canvasBrowse, props.browseKey, props.onBrowseChange])
-  const localIdentity = useRef<CanvasIdentity>({ next: 0, objects: new WeakMap(), paths: new Map() })
-  let identityState = localIdentity.current
-  if (props.canvasBrowse) {
-    let owners = canvasIdentities.get(props.canvasBrowse)
-    if (!owners) { owners = new Map(); canvasIdentities.set(props.canvasBrowse, owners) }
-    const existing = owners.get(props.browseKey)
-    if (existing) identityState = existing
-    else owners.set(props.browseKey, identityState)
-  }
-  const { graph, nodeById, idByPath, targetById, top } = useMemo(() => {
-    const present = new WeakSet<object>()
-    const visit = (value: unknown): void => {
-      if (value === null || typeof value !== 'object' || present.has(value)) return
-      present.add(value)
-      for (const child of Object.values(value)) visit(child)
-    }
-    visit(rule)
-    const nextPaths = new Map<string, { value: unknown; id: string }>()
-    const graph = projectRuleCanvas({ rule, meta, t, resolveExecution: (action, current) => ruleExecutionPoint(action, current, meta), identity: { get: path => {
-      const value = valueAt(rule, path), previous = identityState.paths.get(path)
-      let id = value !== null && typeof value === 'object' ? identityState.objects.get(value) : undefined
-      if (!id && previous && (previous.value === value || previous.value === null || typeof previous.value !== 'object' || !present.has(previous.value))) id = previous.id
-      id ??= `node-${++identityState.next}`
-      if (value !== null && typeof value === 'object') identityState.objects.set(value, id)
-      nextPaths.set(path, { value, id })
-      return id
-    } } })
-    identityState.paths = nextPaths
-    return {
-      graph,
-      nodeById: new Map(graph.nodes.map(node => [node.id, node])),
-      idByPath: graph.idByPath,
-      targetById: new Map(graph.targets.map(target => [target.id, target])),
-      top: graph.nodes.reduce((min, node) => Math.min(min, node.y), 0),
-    }
-  }, [rule, meta, t, identityState, structureLabel])
+  const { selection, identity } = props.canvasBrowse
+  const selectedNode = useSyncExternalStore(selection.subscribe, selection.get, selection.get)
+  const select = selection.set
+  const graph = useMemo(() => projectRuleCanvas({ rule, meta, t, identity }), [rule, meta, t, identity, structureLabel])
+  const { nodes, nodeById, targetById, idByPath, top } = graph
   const [dragPayload, setDragPayload] = useState('')
   const propertyId = useId()
   const structureHeading = useRef<HTMLHeadingElement>(null)
@@ -347,12 +291,6 @@ export function RuleStepsPanel(props: {
   const structureRef = useRef<HTMLDivElement>(null)
   const editedConditionPath = useRef<string>(undefined)
   const lastNodeKey = useRef(selectedNode)
-  const select = useCallback((path: string | undefined): void => {
-    if (path === undefined) props.nodeBrowse?.delete(props.browseKey)
-    else props.nodeBrowse?.set(props.browseKey, path)
-    if (props.onBrowseChange) props.onBrowseChange()
-    else selectNode(path)
-  }, [props.nodeBrowse, props.browseKey, props.onBrowseChange])
   const inspectingOther = props.activeInstructionId !== undefined || props.hideNodeInspector === true
   const libraryDetail = libraryOpen && !inspectingOther && lastDiagnosticFocus.current === props.diagnosticFocusToken ? libraryItem : undefined
   const selectedCanvasNode = selectedNode?.startsWith('action:') && !usedIds.has(selectedNode.slice('action:'.length)) ? undefined : selectedNode
@@ -450,11 +388,12 @@ export function RuleStepsPanel(props: {
   const nodeIdentity = shown?.region ? shown.value : selectedDescriptor?.kind === 'action' ? selectedDescriptor.actionId
     : selectedDescriptor?.kind === 'branch' ? t('rules.steps.branchLabel')
       : selectedDescriptor?.kind === 'group' ? t('canvas.group') : undefined
-  const payload = (kind: LibraryKind, name: string): string => JSON.stringify({ rule: props.browseKey, kind, name })
+  const dragKey = configIdentityKey({ moduleId: props.moduleId, configId: props.fieldKey })
+  const payload = (kind: LibraryKind, name: string): string => JSON.stringify({ rule: dragKey, kind, name })
   const parsePayload = (text: string): { kind: LibraryKind; name: string } | undefined => {
     try {
       const value = JSON.parse(text) as Record<string, unknown>
-      return value.rule === props.browseKey && (value.kind === 'condition' || value.kind === 'action' || value.kind === 'branch') && typeof value.name === 'string'
+      return value.rule === dragKey && (value.kind === 'condition' || value.kind === 'action' || value.kind === 'branch') && typeof value.name === 'string'
         ? { kind: value.kind, name: value.name } : undefined
     } catch { return undefined }
   }
@@ -633,9 +572,6 @@ export function RuleStepsPanel(props: {
       }} />
   }
 
-  const nodes = useMemo(() => graph.nodes.map(node => ({
-    ...node, dropTarget: targetById.get(`${node.id}:target`)?.id,
-  })), [graph, targetById])
   const fileNodes = useMemo(() => instructionNodes(props.instructionFiles, props.activeInstructionId, 2, top),
     [props.instructionFiles, props.activeInstructionId, top])
 
@@ -731,17 +667,16 @@ export function RuleStepsPanel(props: {
     <div className={css.canvasLayout} data-library-open={libraryOpen || undefined}>
     <RuleLibrary t={t} meta={meta} libraryOpen={libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
       selected={libraryDetail} onSelect={openLibraryDetail} onBrowse={() => closeLibraryDetail(false)} disabled={disabled} payload={payload} setDragPayload={setDragPayload} />
-    <RuleCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} view={view}
+    <RuleEditorCanvas t={t} nodes={nodes} fileNodes={fileNodes} edges={graph.edges} viewport={props.canvasBrowse.view}
       revealToken={diagnosticNode && diagnosticNode === shownNode ? props.diagnosticFocusToken : undefined}
-      activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : libraryDetail ? libraryPreview : selectedCanvasNode} hasStoredView={props.canvasBrowse?.has(props.browseKey)}
+      activeInstructionId={props.activeInstructionId} selectedNodeId={props.renderOverview ? undefined : libraryDetail ? libraryPreview : selectedCanvasNode}
       onSelectInstruction={id => { closeLibraryDetail(false); props.onSelectInstruction(id) }}
-      onViewChange={changeView} onSelect={selectCanvasNode} previewEdge={hoveredEdge ?? focusedEdge}
+      onSelect={selectCanvasNode} previewEdge={hoveredEdge ?? focusedEdge}
       onPaneClick={() => {
         closeLibraryDetail(false)
         props.onCanvasInteract()
         if (shownNode !== undefined) select(undefined)
       }}
-      onMove={(id, x, y) => changeView({ ...view, positions: { ...view.positions, [id]: { x, y } } })}
       canDropNode={(id, data) => canAdd(id, data || dragPayload)} onDropNode={dropNode} />
     </div>
     </div>

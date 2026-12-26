@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
-import { createRetrievalEventProjection, retrievalEventRevision } from './module-retrieval.ts'
+import { publicEventSequences, retrievalEventRevision } from './soul-events.ts'
 import { revisionOf } from './module-write.ts'
 
 type SoulLevel = 'global' | 'delegated' | 'none'
@@ -131,11 +131,11 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
     if (!session || session.id !== id) throw new Error('授权会话证据暂不可用')
     const seqs = operation.selected.get(id)
     if (!seqs) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
-    const events = session.snapshotEvents(), projection = createRetrievalEventProjection()(events)
+    const events = session.snapshotEvents(), visible = publicEventSequences(events, 0, seqs)
     const references = new Map<number, Reference>()
     let changed = false
     for (const event of events) if (seqs.has(event.seq)) {
-      const value = { version: retrievalEventRevision(event), public: projection.contents.has(event.seq) }
+      const value = { version: retrievalEventRevision(event), public: visible.has(event.seq) }
       const material = materials.get(identity(id, event.seq))!
       if (material.value && (material.value.version !== value.version || material.value.public !== value.public)) changed = true
       material.value ??= Object.freeze(value)

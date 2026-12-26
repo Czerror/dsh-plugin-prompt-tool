@@ -9,7 +9,7 @@ import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
 import type { createModuleInitialization } from '../publication/observe-initialization.ts'
 import { isCapabilityDisabled, type CapabilityMount, type CapabilityState } from './prepare-providers.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
-import { planRegistrations, sameProvider, type Registration } from './plan-registrations.ts'
+import { sameProvider, type Registration } from './plan-registrations.ts'
 import { visibleTools } from './official-provider.ts'
 
 interface ActiveRegistration extends Registration {
@@ -26,6 +26,7 @@ interface RegistrationOptions {
   scope: Context
   initialization: ReturnType<typeof createModuleInitialization>
   recoveryState: CapabilityMount['recoveryState']
+  isActive(): boolean
   onReady(): void
   onFailure(owners: PreparedAssembly[], error: unknown): void
 }
@@ -96,7 +97,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
           },
         })
         if (typeof disposer === 'function') child.effect(() => disposer as () => void, capability.use)
-        if (observesVisibility || !capability.tools.length || capabilityDefinition(capability.use).package) return
+        if (!options.isActive() || observesVisibility || !capability.tools.length || capabilityDefinition(capability.use).package) return
         child.effect(() => {
           stopWatching ??= scope.on('tools/change', () => { toolsChanged = true }, { global: true })
           registeredTools.set(report, capability.tools)
@@ -144,14 +145,16 @@ export function createAgentRegistrations(options: RegistrationOptions) {
   }
   return {
     refreshVisibility,
-    async replace(sources: PreparedAssembly[]) {
-      const desired = planRegistrations(sources)
+    async replace(desired: ReadonlyMap<string, Registration>) {
       const delta = registrationChanges(active, desired, (current, next) =>
         current.failed === undefined && sameProvider(current.capability, next.capability))
       for (const [key, slot] of [...delta.removed].reverse()) await release(key, slot)
       for (const [key, slot] of delta.retained) slot.owners = desired.get(key)!.owners
-      for (const [key, request] of delta.additions) await register(key, request)
-      refreshVisibility()
+      for (const [key, request] of delta.additions) {
+        if (!options.isActive()) return
+        await register(key, request)
+      }
+      if (options.isActive()) refreshVisibility()
     },
     ready(source: PreparedAssembly, refresh = true) {
       if (refresh) refreshVisibility()

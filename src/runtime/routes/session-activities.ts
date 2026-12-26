@@ -1,27 +1,9 @@
 import type { IncomingMessage } from 'node:http'
-import type { Context } from '@deepseek-ai/cordis'
-import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
-import type { BridgeRuntime } from '../bridge-runtime.ts'
-import {
-  SESSION_ACTIVITIES_STREAM_PATH,
-  readSessionActivityQueryId,
-  type SessionActivitySnapshotEvent,
-} from '../../shared/session-activities.ts'
+import type { BridgeHandlers } from '../bridge-routes.ts'
+import { readActivityItemId, readSessionActivityQueryId, type SessionActivitySnapshotEvent } from '../../shared/session-activities.ts'
 import type { SessionActivitiesService } from '../session-activities.ts'
 
 const SSE_HEARTBEAT_MS = 25_000
-const MAX_ACTIVITY_ITEM_ID_LENGTH = 1024
-
-function readActivityItemId(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined
-  if (raw.length === 0 || raw.length > MAX_ACTIVITY_ITEM_ID_LENGTH) return undefined
-  if (raw.trim() !== raw) return undefined
-  for (let index = 0; index < raw.length; index += 1) {
-    const code = raw.charCodeAt(index)
-    if (code <= 0x1f || code === 0x7f) return undefined
-  }
-  return raw
-}
 
 function readStreamSessionId(req: IncomingMessage): string | undefined {
   try {
@@ -35,19 +17,13 @@ function readStreamSessionId(req: IncomingMessage): string | undefined {
   }
 }
 
-interface SessionActivityRouteDeps {
-  sessionActivities: () => SessionActivitiesService | undefined
-}
-
-export function registerSessionActivityRoutes(
-  runtime: Pick<BridgeRuntime, 'registerWebRoute'>,
-  ctx: Context,
-  deps: SessionActivityRouteDeps,
-): Array<() => void> {
+export function sessionActivityRoutes(resources: DisposableStack, sessionActivities: () => SessionActivitiesService | undefined) {
   const activeStreams = new Set<() => void>()
-
-  const disposeStop = runtime.registerWebRoute(ctx, BRIDGE_ENDPOINTS.sessionActivityStop, {
-    handle: async (tx) => {
+  resources.defer(() => {
+    for (const close of activeStreams) close()
+  })
+  return {
+    sessionActivityStop: async tx => {
       const sessionId = readSessionActivityQueryId(tx.record.sessionId)
       const itemId = readActivityItemId(tx.record.itemId)
       if (sessionId === undefined || itemId === undefined) {
@@ -58,22 +34,18 @@ export function registerSessionActivityRoutes(
         })
         return
       }
-      const service = deps.sessionActivities()
+      const service = sessionActivities()
       const stopped = service === undefined ? false : await service.stop(sessionId, itemId)
       tx.write(200, { ok: true, value: { stopped } })
     },
-  })
-
-  const disposeStream = runtime.registerWebRoute(ctx, SESSION_ACTIVITIES_STREAM_PATH, {
-    body: 'event-stream',
-    handle(tx) {
+    sessionActivityStream(tx) {
       const { req } = tx
       const sessionId = readStreamSessionId(req)
       if (sessionId === undefined) {
         tx.write(400, { ok: false, code: 'bridge-request-invalid', message: 'sessionId 查询参数缺失或非法' })
         return
       }
-      const service = deps.sessionActivities()
+      const service = sessionActivities()
       const initial = service?.snapshot(sessionId) ?? { sessionId, revision: 0, updatedAt: Date.now(), items: [] }
       const res = tx.openEventStream()
       let closed = false
@@ -145,13 +117,5 @@ export function registerSessionActivityRoutes(
         throw error
       }
     },
-  })
-
-  return [
-    () => {
-      disposeStop()
-      disposeStream()
-      for (const closeStream of Array.from(activeStreams)) closeStream()
-    },
-  ]
+  } satisfies BridgeHandlers
 }

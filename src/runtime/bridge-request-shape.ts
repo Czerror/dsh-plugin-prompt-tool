@@ -1,10 +1,8 @@
 import {
-  BRIDGE_ENDPOINTS,
   type BridgeEndpointKey,
   type BridgeRequestMap,
 } from '../shared/bridge-contract.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
-import { SESSION_ACTIVITIES_STREAM_PATH } from '../shared/session-activities.ts'
 
 type RequestFieldRule =
   | { body: 'none' }
@@ -20,7 +18,7 @@ const BRIDGE_REQUEST_FIELDS = {
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
+  rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit', 'baseDefinitionRevision'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'variableGroup', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
   soulKnowledge: { fields: ['action', 'expectedModuleId', 'sessionId', 'expectedRevision', 'root', 'projectDirectory'] },
   customTools: { fields: ['customTools', 'expectedModuleId', 'expectedRevision', 'refreshOnly'] },
@@ -34,7 +32,7 @@ const BRIDGE_REQUEST_FIELDS = {
   moduleOpen: { fields: ['id'] },
   moduleName: { fields: ['name', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   moduleEnable: { fields: ['id', 'enabled', 'refreshOnly'] },
-  moduleConfigOrder: { fields: ['moduleId', 'entries', 'expectedRevision', 'refreshOnly'] },
+  moduleConfigOrder: { fields: ['moduleId', 'entries', 'move', 'expectedRevision', 'refreshOnly'] },
   moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
   toolCatalog: { fields: ['sessionId'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },
@@ -62,23 +60,31 @@ type BadCoverage = Exclude<CoverageMap[BridgeEndpointKey], true>
 const _requestShapeCoverage: BadCoverage extends never ? true : false = true
 void _requestShapeCoverage
 
-const RULES_BY_PATH = new Map<string, RequestFieldRule>(
-  (Object.entries(BRIDGE_REQUEST_FIELDS) as Array<[BridgeEndpointKey, RequestFieldRule]>)
-    .map(([key, rule]) => [BRIDGE_ENDPOINTS[key], rule]),
-)
-RULES_BY_PATH.set(SESSION_ACTIVITIES_STREAM_PATH, { body: 'none' })
+export function readSessionIdField(body: Record<string, unknown>): { ok: true; sessionId?: string } | { ok: false; message: string } {
+  const value = body.sessionId
+  if (value === undefined || value === null) return { ok: true }
+  if (typeof value !== 'string') return { ok: false, message: 'sessionId must be a string' }
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return { ok: true }
+  if (trimmed.length > 256) return { ok: false, message: 'sessionId 长度不能超过 256' }
+  return { ok: true, sessionId: trimmed }
+}
 
-export function assertBridgeRequest(endpoint: string, record: Record<string, unknown>): void {
-  const rule = RULES_BY_PATH.get(endpoint)
-  if (rule === undefined) throw new Error('未登记请求字段：' + endpoint)
+export const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
+export function requestBodyMode(endpoint: BridgeEndpointKey): 'none' | 'json' {
+  return 'body' in BRIDGE_REQUEST_FIELDS[endpoint] ? 'none' : 'json'
+}
+
+export function assertBridgeRequest(endpoint: BridgeEndpointKey, record: Record<string, unknown>): void {
+  const rule: RequestFieldRule = BRIDGE_REQUEST_FIELDS[endpoint]
   if ('body' in rule) return
   const unknown = Object.keys(record).filter((key) => !rule.fields.includes(key))
   if (unknown.length > 0) throw new TypeError('未知请求字段：' + unknown.join(', '))
-  if (endpoint === BRIDGE_ENDPOINTS.customTools && record.expectedRevision !== undefined
+  if (endpoint === 'customTools' && record.expectedRevision !== undefined
     && (record.customTools === undefined || typeof record.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(record.expectedRevision))) {
     throw new TypeError('工具版本仅用于写入自定义工具')
   }
-  if (endpoint !== BRIDGE_ENDPOINTS.moduleCapability) return
+  if (endpoint !== 'moduleCapability') return
   const { action, capabilities, capabilityId, expectedRevision, refreshOnly } = record
   if (refreshOnly !== undefined && typeof refreshOnly !== 'boolean') throw new TypeError('refreshOnly 必须是布尔值')
   if (refreshOnly && action !== undefined) throw new TypeError('仅重试发布时不能修改能力')

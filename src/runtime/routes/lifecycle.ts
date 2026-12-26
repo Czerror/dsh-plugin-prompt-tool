@@ -1,29 +1,32 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import { basename } from 'node:path'
 import { cloneBuiltinModule, duplicateUserModule, openModuleLocation } from '../../host/module-catalog.ts'
 import { removeUserModule } from '../../host/module-capabilities.ts'
 import { moduleDirExists, userModulesDir } from '../../host/module-dirs.ts'
-import { appendModuleConfigOrder, readModuleConfigOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
+import { appendModuleConfigOrder, readModuleConfigOrder, readWorkbenchOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
+import { moveModuleConfig } from '../../host/module-order-move.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
-import { enabledModuleIds, setModuleEnabled, validateModuleEnabled } from '../../host/config-store.ts'
-import type { ModuleConfigIdentity } from '../../shared/module-config-order.ts'
-import { BRIDGE_ENDPOINTS, readEditTarget } from '../../shared/bridge-contract.ts'
+import { enabledModuleIds, enableModuleWithOrder, setModuleEnabled } from '../../host/config-store.ts'
+import type { ModuleConfigIdentity, ModuleConfigMove } from '../../shared/module-config-order.ts'
+import { readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
-import { SHA256_HEX_RE, type BridgeRuntime } from '../bridge-runtime.ts'
+import { SHA256_HEX_RE } from '../bridge-request-shape.ts'
+import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
-  'deps' | 'register' | 'gate' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
+  'deps' | 'moduleOrderQueue' | 'ruleEdits' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
 
-export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.moduleDelete, { handle: async (tx) => {
+export function lifecycleRoutes(runtime: LifecycleRuntime) {
+  return {
+    moduleDelete: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
         tx.write(400, { ok: false, code: 'module-delete-rejected', message: '缺少模块 id' })
         return
       }
-      const activeDir = runtime.gate(tx, 'moduleDelete').inspect()
+      const activeDir = tx.module.inspect()
       if (activeDir === undefined) return
       if (record.refreshOnly === true) {
         const publication = await runtime.refreshModuleList()
@@ -49,8 +52,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
           ...publication,
         },
       })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleClone, { handle: async (tx) => {
+    },
+    moduleClone: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -73,8 +76,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       }
       const publication = await runtime.schedulePublication(undefined, 'list')
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleDuplicate, { handle: async (tx) => {
+    },
+    moduleDuplicate: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -93,8 +96,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       }
       const publication = await runtime.schedulePublication(undefined, 'list')
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleOpen, { handle: async (tx) => {
+    },
+    moduleOpen: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -107,9 +110,9 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         return
       }
       tx.write(200, { ok: true, value: { path: result.path } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleName, { handle: async (tx) => {
-      const dir = runtime.gate(tx, 'moduleName').inspect(tx.record.name !== undefined)
+    },
+    moduleName: async (tx) => {
+      const dir = tx.module.inspect(tx.record.name !== undefined)
       if (dir === undefined) return
       try {
         const record = tx.record
@@ -117,7 +120,7 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         if (record.refreshOnly === true) {
           if (record.name !== undefined) throw new ModuleNameError('refreshOnly 不能与改名混用')
           if (record.expectedRevision !== undefined || record.expectedModuleId !== undefined) throw new ModuleNameError('refreshOnly 不接受写入版本')
-          if (runtime.gate(tx, 'moduleName').authorize() === undefined) return
+          if (tx.module.authorize() === undefined) return
           const publication = await runtime.runOverridesChange(basename(dir))
           tx.write(200, { ok: true, value: { ...readModuleName(dir), ...publication } })
           return
@@ -139,8 +142,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         const typed = error instanceof ModuleNameError || error instanceof ModuleWriteError ? error : undefined
         tx.write(typed?.status ?? 400, { ok: false, code: typed?.code ?? 'module-name-rejected', message: failureReason(error) })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleEnable, { handle: async (tx) => {
+    },
+    moduleEnable: async (tx) => {
       const record = tx.record
       if (record.refreshOnly === true) {
         if (record.id !== undefined || record.enabled !== undefined) {
@@ -170,11 +173,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       const enabled = record.enabled
       const run = runtime.moduleOrderQueue.run(async () => {
         try {
-          if (enabled) {
-            validateModuleEnabled(userModulesDir(), id, true)
-            appendModuleConfigOrder(userModulesDir(), id)
-          }
-          const ids = setModuleEnabled(userModulesDir(), id, enabled)
+          const ids = enabled ? await enableModuleWithOrder(userModulesDir(), id, appendModuleConfigOrder)
+            : setModuleEnabled(userModulesDir(), id, false)
           const publication = await runtime.schedulePublication()
           tx.write(200, { ok: true, value: { enabled: ids, ...publication } })
         } catch (error) {
@@ -182,11 +182,11 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         }
       })
       await run
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleConfigOrder, { handle: async (tx) => {
+    },
+    moduleConfigOrder: async (tx) => {
       const body = tx.record
       if (body.refreshOnly === true) {
-        if (body.entries !== undefined || body.expectedRevision !== undefined) {
+        if (body.entries !== undefined || body.move !== undefined || body.expectedRevision !== undefined) {
           tx.write(400, { ok: false, code: 'module-config-order-invalid', message: 'refreshOnly 不能与排序写入混用' })
           return
         }
@@ -197,16 +197,19 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         const moduleId = typeof body.moduleId === 'string' ? body.moduleId : undefined
         const run = runtime.moduleOrderQueue.run(async () => {
           const publication = await runtime.runOverridesChange()
-          tx.write(200, { ok: true, value: { ...readModuleConfigOrder(userModulesDir(), moduleId), ...publication } })
+          tx.write(200, { ok: true, value: { ...readModuleConfigOrder(userModulesDir(), moduleId, runtime.ruleEdits), ...publication } })
         })
         await run
         return
       }
-      const writing = body.entries !== undefined || body.expectedRevision !== undefined
+      const items = body.move ?? body.entries
+      const writing = body.entries !== undefined || body.move !== undefined || body.expectedRevision !== undefined
       if ((body.moduleId !== undefined && (typeof body.moduleId !== 'string' || readEditTarget(body.moduleId) !== body.moduleId))
+        || (body.move !== undefined && (body.entries !== undefined || body.moduleId !== undefined || body.refreshOnly !== undefined
+          || !Array.isArray(body.move) || body.move.length !== 2))
         || (writing && (typeof body.expectedRevision !== 'string' || !SHA256_HEX_RE.test(body.expectedRevision)
-          || !Array.isArray(body.entries)
-          || body.entries.some((entry) => !isRecord(entry)
+          || !Array.isArray(items)
+          || items.some((entry) => !isRecord(entry)
           || Object.keys(entry).some((key) => key !== 'moduleId' && key !== 'configId')
           || typeof entry.moduleId !== 'string' || readEditTarget(entry.moduleId) !== entry.moduleId
           || typeof entry.configId !== 'string' || entry.configId.length === 0 || entry.configId.length > 256)))) {
@@ -216,21 +219,29 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       const run = runtime.moduleOrderQueue.run(async () => {
         try {
           const moduleId = body.moduleId as string | undefined
-          let publication: PublicationFields = published()
-          if (writing) {
-            const changedIds = saveModuleConfigOrder(userModulesDir(), body.expectedRevision as string, body.entries as ModuleConfigIdentity[], moduleId)
-            for (const id of changedIds) {
-              publication = await runtime.schedulePublication(id)
-              if (publication.publicationPending) break
-            }
+          const root = userModulesDir()
+          if (!writing) {
+            tx.write(200, { ok: true, value: await readWorkbenchOrder(root, moduleId, runtime.ruleEdits) })
+            return
           }
-          const snapshot = readModuleConfigOrder(userModulesDir(), moduleId)
-          tx.write(200, { ok: true, value: writing ? { ...snapshot, ...publication } : snapshot })
+          const move = body.move as ModuleConfigMove | undefined
+          const expected = body.expectedRevision as string
+          const patch = move && moveModuleConfig(root, expected, move, runtime.ruleEdits)
+          const saved = !patch
+            ? saveModuleConfigOrder(root, expected, move ? { tiedMove: move } : items as ModuleConfigIdentity[], moduleId)
+            : undefined
+          let publication: PublicationFields = published()
+          for (const id of patch?.changes.map(change => change.moduleId) ?? saved?.changedIds ?? []) {
+            publication = await runtime.schedulePublication(id)
+            if (publication.publicationPending) break
+          }
+          const snapshot = patch ?? readModuleConfigOrder(root, moduleId, runtime.ruleEdits, saved?.previous)
+          tx.write(200, { ok: true, value: { ...snapshot, ...publication } })
         } catch (error) {
           runtime.writeModuleOrderError(tx.write, error)
         }
       })
       await run
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

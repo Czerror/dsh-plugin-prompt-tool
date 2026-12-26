@@ -3,14 +3,14 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, 
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { parseDocument } from 'yaml'
+import { record } from '../shared/values.ts'
 import type { RuleRevisions } from '../shared/rules.ts'
 import { assertModuleId, canonicalModulesRoot } from './module-install.ts'
 import { RULES_DIR } from './paths.ts'
 import { atomicWriteTextFile } from './text-file.ts'
 
-export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+export { record, failureReason } from '../shared/values.ts'
 export const revisionOf = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
-export const failureReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export class ModuleWriteError extends Error {
   readonly status: 400 | 403 | 409 | 500

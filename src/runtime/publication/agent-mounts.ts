@@ -15,7 +15,8 @@ import { createModuleVariableAdapter } from '../module-variable-adapter.ts'
 import type { SoulRuntimeHooks } from '../soul-runtime.ts'
 import { createAgentRegistrations } from '../capabilities/agent-registrations.ts'
 import type { PreparedAssembly } from '../capabilities/prepare-module.ts'
-import type { DuplicateIdentity } from '../capabilities/check-composition.ts'
+import type { AgentPlan } from '../capabilities/check-composition.ts'
+import { planRegistrations } from '../capabilities/plan-registrations.ts'
 import { createModuleInitialization } from './observe-initialization.ts'
 import { inheritedPersona } from './inherited-persona.ts'
 
@@ -28,12 +29,16 @@ interface PublicationHooks {
   ruleDiagnostics: RuleDiagnosticsLedger
 }
 
-export type MountedAgent = {
-  agent: Agent; fiber: { dispose(): Promise<void> | void }; rules: ReturnType<typeof createRuleRuntime>
-  registrations: ReturnType<typeof createAgentRegistrations>
-  prepared: PreparedAssembly[]; moduleIds: readonly string[]; stamp: string
+interface SourceSnapshot {
+  stamp: string
   content: ReadonlyMap<string, string>
   dependencies: ReadonlyMap<string, string>
+}
+
+export type MountedAgent = SourceSnapshot & {
+  agent: Agent; fiber: { dispose(): Promise<void> | void }; rules: ReturnType<typeof createRuleRuntime>
+  registrations: ReturnType<typeof createAgentRegistrations>
+  prepared: PreparedAssembly[]; moduleIds: readonly string[]
   live: boolean; committed: boolean; mutating: boolean
 }
 
@@ -97,21 +102,24 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       if (record.registrations.ready(item, false)) hooks.accepted(record.agent, item)
     }
   }
-  const mount = async (agent: Agent, prepared: PreparedAssembly[], duplicateIdentities: DuplicateIdentity[], stamp: string, content: ReadonlyMap<string, string>,
-    dependencies: ReadonlyMap<string, string>, assertCurrent?: () => void): Promise<void> => withAgent(agent, async () => {
+  const mount = (agent: Agent, plan: AgentPlan, snapshot: SourceSnapshot, assertCurrent?: () => void) => withAgent(agent, async () => {
+    if (!isActive(agent)) return
     assertCurrent?.()
+    const { prepared, duplicateIdentities } = plan
     for (const item of prepared) for (const name of item.services) {
       if (agent.ctx.get(name) === undefined) throw Object.assign(new Error(`模块 ${item.moduleId} 挂载所需宿主能力不可用：${name}`), { sourceModuleId: item.moduleId })
     }
     let current = mounts.get(agent.id)
     if (current && current.agent !== agent) {
       await release(agent.id, current.agent)
+      if (!isActive(agent)) return
       current = undefined
     }
     if (current === undefined) {
       let scope: Context | undefined
       const root = agent.ctx.plugin({ name: 'prompt-tool-assembly', apply: (scopeCtx: Context) => { scope = scopeCtx } })
       try { await root } catch (error) { await root.dispose(); throw error }
+      if (!isActive(agent)) { await root.dispose(); return }
       if (scope === undefined) { await root.dispose(); throw new Error('运行时配装作用域未初始化') }
       let rules: ReturnType<typeof createRuleRuntime>
       try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, manifestCheck, soulReminder: soul()?.reminder, persona: {
@@ -121,6 +129,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       catch (error) { await root.dispose(); throw error }
       const registrations = createAgentRegistrations({
         agent, scope, initialization, recoveryState,
+        isActive: () => record.live && isActive(agent),
         onReady: () => promote(record),
         onFailure(owners, error) {
           if (!record.live || !isActive(agent) || record.mutating || !record.committed) return
@@ -145,17 +154,25 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     const previousModuleIds = record.moduleIds
     record.mutating = true
     try {
-      await record.registrations.replace(prepared)
+      await record.registrations.replace(plan.registrations)
       if (!isActive(agent)) { await releaseNow(agent.id, agent); return }
       assertCurrent?.()
       record.moduleIds = prepared.map(item => item.moduleId)
       record.rules.replace(prepared.filter(item => item.rules.length > 0).map(item => ({ moduleId: item.moduleId, rules: item.rules })))
-      if (record.rules.needsProgramRoot()) await ensureProgramRoot(agent)
+      if (record.rules.needsProgramRoot()) {
+        await ensureProgramRoot(agent)
+        if (!isActive(agent)) {
+          record.moduleIds = previousModuleIds
+          await releaseNow(agent.id, agent)
+          return
+        }
+        assertCurrent?.()
+      }
       ruleDiagnostics.invalidateIdentity([...new Set([...record.prepared.filter(item => !prepared.includes(item)).map(item => item.moduleId),
         ...prepared.filter(item => !record.prepared.includes(item)).map(item => item.moduleId)])])
       record.prepared = prepared
-      record.dependencies = dependencies
-      record.stamp = stamp; record.content = content; record.committed = true
+      record.dependencies = snapshot.dependencies
+      record.stamp = snapshot.stamp; record.content = snapshot.content; record.committed = true
       updateParticipation(agent, previousModuleIds, record.moduleIds)
       for (const item of duplicateIdentities) {
         const where = item.channel === 'kind' ? `显式 sourceKind ${JSON.stringify(item.identity)}` : `去重身份 ${JSON.stringify(item.identity)}`
@@ -172,6 +189,9 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     } finally { record.mutating = false }
     promote(record)
   })
+
+  const restore = (agent: Agent, prepared: PreparedAssembly[], snapshot: SourceSnapshot) =>
+    mount(agent, { prepared, registrations: planRegistrations(prepared), duplicateIdentities: [] }, snapshot)
 
   function attachToolSteps(knows: (agent: Agent) => boolean, ensureFresh: (agent: Agent) => Promise<void>) {
     return installToolStepAssembly(ctx, {
@@ -200,7 +220,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   return {
     initialize: persona.initialize,
     settled: () => initialization.settled(),
-    currentFor, mount, release, attachToolSteps,
+    currentFor, mount, restore, release, attachToolSteps,
     moduleIds: (sessionId: string) => mounts.get(sessionId)?.moduleIds ?? [],
     agents: () => [...mounts.values()].map(entry => entry.agent),
     async dispose() {

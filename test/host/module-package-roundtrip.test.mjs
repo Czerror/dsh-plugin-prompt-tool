@@ -4,7 +4,7 @@ import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { packageModulesDir } from '../../src/host/module-dirs.ts'
 import { parse } from 'yaml'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
@@ -123,7 +123,7 @@ test('能力声明独立导入、按版本编辑并从具名定义导出，拒�
 test('模块包往返导出具名规则的手改，导入沿用完整定义并保留素材和变量', async () => {
   const blocked = 'blocked-seed', healthy = 'healthy-seed'
   const packageRoot = join(home, 'recovery-seeds')
-  const sourcePackageRoot = resolve(fileURLToPath(new URL('../../src/modules/', import.meta.url)))
+  const sourcePackageRoot = resolve(packageModulesDir())
   for (const seed of [blocked, healthy]) {
     const dir = join(packageRoot, seed)
     mkdirSync(dir, { recursive: true })
@@ -459,7 +459,7 @@ test('模块包往返保留声明、同序规则与 YAML 引用，跨切片引�
 
 test('同名包内模板回退只接受缺失资产，用户覆盖和包内变更使缓存失效', () => {
   const packageRoot = join(home, 'packaged-modules')
-  const sourcePackageRoot = resolve(fileURLToPath(new URL('../../src/modules/', import.meta.url)))
+  const sourcePackageRoot = resolve(packageModulesDir())
   const id = 'asset-fallback'
   const dir = fixture(id, source(id, { rules: [rule('hello', 'SOURCE', { templateFile: './assets/notice.json' })] }))
   const packaged = join(packageRoot, id)
@@ -528,6 +528,30 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
   await installModulePackage(moduleRoot, packaged, { ...credentials(overwritePreview), overwrite: true })
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'ledger.jsonl'), 'utf8'), 'OLD LEDGER\n', '旧账本不被覆盖')
   assert.equal(readFileSync(join(moduleRoot, 'data-keep', 'data', 'new.txt'), 'utf8'), 'PACKAGED NEW', '包内只补缺失')
+})
+
+test('整目录安装在预览或暂存后发现根定义变化时保留新内容', async () => {
+  const { previewModuleDataImport, applyModuleDataImport } = await import('../../src/host/module-data-import.ts')
+  const id = 'root-conflict', dir = fixture(id), root = join(dir, 'module.yml')
+  restoreModuleRules(dir)
+  const files = [{ path: 'module.yml', content: JSON.stringify(source(id)) }]
+  const preview = moduleImportPreview(moduleRoot, files, { targetId: id, overwrite: true })
+  const saved = readFileSync(root, 'utf8') + '\n# after preview\n'
+  writeFileSync(root, saved)
+  await assert.rejects(installModulePackage(moduleRoot, preview, credentials(preview)), { code: 'module-preview-stale' })
+  assert.equal(readFileSync(root, 'utf8'), saved)
+
+  writeFileSync(join(home, 'note.txt'), 'note')
+  const request = { moduleId: id, sourceDirectory: home, paths: ['note.txt'] }
+  const { revision } = previewModuleDataImport(dir, request)
+  const latest = saved + '# after staging\n'
+  await assert.rejects(applyModuleDataImport(dir, { ...request, expectedRevision: revision }, {
+    signal: new AbortController().signal,
+    beforeCommit: () => writeFileSync(root, latest),
+    async commit() {},
+  }))
+  assert.equal(readFileSync(root, 'utf8'), latest)
+  assert.equal(existsSync(join(dir, 'data', 'note.txt')), false)
 })
 
 test('复制模块保留账本收口与未结事项，副本独立引用和追加', async () => {

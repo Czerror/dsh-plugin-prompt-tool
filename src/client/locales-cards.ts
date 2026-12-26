@@ -4,7 +4,6 @@ export const CARDS_ZH = {
 
   'customTools.aria': '自定义工具',
   'customTools.fieldsAria': '自定义工具配置',
-  'customTools.hint': '离开时保存。范围和审批见“配置能力”。',
   'customTools.firstSave': '离开时保存并创建工具定义。',
   'customTools.enabled': '已启用',
   'customTools.disabled': '已停用',
@@ -176,7 +175,6 @@ export const CARDS_EN: Record<keyof typeof CARDS_ZH, string> = {
 
   'customTools.aria': 'Custom tools',
   'customTools.fieldsAria': 'Custom tool configuration',
-  'customTools.hint': 'Saves on exit. See Configure capabilities for scope and approvals.',
   'customTools.firstSave': 'Tool definitions are created on first save when you leave.',
   'customTools.enabled': 'Enabled',
   'customTools.disabled': 'Disabled',

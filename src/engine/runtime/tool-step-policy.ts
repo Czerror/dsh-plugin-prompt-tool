@@ -11,7 +11,6 @@ import { compareEntries } from '../execution/schedule.ts'
 import { ruleFrame, actionMatches } from '../conditions/evaluation.ts'
 import { stripPersonaIdentity } from '../actions/persona.ts'
 import { toolStepFor, toolStepForAssembly } from '../tool-scope.ts'
-import { applyToolDescriptions } from '../actions/assembly.ts'
 import { applyTransportDescriptions, toolDescriptionObservation, settleSkillDescriptions, skillDescriptionObservation } from '../tool-metadata.ts'
 
 interface ToolStepOptions extends AssemblyOptions {
@@ -79,20 +78,16 @@ export function toolStepPolicy(ctx: Context, { options, hostControls, assemblyFr
             : entry.bypassRuleWhen || ruled?.hit ? entry.action.conditions : undefined) as { tool?: { name: string } } | undefined
           const missingTool = outcome === 'unavailable' && step != null && condition?.tool !== undefined
             && !step.toolDescriptionSource!.has(condition.tool.name) ? condition.tool.name : undefined
-          const conditionReason = missingTool === undefined ? undefined
-            : `tool condition ${JSON.stringify(missingTool)} target missing from resolved tool step; skipped`
-          const reasons: string[] = []
+          const missingStep = hit && step == null
+          const reason = missingStep ? `assembly.${field} requires a resolved tool step; skipped`
+            : missingTool === undefined ? undefined : `tool condition ${JSON.stringify(missingTool)} target missing from resolved tool step; skipped`
           const plan = { entries: Object.freeze(hit ? edits.map(value => Object.freeze({ ...value })) : []),
             plugin: `module:${entry.sourceModuleId}/rule:${entry.rule.id}`, warnOnce, owner: ctx }
-          if (hit) {
-            if (step == null) reasons.push(`assembly.${field} requires a resolved tool step; skipped`)
-            else if (field === 'toolDescriptions') applyToolDescriptions(step.toolDescriptionSource!, [...(step.toolDescriptions ?? []), plan].map(source => ({ ...source, entries: source.entries.filter(value => value.name !== 'run_code'), source })), (value, reason) => { if (value.source === plan) reasons.push(reason) })
-          }
           const observation = Object.freeze<RuleOutcomeReport>({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: field === 'toolDescriptions' ? 'tool:descriptions' : 'skill:descriptions',
             actionId: entry.id, agentId: context!.agent?.id, definitionRevision: entry.rule.definitionRevision,
-            outcome: reasons.length > 0 ? 'unavailable' : outcome,
-            identityOutcome: reasons.length > 0 ? 'target-mismatch' : hit ? 'matched' : outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
-            ...(reasons.length > 0 ? { reason: reasons.join('; ') } : conditionReason === undefined ? {} : { reason: conditionReason }) })
+            outcome: missingStep ? 'unavailable' : outcome,
+            identityOutcome: missingStep ? 'target-mismatch' : hit ? 'matched' : outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
+            ...(reason === undefined ? {} : { reason }) })
           if (step == null) { try { options.onOutcome?.(observation) } catch {} }
           else {
             const plans = step[field] ??= []
@@ -119,13 +114,14 @@ export function toolStepPolicy(ctx: Context, { options, hostControls, assemblyFr
       }
     },
     async settlePresentation(assembly, context) {
-      const frame = assemblyFrame(context, assembly)
       let result = assembly
-      const handlers = scheduleOf(context).toolSurfaces
-      for (const entry of handlers) {
-        if (!isActive()) break
-        if (!actionMatches(entry, frame)) { entry.miss?.(frame); continue }
-        result = await entry.handler(result, context, () => result, frame) as PromptPresentation
+      if (toolStepForAssembly(context) === undefined) {
+        const frame = assemblyFrame(context, assembly)
+        for (const entry of scheduleOf(context).toolSurfaces) {
+          if (!isActive()) break
+          if (!actionMatches(entry, frame)) { entry.miss?.(frame); continue }
+          result = await entry.handler(result, context, () => result, frame) as PromptPresentation
+        }
       }
       return stripPersonaIdentity(result, assemblyPersonaPlans.get(context), options.onOutcome, context.agent?.id)
     },

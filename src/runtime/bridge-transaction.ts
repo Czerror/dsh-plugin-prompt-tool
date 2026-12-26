@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BRIDGE_BODY_BYTES } from '../shared/bridge-contract.ts'
-import { failureReason, record as isRecord } from '../host/module-write.ts'
+import { failureReason, record as isRecord } from '../shared/values.ts'
 
 function writeBridgeJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body)
@@ -8,87 +8,54 @@ function writeBridgeJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(payload)
 }
 
+const loopbackNames = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 function isLoopbackRequest(req: IncomingMessage): boolean {
   const address = req.socket.remoteAddress
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
-  const host = req.headers.host
+  const { host, origin } = req.headers
   if (typeof host !== 'string') return false
   try {
-    const hostname = new URL('http://' + host).hostname
-    if (hostname !== '127.0.0.1' && hostname !== 'localhost' && hostname !== '[::1]') return false
+    const target = new URL('http://' + host)
+    if (!loopbackNames.has(target.hostname)) return false
+    if (origin === undefined) return true
+    const source = new URL(origin)
+    if (source.protocol !== 'http:' && source.protocol !== 'https:') return false
+    const port = source.port || (source.protocol === 'https:' ? '443' : '80')
+    return loopbackNames.has(source.hostname) && port === (target.port || '80')
   } catch {
     return false
   }
-  const origin = req.headers.origin
-  if (origin !== undefined) {
-    try {
-      const originUrl = new URL(origin)
-      if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') return false
-      const originHost = originUrl.hostname
-      if (originHost !== '127.0.0.1' && originHost !== 'localhost' && originHost !== '[::1]') return false
-      const originPort = originUrl.port.length > 0 ? originUrl.port : (originUrl.protocol === 'https:' ? '443' : '80')
-      const hostUrl = new URL('http://' + host)
-      const hostPort = hostUrl.port.length > 0 ? hostUrl.port : '80'
-      if (originPort !== hostPort) return false
-    } catch {
-      return false
-    }
-  }
-  return true
 }
 
-async function readBridgeBody(
-  req: IncomingMessage,
-): Promise<{ body: unknown; tooLarge: boolean; invalidJson: boolean; receivedBytes: number }> {
+async function readBridgeBody(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const chunks: Buffer[] = []
   let size = 0
-  let overflow = false
   for await (const chunk of req) {
-    if (overflow) continue
-    const buffer = chunk as Buffer
-    size += buffer.length
-    if (size > MAX_BRIDGE_BODY_BYTES) {
-      overflow = true
-      chunks.length = 0
-      continue
-    }
-    chunks.push(buffer)
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += bytes.length
+    if (size > MAX_BRIDGE_BODY_BYTES) chunks.length = 0
+    else chunks.push(bytes)
   }
-  if (overflow) return { body: undefined, tooLarge: true, invalidJson: false, receivedBytes: size }
-  if (size === 0) return { body: undefined, tooLarge: false, invalidJson: false, receivedBytes: 0 }
+  if (size > MAX_BRIDGE_BODY_BYTES) {
+    writeBridgeJson(res, 413, {
+      ok: false,
+      code: 'bridge-body-too-large',
+      message: `请求载荷超过 ${Math.round(MAX_BRIDGE_BODY_BYTES / 1024 / 1024)}MB 上限（已收到 ${size} 字节）`,
+    })
+    return
+  }
+  if (!size) return {}
+  const data = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, size)
+  let body: unknown
   try {
-    return { body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown, tooLarge: false, invalidJson: false, receivedBytes: size }
+    body = JSON.parse(data.toString('utf8'))
   } catch {
-    return { body: undefined, tooLarge: false, invalidJson: true, receivedBytes: size }
-  }
-}
-
-function writeBridgeBodyTooLarge(res: ServerResponse, receivedBytes: number): void {
-  writeBridgeJson(res, 413, {
-    ok: false,
-    code: 'bridge-body-too-large',
-    message: `请求载荷超过 ${Math.round(MAX_BRIDGE_BODY_BYTES / 1024 / 1024)}MB 上限（已收到 ${receivedBytes} 字节）`,
-  })
-}
-
-/**
- * 返回 `undefined` 表示「事务已经结束」，调用方必须立即 return。
- */
-async function readBridgeBodyForHandler(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
-  const result = await readBridgeBody(req)
-  if (result.tooLarge) {
-    writeBridgeBodyTooLarge(res, result.receivedBytes)
-    return undefined
-  }
-  if (result.invalidJson) {
     writeBridgeJson(res, 400, { ok: false, code: 'bridge-request-invalid', message: 'malformed JSON body' })
-    return undefined
+    return
   }
-  if (result.body !== undefined && !isRecord(result.body)) {
-    writeBridgeJson(res, 400, { ok: false, code: 'bridge-request-invalid', message: 'request body must be an object' })
-    return undefined
-  }
-  return result.body ?? {}
+  if (isRecord(body)) return body
+  writeBridgeJson(res, 400, { ok: false, code: 'bridge-request-invalid', message: 'request body must be an object' })
 }
 
 type BridgeBodyMode = 'json' | 'none' | 'event-stream'
@@ -124,7 +91,7 @@ export function bridgeTransaction(
       writeBridgeJson(res, 405, { ok: false, code: 'settings-not-exposed', message: 'method not allowed: ' + (req.method ?? '') })
       return
     }
-    const record = mode === 'json' ? await readBridgeBodyForHandler(req, res) : {}
+    const record = mode === 'json' ? await readBridgeBody(req, res) : {}
     if (record === undefined) return
     let handled = false
     const tx: BridgeTransaction = {

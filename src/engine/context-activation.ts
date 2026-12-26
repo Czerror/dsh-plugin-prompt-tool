@@ -5,7 +5,13 @@ import { record } from './registry/definitions.ts'
 export type { ContextActivationDiagnosticsSnapshot, PreStepDiagnostics } from './compile/diagnostics.ts'
 
 type Entry = PromptConfig & {params: PromptParams & {activation: ActivationSettings}}
-interface Material { text: string; depth: number; keys: string[]; secondaryKeys: string[] }
+interface Material {
+  text: string
+  depth: number
+  keys: string[]
+  secondaryKeys: string[]
+  match?: ReturnType<ReturnType<typeof createAnchorMatcher>['scan']>
+}
 interface EntryState { generation: string; roll: number; last?: number }
 type Selection = Set<PromptConfig> & {
   commit?(config: PromptConfig): void
@@ -13,13 +19,18 @@ type Selection = Set<PromptConfig> & {
 }
 type Variables = TemplateSnapshot & Required<Pick<TemplateSnapshot,'module'|'global'>>
 import { createAnchorMatcher } from './anchor-match.ts'
-import { currentEvents, historyEvents } from './history.ts'
+import { currentEvents } from './history.ts'
+import { frameHistory } from '../internal/history-view.ts'
 import { interpolateVariables, stripUnresolvedRefs } from './interpolate.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { isConversationMessage } from './condition-facts.ts'
 import { isSuccessfulCompactionEnd } from './compaction-epoch.ts'
 
 export function conversationMessages(session: unknown, pending: readonly PromptMessage[] = []) {
+  return collectMessages(currentEvents(session), pending)
+}
+
+function collectMessages(events: ReturnType<typeof currentEvents>, pending: readonly PromptMessage[]) {
   const result: {id: unknown; role: string; text: string}[] = [], ids = new Set<unknown>()
   const add = (message: PromptMessage, role: string) => {
     if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message, role)) return
@@ -29,7 +40,7 @@ export function conversationMessages(session: unknown, pending: readonly PromptM
     result.push({ id: message.id, role, text })
   }
   const seenSeq = new Set<number>()
-  for (const event of currentEvents(session)) {
+  for (const event of events) {
     if (event?.seq !== undefined) {
       if (seenSeq.has(event.seq)) continue
       seenSeq.add(event.seq)
@@ -56,13 +67,8 @@ export function lastContextActivationDiagnostics(session: unknown): ContextActiv
   return (session && typeof session === 'object' ? lastRuns.get(session) : undefined) ?? { records: [], truncated: false, step: 0, evaluated: false }
 }
 
-function lastCompactionBoundary(session: object) {
-  const events = historyEvents(session)
-  for (let index = events.length - 1; index >= 0; index--) if (isSuccessfulCompactionEnd(events[index])) return index
-  return -1
-}
-
 interface ActivationOptions {
+  subject?: object
   preview?: (config: PromptConfig) => string
   estimateTokens?: (text: string) => number | undefined
 }
@@ -82,10 +88,11 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
     if (config.enabled === false && config.strategy === 'context-activation') note(config, 'excluded', 'disabled')
   }
   if (!entries.length) return finish(new Set())
-  const chat = conversationMessages(session, messages)
-  const batch = conversationMessages(undefined, messages)
+  const history = frameHistory(session, options.subject)
+  const chat = collectMessages(history.visible, messages)
+  const batch = collectMessages([], messages)
   snapshot.step = chat.length
-  const boundary = lastCompactionBoundary(session)
+  const boundary = history.events.findLastIndex(isSuccessfulCompactionEnd)
   let state = sessions.get(session)
   if (!state || boundaries.get(session) !== boundary) {
     state = new WeakMap()
@@ -177,9 +184,10 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       scanCache.set(config, material)
       return material
     }
+    const matchOf = (config: Entry, material: Material) => material.match ??= matcherOf(config, material).scan(material.text)
     const scoreOf = (config: Entry, activation: ActivationSettings) => {
       const material = scanOf(config, activation)
-      const match = matcherOf(config, material).scan(material.text)
+      const match = matchOf(config, material)
       if (material.keys.length === 0) return 0
       if (material.secondaryKeys.length === 0) return match.primary
       const logic = config.params.selectiveLogic ?? 'AND_ANY'
@@ -208,7 +216,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       if (!active) {
         try {
           const material = scanOf(config, activation)
-          const match = matcherOf(config, material).scan(material.text)
+          const match = matchOf(config, material)
           active = match.primary > 0
           const logic = p.selectiveLogic ?? 'AND_ANY'
           const detail = { scanDepth: material.depth, primary: match.primary, secondary: match.secondary, secondaryKeys: material.secondaryKeys.length, logic }

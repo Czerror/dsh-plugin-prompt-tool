@@ -20,6 +20,7 @@ import { instantiateCompiledRules, rebindConditions } from '../rule-spec.ts'
 import { bindResultTextDependencies } from '../result-text.ts'
 import { subagentParamsStatus } from '../subagent-params.ts'
 import { bindSoulPermissions } from '../soul-permissions.ts'
+import { promotionSubscriptions } from '../../internal/promotion-subscriptions.ts'
 
 export interface BindingOptions extends MountRuleSourcesOptions {
   plugin: string
@@ -127,7 +128,11 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
   try {
     const rule = input.conditionPlan && !Object.hasOwn(input, 'when') ? instantiateCompiledRules([input])[0]! : input
     options.owners.set(rule, moduleId)
-    if (rule.conditionPlan?.dependencies.length) rebindConditions([{ moduleId, rules: [rule] }], options)
+    if (rule.conditionPlan?.dependencies.length) {
+      const subscribe = options.promotionPool && rule.conditionPlan.dependencies.includes('promotionPool')
+        ? promotionSubscriptions.get(options.promotionPool) : undefined
+      rebindConditions([{ moduleId, rules: [rule] }], subscribe ? { ...options, promotionPool: subscribe(releases) } : options)
+    }
     const { observers } = binding
     if (typeof rule.when?.observe === 'function') observers.push(rule)
     for (const action of rule.actions) {

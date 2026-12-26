@@ -59,9 +59,12 @@ export const SESSION_ACTIVITIES_STREAM_PATH = '/session-activities/stream' as co
 
 const MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH = 256
 
-export function readSessionActivityQueryId(raw: unknown): string | undefined {
+export const readSessionActivityQueryId = (raw: unknown) => activityId(raw, MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH)
+export const readActivityItemId = (raw: unknown) => activityId(raw, 1024)
+
+function activityId(raw: unknown, max: number): string | undefined {
   if (typeof raw !== 'string') return undefined
-  if (raw.length === 0 || raw.length > MAX_SESSION_ACTIVITY_QUERY_ID_LENGTH) return undefined
+  if (raw.length === 0 || raw.length > max) return undefined
   if (raw.trim() !== raw) return undefined
   for (let index = 0; index < raw.length; index += 1) {
     const code = raw.charCodeAt(index)

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import * as repeatReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { parseDocument } from 'yaml'
 import { registerAction } from '../../src/engine/actions/index.ts'
@@ -37,6 +38,28 @@ test('独立工具动作只放行一次，原样传播下游异常', async t => 
     await assert.rejects(attempt, error => error === rejection)
     assert.equal(calls, 1)
     off()
+  }
+})
+
+test('停用后复用原编译规则，重新挂载重复调用提醒控制', async t => {
+  const { ctx, agent, runtime } = await startRuleAgent(t)
+  await ctx.plugin(repeatReminder, { thresholds: [2, 3, 4] })
+  ctx.tools.register({
+    name: 'probe', description: 'probe', parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'number' }, render: () => [] }, execute: () => 1,
+  })
+  const rule = { id: 'repeat', then: [{ id: 'limit', kind: 'host-control', capability: 'repeat-tool-reminder', value: true }] }
+  const enabled = source('policy', [rule])
+  const disabled = source('policy', [{ ...rule, enabled: false }])
+  for (const [index, policy] of [enabled, enabled, disabled, enabled].entries()) {
+    runtime.replace([policy])
+    const toolStep = ToolStep.capture(agent.ctx.tools, agent)
+    await agent.ctx.systemPrompt.assemble({ agent, scope: agent, toolStep })
+    const result = await agent.ctx.tools.execute({ agent, toolStep, signal: new AbortController().signal,
+      calls: [{ type: 'tool-call', id: 'probe-' + index, name: 'probe', arguments: '{}' }],
+    })
+    assert.equal(result.results[0].result.value, 1)
+    assert.equal(result.additionalContexts.some(message => message.source.kind === 'repeat-tool-reminder'), policy === disabled)
   }
 })
 

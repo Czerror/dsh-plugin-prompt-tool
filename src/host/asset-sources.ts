@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { join } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { AssetFile } from '../shared/asset-transfer.ts'
+import type { PackageFile } from './import-source.ts'
 import { MAX_ASSET_BYTES } from './asset-archive.ts'
 import { assertSafeRelativePath } from './asset-path.ts'
 
@@ -11,7 +11,7 @@ const TTL = 15 * 60_000
 const OWNER = 'prompt-tool-upload/1'
 export function createAssetSources(root: string): {
   upload: (name: string, input: Readable) => Promise<{ sourceId: string; name: string; bytes: number }>
-  read: (id: string) => AssetFile[]
+  read: (id: string) => PackageFile
   release: (id: string) => boolean
   dispose: () => void
 } {
@@ -66,7 +66,7 @@ export function createAssetSources(root: string): {
       cleanup()
       const entry = entries.get(id)
       if (!entry?.ready || entry.expires < Date.now() || disposed) throw new Error('上传来源不存在或已过期，请重新选择文件')
-      return [{ path: entry.name, encoding: 'base64', content: readFileSync(join(entry.dir, 'bytes')).toString('base64') }]
+      return { path: entry.name, bytes: readFileSync(join(entry.dir, 'bytes')) }
     },
     release,
     dispose() {

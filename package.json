@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-prompt-tool",
-  "version": "6.9.1",
+  "version": "7.0.0",
   "packageManager": "pnpm@11.28.5",
   "icon": "./icon.svg",
   "description": "通过 DSH 的公开接口增强提示词、工具和会话行为，用规则与模块管理条件、执行时机和作用范围。",
@@ -46,8 +46,7 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-api-remotes",
-        "@deepseek-ai/dsh-api-session-controller",
-        "@deepseek-ai/dsh-api-workspace-files"
+        "@deepseek-ai/dsh-api-session-controller"
       ],
       "platform": "web"
     }
@@ -74,13 +73,12 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.2-alpha.3",
     "@deepseek-ai/dsh-agent": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-agent-default-model": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-agent-loop": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-agent-preset-registry": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-agent-team": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-api-remotes": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-api-session-controller": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-api-workspace-files": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-connection": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-store": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-alpha.1",
@@ -96,14 +94,9 @@
     "@deepseek-ai/dsh-commands": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-compaction-basic": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-compaction-tool-result-pruner": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-experimental-auto-review": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-fs": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-host-webserver": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-hooks-claude-code": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-hooks-codex": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-llm": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-llm-deepseek": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-ptc-runtime": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-ptc-runtime-node": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-repeat-tool-reminder": "0.4.0-alpha.1",
@@ -130,7 +123,6 @@
     "@deepseek-ai/dsh-tool-subagent": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-tools": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-user-approval": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-util-values": "0.4.0-alpha.1",
     "@types/node": "^26.2.0",
     "@types/react": "~19.3",
     "@types/react-dom": "~19.3",
@@ -139,7 +131,7 @@
     "oxlint": "^1.78.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "tsdown": "^0.22.2",
     "typescript": "^5.9.2",
     "undici": "8.12.4"

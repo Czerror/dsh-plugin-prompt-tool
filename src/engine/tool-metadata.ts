@@ -7,23 +7,18 @@ import type { StepDescriptionPlan, ToolStep } from './tool-scope.ts'
 import { applyToolDescriptions } from './actions/assembly.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { toolStepFor, toolStepForAssembly } from './tool-scope.ts'
+import { descriptionPlans } from '../internal/tool-admission.ts'
 
 const validationLookups = new WeakSet<SkillViewOptions>()
 
 export function applyTransportDescriptions(assembly: PromptAssembly, step: ToolStep | undefined): PromptAssembly {
   if (step === undefined || step.transportDescriptionsApplied) return assembly
   step.transportDescriptionsApplied = true
-  const plans = (step.toolDescriptions ?? []).map(plan => ({ ...plan,
-    entries: plan.entries.filter(entry => entry.name === 'run_code'), source: plan,
-  })).filter(plan => plan.entries.length > 0)
-  if (plans.length === 0) return assembly
+  if (!step.toolDescriptions?.length) return assembly
+  const { plans, observe } = descriptionPlans(step, true)
+  if (!plans.length) return assembly
   const view = new Map((assembly.tools ?? []).filter(tool => tool.name === 'run_code').map(tool => [tool.name, tool]))
-  const reasons = step.transportDescriptionReasons = new Map<StepDescriptionPlan, string[]>()
-  const described = applyToolDescriptions(view, plans, (plan, reason) => {
-    const current = reasons.get(plan.source) ?? []
-    current.push(reason)
-    reasons.set(plan.source, current)
-  })
+  const described = applyToolDescriptions(view, plans, observe)
   if (described === view) return assembly
   return { ...assembly, tools: assembly.tools.map(tool => described.get(tool.name) ?? tool) }
 }

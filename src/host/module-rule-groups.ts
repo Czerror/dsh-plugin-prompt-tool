@@ -1,11 +1,15 @@
 import { accessSync, constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { rulesConflict, ModuleWriteError } from './module-write.ts'
-import { loadModuleDefinition } from './module-slices.ts'
+import { readNamedDefinition, readNamedModuleMeta } from './module-snapshot.ts'
 import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 
-interface GroupRule { id?: string; group?: string; groupScope?: string; enabled?: boolean; exclusive?: boolean }
+interface GroupRule { group?: string; groupScope?: string; enabled?: boolean; exclusive?: boolean }
+
+function isCrossModuleRule(rule: GroupRule): rule is GroupRule & { group: string } {
+  return rule.groupScope === 'cross-module' && typeof rule.group === 'string' && rule.group.trim() !== ''
+}
 
 export function assertCrossModuleParticipantPaths(moduleRoot: string, moduleIds: readonly string[]): void {
   for (const moduleId of moduleIds) {
@@ -22,7 +26,7 @@ export function assertCrossModuleParticipantPaths(moduleRoot: string, moduleIds:
 export function assertCrossModuleGroups(
   moduleRoot: string,
   moduleIds: readonly string[],
-  overrides: ReadonlyMap<string, readonly GroupRule[]> = new Map(),
+  overrides?: ReadonlyMap<string, readonly GroupRule[]>,
 ): void {
   assertCrossModuleParticipantPaths(moduleRoot, moduleIds)
   const groups = new Map<string, GroupRule[]>()
@@ -30,20 +34,23 @@ export function assertCrossModuleGroups(
     const directory = join(moduleRoot, moduleId)
     const settings = join(directory, RULES_DIR, RULES_SETTINGS_FILE)
     if (!existsSync(settings)) continue
-    let rules = overrides.get(moduleId)
+    let rules = overrides?.get(moduleId)
     if (rules === undefined) {
-      try { rules = loadModuleDefinition(directory).rules }
-      catch { continue }
+      try {
+        const meta = readNamedModuleMeta(directory, true)
+        if (meta.settings && !Array.from(meta.settings.rules.values()).some(isCrossModuleRule)) continue
+        rules = readNamedDefinition(meta, false).rules
+      } catch { continue }
     }
-    if (!(rules as GroupRule[]).some(rule => rule.groupScope === 'cross-module' && typeof rule.group === 'string' && rule.group.trim() !== '')) continue
+    const participants = rules.filter(isCrossModuleRule)
+    if (!participants.length) continue
     try {
       accessSync(directory, constants.W_OK)
       accessSync(settings, constants.W_OK)
     } catch {
       throw new ModuleWriteError(`跨模块互斥成员 ${moduleId} 不可写或路径非法`, 403, 'module-readonly')
     }
-    for (const rule of rules as GroupRule[]) {
-      if (rule.groupScope !== 'cross-module' || typeof rule.group !== 'string' || rule.group.trim() === '') continue
+    for (const rule of participants) {
       const members = groups.get(rule.group) ?? []
       members.push(rule)
       groups.set(rule.group, members)

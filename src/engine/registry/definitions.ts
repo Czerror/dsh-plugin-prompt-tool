@@ -1,4 +1,5 @@
-export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+export { record } from '../../shared/values.ts'
+
 export const CONTEXT_ACTIVATION_STRATEGY = 'context-activation'
 
 export function freezeDefinition<T>(value: T): T {

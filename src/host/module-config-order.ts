@@ -1,11 +1,14 @@
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
-import { commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
+import { placementRevision, type RuleEditSession } from './module-edit-session.ts'
+import { readWorkbenchDefinitions } from './module-snapshot.ts'
+import { assertModuleDefinitionCurrent, loadModuleDefinition, prepareModuleChanges } from './module-slices.ts'
+import { nextModuleConfigSequence } from './module-projection.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError, revisionOf } from './module-write.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
-import { compareModuleConfigOrder, configIdentityKey } from '../shared/module-config-order.ts'
-import type { ModuleConfigIdentity, ModuleConfigOrderEntry, ModuleConfigOrderSnapshot } from '../shared/module-config-order.ts'
+import { compareModuleConfigOrder, configIdentityKey, ruleOrderFields } from '../shared/module-config-order.ts'
+import type { ModuleConfigIdentity, ModuleConfigMove, ModuleConfigOrderEntry, ModuleConfigOrderSnapshot } from '../shared/module-config-order.ts'
 
 interface ModuleOrderInput {
   moduleId: string
@@ -35,9 +38,7 @@ export function readConfigOrder(value: unknown): Record<string, number> {
   return Object.assign(Object.create(null), value) as Record<string, number>
 }
 
-function readInput(root: string, moduleId: string): ModuleOrderInput {
-  const dir = assertModuleDirectory(root, moduleId)
-  const snapshot = loadModuleDefinition(dir)
+function orderInput(moduleId: string, snapshot: ModuleDefinitionSnapshot): ModuleOrderInput {
   const saved = Object.assign(readConfigOrder(snapshot.source.configOrder), snapshot.configOrder)
   const cards = snapshot.rules
   const seen = new Set<string>()
@@ -47,48 +48,65 @@ function readInput(root: string, moduleId: string): ModuleOrderInput {
     seen.add(card.id)
     const sequence = snapshot.configOrder[card.id] ?? index * 10
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error(`配置卡 ${card.id} 的文件序号无效`)
-    const config = card.then.find(action => action.kind === 'inject-text')?.config as Record<string, unknown> | undefined
-    const layer = card.layer ?? (typeof config?.layer === 'string' ? config.layer : 'pre-step')
-    const scope = card.if?.scope as { audience?: 'main' | 'subagent' } | undefined
-    return { moduleId, configId: card.id, name: card.name ?? card.id, layer, position: typeof config?.position === 'string' ? config.position : 'after-user', sequence, enabled: card.enabled !== false,
-      strategy: typeof config?.strategy === 'string' ? config.strategy : 'static', ...(scope?.audience === undefined ? {} : { audience: scope.audience }),
-      ...(layer === 'system-section' || layer === 'runtime-context' ? { order: typeof config?.order === 'number' ? config.order : 0 } : {}) }
+    return { moduleId, configId: card.id, name: card.name ?? card.id, sequence, enabled: card.enabled !== false, ...ruleOrderFields(card) }
   })
-  return { moduleId, dir, snapshot, saved, entries }
+  return { moduleId, dir: snapshot.dir, snapshot, saved, entries }
 }
 
-function readInputs(root: string, ids = enabledModuleIds(root)): ModuleOrderInput[] {
-  return [...new Set(ids)].sort().map(id => readInput(root, id))
+function orderIds(root: string, moduleId?: string) {
+  return moduleId === undefined ? [...new Set(enabledModuleIds(root))].sort() : [moduleId]
 }
 
-function snapshotOf(inputs: ModuleOrderInput[]): ModuleConfigOrderSnapshot {
-  return {
-    revision: revisionOf(JSON.stringify(inputs.map(input => [input.moduleId, input.snapshot.revisions.settings, input.entries]))),
-    entries: inputs.flatMap(input => input.entries).sort(compareModuleConfigOrder),
+function readInputs(root: string, moduleId?: string, previous?: ReadonlyMap<string, ModuleDefinitionSnapshot>): ModuleOrderInput[] {
+  return orderIds(root, moduleId).map(id => orderInput(id, loadModuleDefinition(assertModuleDirectory(root, id), previous?.get(id))))
+}
+
+export function orderRevision(versions: Array<{ moduleId: string; settings: string; placement: string }>): string {
+  return revisionOf(JSON.stringify(versions.map(({ moduleId, settings, placement }) => [moduleId, settings, placement])))
+}
+
+function snapshotOf(inputs: ModuleOrderInput[], session?: RuleEditSession): ModuleConfigOrderSnapshot {
+  const versions = inputs.map(({ moduleId, snapshot }) => {
+    const placement = placementRevision(snapshot)
+    session?.capture(snapshot, placement)
+    return { moduleId, settings: snapshot.revisions.settings, placement }
+  })
+  return { revision: orderRevision(versions), entries: inputs.flatMap(input => input.entries).sort(compareModuleConfigOrder) }
+}
+
+export function readModuleConfigOrder(root: string, moduleId?: string, session?: RuleEditSession,
+  previous?: ReadonlyMap<string, ModuleDefinitionSnapshot>): ModuleConfigOrderSnapshot {
+  return snapshotOf(readInputs(root, moduleId, previous), session)
+}
+
+export async function readWorkbenchOrder(root: string, moduleId: string | undefined, session: RuleEditSession) {
+  const ids = orderIds(root, moduleId)
+  try {
+    const snapshots = await readWorkbenchDefinitions(ids.map(id => assertModuleDirectory(root, id)))
+    if (ids.join('\0') !== orderIds(root, moduleId).join('\0')) throw new ModuleConfigOrderError('启用模块已变化，请重新读取排序', true)
+    return snapshotOf(snapshots.map((snapshot, index) => orderInput(ids[index]!, snapshot)), session)
+  } catch (error) {
+    if (error instanceof ModuleWriteError && error.status === 409) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
+    throw error
   }
-}
-
-export function readModuleConfigOrder(root: string, moduleId?: string): ModuleConfigOrderSnapshot {
-  return snapshotOf(readInputs(root, moduleId === undefined ? undefined : [moduleId]))
 }
 
 function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<string, Record<string, number>>): string[] {
   const changes = inputs.flatMap(input => {
     const next = orders.get(input.moduleId)
     if (next === undefined || Object.entries(next).every(([id, value]) => input.saved[id] === value)) return []
-    const raw = input.snapshot.text
-    for (const [id, sequence] of Object.entries(next)) input.snapshot.doc.setIn(['configOrder', id], sequence)
-    return [{ ...input, raw, next: input.snapshot.doc.toString() }]
+    const source = input.snapshot.source
+    const configOrder = { ...input.saved, ...next }
+    return [{ ...input, commit: prepareModuleChanges(input.snapshot, { ...source, configOrder }) }]
   })
-  const verify = (change: ModuleOrderInput) => {
-    const dir = assertModuleDirectory(root, change.moduleId)
-    if (dir !== change.dir || loadModuleDefinition(dir).revision !== change.snapshot.revision) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
-  }
-  for (const change of changes) verify(change)
   const written: Array<{ change: typeof changes[number]; revision: string }> = []
   try {
     for (const change of changes) {
-      const committed = commitModuleDefinition(change.snapshot, change.next)
+      if (assertModuleDirectory(root, change.moduleId) !== change.dir) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
+      if (changes.length > 1) assertModuleDefinitionCurrent(change.snapshot)
+    }
+    for (const change of changes) {
+      const committed = change.commit()
       written.push({ change, revision: committed.revision })
     }
   } catch (error) {
@@ -97,18 +115,19 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
       try {
         const current = loadModuleDefinition(change.dir)
         if (current.revision !== revision) throw new Error('排序恢复时模块再次变化')
-        commitModuleDefinition(current, change.raw)
+        prepareModuleChanges(current, change.snapshot.source)()
       } catch (restoreError) { failures.push(restoreError) }
     }
     if (failures.length > 0) throw new AggregateError([error, ...failures], '排序失败，部分模块无法安全恢复；未覆盖外部修改', { cause: error })
+    if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
     throw error
   }
   return changes.map(change => change.moduleId)
 }
 
-export function appendModuleConfigOrder(root: string, moduleId: string): string[] {
-  const others = readInputs(root, enabledModuleIds(root).filter(id => id !== moduleId))
-  const input = readInput(root, moduleId)
+export function appendModuleConfigOrder(root: string, moduleId: string, snapshots: ReadonlyMap<string, ModuleDefinitionSnapshot>): string[] {
+  const others = [...snapshots].filter(([id]) => id !== moduleId).map(([id, snapshot]) => orderInput(id, snapshot))
+  const input = orderInput(moduleId, snapshots.get(moduleId)!)
   const used = new Set(others.flatMap(item => item.entries.map(entry => entry.sequence)))
   let next: number | undefined
   const assigned: Record<string, number> = Object.create(null)
@@ -139,11 +158,23 @@ export function reservedConfigSequences(root: string, moduleId: string): number[
     })
 }
 
-export function saveModuleConfigOrder(root: string, expectedRevision: string, entries: ModuleConfigIdentity[], moduleId?: string): string[] {
-  const inputs = readInputs(root, moduleId === undefined ? undefined : [moduleId])
+function exchangeTiedEntries(current: ModuleConfigOrderSnapshot, move: ModuleConfigMove) {
+  const entries = current.entries.map(({ moduleId, configId }) => ({ moduleId, configId }))
+  const indexOf = ({ moduleId, configId }: ModuleConfigIdentity) =>
+    entries.findIndex(entry => entry.moduleId === moduleId && entry.configId === configId)
+  const source = indexOf(move[0]), target = indexOf(move[1])
+  if (source < 0 || target < 0) throw new ModuleConfigOrderError('排序配置卡集合已变化', true)
+  ;[entries[source], entries[target]] = [entries[target]!, entries[source]!]
+  return entries
+}
+
+export function saveModuleConfigOrder(root: string, expectedRevision: string,
+  requested: ModuleConfigIdentity[] | { tiedMove: ModuleConfigMove }, moduleId?: string) {
+  const inputs = readInputs(root, moduleId)
   const current = snapshotOf(inputs)
   if (expectedRevision !== current.revision) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
-  if (!Array.isArray(entries) || entries.length !== current.entries.length) throw new ModuleConfigOrderError('排序配置卡集合已变化', true)
+  const entries = Array.isArray(requested) ? requested : exchangeTiedEntries(current, requested.tiedMove)
+  if (entries.length !== current.entries.length) throw new ModuleConfigOrderError('排序配置卡集合已变化', true)
   const known = new Set(current.entries.map(configIdentityKey))
   const orders = new Map<string, Record<string, number>>()
   for (const [index, entry] of entries.entries()) {
@@ -153,5 +184,6 @@ export function saveModuleConfigOrder(root: string, expectedRevision: string, en
     if (values === undefined) { values = Object.create(null) as Record<string, number>; orders.set(entry.moduleId, values) }
     values[entry.configId] = moduleId === undefined ? index * 10 : current.entries[index]!.sequence
   }
-  return writeOrders(root, inputs, orders)
+  const changedIds = writeOrders(root, inputs, orders)
+  return { changedIds, previous: new Map(inputs.map(input => [input.moduleId, input.snapshot])) }
 }

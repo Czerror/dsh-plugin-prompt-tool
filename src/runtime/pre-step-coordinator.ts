@@ -4,7 +4,7 @@ import { NamedEntries, ScopedLayers, scopeOf } from '@deepseek-ai/dsh-scope'
 import { createPromotionPool, type PromotionPool } from '../engine/promotion-pool.ts'
 import { PROMOTE_EVENTS, createWarnOnce } from '../engine/shared.ts'
 import { runPreStepBatch, confirmDelivered } from '../engine/executor.ts'
-import type { PreStepPromotion, PreStepSource } from '../engine/pre-step-source.ts'
+import type { ComposedPreStepSources, PreStepPromotion, PreStepSource } from '../engine/pre-step-source.ts'
 import { composePreStepSources } from '../engine/pre-step-source.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../engine/service-names.ts'
 import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy, resolveInstructionPolicy } from '../host/instructions-policy.ts'
@@ -37,9 +37,18 @@ interface SourceLayer {
 }
 
 interface InstructionPolicySnapshot {
-  frame: ReturnType<typeof ruleFrame>
+  matches: Map<object, boolean>
   policy: Record<string, string[]>
   intro?: string
+}
+
+interface PreStepCall {
+  agent: unknown
+  refs: number
+  evaluated: boolean
+  sources?: PreStepSource[]
+  composed?: ComposedPreStepSources
+  snapshot?: InstructionPolicySnapshot
 }
 
 const isRecord = (value: unknown): value is Record<string, any> =>
@@ -75,7 +84,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     withSubagents: promotionPool.tracker(PROMOTE_EVENTS.either, { includeSubagents: true }),
   }
   const memo = new Map<string, Set<string>>()
-  const instructionCalls = new WeakMap<object, { agent: unknown; refs: number; evaluated: boolean; sources?: PreStepSource[]; snapshot?: InstructionPolicySnapshot }>()
+  const instructionCalls = new WeakMap<object, PreStepCall>()
   const withPreStep = async <T>(payload: unknown, run: () => Promise<T>): Promise<T> => {
     if (!isRecord(payload)) return run()
     const call = instructionCalls.get(payload) ?? { agent: payload.agent, refs: 0, evaluated: false }
@@ -91,41 +100,41 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     const scope = isRecord(agent) && agent.ctx !== undefined ? scopeOf(agent.ctx as Context) : undefined
     return [...layers.merge(scope, layer => layer.entries).values()]
   }
-  const instructionPolicySnapshotOf = (agent: unknown, messages: unknown[], reportOutcomes = false, captured?: PreStepSource[]): InstructionPolicySnapshot | undefined => {
+  const instructionPolicySnapshotOf = (agent: unknown, messages: unknown[], payload?: object, call?: PreStepCall): InstructionPolicySnapshot | undefined => {
     try {
       const scope = isRecord(agent) && agent.ctx !== undefined ? scopeOf(agent.ctx as Context) : undefined
       if (scope === undefined) return undefined
-      const sources = captured ?? sourcesOf(agent)
-      const report = reportOutcomes ? composePreStepSources(sources).report : undefined
-      const frame = ruleFrame('agent/pre-step', [{ agent, messages }], warnOnce, ctx, report)
-      frame.frozenActionMatches = new Map<object, boolean>()
+      const composed = call ? call.composed ??= composePreStepSources(call.sources ??= sourcesOf(agent))
+        : composePreStepSources(sourcesOf(agent))
+      const report = call && composed.report
+      const matches = new Map<object, boolean>()
+      let frame: ReturnType<typeof ruleFrame> | undefined
       const result = new Map<string, Set<string>>()
       let intro: string | undefined
-      for (const source of sources) {
-        for (const entry of source.ruleActions ?? []) {
-          if (entry.kind !== 'instruction-policy' || !isRecord(entry.action)) continue
-          let matched = false
-          try { matched = actionMatches(entry, frame) }
-          catch (error) {
-            warnOnce(`${WARN_LABEL}: 指令策略动作 ${String(entry.id ?? '')} 判定失败，已放行：${String((error as Error)?.message ?? error)}`)
-            frame.actionOutcomes.set(entry, 'error')
-            try { report?.(entry.rule, 'agent/pre-step', 'error') } catch {}
-          }
-          frame.frozenActionMatches.set(entry, matched)
-          if (!matched) continue
-          if (intro === undefined && typeof entry.action.intro === 'string') intro = entry.action.intro
-          if (!Array.isArray(entry.action.fileIds)) continue
-          const ruleId = typeof entry.rule?.id === 'string' ? entry.rule.id : String(entry.id ?? '')
-          for (const fileId of entry.action.fileIds) {
-            if (typeof fileId !== 'string' || fileId.length === 0) continue
-            const rules = result.get(fileId) ?? new Set<string>()
-            rules.add(ruleId)
-            result.set(fileId, rules)
-          }
+      for (const entry of composed.ruleActions) {
+        if (entry.kind !== 'instruction-policy' || !isRecord(entry.action)) continue
+        frame ??= ruleFrame('agent/pre-step', [{ ...payload, agent, messages }], warnOnce, ctx, report)
+        let matched = false
+        try { matched = actionMatches(entry, frame) }
+        catch (error) {
+          warnOnce(`${WARN_LABEL}: 指令策略动作 ${String(entry.id ?? '')} 判定失败，已放行：${String((error as Error)?.message ?? error)}`)
+          frame.actionOutcomes.set(entry, 'error')
+          try { report?.(entry.rule, 'agent/pre-step', 'error') } catch {}
+        }
+        matches.set(entry, matched)
+        if (!matched) continue
+        if (intro === undefined && typeof entry.action.intro === 'string') intro = entry.action.intro
+        if (!Array.isArray(entry.action.fileIds)) continue
+        const ruleId = typeof entry.rule?.id === 'string' ? entry.rule.id : String(entry.id ?? '')
+        for (const fileId of entry.action.fileIds) {
+          if (typeof fileId !== 'string' || fileId.length === 0) continue
+          const rules = result.get(fileId) ?? new Set<string>()
+          rules.add(ruleId)
+          result.set(fileId, rules)
         }
       }
       return {
-        frame,
+        matches,
         policy: Object.fromEntries([...result.entries()].map(([fileId, rules]) => [fileId, [...rules]])),
         ...(intro === undefined ? {} : { intro }),
       }
@@ -135,11 +144,14 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     }
   }
   const snapshotForCall = (agent: unknown, messages: unknown[], payload?: unknown): InstructionPolicySnapshot | undefined => {
-    const call = isRecord(payload) ? instructionCalls.get(payload) : undefined
-    if (call === undefined || call.agent !== agent) return instructionPolicySnapshotOf(agent, messages)
+    if (!isRecord(payload)) return instructionPolicySnapshotOf(agent, messages)
+    const call = instructionCalls.get(payload)
+    if (call === undefined || call.agent !== agent) {
+      return instructionPolicySnapshotOf(agent, messages, payload.agent === agent ? payload : undefined)
+    }
     if (!call.evaluated) {
       call.evaluated = true
-      call.snapshot = instructionPolicySnapshotOf(agent, messages, true, call.sources)
+      call.snapshot = instructionPolicySnapshotOf(agent, messages, payload, call)
     }
     return call.snapshot
   }
@@ -189,9 +201,8 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
 
   ctx.on('agent/pre-step', (payload, next) => withPreStep(payload, async () => {
     const agent = payload.agent
-    const sources = sourcesOf(agent)
     const call = isRecord(payload) ? instructionCalls.get(payload) : undefined
-    if (call !== undefined) call.sources = sources
+    const sources = call ? call.sources ??= sourcesOf(agent) : sourcesOf(agent)
     const decision = await next()
     if (!active || !isRecord(decision) || decision.kind === 'reject') return decision
     const session = isRecord(agent) ? agent.session : undefined
@@ -208,16 +219,10 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       : { ...decision, messages: filteredMessages as typeof decision.messages }
     if (agent === undefined || session === undefined) return filteredDecision
     try {
-      if (instructionSnapshot !== undefined) {
-        const filteredFrame = ruleFrame('agent/pre-step', [{ ...(isRecord(payload) ? payload : {}), agent, messages: filteredDecision.messages ?? [] }], warnOnce, ctx)
-        instructionSnapshot.frame.args = filteredFrame.args
-        instructionSnapshot.frame.subject = filteredFrame.subject
-        instructionSnapshot.frame.decisions = new Map()
-      }
+      const batch = { sources, composed: call?.composed, frozenActionMatches: instructionSnapshot?.matches }
       return await runPreStepBatch({
-        sources,
+        ...batch,
         ctx, agent, payload, decision: filteredDecision, memo, warnOnce,
-        ...(instructionSnapshot === undefined ? {} : { ruleFrame: instructionSnapshot.frame }),
       })
     } catch (error) {
       warnOnce(`${WARN_LABEL}: coordination failed, keeping decision: ${String((error as Error | undefined)?.message ?? error)}`)

@@ -34,7 +34,7 @@ export interface ToolsEditorDraft extends DraftPublication {
   tools: Record<string, unknown>[]
   saved: Record<string, unknown>[]
   selected?: number
-  fields: Map<string, FieldDraft>
+  fields: Map<ToolDraft, Map<string, FieldDraft>>
   loaded: boolean
   error: string
   saveError?: string
@@ -55,20 +55,42 @@ export interface WorkspaceDrafts {
   params: Map<string, ParamEntry>
   capabilities: Map<string, CapabilityEditor>
   rules: Map<string, RulesDraft>
+  readRules: <T>(read: () => T | Promise<T>) => Promise<T>
   tools: Map<string, ToolsEditorDraft>
   variables: Map<string, VariablesDraft>
   expanded: Map<string, boolean>
   fields: Map<string, FieldDraft>
 }
 
+const MAX_RULE_READS = 2
+
 export function createWorkspaceDrafts(): WorkspaceDrafts {
-  return { params: new Map(), rules: new Map(), tools: new Map(), capabilities: new Map(),
+  let active = 0
+  const waiting: Array<() => void> = []
+  async function readRules<T>(read: () => T | Promise<T>): Promise<T> {
+    if (active < MAX_RULE_READS) active++
+    else await new Promise<void>(resume => waiting.push(resume))
+    try { return await read() }
+    finally {
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+    }
+  }
+  return { params: new Map(), rules: new Map(), readRules, tools: new Map(), capabilities: new Map(),
     variables: new Map(), fields: new Map(), expanded: new Map() }
+}
+
+export function hasToolFields(tools: ToolsEditorDraft): boolean {
+  for (const fields of tools.fields.values()) {
+    for (const field of fields.values()) if (field.text !== field.source || field.error) return true
+  }
+  return false
 }
 
 export function toolsDirty(tools: ToolsEditorDraft): boolean {
   return tools.saving || tools.remote !== undefined || !deepEqual(tools.tools, tools.saved)
-    || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)
+    || hasToolFields(tools)
 }
 
 export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {

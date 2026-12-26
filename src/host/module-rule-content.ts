@@ -2,10 +2,11 @@ import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import {
-  assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables,
-  reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings,
-} from './module-slices.ts'
+import { assertRuleFileId, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings } from './module-projection.ts'
+import { ruleOrderFields } from '../shared/module-config-order.ts'
+import { namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables } from './module-snapshot.ts'
+import { snapshotIdentity, type RuleEditSession } from './module-edit-session.ts'
+import { reconcileNamedRuleDocument } from './module-yaml.ts'
 import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -16,7 +17,8 @@ const preStepOnly = (rules: CompiledRule[]): boolean => rules.every(rule => rule
     && execution.channel === 'agent/pre-step' && execution.phase === 'after-next' && execution.lifecycle === 'event'
 }))
 
-export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expectedRevisions: Partial<RuleRevisions>) {
+export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expectedRevisions: Partial<RuleRevisions>,
+  session?: RuleEditSession, baseDefinitionRevision?: string) {
   if (!record(edit) || !record(edit.rule) || typeof edit.previousId !== 'string' || edit.previousId !== edit.rule.id
     || (edit.settingsChanged !== undefined && edit.settingsChanged !== false)) return undefined
   if (Object.keys(edit).some(key => !['previousId', 'rule', 'settingsChanged'].includes(key))
@@ -64,11 +66,27 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     }
     const changed = !isDeepStrictEqual(content, before.content)
     const ruleRevision = changed ? ruleValueRevision(content) : before.revision
-    const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
+    const text = changed ? reconcileNamedRuleDocument(before, content).text : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
-    const definitionRevision = namedDefinitionRevision(settings, variables, member =>
-      member === id ? targetRevision : revisionOf(readNamedRuleBytes(rulesDir, member + '.yml')))
+    const identity = session && snapshotIdentity(dir, settings.textRevision, rulesDir)
+    const current = identity === undefined ? undefined : session?.current(dir, identity)
+    const known = current?.revision === baseDefinitionRevision ? current : undefined
+    const members = known?.members ?? new Map<string, string>()
+    const definitionRevision = namedDefinitionRevision(settings, variables, member => {
+      if (member === id) return targetRevision
+      const cached = members.get(member)
+      if (cached !== undefined) return cached
+      const revision = revisionOf(readNamedRuleBytes(rulesDir, member + '.yml'))
+      if (session) members.set(member, revision)
+      return revision
+    })
     if (text !== undefined) writeNamedRuleFile(dir, id + '.yml', text)
+    if (session && identity) {
+      members.set(id, targetRevision)
+      const placement = known?.placement && isDeepStrictEqual(ruleOrderFields(before.content), ruleOrderFields(rule))
+        ? known.placement : undefined
+      session.remember(dir, { revision: definitionRevision, identity, members, placement })
+    }
     return { rule, ruleRevision, definitionRevision, settingsRevision: settings.revision, variablesRevision: variables.revision,
       deferUntilRequest: deferUntilRequest && changed }
   })

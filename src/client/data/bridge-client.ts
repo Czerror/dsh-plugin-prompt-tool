@@ -7,10 +7,7 @@ import {
   type BridgeResponse,
   type BridgeValueMap,
 } from '../../shared/bridge-contract.ts'
-import {
-  postBridge,
-  uploadBridge,
-} from './bridge-transport.ts'
+import { sendBridge } from './bridge-transport.ts'
 import { configurationChanged } from './bridge-mutations.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 export { subscribeConfigurationChanges } from './bridge-mutations.ts'
@@ -37,15 +34,15 @@ export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint
     const missingSubject: BridgeResponse<K> = { ok: false, message: t('bridge.missingSubject', { endpoint }) }
     return Promise.resolve(missingSubject)
   }
-  return postBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], body, blank ? undefined : subject).then(result => {
+  return sendBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], { body, subject: blank ? undefined : subject }).then(result => {
     if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
     return result
   })
 }
 
 export function bridgeUpload(t: PromptToolTranslate, file: Blob, fileName: string): Promise<BridgeResponse<'assetUpload'>> {
-  return uploadBridge<BridgeValueMap['assetUpload']>(t, BRIDGE_ENDPOINTS.assetUpload, file, fileName)
+  return sendBridge<BridgeValueMap['assetUpload']>(t, BRIDGE_ENDPOINTS.assetUpload, { file, fileName })
 }
 
-export { errorMessage } from './bridge-transport.ts'
+export { failureReason as errorMessage } from '../../shared/values.ts'
 export type { BridgeResult } from '../../shared/bridge-contract.ts'

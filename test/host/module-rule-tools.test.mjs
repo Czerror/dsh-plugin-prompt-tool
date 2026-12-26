@@ -95,7 +95,12 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   assert.equal(parse(readModuleDefinitionExport(dir).text).rules[0].name, '工作台修改')
   assert.equal(fs.existsSync(join(dir, 'module.yml')), false)
   const settingsPath = join(rules, '_settings.yml')
-  const settings = parse(readFileSync(settingsPath, 'utf8'))
+  const source = readFileSync(settingsPath, 'utf8')
+  for (const duplicate of ['rules: {}', 'extra: [{ key: a, "key": b }]', 'extra: { 1: a, 0x1: b }']) {
+    writeFileSync(settingsPath, source + duplicate + '\n')
+    assert.throws(() => readModuleRules(dir), { code: 'module-broken' })
+  }
+  const settings = parse(source)
   settings.rules.mixed.then = []
   writeFileSync(settingsPath, new Document(settings).toString())
   assert.deepEqual(readModuleRules(dir).rules[0].then, original.then)
@@ -103,6 +108,25 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   writeFileSync(file, new Document({ ...body, then: [] }).toString())
   assert.deepEqual(readModuleRules(dir).rules[0].then, [])
   assert.throws(() => loadValidatedModuleDefinition(dir), /non-empty/)
+})
+
+test('替换同名模块后立即按新目录检查清单', async () => {
+  const { createManifestCheckReader } = await import('../../src/host/module-manifest-check.ts')
+  const dir = join(moduleRoot, 'manifest-source')
+  const replacement = join(moduleRoot, 'manifest-replacement')
+  for (const target of [dir, replacement]) {
+    mkdirSync(join(target, 'assets'), { recursive: true })
+    const manifest = join(target, 'assets', 'manifest.yml')
+    writeFileSync(manifest, 'checks: [{ path: data/note.txt, kind: text }]\n')
+    utimesSync(manifest, 1000, 1000)
+  }
+  mkdirSync(join(dir, 'data'))
+  writeFileSync(join(dir, 'data', 'note.txt'), 'initial')
+  const reader = createManifestCheckReader(moduleRoot)
+  assert.equal(reader.read('manifest-source'), true)
+  fs.renameSync(dir, join(moduleRoot, 'manifest-previous'))
+  fs.renameSync(replacement, dir)
+  assert.equal(reader.read('manifest-source'), false)
 })
 
 test('批量追加和改名保持具名规则的原有顺序', async () => {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { DraftsPort, HostApiPort, InstructionFilesPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, RuleEditingPort, VariablesPort } from '../../../data/store-ports.ts'
 import type { RuleDiagnosticsSession } from '../../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../../locales.ts'
@@ -18,7 +18,7 @@ export const AudiencePage = memo(function AudiencePage(props: {
 }): ReactNode {
   const { store, t, browse } = props
   useSyncExternalStore(browse.subscribe, browse.revision, browse.revision)
-  const { viewFilter } = browse
+  const { filter, viewFilter } = browse
   const changeViewFilter = useCallback((value: string) => {
     browse.viewFilter = value
     browse.publish()
@@ -30,13 +30,13 @@ export const AudiencePage = memo(function AudiencePage(props: {
     const layer = moduleCapability(id)?.displayLayer
     setFocusCapability((current) => ({ id, layer, token: (current?.token ?? 0) + 1 }))
   }, [viewFilter])
-  const layers = injectionPointSlots({
+  const layers = useMemo(() => injectionPointSlots({
     store,
     t,
-    keyword: browse.filter,
+    keyword: filter,
     focusCapability,
     onCreated: revealCapability,
-  })
+  }), [store, t, filter, focusCapability, revealCapability])
   return (
     <section className={ui.section} aria-label={t('rules.ruleEditor')}>
       <RulesWorkspace

@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { WorkbenchSidebarEntry } from './WorkbenchSidebarEntry.tsx'
+import { PromptToolIcon } from '../PromptToolIcon.tsx'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { PROMPT_TOOL_NS } from '../../locales.ts'
 
@@ -24,7 +24,7 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
   )))
   disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
     { name: 'sidebar.panellist', id: WORKBENCH_ENTRY_ID, order: 60, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
-    WorkbenchSidebarEntry,
+    PromptToolIcon,
   )))
   disposers.push(ctx.slots.inject('conversation.view', () => ctx.slots.register(
     { name: 'conversation.view', id: WORKBENCH_VIEW_ID, order: 20, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
@@ -33,7 +33,7 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
   const fiber = ctx.inject(['sidebarRightTabs'], (injected) => {
     const tabs = injected.sidebarRightTabs
     const local: Array<() => void> = []
-    local.push(tabs.register({ id: WORKBENCH_ENTRY_ID, kind: WORKBENCH_ENTRY_ID, title: () => face.t('app.title'), guide: [{ id: WORKBENCH_ENTRY_ID, order: 60, title: () => face.t('app.title'), description: () => face.t('app.title'), icon: WorkbenchSidebarEntry }] }))
+    local.push(tabs.register({ id: WORKBENCH_ENTRY_ID, kind: WORKBENCH_ENTRY_ID, title: () => face.t('app.title'), guide: [{ id: WORKBENCH_ENTRY_ID, order: 60, title: () => face.t('app.title'), description: () => face.t('app.title'), icon: PromptToolIcon }] }))
     local.push(injected.slots.inject('sidebar.right.pane.tab', () => injected.slots.register(
       { name: 'sidebar.right.pane.tab', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
       (props: PropsRuntime<'sidebar.right.pane.tab'>) => {
