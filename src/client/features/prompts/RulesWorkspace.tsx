@@ -116,7 +116,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const modules = useMemo(() => ruleModules(store.meta.modules), [store.meta.modules])
   const { moduleNames, enabledIds, enabledModules, enabledModuleKey, writableIds } = modules
   const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
-  const [editingModule, editingKey] = (!moduleFilter && !allModules ? selectedRuleIdentity(expanded) : undefined) ?? []
+  const selection = useMemo(() => selectedRuleIdentity(expanded), [expanded])
+  const editingModule = !moduleFilter && !allModules ? selection?.[0] : undefined
   const pinnedModule = editingModule !== undefined && !enabledIds.has(editingModule) && editingModule !== diagnosticTarget?.moduleId ? editingModule : undefined
   const creationRecovery = (): string => {
     if (!showList) return ''
@@ -186,9 +187,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     if (next === cards) return false
     return order.save(next)
   }
-  const pinnedKey = pinnedModule === undefined ? undefined : editingKey
-  const { rows, ruleNames } = useMemo(() => ruleRows(owners, showList, pinnedModule, pinnedKey),
-    [owners, revision, showList, pinnedModule, pinnedKey])
+  const rowSelection = showList && !pinnedModule ? undefined : selection
+  const { rows, ruleNames } = useMemo(() => ruleRows(owners, showList, pinnedModule, rowSelection),
+    [owners, revision, showList, pinnedModule, rowSelection])
   const filter = useMemo(() => ({ query, view, layerCards: props.layerCards }), [query, view, props.layerCards])
   const scope = moduleFilter || allModules ? undefined : enabledIds
   const visibleRows = useMemo(() => filterRuleRows(rows, filter, scope), [rows, filter, scope])
@@ -378,7 +379,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       browse.diagnosticTarget = undefined
       browse.diagnosticReturn = undefined
     }
-    const leavesRule = expanded !== undefined && nextModule !== undefined && selectedRuleIdentity(expanded)?.[0] !== nextModule
+    const leavesRule = expanded !== undefined && nextModule !== undefined && selection?.[0] !== nextModule
     if (leavesRule || (ruleKey !== undefined && selected?.entry.key !== ruleKey)) saveSelected.current?.()
     if (!showList || ruleKey !== undefined) {
       focus.current = ruleKey === undefined ? 'list' : 'detail'

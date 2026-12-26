@@ -32,23 +32,29 @@ export interface RuleRow extends ModuleRuleEditor {
   unsaved: boolean
 }
 
-export function ruleRows(owners: readonly ModuleRuleEditor[], showList: boolean, pinnedModule?: string, pinnedKey?: string) {
+export function ruleRows(owners: readonly ModuleRuleEditor[], showList: boolean, pinnedModule?: string, selection?: readonly [string, string]) {
   const rows = new Map<string, RuleRow>()
   const ruleNames = new Map<string, Map<string, number>>()
+  const detail = !showList && selection
+    ? owners.find(owner => owner.moduleId === selection[0])?.draft.entries.find(entry => entry.key === selection[1] && !entry.deleted)
+    : undefined
+  const detailName = detail && (detail.value.name || detail.value.id)
   for (const owner of owners) {
     const { moduleId, draft } = owner
     const saved = showList ? new Map(draft.saved.map(rule => [rule.id, rule.enabled !== false])) : undefined
     for (const entry of draft.entries) {
-      if (entry.deleted || moduleId === pinnedModule && entry.key !== pinnedKey) continue
+      if (entry.deleted || moduleId === pinnedModule && entry.key !== selection?.[1]) continue
+      const name = entry.value.name || entry.value.id
+      if (detail && name !== detailName) continue
+      const sources = ruleNames.get(name)
+      if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
+      else sources.set(moduleId, (sources.get(moduleId) ?? 0) + 1)
+      if (detail && entry !== detail) continue
       const key = configIdentityKey({ moduleId, configId: entry.key })
       const identity = configIdentityKey({ moduleId, configId: entry.previousId ?? entry.value.id })
       const unsaved = saved !== undefined && (entry.previousId === null
         || saved.get(entry.previousId) !== (entry.value.enabled !== false) || hasRuleFields(draft, entry.key))
       rows.set(key, { ...owner, key, identity, entry, unsaved })
-      const name = entry.value.name || entry.value.id
-      const sources = ruleNames.get(name)
-      if (!sources) ruleNames.set(name, new Map([[moduleId, 1]]))
-      else sources.set(moduleId, (sources.get(moduleId) ?? 0) + 1)
     }
   }
   return { rows, ruleNames }

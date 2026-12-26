@@ -76,9 +76,10 @@ const targeted = (target: RuleTarget | undefined, key: string): boolean =>
   target === undefined || (typeof target === 'string' ? target === key : target.has(key))
 
 function ruleEdits(draft: RulesDraft, entries: RuleEntry[]): RuleEdit[] {
-  const saved = new Map(draft.saved.map(rule => [rule.id, rule]))
+  const saved = entries.length > 1 ? new Map(draft.saved.map(rule => [rule.id, rule])) : undefined
   return entries.flatMap<RuleEdit>(entry => {
-    const previous = entry.previousId === null ? undefined : saved.get(entry.previousId)
+    const previous = entry.previousId === null ? undefined
+      : saved ? saved.get(entry.previousId) : draft.saved.find(rule => rule.id === entry.previousId)
     if (!ruleChanged(entry, previous)) return []
     if (entry.deleted) return [{ previousId: entry.previousId, rule: null }]
     return [{ previousId: entry.previousId, rule: structuredClone(entry.value), settingsChanged: previous === undefined
