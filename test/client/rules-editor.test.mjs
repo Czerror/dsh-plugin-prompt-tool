@@ -60,17 +60,21 @@ function harness(request, enqueue = async (_moduleId, task) => task()) {
 test('多模块读取限制并发，切走后跳过队列中的旧目标，失败释放读取名额', async () => {
   const drafts = createWorkspaceDrafts(), gate = Promise.withResolvers()
   let visible = true
+  let initial = true
   const calls = []
   const editors = ['first', 'second', 'leaving', 'last'].map(id => createRuleEditor(id, getRulesDraft(drafts, id), {
     t: translate, isCurrent: () => id !== 'leaving' || visible, changed() {},
     request: async () => {
+      if (initial) return { ok: true, value: snapshot([alpha], 'old') }
       calls.push(id)
       await gate.promise
       if (id === 'first') throw new Error('read interrupted')
       return { ok: true, value: snapshot() }
     },
   }))
-  const pending = editors.map(editor => editor.load())
+  assert.ok(await editors[2].load())
+  initial = false
+  const pending = editors.map(editor => editor.load(true))
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(calls, ['first', 'second'])
   visible = false
@@ -79,6 +83,7 @@ test('多模块读取限制并发，切走后跳过队列中的旧目标，失�
   assert.deepEqual(calls, ['first', 'second', 'last'])
   visible = true
   assert.ok(await editors[2].load())
+  assert.equal(drafts.rules.get('leaving').revisions.settings, 'baseline')
 })
 
 test('单条保存沿用编辑快照，重读校准其他正文，发布重试拒绝过期回执', async t => {

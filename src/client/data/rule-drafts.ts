@@ -337,7 +337,14 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     try {
       const result = await draft.read(() => isLatest(draft, sequence) && deps.isCurrent()
         ? deps.request({ expectedModuleId: moduleId }) : undefined)
-      if (!result || !isLatest(draft, sequence)) return false
+      if (!isLatest(draft, sequence)) return false
+      if (!result) {
+        if (force && draft.loaded) {
+          invalidateRules(draft, 'all')
+          deps.changed()
+        }
+        return false
+      }
       if (!result.ok) return readFailed(result.message ?? result.code ?? t('rules.readFailed'), result.code)
       if (!validSnapshot(result.value)) return readFailed(t('rules.invalidRead'))
       // A read reports publication status, not completion of a cross-module activation.
