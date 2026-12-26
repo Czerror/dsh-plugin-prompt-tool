@@ -23,6 +23,7 @@ interface RuleSave { target?: RuleTarget; activateRuleId?: string }
 export interface RulesDraft extends DraftPublication {
   entries: RuleEntry[]
   saved: RuleDefinition[]
+  read: WorkspaceDrafts['readRules']
   fields: Map<string, FieldDraft>
   composing?: Set<string>
   revisions?: RuleRevisions
@@ -57,7 +58,7 @@ export function invalidateRules(draft: RulesDraft, scope: 'settings' | 'all'): v
 export function getRulesDraft(drafts: WorkspaceDrafts, moduleId: string): RulesDraft {
   let draft = drafts.rules.get(moduleId)
   if (draft === undefined) {
-    draft = { entries: [], saved: [], fields: new Map(), loaded: false, latest: 0, nextKey: 0,
+    draft = { entries: [], saved: [], read: drafts.readRules, fields: new Map(), loaded: false, latest: 0, nextKey: 0,
       settingsSaved(previous, current) {
         const baseline = drafts.variables.get(`${moduleId}:module`)?.baseline
         if (baseline?.revisions.settings === previous) baseline.revisions.settings = current
@@ -250,7 +251,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     pending.checked = true
     draft.busy = 'read'; deps.changed()
     try {
-      const result = await deps.request({ expectedModuleId: moduleId })
+      const result = await draft.read(() => deps.request({ expectedModuleId: moduleId }))
       const request = pending.request
       if (request.createRule && ((!result.ok && result.code === 'module-not-declared' && request.expectedRulesAbsent)
         || (result.ok && validSnapshot(result.value) && draft.loaded && deepEqual(result.value.revisions, draft.revisions)))) {
@@ -334,8 +335,9 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       return false
     }
     try {
-      const result = await deps.request({ expectedModuleId: moduleId })
-      if (!isLatest(draft, sequence)) return false
+      const result = await draft.read(() => isLatest(draft, sequence) && deps.isCurrent()
+        ? deps.request({ expectedModuleId: moduleId }) : undefined)
+      if (!result || !isLatest(draft, sequence)) return false
       if (!result.ok) return readFailed(result.message ?? result.code ?? t('rules.readFailed'), result.code)
       if (!validSnapshot(result.value)) return readFailed(t('rules.invalidRead'))
       // A read reports publication status, not completion of a cross-module activation.

@@ -57,6 +57,30 @@ function harness(request, enqueue = async (_moduleId, task) => task()) {
   return { draft, editor, calls, switchModule: () => { current = false } }
 }
 
+test('多模块读取限制并发，切走后跳过队列中的旧目标，失败释放读取名额', async () => {
+  const drafts = createWorkspaceDrafts(), gate = Promise.withResolvers()
+  let visible = true
+  const calls = []
+  const editors = ['first', 'second', 'leaving', 'last'].map(id => createRuleEditor(id, getRulesDraft(drafts, id), {
+    t: translate, isCurrent: () => id !== 'leaving' || visible, changed() {},
+    request: async () => {
+      calls.push(id)
+      await gate.promise
+      if (id === 'first') throw new Error('read interrupted')
+      return { ok: true, value: snapshot() }
+    },
+  }))
+  const pending = editors.map(editor => editor.load())
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['first', 'second'])
+  visible = false
+  gate.resolve()
+  assert.deepEqual(await Promise.all(pending), [false, true, false, true])
+  assert.deepEqual(calls, ['first', 'second', 'last'])
+  visible = true
+  assert.ok(await editors[2].load())
+})
+
 test('单条保存沿用编辑快照，重读校准其他正文，发布重试拒绝过期回执', async t => {
   const { mountSettingsRoutes } = await import('../../src/runtime/settings-bridge.ts')
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')

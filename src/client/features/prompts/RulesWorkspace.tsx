@@ -160,8 +160,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticKey = diagnosticEntry && diagnosticOwner && configIdentityKey({ moduleId: diagnosticOwner.moduleId, configId: diagnosticEntry.key })
   const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
-  const revisionKey = () => JSON.stringify(owners.map(({ moduleId, draft }) => [moduleId, draft.orderSourceRevision ?? draft.revisions?.settings]))
-  const awaitingFirstRead = owners.some(({ draft }) => !draft.loaded && !draft.revisions && !draft.pending
+  const revisionKey = () => JSON.stringify(enabledModules.map(({ id }) => {
+    const draft = store.editorDrafts.rules.get(id)
+    return [id, draft?.orderSourceRevision ?? draft?.revisions?.settings]
+  }))
+  const awaitingFirstRead = owners.some(({ moduleId, draft }) => enabledIds.has(moduleId) && !draft.loaded && !draft.revisions && !draft.pending
     && !draft.retryCreate && draft.retry !== 'read' && draft.busy !== 'save')
   const revisions = awaitingFirstRead ? null : revisionKey()
   const [discard, setDiscard] = useState<string>()
@@ -644,7 +647,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length} data-even={index % 2 === 1 || undefined}
           data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
           {heading && <div className={css.groupHeading}>{moduleName}</div>}
-          <div className={css.ruleRow}>
+          <div className={css.ruleRow} data-hint-side>
             <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
               onClick={() => openRule(key)}>
               <span className={css.ruleTitle}>
