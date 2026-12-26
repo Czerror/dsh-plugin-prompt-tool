@@ -111,6 +111,13 @@
   gap: 8px;
 }
 .asset[data-layer-asset-add] h4 { margin: 0; }
+.asset[data-layer-asset-add] h4 button {
+  padding-inline: 0;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
 
 .settings[data-layer-settings-content='tool-pipeline'] {
   --pt-label-width: min(6rem, 29cqi);
