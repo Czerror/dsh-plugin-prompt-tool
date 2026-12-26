@@ -290,7 +290,7 @@ export function CustomToolEditor(props: {
               options={FS_ACTIONS.map((action) => ({ value: action, label: action }))}
               onChange={(value) => patchExecute({ action: value })} />
           </FormField>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.path')} hint={t('toolEditor.field.path.hint')}>
+          <FormField className={styles.inlineField} label={t('toolEditor.field.path')} hint={t('toolEditor.field.path.hint')} hintMode="tooltip">
             <TextInput variant="directory" compact aria-label={t('toolEditor.field.pathAria')} spellCheck={false}
               value={typeof execute.path === 'string' ? execute.path : ''} placeholder="data/{{args.name}}.json"
               onChange={(e) => patchExecute({ path: e.target.value })} />

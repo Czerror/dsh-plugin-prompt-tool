@@ -135,8 +135,8 @@ function useCustomToolsEditor(props: {
           aria-haspopup="dialog" aria-label={t('main.addToolTemplate')} data-action-hint=""
           onClick={(event) => props.onChooseTemplate?.(event.currentTarget)}><IconTemplateOutlineRegular /></Button>}
       </div>
-      {!props.disabled && !loading && !loadError && <p className={styles.toolHint}>
-        {t(undeclared ? 'customTools.firstSave' : 'customTools.hint')}
+      {undeclared && !props.disabled && !loading && !loadError && <p className={styles.toolHint}>
+        {t('customTools.firstSave')}
       </p>}
       {props.disabled && <p className={styles.configFieldHint} role="status">{t('customTools.readonly')}</p>}
       {loading && !loadError && <p className={styles.configFieldHint} role="status">{t('customTools.loading')}</p>}
