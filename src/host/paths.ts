@@ -1,5 +1,9 @@
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { resolveDshHome } from '../engine/path-safety.ts'
+
+const packageRoot = dirname(fileURLToPath(import.meta.resolve('dsh-plugin-prompt-tool/package.json')))
+export const packageDirectory = (folder: 'modules' | 'skills' | 'templates') => join(packageRoot, folder)
 
 export const dshHome = (): string => resolveDshHome()
 

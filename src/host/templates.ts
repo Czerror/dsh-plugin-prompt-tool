@@ -1,9 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { compileRules } from '../engine/rule-spec.ts'
+import { packageDirectory } from './paths.ts'
+import { record } from './module-write.ts'
 
 interface PromptConfigTemplate {
   file: string
@@ -17,43 +18,37 @@ interface ToolTemplate {
   spec: Record<string, unknown>
 }
 
-const TEMPLATES_DIR = fileURLToPath(new URL('../templates', import.meta.url))
+const templates = packageDirectory('templates')
 
-export function loadPromptTemplates(): PromptConfigTemplate[] {
-  const entries = readdirSync(TEMPLATES_DIR, { withFileTypes: true })
-  return entries
-    .filter((entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((entry) => {
-      const content = readFileSync(join(TEMPLATES_DIR, entry.name), 'utf8')
-      const parsed = parseYaml(content, { logLevel: 'silent' })
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
-        || typeof (parsed as { id?: unknown }).id !== 'string'
-        || (parsed as { id: string }).id.length === 0) {
-        throw new Error(`prompt config template ${entry.name} must contain a single config object with a non-empty string id`)
+function loadTemplates<T>(dir: string, read: (spec: Record<string, unknown>, file: string) => T) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.ya?ml$/i.test(entry.name))
+    .map(entry => entry.name)
+    .sort((a, b) => a.localeCompare(b))
+    .map(file => {
+      const content = readFileSync(join(dir, file), 'utf8')
+      const parsed: unknown = parseYaml(content, { logLevel: 'silent' })
+      if (!record(parsed) || typeof parsed.id !== 'string' || !parsed.id) {
+        throw new Error(`template ${file} must contain a single object with a non-empty string id`)
       }
-      compileRules([parsed])
-      return { file: entry.name, content, spec: parsed as RuleDefinition }
+      return { file, content, spec: read(parsed, file) }
     })
 }
 
+function validatePromptTemplate(spec: unknown): asserts spec is RuleDefinition {
+  compileRules([spec])
+}
+
+export function loadPromptTemplates(): PromptConfigTemplate[] {
+  return loadTemplates(templates, spec => {
+    validatePromptTemplate(spec)
+    return spec
+  })
+}
+
 export function loadToolTemplates(): ToolTemplate[] {
-  const dir = fileURLToPath(new URL('../templates/tools', import.meta.url))
-  const entries = readdirSync(dir, { withFileTypes: true })
-  return entries
-    .filter((entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((entry) => {
-      const content = readFileSync(join(dir, entry.name), 'utf8')
-      const parsed = parseYaml(content, { logLevel: 'silent' })
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
-        || typeof (parsed as { id?: unknown }).id !== 'string'
-        || (parsed as { id: string }).id.length === 0
-        || typeof (parsed as { name?: unknown }).name !== 'string'
-        || (parsed as { execute?: unknown }).execute === null
-        || typeof (parsed as { execute?: unknown }).execute !== 'object') {
-        throw new Error(`tool template ${entry.name} must contain id/name/execute`)
-      }
-      return { file: entry.name, content, spec: parsed as Record<string, unknown> }
-    })
+  return loadTemplates(join(templates, 'tools'), (spec, file) => {
+    if (typeof spec.name !== 'string' || !record(spec.execute)) throw new Error(`tool template ${file} must contain id/name/execute`)
+    return spec
+  })
 }

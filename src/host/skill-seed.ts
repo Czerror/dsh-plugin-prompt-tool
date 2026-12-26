@@ -1,29 +1,17 @@
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { userSkillsDir } from './paths.ts'
-
-function packageSkillsDir(): string {
-  const candidates = [
-    new URL('../skills/', import.meta.url),
-    new URL('../../skills/', import.meta.url),
-  ]
-  for (const candidate of candidates) {
-    const dir = fileURLToPath(candidate)
-    if (existsSync(dir)) return dir
-  }
-  throw new Error('prompt-tool: cannot locate package skills/ directory')
-}
+import { userSkillsDir, packageDirectory } from './paths.ts'
 
 export function ensureSkillSeed(root = userSkillsDir()): { created: string[] } {
+  const source = packageDirectory('skills')
   const created: string[] = []
   try {
     mkdirSync(root, { recursive: true })
-    for (const entry of readdirSync(packageSkillsDir(), { withFileTypes: true })) {
+    for (const entry of readdirSync(source, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue
       const target = join(root, entry.name)
       if (existsSync(target)) continue
-      cpSync(join(packageSkillsDir(), entry.name), target, { recursive: true })
+      cpSync(join(source, entry.name), target, { recursive: true })
       created.push(entry.name)
     }
   } catch {
