@@ -73,6 +73,30 @@ test('排序在旧读取期间收到失效后补读，冲突重读完成前阻�
   assert.equal(order.state.snapshot.revision, (await bridgeCall(t, 'moduleConfigOrder')).value.revision)
 })
 
+test('改名后可直接移动规则，插入点变化仍拒绝旧排序', async context => {
+  const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
+  const id = await editorBridge(context, { definition: { modules: ['rule-engine'], rules } })
+  assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok)
+  const edit = async rule => {
+    const { definitionRevision, revisions } = (await bridgeCall(t, 'rules', { expectedModuleId: id }, id)).value
+    const result = await bridgeCall(t, 'rules', {
+      expectedModuleId: id, compactEdit: true, baseDefinitionRevision: definitionRevision,
+      expectedRevisions: { rules: { [rule.id]: revisions.rules[rule.id] } }, edits: [{ previousId: rule.id, rule }],
+    }, id)
+    assert.ok(result.ok, result.message)
+  }
+  const reverse = ({ revision, entries }) => bridgeCall(t, 'moduleConfigOrder', {
+    expectedRevision: revision, entries: entries.toReversed().map(({ moduleId, configId }) => ({ moduleId, configId })),
+  })
+  const order = (await bridgeCall(t, 'moduleConfigOrder')).value
+  await edit({ ...rules[0], name: 'renamed' })
+  const moved = await reverse(order)
+  assert.ok(moved.ok, moved.message)
+  assert.deepEqual(moved.value.entries.map(entry => entry.name), ['beta', 'renamed'])
+  await edit({ id: 'beta', then: [{ id: 'text', kind: 'inject-text', config: { text: 'beta', position: 'before-all' } }] })
+  assert.equal((await reverse(moved.value)).code, 'module-config-order-conflict')
+})
+
 test('全局变量提交使其他模块的干净副本更新，保留未提交副本和冲突检查', async context => {
   const ids = ['left', 'right', 'dirty']
   await editorBridge(context, { ids })

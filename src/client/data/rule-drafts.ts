@@ -1,5 +1,6 @@
 import type { CompactRulesSnapshot, RuleDefinition, RuleEdit, RuleRevisions, RulesRequest, RulesSnapshot } from '../../shared/rules.ts'
 import { RULE_SETTING_KEYS } from '../../shared/rules.ts'
+import { ruleOrderFields } from '../../shared/module-config-order.ts'
 import type { BridgeResult } from './bridge-client.ts'
 import type { BridgeResponse, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { FieldDraft, WorkspaceDrafts } from './workspace-drafts.ts'
@@ -27,6 +28,7 @@ export interface RulesDraft extends DraftPublication {
   revisions?: RuleRevisions
   settingsSaved: (previous: string, current: string) => void
   definitionRevision?: string
+  orderSourceRevision?: string
   meta?: RulesSnapshot['meta']
   remote?: RulesSnapshot
   pending?: { checked: boolean; read: () => Promise<boolean>; entries?: RuleEntry[]; request: RulesRequest; target?: RuleTarget; retryCreate?: () => Promise<boolean> }
@@ -97,15 +99,20 @@ export const canSubmitRules = (draft: RulesDraft, key?: string): draft is RulesD
   draft.loaded && draft.busy === undefined && draft.remote === undefined && draft.pending === undefined && draft.retry !== 'read'
   && draft.revisions !== undefined && !hasRuleFields(draft, key) && !(key === undefined ? draft.composing?.size : draft.composing?.has(key))
 
-function acceptRules(draft: RulesDraft, snapshot: RulesSnapshot): void {
-  const keys = new Map(draft.entries.map(entry => [entry.previousId, entry.key]))
-  draft.entries = snapshot.rules.map(value => ({ key: keys.get(value.id) ?? `rule-${draft.nextKey++}`, previousId: value.id, value: structuredClone(value) }))
+function saveBaseline(draft: RulesDraft, snapshot: RulesSnapshot): void {
   draft.saved = structuredClone(snapshot.rules)
   draft.meta = snapshot.meta
   draft.revisions = snapshot.revisions
   draft.definitionRevision = snapshot.definitionRevision
+  draft.orderSourceRevision = snapshot.definitionRevision
   draft.loaded = true
   draft.rulesDeclared = true
+}
+
+function acceptRules(draft: RulesDraft, snapshot: RulesSnapshot): void {
+  const keys = new Map(draft.entries.map(entry => [entry.previousId, entry.key]))
+  draft.entries = snapshot.rules.map(value => ({ key: keys.get(value.id) ?? `rule-${draft.nextKey++}`, previousId: value.id, value: structuredClone(value) }))
+  saveBaseline(draft, snapshot)
   draft.remote = undefined
 }
 interface RuleEditorDependencies {
@@ -175,8 +182,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       return [{ ...entry, previousId: saved.id, value }]
     })
     for (const value of returned.values()) draft.entries.push({ key: `rule-${draft.nextKey++}`, previousId: value.id, value: structuredClone(value) })
-    draft.saved = structuredClone(snapshot.rules); draft.revisions = snapshot.revisions; draft.meta = snapshot.meta; draft.rulesDeclared = true; draft.loaded = true
-    draft.definitionRevision = snapshot.definitionRevision
+    saveBaseline(draft, snapshot)
     if (conflicts.size) {
       draft.saved = draft.saved.filter(rule => !conflicts.has(rule.id)).concat([...conflicts.values()])
       conflict(snapshot)
@@ -191,7 +197,11 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const value = mergeDraft(current.value, sent.value, snapshot.rule)
     const savedId = snapshot.rule.id
     draft.entries = draft.entries.map(entry => entry.key === sent.key ? { ...entry, previousId: savedId, value } : entry)
-    draft.saved = draft.saved.map(rule => rule.id === savedId ? structuredClone(snapshot.rule) : rule)
+    draft.saved = draft.saved.map(rule => {
+      if (rule.id !== savedId) return rule
+      if (!deepEqual(ruleOrderFields(rule), ruleOrderFields(snapshot.rule))) draft.orderSourceRevision = snapshot.definitionRevision
+      return structuredClone(snapshot.rule)
+    })
     draft.revisions = { ...draft.revisions!, rules: { ...draft.revisions!.rules, [savedId]: snapshot.ruleRevision },
       settings: snapshot.settingsRevision, variables: snapshot.variablesRevision }
     draft.definitionRevision = snapshot.definitionRevision

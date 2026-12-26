@@ -150,7 +150,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const diagnosticKey = diagnosticEntry && diagnosticOwner && configIdentityKey({ moduleId: diagnosticOwner.moduleId, configId: diagnosticEntry.key })
   const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
-  const revisionKey = () => JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
+  const revisionKey = () => JSON.stringify(owners.map(({ moduleId, draft }) => [moduleId, draft.revisions?.settings, draft.orderSourceRevision]))
   const awaitingFirstRead = owners.some(({ draft }) => !draft.loaded && !draft.revisions && !draft.pending
     && !draft.retryCreate && draft.retry !== 'read' && draft.busy !== 'save')
   const revisions = awaitingFirstRead ? null : revisionKey()

@@ -1,3 +1,5 @@
+import type { RuleDefinition } from './rules.ts'
+
 export interface ModuleConfigIdentity {
   moduleId: string
   configId: string
@@ -20,6 +22,19 @@ export interface ModuleConfigOrderSnapshot {
 }
 
 export const configIdentityKey = (entry: ModuleConfigIdentity): string => JSON.stringify([entry.moduleId, entry.configId])
+
+export function ruleOrderFields(rule: RuleDefinition): Pick<ModuleConfigOrderEntry, 'layer' | 'position' | 'strategy' | 'audience' | 'order'> {
+  const config = rule.then.find(action => action.kind === 'inject-text')?.config as Record<string, unknown> | undefined
+  const layer = rule.layer ?? (typeof config?.layer === 'string' ? config.layer : 'pre-step')
+  const scope = rule.if?.scope as { audience?: 'main' | 'subagent' } | undefined
+  return {
+    layer,
+    position: typeof config?.position === 'string' ? config.position : 'after-user',
+    strategy: typeof config?.strategy === 'string' ? config.strategy : 'static',
+    ...(scope?.audience === undefined ? {} : { audience: scope.audience }),
+    ...(layer === 'system-section' || layer === 'runtime-context' ? { order: typeof config?.order === 'number' ? config.order : 0 } : {}),
+  }
+}
 
 export function nextConfigSequence(current: Record<string, number>, reserved: readonly number[] = []): number {
   let next = -10
