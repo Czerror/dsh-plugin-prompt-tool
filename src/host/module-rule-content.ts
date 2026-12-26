@@ -2,10 +2,9 @@ import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import {
-  assertRuleFileId, namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables,
-  reconcileNamedRuleDocument, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings,
-} from './module-slices.ts'
+import { assertRuleFileId, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings } from './module-projection.ts'
+import { namedDefinitionRevision, readNamedModuleMeta, readNamedRuleBody, readNamedVariables } from './module-snapshot.ts'
+import { reconcileNamedRuleDocument } from './module-yaml.ts'
 import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirectory, readNamedRuleBytes, record, revisionOf, withModuleLock, writeNamedRuleFile } from './module-write.ts'
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -64,7 +63,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     }
     const changed = !isDeepStrictEqual(content, before.content)
     const ruleRevision = changed ? ruleValueRevision(content) : before.revision
-    const text = changed ? reconcileNamedRuleDocument(before.doc, content) : undefined
+    const text = changed ? reconcileNamedRuleDocument(before, content) : undefined
     const targetRevision = text === undefined ? before.textRevision : revisionOf(text)
     const definitionRevision = namedDefinitionRevision(settings, variables, member =>
       member === id ? targetRevision : revisionOf(readNamedRuleBytes(rulesDir, member + '.yml')))

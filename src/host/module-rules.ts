@@ -1,12 +1,10 @@
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
-import type { Node, Scalar, YAMLMap, YAMLSeq } from 'yaml'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
-import { assertRuleFileId, commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence, ruleWithSettings, validateModuleDefinitionDocument } from './module-slices.ts'
-import type { ModuleDefinitionSnapshot } from './module-slices.ts'
+import { assertRuleFileId, nextModuleConfigSequence, ruleWithSettings } from './module-projection.ts'
+import { loadModuleDefinition, prepareModuleChanges, type ModuleDefinitionSnapshot } from './module-slices.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
-import { record, rulesConflict, ModuleWriteError, serializeWithoutSharedAlias } from './module-write.ts'
+import { record, rulesConflict, ModuleWriteError } from './module-write.ts'
 import { reservedConfigSequences } from './module-config-order.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
@@ -16,34 +14,6 @@ function publicSnapshot(snapshot: ModuleDefinitionSnapshot, rules = snapshot.rul
   return { definitionRevision: snapshot.revision, rules: structuredClone(rules), revisions: structuredClone(snapshot.revisions) }
 }
 export function readModuleRules(directory: string): ModuleRulesSnapshot { return publicSnapshot(loadModuleDefinition(directory)) }
-
-function replaceNode(doc: ReturnType<typeof parseDocument>, original: unknown, value: unknown): Node {
-  if (isScalar(original) && (value === null || typeof value !== 'object')) {
-    const node = original.clone() as Scalar; node.value = value; return node
-  }
-  if (record(value) && isMap(original)) {
-    const node = original.clone() as YAMLMap
-    for (const pair of original.items) if (!Object.hasOwn(value, String(pair.key))) node.delete(pair.key)
-    for (const [key, child] of Object.entries(value)) node.set(key, replaceNode(doc, original.get(key, true), child))
-    return node
-  }
-  if (Array.isArray(value) && isSeq(original)) {
-    const node = original.clone() as YAMLSeq
-    const byId = new Map(original.items.filter(isMap).map(item => [item.get('id'), item]))
-    node.items = value.map((child, index) => {
-      const previous = record(child) && typeof child.id === 'string'
-        ? byId.get(child.id) : original.items[index]
-      return replaceNode(doc, previous, child)
-    })
-    return node
-  }
-  const node = doc.createNode(value)
-  if (record(original)) {
-    if (typeof original.comment === 'string') node.comment = original.comment
-    if (typeof original.commentBefore === 'string') node.commentBefore = original.commentBefore
-  }
-  return node
-}
 
 export interface ModuleRuleEditRequest {
   expectedRevisions: Partial<RuleRevisions>
@@ -128,10 +98,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   if (!Array.isArray(snapshot.source.modules) && !Array.isArray(snapshot.source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
   const previous = (snapshot.source.rules ?? []) as RuleDefinition[]
   const rules = request.activateRuleId === undefined ? [...previous] : structuredClone(previous)
-  const originalRules = snapshot.doc.get('rules', true)
-  const ruleNodes = (isSeq(originalRules) ? originalRules : snapshot.doc.createNode([])) as YAMLSeq
-  const originalOrder = snapshot.doc.get('configOrder', true)
-  const orderNodes = (isMap(originalOrder) ? originalOrder : snapshot.doc.createNode({})) as YAMLMap
   if (snapshot.source.configOrder !== undefined && !record(snapshot.source.configOrder)) throw new ModuleWriteError('configOrder 必须是对象')
   const orderBefore = snapshot.source.configOrder ?? {}
   const changesOrder = request.edits?.some(edit => edit?.previousId !== edit?.rule?.id)
@@ -148,20 +114,17 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     if (edit.previousId !== null && index < 0) throw rulesConflict(`规则 ${edit.previousId} 已不存在`)
     if (edit.previousId !== null) { assertRuleFileId(edit.previousId); checkRule(edit.previousId); touched.add(edit.previousId) }
     if (edit.previousId === null || edit.rule === null || edit.previousId !== edit.rule.id || edit.settingsChanged === true) checkSettings()
-    if (edit.rule === null) { rules.splice(index, 1); ruleNodes.items.splice(index, 1); delete order[edit.previousId!]; continue }
+    if (edit.rule === null) { rules.splice(index, 1); delete order[edit.previousId!]; continue }
     assertRuleFileId(edit.rule.id)
     const submitted = structuredClone(edit.rule) as unknown as RuleDefinition
     const replacement = index >= 0 && edit.settingsChanged !== true ? ruleWithSettings(submitted, rules[index]!) : submitted
     if (rules.some((rule, at) => at !== index && rule.id === replacement.id)) throw new ModuleWriteError(`重复规则标识：${replacement.id}`)
-    if (index < 0) { rules.push(replacement); ruleNodes.items.push(snapshot.doc.createNode(replacement)) }
+    if (index < 0) rules.push(replacement)
     else {
       rules[index] = replacement
-      ruleNodes.items[index] = replaceNode(snapshot.doc, ruleNodes.items[index], replacement)
       if (edit.previousId !== edit.rule.id) renamed.set(edit.rule.id, edit.previousId!)
       if (edit.previousId !== edit.rule.id && Object.hasOwn(order, edit.previousId!)) {
         order[edit.rule.id] = order[edit.previousId!]; delete order[edit.previousId!]
-        const pair = orderNodes.items.find(item => String(item.key) === edit.previousId)
-        if (pair) pair.key = replaceNode(snapshot.doc, pair.key, edit.rule.id)
       }
     }
   }
@@ -186,22 +149,16 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     order[rule.id] = tail
     tail += 10
   }
-  if (request.activateRuleId === undefined && previous.length === rules.length
-    && previous.every((rule, index) => rule === rules[index] || JSON.stringify(rule) === JSON.stringify(rules[index]))
-    && JSON.stringify(snapshot.source.configOrder ?? {}) === JSON.stringify(order)) {
+  if (request.activateRuleId === undefined && isDeepStrictEqual(previous, rules) && isDeepStrictEqual(orderBefore, order)) {
     return publicSnapshot(snapshot)
   }
-  snapshot.doc.set('rules', request.activateRuleId === undefined ? ruleNodes : replaceNode(snapshot.doc, ruleNodes, rules))
-  if (Object.keys(order).length > 0) {
-    if (!isDeepStrictEqual(snapshot.source.configOrder, order)) snapshot.doc.set('configOrder', replaceNode(snapshot.doc, orderNodes, order))
-  }
-  else if (Object.keys(orderBefore).length > 0) snapshot.doc.delete('configOrder')
-  let expected = { ...snapshot.source, rules, configOrder: order } as Record<string, unknown>
-  if (!snapshot.doc.has('configOrder')) delete expected.configOrder
+  const expected: Record<string, unknown> = { ...snapshot.source, rules }
+  if (Object.keys(order).length) expected.configOrder = order
+  else if (Object.keys(orderBefore).length) delete expected.configOrder
   const root = dirname(snapshot.dir), moduleId = basename(snapshot.dir)
   const participants = [...new Set([...enabledModuleIds(root), moduleId])]
   const overrides = new Map<string, readonly RuleDefinition[]>([[moduleId, rules]])
-  const crossCandidates: Array<{ snapshot: ModuleDefinitionSnapshot; text: string; prepared: ModuleDefinitionSnapshot }> = []
+  const crossCandidates: Array<{ snapshot: ModuleDefinitionSnapshot; commit: () => ModuleDefinitionSnapshot }> = []
   if (request.activateRuleId !== undefined) {
     const target = rules.find(rule => rule.id === request.activateRuleId)
     if (target?.group !== undefined && (target.groupScope ?? 'module') === 'cross-module' && target.enabled !== false) {
@@ -213,8 +170,6 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
         && (rule.groupScope ?? 'module') === 'cross-module' && rule.exclusive === true)
       if (groupExclusive) {
         for (const peerRule of rules) if (peerRule !== target && peerRule.group === target.group && (peerRule.groupScope ?? 'module') === 'cross-module') peerRule.enabled = false
-        snapshot.doc.set('rules', replaceNode(snapshot.doc, ruleNodes, rules))
-        expected = { ...expected, rules }
       }
       for (const [id, peer] of peerSnapshots) {
         overrides.set(id, peer.rules)
@@ -222,11 +177,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
         if (!groupExclusive || !peers.some(rule => rule.enabled !== false)) continue
         const nextRules = structuredClone(peer.rules)
         for (const peerRule of nextRules) if (peerRule.group === target.group && (peerRule.groupScope ?? 'module') === 'cross-module') peerRule.enabled = false
-        const doc = peer.doc
-        doc.set('rules', replaceNode(doc, doc.get('rules', true), nextRules))
-        const text = serializeWithoutSharedAlias(doc, { ...peer.source, rules: nextRules }, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-        const prepared = validateModuleDefinitionDocument(peer.dir, doc, text)
-        crossCandidates.push({ snapshot: peer, text, prepared })
+        crossCandidates.push({ snapshot: peer, commit: prepareModuleChanges(peer, { ...peer.source, rules: nextRules }) })
         overrides.set(id, nextRules)
       }
     }
@@ -236,15 +187,12 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     if (current.revision !== candidate.snapshot.revision) throw rulesConflict('跨模块互斥成员已变化，请重新读取后保存')
   }
   assertCrossModuleGroups(root, participants, overrides)
-  const text = serializeWithoutSharedAlias(snapshot.doc, expected, 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-  const prepared = validateModuleDefinitionDocument(snapshot.dir, snapshot.doc, text)
+  const commit = prepareModuleChanges(snapshot, expected, renamed)
   if (request.validateOnly) return publicSnapshot(snapshot, rules)
   let saved: ModuleDefinitionSnapshot | undefined
   try {
-    saved = commitModuleDefinition(snapshot, text, prepared, renamed)
-    for (const candidate of crossCandidates) {
-      commitModuleDefinition(candidate.snapshot, candidate.text, candidate.prepared)
-    }
+    saved = commit()
+    for (const candidate of crossCandidates) candidate.commit()
   } catch (error) {
     if (request.activateRuleId === undefined || crossCandidates.length === 0 || (saved === undefined && !(error instanceof ModuleWriteError && error.persisted))) throw error
     const committed = loadModuleDefinition(snapshot.dir, saved ?? snapshot)

@@ -1,6 +1,7 @@
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
-import { commitModuleDefinition, loadModuleDefinition, nextModuleConfigSequence } from './module-slices.ts'
+import { loadModuleDefinition, prepareModuleChanges } from './module-slices.ts'
+import { nextModuleConfigSequence } from './module-projection.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
 import { ModuleWriteError, revisionOf } from './module-write.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
@@ -35,9 +36,7 @@ export function readConfigOrder(value: unknown): Record<string, number> {
   return Object.assign(Object.create(null), value) as Record<string, number>
 }
 
-function readInput(root: string, moduleId: string): ModuleOrderInput {
-  const dir = assertModuleDirectory(root, moduleId)
-  const snapshot = loadModuleDefinition(dir)
+function orderInput(moduleId: string, snapshot: ModuleDefinitionSnapshot): ModuleOrderInput {
   const saved = Object.assign(readConfigOrder(snapshot.source.configOrder), snapshot.configOrder)
   const cards = snapshot.rules
   const seen = new Set<string>()
@@ -54,11 +53,11 @@ function readInput(root: string, moduleId: string): ModuleOrderInput {
       strategy: typeof config?.strategy === 'string' ? config.strategy : 'static', ...(scope?.audience === undefined ? {} : { audience: scope.audience }),
       ...(layer === 'system-section' || layer === 'runtime-context' ? { order: typeof config?.order === 'number' ? config.order : 0 } : {}) }
   })
-  return { moduleId, dir, snapshot, saved, entries }
+  return { moduleId, dir: snapshot.dir, snapshot, saved, entries }
 }
 
 function readInputs(root: string, ids = enabledModuleIds(root)): ModuleOrderInput[] {
-  return [...new Set(ids)].sort().map(id => readInput(root, id))
+  return [...new Set(ids)].sort().map(id => orderInput(id, loadModuleDefinition(assertModuleDirectory(root, id))))
 }
 
 function snapshotOf(inputs: ModuleOrderInput[]): ModuleConfigOrderSnapshot {
@@ -76,19 +75,19 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
   const changes = inputs.flatMap(input => {
     const next = orders.get(input.moduleId)
     if (next === undefined || Object.entries(next).every(([id, value]) => input.saved[id] === value)) return []
-    const raw = input.snapshot.text
-    for (const [id, sequence] of Object.entries(next)) input.snapshot.doc.setIn(['configOrder', id], sequence)
-    return [{ ...input, raw, next: input.snapshot.doc.toString() }]
+    const source = input.snapshot.source
+    const configOrder = { ...input.saved, ...next }
+    return [{ ...input, commit: prepareModuleChanges(input.snapshot, { ...source, configOrder }) }]
   })
   const verify = (change: ModuleOrderInput) => {
     const dir = assertModuleDirectory(root, change.moduleId)
-    if (dir !== change.dir || loadModuleDefinition(dir).revision !== change.snapshot.revision) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
+    if (dir !== change.dir || loadModuleDefinition(dir, change.snapshot).revision !== change.snapshot.revision) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
   }
   for (const change of changes) verify(change)
   const written: Array<{ change: typeof changes[number]; revision: string }> = []
   try {
     for (const change of changes) {
-      const committed = commitModuleDefinition(change.snapshot, change.next)
+      const committed = change.commit()
       written.push({ change, revision: committed.revision })
     }
   } catch (error) {
@@ -97,7 +96,7 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
       try {
         const current = loadModuleDefinition(change.dir)
         if (current.revision !== revision) throw new Error('排序恢复时模块再次变化')
-        commitModuleDefinition(current, change.raw)
+        prepareModuleChanges(current, change.snapshot.source)()
       } catch (restoreError) { failures.push(restoreError) }
     }
     if (failures.length > 0) throw new AggregateError([error, ...failures], '排序失败，部分模块无法安全恢复；未覆盖外部修改', { cause: error })
@@ -106,9 +105,9 @@ function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<strin
   return changes.map(change => change.moduleId)
 }
 
-export function appendModuleConfigOrder(root: string, moduleId: string): string[] {
-  const others = readInputs(root, enabledModuleIds(root).filter(id => id !== moduleId))
-  const input = readInput(root, moduleId)
+export function appendModuleConfigOrder(root: string, moduleId: string, snapshots: ReadonlyMap<string, ModuleDefinitionSnapshot>): string[] {
+  const others = [...snapshots].filter(([id]) => id !== moduleId).map(([id, snapshot]) => orderInput(id, snapshot))
+  const input = orderInput(moduleId, snapshots.get(moduleId)!)
   const used = new Set(others.flatMap(item => item.entries.map(entry => entry.sequence)))
   let next: number | undefined
   const assigned: Record<string, number> = Object.create(null)

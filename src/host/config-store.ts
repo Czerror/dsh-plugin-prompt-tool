@@ -4,13 +4,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMap, isSeq, parseDocument } from 'yaml'
 import { replaceVersionedText } from './versioned-text.ts'
 import { moduleDirExists } from './module-dirs.ts'
-import { assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
+import { assertModuleDirectory, assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { failureReason, ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import { assertUniqueSettings, engineParamPath, readLayerSettings } from './module-layer-settings.ts'
 import { isModuleId } from '../shared/module-ids.ts'
-import type { RuleDefinition } from '../shared/rules.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
-import { loadModuleDefinition } from './module-slices.ts'
+import { loadModuleDefinition, type ModuleDefinitionSnapshot } from './module-snapshot.ts'
 
 const ENABLE_TABLE_SCHEMA = 3
 const STORAGE_CONFIG_FILE = 'config.yml'
@@ -98,31 +97,26 @@ export function resolveRequestedModuleDir(modulesDir: string, subject: string | 
   return subject === undefined ? '' : resolveEditDir(modulesDir, subject)
 }
 
-export function validateModuleEnabled(moduleRoot: string, id: string, enabled: boolean): void {
-  validateEnabledCandidate(moduleRoot, id, enabled, enabledModuleIds(moduleRoot))
-}
+type AppendOrder = (root: string, id: string, snapshots: ReadonlyMap<string, ModuleDefinitionSnapshot>) => void
 
-function validateEnabledCandidate(moduleRoot: string, id: string, enabled: boolean, current: string[]): void {
+export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean, appendOrder?: AppendOrder): string[] {
   assertModuleId(id)
   if (typeof enabled !== 'boolean') throw new TypeError('enabled 必须是布尔值')
-  if (enabled && !current.includes(id)) {
-    const next = [...current, id]
-    assertCrossModuleParticipantPaths(moduleRoot, next)
-    const rules = new Map<string, readonly RuleDefinition[]>()
-    for (const moduleId of next) {
-      if (!moduleDirExists(moduleRoot, moduleId)) continue
-      try { rules.set(moduleId, loadModuleDefinition(join(moduleRoot, moduleId)).rules) }
-      catch { rules.set(moduleId, []) }
+  const initial = enabledModuleIds(moduleRoot)
+  const checked = enabled && !initial.includes(id) ? assertCrossModuleGroups(moduleRoot, [...initial, id]) : undefined
+  if (enabled && appendOrder) {
+    const ids = [...initial.filter(key => key !== id).sort(), id]
+    if (!checked) assertCrossModuleParticipantPaths(moduleRoot, ids)
+    const snapshots = new Map<string, ModuleDefinitionSnapshot>()
+    for (const key of ids) {
+      const dir = assertModuleDirectory(moduleRoot, key)
+      snapshots.set(key, loadModuleDefinition(dir, checked?.get(key)))
     }
-    assertCrossModuleGroups(moduleRoot, next, rules)
+    appendOrder(moduleRoot, id, snapshots)
   }
-}
-
-export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {
-  validateModuleEnabled(moduleRoot, id, enabled)
   const saved = updateStorageConfig(moduleRoot, (doc, source) => {
     const current = enabledIdsFromSource(source)
-    validateEnabledCandidate(moduleRoot, id, enabled, current)
+    if (enabled && !current.includes(id)) assertCrossModuleGroups(moduleRoot, [...current, id])
     const next = enabled ? current.includes(id) ? current : [...current, id] : current.filter(existing => existing !== id)
     if (isDeepStrictEqual(current, next)) return source
     doc.set('schemaVersion', ENABLE_TABLE_SCHEMA)
