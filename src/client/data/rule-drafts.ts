@@ -392,7 +392,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       && edits.length === 1 && edits[0]!.previousId !== null && edits[0]!.rule !== null
       && edits[0]!.previousId === edits[0]!.rule.id && edits[0]!.settingsChanged !== true
     const request = { expectedModuleId: moduleId, expectedRevisions, edits, ...(activateRuleId === undefined ? {} : { activateRuleId }),
-      ...(compactEdit ? { compactEdit: true as const } : {}) }
+      ...(compactEdit ? { compactEdit: true as const, baseDefinitionRevision: draft.definitionRevision } : {}) }
     draft.busy = 'save'
     if (!draft.retrySave || draft.retrySave.target === target || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
     deps.changed()

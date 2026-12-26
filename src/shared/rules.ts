@@ -37,6 +37,7 @@ export interface RulesRequest {
   refreshOnly?: boolean
   expectedDefinitionRevision?: string
   compactEdit?: true
+  baseDefinitionRevision?: string
 }
 
 export interface RuleEditorMeta {

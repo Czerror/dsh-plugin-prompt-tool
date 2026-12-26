@@ -18,7 +18,7 @@ const BRIDGE_REQUEST_FIELDS = {
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
   paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit'] },
+  rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit', 'baseDefinitionRevision'] },
   moduleVariables: { fields: ['scope', 'variables', 'enabled', 'variableGroup', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
   soulKnowledge: { fields: ['action', 'expectedModuleId', 'sessionId', 'expectedRevision', 'root', 'projectDirectory'] },
   customTools: { fields: ['customTools', 'expectedModuleId', 'expectedRevision', 'refreshOnly'] },

@@ -3,17 +3,20 @@ import { isDeepStrictEqual } from 'node:util'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { assertRuleFileId, nextModuleConfigSequence, ruleWithSettings } from './module-projection.ts'
 import { loadModuleDefinition, prepareModuleChanges, type ModuleDefinitionSnapshot } from './module-slices.ts'
-import { tryEditModuleRuleContent } from './module-rule-content.ts'
+import { tryEditModuleRuleContent, type RuleEditSession } from './module-rule-content.ts'
 import { record, rulesConflict, ModuleWriteError } from './module-write.ts'
 import { reservedConfigSequences } from './module-config-order.ts'
 import { enabledModuleIds } from './config-store.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
 
 export interface ModuleRulesSnapshot { definitionRevision: string; rules: RuleDefinition[]; revisions: RuleRevisions }
-function publicSnapshot(snapshot: ModuleDefinitionSnapshot, rules = snapshot.rules): ModuleRulesSnapshot {
+function publicSnapshot(snapshot: ModuleDefinitionSnapshot, session?: RuleEditSession, rules = snapshot.rules): ModuleRulesSnapshot {
+  session?.capture(snapshot)
   return { definitionRevision: snapshot.revision, rules: structuredClone(rules), revisions: structuredClone(snapshot.revisions) }
 }
-export function readModuleRules(directory: string): ModuleRulesSnapshot { return publicSnapshot(loadModuleDefinition(directory)) }
+export function readModuleRules(directory: string, session?: RuleEditSession): ModuleRulesSnapshot {
+  return publicSnapshot(loadModuleDefinition(directory), session)
+}
 
 export interface ModuleRuleEditRequest {
   expectedRevisions: Partial<RuleRevisions>
@@ -28,7 +31,7 @@ interface ModuleRuleCreateRequest {
   expectedRulesAbsent?: true
 }
 
-export function createModuleRule(directory: string, request: ModuleRuleCreateRequest): { snapshot: ModuleRulesSnapshot; createdRuleId: string } {
+export function createModuleRule(directory: string, request: ModuleRuleCreateRequest, session?: RuleEditSession): { snapshot: ModuleRulesSnapshot; createdRuleId: string } {
   if (!record(request) || Object.keys(request).some(key => !['rule', 'expectedRulesAbsent'].includes(key))
     || !record(request.rule) || (request.expectedRulesAbsent !== undefined && request.expectedRulesAbsent !== true)) {
     throw new ModuleWriteError('规则创建载荷不合法')
@@ -51,7 +54,7 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
         expectedRevisions: current.revisions,
         ...(request.expectedRulesAbsent === true ? { expectedRulesAbsent: true } : {}),
         edits: [{ previousId: null, rule: { ...structuredClone(request.rule), id } }],
-      })
+      }, session)
       return { snapshot, createdRuleId: id }
     } catch (error) {
       if (error instanceof ModuleWriteError && error.persisted) error.createdRuleId = id
@@ -61,17 +64,18 @@ export function createModuleRule(directory: string, request: ModuleRuleCreateReq
   throw rulesConflict('规则创建冲突，请重试')
 }
 
-export function editModuleRuleContent(directory: string, edit: RuleEdit, expected: Partial<RuleRevisions>) {
-  const fast = tryEditModuleRuleContent(directory, edit, expected)
+export function editModuleRuleContent(directory: string, edit: RuleEdit, expected: Partial<RuleRevisions>,
+  session?: RuleEditSession, baseDefinitionRevision?: string) {
+  const fast = tryEditModuleRuleContent(directory, edit, expected, session, baseDefinitionRevision)
   if (fast) return fast
-  const saved = editModuleRules(directory, { expectedRevisions: expected, edits: [edit] })
+  const saved = editModuleRules(directory, { expectedRevisions: expected, edits: [edit] }, session)
   const rule = saved.rules.find(item => item.id === edit.previousId)
   if (!rule) throw rulesConflict('目标规则已不存在')
   return { rule, ruleRevision: saved.revisions.rules[rule.id]!, definitionRevision: saved.definitionRevision,
     settingsRevision: saved.revisions.settings, variablesRevision: saved.revisions.variables, deferUntilRequest: false }
 }
 
-export function editModuleRules(directory: string, request: ModuleRuleEditRequest): ModuleRulesSnapshot {
+export function editModuleRules(directory: string, request: ModuleRuleEditRequest, session?: RuleEditSession): ModuleRulesSnapshot {
   const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
   if (!record(request) || !record(request.expectedRevisions)
     || Object.keys(request).some(key => !['expectedRevisions', 'expectedRulesAbsent', 'edits', 'activateRuleId', 'validateOnly'].includes(key))
@@ -150,7 +154,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     tail += 10
   }
   if (request.activateRuleId === undefined && isDeepStrictEqual(previous, rules) && isDeepStrictEqual(orderBefore, order)) {
-    return publicSnapshot(snapshot)
+    return publicSnapshot(snapshot, session)
   }
   const expected: Record<string, unknown> = { ...snapshot.source, rules }
   if (Object.keys(order).length) expected.configOrder = order
@@ -188,7 +192,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   }
   assertCrossModuleGroups(root, participants, overrides)
   const commit = prepareModuleChanges(snapshot, expected, renamed)
-  if (request.validateOnly) return publicSnapshot(snapshot, rules)
+  if (request.validateOnly) return publicSnapshot(snapshot, undefined, rules)
   let saved: ModuleDefinitionSnapshot | undefined
   try {
     saved = commit()
@@ -200,5 +204,5 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     pending.activationPending = request.activateRuleId
     throw pending
   }
-  return publicSnapshot(saved)
+  return publicSnapshot(saved, session)
 }

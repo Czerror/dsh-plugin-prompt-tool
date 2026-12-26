@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isolatedHome } from '../fixtures/host-harness.mjs'
+import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
@@ -56,6 +56,42 @@ function harness(request, enqueue = async (_moduleId, task) => task()) {
   })
   return { draft, editor, calls, switchModule: () => { current = false } }
 }
+
+test('单条保存沿用编辑快照，重读校准其他正文，发布重试拒绝过期回执', async t => {
+  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+  const { restoreModuleRules, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
+  const dir = join(isolatedHome('pt-rule-snapshot-').moduleRoot, 'module-a')
+  const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'message', kind: 'inject-text', config: { text: id } }] }))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', modules: [], rules }))
+  restoreModuleRules(dir)
+  const { ctx, handlers } = makeHostContext({ effect: run => t.after(run()) })
+  registerSettingsBridge(ctx, { moduleDirectory: () => dir })
+  const send = async body => {
+    const response = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules)(
+      fakeReq({ headers: { 'x-module-id': 'module-a' }, body }), response)
+    return JSON.parse(response.body)
+  }
+  const { draft, editor } = harness(send)
+  assert.ok(await editor.load())
+  const save = async (index, name) => {
+    const { key, value } = draft.entries[index]
+    editor.patch(key, { ...value, name })
+    assert.ok(await editor.submitRule(key))
+  }
+  await save(0, 'first')
+  await save(1, 'second')
+  assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+  writeFileSync(join(dir, 'rules', 'beta.yml'), JSON.stringify({ ...rules[1], name: 'external' }))
+  await save(0, 'third')
+  const retry = await send({ expectedModuleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: draft.definitionRevision })
+  assert.equal(retry.code, 'rules-conflict')
+  assert.ok(await editor.load(true))
+  assert.deepEqual(draft.saved.map(rule => rule.name), ['third', 'external'])
+  assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+})
 
 test('rules bridge: moving commits the module once, rejects incomplete input and preserves in-flight edits', async () => {
   const branch = { if: { scope: { audience: 'main' } }, then: [alpha.then[0]], else: [beta.then[0]] }

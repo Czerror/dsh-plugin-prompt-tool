@@ -11,8 +11,7 @@ import type { InstructionContextView, InstructionFileSnapshot } from '../../shar
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
-import { isEditableModuleDir } from '../../host/module-dirs.ts'
-import { loadModuleDefinition } from '../../host/module-slices.ts'
+import { RuleEditSession } from '../../host/module-rule-content.ts'
 import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
@@ -91,6 +90,7 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication'>
 
 export function instructionsRoutes(runtime: InstructionsRuntime) {
+  const ruleEdits = new RuleEditSession()
   return {
     instructions: async (tx) => {
       const session = readSessionIdField(tx.record)
@@ -188,6 +188,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
     },
     rules: async (tx) => {
       const record = tx.record
+      const base = record.baseDefinitionRevision
       const writing = record.refreshOnly === true
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined
@@ -196,6 +197,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
       const dir = gate.inspect(writing)
       if (dir === undefined) return
       if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
+        || (base !== undefined && (record.compactEdit !== true || typeof base !== 'string' || !SHA256_HEX_RE.test(base)))
         || (record.edits !== undefined && !Array.isArray(record.edits))
         || (record.activateRuleId !== undefined && (typeof record.activateRuleId !== 'string' || record.activateRuleId.length === 0))
         || (record.validateOnly !== undefined && typeof record.validateOnly !== 'boolean')
@@ -262,7 +264,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
       try {
         if (writing && gate.authorize() === undefined) return
         if (record.refreshOnly === true) {
-          const committed = readModuleRules(dir)
+          const committed = readModuleRules(dir, ruleEdits)
           if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
             tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision })
             return
@@ -272,14 +274,16 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           return
         }
         if (record.compactEdit === true) {
-          const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!, record.expectedRevisions as Partial<RuleRevisions>)
+          const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!,
+            record.expectedRevisions as Partial<RuleRevisions>, ruleEdits, base)
           const publication = await publish(saved.definitionRevision, deferUntilRequest ? 'defer' : 'schedule')
           tx.write(200, { ok: true, value: { ...saved, meta, ...publication } })
           return
         }
         const candidate = record.createRule !== undefined
           ? (() => {
-            const created = createModuleRule(dir, { rule: record.createRule as unknown as RuleDefinition, ...(record.expectedRulesAbsent === true ? { expectedRulesAbsent: true } : {}) })
+            const created = createModuleRule(dir, { rule: record.createRule as unknown as RuleDefinition,
+              ...(record.expectedRulesAbsent === true ? { expectedRulesAbsent: true } : {}) }, ruleEdits)
             createdRuleId = created.createdRuleId
             return created.snapshot
           })()
@@ -288,22 +292,19 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           ...(record.edits === undefined ? {} : { edits: record.edits as RuleEdit[] }),
           ...(record.activateRuleId === undefined ? {} : { activateRuleId: record.activateRuleId as string }),
           ...(record.validateOnly === undefined ? {} : { validateOnly: record.validateOnly as boolean }),
-        }) : isEditableModuleDir(dir) ? readModuleRules(dir) : (() => {
-          const snapshot = loadModuleDefinition(dir)
-          return { definitionRevision: snapshot.revision, rules: snapshot.rules, revisions: snapshot.revisions }
-        })()
+        }, ruleEdits) : readModuleRules(dir, ruleEdits)
         const publication = writing ? await publish(candidate.definitionRevision, 'schedule') : status(candidate.definitionRevision)
         tx.write(200, { ok: true, value: { ...candidate, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
       } catch (error) {
         if (error instanceof ModuleWriteError) {
           createdRuleId ??= error.createdRuleId
           if (record.refreshOnly === true && error.code === 'rules-conflict') {
-            const committed = readModuleRules(dir)
+            const committed = readModuleRules(dir, ruleEdits)
             tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision })
             return
           }
           if (error.persisted) {
-            const committed = readModuleRules(dir)
+            const committed = readModuleRules(dir, ruleEdits)
             tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...published(error.message) } })
             return
           }
