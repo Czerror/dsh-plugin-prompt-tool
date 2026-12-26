@@ -362,6 +362,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       if (draft.retry === 'read' && draft.retrySave) {
         draft.retry = 'save'; draft.errorCode = undefined; draft.error = t('rules.saveFailed')
       }
+      clearRevertedSave()
       return true
     } catch (error) { return isLatest(draft, sequence) && readFailed(String(error)) }
     finally { if (isLatest(draft, sequence)) { draft.busy = undefined; deps.changed() } }

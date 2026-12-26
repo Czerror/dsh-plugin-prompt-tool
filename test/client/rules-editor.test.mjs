@@ -270,6 +270,22 @@ test('列表选择停用的互斥赢家被拒后，重试不提交其他规则�
   assert.equal(calls[2].activateRuleId, winner.id)
   assert.equal(draft.entries[1].value.name, 'later')
   assert.ok(rulesDirty(draft, other.key))
+
+  for (const rules of [[{ ...winner, enabled: false }, beta], [beta]]) {
+    const responses = [
+      { ok: true, value: snapshot([winner, beta]) },
+      { ok: false, code: 'rules-conflict' },
+      { ok: true, value: snapshot(rules, 'remote') },
+    ]
+    const h = harness(() => responses.shift())
+    await h.editor.load()
+    assert.equal(await h.editor.submitRule(h.draft.entries[0].key, { activateRuleId: winner.id }), false)
+    assert.deepEqual(h.calls[1].edits, [])
+    assert.ok(await h.editor.retry())
+    assert.deepEqual(h.calls.slice(2), [{ expectedModuleId: 'module-a' }])
+    assert.equal(h.draft.error, undefined, '重读确认赢家停用或删除后不再提示重试')
+    assert.equal(h.draft.retrySave, undefined)
+  }
 })
 
 test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选且不重放正文', async () => {
