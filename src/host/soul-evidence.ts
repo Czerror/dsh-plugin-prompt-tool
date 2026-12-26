@@ -10,6 +10,11 @@ interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
+function optionalHistory(operation: Operation, id: string) {
+  for (const scope of operation.scopes.values()) if (!scope.search || scope.sessionId === id) return false
+  return true
+}
+
 export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined,
   checkVersions: (histories: readonly History[], references: ReadonlyMap<number, Reference>) => Promise<void>,
   sourceAvailability: (id: string, available: boolean) => void) {
@@ -146,7 +151,12 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
     await checkVersions(operation.histories.get(id) ?? [], references)
     current()
     if (changed) throw new Error('原始证据已变化，请释放当前操作后重新准备')
-    if (references.size !== seqs.size) throw new Error('授权原始事件缺失，本次证据暂不可用')
+    const complete = references.size === seqs.size
+    sourceAvailability(id, complete)
+    const previous = operation.references.get(id)
+    if (!complete && (!optionalHistory(operation, id) || previous && [...previous.keys()].some(seq => !references.has(seq)))) {
+      throw new Error('授权原始事件缺失，本次证据暂不可用')
+    }
     operation.references.set(id, references)
   }
   return {
@@ -240,12 +250,14 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
             try { session = await read(id, operation.signal) }
             catch (error) {
               current()
-              if (!selections.every(selection => selection.search && selection.sessionId !== id)) throw error
+              if (!optionalHistory(operation, id)) throw error
               sourceAvailability(id, false)
               continue
             }
-            sourceAvailability(id, !!session)
-            if (!session && loadSession && !selections.some(selection => selection.sessionId === id)) continue
+            if (!session && loadSession && !selections.some(selection => selection.sessionId === id)) {
+              sourceAvailability(id, false)
+              continue
+            }
             await capture(operation, id, session)
           }
           return await wait(Promise.resolve().then(callback), operation.signal)

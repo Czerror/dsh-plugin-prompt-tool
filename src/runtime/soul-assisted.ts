@@ -177,7 +177,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   const identity = (id: string, agent: Agent) => {
     const directory = source(id, agent), owner = knowledge()
     if (!owner) throw new Error('知识库持久状态不可用')
-    const access = owner.assistedStatus(directory), participant = access.binding?.participants?.findLast(row => row.sessionId === agent.session.id && row.generation === access.binding?.continuity?.generation)
+    const access = owner.status(directory, agent.session.id), participant = access.binding?.participants?.findLast(row => row.sessionId === agent.session.id && row.generation === access.binding?.continuity?.generation)
     if (access.state !== 'bound' || !access.binding?.continuity?.enabled || !participant?.rootMessageId) throw new Error('持续记忆未启用或缺少真实根用户回合')
     const key = JSON.stringify([directory, access.binding.assistedIdentity ?? access.binding.moduleIdentity, participant.rootSessionId])
     return { directory, owner, access, participant, key }

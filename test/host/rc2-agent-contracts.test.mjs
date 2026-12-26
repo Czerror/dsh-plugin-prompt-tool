@@ -1267,7 +1267,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const priorSource = { reference: (await lookup(priorDetail)).reference }
   const restrictParent = permissionsFor(agent, { memory: 'none', evidence: 'none' })
   const restricted = await delegate('restricted')
+  let offlineChild
+  renameSync(boundRoot, boundRoot + '.offline')
+  try { offlineChild = await delegate('offline') }
+  finally { renameSync(boundRoot + '.offline', boundRoot) }
   restrictParent.dispose()
+  await deliveryService.admit('alice', offlineChild)
+  assert.equal((await runLookup(priorDetail, 'soul_ledger', offlineChild)).isError, true, '离线派发后不追授父会话记忆')
+  assert.equal((await runLookup(priorSource, 'open_reference', offlineChild)).isError, true)
   assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true, '派发时父会话没有正式记忆权限')
   assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
   const evidenceOnly = permissionsFor(agent, { memory: 'none' })

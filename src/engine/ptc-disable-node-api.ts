@@ -292,7 +292,7 @@ export function createPtcDisableNodeApi() {
       const installation: Installation = {
         reconcile,
         status() {
-          const { conflict, desired } = desiredState()
+          const { conflict } = desiredState()
           if (conflict) {
             return { available: false, reason: 'conflicting ptc-disable-node-api values (both true and false declared)' }
           }

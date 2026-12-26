@@ -259,7 +259,10 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await ctx.plugin(domain, { backend: 'json' })
   const events = [{ seq: 1, type: 'user/message', data: { text: 'HISTORY ONE' } }, { seq: 2, type: 'user/message', data: { text: 'HISTORY TWO' } }]
   let onLoad = async () => {}
-  const owner = await openSoulKnowledge(ctx.storageDomain, async id => { await onLoad(id); return { id, snapshotEvents: () => events } })
+  const owner = await openSoulKnowledge(ctx.storageDomain, async id => {
+    const snapshot = await onLoad(id) ?? events
+    return { id, snapshotEvents: () => snapshot }
+  })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
   await ctx.plugin(commands.default)
   ctx.provide('settings', {})
@@ -449,15 +452,21 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
   const historyHit = (await ok('search_sources', { query: 'HISTORY ONE' })).hits[0]
   assert.equal(historyHit.reference.kind, 'session')
+  const temporary = await select({ sessionId: 'temporary', seqs: [2] })
   renameSync(join(root, 'old.md'), join(root, 'offline.md'))
   try {
     assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 1, '单份外部资料离线不应阻断其他授权来源')
     assert.equal((await call('open_reference', { reference: hit.reference })).isError, true)
+    const version = (await knowledge('status')).binding.revision
+    await knowledge('revoke', { sourceId: temporary, expectedRevision: version })
+    assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [])
   } finally { renameSync(join(root, 'offline.md'), join(root, 'old.md')) }
   assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
   await select({ sessionId: 'old', seqs: [2] })
   await select({ sessionId: 'later', seqs: [1] })
+  onLoad = async id => id === 'old' ? events.slice(0, 1) : events
+  assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 2, '缺失其他事件不阻断已核实的命中')
   onLoad = async id => { if (id === 'old') throw new Error('fixture: storage unavailable') }
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY ONE' })).hits.map(hit => hit.reference.sessionId), ['later'])
   assert.equal((await call('open_reference', { reference: historyHit.reference })).isError, true)

@@ -100,16 +100,18 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return owner && scopes.length ? owner.withProject(scopes, signal, consume) : consume()
   }
   let watchOverview: ((owner: SoulKnowledgeOwner | undefined) => void) | undefined
-  const starting = new WeakMap<Agent, Map<string, number>>()
-  ctx.effect(() => ctx.on('agent/created', ({ agent }) => {
-    if (agent.session.header.origin === 'subagent') starting.set(agent, new Map())
+  const starting = new WeakMap<Agent, { fresh: boolean; boundaries: Map<string, number> }>()
+  ctx.effect(() => ctx.on('agent/created', ({ agent, source }) => {
+    if (agent.session.header.origin === 'subagent') starting.set(agent, { fresh: source === 'startup', boundaries: new Map() })
     return undefined
   }, { prepend: true }))
-  const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
+  const admit = async (id: string, agent: Agent, seq?: number, attached = false, atDispatch = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     watchOverview?.(owner)
     if (!owner || !owner.hasOverview(id)) return
-    if (owner.bindingState(dir) === 'unavailable') { reportUnavailable(agent, id); return }
+    const binding = owner.bindingState(dir)
+    if (binding === 'unbound') return
+    if (binding === 'unavailable') { reportUnavailable(agent, id); return }
     const { origin, parentSession, cwd, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
@@ -122,12 +124,12 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (!parent || !subagents || agents?.get(agent.id) !== agent) throw new Error('子代理真实委派关系不可核实')
       const pending = starting.get(agent)
       if (pending && attached && seq !== undefined) {
-        pending.set(id, seq)
+        pending.boundaries.set(id, seq)
         return
       }
       if (subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
       source(id, parent)
-      parentAccess = soulPermissions(parent, id)
+      parentAccess = { ...soulPermissions(parent, id), atDispatch }
     }
     await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd, parentAccess)
     source(id, agent)
@@ -139,8 +141,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const pending = starting.get(agent)
     if (!pending) return
     starting.delete(agent)
-    for (const [moduleId, seq] of pending) {
-      void admit(moduleId, agent, seq, true).catch(error => ctx.logger?.warn?.(`模块参与界线登记失败：${String(error)}`))
+    for (const moduleId of moduleIds(agent.id)) {
+      const seq = pending.boundaries.get(moduleId) ?? agent.session.seq
+      void admit(moduleId, agent, seq, true, pending.fresh).catch(error => ctx.logger?.warn?.(`模块参与界线登记失败：${String(error)}`))
     }
   }))
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
@@ -329,7 +332,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const hooks: SoulRuntimeHooks = {
     withProject,
     detached(id, agent) {
-      starting.get(agent)?.delete(id)
+      starting.get(agent)?.boundaries.delete(id)
       unavailable.get(agent)?.delete(id)
       assisted.detached(id, agent)
     },
@@ -355,7 +358,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (!batch) { batch = []; queued.set(session, batch) }
       batch.push({ id, entryId, programCallId })
     },
-    admit,
+    admit: (id: string, agent: Agent, seq?: number) => admit(id, agent, seq),
     assertParticipating: source,
     renderChanges: (id: string, agent: Agent, signal?: AbortSignal, persona = '') => withProject([id], agent, signal, () => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
