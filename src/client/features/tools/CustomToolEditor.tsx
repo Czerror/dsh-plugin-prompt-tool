@@ -5,7 +5,6 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import type { FieldDraft, ToolDraft } from '../../data/workspace-drafts.ts'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { FormField } from '../../ui/FormField.tsx'
-import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -61,14 +60,6 @@ function ParameterRowsEditor(props: ToolFieldProps & {
   const commit = (next: Array<[string, unknown]>, update = props.onChange): void => {
     update(next.length > 0 ? Object.fromEntries(next) : undefined)
   }
-  const removeButton = (key: string, index: number) => (
-    <Button icon data-danger data-action-hint="" aria-label={t('toolEditor.params.removeAria', { key: key || index + 1 })}
-      onClick={event => {
-        if (event.detail === 0) focusAfterEdit.current = { index, trigger: event.currentTarget }
-        props.drafts.delete(parameterNameKey(key))
-        commit(rows.filter((_, at) => at !== index), props.onRemove)
-      }}><IconTrashOutlineRegular /></Button>
-  )
   const setRow = (index: number, patch: Partial<{ key: string; type: string; required: boolean; description: string }>): void => {
     const { key, ...changes } = patch
     const previous = rows[index]![0]
@@ -83,9 +74,9 @@ function ParameterRowsEditor(props: ToolFieldProps & {
     commit(rows.map(([name, spec], at) => at === index ? [key ?? name, patchToolParameter(asRecord(spec), changes)] : [name, spec]))
   }
   return (
-    <div className={`${styles.configFieldStack} ${styles.parameters}`}>
+    <div className={styles.parameters}>
       <div className={styles.customToolActions}>
-        <span className={styles.configFieldLabel}>{t('toolEditor.params.label')} <span className={styles.toolCount}>{rows.length}</span></span>
+        <h5>{t('toolEditor.params.label')} <span className={styles.toolCount}>{rows.length}</span></h5>
         <Button icon ref={addButton} aria-label={t('toolEditor.params.add')} data-action-hint=""
           disabled={disabled || rows.some(([key]) => key.trim() === '')}
           onClick={event => {
@@ -94,31 +85,34 @@ function ParameterRowsEditor(props: ToolFieldProps & {
           }}>
           <IconAddOutlineRegular />
         </Button>
-        {rows.length === 1 && removeButton(rows[0]![0], 0)}
       </div>
-      {rows.length === 0 && <p className={styles.configFieldHint}>{t('toolEditor.params.empty')}</p>}
       {rows.map(([key, spec], index) => {
         const record = asRecord(spec)
         const duplicate = props.drafts.get(parameterNameKey(key))
         const duplicateErrorId = `${errorPrefix}-${index}`
         const type = typeof record.type === 'string' ? record.type : Array.isArray(record.oneOf) ? 'oneOf' : 'json'
-        return <div key={index} className={styles.parameterRow} data-single={rows.length === 1 || undefined}>
-          <TextInput className={styles.parameterName} ref={input => { names.current[index] = input }} aria-label={t('toolEditor.params.nameAria')} value={duplicate?.text ?? key} spellCheck={false} placeholder={t('toolEditor.params.namePlaceholder')}
+        return <div key={index} className={styles.parameterRow}>
+          <TextInput ref={input => { names.current[index] = input }} aria-label={t('toolEditor.params.nameAria')} value={duplicate?.text ?? key} spellCheck={false} placeholder={t('toolEditor.params.namePlaceholder')}
             aria-invalid={!!duplicate} aria-describedby={duplicate ? duplicateErrorId : undefined}
             onChange={(e) => setRow(index, { key: e.target.value })} />
           <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.params.typeAria')} value={type}
             options={SCHEMA_TYPES.map((type) => ({ value: type, label: type }))}
             onChange={(type) => setRow(index, { type })} />
-          <HintTooltip label={t('toolEditor.params.requiredHint')}>
+          {duplicate && <span id={duplicateErrorId} role="alert" className={styles.configFieldError}>{t('toolEditor.params.duplicateName')}</span>}
+          <TextInput className={styles.parameterDescription} aria-label={t('toolEditor.params.descriptionAria')} value={typeof record.description === 'string' ? record.description : ''} spellCheck={false} placeholder={t('toolEditor.params.descriptionPlaceholder')}
+            onChange={(e) => setRow(index, { description: e.target.value })} />
+          <div className={styles.parameterActions}>
             <span className={styles.customToolToggle}>{t('toolEditor.params.requiredAria')}
               <Switch label={t('toolEditor.params.requiredAria')} checked={record.required === true}
                 onChange={(checked) => setRow(index, { required: checked })} />
             </span>
-          </HintTooltip>
-          <TextInput className={styles.parameterDescription} aria-label={t('toolEditor.params.descriptionAria')} value={typeof record.description === 'string' ? record.description : ''} spellCheck={false} placeholder={t('toolEditor.params.descriptionPlaceholder')}
-            onChange={(e) => setRow(index, { description: e.target.value })} />
-          {rows.length > 1 && removeButton(key, index)}
-          {duplicate && <span id={duplicateErrorId} role="alert" className={styles.configFieldError}>{t('toolEditor.params.duplicateName')}</span>}
+            <Button icon data-danger data-action-hint="" aria-label={t('toolEditor.params.removeAria', { key: key || index + 1 })}
+              onClick={event => {
+                if (event.detail === 0) focusAfterEdit.current = { index, trigger: event.currentTarget }
+                props.drafts.delete(parameterNameKey(key))
+                commit(rows.filter((_, at) => at !== index), props.onRemove)
+              }}><IconTrashOutlineRegular /></Button>
+          </div>
         </div>
       })}
     </div>
@@ -142,14 +136,14 @@ function ToolJsonField(props: ToolFieldProps & {
     props.onDraft()
   }
   const label = `${props.label} JSON`
-  return <div className={styles.jsonRow}>
+  return <div>
     <details className={styles.jsonField}>
       <summary aria-label={label} aria-describedby={error ? errorId : undefined}>
         <IconChevronDownOutlineRegular /><span>{props.label}</span>
         <span className={styles.jsonBadge}>{error ? t('toolEditor.json.error') : 'JSON'}</span>
       </summary>
       <textarea className={styles.configTextarea} rows={5} aria-label={label} aria-invalid={error.length > 0}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={error ? errorId : undefined} aria-description={t('toolEditor.json.hint')}
         value={text} spellCheck={false} onChange={(event) => remember(event.target.value, '')}
         onBlur={() => {
           try {
@@ -159,7 +153,6 @@ function ToolJsonField(props: ToolFieldProps & {
             props.onChange(value as ToolDraft)
           } catch { remember(text, t('toolEditor.json.invalid')) }
         }} />
-      <p className={styles.configFieldHint}>{t('toolEditor.json.hint')}</p>
     </details>
     {error && <p className={styles.configFieldError} id={errorId} role="alert">{error}</p>}
   </div>
@@ -205,12 +198,10 @@ export function CustomToolEditor(props: {
   return (
     <fieldset className={styles.customToolForm} disabled={disabled} aria-label={name || id}>
       <div className={styles.customToolActions}>
-        <div className={styles.customToolToggle}>
+        <div className={styles.customToolToggle} data-action-hint={t('toolEditor.enable.hint')}>
           <span className={styles.configFieldLabel}>{t('toolEditor.enable.label')}</span>
-          <HintTooltip label={enabled ? t('toolEditor.enable.hint.on') : t('toolEditor.enable.hint.off')}>
-            <Switch label={t('toolEditor.enable.aria', { id })} checked={enabled} disabled={disabled}
-              onChange={(next) => props.onPatch({ enabled: next })} />
-          </HintTooltip>
+          <Switch label={t('toolEditor.enable.aria', { id })} checked={enabled} disabled={disabled}
+            onChange={(next) => props.onPatch({ enabled: next })} />
         </div>
         <Button icon aria-label={t('toolEditor.moveUp')} data-action-hint="" disabled={!props.canMoveUp} onClick={props.onMoveUp}>
           <IconChevronDownOutlineRegular className={styles.up} />
@@ -227,90 +218,21 @@ export function CustomToolEditor(props: {
         confirmLabel={t('toolEditor.confirmRemove')} cancelLabel={t('toolEditor.cancel')}
         returnFocusRef={removeButton}
         onConfirm={props.onRemove} onCancel={() => setConfirmingDelete(false)} />}
-      <FormField className={styles.inlineField} label={t('toolEditor.field.id')}>
-        <TextInput aria-label={t('toolEditor.field.idAria')} value={id} spellCheck={false}
-          onChange={(e) => props.onPatch({ id: e.target.value })} />
-      </FormField>
-      <FormField className={styles.inlineField} label={t('toolEditor.field.name')} hintMode="tooltip" hint={t('toolEditor.field.nameHint')}>
-        <TextInput aria-label={t('toolEditor.field.nameAria')} value={name} spellCheck={false} placeholder="my_tool"
-          onChange={(e) => props.onPatch({ name: e.target.value })} />
-      </FormField>
-      <FormField className={styles.inlineField} label={t('toolEditor.field.description')} hintMode="tooltip" hint={t('toolEditor.field.descriptionHint')}>
+      <div className={styles.fieldPair}>
+        <FormField label={t('toolEditor.field.id')}>
+          <TextInput aria-label={t('toolEditor.field.idAria')} value={id} spellCheck={false}
+            onChange={(e) => props.onPatch({ id: e.target.value })} />
+        </FormField>
+        <FormField label={t('toolEditor.field.name')} hintMode="tooltip" hint={t('toolEditor.field.nameHint')}>
+          <TextInput aria-label={t('toolEditor.field.nameAria')} value={name} spellCheck={false} placeholder="my_tool"
+            onChange={(e) => props.onPatch({ name: e.target.value })} />
+        </FormField>
+      </div>
+      <FormField label={t('toolEditor.field.description')}>
         <textarea className={styles.configTextarea} rows={2} aria-label={t('toolEditor.field.descriptionAria')} value={description} spellCheck={false}
           placeholder={t('toolEditor.field.descriptionPlaceholder')}
           onChange={(e) => props.onPatch({ description: e.target.value })} />
       </FormField>
-      <FormField className={styles.inlineField} label={t('toolEditor.field.kind')} hintMode="tooltip" hint={t('toolEditor.field.kind.hint')}>
-        <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.kindAria')} value={kind}
-          options={KIND_OPTIONS.map((option) => ({ value: option, label: option }))}
-          onChange={(value) => patchExecute({ kind: value, ...(value === 'fs' && execute.action === undefined ? { action: 'read' } : {}) })} />
-      </FormField>
-      {kind === 'shell' && (
-        <>
-          <FormField label={t('toolEditor.field.command')} hint={t('toolEditor.field.command.hint')}>
-            <textarea className={styles.configTextarea} rows={3} aria-label={t('toolEditor.field.commandAria')} spellCheck={false}
-              value={typeof execute.command === 'string' ? execute.command : ''} placeholder="Write-Output {{args.x}}"
-              onChange={(e) => patchExecute({ command: e.target.value })} />
-          </FormField>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.shell')} hintMode="tooltip" hint={t('toolEditor.field.shell.hint')}>
-            <MenuSelect compact disabled={disabled} ariaLabel="shell"
-              value={typeof execute.shell === 'string' ? execute.shell : 'pwsh'}
-              options={SHELLS.map((shell) => ({ value: shell, label: shell }))}
-              onChange={(value) => patchExecute({ shell: value })} />
-          </FormField>
-        </>
-      )}
-      {kind === 'http' && (
-        <>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.url')} hintMode="tooltip" hint={t('toolEditor.field.url.hint')}>
-            <TextInput aria-label={t('toolEditor.field.urlAria')} spellCheck={false}
-              value={typeof execute.url === 'string' ? execute.url : ''} placeholder="https://…/{{args.q}}"
-              onChange={(e) => patchExecute({ url: e.target.value })} />
-          </FormField>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.method')}>
-            <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.methodAria')}
-              value={typeof execute.method === 'string' ? execute.method : 'GET'}
-              options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
-              onChange={(value) => patchExecute({ method: value })} />
-          </FormField>
-        </>
-      )}
-      {kind === 'delegate' && (
-        <FormField className={styles.inlineField} label={t('toolEditor.field.delegate')} hintMode="tooltip" hint={t('toolEditor.field.delegate.hint', { names: BUILTIN_TOOL_NAMES.join(' / ') })}>
-          <TextInput aria-label={t('toolEditor.field.delegateAria')} spellCheck={false}
-            value={typeof execute.tool === 'string' ? execute.tool : ''} placeholder={MODULE_TOOL_NAMES.rulesEdit}
-            onChange={(e) => patchExecute({ tool: e.target.value })} />
-        </FormField>
-      )}
-      {kind === 'fs' && (
-        <>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.action')}>
-            <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.fsActionAria')}
-              value={typeof execute.action === 'string' ? execute.action : 'read'}
-              options={FS_ACTIONS.map((action) => ({ value: action, label: action }))}
-              onChange={(value) => patchExecute({ action: value })} />
-          </FormField>
-          <FormField className={styles.inlineField} label={t('toolEditor.field.path')} hint={t('toolEditor.field.path.hint')} hintMode="tooltip">
-            <TextInput variant="directory" compact aria-label={t('toolEditor.field.pathAria')} spellCheck={false}
-              value={typeof execute.path === 'string' ? execute.path : ''} placeholder="data/{{args.name}}.json"
-              onChange={(e) => patchExecute({ path: e.target.value })} />
-          </FormField>
-          {(execute.action === 'write' || execute.action === 'append' || String(execute.action).includes('{{args.')) && (
-            <FormField label={t('toolEditor.field.content')} hint={t('toolEditor.field.content.hint')}>
-              <textarea className={styles.configTextarea} rows={4} aria-label={t('toolEditor.field.contentAria')} spellCheck={false}
-                value={typeof execute.content === 'string' ? execute.content : ''}
-                onChange={(event) => patchExecute({ content: event.target.value })} />
-            </FormField>
-          )}
-        </>
-      )}
-      {kind === 'ask-user' && (
-        <FormField className={styles.inlineField} label={t('toolEditor.field.question')}>
-          <TextInput aria-label={t('toolEditor.field.questionAria')} spellCheck={false}
-            value={typeof execute.question === 'string' ? execute.question : ''} placeholder={t('toolEditor.field.questionPlaceholder')}
-            onChange={(e) => patchExecute({ question: e.target.value })} />
-        </FormField>
-      )}
       <ParameterRowsEditor
         t={t}
         disabled={disabled}
@@ -320,7 +242,80 @@ export function CustomToolEditor(props: {
         onChange={(next) => props.onPatch({ parameters: next })}
         onRemove={props.onRemoveParameter}
       />
-      <div className={styles.inlineField} data-control="number">
+      <div className={styles.execution}>
+        <FormField label={t('toolEditor.field.kind')}>
+          <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.kindAria')} value={kind}
+            options={KIND_OPTIONS.map((option) => ({ value: option, label: option }))}
+            onChange={(value) => patchExecute({ kind: value, ...(value === 'fs' && execute.action === undefined ? { action: 'read' } : {}) })} />
+        </FormField>
+        {kind === 'shell' && (
+          <>
+            <FormField label={t('toolEditor.field.shell')} hintMode="tooltip" hint={t('toolEditor.field.shell.hint')}>
+              <MenuSelect compact disabled={disabled} ariaLabel="shell"
+                value={typeof execute.shell === 'string' ? execute.shell : 'pwsh'}
+                options={SHELLS.map((shell) => ({ value: shell, label: shell }))}
+                onChange={(value) => patchExecute({ shell: value })} />
+            </FormField>
+            <FormField className={styles.fullField} label={t('toolEditor.field.command')} hintMode="tooltip" hint={t('toolEditor.field.command.hint')}>
+              <textarea className={styles.configTextarea} rows={3} aria-label={t('toolEditor.field.commandAria')} spellCheck={false}
+                value={typeof execute.command === 'string' ? execute.command : ''} placeholder="Write-Output {{args.x}}"
+                onChange={(e) => patchExecute({ command: e.target.value })} />
+            </FormField>
+          </>
+        )}
+        {kind === 'http' && (
+          <>
+            <FormField label={t('toolEditor.field.method')}>
+              <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.methodAria')}
+                value={typeof execute.method === 'string' ? execute.method : 'GET'}
+                options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
+                onChange={(value) => patchExecute({ method: value })} />
+            </FormField>
+            <FormField className={styles.fullField} label={t('toolEditor.field.url')}>
+              <TextInput aria-label={t('toolEditor.field.urlAria')} spellCheck={false}
+                value={typeof execute.url === 'string' ? execute.url : ''} placeholder="https://…/{{args.q}}"
+                onChange={(e) => patchExecute({ url: e.target.value })} />
+            </FormField>
+          </>
+        )}
+        {kind === 'delegate' && (
+          <FormField className={styles.fullField} label={t('toolEditor.field.delegate')} hintMode="tooltip" hint={t('toolEditor.field.delegate.hint', { names: BUILTIN_TOOL_NAMES.join(' / ') })}>
+            <TextInput aria-label={t('toolEditor.field.delegateAria')} spellCheck={false}
+              value={typeof execute.tool === 'string' ? execute.tool : ''} placeholder={MODULE_TOOL_NAMES.rulesEdit}
+              onChange={(e) => patchExecute({ tool: e.target.value })} />
+          </FormField>
+        )}
+        {kind === 'fs' && (
+          <>
+            <FormField label={t('toolEditor.field.action')}>
+              <MenuSelect compact disabled={disabled} ariaLabel={t('toolEditor.field.fsActionAria')}
+                value={typeof execute.action === 'string' ? execute.action : 'read'}
+                options={FS_ACTIONS.map((action) => ({ value: action, label: action }))}
+                onChange={(value) => patchExecute({ action: value })} />
+            </FormField>
+            <FormField className={styles.fullField} label={t('toolEditor.field.path')} hint={t('toolEditor.field.path.hint')} hintMode="tooltip">
+              <TextInput variant="directory" compact aria-label={t('toolEditor.field.pathAria')} spellCheck={false}
+                value={typeof execute.path === 'string' ? execute.path : ''} placeholder="data/{{args.name}}.json"
+                onChange={(e) => patchExecute({ path: e.target.value })} />
+            </FormField>
+            {(execute.action === 'write' || execute.action === 'append' || String(execute.action).includes('{{args.')) && (
+              <FormField className={styles.fullField} label={t('toolEditor.field.content')} hint={execute.content ? undefined : t('toolEditor.field.content.hint')}>
+                <textarea className={styles.configTextarea} rows={4} aria-label={t('toolEditor.field.contentAria')} spellCheck={false}
+                  value={typeof execute.content === 'string' ? execute.content : ''} placeholder="{{args.x}}"
+                  onChange={(event) => patchExecute({ content: event.target.value })} />
+              </FormField>
+            )}
+          </>
+        )}
+        {kind === 'ask-user' && (
+          <FormField className={styles.fullField} label={t('toolEditor.field.question')}>
+            <TextInput aria-label={t('toolEditor.field.questionAria')} spellCheck={false}
+              value={typeof execute.question === 'string' ? execute.question : ''} placeholder={t('toolEditor.field.questionPlaceholder')}
+              onChange={(e) => patchExecute({ question: e.target.value })} />
+          </FormField>
+        )}
+      </div>
+      <div className={styles.timeout} data-control="number">
         <label htmlFor={timeoutId}>{t('param.timeoutMs')}</label>
         <TextInput id={timeoutId} type="text" inputMode="numeric" aria-label={t('toolEditor.timeoutAria')} placeholder={t('param.defaultValue')}
           data-action-hint={timeoutError ? undefined : t('toolEditor.timeout.hint')}
