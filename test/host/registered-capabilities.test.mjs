@@ -309,6 +309,55 @@ test('同名适配器替换后重新打开工作台模型菜单，旧推理档�
   assert.deepEqual([effort('same'), effort('late')], ['new', 'new'])
 })
 
+test('三个工作台入口同时恢复时，自动请求只保留最后一批，模型发现不阻塞首屏', async t => {
+  const { moduleRoot } = isolatedHome('pt-resume-')
+  mkdirSync(moduleRoot, { recursive: true })
+  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+  const { createPromptToolStore } = await import('../../src/client/data/use-prompt-tool-store.ts')
+  const { BRIDGE_ENDPOINTS } = await import('../../src/shared/bridge-contract.ts')
+  const first = Promise.withResolvers(), resume = Promise.withResolvers()
+  let version = 'first', probes = 0, reads = 0, policies = 0
+  const llm = {
+    listProviders: () => [{ id: 'sample' }],
+    async listModels() {
+      probes++
+      const id = version
+      await (id === 'first' ? first : resume).promise
+      return [{ id }]
+    },
+  }
+  const { ctx, handlers } = makeHostContext({ get: name => name === 'llm' ? llm : undefined, effect: run => t.after(run()) })
+  registerSettingsBridge(ctx, { models: () => ({ available: true, providers: ['sample'] }) })
+  globalThis.document = { visibilityState: 'visible' }
+  t.after(() => { delete globalThis.document })
+  t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
+    const res = fakeRes()
+    await handlers.get(path)(fakeReq({ raw: body, headers }), res)
+    if (path.endsWith(BRIDGE_ENDPOINTS.meta)) { reads++; await resume.promise }
+    if (path.endsWith(BRIDGE_ENDPOINTS.instructionsPolicy)) policies++
+    return new Response(res.body, { status: res.status })
+  })
+  const owner = createPromptToolStore({ isConnected: () => true }, key => key)
+  t.after(owner.dispose)
+  await Promise.all(['a', 'b', 'c'].map(id => owner.getSnapshot().openWorkspace(id)))
+  assert.ok(owner.getSnapshot().meta.layers.length)
+  first.resolve()
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  await tick()
+  policies = 0
+  for (const id of ['old', 'middle', 'latest']) {
+    version = id
+    owner.connectionReset()
+    owner.visibilityChanged()
+    await tick()
+  }
+  assert.deepEqual([probes, reads, policies], [2, 1, 1])
+  resume.resolve()
+  await tick()
+  assert.deepEqual([probes, reads, policies], [3, 2, 2])
+  assert.deepEqual(owner.getSnapshot().modelCatalog, { sample: ['latest'] })
+})
+
 test('旧模型字段不能在请求阶段改变已选路由，保留采样参数并提示宿主授权入口', async () => {
   const warnings = []
   const params = {

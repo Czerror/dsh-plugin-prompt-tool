@@ -52,6 +52,24 @@ type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | '
   releaseInstructions(sessionId?: string): void
 }
 
+function coalesceRefresh(run: (current: () => boolean) => Promise<void>) {
+  let running = false
+  let pending = false
+  return () => {
+    pending = true
+    if (running) return
+    running = true
+    queueMicrotask(async () => {
+      try {
+        while (pending) {
+          pending = false
+          await run(() => !pending)
+        }
+      } finally { running = false }
+    })
+  }
+}
+
 export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTranslate) {
   const consumers = new Map<string | undefined, number>()
   let disposed = false
@@ -88,6 +106,14 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     }
   }
   const models = createWorkspaceModels(t, invalidate)
+  const visible = () => consumers.size > 0 && (typeof document === 'undefined' || document.visibilityState === 'visible')
+  const refreshModels = coalesceRefresh(async () => {
+    if (visible() && models.refreshPending) await models.loadModels()
+  })
+  const requestModels = (catalog?: Record<string, string[]>) => {
+    models.request(catalog)
+    if (models.refreshPending) refreshModels()
+  }
   const moduleOrder = createModuleConfigOrderSession({ t, request: body => bridgeCall(t, 'moduleConfigOrder', body) })
   let pendingCapabilityRemovals = new Map<string, Publication>()
   let hostDefaultModel: HostDefaultModel | undefined
@@ -142,7 +168,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   const edited = () => { draftVersion++; invalidate(); publishDrafts() }
   const enqueueRuleTask = <T,>(task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(task)
   const reconcileRules = () => {
-    if (!consumers.size || !api.isConnected() || document.visibilityState !== 'visible') return
+    if (!visible() || !api.isConnected()) return
     for (const draft of editorDrafts.rules.values()) if (draft.pending) void draft.pending.read()
   }
 
@@ -171,6 +197,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
 
   const contexts = new Map<string | undefined, ReturnType<typeof createWorkspaceInstructions>>()
+  const readPolicy = () => bridgeCall(t, 'instructionsPolicy')
   const policyState = createInstructionPolicyState(() => contexts.forEach(context => context.changed()))
   const instructionsFor = (sessionId?: string) => {
     let context = contexts.get(sessionId)
@@ -205,7 +232,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         }
         if (boot.meta !== undefined && metaRequest === metaSeq) publishMeta(boot.meta.meta)
         if (instructionEditor && policySnapshot && consumers.has(sessionId) && contexts.get(sessionId)?.editor === instructionEditor) {
-          const policyRes = await bridgeCall(t, 'instructionsPolicy')
+          const policyRes = await readPolicy()
           if (seq !== loadSeq) return
           if (instructionEditor.getPool() === instructionSnapshot && contexts.get(sessionId)?.editor === instructionEditor) {
             contexts.get(sessionId)!.ingest({ instructions: boot.instructions, promptConfigs: boot.promptConfigs, policyResult: policyRes, expectPolicy: policySnapshot })
@@ -213,7 +240,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         }
         if (previousDraftVersion !== draftVersion) return
         hostDefaultModel = boot.hostDefaultModel
-        if (hasLoaded) models.checkCatalog(boot.modelCatalog)
+        if (hasLoaded) requestModels(boot.modelCatalog)
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.reloadModules()
         const pendingPublication = variables.reconcile(assembledModule)
@@ -242,7 +269,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     consumers.set(sessionId, (consumers.get(sessionId) ?? 0) + 1)
     if (first) {
       reconcileRules()
-      void models.loadModels()
+      requestModels()
     }
     if (!hasLoaded) await load({ sessionId })
     if (consumers.has(sessionId) && contexts.get(sessionId) === context) await context.ensure()
@@ -310,7 +337,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   const removeModuleCapability = (moduleId: string, id: string) => commitCapability(moduleId, { action: 'remove', capabilityId: id })
   const retryModuleCapability = (moduleId: string) => commitCapability(moduleId)
 
-  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming = false): Promise<boolean> => {
+  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming?: () => boolean): Promise<boolean> => {
     if (nameChange !== undefined) {
       const draft = editorDrafts.rules.get(nameChange.moduleId)
       if (draft !== undefined) { invalidateRules(draft, 'settings'); publishDrafts(nameChange.moduleId) }
@@ -319,7 +346,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     const result = await bridgeCall(t, 'meta')
     if (seq !== metaSeq || !result.ok) return false
     if (resuming) {
-      if (!consumers.size || document.visibilityState !== 'visible') return false
+      if (!resuming() || !visible() || !api.isConnected()) return false
       if (!deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
       // Multiple surfaces can display the same draft; only one mounted view needs to read it.
       for (const views of openEditors.values()) views.values().next().value?.()
@@ -358,6 +385,20 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     },
     enqueue: enqueueRuleTask, actions: moduleActions,
     reconcileRules,
+  })
+
+  const resumeWorkspace = coalesceRefresh(async current => {
+    if (!visible() || !api.isConnected() || !hasLoaded || loadInFlight) return
+    const reads = []
+    let policy: ReturnType<typeof readPolicy> | undefined
+    const sharedPolicy = () => policy ??= readPolicy()
+    for (const sessionId of consumers.keys()) {
+      const context = contexts.get(sessionId)
+      if (!context || context.editor.getPool().drafts.some(draft => draft.saving)) continue
+      context.invalidate()
+      reads.push(context.ensure(sharedPolicy))
+    }
+    await Promise.all([...reads, refreshModules(undefined, current)])
   })
 
   function getSnapshot(): GlobalWorkspaceStore {
@@ -409,22 +450,15 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     getSnapshot, subscribe,
     connectionReset() {
       models.reset()
-      if (!consumers.size || document.visibilityState !== 'visible') return
+      if (!visible()) return
       reconcileRules()
-      void models.loadModels()
+      refreshModels()
     },
     visibilityChanged() {
-      if (!consumers.size || document.visibilityState !== 'visible' || !api.isConnected()) return
+      if (!visible() || !api.isConnected()) return
       reconcileRules()
-      if (models.refreshPending) void models.loadModels()
-      if (!hasLoaded || loadInFlight) return
-      for (const sessionId of consumers.keys()) {
-        const context = contexts.get(sessionId)
-        if (!context || context.editor.getPool().drafts.some(draft => draft.saving)) continue
-        context.invalidate()
-        void context.ensure()
-      }
-      void refreshModules(undefined, true)
+      if (models.refreshPending) refreshModels()
+      resumeWorkspace()
     },
     dispose() {
       disposed = true

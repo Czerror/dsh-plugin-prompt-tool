@@ -8,7 +8,7 @@ const MAX_REASONING_ENTRIES = 128
 
 export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => void) {
   let disposed = false
-  let refresh = false
+  let pending: 'load' | 'refresh' | undefined
   let sequence = 0
   let catalogGeneration: string | undefined
   let modelCatalog: Record<string, string[]> = {}
@@ -18,11 +18,15 @@ export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => 
   async function loadModels(): Promise<void> {
     if (disposed) return
     const token = ++sequence
-    const forced = refresh
-    refresh = false
+    const forced = pending === 'refresh'
+    pending = undefined
     const result = await bridgeCall(t, 'models', forced ? { refresh: true } : undefined)
     if (disposed || token !== sequence) return
-    if (!result.ok) { refresh = forced; catalogGeneration = undefined; return }
+    if (!result.ok) {
+      if (forced) pending = 'refresh'
+      catalogGeneration = undefined
+      return
+    }
     const generation = result.value.catalogGeneration
     if (!forced && generation && generation === catalogGeneration && deepEqual(modelCatalog, result.value.modelCatalog)) return
     catalogGeneration = generation
@@ -59,16 +63,19 @@ export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => 
 
   return {
     loadModels,
-    get refreshPending() { return refresh },
+    get refreshPending() { return pending !== undefined },
+    request(catalog?: Record<string, string[]>) {
+      if (!catalog || !deepEqual(modelCatalog, catalog)) pending ??= 'load'
+    },
     reset() {
-      refresh = true
+      pending = 'refresh'
       catalogGeneration = undefined
       sequence++
+      if (!requested.size) return
       requested.clear()
       modelReasoning = {}
       invalidate()
     },
-    checkCatalog(catalog: Record<string, string[]>) { if (!deepEqual(modelCatalog, catalog)) void loadModels() },
     snapshot: () => ({ modelCatalog, modelReasoning, loadModels, ensureModelReasoning }),
     dispose() { disposed = true; requested.clear() },
   }
