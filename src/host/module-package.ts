@@ -5,7 +5,7 @@ import { MAX_MODULE_ID_LENGTH, suffixedModuleId } from '../shared/module-ids.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from './asset-path.ts'
-import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
+import { assertAssetFiles, decodeAssetFile, decodeAssetFiles, prepareImport, assetSourceDigest, type PackageFile } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
 import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { record as isRecord, revisionOf as sha, withModuleLock } from './module-write.ts'
@@ -49,7 +49,6 @@ function shareableFile(path: string): boolean {
   return !['rules', 'rules.yml', 'agent.cordis.yml', 'triggers.yml', 'memory.md', 'data'].includes(root) && ownedFile(path)
 }
 
-type PackageFile = { path: string; bytes: Buffer }
 function packageTemplate(files: readonly PackageFile[]) {
   const entries = new Map(files.map(file => [file.path, file.bytes]))
   return (file: unknown, path?: string): unknown => {
@@ -81,36 +80,47 @@ function validatePackageSpec(spec: ModuleSpec): void {
   }
 }
 
-export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
-  let files = input
-  if (files.length === 1 && /\.zip$/i.test(files[0]!.path)) files = await unpackZip(decodeAssetFile(files[0]!))
-  files = normalizeAssetFiles(files)
+function packageContents<T extends PackageFile>(files: T[]): T[] {
   const first = files[0]?.path.split('/')[0]
   if (first !== undefined && files.every((file) => file.path.startsWith(first + '/'))) {
     files = files.map((file) => ({ ...file, path: file.path.slice(first.length + 1) }))
   }
-  const seen = new Set<string>()
-  let size = 0
   for (const file of files) {
-    assertSafeRelativePath(file.path)
-    const key = file.path.normalize('NFC').toLowerCase()
-    if (seen.has(key)) throw new Error(`重复资源路径：${file.path}`)
-    seen.add(key)
-    size += decodeAssetFile(file).length
-    if (size > MAX_ASSET_BYTES || files.length > MAX_ASSET_FILES) throw new Error('资源包超过大小或数量上限')
     if (file.path !== MANIFEST && !ownedFile(file.path)) throw new Error(`资源不属于预设交换范围：${file.path}`)
   }
   const manifest = files.find((file) => file.path === MANIFEST)
   if (manifest !== undefined) {
-    const value: unknown = JSON.parse(decodeAssetFile(manifest).toString('utf8'))
+    const value: unknown = JSON.parse(manifest.bytes.toString('utf8'))
     if (!isRecord(value) || value.version !== PACKAGE_VERSION || value.definition !== MODULE_DEFINITION_FILE || !isRecord(value.files)) throw new Error(`包清单必须声明 definition: ${MODULE_DEFINITION_FILE}`)
     if (isRecord(value.requires) && typeof value.requires.renderVersion === 'number' && value.requires.renderVersion > STORAGE_VERSION) throw new Error('模块包需要较新的 Prompt Tool')
     const entries = files.filter((file) => file !== manifest)
     if (Object.keys(value.files).length !== entries.length) throw new Error('包清单与文件集合不一致')
-    for (const file of entries) if (value.files[file.path] !== sha(decodeAssetFile(file))) throw new Error(`包文件摘要不符：${file.path}`)
+    for (const file of entries) if (value.files[file.path] !== sha(file.bytes)) throw new Error(`包文件摘要不符：${file.path}`)
     files = entries
   }
   return files
+}
+
+function isArchive(input: AssetFile[]): boolean {
+  return input.length === 1 && /\.zip$/i.test(input[0]!.path)
+}
+
+async function openModuleSource(input: AssetFile[] | PackageFile): Promise<PackageFile[]> {
+  if (Array.isArray(input) && !isArchive(input)) return packageContents(decodeAssetFiles(input))
+  const upload = Array.isArray(input) ? { path: input[0]!.path, bytes: decodeAssetFile(input[0]!) } : input
+  const files = /\.zip$/i.test(upload.path) ? await unpackZip(upload.bytes) : [upload]
+  assertAssetFiles(files, file => file.bytes.length)
+  return packageContents(files)
+}
+
+export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
+  if (isArchive(input)) {
+    const files = await openModuleSource(input)
+    return files.map(({ path, bytes }) => ({ path, encoding: 'base64', content: bytes.toString('base64') }))
+  }
+  const files = decodeAssetFiles(input).map((file, index) => ({ ...file, original: input[index]! }))
+  return packageContents(files).map(({ path, original: { content, encoding } }) =>
+    ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
 }
 
 function targetId(root: string, wanted: string, request: AssetImportRequest): string {
@@ -121,9 +131,9 @@ function targetId(root: string, wanted: string, request: AssetImportRequest): st
   return id
 }
 
-type ReadyImport = Extract<ReturnType<typeof prepareImport>, { state: 'ready' }>
+type PreparedImport = ReturnType<typeof prepareImport>
 type ReadyModuleImport = {
-  prepared: Omit<ReadyImport, 'files'> & { files: PackageFile[] }
+  prepared: Extract<PreparedImport, { state: 'ready' }>
   summary: AssetSummary
   sourceDigest: string
   previewRevision: string
@@ -139,12 +149,21 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
   })
 }
 
-export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
-  const normalized = normalizeAssetFiles(files)
-  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), request)
+export async function previewModuleSource(root: string, input: AssetFile[] | PackageFile, request: AssetImportRequest, signal?: AbortSignal) {
+  const files = await openModuleSource(input)
+  signal?.throwIfAborted()
+  return previewPackage(root, files, request)
+}
+
+export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest) {
+  return previewPackage(root, decodeAssetFiles(files), request)
+}
+
+function previewPackage(root: string, files: PackageFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<PreparedImport, { state: 'ready' }> {
+  const prepared = prepareImport(files.filter(file => !isModuleRuntimeArtifact(file.path)), request)
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
-  const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
+  const provided = prepared.files
   const merged = withBuiltinAssets(provided, builtinFiles)
   const snapshot = validateModuleDefinitionDocument(join(root, prepared.spec.id), prepared.doc, prepared.yaml,
     { loadTemplate: packageTemplate(merged) })
@@ -155,7 +174,7 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
     .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
   assertAssetFiles(installedFiles, file => file.bytes.length)
   const version = directoryVersionOf(target)
-  const sourceDigest = assetSourceDigest(normalized)
+  const sourceDigest = assetSourceDigest(files)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
   return {
     prepared: { ...prepared, files: installedFiles }, sourceDigest, previewRevision,

@@ -18,6 +18,11 @@ import { decodePngCharacterCard, isPngBuffer } from './character-png.ts'
 import { convertStToModuleWithReport, mergeStConversionReports, mergeStModulesWithReport, stOrderSelectionState, stModuleId } from './sillytavern.ts'
 import type { StOrderGroupSummary } from './sillytavern.ts'
 
+export interface PackageFile {
+  path: string
+  bytes: Buffer
+}
+
 export function decodeAssetFile(file: AssetFile): Buffer {
   if (typeof file.content !== 'string') throw new Error(`${file.path}: 文件内容必须是字符串`)
   if (file.encoding === undefined && /\.(png|jpe?g|gif|webp|zip|ico|pdf|woff2?|bin)$/i.test(file.path)) throw new Error(`${file.path}: 二进制文件缺少编码标记，请刷新页面后重新选择文件`)
@@ -49,16 +54,24 @@ export function assertAssetFiles<T extends { path: string }>(files: T[], byteLen
   }
 }
 
-export function normalizeAssetFiles(files: AssetFile[]): AssetFile[] {
-  assertAssetFiles(files, file => decodeAssetFile(file).length)
-  return files.map(({ path, content, encoding }) => ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
+export function decodeAssetFiles(files: AssetFile[]): PackageFile[] {
+  const decoded: PackageFile[] = []
+  assertAssetFiles(files, file => {
+    const bytes = decodeAssetFile(file)
+    decoded.push({ path: file.path, bytes })
+    return bytes.length
+  })
+  return decoded
 }
 
-export function assetSourceDigest(files: AssetFile[]): string {
+function textFile(path: string, content: string): PackageFile {
+  return { path, bytes: decodeAssetFile({ path, content, encoding: 'utf8' }) }
+}
+
+export function assetSourceDigest(files: readonly PackageFile[]): string {
   const hash = createHash('sha256')
-  for (const file of files) {
-    const bytes = decodeAssetFile(file)
-    hash.update(JSON.stringify([file.path, bytes.length])).update(bytes)
+  for (const { path, bytes } of files) {
+    hash.update(JSON.stringify([path, bytes.length])).update(bytes)
   }
   return hash.digest('hex')
 }
@@ -86,7 +99,7 @@ function validateCharacterSpec(spec: ModuleSpec): void {
 }
 
 type PreparedImport = {
-  state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: AssetFile[]
+  state: 'ready'; kind: ImportKind; spec: ModuleSpec; doc: ReturnType<typeof parseDocument>; yaml: string; files: PackageFile[]
   sourceName: string; report?: StConversionReport
 } | { state: 'needs-order-selection'; candidates: StOrderGroupSummary[]; sourceName: string }
   | { state: 'needs-kind-selection'; kinds: ImportKind[]; sourceName: string }
@@ -116,7 +129,7 @@ function classify(raw: unknown): ImportKind {
   return 'st-character'
 }
 
-export function prepareImport(files: AssetFile[], choices: Pick<ImportChoices, 'sourceKind' | 'promptOrderCharacterId'>): PreparedImport {
+export function prepareImport(files: PackageFile[], choices: Pick<ImportChoices, 'sourceKind' | 'promptOrderCharacterId'>): PreparedImport {
   if (files.length === 0) throw new Error('导入文件数量为空或超限')
   const named = files.filter(file => /^(?:module|preset|converted)\.ya?ml$/i.test(file.path))
   if (named.length > 1) throw new Error(`存在多个定义候选：${named.map(file => file.path).join('、')}`)
@@ -124,19 +137,19 @@ export function prepareImport(files: AssetFile[], choices: Pick<ImportChoices, '
   const structured = topFiles.filter(file => /\.(json|ya?ml)$/i.test(file.path))
   const native = named.length === 0 ? structured.filter(file => {
     try {
-      const raw = decodeAssetFile(file).toString('utf8')
+      const raw = file.bytes.toString('utf8')
       const value: unknown = /\.json$/i.test(file.path) ? JSON.parse(raw) : parseDocument(raw).toJS({ maxAliasCount: 100 })
       return classify(value) === 'native-preset'
     } catch { return false }
   }) : []
   if (native.length > 1) throw new Error(`存在多个原生定义候选：${native.map(file => file.path).join('、')}`)
   const candidates = named.length === 1 ? named : native.length === 1 ? native : topFiles.filter(file => structured.includes(file)
-    || (isPngBuffer(decodeAssetFile(file)) && !(structured.length === 1 && /^avatar\.png$/i.test(file.path))))
+    || (isPngBuffer(file.bytes) && !(structured.length === 1 && /^avatar\.png$/i.test(file.path))))
   if (candidates.length === 0) throw new Error(`${files[0]!.path}: 未发现可识别的预设或角色内容`)
-  const parts: Array<{ spec: ModuleSpec; report?: StConversionReport; kind: ImportKind; doc: ReturnType<typeof parseDocument>; file: AssetFile; sourceText: string; avatar?: Buffer }> = []
+  const parts: Array<{ spec: ModuleSpec; report?: StConversionReport; kind: ImportKind; doc: ReturnType<typeof parseDocument>; file: PackageFile; sourceText: string; avatar?: Buffer }> = []
   for (const file of candidates) {
     try {
-      const bytes = decodeAssetFile(file)
+      const { bytes } = file
       const png = isPngBuffer(bytes) ? decodePngCharacterCard(bytes) : undefined
       const sourceText = png?.jsonText ?? new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       if (png !== undefined || /\.json$/i.test(file.path)) JSON.parse(sourceText)
@@ -200,13 +213,13 @@ export function prepareImport(files: AssetFile[], choices: Pick<ImportChoices, '
   const yaml = doc.toString()
   const resources = files.filter(file => !candidates.includes(file))
   const avatarFile = resources.find(file => /^avatar\.png$/i.test(file.path))
-  const avatar = first.avatar ?? (avatarFile === undefined ? undefined : decodeAssetFile(avatarFile))
+  const avatar = first.avatar ?? avatarFile?.bytes
   if (avatar !== undefined && !isPngBuffer(avatar)) throw new Error('avatar.png 必须提供显式编码的 PNG 原始字节')
-  const preparedFiles: AssetFile[] = [{ path: MODULE_DEFINITION_FILE, content: yaml, encoding: 'utf8' }, ...resources]
+  const preparedFiles = [textFile(MODULE_DEFINITION_FILE, yaml), ...resources]
   if ((first.kind === 'st-character' || first.kind === 'native-character') && !resources.some(file => file.path === 'card.json')) {
-    preparedFiles.push({ path: 'card.json', content: first.sourceText, encoding: 'utf8' })
+    preparedFiles.push(textFile('card.json', first.sourceText))
   }
-  if (first.avatar !== undefined && !resources.some(file => file.path.toLowerCase() === 'avatar.png')) preparedFiles.push({ path: 'avatar.png', content: first.avatar.toString('base64'), encoding: 'base64' })
+  if (first.avatar !== undefined && !avatarFile) preparedFiles.push({ path: 'avatar.png', bytes: first.avatar })
   return { state: 'ready', kind: first.kind, spec, doc, yaml, files: preparedFiles, sourceName: candidates.map(file => file.path).join('、'),
     ...(report === undefined ? {} : { report }) }
 }

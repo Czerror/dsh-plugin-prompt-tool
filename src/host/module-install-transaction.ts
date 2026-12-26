@@ -171,9 +171,9 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
     outcome = withModuleLock(rootPath, id, () => {
       signal?.throwIfAborted()
       if (expectedVersion === null) restoreMissingTarget(rootPath, id)
+      options.beforeCommit?.()
       const actualVersion = directoryVersionOf(target)
       if (actualVersion !== expectedVersion) return { state: 'conflict', actualVersion } as const
-      options.beforeCommit?.()
       if (expectedVersion === null) {
         if ('commit' in options) throw new Error('状态交接只支持已存在模块的受控更新')
         renameSync(candidate, target)

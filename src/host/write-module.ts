@@ -135,11 +135,11 @@ export function writeModule(options: WriteModuleOptions): string {
   assertModuleId(targetId)
   const source = options.sourceDir ?? resolveModuleDir(options.moduleId, root)
   const target = assertModuleDirectory(root, targetId, true)
-  const targetVersion = directoryVersionOf(target)
   if (resolve(source) === resolve(target)) {
     validateModule(loadModuleDefinition(target), options.warn)
     withModuleLock(root, targetId, () => {
       assertModuleDirectory(root, targetId)
+      assertModuleTree(target)
       writeContentAssets(target, options.agentsInstructionText)
       removeLegacyArtifacts(target)
     })
@@ -148,7 +148,7 @@ export function writeModule(options: WriteModuleOptions): string {
   const result = installModuleDirectory({
     root,
     id: targetId,
-    expectedVersion: targetVersion,
+    expectedVersion: directoryVersionOf(target),
     build: (candidate) => buildModuleCandidate(candidate, source, targetId, options.agentsInstructionText,
       { checkSource: snapshot => validateModule(snapshot, options.warn) }),
   })

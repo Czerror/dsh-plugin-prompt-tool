@@ -2,7 +2,7 @@ import { failureReason, record as isRecord } from '../../host/module-write.ts'
 import type { IncomingMessage } from 'node:http'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { assertModuleId } from '../../host/module-install.ts'
-import { expandModuleSource, exportModulePackage, installModulePackage, moduleImportPreview } from '../../host/module-package.ts'
+import { exportModulePackage, installModulePackage, previewModuleSource } from '../../host/module-package.ts'
 import type { ModuleExportRequest } from '../../shared/asset-transfer.ts'
 import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { MAX_MODULE_ID_LENGTH } from '../../shared/module-ids.ts'
@@ -69,8 +69,8 @@ export function registerTransfer(runtime: TransferRuntime): Array<() => void> {
         return
       }
       try {
-        const files = await expandModuleSource(request.params.sourceId === undefined ? readBridgeFiles(record.files) : runtime.assetSources.read(request.params.sourceId))
-        const preview = moduleImportPreview(userModulesDir(), files, request.params)
+        const source = request.params.sourceId === undefined ? readBridgeFiles(record.files) : runtime.assetSources.read(request.params.sourceId)
+        const preview = await previewModuleSource(userModulesDir(), source, request.params)
         if (!('prepared' in preview)) {
           if (!request.params.preview) throw new Error('请先选择内容类型或提示顺序组并重新预览')
           tx.write(200, { ok: true, value: { preview: true, ...preview } })

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { MODULE_DEFINITION_FILE, RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 import { revisionOf } from './module-write.ts'
 import { moduleDirectoryIdentity } from './module-install.ts'
 
@@ -44,11 +43,9 @@ export function computePreviewRevision(input: PreviewRevisionInput): string {
 export function directoryVersionOf(dir: string, include?: (entry: string) => boolean): string | null {
   const identity = moduleDirectoryIdentity(dir)
   if (identity === undefined) return null
-  const installed = lstatSync(join(dir, RULES_DIR, RULES_SETTINGS_FILE), { throwIfNoEntry: false })?.isFile()
   const hash = createHash('sha256').update(identity + '\0')
   const walk = (current: string, prefix: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (installed && prefix === '' && entry.name.toLowerCase() === MODULE_DEFINITION_FILE) continue
       if (prefix === '' && include !== undefined && !include(entry.name)) continue
       if (entry.isSymbolicLink()) throw new Error(`目标包含链接：${entry.name}`)
       const rel = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`
