@@ -148,9 +148,12 @@ function LayerSettingsContent(props: {
       {pendingAdds.map(id => {
         const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
         const label = t('declare.add', { name })
-        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name} data-hint-side>
-          <h4 className={css.groupTitle}>{name}</h4>
-          <Button icon data-action-hint={`${label}\n${t('declare.createHint')}`} disabled={!canEdit}
+        const hint = t('declare.createHint')
+        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name} data-hint-below>
+          <h4 className={css.groupTitle}>
+            <Button data-hint-on-click="" data-action-hint={hint}>{name}</Button>
+          </h4>
+          <Button icon data-action-hint={`${label}\n${hint}`} disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
             aria-label={`${label} · ${t('rules.source', { module: moduleId })}`}
             onClick={() => setCreating(current => [...current, creatingKey(id)])}>
