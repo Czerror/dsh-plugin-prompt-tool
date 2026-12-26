@@ -9,7 +9,8 @@ import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
 import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.ts'
-import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
+import { createRetrievalEventProjection, retrievalEventRevision } from './soul-events.ts'
+export { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRevision } from './soul-events.ts'
 
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
 export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
@@ -22,52 +23,7 @@ export type RetrievalReference = SearchReference | { kind: 'ledger'; moduleId: s
 type RetrievalHit = { reference: SearchReference; content: string; match?: 'exact' | 'normalized' | 'synonym'; time?: string | null; timeState?: 'known' | 'unknown' }
 interface RetrievalQuery { query?: string; mode?: 'search' | 'timeline'; since?: string; until?: string; limit?: number; cursor?: string }
 const MAX_CHUNK = MAX_REFERENCE_CHARS
-type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
-const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent & { data?: EventData }).data ?? {}
-export const isRetrievalUserEvent = (event: RetrievalEvent): boolean => event.type === 'user/message' && eventData(event).source?.kind === 'user'
-const eventRevisions = new WeakMap<RetrievalEvent, string>()
 const MAX_RETRIEVAL_PROJECTION_CACHE_BYTES = 24 * 1024 * 1024
-const DERIVED_HISTORY_TOOLS = new Set<string>([
-  ...Object.values(MODULE_TOOL_NAMES),
-  'module_rules_read', 'module_rules_edit', 'module_file_read', 'module_file_append',
-  'module_search', 'module_open', 'soul_state', 'module_variables',
-])
-export function retrievalEventRevision(event: RetrievalEvent): string {
-  let revision = eventRevisions.get(event)
-  if (!revision) { revision = digest(JSON.stringify(event)); eventRevisions.set(event, revision) }
-  return revision
-}
-export function createRetrievalEventProjection(legacyUserText = false) {
-  let previous: readonly RetrievalEvent[] = [], contentBytes = 0
-  let bySeq = new Map<number, RetrievalEvent>(), contents = new Map<number, string>(), calls = new Map<string, { name: string; derived: boolean }>()
-  return (events: readonly RetrievalEvent[]) => {
-    if (events !== previous) {
-      const append = events.length >= previous.length && previous.every((event, index) => events[index] === event)
-      if (!append) { bySeq = new Map(); contents = new Map(); calls = new Map(); contentBytes = 0 }
-      for (let i = append ? previous.length : 0; i < events.length; i++) {
-        const event = events[i]!, data = eventData(event), message = event.type === 'user/message' ? data : data.message
-        bySeq.set(event.seq, event)
-        if (event.type === 'tool/call' && typeof data.callId === 'string' && typeof data.name === 'string') {
-          const derived = DERIVED_HISTORY_TOOLS.has(data.name)
-          calls.set(data.callId, { name: data.name, derived })
-        }
-        if (!['user/message', 'assistant/message', 'tool/result'].includes(event.type) || !message || ['runtime-context', 'system-prompt', 'plugin'].includes(message.source?.kind ?? '')) continue
-        if (event.type === 'user/message' && !['user', 'agent-message'].includes(message.source?.kind ?? '') && !(legacyUserText && !message.source && typeof message.text === 'string')) continue
-        if (event.type === 'assistant/message' && message.source?.kind !== 'model') continue
-        const call = event.type === 'tool/result' ? calls.get(message.source?.callId ?? message.toolCallId ?? '') : undefined
-        if (event.type === 'tool/result' && (!call || call.derived)) continue
-        const content = message.content?.filter(block => block.type === 'text' && typeof block.text === 'string').map(block => ({ type: 'text', text: block.text! })) ?? (legacyUserText && typeof message.text === 'string' ? [{ type: 'text', text: message.text }] : [])
-        if (!content.length && !(event.type === 'user/message' && message.source?.kind === 'user')) continue
-        const source = event.type === 'tool/result' ? { kind: 'tool', callId: message.source?.callId ?? message.toolCallId, name: call!.name } : { kind: message.source?.kind ?? (event.type === 'assistant/message' ? 'model' : 'unknown') }
-        const projected = JSON.stringify({ seq: event.seq, type: event.type, ...(event.time === undefined ? {} : { time: event.time }), source, content })
-        contents.set(event.seq, projected)
-        contentBytes += Buffer.byteLength(projected)
-      }
-      previous = events
-    }
-    return { bySeq, contents, contentBytes }
-  }
-}
 function knowledgeContent(scope: RetrievalScope, reference: KnowledgeReference): string {
   const item = scope.knowledge?.find(row => row.sourceId === reference.sourceId && row.root === reference.root && row.path === reference.path && row.scope === reference.scope && row.revision === reference.revision)
   if (!item) throw new Error('知识来源引用已撤权或失效，请重新搜索')
@@ -241,8 +197,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [event.seq], start, end,
     revision: 'public1:' + digest(JSON.stringify([retrievalEventRevision(event), content])),
   })
-  const assertSessionAuthorized = (scope: RetrievalScope, id: string): void => {
-    const current = scopeOf()
+  const assertSessionAuthorized = (scope: RetrievalScope, id: string, current = scopeOf()): void => {
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir || (current.session?.id !== id && !current.sessions?.includes(id))) throw new Error('检索会话未授权')
   }
   async function authorizedSession(scope: RetrievalScope, id: string): Promise<RetrievalSession> {
@@ -276,13 +231,22 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     return { events, rows, session }
   }
   const sessionIds = (scope: RetrievalScope) => new Set([...(scope.session ? [scope.session.id] : []), ...(scope.sessions ?? [])])
-  const verifyHits = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
-    await verifyEvidence?.()
+  const verifyHits = (scope: RetrievalScope, hits: RetrievalHit[]) => {
     const current = scopeOf()
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir) throw new Error('检索模块未授权')
+    const files = new Map<string, string>()
+    const verifyFile = (path: string, revision: string) => {
+      let actual = files.get(path)
+      if (actual === undefined) {
+        actual = digest(fileContent(current, path))
+        files.set(path, actual)
+      }
+      if (actual !== revision) throw new Error('检索引用已失效，请重新搜索')
+    }
+    const authorized = sessionIds(current)
     for (const { reference } of hits) {
       if (reference.kind === 'session') {
-        assertSessionAuthorized(current, reference.sessionId)
+        if (!authorized.has(reference.sessionId)) throw new Error('检索会话未授权')
         if (current.eventAllowed) {
           const projection = projections.get(reference.sessionId)
           const event = projection?.bySeq.get(reference.seqs[0]!), content = projection?.contents.get(reference.seqs[0]!)
@@ -291,15 +255,19 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         }
       }
       else if (reference.kind === 'knowledge') knowledgeContent(current, reference)
-      else if (digest(fileContent(current, reference.path)) !== reference.revision) throw new Error('检索引用已失效，请重新搜索')
+      else verifyFile(reference.path, reference.revision)
     }
+    return { current, verifyFile }
   }
   const resultOf = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
-    await verifyHits(scope, hits)
+    await verifyEvidence?.()
+    verifyHits(scope, hits)
     return { hits: selectHits(hits) }
   }
   const timeline = async (input: RetrievalQuery, limit: number) => {
-    const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = [], revalidate: Array<() => void> = []
+    const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = []
+    const files = new Map<string, string>()
+    const sessions = new Map<string, { session: RetrievalSession; revision: string }>()
     const chunk = chunkReader(input.query === undefined ? [] : [input.query])
     const since = input.since === undefined ? undefined : timeOf(input.since), until = input.until === undefined ? undefined : timeOf(input.until)
     if ((input.since !== undefined && since === undefined) || (input.until !== undefined && until === undefined) || (since !== undefined && until !== undefined && since > until)) throw new Error('时间线需要明确有效的since/until时间')
@@ -316,7 +284,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (!isTimelineSource(path)) continue
       const content = fileContent(scope, path), revision = digest(content)
       versions.push(['file', path, revision])
-      revalidate.push(() => { if (digest(fileContent(scopeOf(), path)) !== revision) throw new Error('时间线来源已变化，请重新查询') })
+      files.set(path, revision)
       let offset = 0
       for (const line of content.split('\n')) {
         if (line.trim()) {
@@ -336,11 +304,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       const { events, rows, session } = await indexSession(scope, id)
       const revision = digest(JSON.stringify(events))
       versions.push(['session', id, revision])
-      revalidate.push(() => {
-        assertSessionAuthorized(scope, id)
-        const latestScope = scopeOf(), latest = session.snapshotEvents().filter(event => !latestScope.eventAllowed || latestScope.eventAllowed(id, event))
-        if (digest(JSON.stringify(latest)) !== revision) throw new Error('时间线来源已变化，请重新查询')
-      })
+      sessions.set(id, { session, revision })
       for (const { event, content } of rows) {
         for (let start = 0; start < content.length;) {
           const piece = chunk(content, start)
@@ -349,10 +313,14 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         }
       }
     }
-    await verifyHits(scope, hits)
-    const current = scopeOf()
+    await verifyEvidence?.()
+    const { current, verifyFile } = verifyHits(scope, hits)
     if (JSON.stringify([current.moduleId, current.dir, current.paths, [...sessionIds(current)]]) !== JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)]])) throw new Error('时间线来源声明已变化')
-    for (const check of revalidate) check()
+    for (const [path, revision] of files) verifyFile(path, revision)
+    for (const [id, { session, revision }] of sessions) {
+      const latest = session.snapshotEvents().filter(event => !current.eventAllowed || current.eventAllowed(id, event))
+      if (digest(JSON.stringify(latest)) !== revision) throw new Error('时间线来源已变化，请重新查询')
+    }
     const sourceKey = (hit: RetrievalHit): string => hit.reference.kind !== 'session' ? '0:' + hit.reference.path + ':' + String(hit.reference.start).padStart(12, '0') : '1:' + hit.reference.sessionId + ':' + String(hit.reference.seqs[0]).padStart(16, '0') + ':' + hit.reference.start
     hits.sort((a, b) => (a.time === b.time ? 0 : a.time === null ? 1 : b.time === null ? -1 : a.time!.localeCompare(b.time!)) || sourceKey(a).localeCompare(sourceKey(b)))
     const version = digest(JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)], versions, input.query ?? null, since ?? null, until ?? null, limit]))
@@ -433,7 +401,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       const current = scopeOf()
       if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
       const selected = selectHits(hits, 0, limit)
-      await verifyHits(scope, selected)
+      await verifyEvidence?.()
+      verifyHits(scope, selected)
       return { hits: selected }
     },
     async open(reference: RetrievalReference) {
