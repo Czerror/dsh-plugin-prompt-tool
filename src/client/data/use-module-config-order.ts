@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { configIdentityKey, type ModuleConfigOrderSnapshot } from '../../shared/module-config-order.ts'
 import type { PromptConfigDraft } from '../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../locales.ts'
-import { bridgeCall, errorMessage } from './bridge-client.ts'
+import type { RuleEditingPort } from './store-ports.ts'
+import { errorMessage } from './bridge-client.ts'
 import { moduleOrderConfigs } from './prompt-config-order.ts'
 import { readPublication } from '../../shared/publication.ts'
 import type { BridgeRequestMap, BridgeResponse } from '../../shared/bridge-contract.ts'
@@ -15,150 +16,116 @@ interface ModuleConfigOrderState {
   publication?: { pending: boolean; error?: string }
 }
 
-interface ModuleConfigOrderRuntime {
+interface ModuleConfigOrderDeps {
   t: PromptToolTranslate
-  reloadConfigs?: () => Promise<boolean>
-}
-
-interface ModuleConfigOrderDeps extends ModuleConfigOrderRuntime {
   request: (body?: BridgeRequestMap['moduleConfigOrder']) => Promise<BridgeResponse<'moduleConfigOrder'>>
-}
-
-interface ModuleConfigOrderSession {
-  readonly state: ModuleConfigOrderState
-  subscribe(listener: () => void): () => void
-  update(runtime: ModuleConfigOrderRuntime): void
-  load(): Promise<boolean>
-  save(next: PromptConfigDraft[]): Promise<boolean>
-  retryPublication(): Promise<boolean>
-  reset(): void
-  dispose(): void
 }
 
 const emptyState = (): ModuleConfigOrderState => ({ configs: [], busy: false })
 
-function createModuleConfigOrderSession(deps: ModuleConfigOrderDeps): ModuleConfigOrderSession {
+export function createModuleConfigOrderSession({ t, request }: ModuleConfigOrderDeps) {
   let state = emptyState()
-  let runtime: ModuleConfigOrderRuntime = { t: deps.t, reloadConfigs: deps.reloadConfigs }
+  let enabled: string | undefined
+  let revision: string | undefined
   let generation = 0
-  let busy = false
-  let listeners: Array<() => void> = []
-  const commit = (next: Partial<ModuleConfigOrderState>): void => {
+  let readPending = false
+  const listeners = new Set<() => void>()
+  function commit(next: Partial<ModuleConfigOrderState>): void {
     state = { ...state, ...next }
     for (const listener of listeners) listener()
   }
-  const read = async (keepError: boolean): Promise<boolean> => {
-    const request = generation
-    try {
-      const result = await deps.request()
-      if (request !== generation) return false
-      if (!result.ok) throw new Error(result.message ?? runtime.t('moduleOrder.unavailable'))
-      commit({
-        snapshot: result.value,
-        configs: moduleOrderConfigs(result.value.entries),
-        ...(keepError ? {} : { error: undefined }),
-      })
-      return true
-    } catch (cause) {
-      if (request !== generation) return false
-      commit({ error: { kind: 'read', message: errorMessage(cause) } })
-      return false
+  async function drain(token: number, preserveError: boolean): Promise<boolean> {
+    while (token === generation && readPending) {
+      readPending = false
+      try {
+        const result = await request()
+        if (token !== generation || readPending) continue
+        if (!result.ok) throw new Error(result.message ?? t('moduleOrder.unavailable'))
+        commit({
+          snapshot: result.value, configs: moduleOrderConfigs(result.value.entries), busy: false,
+          error: preserveError ? state.error : undefined,
+        })
+        return true
+      } catch (cause) {
+        if (token !== generation || readPending) continue
+        commit({ snapshot: undefined, configs: [], busy: false, error: { kind: 'read', message: errorMessage(cause) } })
+        return false
+      }
     }
+    if (token === generation) commit({ busy: false })
+    return false
   }
-  const load = async (): Promise<boolean> => {
-    if (busy) return false
-    busy = true
-    const request = generation
+
+  const load = async (moduleKey?: string, settings?: string, content?: number): Promise<boolean> => {
+    if (moduleKey !== undefined) {
+      const version = JSON.stringify([settings, content])
+      if (moduleKey === enabled && revision === version) return !!state.snapshot
+      if (moduleKey !== enabled) {
+        generation++
+        enabled = moduleKey
+        state = emptyState()
+      }
+      revision = version
+    }
+    readPending = true
+    if (state.busy) return false
     commit({ busy: true })
-    const loaded = await read(false)
-    if (request === generation) { busy = false; commit({ busy: false }) }
-    return loaded
+    return drain(generation, false)
   }
-  const save = async (next: PromptConfigDraft[]): Promise<boolean> => {
+
+  async function write(next?: PromptConfigDraft[], reloadConfigs?: () => Promise<boolean>): Promise<boolean> {
     const snapshot = state.snapshot
-    if (busy || snapshot === undefined || next === state.configs) return false
-    busy = true
-    const request = generation
-    commit({ busy: true, configs: next })
-    try {
-      const byId = new Map(snapshot.entries.map(entry => [configIdentityKey(entry), entry]))
-      const result = await deps.request({
-        expectedRevision: snapshot.revision,
-        entries: next.map(config => {
-          const entry = byId.get(config.id)
-          if (entry === undefined) throw new Error(runtime.t('moduleOrder.unavailable'))
-          return { moduleId: entry.moduleId, configId: entry.configId }
-        }),
-      })
-      if (request !== generation) return false
-      if (!result.ok) throw new Error(result.message ?? runtime.t('moduleOrder.unavailable'))
-      const refreshed = await runtime.reloadConfigs?.()
-      if (request !== generation) return false
-      busy = false
-      commit({
-        snapshot: result.value,
-        configs: moduleOrderConfigs(result.value.entries),
-        error: refreshed === false ? { kind: 'save', message: runtime.t('moduleOrder.refreshFailed') } : undefined,
-        publication: readPublication(result.value),
-        busy: false,
-      })
-      return true
-    } catch (cause) {
-      if (request !== generation) return false
-      busy = false
-      commit({ busy: false, error: { kind: 'save', message: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) } })
-      await read(true)
-      return false
-    }
-  }
-  const retryPublication = async (): Promise<boolean> => {
-    if (busy) return false
-    busy = true
-    const request = generation
+    if (state.busy || (next ? !snapshot || next === state.configs : !state.publication?.pending)) return false
+    const token = generation
     commit({ busy: true })
     try {
-      const result = await deps.request({ refreshOnly: true })
-      if (request !== generation) return false
-      if (!result.ok) throw new Error(result.message ?? runtime.t('moduleOrder.unavailable'))
+      let body: BridgeRequestMap['moduleConfigOrder'] = { refreshOnly: true }
+      if (next && snapshot) {
+        const byId = new Map(snapshot.entries.map(entry => [configIdentityKey(entry), entry]))
+        body = {
+          expectedRevision: snapshot.revision,
+          entries: next.map(config => {
+            const entry = byId.get(config.id)
+            if (!entry) throw new Error(t('moduleOrder.unavailable'))
+            return { moduleId: entry.moduleId, configId: entry.configId }
+          }),
+        }
+      }
+      const result = await request(body)
+      if (token !== generation) return false
+      if (!result.ok) throw new Error(result.message ?? t('moduleOrder.unavailable'))
       const publication = readPublication(result.value)
-      commit({
-        snapshot: result.value,
-        configs: moduleOrderConfigs(result.value.entries),
-        publication,
-        ...(publication.error === undefined ? { error: undefined } : {}),
-      })
-      return !publication.pending
+      commit({ snapshot: result.value, configs: moduleOrderConfigs(result.value.entries), publication, error: undefined })
+      const refreshed = await reloadConfigs?.()
+      if (token !== generation) return false
+      if (refreshed === false) commit({ error: { kind: 'save', message: t('moduleOrder.refreshFailed') } })
+      return !!next || !publication.pending
     } catch (cause) {
-      if (request === generation) commit({ error: { kind: 'save', message: runtime.t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) } })
+      if (token !== generation) return false
+      readPending ||= !!next
+      commit({ error: { kind: 'save', message: t('moduleOrder.saveFailed', { reason: errorMessage(cause) }) } })
       return false
     } finally {
-      if (request === generation) { busy = false; commit({ busy: false }) }
+      await drain(token, true)
     }
   }
-  const invalidate = (): void => { generation += 1; busy = false }
   return {
     get state() { return state },
-    subscribe(listener) {
-      listeners = [...listeners, listener]
-      return () => { listeners = listeners.filter(entry => entry !== listener) }
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+        if (!listeners.size) revision = undefined
+      }
     },
-    update(next) { runtime = { t: next.t, reloadConfigs: next.reloadConfigs } },
     load,
-    save,
-    retryPublication,
-    reset() { invalidate(); commit({ snapshot: undefined, configs: [], busy: false, error: undefined, publication: undefined }) },
-    dispose() { invalidate() },
+    save: (next: PromptConfigDraft[], reloadConfigs?: () => Promise<boolean>) => write(next, reloadConfigs),
+    retryPublication: () => write(),
+    dispose() { generation++; listeners.clear() },
   }
 }
 
-export function useModuleConfigOrder(t: PromptToolTranslate, reloadConfigs?: () => Promise<boolean>) {
-  const [session] = useState(() => createModuleConfigOrderSession({
-    t,
-    reloadConfigs,
-    request: (body) => bridgeCall(t, 'moduleConfigOrder', body),
-  }))
-  useEffect(() => { session.update({ t, reloadConfigs }) })
-  useEffect(() => () => { session.dispose() }, [session])
+export function useModuleConfigOrder({ moduleOrder: session }: RuleEditingPort, reloadConfigs: () => Promise<boolean>) {
   const state = useSyncExternalStore(session.subscribe, () => session.state, () => session.state)
-  return { ...state, load: session.load, save: session.save, retryPublication: session.retryPublication, reset: session.reset }
+  return { ...state, load: session.load, save: (next: PromptConfigDraft[]) => session.save(next, reloadConfigs), retryPublication: session.retryPublication }
 }

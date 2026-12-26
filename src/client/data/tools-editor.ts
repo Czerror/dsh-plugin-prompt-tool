@@ -1,4 +1,4 @@
-import { toolsDirty, type ToolsEditorDraft, type ToolDraft, type WorkspaceDrafts } from './workspace-drafts.ts'
+import { hasToolFields, toolsDirty, type ToolsEditorDraft, type ToolDraft, type WorkspaceDrafts } from './workspace-drafts.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 import type { DraftsPort } from './store-ports.ts'
 import { MODULE_NOT_DECLARED, type BridgeRequestMap, type BridgeValueMap } from '../../shared/bridge-contract.ts'
@@ -111,6 +111,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       draft.selected = index < 0 ? undefined : index
     }
     draft.saved = draft.tools
+    draft.fields.clear()
     draft.replaced = false
     draft.revision = result?.value.revision
     draft.loaded = true
@@ -127,25 +128,34 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
   }
   const mutate = (next: ToolDraft[]): void => {
     if (draft.saving) return
+    if (draft.fields.size) {
+      const retained = new Set(next)
+      for (const tool of draft.fields.keys()) if (!retained.has(tool)) draft.fields.delete(tool)
+    }
     draft.tools = next
     changed()
   }
   const applyPatch = (index: number, patch: Partial<ToolDraft>): void => {
     if (draft.saving) return
-    const previousId = String(draft.tools[index]?.id ?? index)
-    if (patch.id !== undefined && String(patch.id) !== previousId) {
-      const prefix = `${previousId}:`
-      const fieldsSnapshot = [...draft.fields]
-      for (const [key, field] of fieldsSnapshot) if (key.startsWith(prefix)) {
-        draft.fields.set(`${String(patch.id)}:${key.slice(prefix.length)}`, field)
-        draft.fields.delete(key)
-      }
+    const tool = draft.tools[index]
+    if (!tool) return
+    const next = { ...tool, ...patch }
+    const fields = draft.fields.get(tool)
+    if (fields) {
+      draft.fields.delete(tool)
+      draft.fields.set(next, fields)
     }
-    draft.tools = draft.tools.map((tool, at) => at === index ? { ...tool, ...patch } : tool)
+    draft.tools = draft.tools.with(index, next)
     changed()
   }
+  const fieldsFor = (index: number) => {
+    const tool = draft.tools[index]!
+    let fields = draft.fields.get(tool)
+    if (!fields) draft.fields.set(tool, fields = new Map())
+    return fields
+  }
   const write = async (publish: boolean): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
-    if (draft.saving || draft.remote !== undefined || (publish && !draft.publicationPending)) return undefined
+    if (draft.saving || draft.remote !== undefined || (publish ? !draft.publicationPending : hasToolFields(draft))) return undefined
     const sending = draft.tools
     const submitted = publish ? undefined : cleanTools(sending)
     const sequence = beginLatest(draft)
@@ -168,7 +178,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       if (submitted) {
         draft.revision = result.value.revision
         draft.saved = submitted
-        if (draft.tools === sending) draft.tools = submitted
+        if (draft.tools === sending) { draft.tools = submitted; draft.fields.clear() }
         draft.loaded = true
         deps.onDeclared?.()
       }
@@ -196,10 +206,8 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     changed()
     return 'inserted'
   }
-  return { load, useRemote, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
+  return { load, useRemote, fieldsFor, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
 }
-
-
 
 export async function insertToolTemplateIntoDraft(
   drafts: WorkspaceDrafts,

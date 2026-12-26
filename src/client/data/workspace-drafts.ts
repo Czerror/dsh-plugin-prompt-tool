@@ -34,7 +34,7 @@ export interface ToolsEditorDraft extends DraftPublication {
   tools: Record<string, unknown>[]
   saved: Record<string, unknown>[]
   selected?: number
-  fields: Map<string, FieldDraft>
+  fields: Map<ToolDraft, Map<string, FieldDraft>>
   loaded: boolean
   error: string
   saveError?: string
@@ -66,9 +66,16 @@ export function createWorkspaceDrafts(): WorkspaceDrafts {
     variables: new Map(), fields: new Map(), expanded: new Map() }
 }
 
+export function hasToolFields(tools: ToolsEditorDraft): boolean {
+  for (const fields of tools.fields.values()) {
+    for (const field of fields.values()) if (field.text !== field.source || field.error) return true
+  }
+  return false
+}
+
 export function toolsDirty(tools: ToolsEditorDraft): boolean {
   return tools.saving || tools.remote !== undefined || !deepEqual(tools.tools, tools.saved)
-    || [...tools.fields.values()].some((field) => field.text !== field.source || field.error.length > 0)
+    || hasToolFields(tools)
 }
 
 export function poolDirty(drafts: WorkspaceDrafts, moduleId: string): boolean {

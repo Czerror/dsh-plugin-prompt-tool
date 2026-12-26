@@ -1,5 +1,6 @@
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
 import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
+import type { createModuleConfigOrderSession } from './use-module-config-order.ts'
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
@@ -62,6 +63,7 @@ export interface InstructionFilesPort {
 }
 
 export interface RuleEditingPort {
+  moduleOrder: ReturnType<typeof createModuleConfigOrderSession>
   moduleContentRevision: number
   reconcileRules: () => void
   enqueueRuleTask: <T>(task: () => Promise<T>) => Promise<T>
@@ -74,6 +76,7 @@ interface ModuleCapabilityResult {
 }
 
 export interface ModuleActionsPort {
+  pendingCapabilityRemovals: ReadonlyMap<string, { pending: boolean; error?: string }>
   moduleActions: ModuleActions
   reloadModuleVariables: (moduleId: string) => Promise<void>
   createModule: () => Promise<string | undefined>

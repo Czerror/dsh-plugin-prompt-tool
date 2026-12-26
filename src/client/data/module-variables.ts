@@ -31,7 +31,7 @@ export interface VariablesDraft {
   savedRows: Map<number, VariableRow>
   enabled: boolean
   baseline?: VariablesBaseline
-  snapshot?: ModuleVariablesSnapshot
+  inherited?: ModuleVariablesSnapshot['global']
   loading: boolean
   saving: number
   error: string
@@ -139,7 +139,7 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
         settings: retainEnabled || retainGroup ? previous.revisions.settings ?? next.revisions.settings : next.revisions.settings },
       ...(previous?.publicationPending ? { publicationPending: true, publicationError: previous.publicationError } : {}),
     }
-    draft.snapshot = next
+    draft.inherited = next.global
     draft.error = ''
   } catch (error) {
     if (isLatest(draft, sequence)) draft.error = error instanceof Error ? error.message : String(error)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAutosave } from '../../data/use-autosave.ts'
+import { hasToolFields } from '../../data/workspace-drafts.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import { AutoSaveSelection } from '../../ui/AutoSaveSelection.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -73,7 +74,7 @@ function useCustomToolsEditor(props: {
   const save = (): void => {
     if (disabled || editor.saving || editor.remote !== undefined || deepEqual(editor.tools, editor.saved)) return
     if (editor.tools.some(tool => Object.keys(asRecord(tool.parameters)).some(key => key.trim() === ''))) return
-    if ([...editor.fields.values()].some((field) => field.error || field.text !== field.source)) {
+    if (hasToolFields(editor)) {
       props.onNotice('error', t('customTools.invalidDraft'))
       return
     }
@@ -183,7 +184,7 @@ function useCustomToolsEditor(props: {
           key={`${selectedIndex}:${deletedCount}`}
           t={t}
           tool={tool}
-          fieldDrafts={editor.fields}
+          fieldDrafts={owner.fieldsFor(selectedIndex)} onDraft={refresh}
           index={selectedIndex}
           disabled={disabled || saving}
           onPatch={(patch) => { if (!disabled) owner.applyPatch(selectedIndex, patch) }}
@@ -199,8 +200,6 @@ function useCustomToolsEditor(props: {
             id: `${String(tool.id ?? 'tool')}-copy`,
           }, ...tools.slice(selectedIndex + 1)])}
           onRemove={() => {
-            const prefix = `${String(tool.id ?? selectedIndex)}:`
-            for (const key of editor.fields.keys()) if (key.startsWith(prefix)) editor.fields.delete(key)
             updateTools(tools.filter((_, at) => at !== selectedIndex))
             select(tools.length === 1 ? undefined : Math.min(selectedIndex, tools.length - 2))
             recordDeletion((count) => count + 1)

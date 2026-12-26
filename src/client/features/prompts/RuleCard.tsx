@@ -5,6 +5,7 @@ import type { RuleDefinition } from '../../../shared/rules.ts'
 import { isReservedRuleFileName } from '../../../shared/rules.ts'
 import type { RuleDiagnosticsSession } from '../../data/rule-diagnostics-session.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
+import type { RuleCanvasBrowse } from '../../data/rule-canvas-browse.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
 import { useAutosave } from '../../data/use-autosave.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -64,9 +65,7 @@ export function RuleCard(props: {
   diagnostics: RuleDiagnosticsSession
   sessionId?: string
   leaveSave?: MutableRefObject<(() => void) | undefined>
-  nodeBrowse?: Map<string, string>
-  canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
-  onBrowseChange?: () => void
+  canvasBrowse: RuleCanvasBrowse
   libraryOpen: boolean
   libraryId: string
   onCloseLibrary: () => void
@@ -410,7 +409,7 @@ export function RuleCard(props: {
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
-          prefix={props.source ?? rule.id} fieldKey={entry.key} browseKey={JSON.stringify([props.moduleId, entry.key])} nodeBrowse={props.nodeBrowse} canvasBrowse={props.canvasBrowse} onBrowseChange={props.onBrowseChange}
+          prefix={props.source ?? rule.id} fieldKey={entry.key} canvasBrowse={props.canvasBrowse}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
           onChange={replaceRule} onMove={(path, index, offset) => autosave.commit(() => {
             if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset)

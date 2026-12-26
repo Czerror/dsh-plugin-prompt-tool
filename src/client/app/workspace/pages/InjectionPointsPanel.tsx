@@ -8,7 +8,6 @@ import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } f
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
 import { Button } from '../../../ui/Button.tsx'
 import { IconAddOutlineRegular, IconTrashOutlineRegular } from '../../../ui/icons.tsx'
-import { PublicationNotice } from '../../../ui/PublicationNotice.tsx'
 import { EngineParamField, EngineParamFields, editorGroupSearchText } from '../../../features/modules/EngineParamFields.tsx'
 import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModuleList.tsx'
 import { CurrentSessionModel } from '../../../features/models/CurrentSessionModel.tsx'
@@ -40,7 +39,6 @@ type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
 function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
   const { store, t, moduleId, capabilityId } = props
   const [confirming, setConfirming] = useState(false)
-  const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const editable = canEditModule(store.meta.modules, moduleId)
   const removeTitle = t('modules.layer.removeTitle', { id: capabilityId })
@@ -49,8 +47,6 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
       <span>{capabilityLabel(capabilityId, t)}</span>
       {editable && <Button icon ref={buttonRef} data-danger aria-label={removeTitle} data-action-hint={t('modules.layer.remove')}
         onClick={() => setConfirming(true)}><IconTrashOutlineRegular /></Button>}
-      <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
-        onRetry={() => { void store.retryModuleCapability(moduleId).then((result) => setPublication(result.publication)) }} />
       {confirming && (
         <ConfirmDialog
           title={removeTitle}
@@ -62,7 +58,6 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
           onConfirm={async () => {
             const result = await store.removeModuleCapability(moduleId, capabilityId)
             if (!result.ok) throw new Error(t('card.operationFailed'))
-            setPublication(result.publication)
           }}
           onCancel={() => setConfirming(false)}
         />
