@@ -152,7 +152,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [exportTarget, setExportTarget] = useState<{ id: string; name: string; writeBack: 'only' | 'export' }>()
-  const [nameTarget, setNameTarget] = useState<{ id: string; trigger: HTMLButtonElement }>()
+  const [nameTarget, setNameTarget] = useState<string>()
+  const renameTrigger = useRef<HTMLButtonElement>(null)
+  const renameDisclosure = useRef<HTMLButtonElement>(null)
   const [capabilityTarget, setCapabilityTarget] = useState<string>()
   const [status, setStatus] = useState('all')
   const [expandedModule, setExpandedModule] = useState<string>()
@@ -165,7 +167,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }, [modules, open, query, status])
   const filtersRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!nameTarget || visibleModules.some(module => module.id === nameTarget.id && canRename(module))) return
+    if (!nameTarget || visibleModules.some(module => module.id === nameTarget && canRename(module))) return
     setNameTarget(undefined)
     if (document.activeElement === document.body) filtersRef.current?.querySelector<HTMLElement>('button[aria-pressed=true]')?.focus({ preventScroll: true })
   }, [nameTarget, visibleModules])
@@ -367,18 +369,18 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const current = props.scope === `module:${module.id}`
     const blocked = isBlocked(module)
     const renameDisabled = !canRename(module)
-    const editing = !renameDisabled && nameTarget?.id === module.id
+    const editing = !renameDisabled && nameTarget === module.id
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
         <div className={css.row}>
-          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded} data-action-hint=""
+          <Button icon ref={editing ? renameDisclosure : undefined} aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded} data-action-hint=""
             onClick={() => setExpandedModule(expanded ? undefined : module.id)}>
             <IconChevronDownOutlineRegular />
           </Button>
           {editing && <ModuleNameEditor module={module} actions={store.moduleActions} t={t}
             onClose={restoreFocus => {
               setNameTarget(current => current === nameTarget ? undefined : current)
-              if (restoreFocus) nameTarget.trigger.focus({ preventScroll: true })
+              if (restoreFocus) (renameTrigger.current ?? renameDisclosure.current)?.focus({ preventScroll: true })
             }}
             onFailure={message => store.showNotice('error', message)}
             onSaved={result => report(result, t('moduleSwitcher.name.saved'), '', () => store.moduleActions.retryName(module.id))} />}
@@ -406,8 +408,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
               <IconChevronDownOutlineRegular />
             </button></li>)}</ul>}
           <div className={css.toolbar}>
-            <Button icon data-action-hint="" aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled || editing}
-              onClick={renameDisabled || editing ? undefined : event => setNameTarget({ id: module.id, trigger: event.currentTarget })}>
+            <Button icon ref={editing ? renameTrigger : undefined} data-action-hint="" aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled || editing}
+              onClick={renameDisabled || editing ? undefined : () => setNameTarget(module.id)}>
               <IconEditOutlineRegular />
             </Button>
             {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
