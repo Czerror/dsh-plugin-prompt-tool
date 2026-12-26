@@ -111,7 +111,6 @@ export function RuleList({ entries, selected, list, scrollTop, onScroll, renderR
     const resize = new ResizeObserver(measure)
     resize.observe(element)
     for (const row of children) resize.observe(row, { box: 'border-box' })
-    measure()
     return () => resize.disconnect()
   }, [entries, list, indexes])
 
