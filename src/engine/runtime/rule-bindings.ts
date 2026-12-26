@@ -38,7 +38,10 @@ function bindSource(ctx: Context, source: RuleSourceLike, module: ModuleBindings
   }
   const ids = new Set<string>()
   for (const [ruleIndex, rule] of rules.entries()) {
-    if (rule.enabled === false || rule.executionScope === 'process') continue
+    if (rule.enabled === false || rule.executionScope === 'process') {
+      module.bindings[ruleIndex] = undefined
+      continue
+    }
     if (ids.has(rule.id)) throw sourceError(new TypeError(`duplicate rule ${rule.id}`), moduleId)
     ids.add(rule.id)
     let binding = module.bindings[ruleIndex]
