@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { join } from 'node:path'
 import { SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.ts'
 import { createAssetSources } from '../host/asset-sources.ts'
+import { RuleEditSession } from '../host/module-edit-session.ts'
 import { storageRoot } from '../host/paths.ts'
 import { createBridgeRuntime, type BridgeDeps } from './bridge-runtime.ts'
 import { mountBridgeRoutes } from './bridge-routes.ts'
@@ -22,7 +23,7 @@ export function mountSettingsRoutes(scope: Context, state: ReturnType<typeof cre
   return mountBridgeRoutes(scope, state.deps, resources => {
     const assetSources = createAssetSources(join(storageRoot(), 'uploads'))
     resources.defer(assetSources.dispose)
-    const runtime = { ...state, scope, assetSources }
+    const runtime = { ...state, scope, assetSources, ruleEdits: new RuleEditSession() }
     return {
       ...metaRoutes(runtime),
       ...instructionsRoutes(runtime),

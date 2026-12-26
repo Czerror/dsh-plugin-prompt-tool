@@ -104,7 +104,16 @@ export function applyRuleOrder(draft: RulesDraft, change: ModuleConfigOrderPatch
   entries: readonly ModuleConfigOrderEntry[]): boolean {
   if (draft.definitionRevision !== change.previousDefinitionRevision || !canSubmitRules(draft) || rulesDirty(draft)) return false
   const rank = new Map<string, number>()
-  for (const entry of entries) if (entry.moduleId === change.moduleId) rank.set(entry.configId, rank.size)
+  let previousSequence: number | undefined
+  for (const entry of entries) {
+    if (entry.moduleId !== change.moduleId) continue
+    if (entry.sequence === previousSequence) {
+      draft.settingsSaved(draft.revisions.settings, change.settingsRevision)
+      return false
+    }
+    previousSequence = entry.sequence
+    rank.set(entry.configId, rank.size)
+  }
   if (rank.size !== draft.saved.length || draft.saved.some(rule => !rank.has(rule.id))) return false
   draft.saved = draft.saved.toSorted((a, b) => rank.get(a.id)! - rank.get(b.id)!)
   draft.entries = draft.entries.toSorted((a, b) => (rank.get(a.previousId ?? a.value.id) ?? rank.size)

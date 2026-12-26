@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { basename } from 'node:path'
 import type { ModelDetection } from './models.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
-import { RuleEditSession } from '../host/module-edit-session.ts'
+import type { RuleEditSession } from '../host/module-edit-session.ts'
 import { editModuleVariables, readModuleVariables, type ModuleVariablesEdit, type ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
 import type { createAssetSources } from '../host/asset-sources.ts'
@@ -47,6 +47,7 @@ function createSerialQueue(): SerialQueue {
 export type BridgeRuntime = ReturnType<typeof createBridgeRuntime> & {
   readonly scope: Context
   readonly assetSources: ReturnType<typeof createAssetSources>
+  readonly ruleEdits: RuleEditSession
 }
 
 export function createBridgeRuntime(deps: BridgeDeps) {
@@ -114,7 +115,6 @@ export function createBridgeRuntime(deps: BridgeDeps) {
     deps,
     capabilityQueue: createSerialQueue(),
     moduleOrderQueue: createSerialQueue(),
-    ruleEdits: new RuleEditSession(),
     finishModuleChange,
     runOverridesChange,
     refreshModuleList,
