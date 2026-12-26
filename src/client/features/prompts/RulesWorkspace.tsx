@@ -32,6 +32,7 @@ import { InstructionCanvas, type CanvasInstructionFile } from './RuleCanvas.tsx'
 import { LAYER_LABEL_KEYS, translateLabel } from './prompt-config-policy.ts'
 import { RuleCard, RuleRetryActions } from './RuleCard.tsx'
 import { RuleBatchMenu } from './RuleBatchMenu.tsx'
+import { RuleList } from './RuleList.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import { useTemplateCreate } from './useTemplatePicker.tsx'
 import ui from '../../ui/controls.module.css'
@@ -150,7 +151,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const handledDiagnostic = useRef<RuleDiagnosticTarget>(undefined)
   ownersRef.current = owners
   const revisionKey = () => JSON.stringify(owners.map(owner => [owner.moduleId, owner.draft.revisions?.settings]))
-  const revisions = revisionKey()
+  const awaitingFirstRead = owners.some(({ draft }) => !draft.loaded && !draft.revisions && !draft.pending
+    && !draft.retryCreate && draft.retry !== 'read' && draft.busy !== 'save')
+  const revisions = awaitingFirstRead ? null : revisionKey()
   const [discard, setDiscard] = useState<string>()
   const readOnly = (id: string): boolean => !writableIds.has(id)
   const needsOrderBlock = (draft: ModuleRuleEditor['draft']): boolean =>
@@ -281,7 +284,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const selected = expanded === undefined ? undefined : rows.get(expanded)
   const selectedSources = selected && ruleNames.get(selected.entry.value.name || selected.entry.value.id)
   useEffect(() => {
-    if (moduleNavigation === undefined && expanded === undefined && entries[0]) select(entries[0].key)
+    if (moduleNavigation === undefined && expanded === undefined && entries[0] && (order.snapshot || order.error)) select(entries[0].key)
   })
   const list = useRef<HTMLUListElement>(null)
   const selectedButton = useRef<HTMLButtonElement>(null)
@@ -611,10 +614,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
     {props.createdHidden && <Button icon aria-label={t('rules.showCreated')} data-action-hint="" onClick={props.onShowCreated}><IconLocateOutlineRegular /></Button>}
-    {showList && <ul className={css.ruleList} ref={list} onScroll={event => {
-      browse.rulesScroll = event.currentTarget.scrollTop
-    }}>
-    {entries.map((row, index) => {
+    {showList && <RuleList entries={entries} selected={selected?.key} list={list} scrollTop={browse.rulesScroll ?? 0}
+      onScroll={top => { browse.rulesScroll = top }} renderRow={(row, index) => {
         const { entry, moduleId: id, key, draft, editor } = row
         const pendingWinner = draft.activationPending === entry.value.id && ruleFeedback(draft, editor, t).activationTarget === entry.value.id
         const selectableWinner = enabledIds.has(id) && entry.value.groupScope === 'cross-module'
@@ -637,7 +638,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleName || sources.size > 1)
         const ruleId = sources.get(id)! > 1 ? entry.value.id : undefined
         const label = ruleId ? `${name} · ${ruleId}` : name
-        return <li key={key} data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
+        return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length} data-even={index % 2 === 1 || undefined}
+          data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
           {heading && <div className={css.groupHeading}>{moduleName}</div>}
           <div className={css.ruleRow}>
             <button type="button" data-overflow-hint={label} aria-label={`${t('rules.editNamed', { name: label })} · ${id} · ${state}`} className={css.ruleChoice} ref={selected?.key === key ? selectedButton : undefined} aria-current={selected?.key === key || undefined}
@@ -671,8 +673,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             {moveButtons(row.identity, `${id} / ${name}`)}
           </div>
         </li>
-      })}
-    </ul>}
+      }} />}
     {empty && !showReturn && <div className={css.scopeFeedback}>
       <span>{t(noActive ? 'rules.noActive' : filtered ? 'rules.noMatch' : 'rules.noRules')}</span>
       {noActive ? <Button variant="outline" onClick={() => {

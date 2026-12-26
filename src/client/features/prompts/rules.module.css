@@ -442,8 +442,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .ruleList > li[data-group-start] { padding-block-start: 3px; border-block-start: 0.5px solid var(--pt-border); border-start-start-radius: 8px; border-start-end-radius: 8px; }
 .ruleList > li[data-group-end] { padding-block-end: 3px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
-.ruleList > li[data-group-end] + li { margin-block-start: 4px; }
-.ruleList > li:nth-child(n + 33):not([data-group-start]) { content-visibility: auto; contain-intrinsic-block-size: auto 32px; }
+.ruleList > li[data-group-start]:not(:first-child) { margin-block-start: 4px; }
+.ruleList > li[role=presentation] { padding: 0; border: 0; background: transparent; overflow-anchor: none; }
 .settingsGroup { min-inline-size: 0; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); }
 .groupHeading {
   min-inline-size: 0;
@@ -462,7 +462,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleRow, .moduleSettingsList .ruleChoice, .libraryItem, .inspectorNodeRow, .outlineLink {
   transition: var(--pt-row-transition);
 }
-.ruleList > :where(li:nth-child(even):not([data-group-start])) .ruleRow,
+.ruleList > :where(li[data-even]:not([data-group-start])) .ruleRow,
 .moduleSettingsList > :where(li:nth-child(even)) .ruleChoice,
 .libraryGroup > div > :where(.libraryItem:nth-child(even)),
 .inspectorNodeRow:where(:nth-child(even of .inspectorNodeRow)),

@@ -30,9 +30,12 @@ export function createModuleConfigOrderSession({ t, request }: ModuleConfigOrder
   let generation = 0
   let readPending = false
   const listeners = new Set<() => void>()
-  function commit(next: Partial<ModuleConfigOrderState>): void {
-    state = { ...state, ...next }
+  function publish(next: ModuleConfigOrderState): void {
+    state = next
     for (const listener of listeners) listener()
+  }
+  function commit(next: Partial<ModuleConfigOrderState>): void {
+    publish({ ...state, ...next })
   }
   async function drain(token: number, preserveError: boolean): Promise<boolean> {
     while (token === generation && readPending) {
@@ -56,15 +59,19 @@ export function createModuleConfigOrderSession({ t, request }: ModuleConfigOrder
     return false
   }
 
-  const load = async (moduleKey?: string, settings?: string, content?: number): Promise<boolean> => {
+  const load = async (moduleKey?: string, settings?: string | null, content?: number): Promise<boolean> => {
     if (moduleKey !== undefined) {
-      const version = JSON.stringify([settings, content])
-      if (moduleKey === enabled && revision === version) return !!state.snapshot
       if (moduleKey !== enabled) {
         generation++
         enabled = moduleKey
-        state = emptyState()
+        revision = undefined
+        readPending = false
+        if (settings === null) publish(emptyState())
+        else state = emptyState()
       }
+      if (settings === null) return false
+      const version = JSON.stringify([settings, content])
+      if (revision === version) return !!state.snapshot
       revision = version
     }
     readPending = true

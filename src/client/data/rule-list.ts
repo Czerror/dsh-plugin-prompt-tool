@@ -25,7 +25,7 @@ export function ruleModules(modules: readonly ModuleSummary[] = []) {
   }
 }
 
-interface RuleRow extends ModuleRuleEditor {
+export interface RuleRow extends ModuleRuleEditor {
   key: string
   identity: string
   entry: RuleEntry
