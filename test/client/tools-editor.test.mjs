@@ -18,7 +18,7 @@ import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
 
-async function editorBridge(context, { ids = ['example'], capabilityChanged, definition } = {}) {
+async function editorBridge(context, { ids = ['example'], capabilityChanged, schedulePublication, definition } = {}) {
   const { moduleRoot } = isolatedHome('pt-editor-')
   const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
   const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
@@ -29,7 +29,8 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, def
     restoreModuleRules(dir)
   }
   const { ctx, handlers } = makeHostContext({ effect: run => context.after(run()) })
-  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), capabilityChanged, moduleDirectory: subject => ids.includes(subject) ? join(moduleRoot, subject) : '' })
+  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), capabilityChanged, schedulePublication,
+    moduleDirectory: subject => ids.includes(subject) ? join(moduleRoot, subject) : '' })
   context.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
     const res = fakeRes()
     await handlers.get(path)(fakeReq({ raw: body, headers }), res)
@@ -94,17 +95,31 @@ test('全局变量提交使其他模块的干净副本更新，保留未提交�
 })
 
 test('已删除能力的发布失败可从共享工作台重试，无需再次删除', async context => {
+  const { createPublicationQueue } = await import('../../src/runtime/publication/queue.ts')
   let published = false
-  const id = await editorBridge(context, { capabilityChanged() { if (!published) throw Error('busy') } })
+  const queue = createPublicationQueue({
+    async publish() { if (!published) throw Error('busy') },
+    warn() {},
+  })
+  context.after(queue.dispose)
+  const id = await editorBridge(context, {
+    schedulePublication: queue.schedule,
+    capabilityChanged: (moduleId, revision) => revision ? queue.flushVersion(moduleId, revision) : queue.flush(moduleId),
+  })
   const owner = createPromptToolStore({ isConnected: () => false }, t)
   context.after(owner.dispose)
   await owner.getSnapshot().openWorkspace()
   const store = owner.getSnapshot()
   assert.equal((await store.removeModuleCapability(id, 'tool-git-bash')).ok, true)
+  await queue.settled()
+  assert.equal(queue.failures(id).length, 1)
   assert.ok(owner.getSnapshot().pendingCapabilityRemovals.has(id))
-  assert.deepEqual((await store.moduleActions.readCapabilities(id)).value.snapshot.modules, [])
+  const saved = (await store.moduleActions.readCapabilities(id)).value.snapshot
+  assert.deepEqual(saved.modules, [])
   published = true
   assert.equal((await owner.getSnapshot().retryModuleCapability(id)).publication.pending, false)
+  assert.deepEqual(queue.failures(id), [])
+  assert.equal((await store.moduleActions.readCapabilities(id)).value.snapshot.revision, saved.revision)
   assert.equal(owner.getSnapshot().pendingCapabilityRemovals.has(id), false)
 })
 

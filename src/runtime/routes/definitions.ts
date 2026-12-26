@@ -141,9 +141,12 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
           const result = action === 'remove'
             ? removeModuleCapability(dir, id.trim())
             : createModuleCapability(dir, { action, capabilityId: id.trim() })
-          const publication = result.changed
-            ? await runtime.schedulePublication(basename(dir), 'capability')
-            : published()
+          const moduleId = basename(dir)
+          const publish = runtime.deps.capabilityChanged
+          const publication = !result.changed ? published()
+            : action === 'remove' && publish
+              ? await runtime.finishModuleChange(() => publish(moduleId))
+              : await runtime.schedulePublication(moduleId, 'capability')
           tx.write(200, { ok: true, value: { ...result, ...publication } })
         } catch (error) {
           if (error instanceof ModuleWriteError && error.persisted) {
