@@ -1,5 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
+import { bridgeCall } from '../../src/client/data/bridge-client.ts'
+import { createModuleConfigOrderSession } from '../../src/client/data/use-module-config-order.ts'
+import { createPromptToolStore } from '../../src/client/data/use-prompt-tool-store.ts'
 import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
 import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
@@ -11,6 +17,189 @@ import { createMask } from '../../src/engine/actions/shared.ts'
 import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.ts'
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
+
+async function editorBridge(context, { ids = ['example'], capabilityChanged, schedulePublication, definition } = {}) {
+  const { moduleRoot } = isolatedHome('pt-editor-')
+  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  for (const id of ids) {
+    const dir = join(moduleRoot, id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['tool-git-bash'], ...definition }))
+    restoreModuleRules(dir)
+  }
+  const { ctx, handlers } = makeHostContext({ effect: run => context.after(run()) })
+  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), capabilityChanged, schedulePublication,
+    moduleDirectory: subject => ids.includes(subject) ? join(moduleRoot, subject) : '' })
+  context.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
+    const res = fakeRes()
+    await handlers.get(path)(fakeReq({ raw: body, headers }), res)
+    return new Response(res.body, { status: res.status })
+  })
+  return ids[0]
+}
+
+test('排序在旧读取期间收到失效后补读，冲突重读完成前阻止再次提交', async context => {
+  const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
+  const id = await editorBridge(context, { definition: { modules: ['rule-engine'], rules } })
+  assert.equal((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok, true)
+  const reverse = async () => {
+    const { revision, entries } = (await bridgeCall(t, 'moduleConfigOrder')).value
+    const next = entries.reverse().map(({ moduleId, configId }) => ({ moduleId, configId }))
+    assert.equal((await bridgeCall(t, 'moduleConfigOrder', { expectedRevision: revision, entries: next })).ok, true)
+  }
+  let hold = Promise.withResolvers()
+  const order = createModuleConfigOrderSession({ t, request: async body => {
+    const result = await bridgeCall(t, 'moduleConfigOrder', body)
+    if (!body) await hold.promise
+    return result
+  } })
+  context.after(order.dispose)
+  const first = order.load(id, 'before', 1)
+  await reverse()
+  void order.load(id, 'after', 1)
+  hold.resolve()
+  await first
+  assert.equal(order.state.snapshot.revision, (await bridgeCall(t, 'moduleConfigOrder')).value.revision)
+  await reverse()
+  hold = Promise.withResolvers()
+  const [target, source] = order.state.snapshot.entries
+  const saving = order.move(source, target)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(order.state.busy, true)
+  assert.equal(await order.move(source, target), false)
+  hold.resolve()
+  assert.equal(await saving, false)
+  assert.equal(order.state.busy, false)
+  assert.equal(order.state.snapshot.revision, (await bridgeCall(t, 'moduleConfigOrder')).value.revision)
+})
+
+test('改名后可直接移动规则，插入点变化仍拒绝旧排序', async context => {
+  const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
+  const id = await editorBridge(context, { definition: { modules: ['rule-engine'], rules } })
+  assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok)
+  const edit = async rule => {
+    const { definitionRevision, revisions } = (await bridgeCall(t, 'rules', { expectedModuleId: id }, id)).value
+    const result = await bridgeCall(t, 'rules', {
+      expectedModuleId: id, compactEdit: true, baseDefinitionRevision: definitionRevision,
+      expectedRevisions: { rules: { [rule.id]: revisions.rules[rule.id] } }, edits: [{ previousId: rule.id, rule }],
+    }, id)
+    assert.ok(result.ok, result.message)
+  }
+  const reverse = ({ revision, entries }) => bridgeCall(t, 'moduleConfigOrder', {
+    expectedRevision: revision, entries: entries.toReversed().map(({ moduleId, configId }) => ({ moduleId, configId })),
+  })
+  const order = (await bridgeCall(t, 'moduleConfigOrder')).value
+  await edit({ ...rules[0], name: 'renamed' })
+  const moved = await reverse(order)
+  assert.ok(moved.ok, moved.message)
+  assert.deepEqual(moved.value.entries.map(entry => entry.name), ['beta', 'renamed'])
+  await edit({ id: 'beta', then: [{ id: 'text', kind: 'inject-text', config: { text: 'beta', position: 'before-all' } }] })
+  assert.equal((await reverse(moved.value)).code, 'module-config-order-conflict')
+})
+
+test('移动优先占用邻位，越过首位时只交换双方序号并拒绝旧版本', async context => {
+  const ids = ['left', 'right']
+  const rules = ['first', 'last'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
+  await editorBridge(context, { ids, definition: { modules: ['rule-engine'], rules } })
+  for (const id of ids) assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok)
+  const read = async () => (await bridgeCall(t, 'moduleConfigOrder')).value
+  const initial = await read()
+  const [first, last, source, untouched] = initial.entries
+  const up = (expectedRevision, target) => bridgeCall(t, 'moduleConfigOrder', {
+    expectedRevision, move: [source, target].map(({ moduleId, configId }) => ({ moduleId, configId })),
+  })
+  const gap = await up(initial.revision, last)
+  assert.ok(gap.ok, gap.message)
+  const moved = { ...source, sequence: last.sequence - 1 }
+  assert.deepEqual(gap.value.moved, [moved])
+  assert.deepEqual(await read(), { revision: gap.value.revision, entries: [first, moved, last, untouched] })
+  assert.equal((await up(initial.revision, first)).code, 'module-config-order-conflict')
+  const swap = await up(gap.value.revision, first)
+  assert.ok(swap.ok, swap.message)
+  assert.equal(swap.value.changes.length, 2)
+  assert.deepEqual(await read(), { revision: swap.value.revision, entries: [
+    { ...source, sequence: first.sequence }, { ...first, sequence: moved.sequence }, last, untouched,
+  ] })
+})
+
+test('全局变量提交使其他模块的干净副本更新，保留未提交副本和冲突检查', async context => {
+  const ids = ['left', 'right', 'dirty']
+  await editorBridge(context, { ids })
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace()
+  const store = owner.getSnapshot()
+  for (const id of ids) store.setModuleVariablesScope(id, 'global')
+  await new Promise(resolve => setImmediate(resolve))
+  const row = value => [{ id: 1, name: 'shared', value }]
+  store.setModuleVariables('dirty', row('local'))
+  store.setModuleVariables('right', row('sent'))
+  assert.equal(await store.saveModuleVariables('right'), true)
+  context.after(store.openModuleVariables('left', 'global'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(store.moduleVariables('left').values, { shared: 'sent' })
+  assert.equal(await store.saveModuleVariables('dirty'), false)
+  assert.deepEqual(store.moduleVariables('dirty').values, { shared: 'local' })
+  assert.deepEqual((await bridgeCall(t, 'moduleVariables', { scope: 'global' }, 'left')).value.global, { shared: 'sent' })
+})
+
+test('已删除能力的发布失败可从共享工作台重试，无需再次删除', async context => {
+  const { createPublicationQueue } = await import('../../src/runtime/publication/queue.ts')
+  let published = false
+  const queue = createPublicationQueue({
+    async publish() { if (!published) throw Error('busy') },
+    warn() {},
+  })
+  context.after(queue.dispose)
+  const id = await editorBridge(context, {
+    schedulePublication: queue.schedule,
+    capabilityChanged: (moduleId, revision) => revision ? queue.flushVersion(moduleId, revision) : queue.flush(moduleId),
+  })
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace()
+  const store = owner.getSnapshot()
+  assert.equal((await store.removeModuleCapability(id, 'tool-git-bash')).ok, true)
+  await queue.settled()
+  assert.equal(queue.failures(id).length, 1)
+  assert.ok(owner.getSnapshot().pendingCapabilityRemovals.has(id))
+  const saved = (await store.moduleActions.readCapabilities(id)).value.snapshot
+  assert.deepEqual(saved.modules, [])
+  published = true
+  assert.equal((await owner.getSnapshot().retryModuleCapability(id)).publication.pending, false)
+  assert.deepEqual(queue.failures(id), [])
+  assert.equal((await store.moduleActions.readCapabilities(id)).value.snapshot.revision, saved.revision)
+  assert.equal(owner.getSnapshot().pendingCapabilityRemovals.has(id), false)
+})
+
+test('排队的参数只提交已确认字段，覆盖导入识别排队写入和后续草稿', async context => {
+  const id = await editorBridge(context)
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace()
+  const store = owner.getSnapshot()
+  context.after(store.openParams(id))
+  await new Promise(resolve => setImmediate(resolve))
+  const gate = Promise.withResolvers()
+  void store.enqueueRuleTask(() => gate.promise)
+  store.setModuleParam(id, 'gitBashEnabled', false)
+  const pending = store.persistParamOverrides(id, 'gitBashEnabled')
+  store.setModuleParam(id, 'gitBashEnabled', true)
+  assert.equal(poolDirty(store.editorDrafts, id), true)
+  store.setModuleParam(id, 'gitBashEnabled', false)
+  store.setModuleParam(id, 'gitBashExecutable', 'partial')
+  gate.resolve()
+  await pending
+  const result = await bridgeCall(t, 'paramOverrides', {}, id)
+  assert.deepEqual(result.value.overrides, { gitBashEnabled: false })
+  assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'partial')
+  assert.equal(poolDirty(store.editorDrafts, id), true)
+  assert.equal(poolDirty(store.editorDrafts, 'other'), false)
+  store.setModuleParam(id, 'gitBashExecutable', 'complete')
+  await store.persistParamOverrides(id, 'gitBashExecutable')
+  assert.equal(poolDirty(store.editorDrafts, id), false)
+})
 
 test('移除保留限制须解除依赖，空保留名单仍限权，移除后继续执行排除名单', () => {
   const action = { id: 'gate', kind: 'tool-visibility', allow: [], deny: ['read'], extension: 1 }
@@ -164,6 +353,21 @@ function harness(request) {
   return { draft, editor, calls, get declarations() { return declarations } }
 }
 
+test('工具改名临时重名及换序后，未完成的字段仍归原工具且阻止保存', async () => {
+  const { draft, editor, calls } = harness(() => ok([]))
+  editor.mutate([tool('a'), tool('ab')])
+  editor.fieldsFor(0).set('parameters', { source: '{}', text: '{', error: 'invalid' })
+  editor.fieldsFor(1).set('parameters', { source: '{}', text: '{}', error: '' })
+  editor.applyPatch(1, { id: 'a' })
+  editor.applyPatch(1, { id: 'abc' })
+  editor.mutate([...draft.tools].reverse())
+  assert.equal(editor.fieldsFor(1).get('parameters').text, '{')
+  assert.equal(await editor.save(), undefined)
+  assert.equal(calls.length, 0)
+  editor.mutate([draft.tools[0]])
+  assert.equal((await editor.save()).ok, true)
+})
+
 test('tools owner：读取落地草稿，迟到应答不落地也不改状态', async () => {
   const pending = []
   const h = harness(() => new Promise(resolve => pending.push(resolve)))
@@ -239,6 +443,29 @@ test('tools owner：发布重试只发 refreshOnly，不重写工具定义', asy
   assert.equal(result.ok, true)
   assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a', refreshOnly: true })
   assert.equal(h.draft.publicationPending, false)
+})
+
+test('工具保存冲突先重读并保留本地，确认采用磁盘版本后才允许新写入', async context => {
+  const id = await editorBridge(context)
+  const request = body => bridgeCall(t, 'customTools', { ...body, expectedModuleId: id }, id)
+  const original = tool('original', { description: 'sample', output: { schema: { type: 'object', additionalProperties: true } }, execute: { kind: 'shell', command: 'echo example' } })
+  const initial = await request({ customTools: [original] })
+  assert.ok(initial.ok, initial.message)
+  const draft = draftOf(id)
+  const editor = createToolsEditor(id, draft, { reader: { load: request }, request, isCurrent: () => true, changed() {} })
+  assert.ok(await editor.load(), draft.error)
+  editor.applyPatch(0, { description: 'mine' })
+  const other = { ...original, name: 'other' }
+  const changed = await request({ expectedRevision: draft.revision, customTools: [other] })
+  assert.ok(changed.ok, changed.message)
+  assert.equal((await editor.save()).code, 'custom-tools-conflict')
+  assert.equal(draft.tools[0].description, 'mine')
+  assert.deepEqual(draft.remote?.tools, [other])
+  assert.equal(await editor.save(), undefined)
+  editor.useRemote()
+  editor.applyPatch(0, { description: 'updated' })
+  assert.equal((await editor.save()).ok, true)
+  assert.deepEqual((await request()).value.customTools, [{ ...other, description: 'updated' }])
 })
 
 test('tools owner：保存与发布重试跨视图完成，读取与模板不抢提交序号', async () => {

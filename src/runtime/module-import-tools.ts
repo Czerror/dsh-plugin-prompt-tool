@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import type { ModuleToolHost } from './module-tool-target.ts'
-import { expandModuleSource, moduleImportPreview, installModulePackage } from '../host/module-package.ts'
+import { previewModuleSource, installModulePackage } from '../host/module-package.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
@@ -32,10 +32,9 @@ export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHos
     execute: async (args, exec) => {
       if (Object.keys(args).some(key => !IMPORT_TOOL_FIELDS.has(key))) throw new TypeError('模块导入包含未知字段')
       exec.signal.throwIfAborted()
-      const files = await expandModuleSource(args.files as AssetFile[])
-      exec.signal.throwIfAborted()
+      if (!Array.isArray(args.files)) throw new TypeError('导入文件必须是数组')
       const request = args as AssetImportRequest
-      const preview = moduleImportPreview(host.root, files, request)
+      const preview = await previewModuleSource(host.root, args.files as AssetFile[], request, exec.signal)
       if (!('prepared' in preview)) return { ...preview } as unknown as Record<string, ToolExecutionSuccess['value']>
       if (args.preview !== false) return {
         state: 'ready', summary: preview.summary, sourceDigest: preview.sourceDigest, previewRevision: preview.previewRevision,

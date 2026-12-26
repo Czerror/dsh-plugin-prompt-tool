@@ -20,7 +20,7 @@ export async function startRuleAgent(t, cwd) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   for (const service of [Llm, Sessions, MemorySessionDataService, Projections, SystemPrompt, Tools, native, Agents, Loop]) await ctx.plugin(service)
-  const sessionId = /** @type {Parameters<typeof ctx.agents.create>[0]['sessionId']} */ ('reload')
+  const sessionId = /** @type {import('@deepseek-ai/dsh-agent').CreateAgentOptions['sessionId']} */ ('reload')
   const { agent } = await ctx.agents.create({ sessionId, meta: { cwd }, agentOptions: { provider: 'local', model: 'selected-flash' } })
   /** @type {import('../../src/engine/rule-runtime.ts').RuleOutcomeReport[]} */
   const reports = []

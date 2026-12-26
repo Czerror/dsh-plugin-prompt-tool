@@ -1,10 +1,10 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
-import { isModuleId } from '../shared/module-ids.ts'
-import { assertModuleDirectory, assertModuleId, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
+import { isModuleId, suffixedModuleId } from '../shared/module-ids.ts'
+import { assertModuleDirectory, assertModuleId, createModuleStage, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
 import { findModuleDir, isEditableModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
@@ -13,8 +13,9 @@ import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
-import { assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
-import { failureReason, withModuleLock } from './module-write.ts'
+import { assertModuleDefinitionCurrent, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
+import { parseDefinition, projectSource, readDefinitionText } from './module-snapshot.ts'
+import { failureReason, revisionOf, withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
 
@@ -35,16 +36,23 @@ function blankModuleDefinition(targetId: string): Document<YAMLMap> {
   return doc
 }
 
-export function listModules(moduleRoot: string, deployment: ModuleDeployment): ModuleSummary[] {
+export function readModuleView(directory: string, deployment: ModuleDeployment) {
+  const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
+  const params = resolveModuleParams(spec)
+  const facts = resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))
+  return { spec, declaredKeys, hasRule, params, facts }
+}
+
+export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployment, activeDir?: string) {
+  const active = activeDir ? readModuleView(activeDir, deployment) : undefined
   const enabled = new Set(enabledModuleIds(moduleRoot, deployment.source))
-  return listModuleDirectoryPaths(moduleRoot).map((entry): ModuleSummary => {
+  const modules = listModuleDirectoryPaths(moduleRoot).map((entry): ModuleSummary => {
     const { id } = entry
     const base = { id, user: true, enabled: enabled.has(id) }
     if ('broken' in entry) return { ...base, name: id, renderable: false, broken: entry.broken }
     const directory = entry.dir
     try {
-      const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
-      const params = resolveModuleParams(spec)
+      const { spec, declaredKeys, hasRule, params, facts } = active && directory === activeDir ? active : readModuleView(directory, deployment)
       const modelRules = modelRequestRules(params)
       return {
         ...base,
@@ -52,7 +60,7 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
         renderable: Array.isArray(spec.modules) || Array.isArray(spec.capabilities) || (typeof spec.composition === 'string' && spec.composition.length > 0),
         ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
         ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
-        facts: moduleFactsView(resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))),
+        facts: moduleFactsView(facts),
         ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
         declares: declaredKeys,
       }
@@ -60,26 +68,44 @@ export function listModules(moduleRoot: string, deployment: ModuleDeployment): M
       return { ...base, name: id, renderable: false, broken: failureReason(error) }
     }
   }).sort((a, b) => a.id.localeCompare(b.id))
+  return { modules, active }
 }
 
-export function listBuiltinTemplates(): Array<{ id: string; name: string }> {
-  try {
-    return readdirSync(packageModulesDir(), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .flatMap((entry) => {
-        const dir = join(packageModulesDir(), entry.name)
-        try {
-          const { source } = loadModuleDefinition(dir)
-          return [{ id: entry.name, name: source.name as string }]
-        } catch {
-          return []
+export function createBuiltinTemplateReader() {
+  const names = new Map<string, { revision: string; name: string }>()
+  return () => {
+    const root = packageModulesDir()
+    let entries
+    try {
+      entries = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory())
+    } catch {
+      names.clear()
+      return []
+    }
+    const result: Array<{ id: string; name: string }> = []
+    const present = new Set(entries.map(entry => entry.name))
+    for (const id of names.keys()) if (!present.has(id)) names.delete(id)
+    for (const id of present) {
+      try {
+        const { dir, text } = readDefinitionText(join(root, id))
+        const revision = revisionOf(text)
+        const previous = names.get(id)
+        if (previous?.revision === revision) {
+          result.push({ id, name: previous.name })
+          continue
         }
-      })
-      .sort((a, b) => a.id.localeCompare(b.id))
-  } catch {
-    return []
+        const { source } = projectSource(dir, parseDefinition(text).toJS(), {}, false)
+        const name = typeof source.name === 'string' ? source.name : id
+        if (previous || names.size < 32) names.set(id, { revision, name })
+        result.push({ id, name })
+      } catch {
+        names.delete(id)
+      }
+    }
+    return result.sort((a, b) => a.id.localeCompare(b.id))
   }
 }
+
 function restoreModuleDefinition(root: string, id: string): void {
   withModuleLock(root, id, () => {
     const dir = assertModuleDirectory(root, id)
@@ -88,7 +114,7 @@ function restoreModuleDefinition(root: string, id: string): void {
     const identity = moduleDirectoryIdentity(dir)
     const snapshot = loadValidatedModuleDefinition(dir)
     const definition = serializeModuleDefinition(snapshot)
-    const stage = mkdtempSync(join(dir, '.module-definition-'))
+    const stage = createModuleStage(dir, '.module-definition-')
     try {
       const candidate = join(stage, MODULE_DEFINITION_FILE)
       writeFileSync(candidate, definition.text, 'utf8')
@@ -148,7 +174,7 @@ function nextModuleDirId(id: string, root: string, autoSuffix: boolean): { ok: t
   if (free(id)) return { ok: true, id }
   if (!autoSuffix) return { ok: false, message: `用户目录已存在同名预设 ${id}，请先删除再新建` }
   for (let suffix = 2; ; suffix++) {
-    const candidate = `${id}-${suffix}`
+    const candidate = suffixedModuleId(id, `-${suffix}`)
     if (free(candidate)) return { ok: true, id: candidate }
   }
 }
@@ -202,11 +228,9 @@ export function duplicateUserModule(id: string, moduleRoot = userModulesDir(), w
     assertModuleId(id)
     const root = resolve(moduleRoot)
     const source = assertModuleDirectory(root, id)
-    let targetId = `${id}-copy`
-    let target = join(root, targetId)
-    for (let suffix = 2; modulePathExists(target); suffix++) {
-      targetId = `${id}-copy${suffix}`
-      target = join(root, targetId)
+    let targetId = suffixedModuleId(id, '-copy')
+    for (let suffix = 2; modulePathExists(join(root, targetId)); suffix++) {
+      targetId = suffixedModuleId(id, `-copy${suffix}`)
     }
     copyModuleDirectory(source, root, targetId, warn)
     return { ok: true, id: targetId }

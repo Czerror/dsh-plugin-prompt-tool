@@ -1,6 +1,6 @@
 import type { ModuleFacts } from '../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
-import { isModuleId } from '../../shared/module-ids.ts'
+import { isWorkbenchModuleId } from '../../shared/module-ids.ts'
 
 export const paramDraftKey = (owner: string, param: string): string => `${owner}:param:${param}`
 
@@ -24,7 +24,7 @@ export const canEditModule = (
 ): boolean => moduleFactsOf(modules, moduleId)?.editable === true
 
 const isWritableTargetModule = (module: ModuleSummary): boolean =>
-  isModuleId(module.id) && module.user === true && module.renderable !== false && module.broken === undefined
+  isWorkbenchModuleId(module.id) && module.user === true && module.renderable !== false && module.broken === undefined
   && module.facts?.editable === true
 
 export const writableModuleTargets = (modules: readonly ModuleSummary[] | undefined): ModuleSummary[] =>

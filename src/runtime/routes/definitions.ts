@@ -1,3 +1,4 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import { basename } from 'node:path'
 import { legacyToolRows } from '../../host/module-capability-compat.ts'
 import { ruleValueRevision, withModuleDefinition } from '../../host/module-slices.ts'
@@ -5,7 +6,6 @@ import { loadModuleSpec } from '../../host/module-spec.ts'
 import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
 import { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } from '../../host/module-capabilities.ts'
 import { validateCustomTools } from '../../host/custom-tools.ts'
-import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { moduleCapability } from '../../shared/capabilities/module-configuration.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
@@ -23,21 +23,21 @@ function declaredCapabilityIds(dir: string): string[] {
 }
 
 type DefinitionsRuntime = Pick<BridgeRuntime,
-  'deps' | 'register' | 'gate' | 'capabilityQueue' | 'finishModuleChange' | 'runOverridesChange' | 'schedulePublication'>
+  'deps' | 'capabilityQueue' | 'finishModuleChange' | 'runOverridesChange' | 'schedulePublication'>
 
-export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.customTools, { handle: async (tx) => {
+export function definitionsRoutes(runtime: DefinitionsRuntime) {
+  return {
+    customTools: async (tx) => {
       const record = tx.record
       const writing = record.customTools !== undefined || record.refreshOnly === true
-      const dir = runtime.gate(tx, 'customTools').inspect(writing)
+      const dir = tx.module.inspect(writing)
       if (dir === undefined) return
       if (record.refreshOnly === true) {
         if (record.customTools !== undefined) {
           tx.write(400, { ok: false, code: 'custom-tools-invalid', message: 'refreshOnly 不能与 customTools 写入混用' })
           return
         }
-        if (runtime.gate(tx, 'customTools').authorize() === undefined) return
+        if (tx.module.authorize() === undefined) return
         let snapshot: ReturnType<typeof toolsSnapshot>
         try {
           snapshot = toolsSnapshot(loadModuleSpec(dir).customTools)
@@ -70,7 +70,7 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           tx.write(400, { ok: false, code: 'custom-tools-invalid', message: errors.join('; ') })
           return
         }
-        if (runtime.gate(tx, 'customTools').authorize() === undefined) return
+        if (tx.module.authorize() === undefined) return
         withModuleDefinition(dir, (doc, source) => {
           if (record.expectedRevision === undefined ? source.customTools !== undefined
             : record.expectedRevision !== ruleValueRevision(source.customTools ?? [])) {
@@ -95,11 +95,11 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           message: `自定义工具保存失败：${message}`,
         })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleCapability, { handle: async (tx) => {
+    },
+    moduleCapability: async (tx) => {
       const body = tx.record
       const action = body.action
-      const gate = runtime.gate(tx, 'moduleCapability')
+      const gate = tx.module
       const writing = action !== undefined || body.refreshOnly === true
       const dir = gate.inspect(writing)
       if (dir === undefined) return
@@ -141,9 +141,12 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
           const result = action === 'remove'
             ? removeModuleCapability(dir, id.trim())
             : createModuleCapability(dir, { action, capabilityId: id.trim() })
-          const publication = result.changed
-            ? await runtime.schedulePublication(basename(dir), 'capability')
-            : published()
+          const moduleId = basename(dir)
+          const publish = runtime.deps.capabilityChanged
+          const publication = !result.changed ? published()
+            : action === 'remove' && publish
+              ? await runtime.finishModuleChange(() => publish(moduleId))
+              : await runtime.schedulePublication(moduleId, 'capability')
           tx.write(200, { ok: true, value: { ...result, ...publication } })
         } catch (error) {
           if (error instanceof ModuleWriteError && error.persisted) {
@@ -157,6 +160,6 @@ export function registerDefinitions(runtime: DefinitionsRuntime): Array<() => vo
         }
       })
       await run
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

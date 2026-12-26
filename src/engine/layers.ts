@@ -498,7 +498,7 @@ export function createTurnStopBudget() {
   }
 }
 
-function wireTurnStops(ctx: Context, configs: PromptConfig[], warnOnce: WarnOnce, on: On, turnStopBudgets?: Budgets) {
+function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turnStopBudgets?: Budgets) {
   const disposers: Release[] = []
   if (configs.length === 0) return disposers
   const budgets: Budgets = turnStopBudgets ?? new Map()
@@ -550,13 +550,12 @@ function mainSessionForChild(ctx: Context, id: SessionId) {
   }
 }
 
-function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On) {
-  const disposers: Release[] = []
+function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On, keep: Keep) {
   const startConfigs = configs.filter((config) => config.layer === 'subagent-start')
   const endConfigs = configs.filter((config) => config.layer === 'subagent-end')
   const runs = new Map<string, {id: string; mainId?: SessionId; agent?: Agent; session: Agent['session']; model?: string}>()
   if (endConfigs.length > 0) {
-    disposers.push(ctx.on('subagent/start', (info) => {
+    const stop = ctx.on('subagent/start', (info) => {
       if (typeof info?.runId !== 'string' || typeof info?.id !== 'string') return
       const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info.id)
       const session = child?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info.id)
@@ -564,13 +563,11 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       const mainId = mainSessionForChild(ctx, info.id)
       if (runs.size >= MAX_TRACKED_SESSIONS) runs.delete(runs.keys().next().value!)
       runs.set(info.runId, { id: info.id, mainId, agent: child, session, model: modelOf(info, child) })
-    }))
-    const clearRuns = () => runs.clear()
-    disposers.push(clearRuns)
-    ctx.effect?.(() => clearRuns)
+    })
+    keep(() => { stop(); runs.clear() }, `${name}: track subagent runs`)
   }
   if (startConfigs.length > 0) {
-    disposers.push(on('subagent/start', (info, _next, invocation) => {
+    on('subagent/start', (info, _next, invocation) => {
       try {
         const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
         if (child === undefined) return
@@ -587,10 +584,10 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       } catch (error) {
         warnOnce(`${name}: subagent-start failed: ${String(error instanceof Error ? error.message : error)}`)
       }
-    }))
+    })
   }
   if (endConfigs.length > 0) {
-    disposers.push(on('subagent/end', (info, _next, invocation) => {
+    on('subagent/end', (info, _next, invocation) => {
       try {
         const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
         const recorded = runs.get(info?.runId)
@@ -618,7 +615,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (text.length === 0) continue
           let delivered = subagentEndDeliveries.get(main.session)
           if (delivered === undefined) { delivered = new Map(); subagentEndDeliveries.set(main.session, delivered) }
-          const key = `${info.runId}:${config.id}`
+          const key = JSON.stringify([info.runId, config.sourceModuleId, config.id])
           if (delivered.has(key)) continue
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value!)
           delivered.set(key, true)
@@ -627,9 +624,8 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       } catch (error) {
         warnOnce(`${name}: subagent-end failed: ${String(error instanceof Error ? error.message : error)}`)
       }
-    }))
+    })
   }
-  return disposers
 }
 
 function orderedEntry(name: string, config: PromptConfig) {
@@ -642,12 +638,16 @@ function orderedNamesOf(entries: OrderEntry[]) {
     .map((entry) => entry.name))]
 }
 
-function registerDeliveryOrder(ctx: Context, keep: Keep, collection: 'contexts', names: string[] | (() => string[])) {
-  if (typeof names !== 'function' && names.length < 2) return
-  keep(ctx.on('system-prompt/assemble', async (assembly, context, next) => {
-    const rank = new Map((typeof names === 'function' ? names() : names).map((entryName, index) => [entryName, index]))
+function orderedRanks(entries: OrderEntry[]) {
+  return new Map(orderedNamesOf(entries).map((name, index) => [name, index]))
+}
+
+function registerDeliveryOrder(ctx: Context, keep: Keep, ranks: () => ReadonlyMap<string, number>) {
+  keep(ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+    const rank = ranks()
     const result = await next()
-    const list = result?.[collection]
+    if (rank.size < 2) return result
+    const list = result?.contexts
     if (!Array.isArray(list)) return result
     const slots: number[] = []
     for (let index = 0; index < list.length; index++) {
@@ -658,8 +658,21 @@ function registerDeliveryOrder(ctx: Context, keep: Keep, collection: 'contexts',
     if (slots.every((slot, index) => list[slot] === ordered[index])) return result
     const nextList = [...list]
     slots.forEach((slot, index) => { nextList[slot] = ordered[index]! })
-    return { ...result, [collection]: nextList }
-  }, { prepend: true }), `${name}: ${collection} order`)
+    return { ...result, contexts: nextList }
+  }, { prepend: true }), `${name}: contexts order`)
+}
+
+function splitText(configs: PromptConfig[]) {
+  const conditional: PromptConfig[] = []
+  const regular: PromptConfig[] = []
+  for (const config of configs) {
+    const dynamic = (config.layer === 'system-section' || config.layer === 'runtime-context')
+      && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
+        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
+    if (dynamic) conditional.push(config)
+    else regular.push(config)
+  }
+  return { conditional, regular }
 }
 
 export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: WarnOnce, options: Options = {}) {
@@ -689,15 +702,12 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
   try {
     const ordered = options.ordered ?? { sections: [], contexts: [] }
     const registry = registerOfficialVariables(ctx, configs.filter((config) => config.layer === 'system-section' || config.layer === 'runtime-context'), warnOnce, keep, options.sharedVariables)
-    const conditional = configs.filter(config => ['system-section', 'runtime-context'].includes(config.layer)
-      && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
-        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true))
-    const regular = configs.filter(config => !conditional.includes(config))
+    const { conditional, regular } = splitText(configs)
     wireSystemSections(ctx, regular.filter((config) => config.layer === 'system-section'), registry, warnOnce, keep, ordered, options.sourceError)
     wireRuntimeContexts(ctx, regular.filter((config) => config.layer === 'runtime-context'), registry, warnOnce, keep, on, ordered, options.sourceError)
     wireRuleTextContributions(ctx, conditional, registry, warnOnce, keep, on, ordered, options.sourceError)
-    wireTurnStops(ctx, configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
-    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on)
+    wireTurnStops(configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
+    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on, keep)
     if (options.deliveryOrder !== false) {
       const names = orderedNamesOf(ordered.sections)
       if (names.length > 1) {
@@ -705,7 +715,8 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
         sections.bind()
         keep(() => sections.dispose(), `${name}: sections order`)
       }
-      registerDeliveryOrder(ctx, keep, 'contexts', orderedNamesOf(ordered.contexts))
+      const ranks = orderedRanks(ordered.contexts)
+      if (ranks.size > 1) registerDeliveryOrder(ctx, keep, () => ranks)
     }
     return dispose
   } catch (error) {
@@ -717,12 +728,13 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
 export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Options = {}) {
   let records: ReturnType<typeof mount>[] = []
   let sectionNames: string[] = []
+  let contextRanks = new Map<string, number>()
   let active = true
   const listeners: Release[] = []
   const sharedVariables: Shared = { bindings: new Map(), usedNames: new Set() }
   const keep: Keep = release => { listeners.push(release); return release }
   try {
-    registerDeliveryOrder(ctx, keep, 'contexts', () => orderedNamesOf(records.flatMap(record => record.ordered.contexts)))
+    registerDeliveryOrder(ctx, keep, () => contextRanks)
   } catch (error) {
     for (const release of listeners.reverse()) release()
     throw error
@@ -730,11 +742,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
   const groupsOf = (configs: PromptConfig[]) => {
     const groups: PromptConfig[][] = []
     for (const layer of ['system-section', 'runtime-context']) {
-      const selected = configs.filter(config => config.layer === layer)
-      const conditional = selected.filter(config => typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
-        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
-      const conditionalSet = new Set(conditional)
-      const regular = selected.filter(config => !conditionalSet.has(config))
+      const { conditional, regular } = splitText(configs.filter(config => config.layer === layer))
       groups.push(...textLayerGroups(conditional))
       if (layer === 'system-section') groups.push(...textLayerGroups(regular))
       else {
@@ -786,6 +794,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
           return record
         })
         sectionNames = orderedNamesOf(records.flatMap(record => record.ordered.sections))
+        contextRanks = orderedRanks(records.flatMap(record => record.ordered.contexts))
       } catch (error) {
         for (const record of created.reverse()) record.dispose()
         const old = records

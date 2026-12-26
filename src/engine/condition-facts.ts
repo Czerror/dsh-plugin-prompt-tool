@@ -26,10 +26,10 @@ export function toolArgsText(args: unknown) {
   }
 }
 
-export function isConversationMessage(message: unknown) {
+export function isConversationMessage(message: unknown, role = 'user') {
   if (message === null || typeof message !== 'object') return false
   if (!('source' in message) || !record(message.source)) return true
-  return message.source.plugin === undefined && (message.source.kind === undefined || message.source.kind === 'user')
+  return message.source.plugin === undefined && (message.source.kind === undefined || message.source.kind === (role === 'assistant' ? 'model' : 'user'))
 }
 
 export function userMessagesText(messages: unknown) {
@@ -44,7 +44,10 @@ export function userMessagesText(messages: unknown) {
 export function lastAssistantText(session?: ObservedSession) {
   const events = currentEvents(session)
   for (let index = events.length - 1; index >= 0; index -= 1) {
-    if (events[index]?.type === 'assistant/message') return extractText(events[index]!.data)
+    const event = events[index]!
+    if (event.type !== 'assistant/message') continue
+    const message = event.data.message ?? event.data
+    return extractText({ content: message.content?.filter(block => !record(block) || block.type === undefined || block.type === 'text') })
   }
   return ''
 }

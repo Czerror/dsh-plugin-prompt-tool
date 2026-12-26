@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isolatedHome } from '../fixtures/host-harness.mjs'
+import { fakeReq, fakeRes, handlerTable, isolatedHome } from '../fixtures/host-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
@@ -10,7 +10,7 @@ import { createTemplateRuleWriter } from '../../src/client/data/template-rule-wr
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
 import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.ts'
-import { planRuleBatch, ruleBatchProgress } from '../../src/client/data/rule-batch.ts'
+import { planRuleBatch, ruleBatchProgress, submitRuleBatch } from '../../src/client/data/rule-batch.ts'
 import { acceptPublication } from '../../src/client/data/resource-track.ts'
 import { getEngineMeta } from '../../src/engine/schema.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
@@ -56,6 +56,80 @@ function harness(request, enqueue = async (_moduleId, task) => task()) {
   })
   return { draft, editor, calls, switchModule: () => { current = false } }
 }
+
+test('多模块读取限制并发，切走后跳过队列中的旧目标，失败释放读取名额', async () => {
+  const drafts = createWorkspaceDrafts(), gate = Promise.withResolvers()
+  let visible = true
+  let initial = true
+  const calls = []
+  const editors = ['first', 'second', 'leaving', 'last'].map(id => createRuleEditor(id, getRulesDraft(drafts, id), {
+    t: translate, isCurrent: () => id !== 'leaving' || visible, changed() {},
+    request: async () => {
+      if (initial) return { ok: true, value: snapshot([alpha], 'old') }
+      calls.push(id)
+      await gate.promise
+      if (id === 'first') throw new Error('read interrupted')
+      return { ok: true, value: snapshot() }
+    },
+  }))
+  assert.ok(await editors[2].load())
+  initial = false
+  const pending = editors.map(editor => editor.load(true))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['first', 'second'])
+  visible = false
+  gate.resolve()
+  assert.deepEqual(await Promise.all(pending), [false, true, false, true])
+  assert.deepEqual(calls, ['first', 'second', 'last'])
+  visible = true
+  assert.ok(await editors[2].load())
+  assert.equal(drafts.rules.get('leaving').revisions.settings, 'baseline')
+})
+
+test('单条保存沿用编辑快照，重读校准其他正文，发布重试拒绝过期回执', async t => {
+  const { mountSettingsRoutes } = await import('../../src/runtime/settings-bridge.ts')
+  const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+  const { restoreModuleRules, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
+  const dir = join(isolatedHome('pt-rule-snapshot-').moduleRoot, 'module-a')
+  const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'message', kind: 'inject-text', config: { text: id } }] }))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', modules: [], rules }))
+  restoreModuleRules(dir)
+  const { handlers, register } = handlerTable()
+  const state = createBridgeRuntime({ moduleDirectory: () => dir })
+  const mount = () => mountSettingsRoutes({ webServer: { register } }, state)
+  let unmount = mount()
+  t.after(() => unmount())
+  const send = async body => {
+    const response = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules)(
+      fakeReq({ headers: { 'x-module-id': 'module-a' }, body }), response)
+    return JSON.parse(response.body)
+  }
+  const { draft, editor } = harness(send)
+  assert.ok(await editor.load())
+  const save = async (index, name) => {
+    const { key, value } = draft.entries[index]
+    editor.patch(key, { ...value, name })
+    assert.ok(await editor.submitRule(key))
+  }
+  await save(0, 'first')
+  await save(1, 'second')
+  assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+  writeFileSync(join(dir, 'rules', 'beta.yml'), JSON.stringify({ ...rules[1], name: 'external' }))
+  await save(0, 'third')
+  const retry = await send({ expectedModuleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: draft.definitionRevision })
+  assert.equal(retry.code, 'rules-conflict')
+  assert.ok(await editor.load(true))
+  assert.deepEqual(draft.saved.map(rule => rule.name), ['third', 'external'])
+  assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+  unmount()
+  writeFileSync(join(dir, 'rules', 'beta.yml'), JSON.stringify({ ...rules[1], name: 'between mounts' }))
+  unmount = mount()
+  await save(0, 'after remount')
+  assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+})
 
 test('rules bridge: moving commits the module once, rejects incomplete input and preserves in-flight edits', async () => {
   const branch = { if: { scope: { audience: 'main' } }, then: [alpha.then[0]], else: [beta.then[0]] }
@@ -153,6 +227,8 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
   const [winner, disabled] = h.draft.entries
   h.editor.patch(disabled.key, { ...disabled.value, enabled: true })
   assert.equal(await h.editor.submitRule(disabled.key, { activateRuleId: beta.id }), false)
+  assert.equal(await h.editor.submitRule(disabled.key), false)
+  assert.equal(h.calls.length, 2, '切换规则时不能用普通保存取代被拒的互斥选择')
   h.editor.patch(disabled.key, disabled.value)
   assert.equal(await h.editor.submitRule(disabled.key), true)
   assert.equal(h.draft.error, undefined)
@@ -174,6 +250,85 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
   assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a' })
   await h.editor.retry()
   assert.deepEqual(h.calls.at(-1).edits.map(edit => edit.previousId), [beta.id])
+})
+
+test('列表选择停用的互斥赢家被拒后，重试不提交其他规则的新草稿', async () => {
+  const winner = { ...alpha, groupScope: 'cross-module' }
+  const replies = [
+    { ok: true, value: snapshot([{ ...winner, enabled: false }, beta]) },
+    { ok: false, code: 'rules-invalid' },
+    { ok: true, value: snapshot([winner, beta], 'saved') },
+  ]
+  const { editor, draft, calls } = harness(() => replies.shift())
+  await editor.load()
+  const [target, other] = draft.entries
+  editor.patch(target.key, winner)
+  assert.equal(await editor.submit({ activateRuleId: winner.id }), false)
+  editor.patch(other.key, { ...beta, name: 'later' })
+  assert.ok(await editor.retry())
+  assert.deepEqual(calls[2].edits.map(edit => edit.previousId), [winner.id])
+  assert.equal(calls[2].activateRuleId, winner.id)
+  assert.equal(draft.entries[1].value.name, 'later')
+  assert.ok(rulesDirty(draft, other.key))
+
+  for (const rules of [[{ ...winner, enabled: false }, beta], [beta]]) {
+    const responses = [
+      { ok: true, value: snapshot([winner, beta]) },
+      { ok: false, code: 'rules-conflict' },
+      { ok: true, value: snapshot(rules, 'remote') },
+    ]
+    const h = harness(() => responses.shift())
+    await h.editor.load()
+    assert.equal(await h.editor.submitRule(h.draft.entries[0].key, { activateRuleId: winner.id }), false)
+    assert.deepEqual(h.calls[1].edits, [])
+    assert.ok(await h.editor.retry())
+    assert.deepEqual(h.calls.slice(2), [{ expectedModuleId: 'module-a' }])
+    assert.equal(h.draft.error, undefined, '重读确认赢家停用或删除后不再提示重试')
+    assert.equal(h.draft.retrySave, undefined)
+  }
+})
+
+test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选且不重放正文', async () => {
+  const winner = { ...alpha, groupScope: 'cross-module' }
+  const renamed = { ...beta, name: 'later' }
+  const revision = 'b'.repeat(64)
+  const replies = [
+    { ok: true, value: snapshot([{ ...winner, enabled: false }, beta]) },
+    { ok: true, value: { ...snapshot([winner, beta], 'saved'), persisted: true, activationPending: winner.id, publicationPending: true } },
+    { ok: true, value: { rule: renamed, meta, persisted: true, ruleRevision: revision, definitionRevision: revision,
+      settingsRevision: revision, variablesRevision: revision } },
+    { ok: true, value: snapshot([winner, renamed], revision) },
+    { ok: false, code: 'rules-invalid' },
+    { ok: true, value: snapshot([renamed], 'deleted') },
+  ]
+  const { editor, draft, calls } = harness(() => replies.shift())
+  await editor.load()
+  const [target, other] = draft.entries
+  editor.patch(target.key, winner)
+  assert.equal(await editor.submitRule(target.key, { activateRuleId: winner.id }), false)
+  editor.patch(other.key, renamed)
+  assert.ok(await editor.submitRule(other.key))
+  assert.equal(calls[2].compactEdit, true)
+  assert.equal(draft.activationPending, winner.id)
+  draft.fields.set(target.key + ':id', { source: winner.id, text: '', error: 'blank' })
+  assert.equal(await editor.retry(), false, '补选仍校验赢家自身输入')
+  draft.fields.delete(target.key + ':id')
+  editor.patch(other.key, { ...renamed, name: 'local' })
+  draft.fields.set(other.key + ':id', { source: beta.id, text: '', error: 'blank' })
+  editor.setComposing(other.key, true)
+  assert.equal(await editor.submit({ target: new Set([target.key]) }), false, '批量提交仍须通过字段校验')
+  assert.ok(await editor.retry())
+  assert.deepEqual(calls[3], { expectedModuleId: 'module-a', expectedRevisions: { settings: revision, rules: {} }, edits: [], activateRuleId: winner.id })
+  assert.equal(draft.activationPending, undefined)
+  assert.equal(draft.fields.get(other.key + ':id').text, '')
+  assert.equal(draft.entries[1].value.name, 'local')
+  assert.deepEqual(draft.saved[1], renamed)
+  editor.setComposing(other.key, false)
+
+  assert.equal(await editor.submitRule(target.key, { activateRuleId: winner.id }), false)
+  editor.remove(target.key)
+  assert.ok(await editor.submitRule(target.key))
+  assert.equal(draft.error, undefined, '删除成功后不再提示启用已删除的赢家')
 })
 
 test('lost save receipt is reconciled by reading the original module and preserves later input', async () => {
@@ -388,16 +543,21 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   const { editor, draft } = harness(request)
   assert.equal(await editor.load(), true)
   const [first, second, other] = draft.entries
-  const target = new Set([first.key, second.key])
-  const owners = [{ moduleId: 'module-a', draft }]
-  const receipt = { enabled: false, total: 2, members: new Map([['module-a', { keys: target }]]) }
+  const owners = [{ moduleId: 'module-a', draft, editor }]
+  const visible = new Map([['module-a', new Set([first.key, second.key])]])
+  const plan = planRuleBatch(owners, visible, [{ id: 'module-a', enabled: true, facts: { editable: true } }])
   const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
     edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
   rename('concurrent')
   editor.patch(other.key, { ...other.value, name: 'unsubmitted' })
-  editor.setEnabled(target, false)
-  assert.equal(await editor.submit({ target }), false)
+  let submission
+  const submit = editor.submit
+  editor.submit = options => (submission = submit(options))
+  const receipt = submitRuleBatch(owners, plan, 'disable')
+  assert.equal(ruleBatchProgress(receipt, owners).busy, true)
+  assert.equal(await submission, false)
   assert.equal(draft.errorCode, 'rules-conflict')
+  assert.equal(ruleBatchProgress(receipt, owners).clean, false)
   assert.equal(await editor.retry(), false)
   assert.equal(readModuleRules(dir).rules[0].name, 'concurrent')
   rename()

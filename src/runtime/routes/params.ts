@@ -1,25 +1,39 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import { basename, dirname } from 'node:path'
 import { PARAM_KEYS } from '../../config.ts'
 import { readGlobalLayerSettingsSafe, writeGlobalLayerSettings } from '../../host/config-store.ts'
+import { readModuleView } from '../../host/module-catalog.ts'
+import { effectiveModuleParams } from '../../host/module-params.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { saveModuleParams } from '../../host/write-module.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
 import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
-import { BRIDGE_ENDPOINTS } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type ParamsRuntime = Pick<BridgeRuntime,
-  'register' | 'gate' | 'runOverridesChange' | 'schedulePublication' | 'readParamOverrides' | 'readParamEffective' | 'variableView' | 'saveVariables' | 'refreshVariables'>
+  'runOverridesChange' | 'schedulePublication' | 'variableView' | 'saveVariables' | 'refreshVariables'>
 
-export function registerParams(runtime: ParamsRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.paramOverrides, { handle: async (tx) => {
+export function localOverrides(params: Record<string, unknown> = {}) {
+  return Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key)))
+}
+
+function readParameters(dir: string) {
+  const deployment = readGlobalLayerSettingsSafe(userModulesDir())
+  if (!dir) return { overrides: deployment.params }
+  const { spec, params, facts } = readModuleView(dir, deployment)
+  const effective = Object.fromEntries(Object.entries(effectiveModuleParams(params, facts)).filter(([key]) => PARAM_KEYS.has(key)))
+  return { overrides: localOverrides(spec.params), effective }
+}
+
+export function paramsRoutes(runtime: ParamsRuntime) {
+  return {
+    paramOverrides: async (tx) => {
       const record = tx.record
-      const dir = runtime.gate(tx, 'paramOverrides').inspect(record.overrides !== undefined)
+      const dir = tx.module.inspect(record.overrides !== undefined)
       if (dir === undefined) return
       const global = dir.length === 0
       const moduleRoot = dirname(dir)
@@ -37,9 +51,9 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'refreshOnly 不能与参数写入混用' })
           return
         }
-        if (!global && runtime.gate(tx, 'paramOverrides').authorize() === undefined) return
+        if (!global && tx.module.authorize() === undefined) return
         const publication = await runtime.runOverridesChange(global ? undefined : basename(dir))
-        const overrides = global ? readGlobalLayerSettingsSafe(userModulesDir()).params : runtime.readParamOverrides(dir)
+        const { overrides } = readParameters(dir)
         tx.write(200, { ok: true, value: { overrides, ...publication } })
         return
       }
@@ -48,7 +62,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'rebuild requires overrides or promptConfigs' })
           return
         }
-        tx.write(200, { ok: true, value: { overrides: global ? readGlobalLayerSettingsSafe(userModulesDir()).params : runtime.readParamOverrides(dir), ...(global ? {} : { effective: runtime.readParamEffective(dir) }) } })
+        tx.write(200, { ok: true, value: readParameters(dir) })
         return
       }
       const rawOverrides = record.overrides
@@ -56,7 +70,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'overrides must be an object' })
         return
       }
-      if (!global && runtime.gate(tx, 'paramOverrides').authorize() === undefined) return
+      if (!global && tx.module.authorize() === undefined) return
       const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
       if (unknownKeys.length > 0) {
         tx.write(400, {
@@ -94,10 +108,10 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         const message = failureReason(error)
         tx.write(500, { ok: false, code: 'overrides-write-failed', message })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleVariables, { handle: async (tx) => {
+    },
+    moduleVariables: async (tx) => {
       const record = tx.record
-      const dir = runtime.gate(tx, 'moduleVariables').inspect(
+      const dir = tx.module.inspect(
         record.refreshOnly === true || record.variables !== undefined || record.enabled !== undefined || record.variableGroup !== undefined,
         { declaration: record.scope === 'global' ? false : undefined },
       )
@@ -113,7 +127,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
       }
       try {
         if (record.refreshOnly === true) {
-          if (runtime.gate(tx, 'moduleVariables').authorize() === undefined) return
+          if (tx.module.authorize() === undefined) return
           if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('刷新变量必须提供 expectedModuleId')
           tx.write(200, { ok: true, value: await runtime.refreshVariables(dir) })
           return
@@ -123,7 +137,7 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
           tx.write(200, { ok: true, value: runtime.variableView(dir) })
           return
         }
-        if (runtime.gate(tx, 'moduleVariables').authorize() === undefined) return
+        if (tx.module.authorize() === undefined) return
         if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('保存变量必须提供 expectedModuleId')
         const expected = record.expectedRevisions
         const creating = record.scope === 'module' && (expected === undefined || isRecord(expected) && expected.module === null)
@@ -152,6 +166,6 @@ export function registerParams(runtime: ParamsRuntime): Array<() => void> {
         const message = failureReason(error)
         tx.write(error instanceof ModuleWriteError ? error.status : 409, { ok: false, code: error instanceof ModuleWriteError ? error.code : 'module-variables-rejected', message: `变量读取或保存失败：${message}` })
       }
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

@@ -1,7 +1,6 @@
 import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PromptSection, PromptAssembly, PromptPresentation, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
-import type { StandingMountFor } from './conditions/preset.ts'
 import type { PromotionPool } from './promotion-pool.ts'
 import type { PreStepPromotion, PreStepOutcomeReport } from './pre-step-source.ts'
 import type { RulePlan } from './compile/rule-definition.ts'
@@ -65,7 +64,6 @@ export interface MountRuleSourcesOptions {
   variableStore?: RuleVariableStore
   manifestCheck?: RuleManifestCheck
   soulReminder?: RuleSoulReminder
-  standingMountFor?: StandingMountFor
   promotion?: PreStepPromotion
   promotionPool?: PromotionPool
   onOutcome?(report: RuleOutcomeReport): void

@@ -1,5 +1,6 @@
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
 import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
+import type { createModuleConfigOrderSession } from './use-module-config-order.ts'
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
@@ -32,11 +33,11 @@ export interface ParamsPort {
   moduleParamsOf: (moduleId: string) => ParamSnapshot
   openParams: (moduleId?: string) => () => void
   setModuleParam: (moduleId: string, key: SharedParamKey, value: unknown) => void
-  persistParamOverrides: (moduleId: string) => Promise<void>
+  persistParamOverrides: (moduleId: string, key: SharedParamKey) => Promise<void>
   globalParams: ParamSnapshot
   globalParamsLoaded: boolean
   setGlobalParam: (key: SharedParamKey, value: unknown) => void
-  persistGlobalParams: () => Promise<void>
+  persistGlobalParams: (key: SharedParamKey) => Promise<void>
   publicationOf: (scope: 'module' | 'global', moduleId?: string) => { pending: boolean; error?: string }
   retryParamPublication: (scope: 'module' | 'global', moduleId?: string) => Promise<void>
 }
@@ -62,6 +63,7 @@ export interface InstructionFilesPort {
 }
 
 export interface RuleEditingPort {
+  moduleOrder: ReturnType<typeof createModuleConfigOrderSession>
   moduleContentRevision: number
   reconcileRules: () => void
   enqueueRuleTask: <T>(task: () => Promise<T>) => Promise<T>
@@ -74,6 +76,7 @@ interface ModuleCapabilityResult {
 }
 
 export interface ModuleActionsPort {
+  pendingCapabilityRemovals: ReadonlyMap<string, { pending: boolean; error?: string }>
   moduleActions: ModuleActions
   reloadModuleVariables: (moduleId: string) => Promise<void>
   createModule: () => Promise<string | undefined>

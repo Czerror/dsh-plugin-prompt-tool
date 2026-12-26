@@ -427,8 +427,6 @@ rules:
           - ops_bash
           - ops_read_files
           - ops_inspect_local_file
-          - ops_glob
-          - ops_grep
           - ops_result
           - ops_replace
           - ops_write_file
@@ -464,9 +462,10 @@ rules:
               fill: tool-catalog
               position: after-all
               dedupe: session
-              text: 常驻工具有 {{RESIDENT_TOOLS}}。优先使用已声明的工具。用 {{DISCOVERY_TOOL}} 的 query
-                查找工具，toolNames 批量申请普通工具。MCP 使用对应服务器的加载器，OPS 专项工具使用当前声明的 OPS
-                发现或加载入口。下一步核对声明（PTC 查看 tools:sdk），按实际调用结果确认完成。
+              text: 常驻工具有 {{RESIDENT_TOOLS}}。直接使用已声明的工具。用 {{DISCOVERY_TOOL}} 的 query
+                搜索，toolNames 按确切名称批量申请已注册但未声明的工具（含 OPS）。按需 MCP
+                使用对应服务器的加载器。目录中没有的 OPS 工具使用已声明的 OPS
+                发现或加载入口，已知确切名称时可同步申请。下一步核对声明（PTC 查看 tools:sdk），按实际调用结果确认完成。
               params:
                 action: narrow-tools
   - id: example-context-activation

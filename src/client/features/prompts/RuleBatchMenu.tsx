@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { batchSize, includeRule, planRuleBatch, ruleBatchProgress, type BatchReceipt, type RuleBatch } from '../../data/rule-batch.ts'
+import { batchSize, includeRule, planRuleBatch, ruleBatchProgress, submitRuleBatch, type BatchReceipt, type RuleBatch } from '../../data/rule-batch.ts'
 import type { ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import type { ModuleFactsPort } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -60,18 +60,9 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   const apply = (id: string) => {
     setOpen(false)
     if (!preview || (id !== 'enable' && id !== 'disable')) return
-    const targets = preview[id]
-    const enabled = id === 'enable'
-    const members: BatchReceipt['members'] = new Map()
-    for (const { moduleId, editor } of owners) {
-      const keys = targets.get(moduleId)
-      if (!keys) continue
-      members.set(moduleId, { keys })
-      editor.setEnabled(keys, enabled)
-      void editor.submit({ target: keys })
-    }
+    const batch = submitRuleBatch(owners, preview, id)
     onEdit?.()
-    setReceipt({ enabled, members, total: batchSize(targets), selection })
+    setReceipt({ ...batch, selection })
   }
   return <>
     <Menu open={!!preview} items={items} align="end" onClose={() => setOpen(false)} onSelect={apply}

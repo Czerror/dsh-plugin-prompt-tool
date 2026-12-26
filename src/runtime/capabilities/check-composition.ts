@@ -67,15 +67,19 @@ export function duplicateDedupeIdentities(prepared: PreparedAssembly[]): Duplica
     .map((entry) => ({ channel: entry.channel, identity: entry.identity, suspectedCopy: entry.copyKeys.size === 1, moduleIds: [...entry.moduleIds].sort() }))
 }
 
-export function validatePrepared(agent: Agent, prepared: PreparedAssembly[]): void {
-  planRegistrations(prepared)
+export function validatePrepared(agent: Agent, prepared: PreparedAssembly[]) {
+  const registrations = planRegistrations(prepared)
   validateCrossModuleGroups(prepared)
   const audience = isDelegated(agent.session) ? 'subagent' : 'main'
   const complete = completeSectionsOf(prepared, audience)
-  if (!complete.length) return
   if (complete.length > 1) throw new Error(`${audience} 有多个生效 complete 段：${complete.join('、')}`)
-  const appendModules = prepared.filter(item => hasSectionAppend(item.rules, audience)).map(item => item.moduleId)
-  if (appendModules.length) {
-    throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules.join('、')}）与 complete。请在同一受众二选一`)
+  if (complete.length) {
+    const appendModules = prepared.filter(item => hasSectionAppend(item.rules, audience)).map(item => item.moduleId)
+    if (appendModules.length) {
+      throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules.join('、')}）与 complete。请在同一受众二选一`)
+    }
   }
+  return { prepared, registrations, duplicateIdentities: duplicateDedupeIdentities(prepared) }
 }
+
+export type AgentPlan = ReturnType<typeof validatePrepared>

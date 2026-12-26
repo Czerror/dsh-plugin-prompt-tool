@@ -85,36 +85,42 @@ export function createPreStepSource(options: CreatePreStepSourceOptions): PreSte
 }
 
 export function promotionOwnerOf(sources: readonly PreStepSource[]) {
-  const owners = sources.map(source => source.promotion).filter(owner => owner !== undefined)
-  if (owners.length > 1 && owners.some(owner => owner !== owners[0])) {
-    throw new TypeError('pre-step sources must share one promotion owner')
+  let owner: PreStepPromotion | undefined
+  for (const { promotion } of sources) {
+    if (promotion === undefined) continue
+    if (owner && owner !== promotion) throw new TypeError('pre-step sources must share one promotion owner')
+    owner = promotion
   }
-  return owners[0]
+  return owner
 }
 
 export function composePreStepSources(sources: readonly PreStepSource[]): ComposedPreStepSources {
   if (!Array.isArray(sources)) throw new TypeError('pre-step sources must be an array')
   if (sources.length === 0) return { configs: [], ruleActions: [] }
-  for (const source of sources) {
-    if (!isRecord(source) || typeof source.sourceId !== 'string' || !Array.isArray(source.configs)) {
-      throw new TypeError('pre-step sources must be objects created by createPreStepSource')
-    }
-  }
-  const configs = sources.flatMap(source => source.configs)
-  const ruleActions = sources.flatMap(source => source.ruleActions ?? [])
-  const hasWork = configs.length > 0 || ruleActions.length > 0
-  const promotion = promotionOwnerOf(sources)
-  if (hasWork && promotion === undefined) {
-    throw new TypeError('pre-step sources need one promotion owner before batch execution')
-  }
+  const configs: PreStepConfigLike[] = []
+  const ruleActions: PreStepAction[] = []
   const sinks = new Map<object, PreStepOutcomeSink>()
   const collect = (entry: Entry, sink?: PreStepOutcomeSink) => {
     if (!isRecord(entry) || !isRecord(entry.rule) || typeof sink !== 'function' || sinks.has(entry.rule)) return
     sinks.set(entry.rule, sink)
   }
-  for (const source of sources) {
-    for (const config of source.configs) collect(config, source.onOutcome)
-    for (const action of source.ruleActions ?? []) collect(action, source.onOutcome)
+  const append = (source: PreStepSource) => {
+    if (!isRecord(source) || typeof source.sourceId !== 'string' || !Array.isArray(source.configs)) {
+      throw new TypeError('pre-step sources must be objects created by createPreStepSource')
+    }
+    for (const config of source.configs) {
+      configs.push(config)
+      if (source.onOutcome) collect(config, source.onOutcome)
+    }
+    for (const action of source.ruleActions ?? []) {
+      ruleActions.push(action)
+      if (source.onOutcome) collect(action, source.onOutcome)
+    }
+  }
+  for (const source of sources) append(source)
+  const promotion = promotionOwnerOf(sources)
+  if ((configs.length || ruleActions.length) && promotion === undefined) {
+    throw new TypeError('pre-step sources need one promotion owner before batch execution')
   }
   const report: ComposedPreStepSources['report'] = sinks.size === 0
     ? undefined

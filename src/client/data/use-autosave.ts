@@ -1,27 +1,29 @@
 import { useEffect, useRef } from 'react'
 
 export function useAutosave(identity: string, save: () => void) {
-  const frame = useRef<number>(undefined)
+  const timer = useRef<number>(undefined)
   const composing = useRef(false)
   const focused = useRef(false)
   const pending = useRef(false)
   const latest = useRef({ identity, save })
   latest.current = { identity, save }
-  const cancel = (): void => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); frame.current = undefined }
+  const cancel = (): void => {
+    if (timer.current !== undefined) window.clearTimeout(timer.current)
+    timer.current = undefined
+  }
   const flush = (): void => {
     cancel()
     pending.current = composing.current
     if (!composing.current) latest.current.save()
   }
-  const onBlur = (): void => {
-    focused.current = false
+  const schedule = (): void => {
     cancel()
-    frame.current = requestAnimationFrame(() => { frame.current = undefined; if (!focused.current) flush() })
+    timer.current = window.setTimeout(flush, 0)
   }
   useEffect(() => {
     composing.current = false; focused.current = false; pending.current = false
     return () => {
-      const leaving = frame.current !== undefined && !focused.current && !composing.current && latest.current.identity === identity
+      const leaving = timer.current !== undefined && !focused.current && !composing.current && latest.current.identity === identity
       cancel(); pending.current = false
       if (leaving) latest.current.save()
     }
@@ -31,12 +33,13 @@ export function useAutosave(identity: string, save: () => void) {
       cancel(); pending.current = false
       if (!composing.current) action()
     },
-    flush, onBlur,
+    flush,
+    onBlur: () => { focused.current = false; schedule() },
     onFocus: () => { focused.current = true; pending.current = false; cancel() },
     onCompositionStart: () => { composing.current = true },
     onCompositionEnd: () => {
       composing.current = false
-      if (pending.current) { cancel(); frame.current = requestAnimationFrame(flush) }
+      if (pending.current) schedule()
     },
   }
 }

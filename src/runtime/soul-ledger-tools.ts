@@ -6,7 +6,6 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import { appendSoulLedger, closeSoulLedger, clearLedgerIndex, readSoulLedger, SOUL_LEDGER_TYPES } from '../host/soul-ledger.ts'
-import { recallProject } from '../host/soul-recall.ts'
 import type { RecallRequest } from '../host/soul-recall.ts'
 import { captureSoulPermissions } from './soul-knowledge.ts'
 import type { SoulKnowledgeOwner, ContinuitySource } from '../host/soul-knowledge.ts'
@@ -60,9 +59,9 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       const { action, moduleId, ...input } = args
       exec.signal.throwIfAborted()
       const target = host.target(exec, moduleId)
-      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
       const revise = action === 'close' || action === 'append' && (input.targetId !== undefined || input.type === 'invalidate')
       const writing = action === 'append' || action === 'close'
+      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, writing ? undefined : ['memory'])
       if (writing && !(revise ? permissions.revise : permissions.append)) throw new Error('未获准写入或修订 Soul 账本')
       const controlled = knowledge?.()?.bindingState(target.dir) !== 'unbound' && !!knowledge
       if (!writing && (permissions.memory === 'none' || !controlled && permissions.memory !== 'global')) throw new Error('未获准读取 Soul 账本')
@@ -78,7 +77,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
         return owner.withProject([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
           if (knowledge?.() !== owner || host.target(exec, moduleId).dir !== target.dir || exec.agent?.session !== session) throw new Error('项目记忆授权已变化')
           verify()
-          const result = recallProject(owner, target.dir, target.id, session.id, request)
+          const result = owner.recall(target.dir, target.id, session.id, request)
           const used = usage.get(session)
           if (used !== undefined) {
             const bytes = used + Buffer.byteLength(JSON.stringify(result))

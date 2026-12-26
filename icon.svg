@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <defs>
+    <linearGradient id="bubble" x1="9" y1="2" x2="26" y2="27" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a3e3ff"/>
+      <stop offset="1" stop-color="#5895fa"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="7" y1="17" x2="13" y2="33" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#143c9f"/>
+      <stop offset="1" stop-color="#7873f8"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M2 14h19v8L5 33a1.9 1.9 0 0 1-3-1.6z"/>
+  <path fill="url(#bubble)" d="M2 11a8 8 0 0 1 8-8h6a9 9 0 0 1 9 9v6a9 9 0 0 1-9 9h-6a8 8 0 0 1-8-8z"/>
+  <g stroke="#10324a" stroke-width="2.2">
+    <path d="M11 15h3c6 0 2-6 8-6h4m-12 6c6 0 2 6 8 6h4" fill="none" stroke-width="3"/>
+    <rect x="23.5" y="4.5" width="10" height="9" rx="3" fill="#70edb9"/>
+    <rect x="23.5" y="16.5" width="10" height="9" rx="3" fill="#ffcf66"/>
+  </g>
+  <rect x="7.25" y="11.25" width="7.5" height="7.5" rx="1.8" fill="#10324a" transform="rotate(45 11 15)"/>
+</svg>

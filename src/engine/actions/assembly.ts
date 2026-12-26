@@ -191,7 +191,7 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
   }
   const additions = sectionsAdd?.map(entry => addedSection(entry, sectionOwner ?? [plugin, action.id]))
   return (ctx, { warnOnce, on, collect, standalone, take }) => {
-    collect(on('system-prompt/assemble', async (assembly, context, next, _frame, replacementFrame) => {
+    collect(on('system-prompt/assemble', async (_assembly, context, next, _frame, replacementFrame) => {
     const assembled = await next()
     if (standalone && !take(context)) return assembled
     try {

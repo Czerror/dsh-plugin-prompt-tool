@@ -1,7 +1,6 @@
-import { existsSync, lstatSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { modulesDir } from './paths.ts'
+import { modulesDir, packageDirectory } from './paths.ts'
 import { assertModuleDirectoryPath, assertModuleId, modulePathExists } from './module-install.ts'
 
 export function moduleDirExists(root: string, id: string): boolean {
@@ -10,17 +9,8 @@ export function moduleDirExists(root: string, id: string): boolean {
   return info?.isDirectory() === true && !info.isSymbolicLink()
 }
 
-export function packageModulesDir(): string {
-  const candidates = [
-    new URL('../modules/', import.meta.url),
-    new URL('../../modules/', import.meta.url),
-  ]
-  for (const candidate of candidates) {
-    const dir = fileURLToPath(candidate)
-    if (existsSync(dir)) return dir
-  }
-  throw new Error('prompt-tool: cannot locate package modules/ directory')
-}
+export const packageModulesDir = () => packageDirectory('modules')
+
 export function userModulesDir(): string {
   return modulesDir()
 }

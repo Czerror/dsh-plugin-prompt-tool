@@ -8,14 +8,12 @@ import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } f
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
 import { Button } from '../../../ui/Button.tsx'
 import { IconAddOutlineRegular, IconTrashOutlineRegular } from '../../../ui/icons.tsx'
-import { PublicationNotice } from '../../../ui/PublicationNotice.tsx'
 import { EngineParamField, EngineParamFields, editorGroupSearchText } from '../../../features/modules/EngineParamFields.tsx'
 import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModuleList.tsx'
 import { CurrentSessionModel } from '../../../features/models/CurrentSessionModel.tsx'
 import { TemplateVariablesModuleCard } from '../../../features/prompts/PromptConfigsEditor.tsx'
 import { CustomToolsCard } from '../../../features/tools/CustomToolsCard.tsx'
 import { cssEscapeId, scrollToCreatedCard } from '../../../ui/reveal-card.ts'
-import styles from '../../../ui/controls.module.css'
 import css from './layer-settings.module.css'
 
 const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
@@ -40,7 +38,6 @@ type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
 function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
   const { store, t, moduleId, capabilityId } = props
   const [confirming, setConfirming] = useState(false)
-  const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const editable = canEditModule(store.meta.modules, moduleId)
   const removeTitle = t('modules.layer.removeTitle', { id: capabilityId })
@@ -49,8 +46,6 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
       <span>{capabilityLabel(capabilityId, t)}</span>
       {editable && <Button icon ref={buttonRef} data-danger aria-label={removeTitle} data-action-hint={t('modules.layer.remove')}
         onClick={() => setConfirming(true)}><IconTrashOutlineRegular /></Button>}
-      <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
-        onRetry={() => { void store.retryModuleCapability(moduleId).then((result) => setPublication(result.publication)) }} />
       {confirming && (
         <ConfirmDialog
           title={removeTitle}
@@ -62,7 +57,6 @@ function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTra
           onConfirm={async () => {
             const result = await store.removeModuleCapability(moduleId, capabilityId)
             if (!result.ok) throw new Error(t('card.operationFailed'))
-            setPublication(result.publication)
           }}
           onCancel={() => setConfirming(false)}
         />
@@ -154,10 +148,12 @@ function LayerSettingsContent(props: {
       {pendingAdds.map(id => {
         const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
         const label = t('declare.add', { name })
-        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name}>
-          <h4 className={css.groupTitle}>{name}</h4>
-          <p className={styles.configFieldHint}>{t('declare.createHint')}</p>
-          <Button icon data-action-hint={label} disabled={!canEdit}
+        const hint = t('declare.createHint')
+        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name} data-hint-below>
+          <h4 className={css.groupTitle}>
+            <Button data-hint-on-click="" data-action-hint={hint}>{name}</Button>
+          </h4>
+          <Button icon data-action-hint={`${label}\n${hint}`} disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
             aria-label={`${label} · ${t('rules.source', { module: moduleId })}`}
             onClick={() => setCreating(current => [...current, creatingKey(id)])}>
@@ -166,7 +162,7 @@ function LayerSettingsContent(props: {
         </section>
       })}
       {toolPipeline && capabilityList}
-      {wantsParams && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
+      {wantsParams && !toolPipeline && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>

@@ -1,3 +1,4 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   agentsFileCardSpecs,
@@ -10,20 +11,15 @@ import type { InstructionContextView, InstructionFileSnapshot } from '../../shar
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
-import { isEditableModuleDir } from '../../host/module-dirs.ts'
-import { loadModuleDefinition } from '../../host/module-slices.ts'
-import { record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
-import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
+import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
+import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules, readWorkbenchRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
-import { BRIDGE_ENDPOINTS, type BridgeValueMap } from '../../shared/bridge-contract.ts'
+import { type BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import type { RulePublicationFields, RuleDefinition, RuleEdit, RuleRevisions } from '../../shared/rules.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import {
-  readSessionIdField,
-  SHA256_HEX_RE,
-  type BridgeRuntime,
-} from '../bridge-runtime.ts'
+import { readSessionIdField, SHA256_HEX_RE } from '../bridge-request-shape.ts'
+import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
@@ -90,21 +86,22 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
   }
 }
 
-type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'register' | 'gate' | 'schedulePublication'>
+type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication' | 'ruleEdits'>
 
-export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.instructions, { handle: async (tx) => {
+export function instructionsRoutes(runtime: InstructionsRuntime) {
+  const { ruleEdits } = runtime
+  return {
+    instructions: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
         return
       }
-      const dir = runtime.gate(tx, 'instructions').inspect()
+      const dir = tx.module.inspect()
       if (dir === undefined) return
       tx.write(200, { ok: true, value: await readInstructions(runtime.scope, session.sessionId) })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.agentsFile, { handle: async (tx) => {
+    },
+    agentsFile: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
@@ -151,8 +148,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         return
       }
       tx.write(200, { ok: true, value: { fileId: outcome.fileId, revision: outcome.revision } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.instructionsPolicy, { handle: async (tx) => {
+    },
+    instructionsPolicy: async (tx) => {
       const record = tx.record
       const file = instructionPolicyPath()
       if (record.policy === undefined) {
@@ -187,17 +184,19 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         return
       }
       tx.write(200, { ok: true, value: { policy: outcome.policy, revision: outcome.revision, exists: true } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.rules, { handle: async (tx) => {
+    },
+    rules: async (tx) => {
       const record = tx.record
+      const base = record.baseDefinitionRevision
       const writing = record.refreshOnly === true
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined
         || ((record.edits !== undefined || record.activateRuleId !== undefined) && record.validateOnly !== true)
-      const gate = runtime.gate(tx, 'rules')
+      const gate = tx.module
       const dir = gate.inspect(writing)
       if (dir === undefined) return
       if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
+        || (base !== undefined && (record.compactEdit !== true || typeof base !== 'string' || !SHA256_HEX_RE.test(base)))
         || (record.edits !== undefined && !Array.isArray(record.edits))
         || (record.activateRuleId !== undefined && (typeof record.activateRuleId !== 'string' || record.activateRuleId.length === 0))
         || (record.validateOnly !== undefined && typeof record.validateOnly !== 'boolean')
@@ -264,7 +263,7 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
       try {
         if (writing && gate.authorize() === undefined) return
         if (record.refreshOnly === true) {
-          const committed = readModuleRules(dir)
+          const committed = readModuleRules(dir, ruleEdits)
           if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {
             tx.write(409, { ok: false, code: 'rules-conflict', message: '待发布版本已变更，请重新读取当前规则', definitionRevision: committed.definitionRevision })
             return
@@ -274,14 +273,16 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           return
         }
         if (record.compactEdit === true) {
-          const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!, record.expectedRevisions as Partial<RuleRevisions>)
+          const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!,
+            record.expectedRevisions as Partial<RuleRevisions>, ruleEdits, base)
           const publication = await publish(saved.definitionRevision, deferUntilRequest ? 'defer' : 'schedule')
           tx.write(200, { ok: true, value: { ...saved, meta, ...publication } })
           return
         }
         const candidate = record.createRule !== undefined
           ? (() => {
-            const created = createModuleRule(dir, { rule: record.createRule as unknown as RuleDefinition, ...(record.expectedRulesAbsent === true ? { expectedRulesAbsent: true } : {}) })
+            const created = createModuleRule(dir, { rule: record.createRule as unknown as RuleDefinition,
+              ...(record.expectedRulesAbsent === true ? { expectedRulesAbsent: true } : {}) }, ruleEdits)
             createdRuleId = created.createdRuleId
             return created.snapshot
           })()
@@ -290,22 +291,23 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           ...(record.edits === undefined ? {} : { edits: record.edits as RuleEdit[] }),
           ...(record.activateRuleId === undefined ? {} : { activateRuleId: record.activateRuleId as string }),
           ...(record.validateOnly === undefined ? {} : { validateOnly: record.validateOnly as boolean }),
-        }) : isEditableModuleDir(dir) ? readModuleRules(dir) : (() => {
-          const snapshot = loadModuleDefinition(dir)
-          return { definitionRevision: snapshot.revision, rules: snapshot.rules, revisions: snapshot.revisions }
-        })()
+        }, ruleEdits) : await readWorkbenchRules(dir, ruleEdits)
+        if (!writing && tx.editDir() !== dir) {
+          tx.write(409, { ok: false, code: 'module-changed', message: '目标模块已切换，请重新读取' })
+          return
+        }
         const publication = writing ? await publish(candidate.definitionRevision, 'schedule') : status(candidate.definitionRevision)
         tx.write(200, { ok: true, value: { ...candidate, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
       } catch (error) {
         if (error instanceof ModuleWriteError) {
           createdRuleId ??= error.createdRuleId
           if (record.refreshOnly === true && error.code === 'rules-conflict') {
-            const committed = readModuleRules(dir)
+            const committed = readModuleRules(dir, ruleEdits)
             tx.write(409, { ok: false, code: error.code, message: error.message, definitionRevision: committed.definitionRevision })
             return
           }
           if (error.persisted) {
-            const committed = readModuleRules(dir)
+            const committed = readModuleRules(dir, ruleEdits)
             tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...published(error.message) } })
             return
           }
@@ -313,8 +315,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           return
         }
         if (writeLayerSettingsError(tx.write, error)) return
-        tx.write(500, { ok: false, code: 'rules-failed', message: String((error as Error).message ?? error) })
+        tx.write(500, { ok: false, code: 'rules-failed', message: failureReason(error) })
       }
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

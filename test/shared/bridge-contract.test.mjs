@@ -9,7 +9,7 @@ process.env.DSH_HOME = home
 const {
   BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX, MAX_BRIDGE_BODY_BYTES,
 } = await import('../../src/shared/bridge-contract.ts')
-const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+const { registerSettingsBridge, mountSettingsRoutes } = await import('../../src/runtime/settings-bridge.ts')
 const { bridgeTransaction } = await import('../../src/runtime/bridge-transaction.ts')
 const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
 const bridgeDisposers = []
@@ -90,6 +90,32 @@ async function scanEveryBridgePath(makeRequest) {
     `扫描 ${seen.length} 条路径，路径表 ${Object.keys(BRIDGE_ENDPOINTS).length} 条`)
   return seen
 }
+
+test('导入上限内的模块及重名副本都能通过工作台读取规则', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
+  const handlers = register({ moduleDirectory: id => resolveRequestedModuleDir(userModulesDir(), id) })
+  const call = async (endpoint, body, subject, status = 200) => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body, headers: subject ? { 'x-module-id': subject } : {} }), res)
+    assert.equal(res.status, status, res.body)
+    return JSON.parse(res.body).value
+  }
+  const targetId = 'a'.repeat(128)
+  const files = [{ path: 'module.yml', content: 'id: sample\nname: Sample\nmodules: []\nrules: []\n' }]
+  const { sourceDigest, previewRevision } = await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId, preview: true })
+  const { id } = await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId, expectedSourceDigest: sourceDigest, expectedPreviewRevision: previewRevision })
+  assert.equal(id, targetId)
+  const ids = new Set([id])
+  for (let i = 0; i < 2; i++) ids.add((await call(BRIDGE_ENDPOINTS.moduleDuplicate, { id })).id)
+  assert.equal(ids.size, 3)
+  for (const subject of ids) {
+    const rules = await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: subject }, subject)
+    assert.deepEqual(rules.rules, [])
+  }
+  await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId: id + 'a', preview: true }, undefined, 400)
+  await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: id + 'a' }, id + 'a', 400)
+})
 
 test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', async () => {
   let handled = 0
@@ -492,16 +518,30 @@ async function startActivityWeb(t) {
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
 }
 
+test('注册冲突撤回本次已挂载的路由，保留原入口并可重新挂载', async t => {
+  const { host, baseUrl } = await startActivityWeb(t)
+  const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+  const runtime = createBridgeRuntime({})
+  const path = SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.templates
+  const release = host.webServer.register({ kind: 'exact', path, handler: (_req, res) => res.end('owner') })
+  assert.throws(() => mountSettingsRoutes(host, runtime), /duplicate/)
+  assert.equal(await (await fetch(baseUrl + path)).text(), 'owner')
+  release()
+  const unmount = mountSettingsRoutes(host, runtime)
+  unmount()
+  t.after(mountSettingsRoutes(host, runtime))
+  const response = await fetch(baseUrl + path, { method: 'POST' })
+  assert.equal((await response.json()).ok, true)
+})
+
 test('模块目录扫描失败时刷新返回错误，只有空目录返回空列表', async t => {
   process.env.DSH_HOME = tempDir('pt-meta-')
   t.after(() => { process.env.DSH_HOME = home })
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
-  const { registerMeta } = await import('../../src/runtime/routes/meta.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const runtime = createBridgeRuntime({})
-  t.after(runtime.attachSettingsScope(host))
-  for (const dispose of registerMeta(runtime)) t.after(dispose)
+  t.after(mountSettingsRoutes(host, runtime))
   const refresh = () => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.meta, { method: 'POST' })
   const root = userModulesDir()
   mkdirSync(root, { recursive: true })
@@ -519,7 +559,6 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   const { host, baseUrl } = await startActivityWeb(t)
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
-  const { registerInstructions } = await import('../../src/runtime/routes/instructions.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { enableTablePath, enabledModuleIds, resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
   const { readModuleRules } = await import('../../src/host/module-rules.ts')
@@ -532,8 +571,7 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   const assembly = createAgentAssembly(host, { moduleRoot: root, enabledModules: source => enabledModuleIds(root, source) })
   const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(root, subject),
     moduleGenerations: assembly.moduleGenerations, scheduleRuleAdoption: assembly.adoptAtNextRequest, rulesChanged: assembly.refresh })
-  t.after(runtime.attachSettingsScope(host))
-  for (const dispose of registerInstructions(runtime)) t.after(dispose)
+  t.after(mountSettingsRoutes(host, runtime))
   const request = body => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules, {
     method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
     body: JSON.stringify({ expectedModuleId: id, ...body }), signal: AbortSignal.timeout(3000),
@@ -601,10 +639,38 @@ test('首次同时写入变量值和开关后可以继续更新规则', async ()
   assert.equal(saved.rules[0].enabled, false)
 })
 
+test('旧模块只为启用的委派补齐目标，移除工具配置后再保存不补回', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { readModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+  const id = 'legacy-delegate', dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['module-rule-tools'] }))
+  restoreModuleRules(dir)
+  const handlers = register({ moduleDirectory: () => dir })
+  const request = async (endpoint, body) => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    assert.equal(res.status, 200, res.body)
+    return JSON.parse(res.body).value
+  }
+  const delegate = { id: 'read_alias', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'delegate', tool: 'module_read' } }
+  const save = (enabled, expectedRevision) => request(BRIDGE_ENDPOINTS.customTools, { customTools: [{ ...delegate, enabled }], expectedRevision })
+  const disabled = await save(false)
+  assert.deepEqual(readModuleCapabilities(dir).modules, ['module-rule-tools', 'tool-config-engine'])
+  const active = await save(true, disabled.revision)
+  const stopped = await save(false, active.revision)
+  assert.deepEqual(readModuleCapabilities(dir).modules, ['module-rule-tools', 'tool-config-engine', 'module-file-tools'])
+  await request(BRIDGE_ENDPOINTS.moduleCapability, { action: 'remove', capabilityId: 'tool-config-engine' })
+  await save(true, stopped.revision)
+  const { modules, capabilities } = readModuleCapabilities(dir)
+  assert.deepEqual(modules, ['module-rule-tools', 'module-file-tools'])
+  assert.ok(!capabilities.some(row => row.use === 'plugin.custom-tools'))
+})
+
 test('能力和工具替换校验各自版本，发布重试不重复写入', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
-  const { registerDefinitions } = await import('../../src/runtime/routes/definitions.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
   const id = 'capability-subject'
@@ -613,8 +679,7 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [] }))
   restoreModuleRules(dir)
   const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
-  t.after(runtime.attachSettingsScope(host))
-  for (const dispose of registerDefinitions(runtime)) t.after(dispose)
+  t.after(mountSettingsRoutes(host, runtime))
   const request = async (body, status = 200, endpoint = BRIDGE_ENDPOINTS.moduleCapability) => {
     const result = await fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + endpoint, {
       method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },

@@ -1,5 +1,6 @@
 import { assertModuleId } from './module-install.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
+import { assertUnownedUnchanged } from './module-write.ts'
 
 const MAX_MODULE_NAME_LENGTH = 128
 
@@ -35,6 +36,7 @@ export function writeModuleName(directory: string, request: { name: unknown; exp
   if (current.revision !== request.expectedRevision) throw new ModuleNameError('模块定义已变化，请重新读取', 409, 'module-name-conflict')
   if (current.source.id !== request.expectedModuleId) throw new ModuleNameError('模块身份不一致', 400, 'module-subject-conflict')
   current.doc.set('name', name)
+  assertUnownedUnchanged(current.source, current.doc, ['name'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   const saved = commitModuleDefinition(current, current.doc)
   return { name, revision: saved.revision }
 }

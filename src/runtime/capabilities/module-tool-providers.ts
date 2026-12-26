@@ -1,7 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModuleToolHost } from '../module-tool-target.ts'
-import { installSessionVariables } from '../session-variables.ts'
-import { installSoulKnowledge } from '../soul-knowledge.ts'
+import { installModuleStorage } from '../module-storage.ts'
 import { installSoulRuntime } from '../soul-runtime.ts'
 import { toolServiceName } from '../../engine/service-names.ts'
 import { capabilityDefinition } from '../../shared/capabilities/catalog.ts'
@@ -16,8 +15,7 @@ import { registerManageSoulTool } from '../manage-soul.ts'
 type ToolFactory = (scope: Context) => () => void
 
 export function installModuleCapabilities(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[]) {
-  const knowledge = installSoulKnowledge(ctx)
-  const sessions = installSessionVariables(ctx)
+  const { knowledge, sessions } = installModuleStorage(ctx)
   const soul = installSoulRuntime(ctx, host, moduleIds, sessions, knowledge)
   const factories: Record<string, ToolFactory> = {
     'plugin.module-import': scope => registerModuleImportTools(scope, host),

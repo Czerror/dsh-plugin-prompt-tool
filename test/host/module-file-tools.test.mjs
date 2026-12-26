@@ -153,12 +153,31 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal((await run({ action: 'confirm', expectedRevision: changed.expectedRevision, expectedSourceDigest: changed.expectedSourceDigest, expectedPreviewRevision: changed.expectedPreviewRevision })).kind, 'error', '预览后关闭不能沿旧授权交接')
   await manage({ action: 'enable' })
   const preserved = owner.status(dir).binding, oldDefinition = readModuleDefinitionExport(dir).text
-  const fresh = JSON.parse((await run({ action: 'preview' })).text)
-  const failure = t.mock.method(bindingTable, 'put', async () => { throw new Error('STORAGE WRITE FAILED') })
+  const { ctx: files, agent: writer } = await startRuleAgent(t)
+  const target = (exec, moduleId) => resolveModuleToolTarget(exec, userModulesDir(), () => [id, 'catalog-fixture'], moduleId)
+  t.after(registerModuleFileTools(writer.ctx, { target }, () => owner))
+  await new Promise(resolve => setImmediate(resolve))
+  const path = 'data/append-race.txt'
+  const append = async moduleId => (await files.tools.execute({ agent: writer, signal, calls: [
+    { type: 'tool-call', id: 'append-' + moduleId, name: 'module_append', arguments: JSON.stringify({ moduleId, path, content: 'ACK' }) },
+  ] })).results[0].result
+  let concurrent, unrelated
+  const failure = t.mock.method(bindingTable, 'put', async () => {
+    concurrent ??= await append(id)
+    unrelated ??= await append('catalog-fixture')
+    throw new Error('STORAGE WRITE FAILED')
+  })
   const failedImport = JSON.parse((await runImport('reject.md')).text)
   assert.equal((await runImport('reject.md', failedImport.revision)).kind, 'error')
   assert.equal(existsSync(join(dir, 'data', 'reject.md')), false)
   assert.deepEqual(owner.status(dir).binding, preserved)
+  assert.equal(concurrent.isError, true, '交接尚未提交，不能确认可能随回滚丢失的追加')
+  assert.equal(unrelated.value?.appended, true, '其他模块仍可追加')
+  assert.equal(readFileSync(join(catalogDir, path), 'utf8'), 'ACK\n')
+  assert.deepEqual(JSON.parse((await runImport('reject.md')).text), failedImport, '回滚后导入预览仍有效')
+  assert.equal((await append(id)).value?.appended, true)
+  assert.equal(readFileSync(join(dir, path), 'utf8'), 'ACK\n', '回滚后重试只写一行')
+  const fresh = JSON.parse((await run({ action: 'preview' })).text)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'error')
   failure.mock.restore()
   assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')
@@ -259,7 +278,10 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await ctx.plugin(domain, { backend: 'json' })
   const events = [{ seq: 1, type: 'user/message', data: { text: 'HISTORY ONE' } }, { seq: 2, type: 'user/message', data: { text: 'HISTORY TWO' } }]
   let onLoad = async () => {}
-  const owner = await openSoulKnowledge(ctx.storageDomain, async id => { await onLoad(id); return { id, snapshotEvents: () => events } })
+  const owner = await openSoulKnowledge(ctx.storageDomain, async id => {
+    const snapshot = await onLoad(id) ?? events
+    return { id, snapshotEvents: () => snapshot }
+  })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
   await ctx.plugin(commands.default)
   ctx.provide('settings', {})
@@ -449,9 +471,27 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
   const historyHit = (await ok('search_sources', { query: 'HISTORY ONE' })).hits[0]
   assert.equal(historyHit.reference.kind, 'session')
+  const temporary = await select({ sessionId: 'temporary', seqs: [2] })
+  renameSync(join(root, 'old.md'), join(root, 'offline.md'))
+  try {
+    assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 1, '单份外部资料离线不应阻断其他授权来源')
+    assert.equal((await call('open_reference', { reference: hit.reference })).isError, true)
+    const version = (await knowledge('status')).binding.revision
+    await knowledge('revoke', { sourceId: temporary, expectedRevision: version })
+    assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [])
+  } finally { renameSync(join(root, 'offline.md'), join(root, 'old.md')) }
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
   await select({ sessionId: 'old', seqs: [2] })
   await select({ sessionId: 'later', seqs: [1] })
+  const second = (await ok('search_sources', { query: 'HISTORY TWO' })).hits[0]
+  onLoad = async id => id === 'old' ? events.slice(0, 1) : events
+  assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 2, '缺失其他事件不阻断已核实的命中')
+  assert.equal((await ok('open_reference', { reference: historyHit.reference })).content, historyHit.content)
+  assert.equal((await call('open_reference', { reference: second.reference })).isError, true, '仍须拒绝缺失事件本身')
+  onLoad = async id => { if (id === 'old') throw new Error('fixture: storage unavailable') }
+  assert.deepEqual((await ok('search_sources', { query: 'HISTORY ONE' })).hits.map(hit => hit.reference.sessionId), ['later'])
+  assert.equal((await call('open_reference', { reference: historyHit.reference })).isError, true)
   let laterLoads = 0
   onLoad = async id => {
     if (id === 'later' && ++laterLoads === 2) {
@@ -544,9 +584,9 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   for (const id of ids) {
     const dir = join(moduleRoot, id)
     mkdirSync(join(dir, 'assets'), { recursive: true })
-    writeFileSync(join(dir, 'assets', 'note.md'), 'marker')
+    writeFileSync(join(dir, 'assets', 'note.md'), ['x'.repeat(8191) + 'marker', ...['abcd', 'a1234'].map(word => 'x'.repeat(8189) + word)].join('\n'))
     writeFileSync(join(dir, 'assets', 'other.md'), 'unpublished')
-    writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"]]')
+    writeFileSync(join(dir, 'assets', 'terms.json'), '[["alias","marker"],["abc","bcd"],["a12","5"]]')
     writeFileSync(join(dir, 'module.yml'), definition(id, scope, 'native'))
     restoreModuleRules(dir)
   }
@@ -560,6 +600,10 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   const execute = async (moduleId, args) => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(3000), calls: [
     { type: 'tool-call', id: 'retrieve', name: args.reference ? 'open_reference' : 'search_sources', arguments: JSON.stringify({ moduleId, ...args }) },
   ] })).results[0].result
+  for (const query of ['abc', 'a12']) {
+    const primary = (await execute('lookup', { query })).value.hits
+    assert.ok(primary.some(hit => hit.reference.kind === 'file' && hit.match === 'exact' && hit.content.includes(query)))
+  }
   for (const reduced of [{ paths: ['assets/other.md'] }, { sessions: [] }, { synonymsFile: undefined }]) {
     const hits = (await execute('lookup', { query: 'alias' })).value.hits
     assert.deepEqual(new Set(hits.map(hit => hit.reference.kind)), new Set(['file', 'session']))
@@ -613,6 +657,11 @@ test('模块文件工具：读三处根、缺失为空、追加文本与 JSON �
   assert.deepEqual(await append.execute({ moduleId: 'alice', path: 'memory.md', content: '   ' }, {}), { appended: false, path: 'memory.md' })
   assert.equal(readFileSync(join(f.dir, 'memory.md'), 'utf8'), 'UPDATED MEMORY', '空白不写')
   assert.equal(f.rebuilds(), 0, '文件操作不触发重新装配')
+
+  const { appendSoulLedger, readSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  appendSoulLedger(f.dir, { type: 'fact', text: '保存记录' }, { sessionId: 'owner' })
+  await assert.rejects(append.execute({ moduleId: 'alice', path: 'data/.soul-ledger-v2.json', content: 'x' }, {}))
+  assert.equal(readSoulLedger(f.dir).total, 1)
 })
 
 test('模块文件工具：越界、链接与非法请求拒绝，零写盘', async t => {

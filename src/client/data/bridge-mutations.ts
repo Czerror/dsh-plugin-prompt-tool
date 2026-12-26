@@ -22,7 +22,7 @@ export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown)
     moduleDuplicate: () => true,
     moduleName: () => typeof request.name === 'string',
     moduleEnable: () => true,
-    moduleConfigOrder: () => Array.isArray(request.entries),
+    moduleConfigOrder: () => Array.isArray(request.move) || Array.isArray(request.entries),
     moduleCapability: () => typeof request.action === 'string',
     soulKnowledge: () => request.action !== 'status',
   }

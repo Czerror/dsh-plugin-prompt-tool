@@ -151,7 +151,7 @@ export function registerTuiCommand(
           const result = request.action === 'preview' ? await owner.preview(directory, request, invocation.signal)
             : request.action === 'confirm' ? await owner.confirm(directory, request, invocation.signal)
               : request.action === 'status' ? { ...owner.status(directory, sessionId), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } }
-                : await owner.manage(directory, request, sessionId, invocation.signal, request.action.startsWith('legacy-') ? assertUser : undefined)
+                : await owner.manage(directory, request, sessionId, invocation.signal, assertUser)
           if (!result) throw new Error('action 无效')
           return { kind: 'success', text: JSON.stringify(result) }
         } catch (error) { return { kind: 'error', text: `知识库操作拒绝：${String((error as Error).message)}` } }

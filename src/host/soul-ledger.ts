@@ -3,7 +3,7 @@ import { appendFileSync, lstatSync, renameSync, rmSync, writeFileSync } from 'no
 import { basename, dirname, join } from 'node:path'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
-import { resolveLedgerPath } from './capability-resources.ts'
+import { resolveLedgerPath, SOUL_LEDGER_METADATA_PATH as METADATA_PATH } from './capability-resources.ts'
 import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { revisionOf as hash, canonicalDirectory, withModuleLock } from './module-write.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
@@ -13,10 +13,9 @@ export const SOUL_LEDGER_TYPES = ['lead', 'promise', 'fact', 'shelved', 'gain', 
 const isTraceable = (type: string) => traceable.some(value => value === type)
 const details = ['ref', 'feel', 'topic', 'reason', 'revisit', 'location', 'targetId'] as const
 type SoulLedgerInput = { type: string; text?: string; '概要'?: string } & Partial<Record<typeof details[number], string>>
-interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
+export interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
 type LedgerRow = SoulLedgerEntry & { id: string }
 const originOf = (entry: SoulLedgerEntry) => entry.origin as unknown as ContinuitySource | undefined
-const METADATA_PATH = 'data/.soul-ledger-v2.json'
 interface Boundary { version: 2; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
 interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
@@ -217,9 +216,13 @@ export function ledgerVersion(moduleDir: string) {
   })])
 }
 export function readLedgerIndex(moduleDir: string) {
-  const { origins, fields } = ledgerIndex.acquire(moduleDir)
+  const index = ledgerIndex.acquire(moduleDir)
+  const { origins, fields } = index
   return {
     origins: origins as ReadonlyMap<string, ContinuitySource | undefined>,
+    find(allowed: ReadonlySet<string>, query?: string, targetId?: string) {
+      return findProjectEntries(index, allowed, query, targetId)
+    },
     entry(id: string): Readonly<LedgerRow> | undefined { return fields.get(id)?.row },
     current(id: string, allowed: ReadonlySet<string>) {
       const item = fields.get(id)
@@ -232,8 +235,8 @@ function isCurrent(item: { row: LedgerRow; revisions: LedgerRow[] }, allowed: Re
   return item.row.type !== 'invalidate' && !item.revisions.some(revision => allowed.has(revision.id))
 }
 
-export function findProjectEntries(moduleDir: string, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
-  const { projection, fields } = ledgerIndex.acquire(moduleDir)
+function findProjectEntries(index: ReturnType<typeof ledgerIndex.acquire>, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
+  const { projection, fields } = index
   if (targetId) {
     const item = fields.get(targetId)
     if (!item || !allowed.has(targetId)) return []

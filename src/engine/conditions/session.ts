@@ -1,5 +1,6 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
-import { SURFACE_MESSAGE_TYPES, currentEvents, historyEvents } from '../history.ts'
+import { SURFACE_MESSAGE_TYPES } from '../history.ts'
+import { frameHistory } from '../../internal/history-view.ts'
 import { isDelegated, matchesModel, type SessionLike } from '../shared.ts'
 import { sessionOf, agentOf, modelOf } from './subject.ts'
 import { optionalBoolean } from './values.ts'
@@ -11,11 +12,11 @@ export function createSessionStatePredicate(options: Fields = {}) {
   }
   const present = optionalBoolean(options.present, 'present', false)
   const delegated = optionalBoolean(options.delegated, 'delegated', undefined)
-  const view = SURFACE_MESSAGE_TYPES.has(type) ? currentEvents : historyEvents
+  const visible = SURFACE_MESSAGE_TYPES.has(type)
   const predicate: Predicate = (payload: ConditionInput) => {
     if (delegated !== undefined && isDelegated(sessionOf(payload)) !== delegated) return false
-    return view(sessionOf(payload))
-      .some((event: { type?: string }) => event?.type === type) === present
+    const view = frameHistory(sessionOf(payload), payload)
+    return (visible ? view.visible : view.events).some(event => event?.type === type) === present
   }
   predicate.kind = 'session'
   return predicate

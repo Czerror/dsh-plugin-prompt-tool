@@ -47,7 +47,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
             return readModuleFile(target.dir, args.path)
           }
           if (!owner || owner.bindingState(target.dir) === 'unbound') return read()
-          const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
+          const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, ['memory', 'evidence'])
           const scope = { directory: target.dir, sessionId: sessionId ?? '', permissions }
           const authorizedRead = () => { verify(); return read() }
           const sessionIds = owner.fileEvidence(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))

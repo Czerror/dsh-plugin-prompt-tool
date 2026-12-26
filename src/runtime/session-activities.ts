@@ -11,23 +11,12 @@ import type {
 
 const MAX_SESSION_ACTIVITY_ITEMS = 64
 
-export interface SessionActivityProducerItem {
-  readonly state?: string
+export interface SessionActivityProducerItem extends Omit<SessionActivityItemSnapshot, 'producerId' | 'producerLabel'> {
   readonly activityId?: string
-  readonly value?: string
   readonly exposeValue?: boolean
-  readonly id: string
-  readonly status: SessionActivityStatus
-  readonly text: string
-  readonly time?: number | string | null
-  readonly icon?: string
-  readonly weight?: number
-  readonly stoppable?: boolean
-  readonly navigate?: SessionActivityNavigateTarget
-  readonly details?: SessionActivityDetails
 }
 
-interface SessionActivityProducer {
+export interface SessionActivityProducer {
   readonly id: string
   readonly label?: string
   list(sessionId: string): readonly SessionActivityProducerItem[]

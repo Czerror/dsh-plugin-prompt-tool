@@ -83,6 +83,24 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
+test('请求等待发布时卸载装配，释放本实例的来源监听并保留其他订阅', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { enableTablePath } = await import('../../src/host/config-store.ts')
+  const { ctx, agent } = await startRuleAgent(t)
+  const file = enableTablePath(moduleRoot)
+  const external = () => {}
+  const watcher = fs.watchFile(file, { persistent: false, interval: 200 }, external)
+  t.after(() => fs.unwatchFile(file, external))
+  const before = watcher.listeners('change')
+  const runtime = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => [] })
+  await runtime.settled()
+  assert.ok(watcher.listenerCount('change') > before.length)
+  runtime.schedule()
+  const request = agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection: agent.model.current() })
+  await Promise.all([assert.rejects(request, { code: 'TOOL_STEP_UNAVAILABLE' }), runtime.dispose()])
+  assert.deepEqual(watcher.listeners('change'), before)
+})
+
 test('工具面只按声明提供技能搜索，技能面和其他旧格式保留回退，最后一个来源撤销时释放', async t => {
   const notice = 'notice-source', allow = 'allow-source'
   const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]
@@ -300,27 +318,34 @@ test('发现只提示当前 Agent 可见的同组工具和命中技能的依据'
 test('工具发现按去除首尾空白的名称在下一步恢复，排除 MCP 和禁用工具', async t => {
   const id = 'discovery-restore'
   installFixture(id, { id, modules: ['rule-engine', 'unlock-tools'], rules: [
-    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools'], deny: ['blocked'], discovery: { kind: 'tools' } }] },
+    { id: 'gate', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['unlock_tools', 'ops_discover_tools'], deny: ['ops_blocked'], discovery: { kind: 'tools' } }] },
   ] })
   const { root, makeAgent, assemble } = await liveAssembly(t, () => [id], ctx => ctx.provide('promptToolDiscovery', createDiscoveryRegistry()))
   const agent = await makeAgent('discover')
-  for (const name of ['sample', 'sample_extra', 'blocked', 'mcp__fixture__read']) root.tools.register({
+  for (const name of ['sample', 'ops_sample', 'ops_discover_tools', 'ops_blocked', 'mcp__fixture__read']) root.tools.register({
     name, description: name, parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'object' }, render: () => [] }, execute: () => ({}),
   })
   const names = async step => (await assemble(agent, step)).tools.map(tool => tool.name).sort()
   const step = ToolStep.capture(root.tools, agent)
-  assert.deepEqual(await names(step), ['unlock_tools'])
-  const args = { toolNames: [' sample ', ' blocked ', ' mcp__fixture__read '] }
-  const feedback = await root.tools.get('unlock_tools', agent).execute({
-    toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe', 'sample_extra'],
-  }, { agent, toolStep: step })
-  const groups = feedback.text.split('\n').map(line =>
-    line.match(/\b(?:sample|sample_extra|blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
-  assert.deepEqual(groups.sort(), [['absent_probe'], ['blocked'], ['mcp__fixture__read'], ['sample', 'sample_extra'], ['unlock_tools']])
+  const resident = ['ops_discover_tools', 'unlock_tools']
+  assert.deepEqual(await names(step), resident)
+  const unlock = async args => (await root.tools.get('unlock_tools', agent).execute(args, { agent, toolStep: step })).text
+  const match = await unlock({ query: 'ops_sample' })
+  assert.match(match, /ops_sample/)
+  assert.doesNotMatch(match, /ops_discover_tools/)
+  assert.doesNotMatch(await unlock({ query: 'ops_blocked' }), /ops_discover_tools|ops_blocked/)
+  assert.match(await unlock({ query: 'ops_absent' }), /ops_discover_tools/)
+  assert.match(await unlock({ toolNames: ['ops_absent'] }), /ops_discover_tools/)
+  const args = { toolNames: [' sample ', ' ops_sample ', ' ops_blocked ', ' mcp__fixture__read '] }
+  const feedback = await unlock({ toolNames: [...args.toolNames, 'unlock_tools', 'absent_probe'] })
+  assert.doesNotMatch(feedback, /ops_discover_tools/)
+  const groups = feedback.split('\n').map(line =>
+    line.match(/\b(?:sample|ops_sample|ops_blocked|unlock_tools|absent_probe|mcp__fixture__read)\b/g)?.sort()).filter(Boolean)
+  assert.deepEqual(groups.sort(), [['absent_probe'], ['mcp__fixture__read'], ['ops_blocked'], ['ops_sample', 'sample'], ['unlock_tools']])
   agent.session.append('tool/ptc-dispatch', { name: 'unlock_tools', arguments: args })
-  assert.deepEqual(await names(step), ['unlock_tools'])
-  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), ['sample', 'unlock_tools'])
+  assert.deepEqual(await names(step), resident)
+  assert.deepEqual(await names(ToolStep.capture(root.tools, agent)), [...resident, 'sample', 'ops_sample'].sort())
 })
 
 test('闲置回收仅在正常完成的用户回合移除未调用的申请，保留常驻工具', async t => {
@@ -602,6 +627,43 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   const after = await h.root.systemPrompt.assemble({ agent: main, scope: main })
   assert.equal(after.sections.some((section) => section.text === 'SYSTEM'), false)
   assert.ok(after.contexts.some((context) => context.text === 'CONTEXT'))
+})
+
+test('新建 Agent 和已有实例重挂都记录首次挂载失败，另一实例成功不清错', async t => {
+  const id = 'initial-rejection', healthy = 'initial-healthy'
+  const dir = writeModuleFixture(id, { modules: ['rule-engine'], promptConfigs: [{ id, layer: 'system-section', text: 'SECTION' }] })
+  writeModuleFixture(healthy, { modules: ['rule-engine'], promptConfigs: [{ id: healthy, text: 'HEALTHY' }] })
+  const enabledModules = () => [id, healthy]
+  const h = await liveAssembly(t, enabledModules)
+  await h.runtime.refresh()
+  const section = h.root.systemPrompt.section
+  let rejectNext = true
+  t.mock.method(h.root.systemPrompt, 'section', function (config) {
+    if (rejectNext && config.name.includes(id)) {
+      rejectNext = false
+      throw new Error('HOST-SECTION-REJECTED')
+    }
+    return section.call(this, config)
+  })
+  const first = await h.makeAgent('first-rejected')
+  const initial = h.runtime.publicationFailures(id)
+  assert.equal(initial[0]?.moduleId, id)
+  const other = await h.makeAgent('later-accepted')
+  assert.deepEqual(h.runtime.moduleIds(first.id), [healthy])
+  assert.deepEqual(h.runtime.moduleIds(other.id), [id, healthy])
+  assert.deepEqual(h.runtime.publicationFailures(id), initial)
+  await h.runtime.dispose()
+
+  rejectNext = true
+  const mounted = createAgentAssembly(h.root, { moduleRoot, enabledModules, warn: () => {} })
+  t.after(() => mounted.dispose())
+  await mounted.settled()
+  assert.equal(mounted.publicationFailures(id)[0]?.moduleId, id)
+  assert.deepEqual(mounted.publicationFailures(healthy), [])
+  const generation = readModuleRules(dir).definitionRevision
+  await mounted.refreshModule(id, generation)
+  assert.deepEqual(mounted.publicationFailures(), [])
+  assert.deepEqual(mounted.moduleGenerations(id).map(row => row.generation), [generation, generation])
 })
 
 test('首次装配跳过坏模块，健康模块在主子会话继续注入，修复后恢复且释放干净', async (t) => {
@@ -1008,6 +1070,22 @@ test('新参数名编辑旧模块保留原拼写，拒绝同义键同时写入',
   assert.equal(loadModuleMetadataSpec(dir).params.mainToolMode, undefined)
 })
 
+test('捕获人设时保留继承的会话 ID，启动回调只读取和执行一次', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
+  const { ctx } = await startRuleAgent(t)
+  const capture = installPersonaCapture(ctx)
+  t.after(() => capture.dispose())
+  let reads = 0, calls = 0
+  const options = Object.create({ sessionId: 'inherited' }, {
+    setup: { enumerable: true, get() { reads++; return () => { calls++ } } },
+  })
+  let handle
+  await ctx.plugin({ inject: ['agents'], async apply(scope) { handle = await scope.agents.create(options) } })
+  t.after(() => handle.dispose())
+  assert.deepEqual([handle.agent.session.id, reads, calls], ['inherited', 1, 1])
+})
+
 test('部署人设 Volatile 热更新立即反映在继承人设的装配结果，createFromData 同层官方人设被捕获与恢复', async (t) => {
   const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
   const { PERSONA_PREFIX_SECTION } = await import('@deepseek-ai/dsh-system-prompt')
@@ -1065,7 +1143,6 @@ test('部署人设 Volatile 热更新立即反映在继承人设的装配结果�
   await runtime.refresh('persona-compat')
   const fromDataSession = await createUnpublishedSession(root, { id: 'from-data-session' })
   const handle = await root.agents.createFromData({ id: 'from-data-agent', session: fromDataSession }, {
-    mode: 'restore',
     setup: async agentCtx => {
       await agentCtx.plugin({ inject: ['systemPrompt'], apply(sctx) {
         sctx.systemPrompt.section({ name: PERSONA_PREFIX_SECTION, order: 0, text: 'OFFICIAL-SAME-SCOPE' })

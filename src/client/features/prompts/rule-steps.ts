@@ -8,6 +8,16 @@ import {
 
 export type { RuleNode }
 
+export function definitionPath(path: string): Array<string | number> {
+  return path.split(':').filter((part, index, parts) => !(part === '0' && parts[index - 1] === 'not'))
+    .map(part => /^\d+$/.test(part) ? Number(part) : part)
+}
+
+export function valueAt(source: unknown, path: string): unknown {
+  return definitionPath(path).reduce<unknown>((value, part) => value !== null && typeof value === 'object'
+    ? (value as Record<string | number, unknown>)[part] : undefined, source)
+}
+
 const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 

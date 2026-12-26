@@ -108,10 +108,16 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 8px;
+  gap: 8px;
 }
-.asset[data-layer-asset-add] :is(h4, p) { margin: 0; }
-.asset[data-layer-asset-add] button { grid-area: 1 / 2 / 3; }
+.asset[data-layer-asset-add] h4 { margin: 0; }
+.asset[data-layer-asset-add] h4 button {
+  padding-inline: 0;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
 
 .settings[data-layer-settings-content='tool-pipeline'] {
   --pt-label-width: min(6rem, 29cqi);
@@ -140,10 +146,11 @@
     min-block-size: 32px;
   }
   [data-layer-capabilities] {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: var(--pt-label-width) minmax(0, 1fr);
     align-items: center;
-    gap: 4px 10px;
+    gap: 4px 8px;
+    overflow-wrap: anywhere;
   }
   .paramFields > [data-control='switch']:has(h4) {
     grid-template-columns: minmax(0, 1fr) auto auto;

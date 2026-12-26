@@ -1,25 +1,13 @@
-import { historyEvents, viewRestricted } from './history.ts'
+import { visibleMessages, type DeliverySource, type Message, type EventRecord } from '../internal/history-view.ts'
+export { visibleMessages, eventMessage } from '../internal/history-view.ts'
 import { record } from './registry/definitions.ts'
 
-interface DeliverySource extends Record<string, unknown> {
-  sections?: Array<{ name?: string; text?: string }>
-}
-interface Message { source?: DeliverySource; [key: string]: unknown }
-interface EventRecord { seq?: number; data?: unknown }
 interface Session {
   id?: string
   inheritedEventCount?: number
   surface?: { nodes: readonly number[]; deriveEventMessage?(event: EventRecord): Message | undefined }
 }
 type Config = Record<string, unknown>
-interface VisibleMessage { event: EventRecord; seq: number; message: Message }
-
-export function eventMessage(event: unknown) {
-  if (!record(event) || !record(event.data)) return
-  const data = event.data
-  const message = record(data.message) ? data.message : data
-  return record(message.source) ? message as Message & { source: DeliverySource } : undefined
-}
 
 export function moduleIdOf(value: unknown, field: string) {
   const id = record(value) ? value[field] : undefined
@@ -50,26 +38,9 @@ export function identityHit(source: DeliverySource | undefined, config: Config, 
   return moduleId === undefined || moduleId === moduleIdOf(config, 'sourceModuleId')
 }
 
-export function visibleMessages(input: unknown): VisibleMessage[] {
-  const session = input as Session | undefined
-  const events: readonly EventRecord[] = historyEvents(session)
-  const visible = session?.surface && viewRestricted(session, events) ? session.surface.nodes.map(seq => events[seq]!) : events
-  const seen = new Set<number>()
-  const out: VisibleMessage[] = []
-  for (const event of visible) {
-    const seq = Number.isSafeInteger(event.seq) ? event.seq! : events.indexOf(event)
-    if (seq < 0 || seen.has(seq)) continue
-    seen.add(seq)
-    const message = typeof session?.surface?.deriveEventMessage === 'function'
-      ? session.surface.deriveEventMessage(event) : eventMessage(event)
-    if (message != null) out.push({ event, seq, message })
-  }
-  return out
-}
-
-export function injectedMessage(config: Config, session: Session) {
+export function injectedMessage(config: Config, session: Session, messages = visibleMessages(session)) {
   const value = identityOf(config)
-  return visibleMessages(session).find(({ message, seq }) => identityHit(message.source, config, value)
+  return messages.find(({ message, seq }) => identityHit(message.source, config, value)
     && (!config.linkedDelivery || message.source?.sessionId === session.id && seq >= (session.inheritedEventCount ?? 0)))?.message
 }
 
@@ -89,19 +60,16 @@ export function textRegistrationName(config: Config, field: string) {
 
 export function findActionDelivery(session: Session, config: Config | undefined, messages = visibleMessages(session)) {
   if (config === undefined || session?.id === undefined) return undefined
-  let found: VisibleMessage | undefined
-  for (const entry of messages) {
-    if (entry.seq < (session?.inheritedEventCount ?? 0)) continue
+  return messages.findLast(entry => {
+    if (entry.seq < (session.inheritedEventCount ?? 0)) return false
     const source = entry.message.source
-    const matches = config.layer === 'runtime-context'
+    return config.layer === 'runtime-context'
       ? source?.kind === 'runtime-context' && source.form === 'snapshot'
         && source.sections?.some(section => section.name === textRegistrationName(config, 'contextName') && typeof section.text === 'string' && section.text.length > 0)
       : (source?.moduleId ?? '') === (config.sourceModuleId ?? '')
         && source?.ruleId === config.ruleId && source?.actionId === config.ruleActionId
         && source?.sessionId === session?.id
-    if (matches && (found === undefined || entry.seq > found.seq)) found = entry
-  }
-  return found
+  })
 }
 
 const PLUGIN_KIND_PREFIX = 'plugin:'

@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PromptConfig, PromptDecision, PromptMessage, ResolvedPrompt } from './compile/prompt-config.ts'
-import type { PreStepPromotion, PreStepSource } from './pre-step-source.ts'
+import type { ComposedPreStepSources, PreStepAction, PreStepPromotion, PreStepSource } from './pre-step-source.ts'
 import type { PreStepDiagnostics } from './context-activation.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
 import type { WarnOnce } from './shared.ts'
@@ -20,6 +20,7 @@ import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
 import { renderTemplate, renderTemplateAsync } from './template-frame.ts'
+import { splitTemplateArgument, transformTemplate } from './template-evaluation.ts'
 import { clearContextActivationDiagnostics, DIAGNOSTIC_LIMIT, selectContextActivation } from './context-activation.ts'
 import { compareConfigSequence } from './order.ts'
 import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.ts'
@@ -28,6 +29,7 @@ import { toolStepContext } from './tool-scope.ts'
 import { composePreStepSources, promotionOwnerOf } from './pre-step-source.ts'
 import { SESSION_VARIABLES_DISABLED } from './schema.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
+import { frameHistory } from '../internal/history-view.ts'
 
 type Memo = Map<string, Set<string>>
 type Session = Agent['session']
@@ -49,6 +51,7 @@ export interface PreStepBatchOptions<T> {
 interface Batch extends PreStepBatchOptions<PromptDecision> {
   ctx: Context
   configs: PromptConfig[]
+  ruleActions: PreStepAction[]
   promotion: PreStepPromotion
   warnOnce: WarnOnce
   memo: Memo
@@ -58,13 +61,13 @@ interface Batch extends PreStepBatchOptions<PromptDecision> {
 interface Due {
   config: PromptConfig
   resolved: ResolvedPrompt
+  message?: PromptMessage
   delivery?: { block: { text: string }; confirm: () => Promise<string> }
   record?: PreStepDiagnostics['records'][number]
 }
 interface Placement {
   beforeAll: Set<PromptMessage>
   afterUser: Set<PromptMessage>
-  inserted: Map<PromptMessage, Due[]>
 }
 
 const name = 'prompt-config-engine'
@@ -122,16 +125,19 @@ export function confirmDelivered(memo: Memo | null | undefined, session: Session
   }
 }
 
-function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo) {
-  if (config.linkedDelivery) return config.mergeMode === 'merged'
-    ? injectedMessage(config, session) !== undefined : findActionDelivery(session, config) !== undefined
+function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo, frame: RuleFrame) {
+  if (config.linkedDelivery) {
+    const messages = frameHistory(session, frame.subject).messages
+    return config.mergeMode === 'merged'
+      ? injectedMessage(config, session, messages) !== undefined : findActionDelivery(session, config, messages) !== undefined
+  }
   const stamp = contextStamp(session)
   const modules = [moduleIdOf(config, 'sourceModuleId') ?? '', '']
   const confirmed = (field: string, value: string) => stamp !== null && modules.some((moduleId) =>
     memo.get(memoKey(field, moduleId, value, stamp))?.has(session.id) === true)
   if (confirmed('plugin', identityOf(config))) return true
   if (typeof config.sourceKind === 'string' && confirmed('kind', config.sourceKind)) return true
-  const message = injectedMessage(config, session)
+  const message = injectedMessage(config, session, frameHistory(session, frame.subject).messages)
   if (message === undefined) return false
   if (session.id !== undefined) confirmDelivered(memo, session, { data: { message } })
   return true
@@ -184,6 +190,13 @@ function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
   }
 }
 
+function writesOnly(config: PromptConfig) {
+  return transformTemplate(config.texts.join('\n\n'), body => {
+    const [operation] = splitTemplateArgument(body)
+    return /\.(set|add)$/.test(operation.trim()) ? '' : 'text'
+  }) === ''
+}
+
 function batchScope(options: Batch, frame: RuleFrame) {
   const { agent, decision, configs, promotion, warnOnce } = options
   const session = agent?.session
@@ -233,11 +246,14 @@ function batchScope(options: Batch, frame: RuleFrame) {
     if (config[SESSION_VARIABLES_DISABLED] === true) return { module: {}, global: {} }
     const snapshot = config.variableStore?.read(config.sourceModuleId!, context) ?? { module: config.variables, global: {}, session: undefined }
     return { ...snapshot, sessionVariables: snapshot.session, readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.sourceModuleId!, key, context) }
-  }, { preview: config => preview(config).text, estimateTokens })
+  }, { preview: config => preview(config).text, estimateTokens, subject: frame.subject })
+  const outer = options.payload !== undefined && outerFilters.has(options.payload)
   return {
     preview,
+    deferStatic: outer || contextActivation.size > 0 || options.ruleActions.some(action => action.kind === 'pre-step-filter'),
+    checkMessages: outer || options.ruleActions.some(action => action.kind !== 'instruction-policy'),
     pendingWrite: false,
-    deliveries: new Map<Due, PromptMessage>(),
+    deliveries: [] as Due[],
     qualified: new Set(qualified),
     preStep: {
       records: [] as PreStepDiagnostics['records'], truncated: false,
@@ -264,22 +280,23 @@ export function withPreStepFilters(dispatch: (...args: unknown[]) => unknown) {
   }
 }
 
-async function confirmActivation(decision: PromptDecision, scope: ReturnType<typeof batchScope>, warn: WarnOnce) {
+async function confirmDeliveries(decision: PromptDecision, scope: ReturnType<typeof batchScope>, warn: WarnOnce) {
   if (!scope) return decision
   scope.contextActivation.diagnostics.preStep = scope.preStep
-  if (!scope.deliveries.size) return decision
+  if (!scope.deliveries.length) return decision
   const messages = new Set(decision.kind === 'reject' ? [] : decision.messages)
-  for (const [entry, message] of [...scope.deliveries].sort(([a], [b]) => compareConfigSequence(a.config, b.config))) {
-    const delivery = entry.delivery
-    if (!messages.has(message) || delivery && !message.content?.includes(delivery.block)) {
+  for (const entry of scope.deliveries.sort((a, b) => compareConfigSequence(a.config, b.config))) {
+    const { message, delivery } = entry
+    if (decision.kind === 'reject' || message && (!messages.has(message) || delivery && !message.content?.includes(delivery.block))) {
       if (entry.record) entry.record.result = decision.kind === 'reject' ? 'rejected' : 'removed'
       continue
     }
     try {
       if (delivery) {
         const text = await delivery.confirm()
-        if (!text) {
+        if (!message || !text) {
           if (entry.record) entry.record.result = 'empty'
+          if (!message) continue
           message.content = message.content?.filter(item => item !== delivery.block)
           if (!message.content?.length) messages.delete(message)
           continue
@@ -290,6 +307,7 @@ async function confirmActivation(decision: PromptDecision, scope: ReturnType<typ
     } catch (error) {
       warn('prompt-config-engine: ' + entry.config.id + ' 变量提交失败：' + String(error instanceof Error ? error.message : error))
       if (entry.record) entry.record.result = 'error'
+      if (!message) continue
       message.content = message.content?.filter(item => item !== delivery?.block)
       if (!message.content?.length) messages.delete(message)
     }
@@ -298,18 +316,22 @@ async function confirmActivation(decision: PromptDecision, scope: ReturnType<typ
 }
 
 export function runPreStepBatch<T extends PromptDecision>(options: PreStepBatchOptions<T>): Promise<T>
-export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecision>) {
+export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecision> & {
+  composed?: ComposedPreStepSources
+  frozenActionMatches?: RuleFrame['frozenActionMatches']
+}) {
   if (!Array.isArray(options.sources)) {
     throw new TypeError('runPreStepBatch requires a sources array')
   }
   const sources: readonly PreStepSource[] = options.sources
-  const composed = composePreStepSources(sources)
+  const composed = options.composed ?? composePreStepSources(sources)
   if (composed.configs.length === 0 && composed.ruleActions.length === 0) {
     clearContextActivationDiagnostics(options.agent?.session)
     return options.decision
   }
   const ctx = options.ctx ?? sources[0]!.ctx
   const initialFrame = options.ruleFrame ?? ruleFrame('agent/pre-step', [{ ...options.payload, agent: options.agent, messages: options.decision?.messages ?? [] }], options.warnOnce, ctx, composed.report)
+  if (options.frozenActionMatches?.size) initialFrame.frozenActionMatches = options.frozenActionMatches
   const batchOptions: Batch = { ...options, ...composed, ctx, promotion: composed.promotion!, memo: options.memo ?? new Map(), warnOnce: initialFrame.warnOnce, ruleFrame: initialFrame }
   let scope: ReturnType<typeof batchScope>
   try {
@@ -319,39 +341,30 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   }
   const finish = (decision: PromptDecision) => {
     const confirmations = options.payload && outerFilters.get(options.payload)
-    if (!confirmations || !scope?.deliveries.size) return confirmActivation(decision, scope, initialFrame.warnOnce)
-    confirmations.push(final => confirmActivation(final, scope, initialFrame.warnOnce))
+    if (!confirmations || !scope?.deliveries.length) return confirmDeliveries(decision, scope, initialFrame.warnOnce)
+    confirmations.push(final => confirmDeliveries(final, scope, initialFrame.warnOnce))
     return decision
   }
-  const orderedConfigs = [...composed.configs].sort(compareConfigSequence)
   if (composed.ruleActions.length === 0) {
+    const orderedConfigs = [...composed.configs].sort(compareConfigSequence)
     const decision = await runPromptConfigBatch({ ...batchOptions, configs: orderedConfigs, scope })
     return finish(decision)
   }
-  const entries = [...orderedConfigs.map(config => ({ ...config, config })), ...composed.ruleActions].sort(compareConfigSequence)
+  const entries = [...composed.configs, ...composed.ruleActions].sort(compareConfigSequence)
   let decision = options.decision
   if (decision?.kind === 'reject') return decision
   let pending: PromptConfig[] = []
-  const placement: Placement = { beforeAll: new Set(), afterUser: new Set(), inserted: new Map() }
+  const placement: Placement = { beforeAll: new Set(), afterUser: new Set() }
   const flush = async () => {
     if (pending.length) decision = await runPromptConfigBatch({ ...batchOptions, decision, configs: pending, placement, scope })
     pending = []
   }
   for (const entry of entries) {
-    if ('config' in entry) { pending.push(entry.config); continue }
+    if ('layer' in entry) { pending.push(entry); continue }
     if (entry.kind !== 'instruction-policy') await flush()
     if (actionMatches(entry, initialFrame)) decision = await entry.handler(options.payload ?? initialFrame.args[0], () => decision, initialFrame)
   }
   await flush()
-  if (placement.inserted.size) {
-    const rejected = decision.kind === 'reject'
-    if (!rejected) {
-      for (const message of decision.messages!) placement.inserted.delete(message)
-    }
-    for (const group of placement.inserted.values()) {
-      for (const entry of group) if (entry.record) entry.record.result = rejected ? 'rejected' : 'removed'
-    }
-  }
   return finish(decision)
 }
 
@@ -389,7 +402,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           continue
         }
 
-        if (config.dedupe === 'session' && alreadyDelivered(config, session, memo)) {
+        if (config.dedupe === 'session' && alreadyDelivered(config, session, memo, options.ruleFrame)) {
           if (record) record.result = 'session-duplicate'
           continue
         }
@@ -422,12 +435,21 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
         if (config.fill === 'soul-self' || config.fill === 'soul-self-changes') {
           patched.content = typeof patched.text === 'string' && patched.text.length > 0 ? [{ type: 'text', text: patched.text }] : []
         } else if (config.params?.templateEvaluation === true) {
-          const orderedTemplate = scope.contextActivation.size > 0 && config.strategy === 'static' && config.texts.some(text => text.includes('{{'))
+          const orderedTemplate = scope.deferStatic && config.strategy === 'static' && config.texts.some(text => text.includes('{{'))
           if (config.strategy === 'context-activation' || orderedTemplate) {
             const preview = scope.preview(config)
             patched.text = preview.text
             const block = { type: 'text', text: preview.text }
             if (preview.confirm) delivery = { block, confirm: preview.confirm }
+            if (orderedTemplate && !scope.contextActivation.size && preview.writes && !preview.text
+              && (!scope.pendingWrite || !preview.reads || writesOnly(config))) {
+              if (scope.pendingWrite) scope.deliveries.push({ config, resolved: patched, record, delivery })
+              else {
+                await preview.confirm?.()
+                if (record) record.result = 'empty'
+              }
+              continue
+            }
             const deferred = orderedTemplate && preview.writes || scope.pendingWrite && preview.reads && !preview.writes
             patched.content = preview.text.length || deferred ? [block] : []
             if (preview.writes && patched.content.length) scope.pendingWrite = true
@@ -458,8 +480,6 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
         warnOnce(`${name}: config ${String(config?.id ?? '<unknown>')} failed, skipping: ${String(error instanceof Error ? error.message : error)}`)
       }
     }
-
-    due.sort((a, b) => compareConfigSequence(a.config, b.config))
 
     const orderedGroups: Due[][] = []
     const lastAtPosition = new Map<string, Due[]>()
@@ -495,10 +515,10 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
 
     const markGroup = ({ group, message }: {group: Due[]; message: PromptMessage}) => {
       for (const entry of group) {
-        if (entry.delivery || scope.contextActivation.has(entry.config)) scope.deliveries.set(entry, message)
-        if (entry.record) {
-          entry.record.result = 'included'
-          options.placement?.inserted.set(message, group)
+        if (entry.record) entry.record.result = 'included'
+        if (entry.delivery || scope.contextActivation.has(entry.config) || entry.record && scope.checkMessages) {
+          entry.message = message
+          scope.deliveries.push(entry)
         }
       }
     }

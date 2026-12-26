@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import type { RuleCanvasBrowse, RuleCanvasView } from '../../data/rule-canvas-browse.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { IconLegendOutlineRegular, IconUndoOutlineRegular } from '../../ui/icons.tsx'
 import { EdgeFlow } from './EdgeFlow.tsx'
@@ -31,7 +32,6 @@ export interface RuleCanvasNode {
   instruction?: CanvasInstructionFile
 }
 export interface RuleCanvasEdge { from: string; to: string; label?: string; kind?: 'condition' | 'then' | 'else' | 'order' }
-export interface RuleCanvasView { x: number; y: number; scale: number; positions: Record<string, { x: number; y: number }> }
 interface RuleCanvasProps {
   t: PromptToolTranslate
   nodes: readonly RuleCanvasNode[]
@@ -160,6 +160,17 @@ function fitCanvasView(nodes: readonly RuleCanvasNode[], view: RuleCanvasView, w
   const scale = Math.min(1, horizontal / (right - left), vertical / (bottom - top))
   return { ...view, scale, x: padding.left + (horizontal - (right - left) * scale) / 2 - left * scale,
     y: padding.top + (vertical - (bottom - top) * scale) / 2 - top * scale }
+}
+
+const defaultView = (): RuleCanvasView => ({ x: 260, y: 110, scale: 0.8, positions: {} })
+
+export function RuleEditorCanvas({ viewport, ...props }: Omit<RuleCanvasProps, 'view' | 'onViewChange' | 'onMove' | 'hasStoredView'> & {
+  viewport: RuleCanvasBrowse['view']
+}): ReactNode {
+  const stored = useSyncExternalStore(viewport.subscribe, viewport.get, viewport.get)
+  const view = stored ?? defaultView()
+  return <RuleCanvas {...props} view={view} hasStoredView={stored !== undefined} onViewChange={viewport.set}
+    onMove={(id, x, y) => viewport.set({ ...view, positions: { ...view.positions, [id]: { x, y } } })} />
 }
 
 export function InstructionCanvas({ t, files, activeId, onSelect, onPaneClick }: {
@@ -397,22 +408,23 @@ export function RuleCanvas(props: RuleCanvasProps) {
     const cx = viewport.clientWidth / 2, cy = viewport.clientHeight / 2
     adjustView({ ...props.view, scale: next, x: cx - (cx - x) * next / scale, y: cy - (cy - y) * next / scale })
   }
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    const element = stage.current
+    if (!element) return
+    event.preventDefault()
+    const { x, y, scale } = props.view
+    const next = clamp(scale * Math.exp(-event.deltaY * 0.001), Math.min(scale, 0.35), 2.5)
+    if (next === scale) return
+    const rect = element.getBoundingClientRect()
+    const localX = event.clientX - rect.left, localY = event.clientY - rect.top
+    adjustView({ ...props.view, scale: next, x: localX - (localX - x) / scale * next, y: localY - (localY - y) / scale * next })
+  })
   useEffect(() => {
     const element = stage.current
     if (!element) return
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault()
-      const rect = element.getBoundingClientRect()
-      const oldScale = props.view.scale
-      const next = clamp(oldScale * Math.exp(-event.deltaY * 0.001), Math.min(oldScale, 0.35), 2.5)
-      const localX = event.clientX - rect.left, localY = event.clientY - rect.top
-      const worldX = (localX - props.view.x) / oldScale, worldY = (localY - props.view.y) / oldScale
-      userAdjustedView.current = true
-      props.onViewChange({ ...props.view, scale: next, x: localX - worldX * next, y: localY - worldY * next })
-    }
     element.addEventListener('wheel', wheel, { passive: false })
     return () => element.removeEventListener('wheel', wheel)
-  }, [props.view, props.onViewChange])
+  }, [])
   const byId = useMemo(() => new Map(props.nodes.map(node => {
     const position = props.view.positions[node.id]
     return [node.id, position ? { ...node, ...position } : node]
@@ -822,7 +834,7 @@ export function RuleCanvas(props: RuleCanvasProps) {
         <p><kbd>↑ ↓ ← →</kbd> {t('canvas.pan')}</p><p><kbd>Shift</kbd> {t('canvas.panFast')}</p>
         {props.onMove && <p>{t('canvas.nodeKeys')}</p>}
         <button type="button" aria-label={t('canvas.reset')} data-action-hint="" onClick={() => {
-          if (props.edges) adjustView({ scale: .8, x: 260, y: 110, positions: {} })
+          if (props.edges) adjustView(defaultView())
           else fitManually()
           setPanel(undefined); keysButton.current?.focus()
         }}><IconUndoOutlineRegular /></button>

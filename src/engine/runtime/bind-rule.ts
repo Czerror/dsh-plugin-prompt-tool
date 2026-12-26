@@ -12,6 +12,7 @@ import type { ResultTextEditPlan } from '../result-text.ts'
 import type { MountRuleSourcesOptions } from '../rule-runtime.ts'
 import type { WarnOnce } from '../shared.ts'
 import type { SubagentParams } from '../subagent-params.ts'
+import { withBranchDependencies } from '../../shared/rule-branches.ts'
 import { actionFailure } from '../actions/shared.ts'
 import { prepareAction } from '../actions/index.ts'
 import { supportsTurnLimit } from '../actions/registration.ts'
@@ -19,6 +20,7 @@ import { instantiateCompiledRules, rebindConditions } from '../rule-spec.ts'
 import { bindResultTextDependencies } from '../result-text.ts'
 import { subagentParamsStatus } from '../subagent-params.ts'
 import { bindSoulPermissions } from '../soul-permissions.ts'
+import { promotionSubscriptions } from '../../internal/promotion-subscriptions.ts'
 
 export interface BindingOptions extends MountRuleSourcesOptions {
   plugin: string
@@ -88,11 +90,7 @@ export const sourceError = (error: unknown, sourceModuleId?: string) =>
 
 function bindDelegation(rule: CompiledRule & Rule, ctx: Context, agent: AssembleContext['agent']) {
   const requirements = rule.actions.filter((action): action is CompiledRuleAction & SubagentParams =>
-    action.execution.stages.includes('subagent-params')).map(action => ({
-    action,
-    dependent: new Set<string | undefined>(rule.actions.filter(candidate =>
-      action.branchPath.every((part, index) => candidate.branchPath[index] === part)).map(candidate => candidate.id)),
-  }))
+    action.execution.stages.includes('subagent-params')).map(withBranchDependencies(rule.actions))
   if (!requirements.length) return
   rule.subagentAvailable = (entry, frame) => requirements.every(({ action, dependent }) =>
     !dependent.has(entry.ruleActionId ?? entry.id)
@@ -130,7 +128,11 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
   try {
     const rule = input.conditionPlan && !Object.hasOwn(input, 'when') ? instantiateCompiledRules([input])[0]! : input
     options.owners.set(rule, moduleId)
-    if (rule.conditionPlan?.dependencies.length) rebindConditions([{ moduleId, rules: [rule] }], options)
+    if (rule.conditionPlan?.dependencies.length) {
+      const subscribe = options.promotionPool && rule.conditionPlan.dependencies.includes('promotionPool')
+        ? promotionSubscriptions.get(options.promotionPool) : undefined
+      rebindConditions([{ moduleId, rules: [rule] }], subscribe ? { ...options, promotionPool: subscribe(releases) } : options)
+    }
     const { observers } = binding
     if (typeof rule.when?.observe === 'function') observers.push(rule)
     for (const action of rule.actions) {

@@ -2,7 +2,7 @@ id: ptc-mode
 name: PTC 呈现（只暴露 run_code）
 version: 1.0.0
 engineCompat: ">=0.4.2"
-description: 优先沿用宿主的 run_code；缺少入口时在 Agent scope 尝试挂载官方 PTC 根注册表。工具通过 run_code 的生成 SDK 在程序内调用。
+description: 沿用宿主的 run_code。使用 Native 时保留当前 Agent 的工具来源，通过官方 PTC 入口调用。没有工具根时尝试挂载官方 PTC 根。
 meta:
   source: manual
 capabilities:

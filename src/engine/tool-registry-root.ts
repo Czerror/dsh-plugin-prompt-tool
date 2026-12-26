@@ -5,7 +5,8 @@ import type { PtcRunRequest, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { ToolDefinition, ToolRegistry } from '@deepseek-ai/dsh-tools'
 import type { ProgramRegistry, ProgramSource } from './tool-scope.ts'
-import { activeProgramStep, associateProgramRoot, currentToolExecution, programRootFor, projectProgramSource } from './tool-scope.ts'
+import { activeProgramStep, associateProgramRoot, currentToolExecution, programRootFor, projectProgramSource, toolStepOf } from './tool-scope.ts'
+import { SDK_SECTION_NAME } from './sdk-strip.ts'
 
 type RuntimeHook = { count: number; saved?: PropertyDescriptor; wrapped: PtcRuntime['resolve'] }
 interface Installation {
@@ -175,6 +176,35 @@ export function programEntryFor(tools: Pick<ToolRegistry, 'get'> | undefined, ag
     if ((error as { code?: unknown } | null)?.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
     return undefined
   }
+}
+
+export function includeNativeProgram(ctx: Context, agent: Agent, Registry: typeof PtcToolRegistry) {
+  const registry = new Registry(ctx, { name: 'run_code', host: 'bound' })
+  const entry = registry.get('run_code')!
+  const source: ProgramSource = {
+    get: (name, scope) => scope === agent && name !== entry.name ? ctx.tools.get(name, scope) : undefined,
+    getAll: scope => scope === agent ? ctx.tools.getAll(scope).filter(tool => tool !== entry) : [],
+  }
+  const projected = projectProgramSource(source)
+  const dispose = ctx.effect(function* () {
+    yield registry.include(projected)
+    yield associateProgramRoot(registry, source, entry)
+    yield ctx.tools.guard(exec => {
+      if (exec.agent !== agent || exec.parent || programEntryFor(ctx.tools, agent) !== entry) return
+      if (exec.definition !== entry || toolStepOf(exec.toolStep, agent)?.nativeProgram !== entry) {
+        return 'prompt-tool: call tools through the current run_code entry'
+      }
+    })
+    yield ctx.systemPrompt.section({
+      name: SDK_SECTION_NAME, order: ctx.systemPrompt.getSectionOrder('TOOLS_SDK'), interpolate: false,
+      text: ({ toolStep }) => toolStep?.agent === agent && activeProgramStep()?.nativeProgram === entry ? registry.renderSdk(toolStep) : '',
+    })
+    yield ctx.tools.include({
+      get: (name, scope) => scope === agent || scope === undefined ? registry.get(name) : undefined,
+      getAll: scope => scope === agent || scope === undefined ? registry.getAll() : [],
+    })
+  })
+  return { entry, dispose }
 }
 
 export function mountProgramRoot(ctx: Context, Registry: typeof PtcToolRegistry) {

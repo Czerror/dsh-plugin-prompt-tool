@@ -2,22 +2,24 @@ import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AssembleContext, PromptAssembly, PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tool-subagent'
-import type { ToolBatchInput, ToolDefinition, ToolGuard, ToolStep as HostToolStep } from '@deepseek-ai/dsh-tools'
+import type { ToolBatchInput, ToolDefinition, ToolStep as HostToolStep } from '@deepseek-ai/dsh-tools'
 import type { StepContext, ToolStep } from './tool-scope.ts'
 import { activeProgramStep, associateToolStep, associateToolSelection, associateToolAssembly, beginToolCatalog, currentToolExecution, settleToolCatalog, settleToolWire, toolAssemblyContext, programRootFor, withProgramStep, hasToolStep, toolStepFor, toolStepOf } from './tool-scope.ts'
 import { symbols } from '@deepseek-ai/cordis'
 import { installRegistryRoots } from './tool-registry-root.ts'
 import { delegateNamesFor, toolDependenciesReady } from './tool-definition.ts'
-import { SDK_SECTION_NAME, stripSdkDeclarations } from './sdk-strip.ts'
+import { SDK_SECTION_NAME } from './sdk-strip.ts'
+import { parseSdk } from '../shared/sdk-declarations.ts'
 import { createSdkSections } from './sdk-sections.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { applySubagentDepthContexts } from './subagent-params.ts'
-import { applyAcceptedContextReplacements, applyToolDescriptions } from './actions/assembly.ts'
+import { applyAcceptedContextReplacements } from './actions/assembly.ts'
 import { withDelegationDepthContext } from './delegation-limits.ts'
 import { installSkillDescriptionProjection, settleSkillDescriptions } from './tool-metadata.ts'
 import { normalizeMessageShapeAssembly } from './message-shape-guards.ts'
 import { compactMcpCatalogs, describeMcpLoaders } from './mcp-discovery.ts'
 import { cordisRoot } from './shared.ts'
+import { guardRootSteps, projectDescriptions } from '../internal/tool-admission.ts'
 
 interface AssemblyOwner {
   knows(agent: Agent): boolean
@@ -36,22 +38,15 @@ interface AssemblyCall {
   settlePresentation(presentation: PromptPresentation): Promise<PromptPresentation>
 }
 const installations = new WeakMap<Context, ReturnType<typeof createInstallation>>()
-const guardedRoots = new WeakSet<Context>()
-const unavailable = () => Object.assign(new Error('prompt-tool: tool step is pending or closed'), { code: 'TOOL_STEP_UNAVAILABLE' })
-const guardToolStep: ToolGuard = exec => {
-  const step = toolStepOf(exec.toolStep, exec.agent)
-  if (hasToolStep(exec.toolStep) && step?.status !== 'sealed') return unavailable().message
-  if (step?.blocksTool?.(exec.name, exec)) return 'prompt-tool: tool is outside the sealed step'
-  if (step?.candidates.has(exec.name) && step.projected !== undefined && exec.name !== 'run_code' && !step.projected.has(exec.name)) return 'prompt-tool: tool is outside the sealed step'
-  return undefined
+export function hasToolStepAssembly(ctx: Context, agent: Agent) {
+  const installation = installations.get(cordisRoot(ctx) as Context)
+  return installation !== undefined && [...installation.owners].some(owner => owner.knows(agent))
 }
+const unavailable = () => Object.assign(new Error('prompt-tool: tool step is pending or closed'), { code: 'TOOL_STEP_UNAVAILABLE' })
 
 export function installToolStepAssembly(ctx: Context, options: AssemblyOwner) {
   const root = cordisRoot(ctx) as Context
-  if (!guardedRoots.has(root)) {
-    guardedRoots.add(root)
-    root.inject(['tools'], child => { child.tools.guard(guardToolStep) })
-  }
+  guardRootSteps(root)
   let installation = installations.get(root)
   if (installation === undefined) {
     installation = createInstallation(root)
@@ -145,11 +140,12 @@ function createInstallation(ctx: Context) {
     const selectedProgram = programRootFor(tools, agent)
     const program = selectedProgram?.registry.declaredBy(toolStep) ? selectedProgram : undefined
     const opaqueProgram = !program && toolStep.declarations.some(tool => tool.name === 'run_code')
-    const definitions = program ? program.source.getAll(agent) : toolStep.declarations
+    const definitions = program?.nativeProgram ? toolStep.declarations.filter(tool => tool !== program.nativeProgram)
+      : program ? program.source.getAll(agent) : toolStep.declarations
     const candidates = new Map(definitions.map(definition => [definition.name, definition]))
     let status: ToolStep['status'] = 'pending'
     const step: ToolStep = {
-      agent, toolStep, candidates, catalogComplete: !opaqueProgram,
+      agent, toolStep, candidates, catalogComplete: !opaqueProgram, nativeProgram: program?.nativeProgram,
       originalToolSet: { view: scope => scope === agent ? candidates : new Map<string, ToolDefinition>() },
       modelSelection: context.modelSelection && Object.freeze({ ...context.modelSelection }),
       get status() { return active ? status : 'closed' },
@@ -157,10 +153,10 @@ function createInstallation(ctx: Context) {
       toolSet: { view(scope) {
         const view = new Map<string, ToolDefinition>()
         if (!active || status === 'closed' || scope !== agent) return view
-        const native = program ? undefined : new Map(tools.getAll(scope).map(tool => [tool.name, tool]))
+        const native = program && !program.nativeProgram ? undefined : new Map(tools.getAll(scope).map(tool => [tool.name, tool]))
         for (const [name, definition] of candidates) {
           if ((step.allowed && !step.allowed.has(name)) || step.blocksTool?.(name)) continue
-          const live = program ? program.source.get(name, scope) : native!.get(name)
+          const live = native ? native.get(name) : program!.source.get(name, scope)
           if (live === definition && toolDependenciesReady(tools, definition, agent, toolStep)) view.set(name, definition)
         }
         return view
@@ -246,10 +242,15 @@ function createInstallation(ctx: Context) {
                 presentation = await owner.settlePresentation(presentation, captured)
               }
               checkAbort()
-              if (opaqueAliases?.size) {
+              const blocks = step?.blocksTool
+              if (blocks) {
                 presentation = { ...presentation, sections: presentation.sections.map(section => {
                   if (section.name !== SDK_SECTION_NAME || typeof section.text !== 'string') return section
-                  const text = stripSdkDeclarations(section.text, opaqueAliases)
+                  const sdk = parseSdk(section.text)
+                  if (!sdk) return section
+                  const hidden = new Set(sdk.names().filter(name => blocks(name)))
+                  if (!hidden.size) return section
+                  const text = sdk.strip(hidden)
                   return text === section.text ? section : { ...section, text }
                 }) }
               }
@@ -260,7 +261,7 @@ function createInstallation(ctx: Context) {
               if (index !== current.length) return current[index]!.assemble(captured, () => invoke(index + 1))
               for (const owner of current) await owner.prepareToolSurface?.(captured)
               if (step) {
-                step.projected = describeMcpLoaders(step, applyToolDescriptions(step.toolSet.view(agent), step.toolDescriptions))
+                step.projected = describeMcpLoaders(step, projectDescriptions(step))
                 step.allowed ??= new Set(step.projected.keys())
               }
               await settleSkillDescriptions(ctx, captured)
@@ -277,7 +278,12 @@ function createInstallation(ctx: Context) {
             if (presentationWork === undefined) final = await settlePresentation(final) as PromptAssembly
             else await presentationWork
             final = settleToolWire(final, captured)
-            if (step && !step.toolStep.declarations.some(tool => tool.name === 'run_code')) {
+            if (step?.nativeProgram) {
+              final = { ...final, tools: final.tools.filter(tool => tool.name === 'run_code') }
+            } else if (step?.toolStep.declarations.some(tool => tool.name === 'run_code')) {
+              const blocks = step.blocksTool
+              if (blocks) final = { ...final, tools: final.tools.filter(tool => !blocks(tool.name)) }
+            } else if (step) {
               const projected = step.projected!
               final = { ...final, tools: final.tools.filter(tool => projected.has(tool.name)).map(tool => {
                 const definition = projected.get(tool.name)!

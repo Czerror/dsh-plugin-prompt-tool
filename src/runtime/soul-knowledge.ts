@@ -1,19 +1,17 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ReadonlySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import { openSoulKnowledge } from '../host/soul-knowledge.ts'
-import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
 import type { RetrievalSession } from '../host/module-retrieval.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { isProtectedDataPath } from '../host/capability-resources.ts'
 import { permissionFields, soulPermissions } from '../engine/soul-permissions.ts'
 
-export function captureSoulPermissions(agent: Agent | undefined, moduleId: string) {
+export function captureSoulPermissions(agent: Agent | undefined, moduleId: string, fields: readonly (typeof permissionFields)[number][] = permissionFields) {
   if (!agent) throw new Error('Soul 权限需要真实会话')
   const permissions = soulPermissions(agent, moduleId)
   const verify = () => {
     const latest = soulPermissions(agent, moduleId)
-    if (permissionFields.some(field => latest[field] !== permissions[field])) throw new Error('Soul 权限已变化，请重新操作')
+    if (fields.some(field => latest[field] !== permissions[field])) throw new Error('Soul 权限已变化，请重新操作')
   }
   return { permissions, verify }
 }
@@ -73,23 +71,4 @@ export async function loadKnowledgeSession(ctx: Context, id: string, signal?: Ab
     const closable = data as ReadonlySessionData & { close?: () => Promise<void> }
     if (typeof closable.close === 'function') await closable.close()
   }
-}
-
-export function installSoulKnowledge(ctx: Context): () => SoulKnowledgeOwner | undefined {
-  let owner: SoulKnowledgeOwner | undefined
-  ctx.inject(['storageDomain'], scope => {
-    let active = true
-    const opening = openSoulKnowledge(scope.storageDomain, (id, signal) => loadKnowledgeSession(scope, id, signal),
-      message => scope.logger?.warn?.(message)).then(async value => {
-      if (!active) await value.dispose()
-      else owner = value
-    }).catch(error => { scope.logger?.warn?.(`知识库持久状态不可用：${String(error)}`) })
-    scope.effect(() => async () => {
-      active = false
-      const current = owner; owner = undefined
-      await opening
-      await current?.dispose()
-    })
-  })
-  return () => owner
 }

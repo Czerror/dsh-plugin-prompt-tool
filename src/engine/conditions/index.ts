@@ -29,7 +29,7 @@ export * from './variable.ts'
 export * from './manifest.ts'
 export { subjectOf, channelTextSubjects, channelFactSubjects, FACT_PREDICATE_SUBJECTS } from './subject.ts'
 export { composite } from './composite.ts'
-export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'promotionPool' | 'variableStore' | 'manifestCheck' | 'soulReminder' | 'standingMountFor'> {
+export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'promotionPool' | 'variableStore' | 'manifestCheck' | 'soulReminder'> {
   ctx?: { get(name: string): unknown }
   moduleId?: string
   resolveAction?(id: string): Fields | undefined
@@ -57,7 +57,7 @@ export const CONDITIONS = indexDefinitions<ConditionDefinition>('规则条件', 
   names: { factory: createNameListPredicate, fields: ['allow', 'deny', 'caseSensitive'], example: { allow: ['bash'] } },
   session: { requireInput: true, factory: createSessionStatePredicate, fields: ['type', 'present', 'delegated'], example: { type: 'user/message', present: false }, defaults: { present: false } },
   preset: { requireInput: true, factory: createPresetPredicate, fields: ['presetId'], example: { presetId: 'preset-id' },
-    dependencies: ['ctx', 'standingMountFor'], bind: (options, context) => createPresetPredicate({ ...options, ctx: context.ctx, standingMountFor: context.standingMountFor }) },
+    dependencies: ['ctx'], bind: (options, context) => createPresetPredicate({ ...options, ctx: context.ctx }) },
   scope: { requireInput: true, factory: createScopePredicate, fields: ['audience', 'modelScope'], example: { audience: 'main', modelScope: 'all' }, defaults: { modelScope: 'all' } },
   anchor: { factory: createAnchorPredicate, fields: ANCHOR_FIELDS, example: { subject: 'assistantReasoning', keys: ['确认'], mode: 'prefix' },
     defaults: ANCHOR_DEFAULTS, options: { ...MATCH_OPTIONS, subject: ANCHOR_SUBJECTS }, dependencies: ['resolveAction'] },

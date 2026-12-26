@@ -23,7 +23,7 @@ export function prepareToolResult(action: Action, plugin: string): BindAction | 
     throw new TypeError(`${plugin}: ${label}.text must be a string`)
   }
   const text = typeof action.text === 'string' ? action.text : ''
-  return (ctx, { warnOnce, on, collect, take }) => {
+  return (_ctx, { warnOnce, on, collect, take }) => {
     const plan = { edits: action.edits as ResultTextEdit[], plugin, warnOnce, take }
     const handler = interceptAsync<[ToolExecution, ToolExecutionResult], PostToolDecision>((exec, result) => {
       if (mode === 'accept') return

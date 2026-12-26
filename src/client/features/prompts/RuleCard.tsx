@@ -5,6 +5,7 @@ import type { RuleDefinition } from '../../../shared/rules.ts'
 import { isReservedRuleFileName } from '../../../shared/rules.ts'
 import type { RuleDiagnosticsSession } from '../../data/rule-diagnostics-session.ts'
 import type { RuleEditor, RuleEntry, RulesDraft } from '../../data/rule-drafts.ts'
+import type { RuleCanvasBrowse } from '../../data/rule-canvas-browse.ts'
 import { hasRuleFields, rulesDirty } from '../../data/rule-drafts.ts'
 import { useAutosave } from '../../data/use-autosave.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -64,9 +65,7 @@ export function RuleCard(props: {
   diagnostics: RuleDiagnosticsSession
   sessionId?: string
   leaveSave?: MutableRefObject<(() => void) | undefined>
-  nodeBrowse?: Map<string, string>
-  canvasBrowse?: Map<string, { scale: number; x: number; y: number; positions: Record<string, { x: number; y: number }> }>
-  onBrowseChange?: () => void
+  canvasBrowse: RuleCanvasBrowse
   libraryOpen: boolean
   libraryId: string
   onCloseLibrary: () => void
@@ -226,6 +225,8 @@ export function RuleCard(props: {
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const ruleEnabled = rule.enabled !== false
   const fieldsPending = hasRuleFields(draft, entry.key)
+  const compact = scopeMismatch || feedback.action || feedback.publication ? undefined
+    : fieldsPending ? 'narrow' : 'always'
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
     : draft.busy === 'save' && !feedback.publication ? t('rules.saving')
     : idDraft ? t('rules.dirtyShort') : fieldsPending ? t('rules.fieldsPending') : undefined)
@@ -248,9 +249,9 @@ export function RuleCard(props: {
         event.preventDefault()
         closeDrawer(true)
       }}>
-      <div className={css.drawerHeading}>
+      <div className={css.drawerHeading} data-hint-side>
         {drawer !== 'identity' ? <>
-          <HintTooltip label={drawerTitle}><h3 tabIndex={0}>{drawerTitle}</h3></HintTooltip>
+          <h3 tabIndex={0} data-overflow-hint="">{drawerTitle}</h3>
           <Button icon title={resizeLabel} aria-label={resizeLabel} aria-expanded={drawerExpanded} onClick={() => setDrawerExpanded(!drawerExpanded)}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={drawerExpanded ? 'M14 2 9.5 6.5m0-4v4h4M2 14l4.5-4.5m-4 0h4v4' : 'M9.5 6.5 14 2m-4 0h4v4M6.5 9.5 2 14m0-4v4h4'} />
@@ -259,10 +260,10 @@ export function RuleCard(props: {
         </> : <h3>{drawerLabel}</h3>}
         <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
       </div>
-      {drawer !== 'identity' && <div className={css.drawerMeta}>
+      {drawer !== 'identity' && <div className={css.drawerMeta} data-hint-side>
         <span>{drawer === 'definition' ? 'JSON' : t(rule.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}</span>
-        <HintTooltip label={moduleName}><span tabIndex={0}>{moduleName}</span></HintTooltip>
-        <HintTooltip label={drawerStatus}><span tabIndex={0}>{drawerStatus}</span></HintTooltip>
+        <span tabIndex={0} data-overflow-hint="">{moduleName}</span>
+        <span tabIndex={0} data-overflow-hint="">{drawerStatus}</span>
       </div>}
       {content}
     </aside>
@@ -294,7 +295,7 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
-      <div className={css.contextCluster} data-compact={!fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
+      <div className={css.contextCluster} data-compact={compact}>
         <button type="button" className={css.canvasIdentity}
           data-action-hint={`${t('rules.structure')} · ${ruleName}\n${moduleName} · ${rule.id}`}
           aria-description={`${t('rules.structure')} · ${summary}`}
@@ -406,11 +407,11 @@ export function RuleCard(props: {
       }} />)}
       {unsupported && !scopeMismatch && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
         <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
-          t={t} rule={rule} entries={draft.entries} moduleId={props.moduleId} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
+          t={t} rule={rule} entries={draft.entries} sessionId={sessionId} moduleId={props.moduleId} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
-          prefix={props.source ?? rule.id} fieldKey={entry.key} browseKey={JSON.stringify([props.moduleId, entry.key])} nodeBrowse={props.nodeBrowse} canvasBrowse={props.canvasBrowse} onBrowseChange={props.onBrowseChange}
+          prefix={props.source ?? rule.id} fieldKey={entry.key} canvasBrowse={props.canvasBrowse}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
           onChange={replaceRule} onMove={(path, index, offset) => autosave.commit(() => {
             if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset)

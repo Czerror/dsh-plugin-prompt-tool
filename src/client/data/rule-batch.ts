@@ -1,6 +1,7 @@
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
 import { deepEqual } from './dirty-state.ts'
 import { canSubmitRules, type RulesDraft } from './rule-drafts.ts'
+import type { ModuleRuleEditor } from './use-rule-editor.ts'
 
 type BatchOwner = { moduleId: string; draft: RulesDraft }
 export type RuleBatch = Map<string, Set<string>>
@@ -77,6 +78,22 @@ export type BatchReceipt = {
   enabled: boolean
   total: number
   members: Map<string, { keys: Set<string> } | { publishing: number }>
+}
+
+export function submitRuleBatch(
+  owners: readonly ModuleRuleEditor[], plan: ReturnType<typeof planRuleBatch>, action: 'enable' | 'disable',
+): BatchReceipt {
+  const targets = plan[action]
+  const enabled = action === 'enable'
+  const members: BatchReceipt['members'] = new Map()
+  for (const { moduleId, editor } of owners) {
+    const keys = targets.get(moduleId)
+    if (!keys) continue
+    members.set(moduleId, { keys })
+    editor.setEnabled(keys, enabled)
+    void editor.submit({ target: keys })
+  }
+  return { enabled, members, total: batchSize(targets) }
 }
 
 export function ruleBatchProgress(receipt: BatchReceipt, owners: readonly BatchOwner[]) {

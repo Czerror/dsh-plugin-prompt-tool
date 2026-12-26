@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { isModuleId } from '../../../shared/module-ids.ts'
+import { isWorkbenchModuleId } from '../../../shared/module-ids.ts'
 import type { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
@@ -53,7 +53,7 @@ export function ImportDialog(props: {
   const summary = preview?.summary
   const busy = phase === 'submitting'
   const complete = phase === 'complete'
-  const validId = choices.targetId === undefined || (choices.targetId.length <= 128 && isModuleId(choices.targetId))
+  const validId = choices.targetId === undefined || isWorkbenchModuleId(choices.targetId)
   const ready = phase === 'confirming' && preview !== undefined && validId && (choices.targetName === undefined || choices.targetName.trim().length > 0)
   const close = (): void => { if (!busy) props.onClose() }
   useEffect(() => {

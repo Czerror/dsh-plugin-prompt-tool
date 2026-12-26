@@ -26,10 +26,10 @@ export function createWorkspaceInstructions(sessionId: string | undefined, notif
     hasDraft: () => unsavedInstructionDrafts(editor.getPool()).length > 0,
     snapshot: () => version,
     invalidate() { loaded = false },
-    ensure() {
+    ensure(readPolicy = () => bridgeCall(t, 'instructionsPolicy')) {
       if (loaded || reading) return reading
       const expectPolicy = editor.getPolicy(), pool = editor.getPool()
-      reading = Promise.all([bridgeCall(t, 'instructions', { sessionId }), bridgeCall(t, 'instructionsPolicy')])
+      reading = Promise.all([bridgeCall(t, 'instructions', { sessionId }), readPolicy()])
         .then(([result, policyResult]) => {
           if (!result.ok) { notify('error', result.message ?? t('instructions.readFailed')); return }
           if (editor.getPool() === pool) ingest({ instructions: result.value.instructions, promptConfigs: result.value, policyResult, expectPolicy })

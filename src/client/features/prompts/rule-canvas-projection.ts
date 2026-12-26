@@ -2,7 +2,9 @@ import type { RuleExecutionPoint } from '../../../engine/compile/execution-point
 import type { RuleAction, RuleCondition, RuleDefinition, RuleEditorMeta } from '../../../shared/rules.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
-import { actionSummary, conditionSummary, isActionNode, isBranchNode, nodeList, valueText, type RuleNode } from './rule-steps.ts'
+import type { RuleCanvasBrowse } from '../../data/rule-canvas-browse.ts'
+import { ruleExecutionPoint } from '../../data/rule-execution-point.ts'
+import { actionSummary, conditionSummary, isActionNode, isBranchNode, nodeList, valueAt, valueText, type RuleNode } from './rule-steps.ts'
 import type { RuleCanvasEdge, RuleCanvasNode } from './RuleCanvas.tsx'
 import { triggerLabel } from './rule-labels.ts'
 
@@ -20,6 +22,9 @@ interface RuleCanvasProjection {
   descriptors: Map<string, RuleCanvasDescriptor>
   idByPath: Map<string, string>
   targets: RuleCanvasTarget[]
+  nodeById: Map<string, RuleCanvasNode>
+  targetById: Map<string, RuleCanvasTarget>
+  top: number
 }
 
 export interface LibraryTarget extends RuleCanvasTarget {
@@ -88,8 +93,26 @@ export function resolveLibraryTarget(targets: readonly LibraryTarget[], selected
   return matching.length === 1 ? matching[0] : undefined
 }
 
-interface RuleCanvasIdentityRegistry { get(path: string): string; clearPrefix?(path: string): void }
-type ResolveRuleExecution = (action: RuleAction, rule: RuleDefinition) => RuleExecutionPoint | undefined
+function canvasIdentities(rule: RuleDefinition, state: RuleCanvasBrowse['identity']) {
+  const present = new WeakSet<object>()
+  const visit = (value: unknown): void => {
+    if (value === null || typeof value !== 'object' || present.has(value)) return
+    present.add(value)
+    for (const child of Object.values(value)) visit(child)
+  }
+  visit(rule)
+  const paths = new Map<string, { value: unknown; id: string }>()
+  const get = (path: string) => {
+    const value = valueAt(rule, path), previous = state.paths.get(path)
+    let id = value !== null && typeof value === 'object' ? state.objects.get(value) : undefined
+    if (!id && previous && (previous.value === value || previous.value === null || typeof previous.value !== 'object' || !present.has(previous.value))) id = previous.id
+    id ??= `node-${++state.next}`
+    if (value !== null && typeof value === 'object') state.objects.set(value, id)
+    paths.set(path, { value, id })
+    return id
+  }
+  return { get, paths }
+}
 
 export function executionPointKey(point: RuleExecutionPoint): string {
   return `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}`
@@ -99,10 +122,10 @@ export function projectRuleCanvas(input: {
   rule: RuleDefinition
   meta: RuleEditorMeta
   t: PromptToolTranslate
-  resolveExecution: ResolveRuleExecution
-  identity: RuleCanvasIdentityRegistry
+  identity: RuleCanvasBrowse['identity']
 }): RuleCanvasProjection {
-  const { rule, t, identity } = input
+  const { rule, t, meta } = input
+  const identity = canvasIdentities(rule, input.identity)
   const conditionLabelWidth = Math.max(...[
     t('configs.view.all'), t('canvas.any'), t('canvas.none'), t('canvas.negate'),
   ].map(label => [...label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 11 : 7), 16)))
@@ -152,7 +175,7 @@ export function projectRuleCanvas(input: {
     for (const [index, item] of items.entries()) {
       const nodePath = `${path}:${index}`
       if (isActionNode(item)) {
-        const point = input.resolveExecution(item, rule)
+        const point = ruleExecutionPoint(item, rule, meta)
         const execution = point === undefined ? `unknown:${nodePath}`
           : executionPointKey(point)
         const id = `action:${item.id}`
@@ -238,8 +261,18 @@ export function projectRuleCanvas(input: {
   } else {
     targets.push({ id: 'else:target', label: t('rules.steps.addElse'), kind: 'else', path: 'else' })
   }
-  const offset = Math.max(0, 40 - Math.min(...nodes.map(node => node.x)))
-  if (offset) for (const node of nodes) node.x += offset
-  const idByPath = new Map([...descriptors].filter(([id]) => !id.startsWith('lane:')).map(([id, descriptor]) => [descriptor.path, id]))
-  return { nodes, edges, descriptors, targets, idByPath }
+  const offset = 40 - nodes.reduce((left, node) => Math.min(left, node.x), 40)
+  const targetById = new Map(targets.map(target => [target.id, target]))
+  const nodeById = new Map<string, RuleCanvasNode>()
+  let top = 0
+  for (const node of nodes) {
+    node.x += offset
+    node.dropTarget = targetById.get(`${node.id}:target`)?.id
+    nodeById.set(node.id, node)
+    top = Math.min(top, node.y)
+  }
+  const idByPath = new Map<string, string>()
+  for (const [id, descriptor] of descriptors) if (!id.startsWith('lane:')) idByPath.set(descriptor.path, id)
+  input.identity.paths = identity.paths
+  return { nodes, edges, descriptors, targets, idByPath, nodeById, targetById, top }
 }

@@ -9,29 +9,14 @@ import { createSessionActivitiesClient } from '../../data/session-activities-cli
 import { bridgeCall } from '../../data/bridge-client.ts'
 import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
+import { PromptToolIcon } from '../PromptToolIcon.tsx'
 import type { SessionActivityNavigateTarget } from '../../../shared/session-activities.ts'
 import { isModuleId } from '../../../shared/module-ids.ts'
 
 const SESSION_PANEL_ACTIVITY_ORDER = 350
 
 function SessionPanelActivityIcon() {
-  return (
-    <svg
-      width={16}
-      height={16}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      data-dsh-plugin="prompt-tool"
-      data-dsh-part="session-panel-icon"
-    >
-      <path d="M3.5 2.5h6l3 3v8h-9zM9.5 2.5v3h3M6 8.5h4M8 6.5v4" />
-    </svg>
-  )
+  return <PromptToolIcon size={16} part="session-panel-icon" />
 }
 
 interface RegisterSessionActivitiesOptions {

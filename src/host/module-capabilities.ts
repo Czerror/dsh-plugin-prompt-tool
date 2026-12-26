@@ -1,4 +1,4 @@
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { moduleCapability } from '../shared/capabilities/module-configuration.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
@@ -7,7 +7,8 @@ import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts
 import { failureReason, assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
-import { assertModuleDirectory, assertModuleTree } from './module-install.ts'
+import { assertModuleDirectory, assertModuleTree, createModuleStage } from './module-install.ts'
+import { enabledModuleIds } from './config-store.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { moduleSpecFromSnapshot } from './module-spec.ts'
@@ -39,9 +40,9 @@ function editableSnapshot(dir: string, expectedRevision?: string) {
   return snapshot
 }
 
-function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[], previous?: CapabilityDeclaration[]) {
+function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityDeclaration[], previous: CapabilityDeclaration[], modules?: string[]) {
   const { source, doc } = snapshot
-  if (previous && usesSkillFallback(basename(snapshot.dir), next) && previous.some(row => row.use === 'plugin.skill-search')) {
+  if (usesSkillFallback(basename(snapshot.dir), next) && previous.some(row => row.use === 'plugin.skill-search')) {
     const skills = next.filter(row => row.use === 'plugin.skill-search')
     if (!skills.length) next.push({ use: 'plugin.skill-search', mode: 'disable' })
     else if (skills.length === 1 && Object.keys(skills[0]!).length === 1
@@ -50,7 +51,8 @@ function writeCapabilities(snapshot: ModuleDefinitionSnapshot, next: CapabilityD
     }
   }
   doc.set('capabilities', next)
-  assertUnownedUnchanged(source, doc, ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
+  if (modules) doc.set('modules', modules)
+  assertUnownedUnchanged(source, doc, modules ? ['capabilities', 'modules'] : ['capabilities'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   return commitModuleDefinition(snapshot, doc)
 }
 
@@ -76,9 +78,10 @@ export function removeUserModule(id: string, moduleRoot = userModulesDir()): { o
   let backupPath: string | undefined
   try {
     withModuleLock(dirname(moduleRoot), 'config', () => withModuleLock(moduleRoot, id, () => {
+      if (enabledModuleIds(moduleRoot).includes(id)) throw new Error(`模块「${id}」已启用，请先停用再删除`)
       const target = assertModuleDirectory(moduleRoot, id)
       assertModuleTree(target)
-      stage = mkdtempSync(join(dirname(target), `.${id}.delete-`))
+      stage = createModuleStage(dirname(target), `.${id}.delete-`)
       const trash = join(stage, id)
       try {
         renameSync(target, trash)
@@ -121,11 +124,13 @@ export function removeModuleCapability(
   if (!capability || !entry) throw new Error(`未知引擎能力：${capabilityId}`)
   const modules = Array.isArray(source.modules) ? source.modules : []
   const removedModules = modules.filter(id => id === capabilityId)
-  if (source.capabilities !== undefined && !removedModules.length) {
-    const capabilities = parseCapabilities(source.capabilities, modules)
+  const remainingModules = removedModules.length ? modules.filter(id => id !== capabilityId) : undefined
+  // 旧模块保留工具定义和审批配置时，须同时转为显式清单，避免再次推导出工具能力。
+  if (capabilityId === 'tool-config-engine' || (source.capabilities !== undefined && !removedModules.length)) {
+    const capabilities = source.capabilities === undefined ? declarations(snapshot).capabilities : parseCapabilities(source.capabilities, modules)
     const next = capabilities.filter(row => row.use !== entry.use)
-    const changed = next.length !== capabilities.length
-    if (changed) writeCapabilities(snapshot, next)
+    const changed = remainingModules !== undefined || next.length !== capabilities.length
+    if (changed) writeCapabilities(snapshot, next, capabilities, remainingModules)
     return { changed, removedModules, capabilityIds: [capabilityId] }
   }
   const params = readModuleLayerSettings(source)
@@ -137,7 +142,7 @@ export function removeModuleCapability(
   if (removedModules.length === 0 && paramKeys.length === 0 && configRows.length === 0) {
     return { changed: false, removedModules, capabilityIds: [capabilityId] }
   }
-  if (removedModules.length > 0) doc.set('modules', modules.filter(id => id !== capabilityId))
+  if (remainingModules) doc.set('modules', remainingModules)
   for (const key of paramKeys) doc.deleteIn(engineParamPath(key, source.layerSettings))
   for (const rowId of configRows) doc.deleteIn(['moduleConfigs', rowId])
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', 'moduleConfigs'], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')

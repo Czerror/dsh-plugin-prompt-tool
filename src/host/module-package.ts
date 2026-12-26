@@ -1,10 +1,11 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import { parseDocument } from 'yaml'
+import { MAX_MODULE_ID_LENGTH, suffixedModuleId } from '../shared/module-ids.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from './asset-path.ts'
-import { assertAssetFiles, decodeAssetFile, normalizeAssetFiles, prepareImport, assetSourceDigest } from './import-source.ts'
+import { assertAssetFiles, decodeAssetFile, decodeAssetFiles, prepareImport, assetSourceDigest, type PackageFile } from './import-source.ts'
 import { directoryVersionOf, computePreviewRevision } from './preview-revision.ts'
 import { findModuleDir, packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { record as isRecord, revisionOf as sha, withModuleLock } from './module-write.ts'
@@ -33,7 +34,7 @@ function stale(): never { throw new AssetTransferError('module-preview-stale', '
 
 function assertTransferId(id: string): void {
   assertModuleId(id)
-  if (id.length > 128) throw new Error('预设 id 过长')
+  if (id.length > MAX_MODULE_ID_LENGTH) throw new Error('预设 id 过长')
 }
 
 function ownedFile(path: string): boolean {
@@ -48,15 +49,14 @@ function shareableFile(path: string): boolean {
   return !['rules', 'rules.yml', 'agent.cordis.yml', 'triggers.yml', 'memory.md', 'data'].includes(root) && ownedFile(path)
 }
 
-type PackageFile = { path: string; bytes: Buffer }
-function packageTemplate(files: readonly PackageFile[]): (file: unknown) => unknown {
+function packageTemplate(files: readonly PackageFile[]) {
   const entries = new Map(files.map(file => [file.path, file.bytes]))
-  return (file: unknown): unknown => {
+  return (file: unknown, path?: string): unknown => {
     if (file === undefined || file === '') return undefined
     if (typeof file !== 'string') throw new Error('templateFile 必须是字符串')
-    const path = posix.normalize(file)
-    if (file.includes('\\') || file.includes(':') || posix.isAbsolute(path) || path === '..' || path.startsWith('../')
-      || path === 'rules' || path.startsWith('rules/')) throw new Error('非法或外部模板资源：' + file)
+    const rawPath = posix.normalize(file)
+    if (!path || file.includes('\\') || file.includes(':') || posix.isAbsolute(rawPath) || rawPath === '..' || rawPath.startsWith('../')
+      || rawPath === 'rules' || rawPath.startsWith('rules/')) throw new Error('非法或外部模板资源：' + file)
     assertSafeRelativePath(path)
     const bytes = entries.get(path)
     if (bytes === undefined) throw new Error('缺失模板资源：' + path)
@@ -80,49 +80,60 @@ function validatePackageSpec(spec: ModuleSpec): void {
   }
 }
 
-export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
-  let files = input
-  if (files.length === 1 && /\.zip$/i.test(files[0]!.path)) files = await unpackZip(decodeAssetFile(files[0]!))
-  files = normalizeAssetFiles(files)
+function packageContents<T extends PackageFile>(files: T[]): T[] {
   const first = files[0]?.path.split('/')[0]
   if (first !== undefined && files.every((file) => file.path.startsWith(first + '/'))) {
     files = files.map((file) => ({ ...file, path: file.path.slice(first.length + 1) }))
   }
-  const seen = new Set<string>()
-  let size = 0
   for (const file of files) {
-    assertSafeRelativePath(file.path)
-    const key = file.path.normalize('NFC').toLowerCase()
-    if (seen.has(key)) throw new Error(`重复资源路径：${file.path}`)
-    seen.add(key)
-    size += decodeAssetFile(file).length
-    if (size > MAX_ASSET_BYTES || files.length > MAX_ASSET_FILES) throw new Error('资源包超过大小或数量上限')
     if (file.path !== MANIFEST && !ownedFile(file.path)) throw new Error(`资源不属于预设交换范围：${file.path}`)
   }
   const manifest = files.find((file) => file.path === MANIFEST)
   if (manifest !== undefined) {
-    const value: unknown = JSON.parse(decodeAssetFile(manifest).toString('utf8'))
+    const value: unknown = JSON.parse(manifest.bytes.toString('utf8'))
     if (!isRecord(value) || value.version !== PACKAGE_VERSION || value.definition !== MODULE_DEFINITION_FILE || !isRecord(value.files)) throw new Error(`包清单必须声明 definition: ${MODULE_DEFINITION_FILE}`)
     if (isRecord(value.requires) && typeof value.requires.renderVersion === 'number' && value.requires.renderVersion > STORAGE_VERSION) throw new Error('模块包需要较新的 Prompt Tool')
     const entries = files.filter((file) => file !== manifest)
     if (Object.keys(value.files).length !== entries.length) throw new Error('包清单与文件集合不一致')
-    for (const file of entries) if (value.files[file.path] !== sha(decodeAssetFile(file))) throw new Error(`包文件摘要不符：${file.path}`)
+    for (const file of entries) if (value.files[file.path] !== sha(file.bytes)) throw new Error(`包文件摘要不符：${file.path}`)
     files = entries
   }
   return files
+}
+
+function isArchive(input: AssetFile[]): boolean {
+  return input.length === 1 && /\.zip$/i.test(input[0]!.path)
+}
+
+async function openModuleSource(input: AssetFile[] | PackageFile): Promise<PackageFile[]> {
+  if (Array.isArray(input) && !isArchive(input)) return packageContents(decodeAssetFiles(input))
+  const upload = Array.isArray(input) ? { path: input[0]!.path, bytes: decodeAssetFile(input[0]!) } : input
+  const files = /\.zip$/i.test(upload.path) ? await unpackZip(upload.bytes) : [upload]
+  assertAssetFiles(files, file => file.bytes.length)
+  return packageContents(files)
+}
+
+export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
+  if (isArchive(input)) {
+    const files = await openModuleSource(input)
+    return files.map(({ path, bytes }) => ({ path, encoding: 'base64', content: bytes.toString('base64') }))
+  }
+  const files = decodeAssetFiles(input).map((file, index) => ({ ...file, original: input[index]! }))
+  return packageContents(files).map(({ path, original: { content, encoding } }) =>
+    ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
 }
 
 function targetId(root: string, wanted: string, request: AssetImportRequest): string {
   assertTransferId(wanted)
   if (request.targetId !== undefined || request.overwrite) return wanted
   let id = wanted
-  for (let n = 1; existsSync(join(root, id)); n++) id = `${wanted}-copy${n === 1 ? '' : '-' + n}`
+  for (let n = 1; existsSync(join(root, id)); n++) id = suffixedModuleId(wanted, n === 1 ? '-copy' : `-copy-${n}`)
   return id
 }
 
-type ReadyImport = Extract<ReturnType<typeof prepareImport>, { state: 'ready' }>
+type PreparedImport = ReturnType<typeof prepareImport>
 type ReadyModuleImport = {
-  prepared: ReadyImport
+  prepared: Extract<PreparedImport, { state: 'ready' }>
   summary: AssetSummary
   sourceDigest: string
   previewRevision: string
@@ -133,31 +144,40 @@ function revisionOf(sourceDigest: string, request: AssetImportRequest, id: strin
     files: [{ path: 'source', content: sourceDigest }, { path: 'choices', content: JSON.stringify([id, request.targetName ?? '', request.overwrite === true, request.sourceKind ?? null]) },
       { path: 'builtin-assets', content: JSON.stringify(builtinFiles.map(file => [file.path, sha(file.bytes)])) }],
     ...(request.promptOrderCharacterId === undefined ? {} : { orderCharacterId: request.promptOrderCharacterId }),
-    converter: 'asset-import/1',
+    converter: 'asset-import/2',
     target: { kind: 'module-package', targetId: id, targetVersion, ownerModule: root },
   })
 }
 
-export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<ReturnType<typeof prepareImport>, { state: 'ready' }> {
-  const normalized = normalizeAssetFiles(files)
-  const prepared = prepareImport(normalized.filter(file => !isModuleRuntimeArtifact(file.path)), request)
+export async function previewModuleSource(root: string, input: AssetFile[] | PackageFile, request: AssetImportRequest, signal?: AbortSignal) {
+  const files = await openModuleSource(input)
+  signal?.throwIfAborted()
+  return previewPackage(root, files, request)
+}
+
+export function moduleImportPreview(root: string, files: AssetFile[], request: AssetImportRequest) {
+  return previewPackage(root, decodeAssetFiles(files), request)
+}
+
+function previewPackage(root: string, files: PackageFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<PreparedImport, { state: 'ready' }> {
+  const prepared = prepareImport(files.filter(file => !isModuleRuntimeArtifact(file.path)), request)
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
-  const provided = prepared.files.map(file => ({ path: file.path, bytes: decodeAssetFile(file) }))
+  const provided = prepared.files
+  const merged = withBuiltinAssets(provided, builtinFiles)
   const snapshot = validateModuleDefinitionDocument(join(root, prepared.spec.id), prepared.doc, prepared.yaml,
-    { loadTemplate: packageTemplate(withBuiltinAssets(provided, builtinFiles)) })
+    { loadTemplate: packageTemplate(merged) })
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   const target = assertModuleDirectory(root, id, true)
-  const installedFiles = (id !== prepared.spec.id ? withBuiltinAssets(provided, builtinFiles) : provided)
+  const installedFiles = (id !== prepared.spec.id ? merged : provided)
     .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
   assertAssetFiles(installedFiles, file => file.bytes.length)
-  prepared.files = installedFiles.map(file => ({ path: file.path, content: file.bytes.toString('base64'), encoding: 'base64' }))
   const version = directoryVersionOf(target)
-  const sourceDigest = assetSourceDigest(normalized)
+  const sourceDigest = assetSourceDigest(files)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
   return {
-    prepared, sourceDigest, previewRevision,
+    prepared: { ...prepared, files: installedFiles }, sourceDigest, previewRevision,
     summary: { sourceName: prepared.sourceName, kind: prepared.kind, targetId: id, targetName: request.targetName ?? prepared.spec.name,
       exists: version !== null, files: installedFiles.map((file) => ({ path: file.path, bytes: file.bytes.length })),
       configCount: prepared.spec.rules?.length ?? 0,
@@ -195,7 +215,7 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
           for (const entry of readdirSync(target)) {
             if (entry.toLowerCase() === MODULE_DEFINITION_FILE || isModuleRuntimeArtifact(entry)) continue
-            if (!preserveTree && entry !== 'data') continue
+            if (!preserveTree && entry.toLowerCase() !== 'data') continue
             const path = join(target, entry)
             assertModuleTree(path)
             cpSync(path, join(candidate, entry), { recursive: true })
@@ -204,9 +224,9 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
           const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
           mkdirSync(dirname(path), { recursive: true })
-          if (file.path === 'memory.md' && existsSync(path)) continue
-          if (file.path.startsWith('data/') && existsSync(path)) continue
-          writeFileSync(path, decodeAssetFile(file))
+          const key = file.path.toLowerCase()
+          if ((key === 'memory.md' || key.startsWith('data/')) && existsSync(path)) continue
+          writeFileSync(path, file.bytes)
         }
         const doc = preview.prepared.doc.clone()
         doc.set('name', preview.summary.targetName)

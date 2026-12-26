@@ -13,7 +13,7 @@ import type {
 import { splitTemplateArgument, transformTemplate } from '../engine/template-evaluation.ts'
 import { isReservedInterpolationName, normalizeMacroSyntax } from '../engine/interpolate.ts'
 
-const ST_CONVERTER_VERSION = 'st-to-native-rules/8'
+const ST_CONVERTER_VERSION = 'st-to-native-rules/9'
 
 const REPORT_ENTRY_LIMIT = 500
 const REPORT_DIAGNOSTIC_LIMIT = 200
@@ -29,7 +29,7 @@ function prepareStText(text: string, cardName = '', replaceNames = true): string
   const name = cardName.trim()
   return transformTemplate(text, (body, expand) => {
     if (/^\s*(?:\/\/|(?:trim|ERA)(?=$|[:\s]))/i.test(body)) return ''
-    if (replaceNames && /^char$/i.test(body) && name) return name
+    if (/^char$/i.test(body)) return replaceNames && name ? name : '{{char}}'
     if (/^charifnotgroup$/i.test(body) && name) return replaceNames ? name : '{{char}}'
     if (replaceNames && /^user$/i.test(body)) return '用户'
     const [macro, args] = splitTemplateArgument(body)
@@ -69,7 +69,10 @@ export function mergeStModulesWithReport(specs: ModuleSpec[]) {
   const variables: Record<string, string> = {}
   const mergeVariables = (values: Record<string, string> = {}): void => {
     for (const [key, value] of Object.entries(values)) {
-      if (Object.hasOwn(variables, key) && variables[key] !== value) throw new TypeError(`模块变量 ${key} 存在不同值，请先显式改名再合并`)
+      if (Object.hasOwn(variables, key) && variables[key] !== value) {
+        if (key !== 'char' || (variables[key] && value)) throw new TypeError(`模块变量 ${key} 存在不同值，请先显式改名再合并`)
+        if (!value) continue
+      }
       variables[key] = value
     }
   }
@@ -236,6 +239,7 @@ function createConversion(record: StRecord, order: ReturnType<typeof promptOrder
   const diagnostics: StConversionDiagnostic[] = []
   const reportEntries: StConversionEntryReport[] = []
   const diagnosticKeys = new Set<string>()
+  const mixedWrites = new Set<string>()
   const warnings = new Set<string>()
   const classifications = { equivalent: 0, degraded: 0, unsupported: 0, excluded: 0 }
   let needsReview = 0
@@ -256,6 +260,12 @@ function createConversion(record: StRecord, order: ReturnType<typeof promptOrder
     })
   }
   const recordEntry = (entry: StConversionEntryReport): void => {
+    if (entry.targetId && mixedWrites.has(entry.targetId)) {
+      entry.classification = 'unsupported'
+      entry.codes.push('mixed-variable-writes')
+      if (!entry.codes.includes('disabled')) entry.codes.push('disabled')
+      note('st-mixed-variable-writes', '同一条模板不能同时写入会话变量和全局变量。该规则已禁用，请拆分后再启用。', { entryId: entry.sourceId })
+    }
     for (const key of Object.keys(entry) as Array<keyof StConversionEntryReport>) if (entry[key] === undefined) delete entry[key]
     classifications[entry.classification] += 1
     if (reportEntries.length >= REPORT_ENTRY_LIMIT) { reportTruncated = true; return }
@@ -270,12 +280,18 @@ function createConversion(record: StRecord, order: ReturnType<typeof promptOrder
     note('st-extension-scripts', 'ST 扩展脚本与正则不执行，依赖它们的界面或状态更新需要单独适配', { field: 'extensions' })
   }
   const bodyText = (key: string): string => typeof body[key] === 'string' ? body[key].trim() : ''
-  const cardName = (typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim()
+  const sourceName = (typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim()
     : typeof body.name === 'string' && body.name.trim().length > 0 ? (body.name as string).trim() : '')
+  const cardName = record.prompts !== undefined || body.entries !== undefined ? '' : sourceName
   const variables: Record<string, string> = {}
   const clean = (text: string): string => prepareStText(text, cardName)
   function inject({ name, enabled, ...payload }: Injection) {
     const { id, layer, params } = payload
+    if (payload.text && /\{\{\s*session(?:\.local)?\.(?:set|add|inc|dec)\s*::/.test(payload.text)
+      && /\{\{\s*global\.(?:set|add|inc|dec)\s*::/.test(payload.text)) {
+      enabled = false
+      mixedWrites.add(id)
+    }
     payload.params = { ...params, source: params?.source ?? { format: 'sillytavern', id, original: {} }, templateEvaluation: true }
     sequence.set(id, payload.order ?? 0)
     rules.push({ id, layer, ...(name === undefined ? {} : { name }), ...(enabled === undefined ? {} : { enabled }),
@@ -298,14 +314,12 @@ function createConversion(record: StRecord, order: ReturnType<typeof promptOrder
     },
     ...(reportTruncated ? { truncated: true } : {}),
   })
-  return { body, extensions, bodyText, cardName, clean, variables, rules, sequence, order, droppedMarkers,
+  return { body, extensions, bodyText, cardName, sourceName, clean, variables, rules, sequence, order, droppedMarkers,
     note, noteInfo, recordEntry, inject, warnings, report }
 }
 
-function addCharacterSections({ body, bodyText, cardName, clean, variables, inject, recordEntry, noteInfo }: Conversion) {
-  if (cardName && (body.description !== undefined || body.first_mes !== undefined || body.character_book !== undefined)) {
-    variables.char = cardName
-  }
+function addCharacterSections({ bodyText, cardName, clean, variables, inject, recordEntry, noteInfo }: Conversion) {
+  if (cardName) variables.char = cardName
   for (const key of ['description', 'personality', 'scenario', 'persona'] as const) {
     const value = bodyText(key)
     if (value.length > 0) variables[key] = clean(value)
@@ -710,7 +724,7 @@ export function convertStToModuleWithReport(
   const recursive = addWorldBook(conversion)
   addDepthAndGreetings(conversion)
   addPresetPrompts(conversion, record)
-  const { cardName, variables, sequence, droppedMarkers, noteInfo, rules, warnings } = conversion
+  const { sourceName, variables, sequence, droppedMarkers, noteInfo, rules, warnings } = conversion
   if (record.enable_web_search === true) {
     noteInfo('st-web-search-preset-provided', 'enable_web_search: true —— web 工具行已从模块库退役，本插件不再组装；请确认会话预设装配了 web 工具', { field: 'enable_web_search' })
   }
@@ -731,7 +745,7 @@ export function convertStToModuleWithReport(
   const stWarnings = [...warnings]
   const spec: ModuleSpec = {
     id: stModuleId(baseName),
-    name: `${cardName || baseName}（SillyTavern 转换）`,
+    name: `${sourceName || baseName}（SillyTavern 转换）`,
     version: '1.0.0',
     engineCompat: '>=0.4.2',
     meta: {

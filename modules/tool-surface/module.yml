@@ -2,7 +2,7 @@ id: tool-surface
 name: 工具面收窄（核心文件与任务集）
 version: 2.0.0
 engineCompat: ">=0.7.2"
-description: 保留常驻工具和 OPS 入口。用 unlock_tools 查找工具、申请普通工具。按需 MCP 工具由官方加载器提供。
+description: 保留常驻工具和 OPS 入口。用 unlock_tools 查找并申请已注册工具，按需 MCP 工具由官方加载器提供。
 meta:
   source: manual
 capabilities:
@@ -34,14 +34,10 @@ rules:
           - skill_search
           - skill_load
           - unlock_tools
-          # 平台各自的 bash 名，以及 dsh-ops 会替换官方工具、按需发布的全部公开名；
-          # 没装该插件的部署里 ops_* 缺席，惰性缺项不影响收窄。
           - bash
           - ops_bash
           - ops_read_files
           - ops_inspect_local_file
-          - ops_glob
-          - ops_grep
           - ops_result
           - ops_replace
           - ops_write_file
@@ -75,6 +71,6 @@ rules:
               fill: tool-catalog
               position: after-all
               dedupe: session
-              text: 常驻工具有 {{RESIDENT_TOOLS}}。优先使用已声明的工具。用 {{DISCOVERY_TOOL}} 的 query 查找工具，toolNames 批量申请普通工具。MCP 使用对应服务器的加载器，OPS 专项工具使用当前声明的 OPS 发现或加载入口。下一步核对声明（PTC 查看 tools:sdk），按实际调用结果确认完成。
+              text: 常驻工具有 {{RESIDENT_TOOLS}}。直接使用已声明的工具。用 {{DISCOVERY_TOOL}} 的 query 搜索，toolNames 按确切名称批量申请已注册但未声明的工具（含 OPS）。按需 MCP 使用对应服务器的加载器。目录中没有的 OPS 工具使用已声明的 OPS 发现或加载入口，已知确切名称时可同步申请。下一步核对声明（PTC 查看 tools:sdk），按实际调用结果确认完成。
               params:
                 action: narrow-tools

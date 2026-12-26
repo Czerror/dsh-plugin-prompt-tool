@@ -1,12 +1,13 @@
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { isModuleId } from '../shared/module-ids.ts'
-import { assertModuleId, assertModuleTree, canonicalModulesRoot, modulePathExists } from './module-install.ts'
+import { assertModuleId, assertModuleTree, canonicalModulesRoot, createModuleStage, modulePathExists } from './module-install.ts'
 import { directoryVersionOf } from './preview-revision.ts'
 import { rulesConflict, assertPlain, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { isRulesSwapStage, RULES_DIR } from './paths.ts'
 
 const installStageName = /^\.(.+)\.install-[A-Za-z0-9]{6}$/
+const installBackup = (stage: string, id: string) => join(stage, id === 'previous' ? '.previous' : 'previous')
 
 function installStages(root: string): Map<string, string[]> {
   const stages = new Map<string, string[]>()
@@ -28,7 +29,7 @@ function restoreMissingTarget(root: string, id: string, stages?: readonly string
     const stat = lstatSync(stage, { throwIfNoEntry: false })
     if (!stat) continue
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`模块安装暂存路径不是普通目录：${stage}`)
-    const backup = join(stage, 'previous')
+    const backup = installBackup(stage, id)
     const candidate = join(stage, id)
     if (!modulePathExists(backup) || !modulePathExists(candidate)) continue
     assertPlain(candidate, true)
@@ -134,7 +135,7 @@ export function swapModuleRules(dir: string, apply: (stage: string) => void, ver
   assertPlain(rules, true)
   const rulesVersion = () => directoryVersionOf(dir, name => name.toLowerCase() === RULES_DIR)
   const version = rulesVersion()
-  const stage = mkdtempSync(join(dir, '.rules-swap-'))
+  const stage = createModuleStage(dir, '.rules-swap-')
   const candidate = join(stage, RULES_DIR)
   const backup = join(stage, 'previous')
   let recovery
@@ -159,7 +160,7 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
   mkdirSync(resolve(root), { recursive: true })
   const rootPath = canonicalModulesRoot(resolve(root))
   const target = join(rootPath, id)
-  const stage = mkdtempSync(join(rootPath, '.' + id + '.install-'))
+  const stage = createModuleStage(rootPath, '.' + id + '.install-')
   const candidate = join(stage, id)
   let outcome: ModuleInstallOutcome | Promise<ModuleInstallOutcome>
   try {
@@ -170,15 +171,15 @@ export function installModuleDirectory(options: ModuleInstallOptions | ModuleIns
     outcome = withModuleLock(rootPath, id, () => {
       signal?.throwIfAborted()
       if (expectedVersion === null) restoreMissingTarget(rootPath, id)
+      options.beforeCommit?.()
       const actualVersion = directoryVersionOf(target)
       if (actualVersion !== expectedVersion) return { state: 'conflict', actualVersion } as const
-      options.beforeCommit?.()
       if (expectedVersion === null) {
         if ('commit' in options) throw new Error('状态交接只支持已存在模块的受控更新')
         renameSync(candidate, target)
         return { state: 'installed' } as const
       }
-      const backup = join(stage, 'previous')
+      const backup = installBackup(stage, id)
       const recovery = replaceDirectory(target, candidate, backup)
       if (recovery) return recovery
       if ('commit' in options) return Promise.resolve().then(options.commit).then(() => ({ state: 'installed' as const }), error => {

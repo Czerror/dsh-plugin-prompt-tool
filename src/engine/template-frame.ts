@@ -38,21 +38,27 @@ export function templateExecutionKey(agent?: VariableContext['agent'], signal?: 
   return `${turn.seq}:${step?.seq ?? -1}`
 }
 
-function* templateExecution(config: TemplateConfig, context: VariableContext = {}, { variableStore = config.variableStore, enabled = true, warn = () => {}, preview = false, samples: initialSamples, checkDelivery }: TemplateOptions = {}, asynchronous = false): Generator<Promise<Resolved>, string, Resolved> {
+function templateCard(config: TemplateConfig, { agent, signal }: VariableContext, options: TemplateOptions) {
+  const identity = JSON.stringify([config.sourceModuleId, config.ruleId, config.id])
+  const execution = options.preview === true || options.enabled === false ? undefined : templateExecutionKey(agent, signal)
+  if (!agent || execution === undefined) return { identity, frame: undefined }
+  let frame = frames.get(agent)
+  if (frame?.execution !== execution) {
+    frame = options.preview ? undefined : { execution, cards: new Map() }
+    if (frame) frames.set(agent, frame)
+  }
+  return { identity, frame }
+}
+
+function* templateExecution(
+  config: TemplateConfig, context: VariableContext, options: TemplateOptions,
+  { frame, identity }: ReturnType<typeof templateCard>, asynchronous = false,
+): Generator<Promise<Resolved>, string, Resolved> {
+  const { variableStore = config.variableStore, enabled = true, warn = () => {}, preview = false, samples: initialSamples, checkDelivery } = options
   const text = config.texts.join('\n\n'), agent = context.agent, signal = context.signal
   signal?.throwIfAborted()
   const disabledText = () => stripUnresolvedRefs(interpolateVariables(text, {}, agent?.session, undefined, config.id)).text
   if (!enabled) return disabledText()
-  const execution = preview === true ? undefined : templateExecutionKey(agent, signal)
-  let frame: ExecutionFrame | undefined
-  if (execution !== undefined && agent) {
-    frame = frames.get(agent)
-    if (frame?.execution !== execution) {
-      frame = preview ? undefined : { execution, cards: new Map() }
-      if (frame) frames.set(agent, frame)
-    }
-  }
-  const identity = JSON.stringify([config.sourceModuleId!, config.ruleId, config.id])
   const previous = frame?.cards.get(identity)
   const publish = (entry: Entry) => {
     if (!entry.pending) return
@@ -79,7 +85,7 @@ function* templateExecution(config: TemplateConfig, context: VariableContext = {
     if (snapshot.enabled === false) return disabledText()
     const result = evaluateTemplate(text, { module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
       readRuntime: key => variableStore?.readRuntime?.(config.sourceModuleId!, key, context), session: agent?.session,
-      sourceId: `${config.sourceModuleId ?? ''}:${config.id}`, readOnly: execution === undefined && !preview, samples })
+      sourceId: `${config.sourceModuleId ?? ''}:${config.id}`, readOnly: !frame && !preview, samples })
     const entry = { text: stripUnresolvedRefs(result.text).text, pending: false, assertCurrent: snapshot.assertCurrent }
     if (typeof preview === 'function') {
       preview(!!result.changes, result.reads.length > 0, snapshot.assertCurrent)
@@ -117,20 +123,16 @@ function* templateExecution(config: TemplateConfig, context: VariableContext = {
 }
 
 export function renderTemplate(config: TemplateConfig, context: VariableContext = {}, options: TemplateOptions = {}) {
-  const execution = templateExecution(config, context, options)
+  const execution = templateExecution(config, context, options, templateCard(config, context, options))
   const result = execution.next()
   if (!result.done) throw new TypeError('Template execution is already awaiting an asynchronous commit')
   return result.value
 }
 
 export function renderTemplateAsync(config: TemplateConfig, context: VariableContext = {}, options: TemplateOptions = {}) {
-  const key = templateExecutionKey(context.agent, context.signal)
-  let frame = key === undefined ? undefined : frames.get(context.agent!)
-  if (key !== undefined && frame?.execution !== key) {
-    frame = { execution: key, cards: new Map() }; frames.set(context.agent!, frame)
-  }
-  const identity = JSON.stringify([config.sourceModuleId!, config.ruleId, config.id])
-  const execution = templateExecution(config, context, options, true)
+  const card = templateCard(config, context, options)
+  const { frame, identity } = card
+  const execution = templateExecution(config, context, options, card, true)
   let result
   try { result = execution.next() } catch (error) { return Promise.reject(error) }
   if (result.done) return Promise.resolve(result.value)

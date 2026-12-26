@@ -3,15 +3,11 @@ import {
   SETTINGS_BRIDGE_PREFIX,
   type BridgeResult,
 } from '../../shared/bridge-contract.ts'
+import { failureReason, record } from '../../shared/values.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 
-export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
-
 const isBridgeResultPayload = (payload: unknown): payload is BridgeResult<unknown> => {
-  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false
-  const record = payload as Record<string, unknown>
-  if (typeof record.ok !== 'boolean') return false
-  return !record.ok || 'value' in record
+  return record(payload) && typeof payload.ok === 'boolean' && (!payload.ok || 'value' in payload)
 }
 
 async function readBridgeResponse<T, E = unknown>(t: PromptToolTranslate, response: Response): Promise<BridgeResult<T, E>> {
@@ -31,31 +27,26 @@ async function readBridgeResponse<T, E = unknown>(t: PromptToolTranslate, respon
   return { ok: false, code: 'bridge-response-unknown', message: t('bridge.invalid', { status }) }
 }
 
-export async function postBridge<T, E = unknown>(t: PromptToolTranslate, path: string, body: unknown, subject?: string): Promise<BridgeResult<T, E>> {
-  try {
-    const response = await fetch(SETTINGS_BRIDGE_PREFIX + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(subject === undefined ? {} : { [EDIT_TARGET_HEADER]: subject }) },
-      body: JSON.stringify(body ?? {}),
-    })
-    return await readBridgeResponse<T, E>(t, response)
-  } catch (error) {
-    return { ok: false, code: 'bridge-response-unknown', message: errorMessage(error) }
-  }
-}
+type BridgePayload = { body: unknown; subject?: string } | { file: Blob; fileName: string }
 
-export async function uploadBridge<T, E = unknown>(t: PromptToolTranslate, path: string, file: Blob, fileName: string): Promise<BridgeResult<T, E>> {
+export async function sendBridge<T, E = unknown>(t: PromptToolTranslate, path: string, payload: BridgePayload): Promise<BridgeResult<T, E>> {
   try {
-    const response = await fetch(SETTINGS_BRIDGE_PREFIX + path, {
-      method: 'POST',
+    const { body, headers } = 'file' in payload ? {
+      body: payload.file,
       headers: {
-        'content-type': file.type || 'application/octet-stream',
-        'x-file-name': encodeURIComponent(fileName),
+        'content-type': payload.file.type || 'application/octet-stream',
+        'x-file-name': encodeURIComponent(payload.fileName),
       },
-      body: file,
-    })
+    } : {
+      body: JSON.stringify(payload.body ?? {}),
+      headers: {
+        'content-type': 'application/json',
+        ...(payload.subject === undefined ? {} : { [EDIT_TARGET_HEADER]: payload.subject }),
+      },
+    }
+    const response = await fetch(SETTINGS_BRIDGE_PREFIX + path, { method: 'POST', headers, body })
     return await readBridgeResponse<T, E>(t, response)
   } catch (error) {
-    return { ok: false, code: 'bridge-response-unknown', message: errorMessage(error) }
+    return { ok: false, code: 'bridge-response-unknown', message: failureReason(error) }
   }
 }

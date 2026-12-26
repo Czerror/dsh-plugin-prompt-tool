@@ -1,4 +1,4 @@
-import { toolsDirty, type ToolsEditorDraft, type ToolDraft, type WorkspaceDrafts } from './workspace-drafts.ts'
+import { hasToolFields, toolsDirty, type ToolsEditorDraft, type ToolDraft, type WorkspaceDrafts } from './workspace-drafts.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 import type { DraftsPort } from './store-ports.ts'
 import { MODULE_NOT_DECLARED, type BridgeRequestMap, type BridgeValueMap } from '../../shared/bridge-contract.ts'
@@ -62,6 +62,29 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     if (draft.refresh !== undefined) draft.refresh()
     else if (deps.isCurrent()) deps.changed()
   }
+  const readRemote = async (sequence: number): Promise<boolean> => {
+    const result = await deps.request({ expectedModuleId: moduleId })
+    if (!isLatest(draft, sequence)) return false
+    if (result.ok || result.code === MODULE_NOT_DECLARED) {
+      draft.remote = result.ok ? { tools: result.value.customTools.map(asToolDraft), revision: result.value.revision } : { tools: [] }
+      draft.saveError = undefined
+    } else {
+      draft.saveError = result.message ?? 'customTools.loadFailed'
+    }
+    changed()
+    return draft.remote != null
+  }
+  const useRemote = (): void => {
+    if (!draft.remote || draft.saving) return
+    draft.tools = draft.saved = draft.remote.tools
+    draft.revision = draft.remote.revision
+    draft.remote = undefined
+    draft.fields.clear()
+    draft.selected = undefined
+    draft.publicationPending = false
+    draft.publicationError = undefined
+    changed()
+  }
   const loadFrom = async (request: ReturnType<ToolsReader['load']>): Promise<boolean> => {
     const sequence = beginLatest(draft)
     const reading = draft.tools
@@ -88,6 +111,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
       draft.selected = index < 0 ? undefined : index
     }
     draft.saved = draft.tools
+    draft.fields.clear()
     draft.replaced = false
     draft.revision = result?.value.revision
     draft.loaded = true
@@ -98,30 +122,40 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
   const load = async (refresh = false): Promise<boolean> => {
     if (draft.saving) return false
     if (draft.loaded && !refresh) return true
+    if (draft.remote === null) return readRemote(beginLatest(draft))
     if (refresh && (draft.publicationPending || toolsDirty(draft))) return false
     return loadFrom(deps.reader.load())
   }
   const mutate = (next: ToolDraft[]): void => {
     if (draft.saving) return
+    if (draft.fields.size) {
+      const retained = new Set(next)
+      for (const tool of draft.fields.keys()) if (!retained.has(tool)) draft.fields.delete(tool)
+    }
     draft.tools = next
     changed()
   }
   const applyPatch = (index: number, patch: Partial<ToolDraft>): void => {
     if (draft.saving) return
-    const previousId = String(draft.tools[index]?.id ?? index)
-    if (patch.id !== undefined && String(patch.id) !== previousId) {
-      const prefix = `${previousId}:`
-      const fieldsSnapshot = [...draft.fields]
-      for (const [key, field] of fieldsSnapshot) if (key.startsWith(prefix)) {
-        draft.fields.set(`${String(patch.id)}:${key.slice(prefix.length)}`, field)
-        draft.fields.delete(key)
-      }
+    const tool = draft.tools[index]
+    if (!tool) return
+    const next = { ...tool, ...patch }
+    const fields = draft.fields.get(tool)
+    if (fields) {
+      draft.fields.delete(tool)
+      draft.fields.set(next, fields)
     }
-    draft.tools = draft.tools.map((tool, at) => at === index ? { ...tool, ...patch } : tool)
+    draft.tools = draft.tools.with(index, next)
     changed()
   }
+  const fieldsFor = (index: number) => {
+    const tool = draft.tools[index]!
+    let fields = draft.fields.get(tool)
+    if (!fields) draft.fields.set(tool, fields = new Map())
+    return fields
+  }
   const write = async (publish: boolean): Promise<BridgeResult<BridgeValueMap['customTools']> | undefined> => {
-    if (draft.saving || (publish && !draft.publicationPending)) return undefined
+    if (draft.saving || draft.remote !== undefined || (publish ? !draft.publicationPending : hasToolFields(draft))) return undefined
     const sending = draft.tools
     const submitted = publish ? undefined : cleanTools(sending)
     const sequence = beginLatest(draft)
@@ -134,14 +168,17 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
         : refreshOnly(moduleId))
       if (!isLatest(draft, sequence)) return undefined
       if (!result.ok) {
-        if (!publish) draft.saveError = result.message ?? 'customTools.saveFailed'
+        if (!publish && result.code === 'custom-tools-conflict') {
+          draft.remote = null
+          await readRemote(sequence)
+        } else if (!publish) draft.saveError = result.message ?? 'customTools.saveFailed'
         return result
       }
       acceptPublication(draft, result.value)
       if (submitted) {
         draft.revision = result.value.revision
         draft.saved = submitted
-        if (draft.tools === sending) draft.tools = submitted
+        if (draft.tools === sending) { draft.tools = submitted; draft.fields.clear() }
         draft.loaded = true
         deps.onDeclared?.()
       }
@@ -169,10 +206,8 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     changed()
     return 'inserted'
   }
-  return { load, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
+  return { load, useRemote, fieldsFor, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
 }
-
-
 
 export async function insertToolTemplateIntoDraft(
   drafts: WorkspaceDrafts,

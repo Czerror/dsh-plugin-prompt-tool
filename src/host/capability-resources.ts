@@ -4,6 +4,7 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { assertNoModuleLinks } from './module-install.ts'
 
 const ledgerPath = 'data/02-soul.jsonl'
+export const SOUL_LEDGER_METADATA_PATH = 'data/.soul-ledger-v2.json'
 const paths = [ledgerPath, 'data/02-墨.jsonl']
 const timelineFiles = new Set(paths.map(path => basename(path)))
 
@@ -18,6 +19,7 @@ function assertResourceParent(path: string): void {
 
 export function assertWritableModulePath(path: string): void {
   assertResourceParent(path)
+  if (path.toLowerCase() === SOUL_LEDGER_METADATA_PATH) throw new Error('账本历史分界由宿主管理，不能使用通用文件接口追加')
   if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.soulLedger} 追加，不能使用通用文件接口`)
 }
 
