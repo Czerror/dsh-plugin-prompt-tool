@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore
 import { useAutosave } from '../../data/use-autosave.ts'
 import { isVersionConflict } from '../../data/resource-track.ts'
 import {
-  IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular,
+  IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular,
   IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineRegular,
   IconTrashOutlineRegular, IconUploadOutlineRegular, IconWriteBackOutlineRegular,
 } from '../../ui/icons.tsx'
@@ -28,7 +28,12 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import styles from '../../ui/controls.module.css'
 import css from './module-picker-cards.module.css'
 
-function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions; t: PromptToolTranslate; onClose: () => void; onSaved: (result: ModuleActionResult<unknown>) => void }): ReactNode {
+function ModuleNameEditor(props: {
+  module: ModuleSummary; actions: ModuleActions; t: PromptToolTranslate
+  onClose: (restoreFocus: boolean) => void
+  onSaved: (result: ModuleActionResult<unknown>) => void
+  onFailure: (message: string) => void
+}): ReactNode {
   const { module, t } = props
   const [name, setName] = useState(module.name)
   const [revision, setRevision] = useState<string>()
@@ -37,7 +42,7 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
   const activeRef = useRef(true)
   const baselineRef = useRef(module.name)
   const inputRef = useRef<HTMLInputElement>(null)
-  const cancelRef = useRef<HTMLButtonElement>(null)
+  const editorRef = useRef<HTMLDivElement>(null)
   const errorId = useId()
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string>()
@@ -51,25 +56,37 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
     })
     return () => { active = false; activeRef.current = false }
   }, [module.id, props.actions, t])
-  useEffect(() => { if (loaded) inputRef.current?.select() }, [loaded])
+  useEffect(() => { inputRef.current?.focus() }, [])
+  useEffect(() => {
+    if (revision !== undefined && document.activeElement === inputRef.current) inputRef.current?.select()
+  }, [revision])
+  const close = (): void => {
+    activeRef.current = false
+    props.onClose(editorRef.current?.contains(document.activeElement) === true)
+  }
   const save = async (): Promise<void> => {
-    if (!activeRef.current || revision === undefined || busyRef.current) return
+    if (!activeRef.current || busyRef.current) return
+    if (!loaded && error === undefined) { close(); return }
+    if (revision === undefined) return
     if (name.trim().length === 0) { setError(t('moduleSwitcher.name.required')); return }
     if (name.trim() === baselineRef.current) { close(); return }
     busyRef.current = true; setBusy(true); setError(undefined)
     const result = await props.actions.rename(module.id, name, revision)
     if (result.ok) {
-      activeRef.current = false
+      if (activeRef.current) close()
       props.onSaved(result)
-    } else if (activeRef.current) {
+    } else {
+      const message = result.message ?? t('moduleSwitcher.name.saveFailed')
+      if (!activeRef.current) { props.onFailure(message); return }
       if (isVersionConflict(result)) setRevision(undefined)
-      setError(result.message ?? t('moduleSwitcher.name.saveFailed'))
+      setError(message)
       busyRef.current = false; setBusy(false)
     }
   }
   const reload = async (): Promise<void> => {
     if (busyRef.current) return
     busyRef.current = true; setBusy(true)
+    inputRef.current?.focus()
     const result = await props.actions.readName(module.id)
     if (!activeRef.current) return
     if (result.ok) {
@@ -79,38 +96,28 @@ function ModuleNameEditor(props: { module: ModuleSummary; actions: ModuleActions
     } else setError(result.message ?? t('moduleSwitcher.name.readFailed'))
     busyRef.current = false; setBusy(false)
   }
-  const close = (): void => { if (!busyRef.current) { activeRef.current = false; props.onClose() } }
-  const autosave = useAutosave(module.id, () => { if (loaded && name.trim() !== baselineRef.current) void save() })
-  const finish = (): void => {
-    if (!loaded || name.trim() === baselineRef.current) close()
-    else autosave.flush()
-  }
-  return <DialogSurface title={t('moduleSwitcher.name.title')} closeLabel={t('moduleSwitcher.name.close')} initialFocusRef={inputRef} onClose={finish} onEscape={close}>
-    <div className={styles.moduleNameEditor} aria-busy={busy || !loaded}>
+  const autosave = useAutosave(module.id, () => void save())
+  return <div ref={editorRef} className={css.nameEditor} aria-busy={busy || (!loaded && error === undefined)}
+    onFocus={autosave.onFocus}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) autosave.flush() }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' && (event.key !== 'Enter' || event.target !== inputRef.current)) return
+      event.stopPropagation()
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+      event.preventDefault()
+      if (event.key === 'Enter') autosave.flush()
+      else if (!busyRef.current) close()
+    }}>
     <TextInput ref={inputRef} value={name} aria-label={t('moduleSwitcher.name.label')}
       aria-invalid={error !== undefined} aria-describedby={error === undefined ? undefined : errorId}
-      onFocus={autosave.onFocus} onBlur={event => { if (event.relatedTarget !== cancelRef.current || event.relatedTarget === null) autosave.onBlur() }}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}
-      readOnly={busy || !loaded} onChange={(event) => { setName(event.target.value); if (revision !== undefined) setError(undefined) }}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-          if (event.key === 'Escape' || event.key === 'Enter') event.stopPropagation()
-          return
-        }
-        if (event.key !== 'Enter') return
-        event.stopPropagation()
-        event.preventDefault()
-        finish()
-      }} />
-    {error !== undefined && <span id={errorId} className={styles.configFieldHint} role="alert">{error}</span>}
-    <span className={styles.inlineControls}>
-      {error !== undefined && revision === undefined && <HintTooltip label={t('moduleSwitcher.name.reload')}>
-        <Button icon aria-label={t('moduleSwitcher.name.reload')} disabled={busy} onClick={() => void reload()}><IconRefreshOutlineRegular /></Button>
-      </HintTooltip>}
-      <Button ref={cancelRef} variant="outline" size="sm" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
-    </span>
-    </div>
-  </DialogSurface>
+      readOnly={busy || !loaded} onChange={(event) => { setName(event.target.value); if (revision !== undefined) setError(undefined) }} />
+    <Button icon data-action-hint="" aria-label={t('common.cancel')} disabled={busy}
+      onMouseDown={event => event.preventDefault()} onClick={close}><IconCloseFillRegular /></Button>
+    {error !== undefined && <span id={errorId} className={css.warning} role="alert">{error}</span>}
+    {error !== undefined && revision === undefined && <Button icon data-action-hint="" aria-label={t('moduleSwitcher.name.reload')}
+      disabled={busy} onClick={() => void reload()}><IconRefreshOutlineRegular /></Button>}
+  </div>
 }
 
 const ModelRuleWarning = memo(function ModelRuleWarning({ store, t, moduleId, id, overridden }: {
@@ -145,7 +152,9 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [exportTarget, setExportTarget] = useState<{ id: string; name: string; writeBack: 'only' | 'export' }>()
-  const [nameTarget, setNameTarget] = useState<ModuleSummary | undefined>()
+  const [nameTarget, setNameTarget] = useState<string>()
+  const renameTrigger = useRef<HTMLButtonElement>(null)
+  const renameDisclosure = useRef<HTMLButtonElement>(null)
   const [capabilityTarget, setCapabilityTarget] = useState<string>()
   const [status, setStatus] = useState('all')
   const [expandedModule, setExpandedModule] = useState<string>()
@@ -156,10 +165,15 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     return modules.filter(module => (!query || `${module.id} ${module.name} ${module.description ?? ''}`.toLowerCase().includes(query))
       && (status === 'all' || (module.enabled === true) === (status === 'on')))
   }, [modules, open, query, status])
+  const filtersRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!nameTarget || visibleModules.some(module => module.id === nameTarget && canRename(module))) return
+    setNameTarget(undefined)
+    if (document.activeElement === document.body) filtersRef.current?.querySelector<HTMLElement>('button[aria-pressed=true]')?.focus({ preventScroll: true })
+  }, [nameTarget, visibleModules])
   const [creating, setCreating] = useState(false)
   const [publicationRetry, setPublicationRetry] = useState<{ error?: string; run: () => Promise<ModuleActionResult<unknown>> }>()
   const creatingRef = useRef(false)
-  const filtersRef = useRef<HTMLDivElement>(null)
   const report = (result: ModuleActionResult<unknown>, success: string, failure: string, retry?: () => Promise<ModuleActionResult<unknown>>): void => {
     if (!result.ok) { store.showNotice('error', failure); return }
     if (result.publication?.pending) {
@@ -323,12 +337,6 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         description={t('moduleSwitcher.delete.description', { name: deleteTarget.name || deleteTarget.id })}
         confirmLabel={t('moduleSwitcher.delete.confirm')} cancelLabel={t('common.cancel')}
         onConfirm={() => deleteModule(deleteTarget.id)} onCancel={() => setConfirmingDelete(undefined)} />}
-      {nameTarget && <ModuleNameEditor key={nameTarget.id} module={nameTarget} actions={store.moduleActions} t={t}
-        onClose={() => setNameTarget(undefined)} onSaved={result => {
-          const { id } = nameTarget
-          setNameTarget(undefined)
-          report(result, t('moduleSwitcher.name.saved'), '', () => store.moduleActions.retryName(id))
-        }} />}
       {pickerOpen && (
         <DialogSurface title={t('moduleSwitcher.new')} closeLabel={t('moduleSwitcher.dialog.close')} onClose={() => { if (!creatingRef.current) setPickerOpen(false) }}>
           <button type="button" className={styles.templateModalItem} disabled={creating} onClick={() => void createBlankModule()}>
@@ -359,16 +367,24 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const name = module.name || module.id
     const enabled = module.enabled === true
     const current = props.scope === `module:${module.id}`
-    const blocked = module.renderable === false || module.broken !== undefined
-    const renameDisabled = blocked || module.user !== true || module.facts?.editable !== true
+    const blocked = isBlocked(module)
+    const renameDisabled = !canRename(module)
+    const editing = !renameDisabled && nameTarget === module.id
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
         <div className={css.row}>
-          <Button icon aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded} data-action-hint=""
+          <Button icon ref={editing ? renameDisclosure : undefined} aria-label={t('moduleSwitcher.moreAria', { name })} aria-expanded={expanded} data-action-hint=""
             onClick={() => setExpandedModule(expanded ? undefined : module.id)}>
             <IconChevronDownOutlineRegular />
           </Button>
-          <button className={css.name} type="button" data-module-browse={module.id}
+          {editing && <ModuleNameEditor module={module} actions={store.moduleActions} t={t}
+            onClose={restoreFocus => {
+              setNameTarget(current => current === nameTarget ? undefined : current)
+              if (restoreFocus) (renameTrigger.current ?? renameDisclosure.current)?.focus({ preventScroll: true })
+            }}
+            onFailure={message => store.showNotice('error', message)}
+            onSaved={result => report(result, t('moduleSwitcher.name.saved'), '', () => store.moduleActions.retryName(module.id))} />}
+          <button hidden={editing} className={css.name} type="button" data-module-browse={module.id}
             data-overflow-hint={name === module.id ? name : `${name} · ${module.id}`} aria-current={current || undefined} aria-disabled={blocked || undefined}
             onClick={event => blocked ? event.preventDefault() : props.onBrowse(module.id)}>
             <span data-hint-text>{name}</span>
@@ -384,7 +400,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         {expanded && <div className={`${css.details} ${styles.disclosureBody}`}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.map(id => capabilityLabel(id, t)).join(' · ') })}</p>}
-          <p className={css.count}>{rules ? t('rules.moduleRuleCount', { count: rules.length }) : t('rules.moduleRulesOnOpen')}</p>
+          {rules && <p className={css.count}>{t('rules.moduleRuleCount', { count: rules.length })}</p>}
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""
               onClick={event => blocked ? event.preventDefault() : props.onBrowse(module.id, entry.key)}>
@@ -392,8 +408,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
               <IconChevronDownOutlineRegular />
             </button></li>)}</ul>}
           <div className={css.toolbar}>
-            <Button icon data-action-hint="" aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled}
-              onClick={renameDisabled ? undefined : () => setNameTarget(module)}>
+            <Button icon ref={editing ? renameTrigger : undefined} data-action-hint="" aria-label={t('moduleSwitcher.name.edit')} aria-disabled={renameDisabled || editing}
+              onClick={renameDisabled || editing ? undefined : () => setNameTarget(module.id)}>
               <IconEditOutlineRegular />
             </Button>
             {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
@@ -430,3 +446,11 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     )
   }
 })
+
+function isBlocked(module: ModuleSummary): boolean {
+  return module.renderable === false || module.broken !== undefined
+}
+
+function canRename(module: ModuleSummary): boolean {
+  return !isBlocked(module) && module.user === true && module.facts?.editable === true
+}

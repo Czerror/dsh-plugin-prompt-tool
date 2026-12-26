@@ -264,7 +264,6 @@
 
 .rowGroup { min-width: 0; }
 
-.moduleNameEditor { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; gap: 4px; }
 .configEnable {
   display: inline-flex;
   position: relative;

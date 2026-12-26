@@ -27,6 +27,11 @@
 .name { flex: 1; align-self: stretch; display: flex; align-items: center; min-inline-size: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 4px 6px 4px 2px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 400; text-align: start; cursor: pointer; }
 .name span, .rules span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .name[aria-disabled=true] { cursor: default; color: var(--pt-muted); }
+.name[hidden] { display: none; }
+.nameEditor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; flex: 1; min-inline-size: 0; gap: 4px; }
+.nameEditor input { width: 100%; max-width: none; min-width: 0; font: inherit; font-size: 13px; }
+.nameEditor .warning { padding: 0; }
+.nameEditor .warning:last-child { grid-column: 1 / -1; }
 .switchLabel { flex: none; display: flex; align-items: center; }
 .details { border-block-start: 0.5px solid var(--pt-border); overflow-wrap: anywhere; }
 .description, .count { margin: 0; color: var(--pt-muted); }

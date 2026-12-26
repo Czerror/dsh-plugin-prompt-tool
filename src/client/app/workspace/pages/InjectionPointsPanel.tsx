@@ -161,7 +161,7 @@ function LayerSettingsContent(props: {
         </section>
       })}
       {toolPipeline && capabilityList}
-      {wantsParams && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
+      {wantsParams && !toolPipeline && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
       {params.map((card) => (
         <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>

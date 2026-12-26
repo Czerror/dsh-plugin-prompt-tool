@@ -790,7 +790,13 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 36px; }
 .inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]) { justify-content: space-between; gap: 8px; padding-inline: 10px; font: 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
 .inspectorBody button:is([aria-haspopup=dialog], [aria-haspopup=listbox]):hover:not(:disabled) { background: var(--pt-hover); }
-.inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { inline-size: auto; }
+.inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] {
+  inline-size: 28px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+}
 .inspectorBody :is(input, textarea, button[aria-haspopup]):focus-visible { outline-offset: 0; }
 .inspectorBody .fields textarea { min-block-size: 5rem; }
 .inspectorBody textarea.inspectorPrompt { min-block-size: 5rem; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
@@ -846,4 +852,5 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   .conditionChildren[data-dense] > .inspectorNodeRow { contain-intrinsic-size: auto 2.75rem; }
   .librarySection button, .libraryItem, .moduleSettingsList .ruleChoice { min-block-size: 44px; }
   .inspectorBody :is(button:is([aria-haspopup=dialog], [aria-haspopup=listbox]), input[aria-labelledby]:not([type=checkbox], [type=radio])) { min-block-size: 44px; }
+  .inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { inline-size: 44px; }
 }
