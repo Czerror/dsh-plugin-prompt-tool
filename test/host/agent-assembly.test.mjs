@@ -629,6 +629,43 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   assert.ok(after.contexts.some((context) => context.text === 'CONTEXT'))
 })
 
+test('新建 Agent 和已有实例重挂都记录首次挂载失败，另一实例成功不清错', async t => {
+  const id = 'initial-rejection', healthy = 'initial-healthy'
+  const dir = writeModuleFixture(id, { modules: ['rule-engine'], promptConfigs: [{ id, layer: 'system-section', text: 'SECTION' }] })
+  writeModuleFixture(healthy, { modules: ['rule-engine'], promptConfigs: [{ id: healthy, text: 'HEALTHY' }] })
+  const enabledModules = () => [id, healthy]
+  const h = await liveAssembly(t, enabledModules)
+  await h.runtime.refresh()
+  const section = h.root.systemPrompt.section
+  let rejectNext = true
+  t.mock.method(h.root.systemPrompt, 'section', function (config) {
+    if (rejectNext && config.name.includes(id)) {
+      rejectNext = false
+      throw new Error('HOST-SECTION-REJECTED')
+    }
+    return section.call(this, config)
+  })
+  const first = await h.makeAgent('first-rejected')
+  const initial = h.runtime.publicationFailures(id)
+  assert.equal(initial[0]?.moduleId, id)
+  const other = await h.makeAgent('later-accepted')
+  assert.deepEqual(h.runtime.moduleIds(first.id), [healthy])
+  assert.deepEqual(h.runtime.moduleIds(other.id), [id, healthy])
+  assert.deepEqual(h.runtime.publicationFailures(id), initial)
+  await h.runtime.dispose()
+
+  rejectNext = true
+  const mounted = createAgentAssembly(h.root, { moduleRoot, enabledModules, warn: () => {} })
+  t.after(() => mounted.dispose())
+  await mounted.settled()
+  assert.equal(mounted.publicationFailures(id)[0]?.moduleId, id)
+  assert.deepEqual(mounted.publicationFailures(healthy), [])
+  const generation = readModuleRules(dir).definitionRevision
+  await mounted.refreshModule(id, generation)
+  assert.deepEqual(mounted.publicationFailures(), [])
+  assert.deepEqual(mounted.moduleGenerations(id).map(row => row.generation), [generation, generation])
+})
+
 test('首次装配跳过坏模块，健康模块在主子会话继续注入，修复后恢复且释放干净', async (t) => {
   const write = (id, text, strategy = 'static') => writeModuleFixture(id, {
     modules: ['rule-engine'], promptConfigs: [{ id, text, strategy, position: 'after-user' }],

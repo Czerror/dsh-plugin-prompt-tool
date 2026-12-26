@@ -65,6 +65,7 @@ export function legacyToolRows(source: Record<string, unknown>, tools: unknown[]
   const rows = new Set([...source.modules, 'tool-config-engine'])
   for (const tool of tools) {
     if (!tool || typeof tool !== 'object' || !('execute' in tool)) continue
+    if ('enabled' in tool && tool.enabled === false) continue
     const action = tool.execute
     if (!action || typeof action !== 'object' || !('kind' in action) || action.kind !== 'delegate') continue
     if (!('tool' in action) || typeof action.tool !== 'string') continue

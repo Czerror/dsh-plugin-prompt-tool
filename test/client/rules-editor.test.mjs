@@ -227,6 +227,8 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
   const [winner, disabled] = h.draft.entries
   h.editor.patch(disabled.key, { ...disabled.value, enabled: true })
   assert.equal(await h.editor.submitRule(disabled.key, { activateRuleId: beta.id }), false)
+  assert.equal(await h.editor.submitRule(disabled.key), false)
+  assert.equal(h.calls.length, 2, '切换规则时不能用普通保存取代被拒的互斥选择')
   h.editor.patch(disabled.key, disabled.value)
   assert.equal(await h.editor.submitRule(disabled.key), true)
   assert.equal(h.draft.error, undefined)
@@ -248,6 +250,85 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
   assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a' })
   await h.editor.retry()
   assert.deepEqual(h.calls.at(-1).edits.map(edit => edit.previousId), [beta.id])
+})
+
+test('列表选择停用的互斥赢家被拒后，重试不提交其他规则的新草稿', async () => {
+  const winner = { ...alpha, groupScope: 'cross-module' }
+  const replies = [
+    { ok: true, value: snapshot([{ ...winner, enabled: false }, beta]) },
+    { ok: false, code: 'rules-invalid' },
+    { ok: true, value: snapshot([winner, beta], 'saved') },
+  ]
+  const { editor, draft, calls } = harness(() => replies.shift())
+  await editor.load()
+  const [target, other] = draft.entries
+  editor.patch(target.key, winner)
+  assert.equal(await editor.submit({ activateRuleId: winner.id }), false)
+  editor.patch(other.key, { ...beta, name: 'later' })
+  assert.ok(await editor.retry())
+  assert.deepEqual(calls[2].edits.map(edit => edit.previousId), [winner.id])
+  assert.equal(calls[2].activateRuleId, winner.id)
+  assert.equal(draft.entries[1].value.name, 'later')
+  assert.ok(rulesDirty(draft, other.key))
+
+  for (const rules of [[{ ...winner, enabled: false }, beta], [beta]]) {
+    const responses = [
+      { ok: true, value: snapshot([winner, beta]) },
+      { ok: false, code: 'rules-conflict' },
+      { ok: true, value: snapshot(rules, 'remote') },
+    ]
+    const h = harness(() => responses.shift())
+    await h.editor.load()
+    assert.equal(await h.editor.submitRule(h.draft.entries[0].key, { activateRuleId: winner.id }), false)
+    assert.deepEqual(h.calls[1].edits, [])
+    assert.ok(await h.editor.retry())
+    assert.deepEqual(h.calls.slice(2), [{ expectedModuleId: 'module-a' }])
+    assert.equal(h.draft.error, undefined, '重读确认赢家停用或删除后不再提示重试')
+    assert.equal(h.draft.retrySave, undefined)
+  }
+})
+
+test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选且不重放正文', async () => {
+  const winner = { ...alpha, groupScope: 'cross-module' }
+  const renamed = { ...beta, name: 'later' }
+  const revision = 'b'.repeat(64)
+  const replies = [
+    { ok: true, value: snapshot([{ ...winner, enabled: false }, beta]) },
+    { ok: true, value: { ...snapshot([winner, beta], 'saved'), persisted: true, activationPending: winner.id, publicationPending: true } },
+    { ok: true, value: { rule: renamed, meta, persisted: true, ruleRevision: revision, definitionRevision: revision,
+      settingsRevision: revision, variablesRevision: revision } },
+    { ok: true, value: snapshot([winner, renamed], revision) },
+    { ok: false, code: 'rules-invalid' },
+    { ok: true, value: snapshot([renamed], 'deleted') },
+  ]
+  const { editor, draft, calls } = harness(() => replies.shift())
+  await editor.load()
+  const [target, other] = draft.entries
+  editor.patch(target.key, winner)
+  assert.equal(await editor.submitRule(target.key, { activateRuleId: winner.id }), false)
+  editor.patch(other.key, renamed)
+  assert.ok(await editor.submitRule(other.key))
+  assert.equal(calls[2].compactEdit, true)
+  assert.equal(draft.activationPending, winner.id)
+  draft.fields.set(target.key + ':id', { source: winner.id, text: '', error: 'blank' })
+  assert.equal(await editor.retry(), false, '补选仍校验赢家自身输入')
+  draft.fields.delete(target.key + ':id')
+  editor.patch(other.key, { ...renamed, name: 'local' })
+  draft.fields.set(other.key + ':id', { source: beta.id, text: '', error: 'blank' })
+  editor.setComposing(other.key, true)
+  assert.equal(await editor.submit({ target: new Set([target.key]) }), false, '批量提交仍须通过字段校验')
+  assert.ok(await editor.retry())
+  assert.deepEqual(calls[3], { expectedModuleId: 'module-a', expectedRevisions: { settings: revision, rules: {} }, edits: [], activateRuleId: winner.id })
+  assert.equal(draft.activationPending, undefined)
+  assert.equal(draft.fields.get(other.key + ':id').text, '')
+  assert.equal(draft.entries[1].value.name, 'local')
+  assert.deepEqual(draft.saved[1], renamed)
+  editor.setComposing(other.key, false)
+
+  assert.equal(await editor.submitRule(target.key, { activateRuleId: winner.id }), false)
+  editor.remove(target.key)
+  assert.ok(await editor.submitRule(target.key))
+  assert.equal(draft.error, undefined, '删除成功后不再提示启用已删除的赢家')
 })
 
 test('lost save receipt is reconciled by reading the original module and preserves later input', async () => {

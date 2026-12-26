@@ -1,18 +1,19 @@
-import { currentEvents } from './history.ts'
+import { conversationText, historyEvents, messageProjector, viewRestricted } from '../internal/history-view.ts'
+import { isConversationMessage } from './condition-facts.ts'
 import { machinePaths } from './machine-paths.ts'
 import { createHash } from 'node:crypto'
 
-function lastMessageOf(session: unknown, type: string) {
-  const events = currentEvents(session)
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]
+function lastMessageOf(session: unknown, role: 'user' | 'assistant') {
+  const events = historyEvents(session)
+  const nodes = viewRestricted(session, events) ? session.surface.nodes : undefined
+  const derive = messageProjector(session)
+  const type = `${role}/message`
+  for (let index = (nodes ?? events).length - 1; index >= 0; index--) {
+    const event = events[nodes?.[index] ?? index]
     if (event?.type !== type) continue
-    const content = event.data?.message?.content
-    if (!Array.isArray(content)) continue
-    const text = content
-      .map((block) => (block !== null && typeof block === 'object' && typeof block.text === 'string') ? block.text : '')
-      .join('')
-      .trim()
+    const message = derive ? derive(event) : event.data?.message ?? event.data
+    if (!isConversationMessage(message, role)) continue
+    const text = conversationText(message?.content).trim()
     if (text.length > 0) return text
   }
   return ''
@@ -56,8 +57,8 @@ function formatDate(now: Date) {
 }
 
 const DYNAMIC_MACROS: Record<string, (arg?: string, session?: unknown) => string> = {
-  lastusermessage: (_arg, session) => lastMessageOf(session, 'user/message'),
-  lastcharmessage: (_arg, session) => lastMessageOf(session, 'assistant/message'),
+  lastusermessage: (_arg, session) => lastMessageOf(session, 'user'),
+  lastcharmessage: (_arg, session) => lastMessageOf(session, 'assistant'),
   charifnotgroup: () => '',
   random: (arg) => pickRandom(arg),
   pick: (arg) => pickRandom(arg),

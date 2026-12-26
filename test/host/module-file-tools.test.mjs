@@ -153,12 +153,31 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal((await run({ action: 'confirm', expectedRevision: changed.expectedRevision, expectedSourceDigest: changed.expectedSourceDigest, expectedPreviewRevision: changed.expectedPreviewRevision })).kind, 'error', '预览后关闭不能沿旧授权交接')
   await manage({ action: 'enable' })
   const preserved = owner.status(dir).binding, oldDefinition = readModuleDefinitionExport(dir).text
-  const fresh = JSON.parse((await run({ action: 'preview' })).text)
-  const failure = t.mock.method(bindingTable, 'put', async () => { throw new Error('STORAGE WRITE FAILED') })
+  const { ctx: files, agent: writer } = await startRuleAgent(t)
+  const target = (exec, moduleId) => resolveModuleToolTarget(exec, userModulesDir(), () => [id, 'catalog-fixture'], moduleId)
+  t.after(registerModuleFileTools(writer.ctx, { target }, () => owner))
+  await new Promise(resolve => setImmediate(resolve))
+  const path = 'data/append-race.txt'
+  const append = async moduleId => (await files.tools.execute({ agent: writer, signal, calls: [
+    { type: 'tool-call', id: 'append-' + moduleId, name: 'module_append', arguments: JSON.stringify({ moduleId, path, content: 'ACK' }) },
+  ] })).results[0].result
+  let concurrent, unrelated
+  const failure = t.mock.method(bindingTable, 'put', async () => {
+    concurrent ??= await append(id)
+    unrelated ??= await append('catalog-fixture')
+    throw new Error('STORAGE WRITE FAILED')
+  })
   const failedImport = JSON.parse((await runImport('reject.md')).text)
   assert.equal((await runImport('reject.md', failedImport.revision)).kind, 'error')
   assert.equal(existsSync(join(dir, 'data', 'reject.md')), false)
   assert.deepEqual(owner.status(dir).binding, preserved)
+  assert.equal(concurrent.isError, true, '交接尚未提交，不能确认可能随回滚丢失的追加')
+  assert.equal(unrelated.value?.appended, true, '其他模块仍可追加')
+  assert.equal(readFileSync(join(catalogDir, path), 'utf8'), 'ACK\n')
+  assert.deepEqual(JSON.parse((await runImport('reject.md')).text), failedImport, '回滚后导入预览仍有效')
+  assert.equal((await append(id)).value?.appended, true)
+  assert.equal(readFileSync(join(dir, path), 'utf8'), 'ACK\n', '回滚后重试只写一行')
+  const fresh = JSON.parse((await run({ action: 'preview' })).text)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'error')
   failure.mock.restore()
   assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')

@@ -673,7 +673,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
                 } else if (!winnerBlocked(draft)) {
                   const rule = entry.value
                   if (rule.enabled === false) editor.patch(entry.key, { ...rule, enabled: true })
-                  retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submit({ activateRuleId: rule.id }))
+                  retryRules({ moduleId: id, draft, editor }, rule.id, () => editor.submitRule(entry.key, { activateRuleId: rule.id }))
                 }
               }}>{pendingWinner ? <IconRefreshOutlineRegular /> : <IconCheckOutlineRegular />}</button>}
             {moveButtons(row.identity, `${id} / ${name}`)}
