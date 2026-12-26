@@ -1,26 +1,74 @@
 import { basename } from 'node:path'
+import { getEngineMeta } from '../../engine/schema.ts'
 import { loadPromptTemplates, loadToolTemplates } from '../../host/templates.ts'
-import { readInstructions } from './instructions.ts'
-import { failureReason } from '../../host/module-write.ts'
-import { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } from '../models.ts'
 import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
+import { createBuiltinTemplateReader, readModuleCatalog } from '../../host/module-catalog.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
-import { readModuleDeclaredKeys } from '../../host/module-slices.ts'
-import { BRIDGE_ENDPOINTS, type BridgeBootstrapExtras, type BridgeSessionExtras, type BridgeResponse } from '../../shared/bridge-contract.ts'
+import { effectiveModuleParams, moduleFactsView } from '../../host/module-params.ts'
+import { failureReason } from '../../host/module-write.ts'
+import type { BridgeBootstrapExtras, BridgeSessionExtras, BridgeResponse, EngineMeta } from '../../shared/bridge-contract.ts'
+import { ENGINE_EDITOR_GROUP_MAP } from '../../shared/capabilities/module-configuration.ts'
+import { readSessionIdField } from '../bridge-request-shape.ts'
+import type { BridgeHandlers } from '../bridge-routes.ts'
+import type { BridgeDeps, BridgeRuntime } from '../bridge-runtime.ts'
+import { invalidateModelCatalog, listAdvertisedModels, peekModelCatalog, refreshModelReasoning } from '../models.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import {
-  declaresAny,
-  readSessionIdField,
-  type BridgeRuntime,
-} from '../bridge-runtime.ts'
+import { readInstructions } from './instructions.ts'
+import { localOverrides } from './params.ts'
 
-type MetaRuntime = Pick<BridgeRuntime,
-  'scope' | 'register' | 'gate' | 'loadEngineMeta' | 'collectBootstrapExtras' | 'readParamOverrides' | 'variableView'>
+type MetaRuntime = Pick<BridgeRuntime, 'scope' | 'deps' | 'variableView'>
 
-export function registerMeta(runtime: MetaRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.bootstrap, { handle: async (tx) => {
-      const dir = runtime.gate(tx, 'bootstrap').inspect()
+function readWorkbench(deps: BridgeDeps, builtinTemplates: ReturnType<typeof createBuiltinTemplateReader>, directory?: string) {
+  const root = userModulesDir()
+  const deployment = readGlobalLayerSettingsSafe(root)
+  const { modules, active } = readModuleCatalog(root, deployment, directory)
+  const meta: EngineMeta = { ...getEngineMeta(), editorGroups: ENGINE_EDITOR_GROUP_MAP, modules, builtinTemplates: builtinTemplates() }
+  if (deployment.error !== undefined) {
+    meta.moduleWarnings = [`全局层 layerSettings 解析失败，已按「无全局层」继续（指令文件的共享参数暂不可用）：${deployment.error}`]
+  }
+  const failures = deps.publicationFailures?.()
+  if (failures?.length) meta.publicationFailures = failures
+  return { meta, active, globalParams: deployment.params }
+}
+
+function sessionExtras({ deps, scope }: MetaRuntime, active: ReturnType<typeof readWorkbench>['active']): BridgeSessionExtras {
+  const detection = deps.models()
+  const result: BridgeSessionExtras = {
+    modelsAvailable: detection.available,
+    providers: detection.providers,
+    modelsError: detection.error,
+    modelCatalog: peekModelCatalog(scope),
+  }
+  try {
+    const selection = deps.defaultModel?.()
+    if (selection) {
+      const { provider, model, reasoningEffort } = selection
+      if (provider || model || reasoningEffort) {
+        result.hostDefaultModel = {
+          ...(provider ? { provider } : {}),
+          ...(model ? { model } : {}),
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+        }
+      }
+    }
+  } catch (error) {
+    deps.warn?.(`读取默认模型失败：${failureReason(error)}`)
+  }
+  if (active) {
+    const { params, facts, declaredKeys } = active
+    if (facts.effectiveModules?.length || ['params', 'layerSettings', 'moduleConfigs', 'capabilities'].some(key => declaredKeys.includes(key))) {
+      result.moduleParams = effectiveModuleParams(params, facts)
+    }
+    result.moduleFacts = moduleFactsView(facts)
+  }
+  return result
+}
+
+export function metaRoutes(runtime: MetaRuntime) {
+  const builtinTemplates = createBuiltinTemplateReader()
+  return {
+    bootstrap: async (tx) => {
+      const dir = tx.module.inspect()
       if (dir === undefined) return
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
@@ -28,19 +76,18 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         return
       }
       try {
-        const deployment = readGlobalLayerSettingsSafe(userModulesDir())
-        const meta = await runtime.loadEngineMeta(deployment)
-        const extras = await runtime.collectBootstrapExtras(dir, deployment)
         const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
-        const variables = dir.length > 0 && declaresAny(readModuleDeclaredKeys(dir), ['variables', 'variablesEnabled', 'variableGroup'])
+        const { meta, active, globalParams } = readWorkbench(runtime.deps, builtinTemplates, dir)
+        const extras = sessionExtras(runtime, active)
+        const variables = active && ['variables', 'variablesEnabled', 'variableGroup'].some(key => active.declaredKeys.includes(key))
           ? runtime.variableView(dir)
           : undefined
         tx.write(200, {
           ok: true,
           value: dir ? { moduleId: basename(dir) } : {},
           meta: { meta },
-          overrides: { overrides: dir.length > 0 ? runtime.readParamOverrides(dir) : {} },
-          globalParams: deployment.params,
+          overrides: { overrides: localOverrides(active?.spec.params) },
+          globalParams,
           ...(variables === undefined ? {} : { variables }),
           promptConfigs: { promptConfigs },
           instructions,
@@ -51,16 +98,16 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
         const message = failureReason(error)
         tx.write(500, { ok: false, code: 'bootstrap-failed', message })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.meta, { body: 'none', handle: async (tx) => {
+    },
+    meta: (tx) => {
       try {
-        const meta = await runtime.loadEngineMeta()
+        const { meta } = readWorkbench(runtime.deps, builtinTemplates)
         tx.write(200, { ok: true, value: { meta } })
       } catch (error) {
-        tx.write(503, { ok: false, code: 'meta-unavailable', message: String(error) })
+        tx.write(503, { ok: false, code: 'meta-unavailable', message: failureReason(error) })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.templates, { body: 'none', handle: (tx) => {
+    },
+    templates: (tx) => {
       try {
         const templates = loadPromptTemplates()
         const toolTemplates = loadToolTemplates()
@@ -68,21 +115,20 @@ export function registerMeta(runtime: MetaRuntime): Array<() => void> {
       } catch (error) {
         tx.write(500, { ok: false, code: 'templates-unavailable', message: failureReason(error) })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.models, { handle: async (tx) => {
-      const record = tx.record as { refresh?: unknown }
-      if (record.refresh === true) invalidateModelCatalog(runtime.scope)
+    },
+    models: async (tx) => {
+      if (tx.record.refresh === true) invalidateModelCatalog(runtime.scope)
       const modelCatalog = await listAdvertisedModels(runtime.scope)
       tx.write(200, { ok: true, value: { modelCatalog } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.modelReasoning, { handle: async (tx) => {
-      const { provider, model } = tx.record as { provider?: unknown; model?: unknown }
+    },
+    modelReasoning: async (tx) => {
+      const { provider, model } = tx.record
       if (typeof provider !== 'string' || provider.length === 0 || typeof model !== 'string' || model.length === 0) {
         tx.write(400, { ok: false, code: 'reasoning-invalid-shape', message: 'provider and model must be non-empty strings' })
         return
       }
       const reasoning = await refreshModelReasoning(runtime.scope, provider, model) ?? { known: false, efforts: [] }
       tx.write(200, { ok: true, value: { reasoning } })
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

@@ -1,3 +1,4 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import { basename } from 'node:path'
 import { cloneBuiltinModule, duplicateUserModule, openModuleLocation } from '../../host/module-catalog.ts'
 import { removeUserModule } from '../../host/module-capabilities.ts'
@@ -7,23 +8,24 @@ import { ModuleNameError, readModuleName, writeModuleName } from '../../host/mod
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { enabledModuleIds, setModuleEnabled } from '../../host/config-store.ts'
 import type { ModuleConfigIdentity } from '../../shared/module-config-order.ts'
-import { BRIDGE_ENDPOINTS, readEditTarget } from '../../shared/bridge-contract.ts'
+import { readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
-import { SHA256_HEX_RE, type BridgeRuntime } from '../bridge-runtime.ts'
+import { SHA256_HEX_RE } from '../bridge-request-shape.ts'
+import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
-  'deps' | 'register' | 'gate' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
+  'deps' | 'moduleOrderQueue' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
 
-export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.moduleDelete, { handle: async (tx) => {
+export function lifecycleRoutes(runtime: LifecycleRuntime) {
+  return {
+    moduleDelete: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
         tx.write(400, { ok: false, code: 'module-delete-rejected', message: '缺少模块 id' })
         return
       }
-      const activeDir = runtime.gate(tx, 'moduleDelete').inspect()
+      const activeDir = tx.module.inspect()
       if (activeDir === undefined) return
       if (record.refreshOnly === true) {
         const publication = await runtime.refreshModuleList()
@@ -49,8 +51,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
           ...publication,
         },
       })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleClone, { handle: async (tx) => {
+    },
+    moduleClone: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -73,8 +75,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       }
       const publication = await runtime.schedulePublication(undefined, 'list')
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleDuplicate, { handle: async (tx) => {
+    },
+    moduleDuplicate: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -93,8 +95,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
       }
       const publication = await runtime.schedulePublication(undefined, 'list')
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleOpen, { handle: async (tx) => {
+    },
+    moduleOpen: async (tx) => {
       const record = tx.record
       const id = typeof record.id === 'string' ? record.id.trim() : ''
       if (id.length === 0) {
@@ -107,9 +109,9 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         return
       }
       tx.write(200, { ok: true, value: { path: result.path } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleName, { handle: async (tx) => {
-      const dir = runtime.gate(tx, 'moduleName').inspect(tx.record.name !== undefined)
+    },
+    moduleName: async (tx) => {
+      const dir = tx.module.inspect(tx.record.name !== undefined)
       if (dir === undefined) return
       try {
         const record = tx.record
@@ -117,7 +119,7 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         if (record.refreshOnly === true) {
           if (record.name !== undefined) throw new ModuleNameError('refreshOnly 不能与改名混用')
           if (record.expectedRevision !== undefined || record.expectedModuleId !== undefined) throw new ModuleNameError('refreshOnly 不接受写入版本')
-          if (runtime.gate(tx, 'moduleName').authorize() === undefined) return
+          if (tx.module.authorize() === undefined) return
           const publication = await runtime.runOverridesChange(basename(dir))
           tx.write(200, { ok: true, value: { ...readModuleName(dir), ...publication } })
           return
@@ -139,8 +141,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         const typed = error instanceof ModuleNameError || error instanceof ModuleWriteError ? error : undefined
         tx.write(typed?.status ?? 400, { ok: false, code: typed?.code ?? 'module-name-rejected', message: failureReason(error) })
       }
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleEnable, { handle: async (tx) => {
+    },
+    moduleEnable: async (tx) => {
       const record = tx.record
       if (record.refreshOnly === true) {
         if (record.id !== undefined || record.enabled !== undefined) {
@@ -178,8 +180,8 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         }
       })
       await run
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.moduleConfigOrder, { handle: async (tx) => {
+    },
+    moduleConfigOrder: async (tx) => {
       const body = tx.record
       if (body.refreshOnly === true) {
         if (body.entries !== undefined || body.expectedRevision !== undefined) {
@@ -227,6 +229,6 @@ export function registerLifecycle(runtime: LifecycleRuntime): Array<() => void> 
         }
       })
       await run
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }

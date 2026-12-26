@@ -1,53 +1,22 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { IncomingMessage } from 'node:http'
-import { basename, join } from 'node:path'
-import { getEngineMeta } from '../engine/schema.ts'
-import type {} from '@deepseek-ai/dsh-settings'
-import { PARAM_KEYS } from '../config.ts'
-import { peekModelCatalog, type ModelDetection } from './models.ts'
-import type { ModuleDeployment } from '../host/config-store.ts'
-import { readGlobalLayerSettingsSafe } from '../host/config-store.ts'
+import { basename } from 'node:path'
+import type { ModelDetection } from './models.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
-import { isEditableModuleDir, userModulesDir } from '../host/module-dirs.ts'
-import { readModuleLayerSettings } from '../host/module-layer-settings.ts'
-import { listBuiltinTemplates, listModules } from '../host/module-catalog.ts'
-import { record as isRecord } from '../host/module-write.ts'
-import { loadModuleMetadataSpec, readModuleMetadata } from '../host/module-spec.ts'
-import { effectiveModuleParams, moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
-import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
-import type { ModuleVariablesEdit, ModuleVariablesResult } from '../host/module-variables.ts'
-import { loadModuleDefinition, readNamedModuleMeta } from '../host/module-slices.ts'
-import { createAssetSources } from '../host/asset-sources.ts'
-import { storageRoot } from '../host/paths.ts'
-import type { AssetFile, AssetImportRequest, ImportKind } from '../shared/asset-transfer.ts'
-import { ENGINE_EDITOR_GROUP_MAP, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
-import { isWorkbenchModuleId, MAX_MODULE_ID_LENGTH } from '../shared/module-ids.ts'
+import { editModuleVariables, readModuleVariables, type ModuleVariablesEdit, type ModuleVariablesResult } from '../host/module-variables.ts'
+import { loadModuleDefinition } from '../host/module-slices.ts'
+import type { createAssetSources } from '../host/asset-sources.ts'
 import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
-import {
-  bridgeTransaction,
-  type BridgeRouteSpec,
-  type BridgeTransaction,
-} from './bridge-transaction.ts'
-import { assertBridgeRequest } from './bridge-request-shape.ts'
 import { published, type PublicationFailure, type PublicationFields, type PublicationState } from '../shared/publication.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import { gateFor, type GateHandle } from './module-subject-gate.ts'
 import type { RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
-import {
-  EDIT_TARGET_HEADER,
-  MODULE_IDENTITY_INVALID,
-  SETTINGS_BRIDGE_PREFIX,
-  readSubjectHeader,
-  type BridgeEndpointKey,
-  type CapabilityStatus,
-  type BridgeSessionExtras,
-  type EngineMeta,
-} from '../shared/bridge-contract.ts'
+import { failureReason } from '../shared/values.ts'
+import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
   knowledge?: () => SoulKnowledgeOwner | undefined
   models: () => ModelDetection
+  defaultModel?: () => ReturnType<Context['agentDefaultModel']['currentSelection']> | undefined
   moduleDirectory?: (moduleId?: string) => string
   overridesChanged?: (moduleId?: string) => void | Promise<void>
   rulesChanged?: (moduleId: string, expectedGeneration: string) => void | Promise<void>
@@ -65,85 +34,6 @@ export interface BridgeDeps {
 
 type BridgeWrite = (status: number, body: unknown) => void
 
-export function readSessionIdField(body: Record<string, unknown>): { ok: true; sessionId?: string } | { ok: false; message: string } {
-  const value = body.sessionId
-  if (value === undefined || value === null) return { ok: true }
-  if (typeof value !== 'string') return { ok: false, message: 'sessionId must be a string' }
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return { ok: true }
-  if (trimmed.length > 256) return { ok: false, message: 'sessionId 长度不能超过 256' }
-  return { ok: true, sessionId: trimmed }
-}
-
-export const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
-const MAX_ORDER_CHARACTER_ID_LENGTH = 128
-
-interface ImportRequestParams extends AssetImportRequest {
-  preview: boolean
-  expectedSourceDigest?: string
-  expectedPreviewRevision?: string
-  promptOrderCharacterId?: string
-}
-
-export function readImportRequestParams(record: Record<string, unknown>):
-  | { ok: true; params: ImportRequestParams }
-  | { ok: false; message: string } {
-  if ((record.files === undefined) === (record.sourceId === undefined)) return { ok: false, message: 'files 与 sourceId 必须且只能提供一个' }
-  if (record.sourceId !== undefined && (typeof record.sourceId !== 'string' || !/^[0-9a-f-]{36}$/i.test(record.sourceId))) return { ok: false, message: 'sourceId 必须是有效上传来源标识' }
-  if (record.overwrite !== undefined && typeof record.overwrite !== 'boolean') return { ok: false, message: 'overwrite 必须是布尔值' }
-  if (record.targetId !== undefined && !isWorkbenchModuleId(record.targetId)) return { ok: false, message: `targetId 必须是合法小写模块 ID（最多 ${MAX_MODULE_ID_LENGTH} 字符）` }
-  if (record.targetName !== undefined && (typeof record.targetName !== 'string' || record.targetName.trim().length === 0 || record.targetName.length > 256)) return { ok: false, message: 'targetName 必须是 1–256 字符的非空字符串' }
-  const kinds: ImportKind[] = ['native-preset', 'native-character', 'st-preset', 'st-character', 'world-book']
-  if (record.sourceKind !== undefined && !kinds.includes(record.sourceKind as ImportKind)) return { ok: false, message: 'sourceKind 不是支持的内容类型' }
-  const preview = record.preview
-  if (preview !== undefined && typeof preview !== 'boolean') {
-    return { ok: false, message: 'preview 必须是布尔值（省略或 false = 提交，true = 只读预览）' }
-  }
-  const digest = record.expectedSourceDigest
-  if (digest !== undefined && (typeof digest !== 'string' || !SHA256_HEX_RE.test(digest))) {
-    return { ok: false, message: 'expectedSourceDigest 必须是 SHA-256 十六进制摘要' }
-  }
-  const characterId = record.promptOrderCharacterId
-  if (characterId !== undefined
-    && (typeof characterId !== 'string' || characterId.length === 0 || characterId.length > MAX_ORDER_CHARACTER_ID_LENGTH)) {
-    return { ok: false, message: `promptOrderCharacterId 必须是 1–${MAX_ORDER_CHARACTER_ID_LENGTH} 字符的非空字符串` }
-  }
-  const revision = record.expectedPreviewRevision
-  if (revision !== undefined && (typeof revision !== 'string' || !SHA256_HEX_RE.test(revision))) {
-    return { ok: false, message: 'expectedPreviewRevision 必须是 SHA-256 十六进制摘要' }
-  }
-  return {
-    ok: true,
-    params: {
-      preview: preview === true,
-      ...(record.sourceId === undefined ? {} : { sourceId: record.sourceId as string }),
-      ...(record.targetId === undefined ? {} : { targetId: record.targetId as string }),
-      ...(record.targetName === undefined ? {} : { targetName: record.targetName as string }),
-      ...(record.overwrite === undefined ? {} : { overwrite: record.overwrite as boolean }),
-      ...(record.sourceKind === undefined ? {} : { sourceKind: record.sourceKind as ImportKind }),
-      ...(digest === undefined ? {} : { expectedSourceDigest: digest as string }),
-      ...(revision === undefined ? {} : { expectedPreviewRevision: revision as string }),
-      ...(characterId === undefined ? {} : { promptOrderCharacterId: characterId as string }),
-    },
-  }
-}
-
-export function readBridgeFiles(files: unknown): AssetFile[] {
-  if (!Array.isArray(files) || files.length === 0) throw new Error('files 必须是非空数组')
-  const entries: AssetFile[] = []
-  for (const entry of files) {
-    if (!isRecord(entry) || typeof entry.path !== 'string' || typeof entry.content !== 'string'
-      || (entry.encoding !== undefined && entry.encoding !== 'utf8' && entry.encoding !== 'base64')
-      || Object.keys(entry).some((key) => !['path', 'content', 'encoding'].includes(key))) throw new Error('files 条目必须包含字符串 path/content 及合法 encoding')
-    entries.push({ path: entry.path, content: entry.content, ...(entry.encoding === undefined ? {} : { encoding: entry.encoding }) })
-  }
-  return entries
-}
-
-
-export const declaresAny = (declares: Set<string>, sections: readonly string[]): boolean =>
-  sections.some(section => declares.has(section))
-
 interface SerialQueue {
   run<T>(task: () => Promise<T>): Promise<T>
 }
@@ -153,55 +43,13 @@ function createSerialQueue(): SerialQueue {
   return { run: task => queue.run('global', task) }
 }
 
-export interface BridgeRuntime {
-  readonly deps: BridgeDeps
+export type BridgeRuntime = ReturnType<typeof createBridgeRuntime> & {
   readonly scope: Context
-  readonly agentScope: Context
-  attachSettingsScope(scope: Context): () => void
-  attachAgentScope(scope: Context): void
-  register(endpoint: string, spec: BridgeRouteSpec): () => void
-  registerWebRoute(scope: Context, endpoint: string, spec: BridgeRouteSpec): () => void
-  registerAgentRoute(endpoint: string, spec: BridgeRouteSpec): () => void
-  gate(tx: BridgeTransaction, key: BridgeEndpointKey): GateHandle
   readonly assetSources: ReturnType<typeof createAssetSources>
-  readonly capabilityQueue: SerialQueue
-  readonly moduleOrderQueue: SerialQueue
-  finishModuleChange(activate: () => void | Promise<void>): Promise<PublicationState>
-  runOverridesChange(moduleId?: string): Promise<PublicationState>
-  refreshModuleList(): Promise<PublicationState>
-  schedulePublication(moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields>
-  writeModuleOrderError(write: BridgeWrite, error: unknown): void
-  loadEngineMeta(deployment?: ModuleDeployment): Promise<EngineMeta>
-  collectBootstrapExtras(activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras>
-  readParamOverrides(dir: string): Record<string, unknown>
-  readParamEffective(dir: string): Record<string, unknown>
-  variableView(dir: string): ModuleVariablesSnapshot
-  saveVariables(dir: string, request: ModuleVariablesEdit): Promise<ModuleVariablesResult>
-  refreshVariables(dir: string): Promise<ModuleVariablesResult>
 }
 
-export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
-  let scopeRef: Context | undefined
-  let agentScopeRef: Context | undefined
-  let uploads: ReturnType<typeof createAssetSources> | undefined
+export function createBridgeRuntime(deps: BridgeDeps) {
   const pendingVariableSettings = new Map<string, string>()
-
-  const attached = <T>(value: T | undefined, label: string): T => {
-    if (value === undefined) throw new Error(`prompt-tool: ${label} scope is not attached`)
-    return value
-  }
-  const settingsContext = (): Context => attached(scopeRef, 'settings')
-  const agentContext = (): Context => attached(agentScopeRef, 'agents')
-
-  const attachSettingsScope = (scope: Context): (() => void) => {
-    scopeRef = scope
-    const sources = createAssetSources(join(storageRoot(), 'uploads'))
-    uploads = sources
-    return sources.dispose
-  }
-  const attachAgentScope = (scope: Context): void => {
-    agentScopeRef = scope
-  }
 
   const finishModuleChange = async (activate: () => void | Promise<void>): Promise<PublicationState> => {
     try {
@@ -226,105 +74,7 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
   const writeModuleOrderError = (write: BridgeWrite, error: unknown): void => {
     const status = error instanceof ModuleConfigOrderError ? error.status : 500
     const code = error instanceof ModuleConfigOrderError ? error.code : 'module-config-order-failed'
-    write(status, { ok: false, code, message: String((error as Error)?.message ?? error) })
-  }
-
-  const subjectHeader = (req: IncomingMessage): ReturnType<typeof readSubjectHeader> =>
-    readSubjectHeader(req.headers[EDIT_TARGET_HEADER])
-  const editDir = (req: IncomingMessage): string => {
-    const subject = subjectHeader(req)
-    return deps.moduleDirectory?.(subject.state === 'ok' ? subject.id : undefined) ?? ''
-  }
-  const route = (endpoint: string, spec: BridgeRouteSpec): ReturnType<typeof bridgeTransaction> => bridgeTransaction({
-    ...spec,
-    handle: async (tx) => {
-      if (subjectHeader(tx.req).state === 'invalid') {
-        tx.write(400, {
-          ok: false,
-          code: MODULE_IDENTITY_INVALID,
-          message: `请求头 ${EDIT_TARGET_HEADER} 的模块身份形状非法：只接受小写字母或数字开头、小写字母/数字/连字符组成、长度不超过 ${MAX_MODULE_ID_LENGTH} 的模块 id`,
-        })
-        return
-      }
-      try {
-        assertBridgeRequest(endpoint, tx.record)
-      } catch (error) {
-        tx.write(400, { ok: false, code: 'bridge-request-invalid', message: String((error as Error)?.message ?? error) })
-        return
-      }
-      await spec.handle(tx)
-    },
-  }, { editDir })
-  const registerWebRoute = (scope: Context, endpoint: string, spec: BridgeRouteSpec): (() => void) =>
-    scope.webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + endpoint, handler: route(endpoint, spec) })
-
-  const loadEngineMeta = async (deployment = readGlobalLayerSettingsSafe(userModulesDir())): Promise<EngineMeta> => {
-    const meta: EngineMeta = { ...getEngineMeta(), editorGroups: ENGINE_EDITOR_GROUP_MAP }
-    meta.modules = listModules(userModulesDir(), deployment)
-    meta.builtinTemplates = listBuiltinTemplates()
-    const warnings: string[] = []
-    const globalLayerError = deployment.error
-    if (globalLayerError !== undefined) {
-      warnings.push(`全局层 layerSettings 解析失败，已按「无全局层」继续（指令文件的共享参数暂不可用）：${globalLayerError}`)
-    }
-    if (warnings.length > 0) meta.moduleWarnings = warnings
-    const publicationFailures = deps.publicationFailures?.()
-    if (publicationFailures !== undefined && publicationFailures.length > 0) meta.publicationFailures = publicationFailures
-    return meta
-  }
-
-  const collectBootstrapExtras = async (activeDir: string, deployment?: ModuleDeployment): Promise<BridgeSessionExtras> => {
-    const detection = deps.models()
-    let hostDefaultModel: { provider?: string; model?: string; reasoningEffort?: string } | undefined
-    try {
-      const selection = settingsContext().settings.describe({ redactSecrets: true }).find((entry) => String(entry.ns) === 'agent-default-model')?.value as
-        { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | undefined
-      if (selection !== null && typeof selection === 'object') {
-        const record = selection as Record<string, unknown>
-        hostDefaultModel = {
-          ...(typeof record.provider === 'string' && record.provider.length > 0 ? { provider: record.provider } : {}),
-          ...(typeof record.model === 'string' && record.model.length > 0 ? { model: record.model } : {}),
-          ...(typeof record.reasoningEffort === 'string' && record.reasoningEffort.length > 0
-            ? { reasoningEffort: record.reasoningEffort }
-            : {}),
-        }
-        if (Object.keys(hostDefaultModel).length === 0) hostDefaultModel = undefined
-      }
-    } catch {
-    }
-    const modelCatalog = peekModelCatalog(settingsContext())
-    let moduleParams: Record<string, unknown> | undefined
-    let moduleFacts: ModuleFacts | undefined
-    if (activeDir.length > 0) {
-      const { spec, declaredKeys } = readModuleMetadata(activeDir, deployment ?? readGlobalLayerSettingsSafe(userModulesDir()))
-      const paramsDeclared = declaresAny(new Set(declaredKeys), ['params', 'layerSettings', 'moduleConfigs', 'capabilities'])
-      const params = resolveModuleParams(spec)
-      const facts = resolveModuleFacts(spec, params, activeDir, isEditableModuleDir(activeDir))
-      if (paramsDeclared || facts.effectiveModules?.length) {
-        moduleParams = effectiveModuleParams(params, facts)
-      }
-      moduleFacts = moduleFactsView(facts)
-    }
-    return {
-      moduleParams,
-      moduleFacts,
-      hostDefaultModel,
-      modelsAvailable: detection.available,
-      providers: detection.providers,
-      modelCatalog,
-      modelsError: detection.error,
-    }
-  }
-
-  const readParamOverrides = (dir: string): Record<string, unknown> => {
-    const params = readModuleLayerSettings(readNamedModuleMeta(dir).source)
-    return structuredClone(Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key))))
-  }
-  const readParamEffective = (dir: string): Record<string, unknown> => {
-    const spec = loadModuleMetadataSpec(dir)
-    const params = resolveModuleParams(spec)
-    const facts = resolveModuleFacts(spec, params, dir, isEditableModuleDir(dir))
-    return Object.fromEntries(Object.entries(effectiveModuleParams(params, facts)).filter(([key]) => PARAM_KEYS.has(key)))
+    write(status, { ok: false, code, message: failureReason(error) })
   }
 
   const variableView = (dir: string): ModuleVariablesSnapshot => ({
@@ -361,15 +111,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
 
   return {
     deps,
-    get scope() { return settingsContext() },
-    get agentScope() { return agentContext() },
-    attachSettingsScope,
-    attachAgentScope,
-    registerWebRoute,
-    register: (endpoint, spec) => registerWebRoute(settingsContext(), endpoint, spec),
-    registerAgentRoute: (endpoint, spec) => registerWebRoute(agentContext(), endpoint, spec),
-    gate: gateFor,
-    get assetSources() { return attached(uploads, 'settings') },
     capabilityQueue: createSerialQueue(),
     moduleOrderQueue: createSerialQueue(),
     finishModuleChange,
@@ -377,10 +118,6 @@ export function createBridgeRuntime(deps: BridgeDeps): BridgeRuntime {
     refreshModuleList,
     schedulePublication,
     writeModuleOrderError,
-    loadEngineMeta,
-    collectBootstrapExtras,
-    readParamOverrides,
-    readParamEffective,
     variableView,
     saveVariables,
     refreshVariables,

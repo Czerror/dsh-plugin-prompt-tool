@@ -1,3 +1,4 @@
+import type { BridgeHandlers } from '../bridge-routes.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   agentsFileCardSpecs,
@@ -12,18 +13,15 @@ import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { isEditableModuleDir } from '../../host/module-dirs.ts'
 import { loadModuleDefinition } from '../../host/module-slices.ts'
-import { record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
+import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
-import { BRIDGE_ENDPOINTS, type BridgeValueMap } from '../../shared/bridge-contract.ts'
+import { type BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
 import type { RulePublicationFields, RuleDefinition, RuleEdit, RuleRevisions } from '../../shared/rules.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
-import {
-  readSessionIdField,
-  SHA256_HEX_RE,
-  type BridgeRuntime,
-} from '../bridge-runtime.ts'
+import { readSessionIdField, SHA256_HEX_RE } from '../bridge-request-shape.ts'
+import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
@@ -90,21 +88,21 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
   }
 }
 
-type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'register' | 'gate' | 'schedulePublication'>
+type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication'>
 
-export function registerInstructions(runtime: InstructionsRuntime): Array<() => void> {
-  return [
-    runtime.register(BRIDGE_ENDPOINTS.instructions, { handle: async (tx) => {
+export function instructionsRoutes(runtime: InstructionsRuntime) {
+  return {
+    instructions: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
         return
       }
-      const dir = runtime.gate(tx, 'instructions').inspect()
+      const dir = tx.module.inspect()
       if (dir === undefined) return
       tx.write(200, { ok: true, value: await readInstructions(runtime.scope, session.sessionId) })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.agentsFile, { handle: async (tx) => {
+    },
+    agentsFile: async (tx) => {
       const session = readSessionIdField(tx.record)
       if (!session.ok) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
@@ -151,8 +149,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         return
       }
       tx.write(200, { ok: true, value: { fileId: outcome.fileId, revision: outcome.revision } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.instructionsPolicy, { handle: async (tx) => {
+    },
+    instructionsPolicy: async (tx) => {
       const record = tx.record
       const file = instructionPolicyPath()
       if (record.policy === undefined) {
@@ -187,14 +185,14 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
         return
       }
       tx.write(200, { ok: true, value: { policy: outcome.policy, revision: outcome.revision, exists: true } })
-    } }),
-    runtime.register(BRIDGE_ENDPOINTS.rules, { handle: async (tx) => {
+    },
+    rules: async (tx) => {
       const record = tx.record
       const writing = record.refreshOnly === true
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined
         || ((record.edits !== undefined || record.activateRuleId !== undefined) && record.validateOnly !== true)
-      const gate = runtime.gate(tx, 'rules')
+      const gate = tx.module
       const dir = gate.inspect(writing)
       if (dir === undefined) return
       if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
@@ -313,8 +311,8 @@ export function registerInstructions(runtime: InstructionsRuntime): Array<() => 
           return
         }
         if (writeLayerSettingsError(tx.write, error)) return
-        tx.write(500, { ok: false, code: 'rules-failed', message: String((error as Error).message ?? error) })
+        tx.write(500, { ok: false, code: 'rules-failed', message: failureReason(error) })
       }
-    } }),
-  ]
+    },
+  } satisfies BridgeHandlers
 }
