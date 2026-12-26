@@ -14,6 +14,7 @@ import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { installPreStepCoordinator } from '../../src/runtime/pre-step-coordinator.ts'
 import { compileRulePlan, compileRules, getRuleEditorMeta, instantiateCompiledRules } from '../../src/engine/rule-spec.ts'
 import { compileWhen } from '../../src/engine/conditions/index.ts'
+import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
@@ -270,6 +271,7 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
   const { session } = agent
   const user = text => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
   const first = session.append('user/message', user('first'), { surfaceOp: 'append' })
+  session.append('user/message', user('newer'), { surfaceOp: 'append' })
   session.append('user/message', { ...user('seed'), source: { kind: 'plugin:seed', moduleId: 'book',
     ruleId: 'story', actionId: 'seed', sessionId: session.id } }, { surfaceOp: 'append' })
   session.append('assistant/message', { message: createAssistantMessage({ source: { provider: 'local', model: 'test' },
@@ -277,6 +279,12 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
   session.append('user/message', user('earlier'), {
     surfaceOp: { op: 'replace', startSeq: first.seq, endSeq: first.seq }, sourceEventSeqs: [first.seq],
   })
+  const recent = input => interpolateVariables('{{lastusermessage}}|{{lastcharmessage}}', {}, input)
+  assert.equal(recent(session), 'newer|answer')
+  const legacy = { snapshotEvents: () => [{ type: 'user/message', data: { message: { content: [{ text: 'legacy' }] } } }] }
+  assert.equal(recent(legacy), 'legacy|')
+  assert.equal(recent({ ...legacy, deriveEventMessage: () => null }), '|')
+  assert.equal(recent({ ...legacy, surface: { nodes: [] } }), '|')
   runtime.replace([{ moduleId: 'book', rules: compileRules([
     { id: 'story', then: [textAction('seed', 'seed', { dedupe: 'session', position: 'after-all' }),
       { if: { anchor: { subject: 'userMessage', keys: ['earlier'], after: { action: 'seed' } } }, then: [textAction('late', 'late', { position: 'after-all' })] },

@@ -274,6 +274,8 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
     { expectedRevision: 'old', edits: [] },
     { edits: [], path: 'outside' },
     { refreshOnly: true, expectedRevisions: { unexpected: 'bad' } },
+    { edits: [], expectedDefinitionRevision: before.definitionRevision },
+    { refreshOnly: true, expectedDefinitionRevision: 'invalid' },
   ]) {
     const result = await f.call('edit_rules', { moduleId: before.moduleId, expectedRevisions: before.revisions, ...request })
     assert.equal(result.isError, true, JSON.stringify(result))
@@ -287,6 +289,7 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
   const saved = await f.success('edit_rules', { moduleId: 'reject', expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: { ...original, name: 'NEW' } }] })
   const current = readFileSync(f.file, 'utf8')
   assert.notDeepEqual(saved.revisions, before.revisions)
+  assert.equal((await f.call('edit_rules', { moduleId: 'reject', expectedRevisions: before.revisions, refreshOnly: true })).isError, true)
   assert.equal((await f.call('edit_rules', { moduleId: 'reject', expectedRevisions: before.revisions, edits: [{ previousId: 'mixed', rule: original }] })).isError, true)
   assert.equal(readFileSync(f.file, 'utf8'), current)
   const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
@@ -318,7 +321,12 @@ test('规则工具拒绝：不存在或未声明的模块、旧版本、未知�
 
 test('规则工具边界：晚到服务挂载，刷新失败报告已保存，重试只发布，卸载后不可调用', async t => {
   let failures = true, refreshes = 0
-  const f = await setup(t, 'lifecycle', { late: true, rebuild: async () => { refreshes++; if (failures) throw new Error('refresh failed') } })
+  let generation
+  const f = await setup(t, 'lifecycle', { late: true, rebuild: async (_id, expected) => {
+    refreshes++
+    generation = expected
+    if (failures) throw new Error('refresh failed')
+  } })
   assert.equal(f.root.tools.get('read_rules', f.agent), undefined)
   const provider = await f.install()
   await tick()
@@ -334,6 +342,25 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
   assert.equal(published.publicationPending, false)
   assert.equal(readFileSync(f.file, 'utf8'), bytes)
   assert.equal(refreshes, 2)
+  assert.equal(generation, pending.definitionRevision, '旧调用也应将核对后的版本传给发布锁')
+
+  const named = join(f.dir, 'rules', 'mixed.yml')
+  fs.appendFileSync(named, '# 仅改注释\n')
+  const commented = readFileSync(named)
+  const latest = await f.success('read_rules', { moduleId: before.moduleId })
+  assert.deepEqual(latest.revisions, pending.revisions)
+  assert.notEqual(latest.definitionRevision, pending.definitionRevision)
+  const retry = { moduleId: before.moduleId, expectedRevisions: latest.revisions, refreshOnly: true }
+  assert.equal((await f.call('edit_rules', { ...retry, expectedDefinitionRevision: pending.definitionRevision })).isError, true)
+  assert.equal(refreshes, 2)
+  const current = { ...retry, expectedDefinitionRevision: latest.definitionRevision }
+  assert.equal((await f.success('edit_rules', current)).publicationPending, false)
+  assert.equal(generation, latest.definitionRevision)
+  assert.deepEqual(readFileSync(named), commented)
+  const { rulesConflict } = await import('../../src/host/module-write.ts')
+  const conflict = t.mock.method(f.host, 'rebuild', async () => { throw rulesConflict('changed') })
+  assert.equal((await f.call('edit_rules', current)).isError, true, '锁内版本冲突不返回已保存回执')
+  conflict.mock.restore()
   await provider.dispose()
   await tick()
   assert.equal((await f.call('read_rules')).isError, true)

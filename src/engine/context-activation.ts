@@ -1,7 +1,6 @@
 import type { ActivationSettings, PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'
 import type { TemplateSnapshot } from './template-evaluation.ts'
 import type { ContextActivationDiagnosticsSnapshot } from './compile/diagnostics.ts'
-import { record } from './registry/definitions.ts'
 export type { ContextActivationDiagnosticsSnapshot, PreStepDiagnostics } from './compile/diagnostics.ts'
 
 type Entry = PromptConfig & {params: PromptParams & {activation: ActivationSettings}}
@@ -20,7 +19,7 @@ type Selection = Set<PromptConfig> & {
 type Variables = TemplateSnapshot & Required<Pick<TemplateSnapshot,'module'|'global'>>
 import { createAnchorMatcher } from './anchor-match.ts'
 import { currentEvents } from './history.ts'
-import { frameHistory } from '../internal/history-view.ts'
+import { conversationText, frameHistory } from '../internal/history-view.ts'
 import { interpolateVariables, stripUnresolvedRefs } from './interpolate.ts'
 import { evaluateTemplate } from './template-evaluation.ts'
 import { isConversationMessage } from './condition-facts.ts'
@@ -36,8 +35,7 @@ function collectMessages(events: ReturnType<typeof currentEvents>, pending: read
     if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message, role)) return
     if (message.id && ids.has(message.id)) return
     if (message.id) ids.add(message.id)
-    const text = (Array.isArray(message.content) ? message.content : []).filter((block): block is {text?: string} => record(block) && (block.type === 'text' || block.type === undefined)).map(block => block.text ?? '').join('')
-    result.push({ id: message.id, role, text })
+    result.push({ id: message.id, role, text: conversationText(message.content) })
   }
   const seenSeq = new Set<number>()
   for (const event of events) {

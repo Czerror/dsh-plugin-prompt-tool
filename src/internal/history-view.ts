@@ -15,11 +15,12 @@ export interface VisibleMessage { event: EventRecord; seq: number; message: Mess
 interface History {
   seq?: number
   snapshotEvents?(): readonly HistoryEvent[]
+  deriveEventMessage?(event: EventRecord): Message | null | undefined
   surface?: {
     nodes?: readonly number[]
     replaceGeneration?: number
     contentGeneration?: number
-    deriveEventMessage?(event: EventRecord): Message | null | undefined
+    deriveEventMessage?: History['deriveEventMessage']
   }
 }
 
@@ -49,14 +50,27 @@ export function eventMessage(event: unknown) {
   return record(message.source) ? message as Message & { source: DeliverySource } : undefined
 }
 
-function projectMessages(surface: History['surface'], events: readonly HistoryEvent[], visible: readonly HistoryEvent[]) {
+export function conversationText(content: unknown) {
+  if (!Array.isArray(content)) return ''
+  return content.map(block => record(block) && (block.type === 'text' || block.type === undefined)
+    && typeof block.text === 'string' ? block.text : '').join('')
+}
+
+export function messageProjector(input: unknown) {
+  const session = input as History | undefined
+  const owner = typeof session?.deriveEventMessage === 'function' ? session : session?.surface
+  if (typeof owner?.deriveEventMessage === 'function') return owner.deriveEventMessage.bind(owner)
+}
+
+function projectMessages(input: unknown, events: readonly HistoryEvent[], visible: readonly HistoryEvent[]) {
+  const derive = messageProjector(input)
   const seen = new Set<number>()
   const out: VisibleMessage[] = []
   for (const event of visible) {
     const seq = Number.isSafeInteger(event.seq) ? event.seq : events.indexOf(event)
     if (seq < 0 || seen.has(seq)) continue
     seen.add(seq)
-    const message = typeof surface?.deriveEventMessage === 'function' ? surface.deriveEventMessage(event) : eventMessage(event)
+    const message = derive ? derive(event) : eventMessage(event)
     if (message != null) out.push({ event, seq, message })
   }
   return out
@@ -64,7 +78,7 @@ function projectMessages(surface: History['surface'], events: readonly HistoryEv
 
 export function visibleMessages(input: unknown) {
   const events = historyEvents(input)
-  return projectMessages((input as History | undefined)?.surface, events, visibleEvents(input, events))
+  return projectMessages(input, events, visibleEvents(input, events))
 }
 
 function snapshot(session: History | undefined, seq?: number, replace?: number, content?: number) {
@@ -75,7 +89,7 @@ function snapshot(session: History | undefined, seq?: number, replace?: number, 
   return {
     session, surface, seq, replace, content, events,
     get visible() { return visible ??= visibleEvents(session, events) },
-    get messages() { return messages ??= projectMessages(surface, events, this.visible) },
+    get messages() { return messages ??= projectMessages(session, events, this.visible) },
   }
 }
 

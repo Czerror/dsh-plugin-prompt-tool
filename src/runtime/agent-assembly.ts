@@ -521,13 +521,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       return next()
     }, { prepend: true }),
     ctx.on('agent/created', async ({ agent }) => {
-      await serial(async () => {
-        try {
-          await install(agent)
-        } catch (error) {
-          warn(error)
-        }
-      })
+      await serial(() => install(agent)).catch(publication.recordFailure)
       return undefined
     }),
     ctx.on('agent/disposed', ({ agent }) => {
@@ -557,7 +551,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   if (existing.length === 0) publication.schedule()
   else {
     for (const agent of existing) knownAgents.add(agent)
-    void serial(() => replace(existing)).catch(warn)
+    void serial(() => replace(existing)).catch(publication.recordFailure)
   }
   return {
     settled: async () => {

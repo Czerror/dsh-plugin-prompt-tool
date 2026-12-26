@@ -390,6 +390,39 @@ test('单项撤权先于其他能力的冲突检测，回退和重试均不恢�
   }
 })
 
+test('旧模块移除工具配置后保留审批和其他隐式能力，刷新与重启不恢复工具', async t => {
+  const { moduleRoot } = isolatedHome('remove-legacy-tools-')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { restoreModuleRules, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { removeModuleCapability, readModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+  const { ctx, agent } = await startRuleAgent(t, moduleRoot)
+  const dir = join(moduleRoot, 'legacy')
+  const customTools = [{ id: 'legacy_read', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'fs', action: 'read', path: 'local.md' } }]
+  const layerSettings = { 'tool-pipeline': { customToolApprovalKinds: ['fs'] } }
+  const moduleConfigs = { 'tool-config-engine': { requireApproval: ['delegate'] } }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'legacy', modules: ['tool-config-engine'], rules: [fallback], customTools, layerSettings, moduleConfigs }))
+  restoreModuleRules(dir)
+  const start = () => createAgentAssembly(ctx, { moduleRoot, enabledModules: () => ['legacy'] })
+  let assembly = start()
+  t.after(() => assembly.dispose())
+  await assembly.settled()
+  assert.ok(ctx.tools.get('legacy_read', agent))
+  assert.equal(removeModuleCapability(dir, 'tool-config-engine').changed, true)
+  await assembly.refresh()
+  assert.equal(ctx.tools.get('legacy_read', agent), undefined)
+  const { source } = loadModuleDefinition(dir)
+  assert.deepEqual(source.customTools, customTools)
+  assert.deepEqual(source.layerSettings, layerSettings)
+  assert.deepEqual(source.moduleConfigs, moduleConfigs)
+  assert.deepEqual(new Set(readModuleCapabilities(dir).capabilities.map(row => row.use)), new Set(['plugin.rules', 'plugin.skill-search']))
+  await assembly.dispose()
+  assembly = start()
+  await assembly.settled()
+  assert.equal(ctx.tools.get('legacy_read', agent), undefined)
+})
+
 test('目录移除已限定受众和审批的工具后，保留的工具定义及参数不能自行重新授权', async t => {
   const { moduleRoot } = isolatedHome('remove-custom-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')

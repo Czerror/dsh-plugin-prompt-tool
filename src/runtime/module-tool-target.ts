@@ -10,7 +10,7 @@ interface ModuleToolTarget {
 export interface ModuleToolHost {
   root: string
   target: (exec: ToolExecution, moduleId: string | undefined) => ModuleToolTarget
-  rebuild: (id: string) => Promise<void>
+  rebuild: (id: string, expectedDefinitionRevision?: string) => Promise<void>
 }
 
 export const MODULE_ID_PARAM = {

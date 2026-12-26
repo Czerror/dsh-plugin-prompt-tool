@@ -57,27 +57,30 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
       summary = undefined
     } else for (const id of modules) errors.delete(id)
   }
+  const recordFailure = (error: unknown, modules?: readonly string[]): PublicationFailure => {
+    const message = failureReason(error)
+    const at = Date.now()
+    if (error instanceof PartialPublicationError) {
+      for (const [moduleId, issues] of error.byModule) {
+        errors.set(moduleId, { moduleId, message: issues.map(issue => issue.error.message).join('；'), at })
+      }
+    } else if (modules) {
+      for (const moduleId of modules) errors.set(moduleId, { moduleId, message, at })
+    } else errors.set(undefined, { message, at })
+    try { options.warn(message) } catch {}
+    return { message, at }
+  }
   const publish = async (modules: readonly string[] | undefined, retry: readonly string[] | true, expected?: { id: string; generation: string }): Promise<void> => {
     try {
       const complete = await options.publish(modules, retry, expected)
       clearChecked(complete ? undefined : modules)
     } catch (error) {
       if (error instanceof ModuleWriteError && error.code === 'rules-conflict') throw error
-      const message = failureReason(error)
-      const at = Date.now()
-      if (error instanceof PartialPublicationError) {
-        clearChecked(error.checkedAllAgents ? undefined : modules)
-        for (const [moduleId, issues] of error.byModule) {
-          errors.set(moduleId, { moduleId, message: issues.map(issue => issue.error.message).join('；'), at })
-        }
-        if (modules === undefined && !error.byModule.has(undefined)) summary = { message, at }
-      } else if (modules) {
-        for (const moduleId of modules) errors.set(moduleId, { moduleId, message, at })
-      } else {
-        clearChecked()
-        errors.set(undefined, { message, at })
-      }
-      try { options.warn(message) } catch {}
+      const partial = error instanceof PartialPublicationError
+      if (partial) clearChecked(error.checkedAllAgents ? undefined : modules)
+      else if (modules === undefined) clearChecked()
+      const failure = recordFailure(error, modules)
+      if (partial && modules === undefined && !error.byModule.has(undefined)) summary = failure
       throw error
     }
   }
@@ -107,6 +110,7 @@ export function createPublicationQueue(options: PublicationQueueOptions) {
   }
 
   return {
+    recordFailure,
     schedule(moduleId?: string): void {
       assertActive()
       include(moduleId)

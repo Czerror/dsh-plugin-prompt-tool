@@ -639,6 +639,35 @@ test('首次同时写入变量值和开关后可以继续更新规则', async ()
   assert.equal(saved.rules[0].enabled, false)
 })
 
+test('旧模块只为启用的委派补齐目标，移除工具配置后再保存不补回', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { readModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
+  const id = 'legacy-delegate', dir = join(userModulesDir(), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['module-rule-tools'] }))
+  restoreModuleRules(dir)
+  const handlers = register({ moduleDirectory: () => dir })
+  const request = async (endpoint, body) => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    assert.equal(res.status, 200, res.body)
+    return JSON.parse(res.body).value
+  }
+  const delegate = { id: 'read_alias', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'delegate', tool: 'module_read' } }
+  const save = (enabled, expectedRevision) => request(BRIDGE_ENDPOINTS.customTools, { customTools: [{ ...delegate, enabled }], expectedRevision })
+  const disabled = await save(false)
+  assert.deepEqual(readModuleCapabilities(dir).modules, ['module-rule-tools', 'tool-config-engine'])
+  const active = await save(true, disabled.revision)
+  const stopped = await save(false, active.revision)
+  assert.deepEqual(readModuleCapabilities(dir).modules, ['module-rule-tools', 'tool-config-engine', 'module-file-tools'])
+  await request(BRIDGE_ENDPOINTS.moduleCapability, { action: 'remove', capabilityId: 'tool-config-engine' })
+  await save(true, stopped.revision)
+  const { modules, capabilities } = readModuleCapabilities(dir)
+  assert.deepEqual(modules, ['module-rule-tools', 'module-file-tools'])
+  assert.ok(!capabilities.some(row => row.use === 'plugin.custom-tools'))
+})
+
 test('能力和工具替换校验各自版本，发布重试不重复写入', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
