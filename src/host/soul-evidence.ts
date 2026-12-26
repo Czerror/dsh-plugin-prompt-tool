@@ -5,13 +5,15 @@ import { revisionOf } from './module-write.ts'
 
 type SoulLevel = 'global' | 'delegated' | 'none'
 export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
-interface EvidenceSelection { search?: boolean; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
+interface EvidenceSelection { retrieval?: 'search' | 'open'; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
-function optionalHistory(operation: Operation, id: string) {
-  for (const scope of operation.scopes.values()) if (!scope.search || scope.sessionId === id) return false
+function optionalHistory(operation: Operation, id: string, partial: boolean) {
+  for (const scope of operation.scopes.values()) {
+    if (scope.sessionId === id || !scope.retrieval || scope.retrieval === 'open' && !partial) return false
+  }
   return true
 }
 
@@ -154,7 +156,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
     const complete = references.size === seqs.size
     sourceAvailability(id, complete)
     const previous = operation.references.get(id)
-    if (!complete && (!optionalHistory(operation, id) || previous && [...previous.keys()].some(seq => !references.has(seq)))) {
+    if (!complete && (!optionalHistory(operation, id, true) || previous && [...previous.keys()].some(seq => !references.has(seq)))) {
       throw new Error('授权原始事件缺失，本次证据暂不可用')
     }
     operation.references.set(id, references)
@@ -250,7 +252,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
             try { session = await read(id, operation.signal) }
             catch (error) {
               current()
-              if (!optionalHistory(operation, id)) throw error
+              if (!optionalHistory(operation, id, false)) throw error
               sourceAvailability(id, false)
               continue
             }

@@ -465,8 +465,11 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [], '未选择历史事件不扫描')
   await select({ sessionId: 'old', seqs: [2] })
   await select({ sessionId: 'later', seqs: [1] })
+  const second = (await ok('search_sources', { query: 'HISTORY TWO' })).hits[0]
   onLoad = async id => id === 'old' ? events.slice(0, 1) : events
   assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 2, '缺失其他事件不阻断已核实的命中')
+  assert.equal((await ok('open_reference', { reference: historyHit.reference })).content, historyHit.content)
+  assert.equal((await call('open_reference', { reference: second.reference })).isError, true, '仍须拒绝缺失事件本身')
   onLoad = async id => { if (id === 'old') throw new Error('fixture: storage unavailable') }
   assert.deepEqual((await ok('search_sources', { query: 'HISTORY ONE' })).hits.map(hit => hit.reference.sessionId), ['later'])
   assert.equal((await call('open_reference', { reference: historyHit.reference })).isError, true)
