@@ -1,5 +1,5 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { PromptAssembly, PromptPresentation, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import { record } from '../registry/definitions.ts'
 import type { Action, BindAction } from './shared.ts'
@@ -10,7 +10,8 @@ import { createAgentCapability } from '../agent-capability.ts'
 import { SDK_SECTION_NAME } from '../sdk-strip.ts'
 import { parseSdk } from '../../shared/sdk-declarations.ts'
 import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
-import { currentToolExecution, deferToolWire, hasToolStep, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor, type ToolStep } from '../tool-scope.ts'
+import { deferToolWire, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.ts'
+import { registerVisibilityGuard, restrictTools } from '../../internal/tool-admission.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
 import { type DiscoveryUnlock, UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
 import { mcpToolOwner, officialMcpServer } from '../mcp-tool-owners.ts'
@@ -145,16 +146,6 @@ function createUnlockRecovery(releaseIdle: boolean, onError: (error: unknown) =>
   }
 }
 
-function isPrivateProgramBinding(step: ToolStep, exec?: ToolExecution) {
-  if (!exec?.parent || !exec.definition || exec.schema?.name !== exec.name) return false
-  if (step.candidates.has(exec.name) || exec.name.startsWith('mcp__')) return false
-  const parent = currentToolExecution()
-  if (!parent || parent.name === RUN_CODE || parent.token !== exec.parent.token) return false
-  if (parent.agent !== exec.agent || parent.toolStep !== exec.toolStep || parent.rootCallId !== exec.rootCallId) return false
-  return step.projected?.has(parent.name) === true
-    && (step.candidates.get(parent.name) === parent.definition || step.projected.get(parent.name) === parent.definition)
-}
-
 export function prepareToolVisibility(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
   const discovery = parseDiscovery(action, label, plugin)
@@ -162,6 +153,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     throw new TypeError(`${plugin}: ${label}.discovery requires allow — 解锁只对白名单有意义`)
   }
   const mask = createMask(action, label, plugin)
+  const identity = maskKey(mask)
   if (mask.requireMatch && mask.allow === undefined) {
     throw new TypeError(`${plugin}: ${label}.requireMatch only applies to allow — deny lists have no required names`)
   }
@@ -181,13 +173,8 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
       try {
         if ((mask.deny !== undefined || mask.allow !== undefined) && typeof tools.guard === 'function') {
           const deny = mask.deny
-          disposers.push(tools.guard((exec: ToolExecution & {toolSet?: unknown}) => {
+          disposers.push(registerVisibilityGuard(agent, tools, exec => {
             const toolName = exec?.name
-            const step = toolStepFor(exec)
-            if (hasToolStep(exec?.toolStep ?? exec?.toolSet)) {
-              if (step?.status !== 'sealed') return `${label}: tool step is pending or closed`
-              return toolName !== RUN_CODE && step.blocksTool?.(toolName, exec) ? `${label}: tool is outside the sealed step` : undefined
-            }
             if (toolName === RUN_CODE || typeof toolName !== 'string' || toolName.length === 0) return undefined
             if (deny?.has(toolName)) return `${label}: tool ${JSON.stringify(toolName)} is denied by tool-visibility`
             if (state.blocks(toolName)) {
@@ -218,7 +205,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
     })
 
     const syncGate = (agent: Agent, unlocked?: Names) => {
-      const key = `${maskKey(mask)}|unlock:${unlocked === undefined ? '' : [...unlocked].sort().join(',')}`
+      const key = `${identity}|unlock:${unlocked === undefined ? '' : [...unlocked].sort().join(',')}`
       capability.sync(agent, key)
     }
 
@@ -278,16 +265,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
         || (!plan.failOpen && mask.blocks(name, unlocked) && !loaders.has(name) && !admittedMcp.has(name))
       if (step !== undefined) {
         if (step === null) throw new TypeError('ambiguous tool step')
-        const previous = step.blocksTool
-        const denied = step.deniesRequest
-        step.deniesRequest = name => denied?.(name) === true || mask.deny?.has(name) === true
-          || (discovery === undefined && blocks(name) && !name.startsWith('mcp__'))
-        step.blocksTool = (name, exec) => {
-          if (previous?.(name, exec)) return true
-          if (!blocks(name)) return false
-          return mask.deny?.has(name) || !isPrivateProgramBinding(step, exec)
-        }
-        step.allowed = new Set([...(step.allowed ?? available)].filter(name => !blocks(name)))
+        restrictTools(step, available, blocks, mask.deny, discovery !== undefined)
         if (unlocked && !plan.failOpen) for (const name of unlocked) {
           if (name !== step.discoveryTool && mask.blocks(name) && !blocks(name)) (step.unlockedTools ??= new Set()).add(name)
         }

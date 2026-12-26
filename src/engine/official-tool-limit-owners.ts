@@ -1,21 +1,17 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
-import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { resolveHostPackage } from './host-package.ts'
 import { resultTextOwners } from './result-text-owners.ts'
 import { readLimitsDefinition, type ReadConfig, type ReadFactory } from './read-limits.ts'
-import { delegationLimitsDefinition, type DelegationLimits } from './delegation-limits.ts'
+import { delegationLimitsDefinition } from './delegation-limits.ts'
 import { toolStepFor } from './tool-scope.ts'
+import { currentOfficialDepth, rememberToolLimitProjection, type LimitOwner } from '../internal/tool-limit-ownership.ts'
 
-export type LimitContext = Partial<Pick<ToolExecution, 'name' | 'definition' | 'toolStep'>>
-interface Owner { ctx: Context; active: boolean; installed(): boolean }
-export interface ReadOwner extends Owner { kind: 'read'; config: ReadConfig; apply: ReadFactory }
-type LimitOwner = ReadOwner | (Owner & { kind: keyof DelegationLimits })
+export { officialToolLimitOwner, rememberToolLimitProjection, withOfficialDepth, type LimitContext, type ReadOwner } from '../internal/tool-limit-ownership.ts'
+
 interface ToolSource { limit?: LimitOwner['kind']; tool?: string; results?: string[] }
 interface OfficialTool { apply: Plugin.Runtime['callback'] }
-const owners = new WeakMap<ToolDefinition, LimitOwner>()
-const depthCalls = new AsyncLocalStorage<{ owner: Owner; value: number }>()
 const requireHost = createRequire(import.meta.url)
 const sources = new Map<string, ToolSource>([
   ['tool-ask-user', { limit: 'askTimeout', tool: 'ask_user_question' }],
@@ -31,25 +27,12 @@ function loadOfficialTool(name: string): OfficialTool | undefined {
   try { return requireHost(resolveHostPackage(name)) } catch { return undefined }
 }
 
-export function officialToolLimitOwner(definition: ToolDefinition | undefined) {
-  const owner = owners.get(definition!)
-  return owner?.active && owner.installed() ? owner : undefined
-}
-
-export function rememberToolLimitProjection(projection: ToolDefinition, owner: LimitOwner) {
-  owners.set(projection, owner)
-}
-
-export function withOfficialDepth<T>(owner: Owner, value: number, run: () => T): T {
-  return depthCalls.run({ owner, value }, run)
-}
-
 export function installOfficialToolLimitOwners(ctx: Context) {
   const classified = new WeakMap<Plugin.Runtime, (ToolSource & OfficialTool & { pkg: string }) | undefined>()
   let active = true
   const off = ctx.on('internal/get', (caller, name, _error, next) => {
     if (!active || (name !== 'tools' && name !== 'subagents')) return next()
-    const depth = name === 'subagents' ? depthCalls.getStore() : undefined
+    const depth = name === 'subagents' ? currentOfficialDepth() : undefined
     if (name === 'subagents' && depth === undefined) return next()
     const fiber = caller.fiber
     const runtime = fiber.runtime!
@@ -99,8 +82,8 @@ export function installOfficialToolLimitOwners(ctx: Context) {
             : delegationLimitsDefinition(definition, step)
           return projected.execute(args, exec)
         } }
-        owners.set(definition, owner)
-        owners.set(mounted, owner)
+        rememberToolLimitProjection(definition, owner)
+        rememberToolLimitProjection(mounted, owner)
         const release = Reflect.apply(register, target, [mounted, options])
         caller.effect(() => () => { owner.active = false })
         return () => { owner.active = false; return release() }

@@ -11,6 +11,8 @@ import { agentHostControls, hostControlDescriptor, type ControlKey, type EventFr
 
 interface ControlRecord { hostControls: Map<string, BoundEntry[]> }
 type ControlStep = Partial<Record<ControlKey, object>> & Partial<Record<`${ControlKey}Observations`, RuleOutcomeReport[]>>
+type Control = ReturnType<typeof agentHostControls>[number]
+type ControlOwner = ReturnType<NonNullable<Control['create']>>
 export interface HostControlStep extends ControlStep {
   readLimits?: ReadLimits
   delegationLimits?: DelegationLimits
@@ -21,16 +23,22 @@ export function createHostControlAgent(records: () => Iterable<ControlRecord>, o
   const controls = agentHostControls()
   const dependencies = [...controls].sort((a, b) => a.dependencyOrder - b.dependencyOrder)
   const preparation = [...controls].sort((a, b) => a.prepareOrder - b.prepareOrder)
-  const entries = (key: ControlKey) => [...records()].flatMap(record => record.hostControls.get(key) ?? [])
-  const owners = new Map(controls.filter(control => control.create !== undefined).map(control => {
-    const owner = agent === undefined && !control.contextOwner ? undefined : control.create!(agent, ctx, onOutcome, () => entries(control.key), eventFrame)
-    if (control.contextOwner && typeof ctx?.effect === 'function') ctx.effect(() => () => owner?.dispose())
-    return [control.key, owner]
-  }))
+  const owners = new Map<ControlKey, ControlOwner>()
+  const groups = new Map<string, BoundEntry[]>()
+  const entries = (key: ControlKey) => groups.get(key) ?? []
+  const dispose = () => {
+    for (const owner of owners.values()) owner?.dispose()
+    owners.clear()
+    groups.clear()
+  }
+  ctx?.effect?.(() => dispose)
   return {
     collect(record: ControlRecord, entry: BoundEntry) {
       const descriptor = hostControlDescriptor(entry.action)?.agent
       if (descriptor === undefined) return false
+      if (descriptor.create && (agent || descriptor.contextOwner) && !owners.has(descriptor.key)) {
+        owners.set(descriptor.key, descriptor.create(agent, ctx, onOutcome, () => entries(descriptor.key), eventFrame))
+      }
       if (!record.hostControls.has(descriptor.key)) record.hostControls.set(descriptor.key, [])
       record.hostControls.get(descriptor.key)!.push(entry)
       return true
@@ -40,13 +48,15 @@ export function createHostControlAgent(records: () => Iterable<ControlRecord>, o
       for (const descriptor of dependencies) descriptor.bind(rule, moduleId, () => entries(descriptor.key), onOutcome, owners.get(descriptor.key))
     },
     preflight(frame: () => RuleFrame, position: 'before' | 'after') {
-      for (const control of controls) if (control.preflight === position) {
+      for (const control of controls) if (control.preflight === position && groups.has(control.key)) {
         control.prepare(entries(control.key), frame(), true, owners.get(control.key))
       }
     },
     prepare(frame: () => RuleFrame, step: ControlStep | null | undefined, context?: AssembleContext) {
+      if (!groups.size) return
       const policyFrame = frame()
       for (const { key, prepare, sharedFrame } of preparation) {
+        if (!groups.has(key)) continue
         const plan = prepare(entries(key), sharedFrame ? policyFrame : frame(), false, owners.get(key), context)
         if (plan === undefined) continue
         if (step != null) { step[key] = plan.values; step[`${key}Observations`] = plan.observations }
@@ -57,7 +67,20 @@ export function createHostControlAgent(records: () => Iterable<ControlRecord>, o
         try { onOutcome?.(observation) } catch {}
       }
     },
-    reset() { for (const owner of owners.values()) owner?.reset?.() },
-    dispose() { for (const owner of owners.values()) owner?.dispose() },
+    reset() {
+      groups.clear()
+      for (const record of records()) for (const [key, values] of record.hostControls) {
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key)!.push(...values)
+      }
+      for (const [key, owner] of owners) {
+        if (groups.has(key)) owner?.reset?.()
+        else {
+          owners.delete(key)
+          owner?.dispose()
+        }
+      }
+    },
+    dispose,
   }
 }

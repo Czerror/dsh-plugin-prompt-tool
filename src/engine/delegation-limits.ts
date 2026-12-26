@@ -10,7 +10,7 @@ import { withBranchDependencies } from '../shared/rule-branches.ts'
 import { executableToolDefinition, toolStepFor, type ToolStep } from './tool-scope.ts'
 import { actionMatches, type Entry, type RuleFrame } from './conditions/evaluation.ts'
 import { bindHostDependency } from './conditions/host-dependencies.ts'
-import { officialToolLimitOwner, rememberToolLimitProjection, withOfficialDepth, type LimitContext } from './official-tool-limit-owners.ts'
+import { officialToolLimitOwner, rememberToolLimitProjection, withOfficialDepth, type LimitContext } from '../internal/tool-limit-ownership.ts'
 
 const fields = ['maxDepth', 'askTimeout'] as const
 type Field = typeof fields[number]
