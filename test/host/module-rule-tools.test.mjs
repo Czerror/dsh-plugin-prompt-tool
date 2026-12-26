@@ -95,7 +95,12 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   assert.equal(parse(readModuleDefinitionExport(dir).text).rules[0].name, '工作台修改')
   assert.equal(fs.existsSync(join(dir, 'module.yml')), false)
   const settingsPath = join(rules, '_settings.yml')
-  const settings = parse(readFileSync(settingsPath, 'utf8'))
+  const source = readFileSync(settingsPath, 'utf8')
+  for (const duplicate of ['rules: {}', 'extra: [{ key: a, "key": b }]', 'extra: { 1: a, 0x1: b }']) {
+    writeFileSync(settingsPath, source + duplicate + '\n')
+    assert.throws(() => readModuleRules(dir), { code: 'module-broken' })
+  }
+  const settings = parse(source)
   settings.rules.mixed.then = []
   writeFileSync(settingsPath, new Document(settings).toString())
   assert.deepEqual(readModuleRules(dir).rules[0].then, original.then)

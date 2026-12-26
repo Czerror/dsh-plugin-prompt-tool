@@ -12,7 +12,7 @@ import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
-import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules } from '../../host/module-rules.ts'
+import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules, readWorkbenchRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
 import { type BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { published } from '../../shared/publication.ts'
@@ -291,7 +291,11 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           ...(record.edits === undefined ? {} : { edits: record.edits as RuleEdit[] }),
           ...(record.activateRuleId === undefined ? {} : { activateRuleId: record.activateRuleId as string }),
           ...(record.validateOnly === undefined ? {} : { validateOnly: record.validateOnly as boolean }),
-        }, ruleEdits) : readModuleRules(dir, ruleEdits)
+        }, ruleEdits) : await readWorkbenchRules(dir, ruleEdits)
+        if (!writing && tx.editDir() !== dir) {
+          tx.write(409, { ok: false, code: 'module-changed', message: '目标模块已切换，请重新读取' })
+          return
+        }
         const publication = writing ? await publish(candidate.definitionRevision, 'schedule') : status(candidate.definitionRevision)
         tx.write(200, { ok: true, value: { ...candidate, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
       } catch (error) {

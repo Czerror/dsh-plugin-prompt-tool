@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { isMap, parseDocument } from 'yaml'
+import { setImmediate as yieldToHost } from 'node:timers/promises'
+import { isMap, isScalar, parseDocument, visit } from 'yaml'
 import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '../shared/rules.ts'
 import { RULE_SETTING_KEYS } from '../shared/rules.ts'
 import { packageModulesDir } from './module-dirs.ts'
@@ -66,6 +67,22 @@ export function verifyDependencies({ dependencies }: SnapshotInfo): void {
 export function parseDefinition(text: string, prefix = '模块 YAML 无法解析：') {
   const doc = parseDocument(text, { logLevel: 'silent' })
   if (doc.errors.length > 0) throw new ModuleWriteError(prefix + doc.errors[0]!.message)
+  return doc
+}
+
+function parseSettingsDocument(text: string) {
+  const doc = parseDocument(text, { logLevel: 'silent', uniqueKeys: false })
+  if (doc.errors.length) throw new ModuleWriteError(doc.errors[0]!.message)
+  visit(doc, {
+    Map(_, map) {
+      const keys = new Set<unknown>()
+      for (const pair of map.items) {
+        const key = isScalar(pair.key) ? pair.key.value : pair.key
+        if (keys.has(key)) throw new ModuleWriteError('设置映射存在重复键')
+        keys.add(key)
+      }
+    },
+  })
   return doc
 }
 
@@ -156,7 +173,7 @@ function readNamedYaml(rules: string, file: string, previous?: NamedYaml): Named
     const textRevision = revisionOf(bytes)
     if (previous?.textRevision === textRevision) return previous
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-    const doc = parseDefinition(text, '')
+    const doc = file === RULES_SETTINGS_FILE ? parseSettingsDocument(text) : parseDefinition(text, '')
     return { doc, value: doc.toJS(), textRevision }
   } catch (error) {
     throw new ModuleWriteError(file + '：' + String((error as Error).message ?? error), 400, 'module-broken')
@@ -288,6 +305,11 @@ function namedSource(settings: NamedSettings, variables: Record<string, string>,
   return source
 }
 
+function namedSnapshot(dir: string, files: NamedDocuments, validateRules: boolean) {
+  const source = namedSource(files.settings, files.variables.value, files.bodies)
+  return createSnapshot({ dir, source, files }, validateRules)
+}
+
 export function readNamedDefinition(meta: ReturnType<typeof readNamedModuleMeta>, validateRules: boolean, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {
   const settings = meta.settings
   if (!settings) return createSnapshot(meta, validateRules)
@@ -295,8 +317,44 @@ export function readNamedDefinition(meta: ReturnType<typeof readNamedModuleMeta>
   const variables = readNamedVariables(meta.dir, previousDocuments?.variables)
   const rulesDir = namedRulesDirectory(meta.dir)
   const bodies = new Map(Array.from(settings.rules.keys(), id => [id, readNamedRuleBody(rulesDir, id, previousDocuments?.bodies.get(id))]))
-  const source = namedSource(settings, variables.value, bodies)
-  return createSnapshot({ dir: meta.dir, source, files: { settings, variables, bodies } }, validateRules)
+  return namedSnapshot(meta.dir, { settings, variables, bodies }, validateRules)
+}
+
+const READ_SLICE_MS = 8
+
+function ruleDirectoryStamp(dir: string): string {
+  assertNoModuleLinks(dir)
+  const stat = lstatSync(namedRulesDirectory(dir), { bigint: true })
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}:${stat.ctimeNs}:${stat.mtimeNs}`
+}
+
+export async function readWorkbenchDefinitions(directories: readonly string[]): Promise<ModuleDefinitionSnapshot[]> {
+  const snapshots: ModuleDefinitionSnapshot[] = []
+  const stamps = new Map<string, string>()
+  let deadline = performance.now() + READ_SLICE_MS
+  for (const directory of directories) {
+    const meta = readNamedModuleMeta(directory, true)
+    const { dir, settings } = meta
+    if (!settings) {
+      snapshots.push(createSnapshot(meta, false))
+      continue
+    }
+    const stamp = ruleDirectoryStamp(dir)
+    stamps.set(dir, stamp)
+    const rules = namedRulesDirectory(dir)
+    const bodies = new Map<string, NamedBody>()
+    for (const id of settings.rules.keys()) {
+      if (performance.now() >= deadline) {
+        await yieldToHost()
+        if (ruleDirectoryStamp(dir) !== stamp) throw sourceConflict()
+        deadline = performance.now() + READ_SLICE_MS
+      }
+      bodies.set(id, readNamedRuleBody(rules, id))
+    }
+    snapshots.push(namedSnapshot(dir, { settings, bodies, variables: readNamedVariables(dir) }, false))
+  }
+  for (const [dir, stamp] of stamps) if (ruleDirectoryStamp(dir) !== stamp) throw sourceConflict()
+  return snapshots
 }
 
 export function loadModuleDefinition(directory: string, previous?: ModuleDefinitionSnapshot): ModuleDefinitionSnapshot {

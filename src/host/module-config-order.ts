@@ -1,6 +1,7 @@
 import { enabledModuleIds } from './config-store.ts'
 import { assertModuleDirectory } from './module-install.ts'
 import { placementRevision, type RuleEditSession } from './module-edit-session.ts'
+import { readWorkbenchDefinitions } from './module-snapshot.ts'
 import { assertModuleDefinitionCurrent, loadModuleDefinition, prepareModuleChanges } from './module-slices.ts'
 import { nextModuleConfigSequence } from './module-projection.ts'
 import type { ModuleDefinitionSnapshot } from './module-slices.ts'
@@ -52,9 +53,12 @@ function orderInput(moduleId: string, snapshot: ModuleDefinitionSnapshot): Modul
   return { moduleId, dir: snapshot.dir, snapshot, saved, entries }
 }
 
+function orderIds(root: string, moduleId?: string) {
+  return moduleId === undefined ? [...new Set(enabledModuleIds(root))].sort() : [moduleId]
+}
+
 function readInputs(root: string, moduleId?: string, previous?: ReadonlyMap<string, ModuleDefinitionSnapshot>): ModuleOrderInput[] {
-  const ids = moduleId === undefined ? [...new Set(enabledModuleIds(root))].sort() : [moduleId]
-  return ids.map(id => orderInput(id, loadModuleDefinition(assertModuleDirectory(root, id), previous?.get(id))))
+  return orderIds(root, moduleId).map(id => orderInput(id, loadModuleDefinition(assertModuleDirectory(root, id), previous?.get(id))))
 }
 
 export function orderRevision(versions: Array<{ moduleId: string; settings: string; placement: string }>): string {
@@ -73,6 +77,18 @@ function snapshotOf(inputs: ModuleOrderInput[], session?: RuleEditSession): Modu
 export function readModuleConfigOrder(root: string, moduleId?: string, session?: RuleEditSession,
   previous?: ReadonlyMap<string, ModuleDefinitionSnapshot>): ModuleConfigOrderSnapshot {
   return snapshotOf(readInputs(root, moduleId, previous), session)
+}
+
+export async function readWorkbenchOrder(root: string, moduleId: string | undefined, session: RuleEditSession) {
+  const ids = orderIds(root, moduleId)
+  try {
+    const snapshots = await readWorkbenchDefinitions(ids.map(id => assertModuleDirectory(root, id)))
+    if (ids.join('\0') !== orderIds(root, moduleId).join('\0')) throw new ModuleConfigOrderError('启用模块已变化，请重新读取排序', true)
+    return snapshotOf(snapshots.map((snapshot, index) => orderInput(ids[index]!, snapshot)), session)
+  } catch (error) {
+    if (error instanceof ModuleWriteError && error.status === 409) throw new ModuleConfigOrderError('模块版本已变化，请重新读取排序', true)
+    throw error
+  }
 }
 
 function writeOrders(root: string, inputs: ModuleOrderInput[], orders: Map<string, Record<string, number>>): string[] {

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { RuleDefinition, RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { assertRuleFileId, nextModuleConfigSequence, ruleWithSettings } from './module-projection.ts'
 import { loadModuleDefinition, prepareModuleChanges, type ModuleDefinitionSnapshot } from './module-slices.ts'
+import { readWorkbenchDefinitions } from './module-snapshot.ts'
 import { tryEditModuleRuleContent } from './module-rule-content.ts'
 import type { RuleEditSession } from './module-edit-session.ts'
 import { record, rulesConflict, ModuleWriteError } from './module-write.ts'
@@ -17,6 +18,11 @@ function publicSnapshot(snapshot: ModuleDefinitionSnapshot, session?: RuleEditSe
 }
 export function readModuleRules(directory: string, session?: RuleEditSession): ModuleRulesSnapshot {
   return publicSnapshot(loadModuleDefinition(directory), session)
+}
+
+export async function readWorkbenchRules(directory: string, session: RuleEditSession): Promise<ModuleRulesSnapshot> {
+  const [snapshot] = await readWorkbenchDefinitions([directory])
+  return publicSnapshot(snapshot!, session)
 }
 
 export interface ModuleRuleEditRequest {

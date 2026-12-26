@@ -3,7 +3,7 @@ import { basename } from 'node:path'
 import { cloneBuiltinModule, duplicateUserModule, openModuleLocation } from '../../host/module-catalog.ts'
 import { removeUserModule } from '../../host/module-capabilities.ts'
 import { moduleDirExists, userModulesDir } from '../../host/module-dirs.ts'
-import { appendModuleConfigOrder, readModuleConfigOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
+import { appendModuleConfigOrder, readModuleConfigOrder, readWorkbenchOrder, saveModuleConfigOrder } from '../../host/module-config-order.ts'
 import { moveModuleConfig } from '../../host/module-order-move.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
@@ -219,10 +219,14 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         try {
           const moduleId = body.moduleId as string | undefined
           const root = userModulesDir()
+          if (!writing) {
+            tx.write(200, { ok: true, value: await readWorkbenchOrder(root, moduleId, runtime.ruleEdits) })
+            return
+          }
           const move = body.move as ModuleConfigMove | undefined
           const expected = body.expectedRevision as string
           const patch = move && moveModuleConfig(root, expected, move, runtime.ruleEdits)
-          const saved = writing && !patch
+          const saved = !patch
             ? saveModuleConfigOrder(root, expected, move ? { tiedMove: move } : items as ModuleConfigIdentity[], moduleId)
             : undefined
           let publication: PublicationFields = published()
@@ -231,7 +235,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
             if (publication.publicationPending) break
           }
           const snapshot = patch ?? readModuleConfigOrder(root, moduleId, runtime.ruleEdits, saved?.previous)
-          tx.write(200, { ok: true, value: writing ? { ...snapshot, ...publication } : snapshot })
+          tx.write(200, { ok: true, value: { ...snapshot, ...publication } })
         } catch (error) {
           runtime.writeModuleOrderError(tx.write, error)
         }
