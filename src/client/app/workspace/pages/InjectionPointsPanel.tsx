@@ -14,7 +14,6 @@ import { CurrentSessionModel } from '../../../features/models/CurrentSessionMode
 import { TemplateVariablesModuleCard } from '../../../features/prompts/PromptConfigsEditor.tsx'
 import { CustomToolsCard } from '../../../features/tools/CustomToolsCard.tsx'
 import { cssEscapeId, scrollToCreatedCard } from '../../../ui/reveal-card.ts'
-import styles from '../../../ui/controls.module.css'
 import css from './layer-settings.module.css'
 
 const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
@@ -149,10 +148,9 @@ function LayerSettingsContent(props: {
       {pendingAdds.map(id => {
         const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
         const label = t('declare.add', { name })
-        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name}>
+        return <section key={id} className={css.asset} data-layer-asset-add={id} aria-label={name} data-hint-side>
           <h4 className={css.groupTitle}>{name}</h4>
-          <p className={styles.configFieldHint}>{t('declare.createHint')}</p>
-          <Button icon data-action-hint={label} disabled={!canEdit}
+          <Button icon data-action-hint={`${label}\n${t('declare.createHint')}`} disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
             aria-label={`${label} · ${t('rules.source', { module: moduleId })}`}
             onClick={() => setCreating(current => [...current, creatingKey(id)])}>

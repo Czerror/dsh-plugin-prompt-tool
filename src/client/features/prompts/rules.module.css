@@ -61,7 +61,7 @@
 .canvasTopbar { position: absolute; inset: 68px 12px auto; z-index: 6; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; }
 .contextCluster, .commandCluster { border: 0.5px solid var(--pt-floating-border); border-radius: var(--dsw-radius-sm, 8px); background: var(--pt-floating-panel); box-shadow: var(--pt-floating-shadow); pointer-events: auto; min-inline-size: 0; }
 .contextCluster { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-inline-size: min(54rem, 100%); min-block-size: 44px; max-block-size: min(9rem, 24dvh); overflow: auto; overscroll-behavior: contain; padding: 5px 14px 5px 6px; }
-.contextCluster[data-compact] { flex-wrap: nowrap; padding: 1px 8px 1px 4px; }
+.contextCluster[data-compact=always] { flex-wrap: nowrap; padding: 1px 8px 1px 4px; }
 .canvasIdentity { display: flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%; min-block-size: 32px; padding: 4px 8px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--pt-muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .canvasIdentity:hover { background: var(--pt-hover); }
 .canvasIdentity[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-text); }
@@ -125,8 +125,8 @@
 @media (pointer: coarse) { .outlineLink { min-block-size: 44px; } }
 .canvasStates { display: flex; align-items: center; gap: 6px; min-inline-size: 0; color: var(--pt-muted); overflow-wrap: anywhere; }
 .canvasStates small { font: inherit; }
-.contextCluster[data-compact] .canvasStates { flex: none; white-space: nowrap; }
-.contextCluster:not([data-compact]) .canvasStates { flex-wrap: wrap; }
+.contextCluster[data-compact=always] .canvasStates { flex: none; white-space: nowrap; }
+.contextCluster:not([data-compact=always]) .canvasStates { flex-wrap: wrap; }
 .canvasStates:has(.canvasFeedback > button) { display: contents; }
 .canvasFeedback { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-inline-size: 0; max-inline-size: 100%; }
 .canvasFeedback:has(> button) { flex-basis: 100%; padding: 6px 0 2px 8px; border-block-start: 0.5px solid var(--pt-border); }
@@ -183,12 +183,13 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .drawerMeta { color: var(--pt-muted); font-size: 12px; min-block-size: 28px; }
 .drawerMeta > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drawerMeta > span:first-child, .drawerMeta > span:last-child {
+  flex: none;
   border: 1px solid var(--pt-border-strong);
   border-radius: 5px;
   padding-inline: 5px;
   font-weight: 500;
 }
-.drawerMeta > span:first-child { flex: none; color: var(--pt-text); background: var(--dsw-alias-bg-base); }
+.drawerMeta > span:first-child { color: var(--pt-text); background: var(--dsw-alias-bg-base); }
 .drawerMeta > span:last-child { margin-inline-start: auto; max-inline-size: 48%; background: var(--pt-fill); }
 .definitionDrawer[data-rule-drawer=definition] > div:has(> textarea) {
   flex: 1;
@@ -316,10 +317,10 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
     background: transparent;
     box-shadow: none;
   }
-  .contextCluster[data-compact] { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+  .contextCluster[data-compact] { flex-flow: column nowrap; align-items: stretch; gap: 0; padding: 0; }
   .contextCluster[data-compact] + .commandCluster { padding: 0; gap: 0; }
   .contextCluster[data-compact] .canvasStates { flex-wrap: wrap; padding-inline: 6px; gap: 2px 6px; }
-  .contextCluster[data-compact] .canvasIdentity { min-block-size: 28px; padding: 2px 6px; }
+  .contextCluster[data-compact] .canvasIdentity { min-block-size: 28px; padding: 2px 6px; outline-offset: -2px; }
   .contextCluster[data-compact] .moduleState { padding: 0; background: transparent; }
   .contextCluster[data-compact] + .commandCluster .headerActions::after { display: none; }
 }
@@ -490,7 +491,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--pt-text);
 }
-.ruleChoice:focus-visible, .ruleMove:focus-visible, .ruleWinner:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
+.ruleListPane :is(.ruleChoice, .ruleMove, .ruleWinner):focus-visible { outline-offset: -2px; }
 .ruleList button:is(:disabled, [aria-disabled=true]) { opacity: .42; cursor: default; }
 @media (pointer: coarse) {
   .batchMenu > button, .ruleFilters .ruleLayerFilter, .ruleFilters > [role=group] > button { min-block-size: 44px; min-inline-size: 44px; }

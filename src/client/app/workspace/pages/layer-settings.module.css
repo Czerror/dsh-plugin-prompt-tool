@@ -108,10 +108,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 8px;
+  gap: 8px;
 }
-.asset[data-layer-asset-add] :is(h4, p) { margin: 0; }
-.asset[data-layer-asset-add] button { grid-area: 1 / 2 / 3; }
+.asset[data-layer-asset-add] h4 { margin: 0; }
 
 .settings[data-layer-settings-content='tool-pipeline'] {
   --pt-label-width: min(6rem, 29cqi);

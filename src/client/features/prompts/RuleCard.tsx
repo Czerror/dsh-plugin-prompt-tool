@@ -225,6 +225,8 @@ export function RuleCard(props: {
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const ruleEnabled = rule.enabled !== false
   const fieldsPending = hasRuleFields(draft, entry.key)
+  const compact = scopeMismatch || feedback.action || feedback.publication ? undefined
+    : fieldsPending ? 'narrow' : 'always'
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
     : draft.busy === 'save' && !feedback.publication ? t('rules.saving')
     : idDraft ? t('rules.dirtyShort') : fieldsPending ? t('rules.fieldsPending') : undefined)
@@ -247,9 +249,9 @@ export function RuleCard(props: {
         event.preventDefault()
         closeDrawer(true)
       }}>
-      <div className={css.drawerHeading}>
+      <div className={css.drawerHeading} data-hint-side>
         {drawer !== 'identity' ? <>
-          <HintTooltip label={drawerTitle}><h3 tabIndex={0}>{drawerTitle}</h3></HintTooltip>
+          <h3 tabIndex={0} data-overflow-hint="">{drawerTitle}</h3>
           <Button icon title={resizeLabel} aria-label={resizeLabel} aria-expanded={drawerExpanded} onClick={() => setDrawerExpanded(!drawerExpanded)}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={drawerExpanded ? 'M14 2 9.5 6.5m0-4v4h4M2 14l4.5-4.5m-4 0h4v4' : 'M9.5 6.5 14 2m-4 0h4v4M6.5 9.5 2 14m0-4v4h4'} />
@@ -258,10 +260,10 @@ export function RuleCard(props: {
         </> : <h3>{drawerLabel}</h3>}
         <Button icon aria-label={t('rules.closePanel', { name: drawerLabel })} onClick={() => closeDrawer(true)}><IconCloseFillRegular /></Button>
       </div>
-      {drawer !== 'identity' && <div className={css.drawerMeta}>
+      {drawer !== 'identity' && <div className={css.drawerMeta} data-hint-side>
         <span>{drawer === 'definition' ? 'JSON' : t(rule.enabled === false ? 'rules.moduleDisabled' : 'moduleSwitcher.enabled')}</span>
-        <HintTooltip label={moduleName}><span tabIndex={0}>{moduleName}</span></HintTooltip>
-        <HintTooltip label={drawerStatus}><span tabIndex={0}>{drawerStatus}</span></HintTooltip>
+        <span tabIndex={0} data-overflow-hint="">{moduleName}</span>
+        <span tabIndex={0} data-overflow-hint="">{drawerStatus}</span>
       </div>}
       {content}
     </aside>
@@ -293,7 +295,7 @@ export function RuleCard(props: {
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
     <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
-      <div className={css.contextCluster} data-compact={!fieldsPending && !scopeMismatch && !feedback.action && !feedback.publication || undefined}>
+      <div className={css.contextCluster} data-compact={compact}>
         <button type="button" className={css.canvasIdentity}
           data-action-hint={`${t('rules.structure')} · ${ruleName}\n${moduleName} · ${rule.id}`}
           aria-description={`${t('rules.structure')} · ${summary}`}

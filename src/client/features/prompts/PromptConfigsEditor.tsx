@@ -90,9 +90,9 @@ export function TemplateVariablesModuleCard(props: {
       <PublicationNotice publication={{ pending: publicationPending, error: publicationPending ? error : undefined }}
         pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} disabled={props.disabled}
         onRetry={() => { void props.retryPublication() }} />
-      <div className={styles.moduleEmbeddedBody}>
+      <div className={styles.moduleEmbeddedBody} data-hint-side>
         {scope === 'global' ? <p className={styles.configFieldHint}>{t('variables.globalHint')}</p> : <>
-          <FormField label={t('variables.group')} hint={t('variables.groupHint')}>
+          <FormField label={t('variables.group')} hint={t('variables.groupHint')} hintMode="tooltip">
             <TextInput value={variables.variableGroup} spellCheck={false} readOnly={disabled} placeholder="alpha,beta"
               onChange={event => props.setVariableSettings({ variableGroup: event.target.value })} />
           </FormField>
