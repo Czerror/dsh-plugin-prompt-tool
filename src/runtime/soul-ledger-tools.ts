@@ -59,9 +59,9 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       const { action, moduleId, ...input } = args
       exec.signal.throwIfAborted()
       const target = host.target(exec, moduleId)
-      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
       const revise = action === 'close' || action === 'append' && (input.targetId !== undefined || input.type === 'invalidate')
       const writing = action === 'append' || action === 'close'
+      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, writing ? undefined : ['memory'])
       if (writing && !(revise ? permissions.revise : permissions.append)) throw new Error('未获准写入或修订 Soul 账本')
       const controlled = knowledge?.()?.bindingState(target.dir) !== 'unbound' && !!knowledge
       if (!writing && (permissions.memory === 'none' || !controlled && permissions.memory !== 'global')) throw new Error('未获准读取 Soul 账本')

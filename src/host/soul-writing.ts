@@ -72,6 +72,11 @@ export function availableSources(access: Access) {
   return new Set([...access.documents.map(row => row.sourceId), ...access.histories.map(row => row.id)])
 }
 
+export function consolidationScope(scopes: ReadonlySet<string>) {
+  const projects = [...scopes].filter(scope => scope !== 'general')
+  return projects.length === 1 ? projects[0]! : 'general'
+}
+
 export function consolidationPlan(value: Binding, access: Access, records: Records, refs: readonly string[]) {
   const available = availableSources(access)
   const entries = new Map(records.map(row => [row.entryId, row]))
@@ -96,9 +101,7 @@ export function consolidationPlan(value: Binding, access: Access, records: Recor
       scopes.add(original.scope)
     } else throw new Error('整理引用不存在、未发布、循环或已失效')
   }
-  scopes.delete('general')
-  const scope = scopes.size === 1 ? [...scopes][0]! : 'general'
-  return { roots, scope, processed }
+  return { roots, scope: consolidationScope(scopes), processed }
 }
 
 export async function verifyConsolidationEvidence(evidence: Evidence, histories: History[], sessionId: string, rootSessionId: string) {

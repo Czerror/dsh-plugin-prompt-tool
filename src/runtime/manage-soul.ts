@@ -75,7 +75,8 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       exec.signal.throwIfAborted()
       const target = host.target(exec, args.moduleId), sessionId = exec.agent?.session.id
       if (!sessionId) throw new Error('Soul状态缺少实际会话身份')
-      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id)
+      const readOnly = args.action === 'pending' || args.action === 'status' || args.action === 'check'
+      const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, readOnly ? ['overview', 'memory'] : undefined)
       if (args.action === 'pending') {
         if (!permissions.overview || permissions.memory === 'none') throw new Error('未获准读取 Soul 待整理记录')
         const owner = knowledge?.()

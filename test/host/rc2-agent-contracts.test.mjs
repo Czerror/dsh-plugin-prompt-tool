@@ -132,9 +132,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   ])
   const primaryRequests = []
   const programs = []
-  let heldAuxiliary = false, omitUsage = false
+  let heldAuxiliary = false, omitUsage = false, replaceOnPrepare = false
   class Model extends LlmAdapter {
-    async resolveModel(provider, id) { return { provider, id, name: id } }
+    async resolveModel(provider, id) {
+      if (replaceOnPrepare) replaceEvidence = true
+      return { provider, id, name: id }
+    }
     async *stream(request) {
       modelCalls++
       if (request.purpose) auxiliary.push(request)
@@ -443,6 +446,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { SOUL_SELF_SERVICE } = await import('../../src/engine/service-names.ts')
   const deliveryService = root.get(SOUL_SELF_SERVICE)
   const learningValue = () => deliveryService.withProject(['alice'], fresh.agent, signal, async () => deliveryService.readValue('alice', 'soul.learning', fresh.agent, signal))
+  assert.equal(await learningValue(), 'Keep answers concise')
+  const boundRoot = owner.status(dir).binding.root
+  renameSync(boundRoot, boundRoot + '.offline')
+  try {
+    assert.equal(await learningValue(), '', '资料离线时继续装配，不注入失效学习')
+    assert.equal(await deliveryService.withProject(['alice'], fresh.agent, signal, async () =>
+      deliveryService.readValue('alice', 'soul.total', fresh.agent, signal)), undefined, '不可回退到旧账本')
+  } finally { renameSync(boundRoot + '.offline', boundRoot) }
   assert.equal(await learningValue(), 'Keep answers concise')
   const permissionsFor = (agent, permissions) => {
     const runtime = createRuleRuntime(agent.ctx, { agent })
@@ -1256,7 +1267,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const priorSource = { reference: (await lookup(priorDetail)).reference }
   const restrictParent = permissionsFor(agent, { memory: 'none', evidence: 'none' })
   const restricted = await delegate('restricted')
+  let offlineChild
+  renameSync(boundRoot, boundRoot + '.offline')
+  try { offlineChild = await delegate('offline') }
+  finally { renameSync(boundRoot + '.offline', boundRoot) }
   restrictParent.dispose()
+  await deliveryService.admit('alice', offlineChild)
+  assert.equal((await runLookup(priorDetail, 'soul_ledger', offlineChild)).isError, true, '离线派发后不追授父会话记忆')
+  assert.equal((await runLookup(priorSource, 'open_reference', offlineChild)).isError, true)
   assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true, '派发时父会话没有正式记忆权限')
   assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
   const evidenceOnly = permissionsFor(agent, { memory: 'none' })
@@ -1491,7 +1509,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
   for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
   await root.plugin(SandboxPolicyService, { workspaceRoot: home })
-  await root.plugin(NodePtcRuntime, { executionMode: 'persistent-in-memory', scriptPersistence: false })
+  await root.plugin(NodePtcRuntime)
   await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
     const registry = new PtcToolRegistry(ctx, { name: 'run_code', runtime: ctx.ptcRuntime })
     registry.register(ctx.tools.get('soul_ledger', agent))
@@ -1559,6 +1577,34 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
     await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
   } finally { onlyAuto.dispose() }
+  await send(createUserMessage({ content: [{ type: 'text', text: 'verify selected evidence' }], source: { kind: 'user' } }))
+  const selected = (await call('verify-selected')).value.reference
+  replacedSeq = selected.seq
+  replaceOnPrepare = true
+  try {
+    await deliveryService.requestAssisted('alice', agent, new Set([selected.operation]))
+    await waitFor(() => assert.ok(['cancelled', 'failed'].includes(assistedItem()?.state)))
+    assert.ok(replaceEvidence)
+    assert.equal(auxiliary.length, automaticBaseline + 1, '准备路由期间原文被替换时不得向模型发送材料')
+  } finally { replaceOnPrepare = false; replaceEvidence = false }
+
+  await send(createUserMessage({ content: [{ type: 'text', text: 'unload assisted job' }], source: { kind: 'user' } }))
+  const { createSoulAssisted } = await import('../../src/runtime/soul-assisted.ts')
+  let organizer, stateAtCleanup
+  const plugin = await root.plugin({ inject: ['agents', 'llm'], apply(ctx) {
+    organizer = createSoulAssisted(ctx, () => owner, () => dir, deliveryService.admit)
+    ctx.effect(() => () => {
+      stateAtCleanup = organizer.status('alice', agent).budget.attempts.at(-1).state
+      organizer.dispose()
+    })
+  } })
+  heldAuxiliary = true
+  try {
+    await organizer.request('alice', agent)
+    await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 2))
+  } finally { await plugin.dispose(); heldAuxiliary = false }
+  assert.equal(auxiliary.at(-1).signal.aborted, true)
+  assert.equal(stateAtCleanup, 'cancelled', '卸载须在释放服务前取消辅助流并结算预算')
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
   assert.deepEqual(assistedItems(), [])

@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session-search'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
@@ -22,6 +23,33 @@ interface RetrievalStatus {
   files?: number
   sessions?: number
   events?: number
+}
+
+async function indexedSessions(agent: Agent, query: string, ids: string[], allowed: ReadonlyMap<string, ReadonlyMap<number, unknown>> | undefined, signal?: AbortSignal) {
+  const historical = ids.filter(id => id !== agent.session.id)
+  if (historical.length < 2) return
+  try {
+    const search = agent.ctx.get('sessionSearch')
+    if (!search) return
+    const capabilities = search.capabilities()
+    if (!capabilities.enabled) return
+    const result = await search.search({
+      query, fields: ['prompt', 'response', 'tool-result'],
+      includeSessionIds: historical.map(id => id as Agent['session']['id']),
+      limit: Math.min(historical.length, capabilities.maxLimit),
+    }, { signal })
+    if (!result.complete || !result.items.length) return
+    const preferred = new Set<string>()
+    for (const { sessionId, match } of result.items) {
+      if (match.seq !== null && (!allowed || allowed.get(sessionId)?.has(match.seq))) preferred.add(sessionId)
+    }
+    if (!preferred.size) return
+    const rank = (id: string) => id === agent.session.id ? 0 : preferred.has(id) ? 1 : 2
+    return ids.toSorted((a, b) => rank(a) - rank(b))
+  } catch {
+    signal?.throwIfAborted()
+    return
+  }
 }
 
 function registerSourceRetrievalTools(
@@ -105,6 +133,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         }
         return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
           knowledge: projection?.documents ?? [],
+          indexedSessions: (query, ids, signal) => indexedSessions(agent, query, ids, projection ? allowedEvents : undefined, signal),
           record: bound ? (id: string) => owner.evidenceRecord(current.dir, agent.session.id, id) : undefined,
           eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
@@ -126,10 +155,12 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
-        if (!owner || owner.bindingState(current.dir) === 'unbound') return callback()
-        const { permissions, verify } = captureSoulPermissions(agent, moduleId)
+        const binding = owner?.bindingState(current.dir)
+        if (binding === 'unavailable') throw new Error('知识库暂不可用，恢复原目录后可重试')
+        if (!owner || binding === 'unbound') return callback()
+        const { permissions, verify } = captureSoulPermissions(agent, moduleId, ['memory', 'evidence'])
         const scope = { directory: current.dir, sessionId: agent.session.id, permissions }
-        const result = await owner.withEvidence([{ ...scope, sessionIds, search: sessionIds === undefined }], signal, callback)
+        const result = await owner.withEvidence([{ ...scope, sessionIds, search: sessionIds === undefined, reference: sessionIds?.length === 1 }], signal, callback)
         verify()
         return result
       })

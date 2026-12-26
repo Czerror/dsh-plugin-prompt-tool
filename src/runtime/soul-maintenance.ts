@@ -129,7 +129,8 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
   }
   const tick = (id: string): Promise<void> => {
     const state = states.get(id)
-    if (!state || !state.members.size) return Promise.resolve()
+    const lifetime = ctx.fiber.signal
+    if (!state || !state.members.size || lifetime.aborted) return Promise.resolve()
     if (state.cycle) return state.cycle.work
     if (state.timer) clearTimeout(state.timer)
     state.timer = undefined
@@ -137,7 +138,8 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     const controller = new AbortController()
     const ownsCycle = (): boolean => states.get(id) === state && state.members.has(owner)
     const valid = (): boolean => !cycle.signal.aborted && ownsCycle()
-    const work = Promise.resolve().then(async () => {
+    const work = ctx.fiber.task<void>(async () => {
+      await Promise.resolve()
       let stage: keyof typeof FAILURE_REASONS = 'idle'
       try {
         await waitForAgentIdle(owner.agent, cycle.signal)
@@ -147,8 +149,9 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
           if (!valid()) return Promise.resolve()
           try {
             return owner.agent.runMaintenance(async activitySignal => {
+              cycle.signal = AbortSignal.any([cycle.signal, activitySignal])
+              if (!valid()) return
               state.state = 'running'
-              cycle.signal = AbortSignal.any([controller.signal, activitySignal])
               stage = 'snapshot'
               const controlled = options.bound(owner.sourceModuleDir)
               const revision = controlled ? null : readSoulSelfSnapshot(owner.sourceModuleDir).revision
@@ -182,8 +185,8 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
       } catch (error) {
         if (valid()) {
           state.state = 'failed'
-          state.error = errorMessage(error)
-          publish(id, state, cycle, 'failed', 'failed', '维护失败', failureReason(stage, state.error))
+          state.error = failureReason(stage, errorMessage(error))
+          publish(id, state, cycle, 'failed', 'failed', '维护失败', state.error)
         }
       } finally {
         if (cycle.signal.aborted && state.state !== 'ready') {
@@ -191,20 +194,20 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
           publish(id, state, cycle, 'canceled', 'canceled', '维护已取消')
         }
         state.cycle = undefined
-        if (states.get(id) === state && state.members.size) {
+        if (!lifetime.aborted && states.get(id) === state && state.members.size) {
           const current = [...state.members].at(-1)!
           if (current !== owner && !state.members.has(owner)) void tick(id)
           else if (!options.bound(current.sourceModuleDir)) {
             state.timer = setTimeout(() => {
               state.timer = undefined
-              if (!options.bound(current.sourceModuleDir)) void tick(id)
+              if (!lifetime.aborted && !options.bound(current.sourceModuleDir)) void tick(id)
             }, current.config.intervalMs)
             state.timer.unref()
           }
         }
       }
     })
-    const cycle: Cycle = { id: randomUUID(), owner, startedAt: Date.now(), startedMs: performance.now(), controller, signal: controller.signal, work }
+    const cycle: Cycle = { id: randomUUID(), owner, startedAt: Date.now(), startedMs: performance.now(), controller, signal: AbortSignal.any([controller.signal, lifetime]), work }
     state.cycle = cycle
     state.state = 'waiting'
     delete state.error

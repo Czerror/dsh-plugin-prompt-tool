@@ -6,12 +6,12 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { isProtectedDataPath } from '../host/capability-resources.ts'
 import { permissionFields, soulPermissions } from '../engine/soul-permissions.ts'
 
-export function captureSoulPermissions(agent: Agent | undefined, moduleId: string) {
+export function captureSoulPermissions(agent: Agent | undefined, moduleId: string, fields: readonly (typeof permissionFields)[number][] = permissionFields) {
   if (!agent) throw new Error('Soul 权限需要真实会话')
   const permissions = soulPermissions(agent, moduleId)
   const verify = () => {
     const latest = soulPermissions(agent, moduleId)
-    if (permissionFields.some(field => latest[field] !== permissions[field])) throw new Error('Soul 权限已变化，请重新操作')
+    if (fields.some(field => latest[field] !== permissions[field])) throw new Error('Soul 权限已变化，请重新操作')
   }
   return { permissions, verify }
 }
