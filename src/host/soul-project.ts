@@ -98,7 +98,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
 
   const projectView = (directory: string, sessionId: string) => {
     const id = key(directory)
-    const { sessionIds, permissions, retrieval } = evidence.assert(JSON.stringify([id, sessionId]))
+    const { sessionIds, permissions, search } = evidence.assert(JSON.stringify([id, sessionId]))
     const value = readBinding(directory, id)
     const access = accessFor(value, sessionId, permissions)
     let index: Ledger | undefined
@@ -193,7 +193,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
       return structuredClone(rows.filter(row => !replaced.has(row.id)))
     }
     const histories = () => access.histories(sessionIds).filter(item => {
-      if (item.automatic && !access.local(item) && (retrieval === 'search' || !evidenceRecords.hasRecord(item.id))) return false
+      if (item.automatic && !access.local(item) && (search || !evidenceRecords.hasRecord(item.id))) return false
       if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
       return !conflicted(item) && item.seqs.every(seq => {
         const reference = evidence.reference(item.sessionId, seq)

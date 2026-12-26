@@ -160,7 +160,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         if (!owner || binding === 'unbound') return callback()
         const { permissions, verify } = captureSoulPermissions(agent, moduleId, ['memory', 'evidence'])
         const scope = { directory: current.dir, sessionId: agent.session.id, permissions }
-        const result = await owner.withEvidence([{ ...scope, sessionIds, retrieval: sessionIds === undefined ? 'search' : 'open' }], signal, callback)
+        const result = await owner.withEvidence([{ ...scope, sessionIds, search: sessionIds === undefined, reference: sessionIds?.length === 1 }], signal, callback)
         verify()
         return result
       })

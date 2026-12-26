@@ -5,14 +5,14 @@ import { revisionOf } from './module-write.ts'
 
 type SoulLevel = 'global' | 'delegated' | 'none'
 export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
-interface EvidenceSelection { retrieval?: 'search' | 'open'; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
+interface EvidenceSelection { search?: boolean; reference?: boolean; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
 function optionalHistory(operation: Operation, id: string, partial: boolean) {
   for (const scope of operation.scopes.values()) {
-    if (scope.sessionId === id || !scope.retrieval || scope.retrieval === 'open' && !partial) return false
+    if (scope.sessionId === id || !scope.search && !(partial && scope.reference)) return false
   }
   return true
 }

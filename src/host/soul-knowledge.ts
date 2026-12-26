@@ -25,7 +25,7 @@ import { availableSources, consolidationPlan, consolidationScope, latestHumanInp
 import { assertIdentity, assertRoot, assertWritableRoot, commitTarget, digestSelection, identity, inspectTarget, moduleStamp, prepareTarget, readSource, safePath, stalePreview } from './soul-root.ts'
 
 interface ProjectScope { directory: string; sessionId: string; permissions?: SoulAccess; onUnavailable?: () => void }
-interface EvidenceScope extends ProjectScope { retrieval?: 'search' | 'open'; sessionIds?: readonly string[] }
+interface EvidenceScope extends ProjectScope { search?: boolean; reference?: boolean; sessionIds?: readonly string[] }
 function continuityStatus(value: ProjectState, sessionId: string) {
   const current = currentProject(value, sessionId)
   const enabled = value.continuity?.enabled === true
@@ -483,7 +483,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     async withEvidence(scopes, signal, callback) {
       assertActive(); signal?.throwIfAborted()
       const selections = []
-      for (const { directory, sessionId, sessionIds: requested, permissions, retrieval, onUnavailable } of scopes) {
+      for (const { directory, sessionId, sessionIds: requested, permissions, search, reference, onUnavailable } of scopes) {
         if (!sessionId) throw new Error('证据操作缺少真实会话')
         let value: Binding, access: ReturnType<typeof accessFor>
         try {
@@ -500,8 +500,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const sessionIds = requested && new Set(requested)
         const live = [sessionId, access.participant?.rootSessionId ?? sessionId].filter(id => !sessionIds || sessionIds.has(id))
         const histories = access.histories(sessionIds)
-        const roots = retrieval === 'search' && new Set(value.publications?.flatMap(row => row.roots))
-        selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, sessionIds, permissions, retrieval,
+        const roots = search && new Set(value.publications?.flatMap(row => row.roots))
+        selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, sessionIds, permissions, search, reference,
           histories: roots ? histories.filter(row => !row.automatic || access.local(row) || roots.has(row.id)) : histories, live })
       }
       return evidence.run(selections, signal, () => { signal?.throwIfAborted(); return callback(evidence.verify) })
