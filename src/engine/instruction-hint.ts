@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { UserMessage } from '@deepseek-ai/dsh-llm'
+import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 import type { PromptConfig, PromptFrame } from './compile/prompt-config.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import {
@@ -20,7 +20,7 @@ import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConf
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
 import { instructionBlocks } from './instruction-blocks.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'instruction-hint': { kind: 'instruction-hint'; form: 'hint'; plugin?: string }
   }
