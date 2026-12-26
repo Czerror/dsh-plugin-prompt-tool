@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { rulesConflict, ModuleWriteError } from './module-write.ts'
-import { readNamedDefinition, readNamedModuleMeta, type ModuleDefinitionSnapshot } from './module-snapshot.ts'
+import { readNamedDefinition, readNamedModuleMeta } from './module-snapshot.ts'
 import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from './paths.ts'
 
@@ -27,9 +27,8 @@ export function assertCrossModuleGroups(
   moduleRoot: string,
   moduleIds: readonly string[],
   overrides?: ReadonlyMap<string, readonly GroupRule[]>,
-): Map<string, ModuleDefinitionSnapshot> {
+): void {
   assertCrossModuleParticipantPaths(moduleRoot, moduleIds)
-  const checked = new Map<string, ModuleDefinitionSnapshot>()
   const groups = new Map<string, GroupRule[]>()
   for (const moduleId of moduleIds) {
     const directory = join(moduleRoot, moduleId)
@@ -40,9 +39,7 @@ export function assertCrossModuleGroups(
       try {
         const meta = readNamedModuleMeta(directory, true)
         if (meta.settings && !Array.from(meta.settings.rules.values()).some(isCrossModuleRule)) continue
-        const snapshot = readNamedDefinition(meta, false)
-        checked.set(moduleId, snapshot)
-        rules = snapshot.rules
+        rules = readNamedDefinition(meta, false).rules
       } catch { continue }
     }
     const participants = rules.filter(isCrossModuleRule)
@@ -64,5 +61,4 @@ export function assertCrossModuleGroups(
       throw rulesConflict(`跨模块互斥组 ${JSON.stringify(name)} 有多个启用规则，请显式选择后保存`)
     }
   }
-  return checked
 }

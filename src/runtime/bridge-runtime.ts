@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { basename } from 'node:path'
 import type { ModelDetection } from './models.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
+import { ModuleWriteError } from '../host/module-write.ts'
 import type { RuleEditSession } from '../host/module-edit-session.ts'
 import { editModuleVariables, readModuleVariables, type ModuleVariablesEdit, type ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
@@ -74,8 +75,9 @@ export function createBridgeRuntime(deps: BridgeDeps) {
         : reason === 'list' ? refreshModuleList() : runOverridesChange(moduleId)
   }
   const writeModuleOrderError = (write: BridgeWrite, error: unknown): void => {
-    const status = error instanceof ModuleConfigOrderError ? error.status : 500
-    const code = error instanceof ModuleConfigOrderError ? error.code : 'module-config-order-failed'
+    const known = error instanceof ModuleConfigOrderError || error instanceof ModuleWriteError
+    const status = known ? error.status : 500
+    const code = known ? error.code : 'module-config-order-failed'
     write(status, { ok: false, code, message: failureReason(error) })
   }
 

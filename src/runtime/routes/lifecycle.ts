@@ -7,7 +7,7 @@ import { appendModuleConfigOrder, readModuleConfigOrder, readWorkbenchOrder, sav
 import { moveModuleConfig } from '../../host/module-order-move.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
-import { enabledModuleIds, setModuleEnabled } from '../../host/config-store.ts'
+import { enabledModuleIds, enableModuleWithOrder, setModuleEnabled } from '../../host/config-store.ts'
 import type { ModuleConfigIdentity, ModuleConfigMove } from '../../shared/module-config-order.ts'
 import { readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
@@ -173,7 +173,8 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
       const enabled = record.enabled
       const run = runtime.moduleOrderQueue.run(async () => {
         try {
-          const ids = setModuleEnabled(userModulesDir(), id, enabled, appendModuleConfigOrder)
+          const ids = enabled ? await enableModuleWithOrder(userModulesDir(), id, appendModuleConfigOrder)
+            : setModuleEnabled(userModulesDir(), id, false)
           const publication = await runtime.schedulePublication()
           tx.write(200, { ok: true, value: { enabled: ids, ...publication } })
         } catch (error) {

@@ -5,11 +5,11 @@ import { isMap, isSeq, parseDocument } from 'yaml'
 import { replaceVersionedText } from './versioned-text.ts'
 import { moduleDirExists } from './module-dirs.ts'
 import { assertModuleDirectory, assertModuleId, assertNoModuleLinks, modulePathExists } from './module-install.ts'
-import { failureReason, ModuleWriteError, deleteYamlPath, revisionOf, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
+import { failureReason, ModuleWriteError, deleteYamlPath, revisionOf, rulesConflict, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import { assertUniqueSettings, engineParamPath, readLayerSettings } from './module-layer-settings.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
-import { loadModuleDefinition, type ModuleDefinitionSnapshot } from './module-snapshot.ts'
+import { readWorkbenchDefinitions, type ModuleDefinitionSnapshot } from './module-snapshot.ts'
 
 const ENABLE_TABLE_SCHEMA = 3
 const STORAGE_CONFIG_FILE = 'config.yml'
@@ -99,21 +99,32 @@ export function resolveRequestedModuleDir(modulesDir: string, subject: string | 
 
 type AppendOrder = (root: string, id: string, snapshots: ReadonlyMap<string, ModuleDefinitionSnapshot>) => void
 
-export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean, appendOrder?: AppendOrder): string[] {
+export async function enableModuleWithOrder(moduleRoot: string, id: string, appendOrder: AppendOrder): Promise<string[]> {
+  assertModuleId(id)
+  const initial = enabledModuleIds(moduleRoot)
+  const ids = [...initial.filter(key => key !== id).sort(), id]
+  assertCrossModuleParticipantPaths(moduleRoot, ids)
+  const snapshots = await readWorkbenchDefinitions(ids.map(key => assertModuleDirectory(moduleRoot, key)))
+  if (!isDeepStrictEqual(initial, enabledModuleIds(moduleRoot))) throw rulesConflict('启用模块已变化，请重新读取后启用')
+  if (!initial.includes(id)) {
+    const rules = new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot.rules]))
+    assertCrossModuleGroups(moduleRoot, ids, rules)
+  }
+  appendOrder(moduleRoot, id, new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot])))
+  return writeModuleEnabled(moduleRoot, id, true)
+}
+
+export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {
   assertModuleId(id)
   if (typeof enabled !== 'boolean') throw new TypeError('enabled 必须是布尔值')
-  const initial = enabledModuleIds(moduleRoot)
-  const checked = enabled && !initial.includes(id) ? assertCrossModuleGroups(moduleRoot, [...initial, id]) : undefined
-  if (enabled && appendOrder) {
-    const ids = [...initial.filter(key => key !== id).sort(), id]
-    if (!checked) assertCrossModuleParticipantPaths(moduleRoot, ids)
-    const snapshots = new Map<string, ModuleDefinitionSnapshot>()
-    for (const key of ids) {
-      const dir = assertModuleDirectory(moduleRoot, key)
-      snapshots.set(key, loadModuleDefinition(dir, checked?.get(key)))
-    }
-    appendOrder(moduleRoot, id, snapshots)
+  if (enabled) {
+    const initial = enabledModuleIds(moduleRoot)
+    if (!initial.includes(id)) assertCrossModuleGroups(moduleRoot, [...initial, id])
   }
+  return writeModuleEnabled(moduleRoot, id, enabled)
+}
+
+function writeModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {
   const saved = updateStorageConfig(moduleRoot, (doc, source) => {
     const current = enabledIdsFromSource(source)
     if (enabled && !current.includes(id)) assertCrossModuleGroups(moduleRoot, [...current, id])
