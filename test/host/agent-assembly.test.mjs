@@ -83,6 +83,24 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
 }
 
+test('请求等待发布时卸载装配，释放本实例的来源监听并保留其他订阅', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { enableTablePath } = await import('../../src/host/config-store.ts')
+  const { ctx, agent } = await startRuleAgent(t)
+  const file = enableTablePath(moduleRoot)
+  const external = () => {}
+  const watcher = fs.watchFile(file, { persistent: false, interval: 200 }, external)
+  t.after(() => fs.unwatchFile(file, external))
+  const before = watcher.listeners('change')
+  const runtime = createAgentAssembly(ctx, { moduleRoot, enabledModules: () => [] })
+  await runtime.settled()
+  assert.ok(watcher.listenerCount('change') > before.length)
+  runtime.schedule()
+  const request = agent.ctx.systemPrompt.assemble({ agent, scope: agent, modelSelection: agent.model.current() })
+  await Promise.all([assert.rejects(request, { code: 'TOOL_STEP_UNAVAILABLE' }), runtime.dispose()])
+  assert.deepEqual(watcher.listeners('change'), before)
+})
+
 test('工具面只按声明提供技能搜索，技能面和其他旧格式保留回退，最后一个来源撤销时释放', async t => {
   const notice = 'notice-source', allow = 'allow-source'
   const rules = [fixtureRule({ id: 'notice', text: '请用 skill_search 搜索工作技能。' })]

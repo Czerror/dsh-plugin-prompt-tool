@@ -1,8 +1,7 @@
-import { unwatchFile, watchFile } from 'node:fs'
+import { createSourceWatcher } from './publication/source-watcher.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-data'
-import { userModulesDir } from '../host/module-dirs.ts'
 import { readModulesRevision } from '../host/module-spec.ts'
 import { createProcessHostControls } from '../engine/host-control-process.ts'
 import { failureReason, ModuleWriteError, rulesConflict, withModuleLock } from '../host/module-write.ts'
@@ -12,14 +11,14 @@ import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { createPublicationQueue, PartialPublicationError, type PublicationIssue } from './publication/queue.ts'
 import type { PublicationFailure } from '../shared/publication.ts'
 import type { PersonaCapture } from './persona-registration.ts'
-import { enableTablePath, readStorageConfig, type StorageConfigSnapshot } from '../host/config-store.ts'
-import { ModuleLayerSettingsError, readLayerSettings } from '../host/module-layer-settings.ts'
+import type { StorageConfigSnapshot } from '../host/config-store.ts'
+import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { isDelegated } from '../engine/shared.ts'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 import { createAgentMounts, mountRecoveryFailed, type MountedAgent } from './publication/agent-mounts.ts'
-import { createModuleSnapshots, dependenciesCurrent, dependencyStamp, fileStamp } from './publication/module-snapshots.ts'
+import { createModuleSnapshots, dependenciesCurrent } from './publication/module-snapshots.ts'
 import { forAudience, requireServices, restrictRecovery, ModulePreparationError, type ModuleSelection, type PreparedAssembly } from './capabilities/prepare-module.ts'
-import { duplicateDedupeIdentities, validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
+import { validateCrossModuleGroups, validatePrepared } from './capabilities/check-composition.ts'
 export { prepareAssembly } from './capabilities/prepare-module.ts'
 
 export interface AgentAssemblyRuntime {
@@ -58,10 +57,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     || (error instanceof ModuleWriteError && (error.status === 400 || error.status === 403))
   const rejectedVersions = new WeakMap<Agent, Map<string, Map<string, string>>>()
   const knownAgents = new Set<Agent>()
-  const watched = new Map<string, () => void>()
   const disposed = new WeakSet<Agent>()
   let pending: Promise<void> = Promise.resolve()
-  let isCurrentPublication: ((file: string) => boolean) | undefined
   const serialQueue = createTargetQueue()
   let active = true
   const warn = (error: unknown): void => {
@@ -109,62 +106,40 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       warn(new Error(`模块 ${owners.map(item => item.moduleId).join('、')} 初始化失败：${failureReason(error)}`, { cause: error }))
     },
   })
-  const { mount, release } = mounts
+  const { mount, restore, release } = mounts
 
   const assemblyStamp = (ids: readonly string[]): string => readModulesRevision(options.moduleRoot, ids)
-  const readAssemblyModuleIds = (): readonly string[] => {
-    const { source } = readStorageConfig(options.moduleRoot)
-    readLayerSettings(source.layerSettings)
-    return options.enabledModules(source)
-  }
   const currentDependencies = (item: PreparedAssembly): boolean => {
     const files = sourceInputs.get(item)?.dependencies
     return files === undefined || dependenciesCurrent(files)
   }
   const mountedDependenciesCurrent = (current: MountedAgent): boolean => dependenciesCurrent(current.dependencies)
-  const watchSources = (): void => {
-    const files = new Set([enableTablePath(options.moduleRoot), enableTablePath(userModulesDir()), ...publicationDependencies.keys()])
-    for (const [file, listener] of watched) if (!files.has(file)) {
-      unwatchFile(file, listener); watched.delete(file)
-    }
-    for (const file of files) if (!watched.has(file)) {
-      const listener = (): void => {
-        if (!active) return
-        try {
-          if (isCurrentPublication?.(file) === true) return
-          const ids = options.enabledModules(), stamp = assemblyStamp(ids)
-          const agents = new Set([...knownAgents, ...(ctx.get('agents')?.list() ?? [])])
-          let changed = processStamp !== stamp || !dependenciesCurrent(publicationDependencies)
-          let definitions: ReturnType<typeof readDefinitions> | undefined
-          for (const agent of agents) {
-            if (disposed.has(agent)) continue
-            const current = mounts.currentFor(agent)
-            if (current?.stamp === stamp && mountedDependenciesCurrent(current)) continue
-            if (current !== undefined && mountedDependenciesCurrent(current)
-              && unchanged(definitions ??= readDefinitions(ids), current.content)) current.stamp = stamp
-            else changed = true
+  const watcher = createSourceWatcher(options, file => {
+    try {
+      if (watcher.covers(file)) return
+      const ids = options.enabledModules(), stamp = assemblyStamp(ids)
+      let changed = processStamp !== stamp || !dependenciesCurrent(publicationDependencies)
+      let definitions: ReturnType<typeof readDefinitions> | undefined
+      for (const agent of activeAgents()) {
+        const current = mounts.currentFor(agent)
+        if (current && mountedDependenciesCurrent(current)) {
+          if (current.stamp === stamp) continue
+          if (unchanged(definitions ??= readDefinitions(ids), current.content)) {
+            current.stamp = stamp
+            continue
           }
-          if (changed) publication.schedule()
-        } catch { publication.schedule() }
+        }
+        changed = true
       }
-      watched.set(file, listener)
-      watchFile(file, { persistent: false, interval: 200 }, listener)
-    }
-  }
+      if (changed) publication.schedule()
+    } catch { publication.schedule() }
+  })
   type Retry = readonly string[] | boolean
   type Expected = { id: string; generation: string }
   function beginReplacement(targets: readonly Agent[], expected?: Expected, moduleIds?: readonly string[]) {
-    const files = new Map([options.moduleRoot, userModulesDir()].map(root => {
-      const file = enableTablePath(root)
-      return [file, fileStamp(file)] as const
-    }))
-    const observed = new Map<string, string>()
-    isCurrentPublication = file => files.has(file) ? fileStamp(file) === files.get(file)
-      : observed.has(file) && dependencyStamp(file) === observed.get(file)
-    const ids = [...readAssemblyModuleIds()]
+    const { ids, files, observed, batchCurrent } = watcher.beginBatch()
     const stamp = assemblyStamp(ids)
     const scopedIds = stamp === processStamp ? moduleIds : undefined
-    watchSources()
     const live = targets.filter(agent => active && !disposed.has(agent))
     const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
       ids.includes(id) || mounts.currentFor(agent)?.moduleIds.includes(id)))
@@ -176,8 +151,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       if (source.generation !== expected.generation) throw rulesConflict('模块定义已更新，请重新读取')
     }
     const signatureSnapshot = new Map([...definitions].map(([id, source]) => [id, sourceSignature(source)]))
-    const batchCurrent = (): boolean => JSON.stringify(options.enabledModules()) === JSON.stringify(ids)
-      && dependenciesCurrent(files, fileStamp) && dependenciesCurrent(observed)
     const stale = new Error('模块定义在准备期间持续变化，已安排重新发布')
     const { prepare, accept } = snapshots.beginBatch(observed)
     const rememberDependencies = (item: PreparedAssembly): void => {
@@ -221,6 +194,16 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   }
   type ProcessPlan = Awaited<ReturnType<typeof prepareProcess>>
 
+  async function withdrawAgent(current: MountedAgent, survivors: PreparedAssembly[], failures: PublicationIssue[]) {
+    const { agent, dependencies } = current
+    try {
+      await restore(agent, survivors, { stamp: '', content: new Map(), dependencies })
+    } catch (error) {
+      await release(agent.id, agent)
+      failures.push({ error: new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配：${failureReason(error)}`, { cause: error }) })
+    }
+  }
+
   async function withdrawInvalid(batch: Batch, { processCandidates, enabledProcessRules }: ProcessPlan) {
     const { ids, definitions, live, failures, batchCurrent } = batch
     const retained = new Set(ids.filter(id => {
@@ -239,12 +222,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       const current = mounts.currentFor(agent)
       if (!current || current.moduleIds.every(id => retained.has(id))) continue
       const survivors = current.prepared.filter(item => retained.has(item.moduleId))
-      try {
-        await mount(agent, survivors, [], '', new Map(), current.dependencies)
-      } catch (error) {
-        await release(agent.id, agent)
-        failures.push({ error: new Error(`Agent ${agent.id} 撤回失效模块时释放了装配：${failureReason(error)}`, { cause: error }) })
-      }
+      await withdrawAgent(current, survivors, failures)
       if (!batchCurrent()) return false
     }
     return true
@@ -313,7 +291,6 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         const restricted = restrictRecovery(prior, selection, audience)
         if (restricted !== prior) withdrawals.set(prior, restricted)
       }
-      await new Promise<void>(resolve => setImmediate(resolve))
     }
     if (withdrawals.size) {
       if (!batchCurrent()) return undefined
@@ -323,44 +300,43 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         else good.set(prior.moduleId, restricted)
       }
       if (previous?.prepared.some(item => withdrawals.has(item))) {
-        const restricted = retain(previous.prepared)
-        try { await mount(agent, restricted, [], '', new Map(), previous.dependencies) }
-        catch (error) {
-          await release(agent.id, agent)
-          failures.push({ error: new Error(`Agent ${agent.id} 撤回能力失败，已释放旧装配`, { cause: error }) })
-        }
+        await withdrawAgent(previous, retain(previous.prepared), failures)
       }
     }
     const current = mounts.currentFor(agent)
     const goodSnapshot = good === undefined ? undefined : new Map(good)
-    return { agent, prepared: retain(prepared),
-      previous: current === undefined ? undefined : { ...current }, goodSnapshot }
+    return { agent, prepared: retain(prepared), goodSnapshot, previous: current && {
+      prepared: current.prepared, stamp: current.stamp, content: current.content, dependencies: current.dependencies,
+    } }
   }
-  type Candidate = NonNullable<Awaited<ReturnType<typeof prepareAgent>>>
+  type Selection = NonNullable<Awaited<ReturnType<typeof prepareAgent>>>
+  const planCandidate = ({ agent, prepared, ...recovery }: Selection) =>
+    ({ agent, ...recovery, plan: validatePrepared(agent, prepared) })
+  type Candidate = ReturnType<typeof planCandidate>
 
   async function publishAgent(candidate: Candidate, batch: Batch) {
     const { stamp, signatureSnapshot, observed, failures, stale, batchCurrent } = batch
     while (true) {
       try {
-        await mount(candidate.agent, candidate.prepared, duplicateDedupeIdentities(candidate.prepared), stamp, signatureSnapshot, observed,
+        await mount(candidate.agent, candidate.plan, { stamp, content: signatureSnapshot, dependencies: observed },
           () => { if (!batchCurrent()) throw stale })
         break
       } catch (error) {
         const sourceIds = error !== null && typeof error === 'object'
           ? 'sourceModuleIds' in error && Array.isArray(error.sourceModuleIds) ? error.sourceModuleIds
             : 'sourceModuleId' in error ? [error.sourceModuleId] : [] : []
-        const failed = candidate.prepared.filter(item => sourceIds.includes(item.moduleId))
+        const failed = candidate.plan.prepared.filter(item => sourceIds.includes(item.moduleId))
         if (failed.length === 0) throw error
         for (const item of failed) {
           failures.push({ moduleId: item.moduleId, error: new Error(`模块 ${item.moduleId}（Agent ${candidate.agent.id}）发布失败：${failureReason(error)}`, { cause: error }) })
           reject(candidate.agent, item, error)
         }
-        candidate.prepared = candidate.prepared.flatMap(item => {
+        const fallbackPlan = candidate.plan.prepared.flatMap(item => {
           if (!failed.includes(item)) return [item]
           const fallback = lastGood.get(candidate.agent)?.get(item.moduleId)
           return fallback !== undefined && fallback !== item ? [fallback] : []
         })
-        validatePrepared(candidate.agent, candidate.prepared)
+        candidate.plan = validatePrepared(candidate.agent, fallbackPlan)
       }
     }
   }
@@ -373,7 +349,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         if (goodSnapshot === undefined) lastGood.delete(agent)
         else lastGood.set(agent, new Map(goodSnapshot))
         if (mountRecoveryFailed(error) && !mounts.currentFor(agent)) continue
-        if (previous?.agent === agent) await mount(agent, previous.prepared, [], previous.stamp, previous.content, previous.dependencies)
+        if (previous) await restore(agent, previous.prepared, previous)
         else await release(agent.id, agent)
       } catch (restoreError) {
         restoreErrors.push(restoreError)
@@ -398,7 +374,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     for (const [id, item] of processCandidates) {
       if (item === null && !processSources.has(id)) continue
       let accepted = false
-      await processControls.publish(id, item, () => accepted = active && batchCurrent())
+      await processControls.publish(id, item, () => accepted = batchCurrent())
       if (!active || !accepted) return false
       if (item === null) processSources.delete(id)
       else processSources.set(id, item)
@@ -414,37 +390,30 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     processStamp = stamp
     accept(definitions)
     publicationDependencies = observed
-    watchSources()
-    for (const { prepared } of candidates) acceptGenerations(prepared, definitions)
+    watcher.commit(observed)
+    for (const { plan } of candidates) acceptGenerations(plan.prepared, definitions)
     return true
   }
 
-  const replace = async (targets: readonly Agent[], retry: Retry = false, attempt = 0,
-    expected?: Expected, moduleIds?: readonly string[]): Promise<boolean> => {
-    const batch = beginReplacement(targets, expected, moduleIds)
-    const { live, affected, batchCurrent, stale } = batch
-    const retryChanged = (): Promise<boolean> => {
-      if (attempt < 3) return replace(targets, retry, attempt + 1, expected, moduleIds)
-      publication.schedule()
-      throw stale
-    }
+  async function publishBatch(batch: Batch, retry: Retry): Promise<boolean> {
+    const { affected, batchCurrent, stale } = batch
     const plan = await prepareProcess(batch)
-    if (!batchCurrent()) return retryChanged()
-    if (!await withdrawInvalid(batch, plan)) return retryChanged()
-    const candidates: Candidate[] = []
+    if (!batchCurrent() || !await withdrawInvalid(batch, plan)) return false
+    const selections: Selection[] = []
     for (const agent of affected) {
-      const candidate = await prepareAgent(agent, batch, retry)
-      if (!candidate) return retryChanged()
-      candidates.push(candidate)
+      if (!active) return false
+      const selection = await prepareAgent(agent, batch, retry)
+      if (!selection) return false
+      selections.push(selection)
     }
-    if (!batchCurrent()) return retryChanged()
-    for (const item of candidates.flatMap(candidate => candidate.prepared)) {
-      for (const message of item.warnings) warnOnce(message)
+    if (!batchCurrent()) return false
+    for (const { prepared } of selections) {
+      for (const item of prepared) for (const message of item.warnings) warnOnce(message)
     }
     if (!active) return false
     await mounts.initialize()
-    if (!batchCurrent()) return retryChanged()
-    for (const { agent, prepared } of candidates) validatePrepared(agent, prepared)
+    if (!batchCurrent()) return false
+    const candidates = selections.map(planCandidate)
     validateCrossModuleGroups([...plan.processCandidates.values()].filter((source): source is PreparedAssembly => source !== null))
     const changed: Candidate[] = []
     try {
@@ -457,19 +426,34 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       }
     } catch (error) {
       await restoreAgents(changed, error)
-      if (error === stale) return retryChanged()
+      if (error === stale) return false
       throw error
     }
-    if (!active) return false
-    if (!await commitPublication(batch, plan, candidates)) return active ? retryChanged() : false
-    const checkedAllAgents = affected.length === live.length
-    if (batch.failures.length > 0) throw new PartialPublicationError(batch.failures, checkedAllAgents)
-    return checkedAllAgents
+    return active && commitPublication(batch, plan, candidates)
+  }
+
+  async function replace(targets: readonly Agent[], retry: Retry = false, expected?: Expected, moduleIds?: readonly string[]) {
+    try {
+      for (let attempt = 0; active; attempt++) {
+        const batch = beginReplacement(targets, expected, moduleIds)
+        if (await publishBatch(batch, retry)) {
+          const checkedAllAgents = batch.affected.length === batch.live.length
+          if (batch.failures.length) throw new PartialPublicationError(batch.failures, checkedAllAgents)
+          return checkedAllAgents
+        }
+        if (active && attempt === 3) {
+          publication.schedule()
+          throw batch.stale
+        }
+      }
+      return false
+    } finally { watcher.endBatch() }
   }
   const install = async (agent: Agent): Promise<void> => {
+    if (!active || disposed.has(agent)) return
     knownAgents.add(agent)
-    if (!active || disposed.has(agent) || mounts.currentFor(agent) !== undefined) return
-    try { await replace([agent]) } finally { isCurrentPublication = undefined }
+    if (mounts.currentFor(agent) !== undefined) return
+    await replace([agent])
   }
   const publication = createPublicationQueue({
     warn: message => warn(message),
@@ -480,11 +464,11 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         adoptingDeferred = deferredRules.size > 0
         deferredRules.clear()
       } else for (const id of moduleIds) if (deferredRules.delete(id)) adoptingDeferred = true
-      const publish = () => replace([...known], retry, 0, expected, moduleIds)
+      const publish = () => replace([...known], retry, expected, moduleIds)
       try {
         return expected ? await withModuleLock(options.moduleRoot, expected.id, publish) : await publish()
       }
-      finally { adoptingDeferred = false; isCurrentPublication = undefined }
+      finally { adoptingDeferred = false }
     }),
   })
   const activeAgents = (): Agent[] => [...new Set<Agent>([...(ctx.get('agents')?.list() ?? []), ...knownAgents])]
@@ -510,8 +494,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       for (const id of deferredRules) publication.schedule(id)
       await publication.flush(undefined, false)
       await pending
-      const ids = readAssemblyModuleIds()
-      watchSources()
+      if (!active || disposed.has(agent)) return
+      const { ids } = watcher.readDeployment()
       const stamp = assemblyStamp(ids)
       const current = mounts.currentFor(agent)
       const dependenciesUnchanged = current !== undefined && mountedDependenciesCurrent(current)
@@ -555,8 +539,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const dispose = ctx.effect(() => async () => {
     active = false
     for (const remove of listeners) remove()
-    for (const [file, listener] of watched) unwatchFile(file, listener)
-    watched.clear()
+    watcher.dispose()
     snapshots.clear()
     knownAgents.clear()
     deferredRules.clear()
@@ -568,14 +551,13 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     await processControls.dispose()
     await mounts.dispose()
   }, 'prompt-tool assembly runtime')
+  watcher.start()
   let existing: readonly Agent[] = []
   try { existing = ctx.get('agents')?.list() ?? [] } catch (error) { warn(error) }
   if (existing.length === 0) publication.schedule()
   else {
     for (const agent of existing) knownAgents.add(agent)
-    void serial(async () => {
-      try { await replace(existing) } finally { isCurrentPublication = undefined }
-    }).catch(warn)
+    void serial(() => replace(existing)).catch(warn)
   }
   return {
     settled: async () => {
