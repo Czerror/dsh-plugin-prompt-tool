@@ -498,7 +498,7 @@ export function createTurnStopBudget() {
   }
 }
 
-function wireTurnStops(ctx: Context, configs: PromptConfig[], warnOnce: WarnOnce, on: On, turnStopBudgets?: Budgets) {
+function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turnStopBudgets?: Budgets) {
   const disposers: Release[] = []
   if (configs.length === 0) return disposers
   const budgets: Budgets = turnStopBudgets ?? new Map()
@@ -643,7 +643,7 @@ function orderedRanks(entries: OrderEntry[]) {
 }
 
 function registerDeliveryOrder(ctx: Context, keep: Keep, ranks: () => ReadonlyMap<string, number>) {
-  keep(ctx.on('system-prompt/assemble', async (assembly, context, next) => {
+  keep(ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
     const rank = ranks()
     const result = await next()
     if (rank.size < 2) return result
@@ -706,7 +706,7 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
     wireSystemSections(ctx, regular.filter((config) => config.layer === 'system-section'), registry, warnOnce, keep, ordered, options.sourceError)
     wireRuntimeContexts(ctx, regular.filter((config) => config.layer === 'runtime-context'), registry, warnOnce, keep, on, ordered, options.sourceError)
     wireRuleTextContributions(ctx, conditional, registry, warnOnce, keep, on, ordered, options.sourceError)
-    wireTurnStops(ctx, configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
+    wireTurnStops(configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
     wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on, keep)
     if (options.deliveryOrder !== false) {
       const names = orderedNamesOf(ordered.sections)

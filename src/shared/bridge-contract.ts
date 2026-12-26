@@ -18,6 +18,10 @@ export const SETTINGS_BRIDGE_PREFIX = '/api/prompt-tool/settings'
 
 export const MAX_BRIDGE_BODY_BYTES = 32 * 1024 * 1024
 
+type BridgePaths = {
+  [K in keyof BridgeRequestMap | keyof BridgeValueMap]: K extends keyof BridgeRequestMap & keyof BridgeValueMap ? string : never
+}
+
 export const BRIDGE_ENDPOINTS = {
   meta: '/meta',
   bootstrap: '/bootstrap',
@@ -48,7 +52,7 @@ export const BRIDGE_ENDPOINTS = {
   contextActivationDiagnostics: '/context-activation-diagnostics',
   ruleDiagnostics: '/rule-diagnostics',
   sessionActivityStop: '/session-activity-stop',
-} as const
+} as const satisfies BridgePaths
 
 export type BridgeEndpointKey = keyof typeof BRIDGE_ENDPOINTS
 
@@ -353,7 +357,7 @@ export interface TemplateEntry<T> {
 export interface BridgeValueMap {
   meta: BridgeMetaSection
   bootstrap: { moduleId?: string }
-  models: { modelCatalog: Record<string, string[]> }
+  models: { modelCatalog: Record<string, string[]>; catalogGeneration?: string }
   modelReasoning: { reasoning: ModelReasoningView }
   templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }
   instructions: { promptConfigs: Array<Record<string, unknown> & PromptConfigSourceView>; instructions: InstructionsSnapshot }
@@ -402,9 +406,3 @@ export interface BridgeValueMap {
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
   sessionActivityStop: { stopped: boolean }
 }
-type AssertCoverage<K extends string, M extends object> =
-  Exclude<K, keyof M> extends never
-    ? Exclude<keyof M, K> extends never ? true : false
-    : false
-const _requestCoverage: AssertCoverage<keyof typeof BRIDGE_ENDPOINTS, BridgeRequestMap> = true
-const _responseCoverage: AssertCoverage<keyof typeof BRIDGE_ENDPOINTS, BridgeValueMap> = true

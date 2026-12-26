@@ -5,33 +5,30 @@ import { modelChoiceValue } from './model-choice.ts'
 import { deepEqual } from './dirty-state.ts'
 
 const MAX_REASONING_ENTRIES = 128
-const REASONING_TTL_MS = 600_000
 
 export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => void) {
   let disposed = false
   let refresh = false
   let sequence = 0
-  let loading = false
-  let expires = 0
+  let catalogGeneration: string | undefined
   let modelCatalog: Record<string, string[]> = {}
   let modelReasoning: Record<string, ModelReasoningView> = {}
   const requested = new Map<string, symbol>()
 
   async function loadModels(): Promise<void> {
-    if (disposed || loading && !refresh) return
+    if (disposed) return
     const token = ++sequence
     const forced = refresh
-    loading = true
     refresh = false
     const result = await bridgeCall(t, 'models', forced ? { refresh: true } : undefined)
     if (disposed || token !== sequence) return
-    loading = false
-    if (!result.ok) { refresh = forced; return }
-    if (!forced && Date.now() < expires && deepEqual(modelCatalog, result.value.modelCatalog)) return
+    if (!result.ok) { refresh = forced; catalogGeneration = undefined; return }
+    const generation = result.value.catalogGeneration
+    if (!forced && generation && generation === catalogGeneration && deepEqual(modelCatalog, result.value.modelCatalog)) return
+    catalogGeneration = generation
     modelCatalog = result.value.modelCatalog
     modelReasoning = {}
     requested.clear()
-    expires = Date.now() + REASONING_TTL_MS
     invalidate()
   }
 
@@ -52,7 +49,7 @@ export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => 
       if (requested.get(key) !== token) return
       if (!result.ok || !result.value.reasoning.known) {
         requested.delete(key)
-        expires = 0
+        catalogGeneration = undefined
         return
       }
       modelReasoning = { ...modelReasoning, [key]: result.value.reasoning }
@@ -65,8 +62,8 @@ export function createWorkspaceModels(t: PromptToolTranslate, invalidate: () => 
     get refreshPending() { return refresh },
     reset() {
       refresh = true
+      catalogGeneration = undefined
       sequence++
-      loading = false
       requested.clear()
       modelReasoning = {}
       invalidate()

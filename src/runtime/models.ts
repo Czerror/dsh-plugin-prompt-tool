@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { failureReason } from '../host/module-write.ts'
 import { symbols, type Context } from '@deepseek-ai/cordis'
-import type { ModelReasoningView } from '../shared/bridge-contract.ts'
+import type { BridgeValueMap, ModelReasoningView } from '../shared/bridge-contract.ts'
 
 export interface ModelDetection {
   available: boolean
@@ -29,10 +30,12 @@ export function detectModels(ctx: Context): ModelDetection {
   }
 }
 
+type ModelCatalog = Required<BridgeValueMap['models']>
+
 interface ModelCache {
   expiresAt: number
-  catalog?: Record<string, string[]>
-  inflight?: Promise<Record<string, string[]>>
+  catalog?: ModelCatalog
+  inflight?: Promise<ModelCatalog>
   reasoning: Map<string, Promise<ModelReasoningView | undefined>>
 }
 
@@ -122,17 +125,21 @@ function withModelTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undef
 }
 
 export function peekModelCatalog(ctx: Context): Record<string, string[]> {
-  return modelCache(ctx).catalog ?? {}
+  return modelCache(ctx).catalog?.modelCatalog ?? {}
 }
 
 export async function listAdvertisedModels(ctx: Context): Promise<Record<string, string[]>> {
+  return (await readModelCatalog(ctx)).modelCatalog
+}
+
+export async function readModelCatalog(ctx: Context): Promise<ModelCatalog> {
   const cache = modelCache(ctx)
   if (cache.catalog) return cache.catalog
   if (cache.inflight) return cache.inflight
-  cache.inflight = refreshModelCatalog(ctx).then(catalog => {
-    if (modelCache(ctx) !== cache) return listAdvertisedModels(ctx)
-    cache.catalog = catalog
-    return catalog
+  cache.inflight = refreshModelCatalog(ctx).then(modelCatalog => {
+    if (modelCache(ctx) !== cache) return readModelCatalog(ctx)
+    cache.catalog = { modelCatalog, catalogGeneration: randomUUID() }
+    return cache.catalog
   }).finally(() => { cache.inflight = undefined })
   return cache.inflight
 }

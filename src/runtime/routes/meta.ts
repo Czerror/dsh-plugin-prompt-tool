@@ -11,7 +11,7 @@ import { ENGINE_EDITOR_GROUP_MAP } from '../../shared/capabilities/module-config
 import { readSessionIdField } from '../bridge-request-shape.ts'
 import type { BridgeHandlers } from '../bridge-routes.ts'
 import type { BridgeDeps, BridgeRuntime } from '../bridge-runtime.ts'
-import { invalidateModelCatalog, listAdvertisedModels, peekModelCatalog, refreshModelReasoning } from '../models.ts'
+import { invalidateModelCatalog, peekModelCatalog, readModelCatalog, refreshModelReasoning } from '../models.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import { readInstructions } from './instructions.ts'
 import { localOverrides } from './params.ts'
@@ -118,8 +118,7 @@ export function metaRoutes(runtime: MetaRuntime) {
     },
     models: async (tx) => {
       if (tx.record.refresh === true) invalidateModelCatalog(runtime.scope)
-      const modelCatalog = await listAdvertisedModels(runtime.scope)
-      tx.write(200, { ok: true, value: { modelCatalog } })
+      tx.write(200, { ok: true, value: await readModelCatalog(runtime.scope) })
     },
     modelReasoning: async (tx) => {
       const { provider, model } = tx.record
