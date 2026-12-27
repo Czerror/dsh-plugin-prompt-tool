@@ -6,6 +6,7 @@ import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.t
 import { resolveLedgerPath, SOUL_LEDGER_METADATA_PATH as METADATA_PATH } from './capability-resources.ts'
 import { MAX_DATA_FILE_BYTES, readModuleFile } from './module-files.ts'
 import { revisionOf as hash, canonicalDirectory, withModuleLock } from './module-write.ts'
+import { recorded } from './soul-binding.ts'
 import type { ContinuitySource } from './soul-knowledge.ts'
 
 const traceable = ['decision', 'rejection', 'artifact'] as const
@@ -15,21 +16,29 @@ const details = ['ref', 'feel', 'topic', 'reason', 'revisit', 'location', 'targe
 type SoulLedgerInput = { type: string; text?: string; '概要'?: string } & Partial<Record<typeof details[number], string>>
 export interface SoulLedgerEntry extends Record<string, ToolExecutionSuccess['value']> { t: string; by: string; type: string; '概要': string }
 type LedgerRow = SoulLedgerEntry & { id: string }
+const originSchema = recorded.omit({ entryId: true, pending: true })
 const originOf = (entry: SoulLedgerEntry) => entry.origin as unknown as ContinuitySource | undefined
-interface Boundary { version: 2; length: number; prefix: string; identity: string }
+const boundaryVersion = 1
+interface Boundary { version: typeof boundaryVersion; length: number; prefix: string; identity: string }
 const ledgerIdentity = (moduleDir: string): string => hash(canonicalDirectory(moduleDir))
 interface SoulLedgerItem { id: string; entry: LedgerRow; status: 'open' | 'pending-review' }
 
-function assertRevision(type: string, scope: string | undefined, target: LedgerRow | undefined): asserts target is LedgerRow {
-  if (!target || !isTraceable(target.type) || !!originOf(target)?.scope !== !!scope
+function assertOrigin(origin: unknown, author: string): void {
+  if (origin === undefined) return
+  const source = originSchema.safeParse(origin)
+  if (!source.success || source.data.sessionId !== author) throw new Error('账本来源无效或与作者身份不匹配')
+}
+
+function assertRevision(type: string, origin: ContinuitySource | undefined, target: LedgerRow | undefined): asserts target is LedgerRow {
+  if (!target || !isTraceable(target.type) || !!target.origin !== !!origin
     || (type !== 'invalidate' && (target.type === 'artifact') !== (type === 'artifact'))) throw new Error('账本修订目标不存在、类型或账本来源不匹配')
 }
 
 function boundaryOf(moduleDir: string, content: string): Boundary | undefined {
   const stored = readModuleFile(moduleDir, METADATA_PATH).content
-  if (!stored) return undefined
+  if (!stored && !lstatSync(join(moduleDir, METADATA_PATH), { throwIfNoEntry: false })) return undefined
   const value = JSON.parse(stored) as Boundary
-  if (value.version !== 2 || typeof value.identity !== 'string' || !/^[a-f0-9]{64}$/.test(value.identity) || !Number.isSafeInteger(value.length) || value.length < 0 || value.length > content.length
+  if (value.version !== boundaryVersion || typeof value.identity !== 'string' || !/^[a-f0-9]{64}$/.test(value.identity) || !Number.isSafeInteger(value.length) || value.length < 0 || value.length > content.length
     || value.prefix !== hash(content.slice(0, value.length))) throw new Error('账本历史分界不匹配，拒绝使用被替换的来源')
   return value
 }
@@ -40,7 +49,7 @@ function initializeBoundary(moduleDir: string, content: string): void {
   const file = resolveModuleFilePath(moduleDir, METADATA_PATH, ['data'])
   const temporary = file + '.' + randomUUID() + '.tmp'
   try {
-    writeFileSync(temporary, JSON.stringify({ version: 2, identity: ledgerIdentity(moduleDir), length: content.length, prefix: hash(content) }), { flag: 'wx' })
+    writeFileSync(temporary, JSON.stringify({ version: boundaryVersion, identity: ledgerIdentity(moduleDir), length: content.length, prefix: hash(content) }), { flag: 'wx' })
     renameSync(temporary, file)
   } finally { rmSync(temporary, { force: true }) }
 }
@@ -67,7 +76,7 @@ function ledgerReader(local: string, boundary?: Boundary) {
     if (entry.type === 'lead') currentLead = entry.by
     if (entry.type === 'close') {
       const target = typeof entry.targetId === 'string' && references.get(entry.targetId)
-      if (!target || !['promise', 'shelved'].includes(target.type) || closed.has(target.id) || !['completed', 'cancelled'].includes(String(entry.outcome)) || !entry['概要'].trim()
+      if (!target || !!target.origin !== !!entry.origin || !['promise', 'shelved'].includes(target.type) || closed.has(target.id) || !['completed', 'cancelled'].includes(String(entry.outcome)) || !entry['概要'].trim()
         || (entry.by !== currentLead && (target.type === 'promise' || target.by !== entry.by))) throw new Error('账本收口事件无效或未获授权')
       entry.targetId = target.id
       closed.add(target.id)
@@ -75,7 +84,7 @@ function ledgerReader(local: string, boundary?: Boundary) {
     const tracked = isTraceable(entry.type)
     if (entry.type === 'invalidate' || (tracked && entry.targetId !== undefined)) {
       const target = typeof entry.targetId === 'string' ? references.get(entry.targetId) : undefined
-      assertRevision(entry.type, originOf(entry)?.scope, target)
+      assertRevision(entry.type, originOf(entry), target)
       entry.targetId = target.id
     }
     const pending = entry.type === 'promise' || entry.type === 'shelved'
@@ -111,6 +120,7 @@ function projectLedger(moduleDir: string, content: string, targetId?: string) {
 
 export function closeSoulLedger(moduleDir: string, input: { targetId: string; outcome: string; reason: string; ref?: string }, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource; authorizedIds?: () => ReadonlySet<string> }): { entry: SoulLedgerEntry } {
   if (!caller.sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
+  assertOrigin(caller.origin, caller.sessionId)
   if (Object.keys(input).some(key => !['targetId', 'outcome', 'reason', 'ref'].includes(key))) throw new Error('收口包含未知字段')
   if (typeof input.targetId !== 'string' || !/^[a-f0-9]{64}$/.test(input.targetId)) throw new Error('账本引用无效')
   if (!['completed', 'cancelled'].includes(input.outcome)) throw new Error('收口结果必须为 completed 或 cancelled')
@@ -124,7 +134,7 @@ export function closeSoulLedger(moduleDir: string, input: { targetId: string; ou
     const target = projection.entries.find(entry => entry.id === input.targetId)
     const allowed = caller.authorizedIds?.()
     if (caller.origin && !allowed?.has(input.targetId)) throw new Error('收口目标来源已撤权')
-    if (!target || !['promise', 'shelved'].includes(target.type)) throw new Error('账本引用不存在或不是可收口事项')
+    if (!target || !!target.origin !== !!caller.origin || !['promise', 'shelved'].includes(target.type)) throw new Error('账本引用不存在或不是可收口事项')
     if (projection.lead?.by !== caller.sessionId && (target.type === 'promise' || target.by !== caller.sessionId)) throw new Error('只有当前主导可收口 promise；shelved 允许原作者或当前主导')
     const existing = projection.entries.find(entry => entry.type === 'close' && entry.targetId === input.targetId)
     if (existing) {
@@ -153,9 +163,9 @@ function parseRow(line: string, index: number): SoulLedgerEntry {
   const row: unknown = JSON.parse(line)
   if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`账本第 ${index + 1} 行不是对象`)
   const value = row as Record<string, unknown>
-  const summary = value['概要'] ?? value.text
-  if (typeof value.by !== 'string' || typeof value.type !== 'string' || typeof value.t !== 'string' || typeof summary !== 'string') throw new Error(`账本第 ${index + 1} 行缺少有效身份或概要`)
-  return { ...value, '概要': summary } as SoulLedgerEntry
+  if (typeof value.by !== 'string' || typeof value.type !== 'string' || typeof value.t !== 'string' || typeof value['概要'] !== 'string') throw new Error(`账本第 ${index + 1} 行缺少有效身份或概要`)
+  assertOrigin(value.origin, value.by)
+  return value as SoulLedgerEntry
 }
 
 interface LedgerQuery { limit?: number; type?: string; view?: string; cursor?: string; query?: string; targetId?: string }
@@ -221,7 +231,7 @@ export function readLedgerIndex(moduleDir: string) {
   return {
     origins: origins as ReadonlyMap<string, ContinuitySource | undefined>,
     find(allowed: ReadonlySet<string>, query?: string, targetId?: string) {
-      return findProjectEntries(index, allowed, query, targetId)
+      return findLedgerEntries(index, allowed, query, targetId)
     },
     entry(id: string): Readonly<LedgerRow> | undefined { return fields.get(id)?.row },
     current(id: string, allowed: ReadonlySet<string>) {
@@ -235,7 +245,7 @@ function isCurrent(item: { row: LedgerRow; revisions: LedgerRow[] }, allowed: Re
   return item.row.type !== 'invalidate' && !item.revisions.some(revision => allowed.has(revision.id))
 }
 
-function findProjectEntries(index: ReturnType<typeof ledgerIndex.acquire>, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
+function findLedgerEntries(index: ReturnType<typeof ledgerIndex.acquire>, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
   const { projection, fields } = index
   if (targetId) {
     const item = fields.get(targetId)
@@ -313,6 +323,7 @@ export function readSoulLedger(moduleDir: string, options: LedgerQuery = {}, all
 
 export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, caller: { sessionId: string | undefined; signal?: AbortSignal; origin?: ContinuitySource; authorizedIds?: () => ReadonlySet<string> }): { entry: SoulLedgerEntry } {
   if (!caller.sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
+  assertOrigin(caller.origin, caller.sessionId)
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['type', 'text', '概要', ...details].includes(key))) throw new Error('账本写入包含未知字段，作者和时间由宿主提供')
   if (!SOUL_LEDGER_TYPES.some(type => type === input.type)) throw new Error('未知账本类型')
   if ((input.text !== undefined) === (input['概要'] !== undefined)) throw new Error('账本写入需要 text 或 概要 之一')
@@ -338,11 +349,11 @@ export function appendSoulLedger(moduleDir: string, input: SoulLedgerInput, call
     const allowed = input.targetId || existing ? caller.authorizedIds?.() : undefined
     if (input.targetId) {
       const target = rows.find(row => row.id === input.targetId && (!origin || allowed?.has(row.id)))
-      assertRevision(input.type, origin?.scope, target)
+      assertRevision(input.type, origin, target)
     }
     if (existing) {
       const source = originOf(existing)
-      if (source?.scope !== origin.scope || (source.sourceId !== origin.sourceId && !allowed?.has(existing.id))) throw new Error('原账本操作来源未获授权')
+      if (!source || (source.sourceId !== origin.sourceId && !allowed?.has(existing.id))) throw new Error('原账本操作来源未获授权')
       if (existing.by !== caller.sessionId || existing.type !== input.type || existing['概要'] !== summary || details.some(key => existing[key] !== input[key])) throw new Error('同一账本操作身份不能替换内容')
       return { entry: existing }
     }

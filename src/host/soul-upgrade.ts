@@ -99,7 +99,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
   const seed = readFileSync(join(packageModulesDir(), 'soul/module.yml'), 'utf8')
   const preview = previewSoulUpgrade(source, BASELINE, seed, modulePathExists(join(directory, 'data/SELF.src.md')))
   const result = { ...preview, expectedRevision: revision, files: [] as AssetFile[],
-    apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；升级不授权知识库，不自动更新用户副本。' }
+    apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；切换新版前须停写、备份并自行迁移，升级不导入旧记忆，不自动更新用户副本。' }
   if (!preview.candidate) return result
   const exported = await exportModulePackage(userModulesDir(), { id: basename(moduleDir), mode: 'zip' })
   const files = await expandModuleSource([{ path: 'soul.zip', content: exported.content, encoding: 'base64' }])

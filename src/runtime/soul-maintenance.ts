@@ -51,7 +51,7 @@ function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): st
 export function createSoulMaintenanceProvider(ctx: Context, options: {
   refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<SoulIndexStatus>
   bound: (directory: string) => boolean
-  withProject: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T>
+  withMemory: <T>(moduleId: string, agent: Agent, signal: AbortSignal, callback: () => Promise<T>) => Promise<T>
 }) {
   const states = new Map<string, State>()
   let disposed = false
@@ -145,7 +145,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
         await waitForAgentIdle(owner.agent, cycle.signal)
         if (!valid()) return
         stage = 'evidence'
-        await options.withProject(id, owner.agent, cycle.signal, () => {
+        await options.withMemory(id, owner.agent, cycle.signal, () => {
           if (!valid()) return Promise.resolve()
           try {
             return owner.agent.runMaintenance(async activitySignal => {

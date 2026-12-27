@@ -4,7 +4,6 @@ import { install as installStyles } from 'virtual:prompt-tool-styles'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -25,7 +24,6 @@ export const inject = [
   'locale',
   'slots',
   'connection',
-  'uiWorkspace',
   'uiSession',
   'remote',
   'remote:session',
@@ -44,7 +42,6 @@ export function apply(ctx: ClientContext): void {
     return {
       currentSessionId: () => sessionId,
       isConnected: () => connection.generation.getSnapshot() !== undefined,
-      pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
       sessionModel: createSessionModelFace(
         {
           sessionId,

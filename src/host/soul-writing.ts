@@ -1,21 +1,21 @@
 import type { Binding, History } from './soul-binding.ts'
 import type { createSoulEvidence } from './soul-evidence.ts'
-import type { ProjectView } from './soul-project.ts'
+import type { MemoryView } from './soul-memory-view.ts'
 import type { RetrievalSession } from './module-retrieval.ts'
 import { isRetrievalUserEvent } from './soul-events.ts'
 import { revisionOf } from './module-write.ts'
 
 type Evidence = ReturnType<typeof createSoulEvidence>
-type Access = ReturnType<ProjectView['sources']>
-type Records = ReturnType<ProjectView['currentRecords']>
+type Access = ReturnType<MemoryView['sources']>
+type Records = ReturnType<MemoryView['currentRecords']>
 
 export function latestHumanInput(session: RetrievalSession | undefined) {
   const event = session?.snapshotEvents().findLast(isRetrievalUserEvent)
   return (event as { data?: { id?: string } } | undefined)?.data?.id
 }
 
-export async function learningEvidence(evidence: Evidence, view: ProjectView, records: ReadonlyMap<string, Records[number]>,
-  scope: string, refs: string[], counterRefs: string[]) {
+export async function learningEvidence(evidence: Evidence, view: MemoryView, records: ReadonlyMap<string, Records[number]>,
+  refs: string[], counterRefs: string[]) {
   const access = view.sources()
   const historyAt = evidence.histories(access.histories)
   const publications = new Map(view.value.publications?.map(row => [row.id, row]))
@@ -35,7 +35,7 @@ export async function learningEvidence(evidence: Evidence, view: ProjectView, re
       return
     }
     const origin = historyAt(records.get(ref)?.sourceId ?? ref)
-    if (!origin || origin.source.scope !== scope) throw new Error('学习证据缺失或范围不一致')
+    if (!origin) throw new Error('学习证据缺失')
     if (!origin.valid) throw new Error('学习证据版本变化')
     const id = origin.source.id
     if (!selected.has(id)) selected.set(id, { origin: origin.source, support, messages: [] })
@@ -72,36 +72,28 @@ export function availableSources(access: Access) {
   return new Set([...access.documents.map(row => row.sourceId), ...access.histories.map(row => row.id)])
 }
 
-export function consolidationScope(scopes: ReadonlySet<string>) {
-  const projects = [...scopes].filter(scope => scope !== 'general')
-  return projects.length === 1 ? projects[0]! : 'general'
-}
-
 export function consolidationPlan(value: Binding, access: Access, records: Records, refs: readonly string[]) {
   const available = availableSources(access)
   const entries = new Map(records.map(row => [row.entryId, row]))
   const recorded = new Set(records.map(row => row.sourceId))
   const publications = new Map(value.publications?.map(row => [row.id, row]))
-  const sources = new Map([...(value.sources ?? []), ...(value.histories ?? [])].map(row => [row.id, row]))
-  const roots = new Set<string>(), scopes = new Set<string>(), processed = new Set<string>()
+  const sources = new Map(value.histories?.map(row => [row.id, row]))
+  const roots = new Set<string>(), processed = new Set<string>()
   for (const ref of refs) {
     const entry = entries.get(ref)
     const derived = available.has(ref) && publications.get(ref)
     const original = available.has(ref) && sources.get(ref)
-    if (original && 'automatic' in original && original.automatic && !recorded.has(original.id)) throw new Error('自动会话材料须先登记稳定条目再整理')
+    if (original && original.automatic && !recorded.has(original.id)) throw new Error('自动会话材料须先登记稳定条目再整理')
     if (entry) {
       roots.add(entry.sourceId)
-      scopes.add(entry.scope)
       if (entry.pending) processed.add(entry.entryId)
     } else if (derived) {
       derived.roots.forEach(root => roots.add(root))
-      scopes.add(derived.scope)
     } else if (original) {
       roots.add(original.id)
-      scopes.add(original.scope)
     } else throw new Error('整理引用不存在、未发布、循环或已失效')
   }
-  return { roots, scope: consolidationScope(scopes), processed }
+  return { roots, processed }
 }
 
 export async function verifyConsolidationEvidence(evidence: Evidence, histories: History[], sessionId: string, rootSessionId: string) {

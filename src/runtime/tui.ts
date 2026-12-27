@@ -96,7 +96,7 @@ export function registerTuiCommand(
   const upgradePreviews = new Map<string, { owner: SoulKnowledgeOwner; revision: string | null; preview: string }>()
   ctx.commands.register({
     name: 'prompt-tool',
-    description: '查看状态，管理模块、规则和知识库',
+    description: '查看状态，管理模块、规则和共享记忆',
     input: { hint: 'status | module [ID] | knowledge <JSON> | upgrade <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <ID>] config <ID> [on/off/toggle]' },
     handler: async (invocation): Promise<CommandResult> => {
       const upgradeInput = /^upgrade\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
@@ -112,12 +112,12 @@ export function registerTuiCommand(
           if (candidate.status !== 'ready' || !candidate.files.length) return { kind: 'error', text: JSON.stringify(candidate) }
           const choices = { targetId: request.moduleId, overwrite: true }
           const owner = knowledge?.(), previewKey = JSON.stringify([invocation.agent.id, request.moduleId])
-          if (!owner) throw new Error('升级知识库持久状态不可用')
+          if (!owner) throw new Error('无法读取模块升级所需的记忆状态')
           if (request.action === 'preview') {
             const preview = moduleImportPreview(userModulesDir(), candidate.files, choices)
             if (!('prepared' in preview)) throw new Error('升级候选需要额外选择')
             const current = owner.status(directory)
-            if (current.state === 'unavailable') throw new Error('升级知识库授权不可用：' + current.reason)
+            if (current.state === 'unavailable') throw new Error('模块升级前无法核实记忆授权：' + current.reason)
             upgradePreviews.set(previewKey, { owner, revision: current.binding?.revision ?? null, preview: preview.previewRevision })
             return { kind: 'success', text: JSON.stringify({ ...candidate, files: undefined, expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision, summary: preview.summary }) }
           }
@@ -138,23 +138,26 @@ export function registerTuiCommand(
           const request = JSON.parse(knowledgeInput[1]!) as SoulKnowledgeRequest
           if (!request || typeof request.moduleId !== 'string' || typeof request.action !== 'string') throw new Error('请指定 moduleId 和 action')
           const directory = getModuleDirectory?.(request.moduleId), owner = knowledge?.()
-          if (!directory || !owner) throw new Error('模块或知识库持久状态不可用')
+          if (!directory || !owner) throw new Error('模块或共享记忆持久状态不可用')
           invocation.signal.throwIfAborted()
           const session = invocation.agent.session, sessionId = session.id
           const assertUser = () => {
             invocation.signal.throwIfAborted()
-            if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) throw new Error('仅允许用户在主会话中管理知识库')
+            if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) throw new Error('仅允许用户在主会话中管理共享记忆')
             const sessions = ctx.get('sessions') as { get(id: string): Agent['session'] | undefined } | undefined
-            if (sessions && sessions.get(sessionId) !== session || invocation.agent.session !== session || session.id !== sessionId || knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('会话或模块已变化，请重新预览')
+            if (sessions?.get(sessionId) !== session || invocation.agent.session !== session || session.id !== sessionId || knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('会话或模块已变化，请重新查询')
           }
           assertUser()
-          const result = request.action === 'preview' ? await owner.preview(directory, request, invocation.signal)
-            : request.action === 'confirm' ? await owner.confirm(directory, request, invocation.signal)
-              : request.action === 'status' ? { ...owner.status(directory, sessionId), assistedConsolidation: (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' } }
-                : await owner.manage(directory, request, sessionId, invocation.signal, assertUser)
-          if (!result) throw new Error('action 无效')
+          if (request.action === 'status') {
+            if (Object.keys(request).some(key => key !== 'moduleId' && key !== 'action')) throw new Error('status 只接受 moduleId 和 action')
+            const { binding: _binding, ...summary } = owner.status(directory, sessionId)
+            const assistedConsolidation = (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' }
+            return { kind: 'success', text: JSON.stringify({ ...summary, assistedConsolidation }) }
+          }
+          const result = await owner.manage(directory, request, sessionId, invocation.signal, assertUser)
+          if (result.state !== 'persisted') assertUser()
           return { kind: 'success', text: JSON.stringify(result) }
-        } catch (error) { return { kind: 'error', text: `知识库操作拒绝：${String((error as Error).message)}` } }
+        } catch (error) { return { kind: 'error', text: `共享记忆操作拒绝：${String((error as Error).message)}` } }
       }
       const dataImport = /^data-import\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
       if (dataImport) {
@@ -164,7 +167,7 @@ export function registerTuiCommand(
           const dir = getModuleDirectory?.(request.moduleId)
           if (!dir) throw new Error('未找到模块：' + request.moduleId)
           const owner = knowledge?.()
-          if (knowledge && !owner) throw new Error('知识库持久状态不可用')
+          if (knowledge && !owner) throw new Error('共享记忆持久状态不可用')
           invocation.signal.throwIfAborted()
           const result = await (owner ? owner.importData(dir, request, invocation.signal) : runModuleDataImport(dir, request))
           return { kind: 'success', text: JSON.stringify(result) }
@@ -180,9 +183,9 @@ export function registerTuiCommand(
           `  on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
           '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
-          '  knowledge 的 action 可用 status、preview、confirm、sources、source-preview、source-confirm、project、enable、disable、revoke、learning-list、learning-confirm、learning-withdraw、learning-forget。confirm 用预览的 revision 作为 expectedRevision。\n' +
-          '  主会话用 knowledge 的 legacy-list 分页查看旧账（limit 1–30，下一页传 cursor=nextCursor）。legacy-preview 指定 entryId 和 scope=project|general，legacy-confirm 加上预览返回的 expectedRevision。legacy-revoke 指定同一条目和范围，用列表的 revision 作为 expectedRevision。\n' +
-          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。保留授权。\n' +
+          '  主会话用 knowledge 的 action=status 查看共享记忆。enable、disable 用 status 的 revision 作为 expectedRevision。按模块启用一次，跨项目和会话共享。\n' +
+          '  sources 查看授权，source-preview 传 sessionId 和 seqs，source-confirm 加上预览返回的 expectedRevision。撤权用 revoke。学习用 learning-list、learning-confirm、learning-withdraw、learning-forget。\n' +
+          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。升级不导入旧记忆。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
       const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)
@@ -235,8 +238,9 @@ export function registerTuiCommand(
         const modelsLine = catalogEntries.length > 0
           ? `模型：${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('，')}`
           : '无模型名称（未提供或查询失败）'
-        const knowledgeStatus = moduleDir ? knowledge?.()?.status(moduleDir, invocation.agent.session.id) : undefined
-        return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n知识库\n' + JSON.stringify(knowledgeStatus ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }) }
+        const { state, continuity, entry } = (moduleDir ? knowledge?.()?.status(moduleDir, invocation.agent.session.id) : undefined)
+          ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }
+        return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n共享记忆\n' + JSON.stringify({ state, continuity, entry }) }
       }
       if (tokens[0] === 'config') {
         const { id, action } = parseIdentifierAndAction(

@@ -29,17 +29,19 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
   t.after(() => owner.dispose())
   const signal = new AbortController().signal
-  const binding = { moduleId: 'alice', action: 'preview', root: join(home, 'knowledge'), read: [], write: ['general', 'projects'] }
-  mkdirSync(binding.root)
-  await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
+  const { createLiveSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
+  const current = await createLiveSession(root, { id: 'current' })
+  await owner.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: owner.status(dir, current.id).revision }, current.id, signal, () => {
+    assert.equal(root.sessions.get(current.id), current)
+  })
   for (const sessionId of ['lost', 'kept']) {
     const data = await root.sessionData.create(sessionId, { cwd: home })
     data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
     await data.flush()
     await data.close()
-    for (const action of ['source-preview', 'source-confirm']) {
-      await owner.manage(dir, { moduleId: 'alice', action, sessionId, seqs: [0], scope: 'general', expectedRevision: owner.status(dir).binding.revision }, 'current', signal)
-    }
+    const selection = { moduleId: 'alice', sessionId, seqs: [0] }
+    const { expectedRevision } = await owner.manage(dir, { ...selection, action: 'source-preview' }, current.id, signal)
+    await owner.manage(dir, { ...selection, action: 'source-confirm', expectedRevision }, current.id, signal)
     if (sessionId === 'lost') renameSync(sessions, join(home, 'archived'))
   }
   await owner.withEvidence([{ directory: dir, sessionId: 'current' }], signal, async verify => {

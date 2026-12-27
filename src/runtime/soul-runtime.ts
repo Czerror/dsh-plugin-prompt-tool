@@ -42,7 +42,7 @@ export interface SoulRuntimeHooks {
   readValue(id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined
   attached(id: string, agent: Agent, boundary: number): Promise<void>
   detached(id: string, agent: Agent): void
-  withProject<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
+  withMemory<T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, invoke: () => Promise<T>): Promise<T>
 }
 
 export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds: (id: string) => readonly string[], sessions: () => SessionVariableOwner | undefined, knowledge?: () => SoulKnowledgeOwner | undefined): SoulStateObservation {
@@ -76,9 +76,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (!ids) unavailable.set(agent, ids = new Set())
     if (ids.has(id)) return
     ids.add(id)
-    ctx.logger?.warn?.(`Soul 模块 ${id} 的知识库或项目暂不可用，已跳过相关资料。`)
+    ctx.logger?.warn?.(`Soul 模块 ${id} 的共享记忆暂不可用，已跳过相关资料。`)
   }
-  const withProject = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
+  const withMemory = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
     const owner = knowledge?.()
     signal?.throwIfAborted()
     const skipped = new Set<string>()
@@ -97,7 +97,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       }
       return callback()
     }
-    return owner && scopes.length ? owner.withProject(scopes, signal, consume) : consume()
+    return owner && scopes.length ? owner.withMemory(scopes, signal, consume) : consume()
   }
   let watchOverview: ((owner: SoulKnowledgeOwner | undefined) => void) | undefined
   const starting = new WeakMap<Agent, { fresh: boolean; boundaries: Map<string, number> }>()
@@ -112,7 +112,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const binding = owner.bindingState(dir)
     if (binding === 'unbound') return
     if (binding === 'unavailable') { reportUnavailable(agent, id); return }
-    const { origin, parentSession, cwd, delegationDepth } = agent.session.header
+    const { origin, parentSession, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
     if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
@@ -131,7 +131,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       source(id, parent)
       parentAccess = { ...soulPermissions(parent, id), atDispatch }
     }
-    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd, parentAccess)
+    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, parentAccess)
     source(id, agent)
   }
   ctx.effect(() => ctx.on('subagent/start', ({ id, parentSessionId, local }) => {
@@ -212,7 +212,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     agent => sessionActivityOf(agent)?.latestUserSeq)
   const maintenance = createSoulMaintenanceProvider(ctx, {
     refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal),
-    withProject: (id, agent, signal, callback) => withProject([id], agent, signal, callback),
+    withMemory: (id, agent, signal, callback) => withMemory([id], agent, signal, callback),
     bound: directory => knowledge !== undefined && knowledge()?.bindingState(directory) !== 'unbound',
   })
   ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
@@ -254,14 +254,14 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       },
     }))
   })
-  const legacyAllowed = (dir: string): boolean => {
+  const localLedgerAllowed = (dir: string): boolean => {
     if (!knowledge) return true
     const owner = knowledge()
     return owner?.bindingState(dir) === 'unbound'
   }
   const reminder = createSoulReminder((id, agent) => {
     const dir = source(id, agent as Agent)
-    if (soulPermissions(agent as Agent, id).memory !== 'global' || !legacyAllowed(dir)) throw new Error('当前账本不可用于自动提醒')
+    if (soulPermissions(agent as Agent, id).memory !== 'global' || !localLedgerAllowed(dir)) throw new Error('当前账本不可用于自动提醒')
     return readSoulLedgerProjection(dir)
   })
   const pressure = (dir: string, agent: Agent): SoulPressure | { state: 'disabled' } | { state: 'unknown'; reason: string } => {
@@ -294,8 +294,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (key === 'clock.iso') return new Date().toISOString()
     if (key === 'clock.timeZone') return Intl.DateTimeFormat().resolvedOptions().timeZone
     if (key.startsWith('soul.')) {
-      if (key === 'soul.learning') return legacyAllowed(dir) ? undefined : confirmedLearning(dir, agent).map(row => row.text).join('\n')
-      if (!legacyAllowed(dir) || soulPermissions(agent, id).memory !== 'global') return undefined
+      if (key === 'soul.learning') return localLedgerAllowed(dir) ? undefined : confirmedLearning(dir, agent).map(row => row.text).join('\n')
+      if (!localLedgerAllowed(dir) || soulPermissions(agent, id).memory !== 'global') return undefined
       if (key === 'soul.mark' || key === 'soul.markAt') {
         const mark = readSoulState(dir, agent.session.id, sessionOwner()).mark
         return key === 'soul.mark' ? mark?.text : mark?.recordedAt
@@ -330,7 +330,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return persona ? [skeleton, persona].filter(Boolean).join('\n\n') : skeleton
   }
   const hooks: SoulRuntimeHooks = {
-    withProject,
+    withMemory,
     detached(id, agent) {
       starting.get(agent)?.boundaries.delete(id)
       unavailable.get(agent)?.delete(id)
@@ -360,7 +360,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
     admit: (id: string, agent: Agent, seq?: number) => admit(id, agent, seq),
     assertParticipating: source,
-    renderChanges: (id: string, agent: Agent, signal?: AbortSignal, persona = '') => withProject([id], agent, signal, () => {
+    renderChanges: (id: string, agent: Agent, signal?: AbortSignal, persona = '') => withMemory([id], agent, signal, () => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
       const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
@@ -387,7 +387,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
     render: (id: string, agent: Agent, signal?: AbortSignal, persona = ''): Promise<string> => {
       const dir = source(id, agent, signal), budget = readSelfBudget(dir)
-      return withProject([id], agent, signal, () => {
+      return withMemory([id], agent, signal, () => {
         if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
         const state = readSoulState(dir, agent.session.id, sessionOwner())
         const water = pressure(dir, agent)
@@ -400,7 +400,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
           ...(water.state === 'disabled' ? [] : [water.state === 'known'
             ? `- 上下文水位：${water.guidance}。此为提示，不自动压缩。`
             : `- 上下文水位：未知；${water.reason}`]),
-        ], selfTemplate(dir, id, agent, persona, signal), legacyAllowed(dir) && permissions.memory === 'global', learning)
+        ], selfTemplate(dir, id, agent, persona, signal), learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
         const key = keyOf(id, agent), candidates = [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16)
@@ -419,7 +419,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (!missing.size) return decision
     const turn = turnRecords.get(session)
     try {
-      const refs = await withProject([...missing.keys()], agent, signal, () => {
+      const refs = await withMemory([...missing.keys()], agent, signal, () => {
         const owner = knowledge?.()
         if (!owner) return []
         const result: string[] = []
@@ -495,13 +495,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   return { status: observe, check: async (exec, id, includeUpgrade) => {
     if (!exec.agent) throw new Error('Soul状态缺少实际Agent')
     const agent = exec.agent, dir = source(id, agent), key = keyOf(id, agent)
-    if (includeUpgrade && !legacyAllowed(dir)) throw new Error('受控知识库已接入，模型不能展开完整升级正文；请使用用户升级入口')
+    if (includeUpgrade && !localLedgerAllowed(dir)) throw new Error('模块已有受控记忆，模型不能展开完整升级正文；请使用用户升级入口')
     const diagnostics = readSoulDiagnostics(dir, { index: retrieval.status(agent, id),
       selfRenderedAt: rendered.get(key)?.at, selfDeliveredAt: delivered.get(key),
       maintenance: maintenance.status(id), recovery: recoveryObservationOf(agent) })
     const sessionId = agent.session.id
     const upgrade = includeUpgrade ? await readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
-    if (includeUpgrade && !legacyAllowed(dir)) throw new Error('知识来源授权已变化，不能返回升级正文')
+    if (includeUpgrade && !localLedgerAllowed(dir)) throw new Error('知识来源授权已变化，不能返回升级正文')
     if (source(id, agent, exec.signal) !== dir || agent.session.id !== sessionId) throw new Error('Soul诊断来源或会话已变化')
     return { ...diagnostics, checks: diagnostics.checks.map(check => ({ ...check })),
       upgrade: upgrade.status === 'not-applicable' ? { status: includeUpgrade ? upgrade.status : 'not-requested', expectedRevision: null, conflicts: [], candidate: null, files: [], apply: null } : { status: upgrade.status, expectedRevision: upgrade.expectedRevision, conflicts: upgrade.conflicts,

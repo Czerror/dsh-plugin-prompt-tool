@@ -10,7 +10,7 @@ import { DEFAULT_SELF_BUDGET_BYTES } from '../engine/capabilities/options.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
 
 const SOUL_SELF_SOURCE = 'data/SELF.src.md'
-const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
+const SOUL_SELF_SNAPSHOT = 'data/.soul/overview.md'
 export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
 export const soulContributionTag = revisionOf
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
@@ -29,7 +29,7 @@ function selfIdentity(moduleDir: string, agent: SoulSelfAgent, template?: SoulSe
   const identity = template?.(source) ?? source
   if (!identity.trim()) throw new Error('SELF 缺少固定人设：请填写规则的注入内容或补全 data/SELF.src.md')
   const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
-  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 绑定后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
+  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 共享记忆启用后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
 }
 
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
@@ -147,10 +147,9 @@ export function refreshSoulSelf(moduleDir: string, index: SoulIndexStatus, optio
   })
 }
 
-export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, _index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, allowLegacyLedger = true, learning: readonly { text: string; protected: boolean }[] = []): string {
+export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, _index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, learning: readonly { text: string; protected: boolean }[] = []): string {
   signal?.throwIfAborted()
   let text = selfIdentity(moduleDir, agent, template)
-  if (!allowLegacyLedger) text += '- 旧账本待归类，按授权查阅。\n'
   const core = learning.filter(row => row.protected)
   if (core.length) text += '\n## 已确认核心与锁定偏好\n' + core.map(row => seal(row.text)).join('\n') + '\n'
   if (Buffer.byteLength(text) > validateSelfBudget(budgetBytes)) throw new Error('SELF 动态上下文超预算')

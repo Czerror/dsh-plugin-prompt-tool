@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
-import { basename } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type Llm from '@deepseek-ai/dsh-llm'
@@ -10,6 +9,7 @@ import type { AssistedLimits } from '../host/soul-assisted-budget.ts'
 import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readSoulLedgerProjection } from '../host/soul-ledger.ts'
+import { memoryRoot } from '../host/soul-root.ts'
 import { latestHumanInput } from '../host/soul-writing.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
@@ -176,7 +176,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   }
   const identity = (id: string, agent: Agent) => {
     const directory = source(id, agent), owner = knowledge()
-    if (!owner) throw new Error('知识库持久状态不可用')
+    if (!owner) throw new Error('共享记忆持久状态不可用')
     const access = owner.status(directory, agent.session.id), participant = access.binding?.participants?.findLast(row => row.sessionId === agent.session.id && row.generation === access.binding?.continuity?.generation)
     if (access.state !== 'bound' || !access.binding?.continuity?.enabled || !participant?.rootMessageId) throw new Error('持续记忆未启用或缺少真实根用户回合')
     const key = JSON.stringify([directory, access.binding.assistedIdentity ?? access.binding.moduleIdentity, participant.rootSessionId])
@@ -281,7 +281,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         const jobLimits = limitsOf(directory)
         limits = jobLimits
         const scope = { directory, sessionId: agent.session.id, permissions }
-        const records = await owner.withProject([scope], signal, () => {
+        const records = await owner.withMemory([scope], signal, () => {
           valid()
           return owner.records(directory, scope.sessionId).filter(row => row.pending && (!operations || operations.has(row.operation)))
         })
@@ -365,10 +365,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         failure = '无法监视整理材料及其授权。'
         const checkChange = () => { if (!committing) try { valid() } catch { abort('来源或授权变化') } }
         releases.push(owner.onChange(checkChange))
-        const { root, write } = initial.access.binding!
-        const watcher = watch(root, (_event, filename) => {
-          if (!filename || filename === basename(root) || write.includes(filename.toLowerCase())) checkChange()
-        })
+        const watcher = watch(memoryRoot(directory), checkChange)
         watcher.on('error', () => abort('知识来源监视不可用'))
         releases.push(() => watcher.close())
         failure = '待整理来源或授权已变化，未发送材料。'

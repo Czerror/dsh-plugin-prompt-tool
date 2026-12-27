@@ -1,10 +1,10 @@
-import type { ProjectView } from './soul-project.ts'
+import type { MemoryView } from './soul-memory-view.ts'
 import { revisionOf } from './module-write.ts'
 import { MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
 import type { RetrievalReference } from './module-retrieval.ts'
 
 export type RecallRequest = { action: 'recall'; query: string } | { action: 'resume' } | { action: 'detail'; targetId: string }
-type RecordSource = ReturnType<ProjectView['visible']>[number]
+type RecordSource = ReturnType<MemoryView['visible']>[number]
 type Entry = { id: string; type: string; '概要': string; [field: string]: unknown }
 
 const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
@@ -32,7 +32,7 @@ function compact(row: Entry, bytes: number, detail: boolean) {
   return entry
 }
 
-export function pendingPage(readLedger: ProjectView['ledger'], sessionId: string, ids: string[], consolidationRevision: string, limit = 20, cursor?: string) {
+export function pendingPage(readLedger: MemoryView['ledger'], sessionId: string, ids: string[], consolidationRevision: string, limit = 20, cursor?: string) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('待整理记录 limit 必须为 1–50')
   const page = (offset: number) => offset + '.' + revisionOf(JSON.stringify([sessionId, consolidationRevision, ids, limit, offset]))
   const offset = cursor === undefined ? 0 : Number(cursor.split('.')[0])
@@ -59,7 +59,7 @@ export function pendingPage(readLedger: ProjectView['ledger'], sessionId: string
   return { entries, total: ids.length, consolidationRevision, ...(next < ids.length ? { nextCursor: page(next) } : {}) }
 }
 
-export function recallProject(view: ProjectView, moduleId: string, request: RecallRequest) {
+export function recallMemory(view: MemoryView, moduleId: string, request: RecallRequest) {
   const query = request.action === 'recall' ? request.query.trim().toLowerCase() : undefined
   const targetId = request.action === 'detail' ? request.targetId : undefined
   const records = view.visible()
@@ -77,7 +77,7 @@ export function recallProject(view: ProjectView, moduleId: string, request: Reca
       if (targetId) reference = pointer(records.find(record => record.sourceId === row.sourceId))
       if (learning.length < 3) learning.push({ id: row.id, type: 'learning', layer: row.layer, '概要': row.text })
     }
-    const documents = targetId && learning.length ? [] : view.documents(true)
+    const documents = targetId && learning.length ? [] : view.documents()
     for (const document of documents.toReversed()) {
       const { content, ...source } = document
       if (!matches(document.sourceId, content)) continue
@@ -88,7 +88,7 @@ export function recallProject(view: ProjectView, moduleId: string, request: Reca
   }
   if (targetId) {
     const row = ledger[0] ?? learning[0] ?? publications[0]
-    if (!row) throw new Error('项目记忆不存在或未授权')
+    if (!row) throw new Error('记忆不存在或未授权')
     if (ledger.length) reference = pointer(byId.get(targetId))
     const entry = compact(row, 4096 - size({ reference, entry: {} }), true)
     return { entry, ...(reference ? { reference } : {}) }

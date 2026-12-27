@@ -10,27 +10,27 @@
 - `soul_ledger` 收口：先 `action: list, view: pending` 取稳定 `id`（有 `nextCursor` 则继续）；再 `action: close, targetId: id, outcome: completed/cancelled, reason: 非空依据`，可附 `ref`。promise 仅当前 lead 确认，shelved 原作者或当前 lead 可确认；暂时搁置仍未结。历史项标待核对，不自动视为已完成。
 - `manage_soul`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF实际投递、索引及运行观测。标记时间与实际活动时间分开，不能指定其他会话。
 - `search_sources` 的 `mode: timeline` 按可信时间查已授权账本/会话，可用带时区的 `since/until` 和 `cursor`；未知时间明确标记。普通查询标注精确/归一/近义，原文不改。
-- 旧副本升级由真实用户 `/prompt-tool upgrade` 预览并确认，模型不能代替用户确认或读取已绑定模块的完整升级包；有冲突先处理。升级不等于知识库接入或持续记忆授权。
-- 用 `module_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/02-soul.jsonl`，通用文件工具不能追加账本。
+- 升级旧副本时，由真实用户执行 `/prompt-tool upgrade` 预览并确认，有冲突先处理。模型不能替用户确认。模块已有记忆授权时，模型不能读取完整升级包。升级模块定义不会迁移旧记忆、启用共享记忆或授权读取原文。
+- 用 `module_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/soul-ledger.jsonl`，通用文件工具不能追加账本。
 - `module_manifest` 用 `action: next` 定位首个缺失、类型不符或检查失败的项目。`check` 只检查账本。用户同意后用 `apply` 补齐清单模板。保留已有资料，首次正式记账时创建账本。
 - `manage_variables`（`scope: module`）用 `action: list` 读取全部变量，用 `get` 读取单键。用 `set` 传入 `key` 和字符串 `value`。用 `delete` 删除本模块的键后，读取时回落到全局值。每次写入都将上次返回的 `revisions` 作为 `expectedRevisions`。
 - 计划变化或完成时逐键更新 `plan_step` 和 `plan_at`，只保留当前状态。新会话首轮若 `plan_step` 为空字符串且提供了变量和清单工具，会再次提醒写计划。装配完成后将 `scaffold_done` 设为字符串 `"true"`。用 `manifest` 条件检查清单，不用手写变量替代检查。
-- 会话短状态可用 `manage_variables` 的 `scope: session` 操作 `soul.mark`，或继续用 `manage_soul mark`；两者共用版本、限长和宿主时间戳。session 按真实当前会话隔离，需要官方 storageDomain；不能指定别人的会话。旧 mark 首次合法写自动迁入，旧文件保留。
+- 会话短状态可用 `manage_variables` 的 `scope: session` 操作 `soul.mark`，或继续用 `manage_soul mark`；两者共用版本、限长和宿主时间戳。session 按真实当前会话隔离，需要官方 storageDomain；不能指定别人的会话。
 - SELF骨架支持只读模板占位（plan_step、session.get::soul.mark、runtime.get::soul.open 这类写成双花括号）；缺运行事实不冒充零。session赋值仅由规则动作或工具执行，SELF不执行赋值。
 
 ## 资料归属与回取
 
-- 启用共享记忆后，用 `soul_ledger` 和当前 `moduleId` 跨项目查询获准读取的正式记忆、学习和摘要。按主题用 `action: recall` 和 `query`，最多返回 3 条，共 2 KiB。用户明确要求续做时用 `action: resume`，读取最多 1 KiB 的交接或未结摘要。
+- 启用共享记忆后，用 `soul_ledger` 和当前 `moduleId` 跨项目、跨会话查询获准读取的正式记忆、学习和摘要。按主题用 `action: recall` 和 `query`，最多返回 3 条，共 2 KiB。用户明确要求续做时用 `action: resume`，读取最多 1 KiB 的交接或未结摘要。
 - 查单条用 `action: detail`，将命中的 `id` 填入 `targetId`，最多返回 4 KiB。以上三种查询每轮合计最多 8 KiB。核对出处时，把详情提供的 `reference` 原样交给 `open_reference`。原会话缺失时说明无法核对原文。
 - 身份与固定原则以当前会话投递的 SELF 为准。会话短状态用 `soul.mark`。交接时写一条 `container`，说明进度、成果位置、下一步和接手人。需要更早的交接时用 `soul_ledger` 的 `list` 按 `type: container` 翻页。
-- 事件、收获和问题用 `fact`、`gain`、`loss`。长文、方法和决定依据保留在已授权知识库或原项目，账本只留索引。查阅跨项目记录时核对来源，不自行推广为通用偏好。
+- 事件、收获和问题用 `fact`、`gain`、`loss`。长文、方法和决定依据保留在原出处，账本只留索引。查阅跨项目记录时核对来源，不自行推广为通用偏好。
 - 决定用 `decision`，否决用 `rejection` 并填 `reason`，已知重议条件时填 `revisit`。成果用 `artifact` 并填 `location`。三者都要填 `topic` 和 `ref`。先用 `list` 的 `query` 查主题、出处或位置，避免重复记账。
 - 改变决定或替换成果时，追加同类新记录并填旧条目 `targetId`。明确失效且没有替代时用 `invalidate`，填 `targetId`、`ref` 和失效原因概要。查到 `supersededBy` 或 `invalidatedBy` 时，将该 ID 传给 `list` 的 `targetId` 查后续依据。
 - 先核实否决前提是否改变。按实际权限核对成果原件和版本。`ref` 和 `location` 只提供线索，不授予读取权限。无法核实时说明缺口，不把查无后续记录当作仍然有效。
 
-## 持续记忆的实际操作
+## 共享记忆的实际操作
 
-新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity`。未绑定时请用户在主会话中绑定知识库。已绑定时核对 `knowledge.continuity.enabled`。开关和待整理记录由同一模块的各项目共享。未启用时按 `guidance` 告知用户。旧账由用户逐条授权，仅供主会话查询历史。不得替用户授权或据此补写经历。
+新会话先读有效 SELF，按话题回取证据。资料不足时说明未知。用 `manage_soul action: status` 核对 `knowledge.state` 和 `knowledge.continuity.enabled`。共享记忆默认关闭，只需用户在主会话按模块启用一次。未启用时不自动调用 `recall` 或 `resume`，需要启用时转达 `knowledge.continuity.guidance`。不得替用户授权、回读旧库或导入旧账。用户核对后需要保留的事实只按新记录登记。
 
 子代理默认只看概况及委派范围内的记忆和证据。按「Soul 权限」规则执行获准的操作。学习权限为 `candidate` 时仅提交候选。其他会话自动采集的临时消息不供搜索，正式记忆的证据按引用和授权回取。
 
@@ -42,4 +42,4 @@
 
 按主题用 `consolidate` 提交 `text`，`refs` 至少含一个待整理的 `entryId`，可补充授权来源或已发布摘要。用生成前的 `consolidationRevision` 填 `expectedRevision`。仅 `published` 表示已发布，按 `publication.processed` 和 `remaining` 核对进度。发布后用回执中的新整理版本，重新查询从首页开始。`no-work` 仅表示本批未命中。候选、取消或失败仍待整理。必要时用 `assist` 请求一次预算内辅助整理，新输入优先，排队不代表成功。
 
-学习用 `manage_soul status` 的 `knowledge.learningRevision`。用户授权时，状态工具返回 `knowledge.revision`，用户命令 `/prompt-tool knowledge` 的 `status` 返回 `binding.revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
+学习用 `manage_soul status` 的 `knowledge.learningRevision`。用户启停共享记忆时，`expectedRevision` 取 `/prompt-tool knowledge` 的 `status` 返回的顶层 `revision`。版本冲突先重读来源和状态，不盲目重试旧正文。

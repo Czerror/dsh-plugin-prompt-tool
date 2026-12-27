@@ -30,11 +30,11 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
     name: MODULE_TOOL_NAMES.soulLedger,
     description: [
       '读取、追加或逐项收口目标模块的账本。重要决定、长期反馈、完成事项和保留问题应实际写入，未写入不得声称已记住。作者、时间和受控来源由真实会话提供。',
-      '已绑定时先用 recall 加 query 查同一知识库的正式记忆（最多三条），明确续做用 resume 查最近交接与未结。detail 加 targetId 读取命中 id 的详情，核对出处时将 reference 原样交给 open_reference。三种操作每轮合计 8 KiB。',
+      '共享记忆启用后用 recall 加 query 查同一模块的正式记忆（最多三条），明确续做用 resume 查最近交接与未结。detail 加 targetId 读取命中 id 的详情，核对出处时将 reference 原样交给 open_reference。三种操作每轮合计 8 KiB。',
       'list 默认读取最近的历史记录，query 按主题、概要、出处、理由、重议条件或位置查找，targetId 精确查一条。用 supersededBy 或 invalidatedBy 的 ID 回查取代或失效记录。仅展示已授权记录，未标记不代表仍有效。',
       'view=pending 列出未收口的 promise 和 shelved，包含 open 和 pending-review。各视图保持筛选条件和 limit 不变，将 nextCursor 传给 cursor 翻页。',
       'append 需传 type，text 和概要二选一。ref 填证据出处。只有用户明确指定主导会话并提供依据时才可写入 lead，须附 ref。写入结果中 derived.state=pending 表示已保存、待整理。',
-      'decision 决定、rejection 否决、artifact 成果均需 topic 和 ref。否决需 reason，可填 revisit 重议条件。成果需 location 位置，本工具不核实文件。取代同范围原件时附 targetId。失效用 invalidate，附 targetId、ref 并在概要说明原因。',
+      'decision 决定、rejection 否决、artifact 成果均需 topic 和 ref。否决需 reason，可填 revisit 重议条件。成果需 location 位置，本工具不核实文件。取代获准修订的原件时附 targetId。失效用 invalidate，附 targetId、ref 并在概要说明原因。',
       'close 需传 targetId、outcome（completed 或 cancelled）和非空 reason。只有当前 lead 可写入或收口 promise。shelved 可由原作者或当前 lead 收口。',
     ].join('\n'),
     parameters: {
@@ -67,21 +67,21 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       if (!writing && (permissions.memory === 'none' || !controlled && permissions.memory !== 'global')) throw new Error('未获准读取 Soul 账本')
       if (action === 'recall' || action === 'resume' || action === 'detail') {
         const owner = knowledge?.(), session = exec.agent?.session
-        if (!owner || !controlled || !session) throw new Error('项目记忆需要绑定知识库及真实会话')
+        if (!owner || !session) throw new Error('共享记忆服务或真实会话不可用')
         let request: RecallRequest
         if (action === 'recall' && input.query?.trim() && Buffer.byteLength(input.query) <= 8192) request = { action, query: input.query }
         else if (action === 'detail' && input.targetId && /^[a-f0-9]{64}$/.test(input.targetId)) request = { action, targetId: input.targetId }
         else if (action === 'resume') request = { action }
         else throw new Error('recall 需要非空 query（最多 8 KiB），detail 需要有效 targetId')
-        if (Object.keys(input).some(key => !Object.hasOwn(request, key))) throw new Error('项目记忆读取包含无关字段')
-        return owner.withProject([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
-          if (knowledge?.() !== owner || host.target(exec, moduleId).dir !== target.dir || exec.agent?.session !== session) throw new Error('项目记忆授权已变化')
+        if (Object.keys(input).some(key => !Object.hasOwn(request, key))) throw new Error('共享记忆读取包含无关字段')
+        return owner.withMemory([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
+          if (knowledge?.() !== owner || host.target(exec, moduleId).dir !== target.dir || exec.agent?.session !== session) throw new Error('共享记忆授权已变化')
           verify()
           const result = owner.recall(target.dir, target.id, session.id, request)
           const used = usage.get(session)
           if (used !== undefined) {
             const bytes = used + Buffer.byteLength(JSON.stringify(result))
-            if (bytes > 8192) throw new Error('本轮项目记忆读取已达 8 KiB，请在下一轮继续')
+            if (bytes > 8192) throw new Error('本轮共享记忆读取已达 8 KiB，请在下一轮继续')
             usage.set(session, bytes)
           }
           return result
@@ -127,17 +127,13 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           if (controlled) {
             const session = exec.agent?.session
             if (!session) throw new Error('读取受控账本需要真实会话')
-            return owner.withProject([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
+            return owner.withMemory([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
               verify()
               const allowed = new Set(owner.records(target.dir, session.id).map(row => row.entryId))
-              if (permissions.memory === 'global' && (input.view ?? 'history') === 'history' && session.header.origin !== 'subagent' && !session.header.delegationDepth) {
-                for (const id of owner.legacyIds(target.dir, session.id)) allowed.add(id)
-              }
-              if (!allowed.size) throw new Error('旧账本待归类，无受控账本来源')
               return readSoulLedger(target.dir, input, allowed)
             })
           }
-          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)), exec.agent?.session.id)
+          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)))
         }
         return readSoulLedger(target.dir, input)
       }
