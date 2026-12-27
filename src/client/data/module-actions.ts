@@ -26,15 +26,16 @@ export function createModuleActions(deps: {
   t: PromptToolTranslate
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   changed: () => void
-  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean | undefined>
+  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
 }) {
   const { t } = deps
+  let refreshSequence = 0
   const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
-    let refreshed: boolean | undefined = false
+    const sequence = ++refreshSequence
+    let refreshed = false
     try { refreshed = await deps.refresh(nameChange) } catch {}
-    // 被更新请求取代的响应不能改写共享的列表状态。
-    if (refreshed === undefined) return false
-    publishEnable({ ...enableState, refreshFailed: !refreshed })
+    // 只有模块操作会更新开关状态，页面恢复时的后台读取不参与回执排序。
+    if (sequence === refreshSequence) publishEnable({ ...enableState, refreshFailed: !refreshed })
     return refreshed
   }
   const performWrite = async <T extends PublicationFields>(request: () => Promise<BridgeResult<T>>, refreshAfter: false | (() => Promise<boolean>) = () => refresh()): Promise<ModuleActionResult<T>> => {

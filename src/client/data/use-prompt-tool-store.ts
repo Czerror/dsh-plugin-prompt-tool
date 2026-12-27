@@ -337,15 +337,14 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   const removeModuleCapability = (moduleId: string, id: string) => commitCapability(moduleId, { action: 'remove', capabilityId: id })
   const retryModuleCapability = (moduleId: string) => commitCapability(moduleId)
 
-  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming?: () => boolean): Promise<boolean | undefined> => {
+  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming?: () => boolean): Promise<boolean> => {
     if (nameChange !== undefined) {
       const draft = editorDrafts.rules.get(nameChange.moduleId)
       if (draft !== undefined) { invalidateRules(draft, 'settings'); publishDrafts(nameChange.moduleId) }
     }
     const seq = ++metaSeq
     const result = await bridgeCall(t, 'meta')
-    if (seq !== metaSeq) return undefined
-    if (!result.ok) return false
+    if (seq !== metaSeq || !result.ok) return false
     if (resuming) {
       if (!resuming() || !visible() || !api.isConnected()) return false
       if (!deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)

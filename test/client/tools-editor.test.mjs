@@ -46,13 +46,12 @@ test('旧模块列表响应不能覆盖后一次刷新的成功状态', async co
   const { moduleActions } = owner.getSnapshot()
   const release = Promise.withResolvers()
   const request = globalThis.fetch
-  const delayed = context.mock.method(globalThis, 'fetch', async (...args) => {
+  request.mock.mockImplementationOnce(async (...args) => {
     const response = await request(...args)
     await release.promise
     return response
   })
   const previous = moduleActions.refresh()
-  delayed.mock.restore()
   assert.equal(await moduleActions.refresh(), true)
   release.resolve()
   await previous
