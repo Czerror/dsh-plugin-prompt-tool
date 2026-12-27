@@ -19,7 +19,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
     const disposers = [
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileRead,
-        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。受管资料须在当前会话获授权。绑定知识库后，账本请用 soul_ledger 读取，本工具也不能读取 SELF 诊断快照。文件不会自动注入规则。',
+        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。受管资料须在当前会话获授权。启用共享记忆后，账本请用 soul_ledger 读取；本工具不能读取受控 SELF 快照和私有摘要。文件不会自动注入规则。',
         parameters: { moduleId: MODULE_ID_PARAM, path: PATH_PARAM },
         output: {
           schema: {

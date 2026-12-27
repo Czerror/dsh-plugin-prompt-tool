@@ -144,14 +144,10 @@ export interface BridgeRequestMap {
   paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; expectedModuleId?: string; refreshOnly?: boolean }
   rules: RulesRequest
   moduleVariables: ModuleVariablesRequest
-  soulKnowledge: {
-    expectedModuleId: string
-    sessionId: string
-    action: 'status' | 'bind' | 'project' | 'enable' | 'disable'
-    expectedRevision?: string
-    root?: string
-    projectDirectory?: string
-  }
+  soulKnowledge: (
+    | { action: 'status' }
+    | { action: 'enable' | 'disable'; expectedRevision: string }
+  ) & { expectedModuleId: string; sessionId: string }
   customTools: { customTools?: unknown[]; expectedModuleId?: string; expectedRevision?: string; refreshOnly?: boolean } | undefined
   importModulePackage: BridgeAssetImportRequest
   assetUpload: undefined
@@ -367,16 +363,7 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: ModuleVariablesSnapshot
-  soulKnowledge: {
-    revision: string
-    cwd: string
-    root?: string
-    projects: string[]
-    currentProject?: string
-    enabled: boolean
-    participating: boolean
-    writable: boolean
-  }
+  soulKnowledge: { revision: string; enabled: boolean }
   customTools: { customTools: unknown[]; revision: string } & PublicationFields
   importModulePackage: {
     id?: string

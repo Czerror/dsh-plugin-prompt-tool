@@ -224,7 +224,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   registerManageVariablesTool(root, host, () => variables)
   registerModuleFileTools(root, host, () => owner)
   await root.plugin({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
-    registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
+    registerTuiCommand(scope, () => [], () => ({ available: true, providers: ['fixture'] }), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
   const signal = new AbortController().signal
@@ -245,21 +245,38 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const legacyReference = { kind: 'file', moduleId: 'alice', path: legacyPath, start: 0, end: legacyContent.length, revision: createHash('sha256').update(legacyContent).digest('hex') }
   assert.equal((await legacyCall('open_reference', { reference: legacyReference })).isError, true)
   unmountLegacy()
-  const previewRequest = { moduleId: 'alice', action: 'preview', write: ['general', 'projects'] }
-  const preview = await owner.preview(dir, previewRequest, signal)
-  await owner.confirm(dir, { ...previewRequest, action: 'confirm', expectedRevision: preview.revision }, signal)
-  const manage = async action => owner.manage(dir, { moduleId: 'alice', ...action, expectedRevision: owner.status(dir).binding.revision }, agent.session.id, signal)
-  await manage({ action: 'project', projectDirectory: home })
+  const command = async (request, target = agent) => (await root.commands.execute(target, '/prompt-tool knowledge ' + JSON.stringify({ moduleId: 'alice', ...request }), [], signal)).result
+  const status = async () => {
+    const result = await command({ action: 'status' })
+    assert.equal(result.kind, 'success', result.text)
+    return JSON.parse(result.text)
+  }
+  agent.send(createUserMessage({ content: [{ type: 'text', text: 'OLD HISTORY' }], source: { kind: 'user' } }), 'next-turn', true)
+  await agent.whenIdle()
+  const initial = await status()
+  assert.equal(initial.state, 'unbound')
+  assert.equal(initial.continuity.enabled, false)
+  assert.equal(initial.continuity.nextAction, 'enable')
+  assert.ok(initial.revision)
+  for (const request of [{ action: 'resume' }, { action: 'recall', query: 'OLD HISTORY' }]) {
+    const result = await legacyCall('soul_ledger', request)
+    assert.equal(result.isError, true)
+    assert.equal(result.error.message, initial.continuity.guidance)
+  }
+  assert.equal((await command({ action: 'status', sessionId: 'foreign' })).kind, 'error')
+  assert.equal((await command({ action: 'enable', expectedRevision: initial.revision, projectDirectory: home })).kind, 'error')
+  const enabled = await command({ action: 'enable', expectedRevision: initial.revision })
+  assert.equal(enabled.kind, 'success', enabled.text)
+  assert.equal((await command({ action: 'disable', expectedRevision: initial.revision })).kind, 'error')
+  const manage = action => owner.manage(dir, { moduleId: 'alice', ...action, expectedRevision: owner.status(dir, agent.session.id).revision }, agent.session.id, signal)
   const send = async message => { agent.send(message, 'next-turn', true); await agent.whenIdle(); await owner.observe(dir, agent.session.id) }
-  await send(createUserMessage({ content: [{ type: 'text', text: 'OLD HISTORY' }], source: { kind: 'user' } }))
-  await manage({ action: 'enable' })
   await owner.observe(dir, agent.session.id)
   const maintenance = root.get(SOUL_MAINTENANCE_SERVICE)
   const releaseMaintenance = maintenance.mount(agent.ctx,
     { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 },
     { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
   const idle = activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-maintenance')
-  assert.equal(idle?.status, 'inactive', '已绑定的会话在没有刷新任务时仍应显示维护状态')
+  assert.equal(idle?.status, 'inactive', '已启用记忆的会话在没有刷新任务时仍应显示维护状态')
   assert.equal(idle.navigate.moduleId, 'alice')
   assert.equal(await activities.stop(agent.session.id, idle.id), false)
   releaseMaintenance()
@@ -269,17 +286,21 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const commandAgentHandle = await root.agents.create({ sessionId: 'command-cas', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
   handles.push(commandAgentHandle)
   const commandAgent = commandAgentHandle.agent
-  const command = async (request, target = commandAgent) => (await root.commands.execute(target, '/prompt-tool knowledge ' + JSON.stringify({ moduleId: 'alice', ...request }), [], signal)).result
-  const commandStatus = await command({ action: 'status' }, agent)
-  assert.equal(commandStatus.kind, 'success', JSON.stringify(commandStatus))
-  const commandRevision = JSON.parse(commandStatus.text).binding.revision
+  const active = await status()
+  assert.equal(active.continuity.enabled, true)
+  const storageBinding = owner.status(dir).binding
+  assert.deepEqual(storageBinding.read, [])
+  assert.deepEqual(storageBinding.write, [])
+  assert.equal(storageBinding.projects, undefined)
+  assert.deepEqual(active.binding, { revision: active.revision }, '主会话保留兼容版本，不回传完整授权记录')
+  const commandRevision = active.revision
   assert.equal(owner.status(dir).binding.participants.some(row => row.sessionId === commandAgent.session.id), false)
   let observedCommand, releaseCommand
   const commandObserved = new Promise(resolve => { observedCommand = resolve })
   const commandReleased = new Promise(resolve => { releaseCommand = resolve })
   commandObservation = async () => { observedCommand(); await commandReleased }
   let commandSettled = false
-  const pendingCommand = command({ action: 'project', projectDirectory: home, expectedRevision: commandRevision }).finally(() => { commandSettled = true })
+  const pendingCommand = command({ action: 'disable', expectedRevision: commandRevision }, commandAgent).finally(() => { commandSettled = true })
   let commandStart
   try {
     await Promise.race([commandObserved, pendingCommand.then(() => assert.fail('命令未经过开启后的observe'))])
@@ -287,11 +308,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.ok(commandStart, '持续记忆开启后的真实command/run必须进入observe的会话读取')
     assert.equal(commandSettled, false, '管理命令必须等待前面的观察队列')
   } finally { commandObservation = undefined; releaseCommand() }
-  const commandProject = await pendingCommand
-  assert.equal(commandProject.kind, 'success', JSON.stringify(commandProject))
+  const disabled = await pendingCommand
+  assert.equal(disabled.kind, 'success', disabled.text)
   assert.ok(owner.status(dir).binding.participants.find(row => row.sessionId === commandAgent.session.id).cursor >= commandStart.seq, '新会话观察必须实际持久化')
-  assert.equal((await command({ action: 'enable', expectedRevision: commandRevision })).kind, 'error', '真实命令生命周期后的旧控制版本必须拒绝')
-  const commandEnabled = await command({ action: 'enable', expectedRevision: owner.status(dir).binding.revision })
+  assert.equal((await command({ action: 'enable', expectedRevision: commandRevision }, commandAgent)).kind, 'error', '真实命令生命周期后的旧控制版本必须拒绝')
+  const off = await status()
+  assert.equal(off.continuity.enabled, false)
+  const commandEnabled = await command({ action: 'enable', expectedRevision: off.revision }, commandAgent)
   assert.equal(commandEnabled.kind, 'success', JSON.stringify(commandEnabled))
   const message = createUserMessage({ content: [{ type: 'text', text: 'keep this project decision' }], source: { kind: 'user' } })
   await send(message)
@@ -319,8 +342,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual((await search('PUBLIC ASSISTANT MARKER')).hits, [], '本回合助手输出不能被同回合搜索自召回')
   const dirty = owner.status(dir).binding
   const { revisionOf } = await import('../../src/host/module-write.ts')
-  dirty.histories.push({ id: 'legacy-derived-context', sessionId: agent.session.id, seqs: [injected.seq], versions: [revisionOf(JSON.stringify(injected))], scope: dirty.projects.find(row => row.sessionId === agent.session.id).identity, revoked: false, automatic: true })
-  dirty.histories.push({ id: 'legacy-derived-state', sessionId: agent.session.id, seqs: [derivedState.seq], versions: [revisionOf(JSON.stringify(derivedState))], scope: dirty.projects.find(row => row.sessionId === agent.session.id).identity, revoked: false, automatic: true })
+  dirty.histories.push({ id: 'legacy-derived-context', sessionId: agent.session.id, seqs: [injected.seq], versions: [revisionOf(JSON.stringify(injected))], scope: 'general', revoked: false, automatic: true })
+  dirty.histories.push({ id: 'legacy-derived-state', sessionId: agent.session.id, seqs: [derivedState.seq], versions: [revisionOf(JSON.stringify(derivedState))], scope: 'general', revoked: false, automatic: true })
   dirty.histories.push({ ...dirty.histories.find(row => row.seqs.includes(privateAssistant.seq)), id: 'same-seq-stale-version', seqs: [privateAssistant.seq], versions: ['stale-version'] })
   await bindingsTable.put(bindingId, dirty)
   await send(createUserMessage({ content: [{ type: 'text', text: 'next retrieval turn' }], source: { kind: 'user' } }))
@@ -352,14 +375,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const attachmentInput = createUserMessage({ content: [], source: { kind: 'user' } })
   agent.session.append('user/message', attachmentInput, { surfaceOp: 'append' })
   await owner.observe(dir, agent.session.id)
-  assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === agent.session.id).rootMessageId, attachmentInput.id, '无text真实输入仍推进用户根身份')
+  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId, attachmentInput.id, '无text真实输入仍推进用户根身份')
   await send(message)
-  let fresh = await root.agents.create({ sessionId: 'record-new-main', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
+  let fresh = await root.agents.create({ sessionId: 'record-new-main', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: join(home, 'modules') } })
   handles.push(fresh)
-  fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'new same-project material' }], source: { kind: 'user' } }), 'next-turn', true)
+  fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'new cross-project material' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
   await owner.observe(dir, fresh.agent.session.id)
-  assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === fresh.agent.session.id).scope, owner.status(dir).binding.projects.find(row => row.sessionId === agent.session.id).identity, '新主会话只复用已声明且真实身份相同的项目')
+  assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === fresh.agent.session.id).scope, 'general')
   const call = async (id = 'stable-operation') => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id, name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'project decision' }) }] })).results[0].result
   evidenceObservation = async id => assert.equal(id, agent.session.id, '登记只核实当前会话')
   const first = await call()
@@ -367,6 +390,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(first.isError, false, JSON.stringify(first))
   assert.equal(first.value.persisted, true)
   assert.equal(first.value.reference.rootMessageId, message.id)
+  assert.equal(first.value.reference.scope, 'general')
   let lookupId = 0
   const runLookup = async (args, name = 'soul_ledger', from = agent) => (await root.tools.execute({ agent: from, signal, calls: [{ type: 'tool-call', id: 'lookup-' + ++lookupId, name, arguments: JSON.stringify({ moduleId: 'alice', ...args }) }] })).results[0].result
   const lookup = async (...args) => {
@@ -409,7 +433,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await projectRead(() => {
       assert.equal(owner.records(dir, fresh.agent.session.id)[0].entryId, first.value.reference.entryId)
       assert.equal(owner.learning(dir, fresh.agent.session.id)[0].id, learned.id)
-      assert.deepEqual(owner.sources(dir, fresh.agent.session.id).histories, [])
+      const sources = owner.sources(dir, fresh.agent.session.id)
+      assert.equal(sources.state, 'ready')
+      assert.deepEqual(sources.histories, [])
     })
     evidenceObservation = async id => assert.equal(id, agent.session.id)
     await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id, sessionIds: [agent.session.id] }], signal, async verify => {
@@ -879,7 +905,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).content, publication.text)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 0)
   assert.equal((await consolidate(publication)).state, 'published')
-  const publishedPath = 'data/' + (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).path
+  const publishedPath = 'data/.soul/memory/' + (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).path
+  assert.equal(readFileSync(join(dir, publishedPath), 'utf8'), publication.text)
+  assert.equal((await runLookup({ path: publishedPath }, 'module_read')).isError, true, '共享记忆摘要只能走授权检索')
   assert.equal(modelCalls, callsBeforePublication, '不可用状态查询和直接整理不额外调用模型')
   const denyPublication = permissionsFor(agent, { memory: 'none', evidence: 'none' })
   assert.equal((await runLookup({ action: 'pending' }, 'manage_soul')).isError, true)
@@ -902,17 +930,17 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   } finally { evidenceObservation = undefined; replaceEvidence = false }
   replaceEvidence = true
   const staleRead = (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'stale-publication-read', name: 'module_read', arguments: JSON.stringify({ moduleId: 'alice', path: publishedPath }) }] })).results[0].result
-  assert.equal(staleRead.isError, true, '普通文件工具也刷新持久历史，拒绝失效派生正文')
+  assert.equal(staleRead.isError, true, '普通文件工具不能读取失效派生正文')
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '持久历史重新加载后拒绝旧派生正文')
-  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.length, 0, '已查明的版本冲突不能通过项目投影绕过'))
+  await projectRead(() => assert.equal(owner.sources(dir, fresh.agent.session.id).documents.length, 0, '已查明的版本冲突不能通过共享记忆绕过'))
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
   await projectRead(() => assert.deepEqual(owner.publications(dir, fresh.agent.session.id), [], '重启后仍隔离冲突来源'))
   replaceEvidence = false
   await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => {})
   await projectRead(() => assert.equal(owner.publications(dir, fresh.agent.session.id).at(-1).content, publication.text, '复核恢复后重新可见'))
-  const beforeRevoke = owner.status(dir)
+  const beforeRevoke = owner.status(dir, agent.session.id)
   const revokedControl = owner.control(dir)
   assert.equal(beforeRevoke.binding.histories.find(row => row.id === first.value.reference.sourceId).automatic, true)
   await manage({ action: 'revoke', sourceId: first.value.reference.sourceId })
@@ -923,7 +951,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.notEqual(owner.status(dir).binding.revision, beforeRevoke.binding.revision, '自动历史撤权仍刷新控制版本')
   assert.notEqual(owner.status(dir).learningRevision, beforeRevoke.learningRevision, '撤权使旧学习依赖失效')
   assert.notEqual(owner.status(dir).consolidationRevision, beforeRevoke.consolidationRevision, '撤权使旧整理依赖失效')
-  const staleRevoke = await command({ action: 'enable', expectedRevision: beforeRevoke.binding.revision })
+  const staleRevoke = await command({ action: 'enable', expectedRevision: beforeRevoke.revision })
   assert.equal(staleRevoke.kind, 'error')
   assert.match(staleRevoke.text, /版本冲突/)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '撤权立即停用混合派生正文')
@@ -982,7 +1010,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const inferred = await propose(inference)
   assert.equal(inferred.isError, false, JSON.stringify(inferred))
   assert.equal(inferred.value.learning.state, 'adopted')
-  assert.match(await activeLearning(), /维修承诺结合零件与沟通需求/, '同项目新会话可查有效推断')
+  assert.match(await activeLearning(), /维修承诺结合零件与沟通需求/, '跨目录新会话可查有效推断')
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求/)
   const summary = await call('same-source-summary')
   const repeated = await propose({ ...inference, text: '同源不采纳', refs: [planning.value.reference.entryId, summary.value.reference.entryId] })
@@ -1008,7 +1036,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.doesNotMatch(await activeLearning(), /维修承诺结合零件与沟通需求/, '必要根撤权后停用推断')
   assert.doesNotMatch(await activeLearning(), /使用中文回答|Use detailed answers/, '撤权后立即停止使用')
   assert.match(await activeLearning(), /承诺维修时间前先核实零件交期/)
-  const audit = await manage({ action: 'learning-list' })
+  const audit = await owner.manage(dir, { moduleId: 'alice', action: 'learning-list' }, agent.session.id, signal)
   const withdrawnSource = audit.learning.find(row => row.id === adopted.value.learning.id)
   assert.ok(withdrawnSource.inactiveReason, '来源失效后保留审阅元信息')
   assert.doesNotMatch(withdrawnSource.text, /使用中文回答/, '审计不回放撤权正文')
@@ -1043,7 +1071,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await otherProject.agent.whenIdle()
   await owner.observe(dir, otherProject.agent.session.id)
   assert.equal(owner.status(dir, otherProject.agent.session.id).continuity.participating, true)
-  assert.notEqual(owner.status(dir).binding.participants.find(row => row.sessionId === otherProject.agent.session.id).scope, first.value.reference.scope)
+  assert.equal(owner.status(dir).binding.participants.find(row => row.sessionId === otherProject.agent.session.id).scope, first.value.reference.scope)
   const startCount = Number(overview(otherProject.agent.session.id).value)
   assert.equal(overview(agent.session.id).value, String(startCount))
   const pendingChanges = []
@@ -1072,7 +1100,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   otherRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'soul-self' } }] }], { moduleId: 'alice' }) }])
   const otherContext = { agent: otherProject.agent, scope: scopeOf(otherProject.agent.ctx), signal }
   const otherTools = ToolStep.capture(otherProject.agent.ctx.tools, otherProject.agent)
-  assert.doesNotMatch(JSON.stringify(await otherProject.agent.ctx.systemPrompt.assemble({ ...otherContext, toolStep: otherTools })), /刷新验证仍待运行|交接：下一步核对刷新日志/, '另一项目不能通过SELF读取同根账本交接')
+  assert.doesNotMatch(JSON.stringify(await otherProject.agent.ctx.systemPrompt.assemble({ ...otherContext, toolStep: otherTools })), /刷新验证仍待运行|交接：下一步核对刷新日志/, '未主动查询时，另一会话的 SELF 不自动注入交接')
   assert.doesNotMatch((await deliveryService.renderChanges('alice', otherProject.agent, signal)).text, /刷新验证仍待运行|交接：下一步核对刷新日志/)
   learningRuntime.replace(changeRules)
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'open task baseline' }], source: { kind: 'user' } }), 'next-turn', true)
@@ -1267,6 +1295,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const priorSource = { reference: (await lookup(priorDetail)).reference }
   const restrictParent = permissionsFor(agent, { memory: 'none', evidence: 'none' })
   const restricted = await delegate('restricted')
+  const generalStatus = (await root.commands.execute(restricted, '/prompt-tool module alice status', [], signal)).result
+  assert.equal(generalStatus.kind, 'success')
+  assert.equal(generalStatus.text.includes(priorDetail.targetId), false, '通用状态不能绕过子代理记忆授权')
   let offlineChild
   renameSync(boundRoot, boundRoot + '.offline')
   try { offlineChild = await delegate('offline') }
@@ -1331,7 +1362,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(forcedCandidate.learning.state, 'candidate', '可提交候选不能自动采纳父会话的明确长期反馈')
   assert.equal((await runLookup({ action: 'consolidate', refs: [childResult.value.reference.entryId], text: 'forbidden', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', child)).isError, true)
   assert.equal(childLearning.state, 'candidate', '子任务委派提示不能充当用户长期意见')
-  const childConfirmation = await command({ action: 'learning-confirm', sourceId: childLearning.id, expectedRevision: owner.status(dir).binding.revision }, child)
+  const childConfirmation = await command({ action: 'learning-confirm', sourceId: childLearning.id, expectedRevision: owner.status(dir, child.session.id).revision }, child)
   assert.equal(childConfirmation.kind, 'error')
   assert.equal(owner.status(dir).binding.learning.find(row => row.id === childLearning.id).state, 'candidate')
   const childParticipation = owner.status(dir).binding.participants.findLast(row => row.sessionId === childId)

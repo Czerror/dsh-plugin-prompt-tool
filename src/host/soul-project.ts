@@ -5,7 +5,7 @@ import { revisionOf } from './module-write.ts'
 import type { Binding, History, ProjectState } from './soul-binding.ts'
 import type { createSoulEvidence, SoulAccess } from './soul-evidence.ts'
 import { readLedgerIndex } from './soul-ledger.ts'
-import { identity, readSource } from './soul-root.ts'
+import { assertSourceRoot, identity, memoryRoot, readSource } from './soul-root.ts'
 
 type Source = NonNullable<Binding['sources']>[number]
 type Publication = NonNullable<Binding['publications']>[number]
@@ -51,7 +51,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
     }
     const authorizedRoot = permitted(memory, participant?.grants)
     const evidenceRoot = permitted(evidence, participant?.evidenceGrants ?? participant?.grants)
-    const local = (row: History) => row.sessionId === sessionId && row.scope === (project ?? 'general')
+    const local = (row: History) => row.sessionId === sessionId && (row.scope === 'general' || row.scope === project)
     const allowedSource = (row: History | Source) => 'seqs' in row && row.automatic
       ? local(row) || indexOf(value).recorded.has(row.id)
       : row.scope === 'general' || row.scope === project
@@ -109,7 +109,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
       const row = sourceAt(id)
       return !!row && revisionOf(JSON.stringify(row)) === version
     }
-    const files = (value.sources ?? []).filter(access.authorizedRoot)
+    const files = (value.sources ?? []).filter(access.authorized)
     const byId = new Map(files.map(row => [row.id, row]))
     const loaded = new Map<string, KnowledgeDocument | undefined>()
     const read = (file: Source) => {
@@ -142,10 +142,15 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
         return registered(id, row.rootVersions[index]!) && (!sourceAt(id)?.automatic || hasRecord(id))
       }) || !row.refs.every(validRef)) return
       try {
-        identity(dirname(join(value.root, row.path)))
-        const stat = lstatSync(join(value.root, row.path))
+        const file = 'soul-publication-' + row.id + '.md'
+        const root = row.path === file ? memoryRoot(directory) : value.root
+        if (row.path !== file && row.path !== 'projects/' + file && row.path !== 'general/' + file) return
+        if (row.path !== file) assertSourceRoot(value)
+        const absolute = join(root, row.path)
+        identity(dirname(absolute))
+        const stat = lstatSync(absolute)
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) return
-        const content = readFileSync(join(value.root, row.path), 'utf8')
+        const content = readFileSync(absolute, 'utf8')
         if (revisionOf(content) !== row.version) return
         const document: KnowledgeDocument = { kind: 'knowledge', moduleId: basename(directory), root: revisionOf(JSON.stringify([value.identity, value.moduleIdentity, value.generation ?? null])), path: row.path, scope: row.scope, sourceId: row.id, revision: row.version, content }
         loaded.set(row.id, document)
@@ -201,7 +206,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
       })
     })
     const sources = () => ({
-      state: access.project ? 'ready' : 'pending-classification', documents: documents(), histories: structuredClone(histories()),
+      state: 'ready', documents: documents(), histories: structuredClone(histories()),
     })
     return { value, participant: access.participant, ledger, visible, currentRecords, evidenceRecords, validRef, sourceAt, documents, learning, histories, sources }
   }

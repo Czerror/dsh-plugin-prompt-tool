@@ -29,7 +29,7 @@ function selfIdentity(moduleDir: string, agent: SoulSelfAgent, template?: SoulSe
   const identity = template?.(source) ?? source
   if (!identity.trim()) throw new Error('SELF 缺少固定人设：请填写规则的注入内容或补全 data/SELF.src.md')
   const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
-  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 绑定后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
+  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 本会话：${agent.session.id}\n- 受众：${audience}\n- 共享记忆启用后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
 }
 
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {

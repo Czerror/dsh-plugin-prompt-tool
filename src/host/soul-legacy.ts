@@ -40,7 +40,7 @@ export function manageLegacy(input: unknown, context: {
     return { response: { entries: rows, total: entries.length, revision, ...(offset + limit < entries.length ? { nextCursor: page(offset + limit) } : {}) } }
   }
   const scope = command.scope === 'general' ? 'general' : project
-  if (!scope) throw new Error('请先用 project 为当前主会话选择旧账所属项目')
+  if (!scope || command.scope === 'project' && command.action !== 'legacy-revoke') throw new Error('旧项目授权仅支持在原范围撤销')
   const entry = entries.find(row => row.id === command.entryId)
   if (!entry) throw new Error('旧账条目不存在、内容已变或属于受控来源，请重新列出')
   const grant = legacy.find(row => row.entryId === entry.id && row.scope === scope)

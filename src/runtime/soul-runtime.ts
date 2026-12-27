@@ -76,7 +76,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (!ids) unavailable.set(agent, ids = new Set())
     if (ids.has(id)) return
     ids.add(id)
-    ctx.logger?.warn?.(`Soul 模块 ${id} 的知识库或项目暂不可用，已跳过相关资料。`)
+    ctx.logger?.warn?.(`Soul 模块 ${id} 的共享记忆暂不可用，已跳过相关资料。`)
   }
   const withProject = async <T>(ids: readonly string[], agent: Agent, signal: AbortSignal | undefined, callback: () => T | Promise<T>): Promise<T> => {
     const owner = knowledge?.()
@@ -112,7 +112,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const binding = owner.bindingState(dir)
     if (binding === 'unbound') return
     if (binding === 'unavailable') { reportUnavailable(agent, id); return }
-    const { origin, parentSession, cwd, delegationDepth } = agent.session.header
+    const { origin, parentSession, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
     if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
@@ -131,7 +131,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       source(id, parent)
       parentAccess = { ...soulPermissions(parent, id), atDispatch }
     }
-    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, cwd, parentAccess)
+    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, parentAccess)
     source(id, agent)
   }
   ctx.effect(() => ctx.on('subagent/start', ({ id, parentSessionId, local }) => {
@@ -495,7 +495,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   return { status: observe, check: async (exec, id, includeUpgrade) => {
     if (!exec.agent) throw new Error('Soul状态缺少实际Agent')
     const agent = exec.agent, dir = source(id, agent), key = keyOf(id, agent)
-    if (includeUpgrade && !legacyAllowed(dir)) throw new Error('受控知识库已接入，模型不能展开完整升级正文；请使用用户升级入口')
+    if (includeUpgrade && !legacyAllowed(dir)) throw new Error('模块已有受控记忆，模型不能展开完整升级正文；请使用用户升级入口')
     const diagnostics = readSoulDiagnostics(dir, { index: retrieval.status(agent, id),
       selfRenderedAt: rendered.get(key)?.at, selfDeliveredAt: delivered.get(key),
       maintenance: maintenance.status(id), recovery: recoveryObservationOf(agent) })

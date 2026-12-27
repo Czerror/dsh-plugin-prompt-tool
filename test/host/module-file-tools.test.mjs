@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import Sessions from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -10,7 +12,31 @@ import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 
-test('用户升级与资料导入：预览校验、私有资产和知识库绑定保留、失败回滚', { timeout: 30000 }, async t => {
+async function seedLegacyBinding(storage, dir, root, sessions, read = ['old.md']) {
+  const { definition } = await import('../../src/host/soul-binding.ts')
+  const { canonicalDirectory, directoryKey, revisionOf } = await import('../../src/host/module-write.ts')
+  const { identity } = await import('../../src/host/soul-root.ts')
+  const { createProjectIdentities } = await import('../../src/host/soul-project-identity.ts')
+  const { readSoulLedgerProjection } = await import('../../src/host/soul-ledger.ts')
+  const directory = canonicalDirectory(dir), write = ['general', 'projects']
+  for (const path of write) mkdirSync(join(root, path), { recursive: true })
+  const domain = await storage.open(definition), identities = createProjectIdentities(() => {})
+  try {
+    const projects = []
+    for (const [sessionId, path] of Object.entries(sessions)) projects.push({ sessionId, ...await identities.prepare(path) })
+    const scope = projects[0].identity, path = 'old.md', rootIdentity = identity(root)
+    const id = revisionOf(JSON.stringify([rootIdentity, path]))
+    const version = revisionOf(readFileSync(join(root, path), 'utf8'))
+    const entryId = readSoulLedgerProjection(dir).entries[0].id
+    await domain.table('bindings').put(revisionOf(directoryKey(directory)), {
+      directory, moduleIdentity: identity(directory), root: canonicalDirectory(root), identity: rootIdentity,
+      read, write, revision: revisionOf(randomUUID()), generation: randomUUID(), projects,
+      sources: [{ id, path, scope, version, revoked: false }], legacy: [{ entryId, scope, revoked: false }],
+    })
+  } finally { identities.dispose(); await domain.close() }
+}
+
+test('用户升级与资料导入：预览校验、私有资产和旧授权保留、失败回滚', { timeout: 30000 }, async t => {
   const { Context } = await import('@deepseek-ai/cordis')
   const commands = await import('@deepseek-ai/dsh-commands')
   const storage = await import('@deepseek-ai/dsh-storage')
@@ -70,17 +96,22 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   const events = []
   let bindingTable
   const facility = { open: async spec => { const opened = await ctx.storageDomain.open(spec); if (spec.name === 'prompt_tool_soul_knowledge') bindingTable = opened.table('bindings'); return opened } }
-  let owner = await openSoulKnowledge(facility, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
+  await ctx.plugin(Sessions); await ctx.plugin(MemorySessionDataService)
+  const agent = { id: 'user', session: await createLiveSession(ctx, { id: 'upgrade-user' }) }
+  const signal = new AbortController().signal, project = join(home, 'project'), root = join(home, 'knowledge')
+  mkdirSync(project); mkdirSync(root)
+  writeFileSync(join(root, 'old.md'), 'AUTHORIZED SOURCE')
+  appendSoulLedger(dir, { type: 'fact', text: 'PRE-BINDING' }, { sessionId: agent.session.id, signal })
+  await seedLegacyBinding(ctx.storageDomain, dir, root, { [agent.session.id]: project })
+  const openOwner = () => openSoulKnowledge(facility, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
+  let owner = await openOwner()
   await ctx.plugin(commands.default); ctx.provide('settings', {})
   await ctx.plugin({ name: 'upgrade-command-test', inject: ['commands'], apply(scope) {
     registerTuiCommand(scope, () => [], () => ({}), async () => ({}), target => target === id ? dir : '', undefined, async () => { refreshes++ }, () => owner)
   } })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
   await new Promise(resolve => setImmediate(resolve))
-  const agent = { id: 'user', session: { id: 'upgrade-user', header: {}, snapshotEvents: () => [], append: () => ({}) } }
   const run = async request => (await ctx.commands.execute(agent, '/prompt-tool upgrade ' + JSON.stringify({ moduleId: id, ...request }), [], new AbortController().signal)).result
-  const signal = new AbortController().signal, project = join(home, 'project'), root = join(home, 'knowledge')
-  mkdirSync(project); mkdirSync(root)
   const runImport = async (name, expectedRevision) => {
     const request = { moduleId: id, sourceDirectory: home, paths: [name, 'private.jsonl'], expectedRevision }
     return (await ctx.commands.execute(agent, '/prompt-tool data-import ' + JSON.stringify(request), [], signal)).result
@@ -106,35 +137,26 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
     assert.equal(JSON.parse((await runImport(name, skipped.revision)).text).installed, false)
     assert.deepEqual(owner.status(dir).binding, after.binding)
   }
-  writeFileSync(join(root, 'old.md'), 'AUTHORIZED SOURCE')
-  appendSoulLedger(dir, { type: 'fact', text: 'PRE-BINDING' }, { sessionId: agent.session.id, signal })
-  const binding = { moduleId: id, action: 'preview', root, read: ['old.md'], write: ['general', 'projects'] }
-  await owner.confirm(dir, { ...binding, action: 'confirm', expectedRevision: (await owner.preview(dir, binding, signal)).revision }, signal)
-  const manage = (request, sessionId = agent.session.id) => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir).binding.revision }, sessionId, signal)
-  await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
-  const registerSource = async scope => {
-    const selected = { path: 'old.md', scope }
-    const preview = await manage({ ...selected, action: 'source-preview' })
-    await manage({ ...selected, action: 'source-confirm' })
-    return preview.source.id
-  }
-  await registerSource('project')
+  const manage = (request, sessionId = agent.session.id) => owner.manage(dir, { moduleId: id, ...request, expectedRevision: owner.status(dir, sessionId).revision }, sessionId, signal)
+  await manage({ action: 'enable' })
   events.push({ seq: 0, type: 'user/message', time: Date.now() + 1, data: { id: 'human-1', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期使用中文回答' }] } })
   await owner.observe(dir, agent.session.id, 0)
   const record = await owner.record(dir, agent.session.id, 'record-1', origin => appendSoulLedger(dir, { type: 'fact', text: '长期使用中文回答' }, { sessionId: agent.session.id, signal, origin }), signal)
-  const legacy = async request => {
-    const result = (await ctx.commands.execute(agent, '/prompt-tool knowledge ' + JSON.stringify({ moduleId: id, ...request }), [], signal)).result
-    assert.equal(result.kind, 'success', result.text)
-    return JSON.parse(result.text)
-  }
-  const old = await legacy({ action: 'legacy-list' })
+  const list = (await ctx.commands.execute(agent, '/prompt-tool knowledge ' + JSON.stringify({ moduleId: id, action: 'legacy-list' }), [], signal)).result
+  assert.equal(list.kind, 'success', list.text)
+  const old = JSON.parse(list.text)
   assert.equal(old.total, 1, '受控来源不能按旧账重新授权')
-  const pick = { entryId: old.entries[0].id, scope: 'project' }
-  const proposal = await legacy({ action: 'legacy-preview', ...pick })
-  await legacy({ action: 'legacy-confirm', ...pick, expectedRevision: proposal.expectedRevision })
+  assert.deepEqual(old.entries[0].scopes, ['project'])
   assert.equal((await owner.learn(dir, agent.session.id, { text: '长期使用中文回答', layer: 'expression', basis: 'explicit-long-term', ref: record.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, signal)).state, 'adopted')
   const before = owner.status(dir).binding
   const budgetKey = JSON.stringify([dir, before.moduleIdentity, agent.session.id])
+  renameSync(root, root + '-offline')
+  try {
+    await owner.withProject([{ directory: dir, sessionId: agent.session.id }], signal, () => {
+      assert.equal(owner.learning(dir, agent.session.id)[0].state, 'adopted', '旧外部库离线不阻断正式记忆')
+      assert.deepEqual(owner.sources(dir, agent.session.id).documents, [], '不能回退到旧库目录下未核验的文件')
+    })
+  } finally { renameSync(root + '-offline', root) }
   const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10, sessionTokens: 100, sessionMs: 100, backlogTurns: 2 }
   assert.equal((await owner.assisted.reserve(budgetKey, 'human-1', 10, limits)).state, 'reserved')
   const preview = JSON.parse((await run({ action: 'preview' })).text)
@@ -187,7 +209,7 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.deepEqual(upgradedLegacy.modules, definition.modules)
   assert.equal(upgradedLegacy.moduleConfigs['soul-maintenance'].assistedInputTarget, expectedTarget)
   assert.equal(refreshes, 1)
-  assert.equal(owner.status(dir).state, 'bound', '用户确认升级必须保留知识库绑定')
+  assert.equal(owner.status(dir).state, 'bound', '用户确认升级必须保留旧授权')
   const after = owner.status(dir).binding
   for (const key of ['root', 'identity', 'read', 'write', 'generation', 'sources', 'projects', 'histories', 'continuity', 'participants', 'records', 'publications', 'learning']) assert.deepEqual(after[key], preserved[key], key)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.learning(dir, agent.session.id)))[0].state, 'adopted')
@@ -197,30 +219,24 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal((await owner.assisted.reserve(upgradedBudgetKey, 'human-1', 10, limits)).state, 'deferred', '升级不能重获已消费回合额度')
   await importData('external.md')
   await owner.dispose()
-  owner = await openSoulKnowledge(ctx.storageDomain, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
+  owner = await openOwner()
   assert.equal(owner.status(dir).state, 'bound', '重新打开持久域仍保持绑定')
-  assert.deepEqual([...owner.legacyIds(dir, agent.session.id)], [pick.entryId], '升级、导入、重启后仍保留原有旧账授权')
+  assert.deepEqual([...owner.legacyIds(dir, agent.session.id)], [old.entries[0].id], '升级、导入、重启后仍保留原有旧账授权')
   assert.equal((await owner.assisted.reserve(upgradedBudgetKey, 'human-1', 10, limits)).state, 'deferred')
   assert.equal(readFileSync(join(dir, 'data', 'SELF.src.md'), 'utf8'), 'USER SKELETON')
   assert.equal(readFileSync(join(dir, 'data', 'private.jsonl'), 'utf8'), 'PRIVATE LEDGER')
   assert.equal(readFileSync(join(dir, 'unknown.bin'), 'utf8'), 'CHANGED')
   writeFileSync(join(dir, 'data', 'old.md'), 'INTERNAL SOURCE')
-  const internal = { moduleId: id, action: 'preview', read: ['old.md'], write: ['general', 'projects'] }
-  await owner.confirm(dir, { ...internal, action: 'confirm', expectedRevision: (await owner.preview(dir, internal, signal)).revision }, signal)
-  await manage({ action: 'project', projectDirectory: project }); await manage({ action: 'enable' })
+  writeFileSync(join(dir, 'data', 'shared.md'), 'SHARED SOURCE')
   const other = join(home, 'other-project')
   mkdirSync(other)
-  await manage({ action: 'project', projectDirectory: other }, 'other-session')
-  const restrictSource = async () => {
-    const sources = sessionId => manage({ action: 'sources' }, sessionId).then(result => result.documents.map(row => row.path))
-    assert.deepEqual(await sources('other-session'), ['old.md'])
-    const sourceId = await registerSource('project')
-    assert.deepEqual(await sources('other-session'), [])
-    assert.deepEqual(await sources(agent.session.id), ['old.md'])
-    await manage({ action: 'revoke', sourceId })
-    assert.deepEqual(await sources(agent.session.id), [])
-  }
-  await registerSource('general')
+  await owner.dispose()
+  await seedLegacyBinding(ctx.storageDomain, dir, join(dir, 'data'), { [agent.session.id]: project, 'other-session': other }, ['old.md', 'shared.md'])
+  owner = await openOwner()
+  await manage({ action: 'enable' })
+  const shared = { path: 'shared.md', scope: 'general' }
+  const { source } = await manage({ action: 'source-preview', ...shared })
+  await manage({ action: 'source-confirm', ...shared })
   events.push({ seq: 1, type: 'user/message', time: Date.now() + 1, data: { id: 'human-2', source: { kind: 'user' }, content: [{ type: 'text', text: '今后长期先给结论' }] } })
   await owner.observe(dir, agent.session.id, 1)
   const internalRecord = await owner.record(dir, agent.session.id, 'record-2', origin => appendSoulLedger(dir, { type: 'fact', text: '先给结论' }, { sessionId: agent.session.id, signal, origin }), signal)
@@ -232,13 +248,17 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.notEqual(internalAfter.identity, internalBefore.identity, '模块内根身份随受控目录交换')
   for (const key of ['root', 'read', 'write', 'generation', 'sources', 'projects', 'histories', 'continuity', 'participants', 'records', 'learning']) assert.deepEqual(internalAfter[key], internalBefore[key], key)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents[0].content, 'INTERNAL SOURCE')
-  await restrictSource()
-  await registerSource('general')
+  const sources = sessionId => manage({ action: 'sources' }, sessionId).then(result => result.documents.map(row => row.path))
+  assert.deepEqual(await sources('other-session'), ['shared.md'])
+  await manage({ action: 'revoke', sourceId: source.id })
   await importData('internal.md')
-  await restrictSource()
+  assert.deepEqual(await sources('other-session'), [])
+  await manage({ action: 'revoke', sourceId: internalAfter.sources[0].id })
+  assert.deepEqual(await sources(agent.session.id), [])
   await owner.dispose()
-  owner = await openSoulKnowledge(ctx.storageDomain, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
+  owner = await openOwner()
   assert.equal(owner.status(dir).state, 'bound')
+  assert.deepEqual(await sources(agent.session.id), [], '导入和重启不能恢复已撤销来源')
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.learning(dir, agent.session.id)))[0].state, 'adopted')
   writeFileSync(join(dir, 'assets', 'tools.md'), 'USER CUSTOM TOOLS')
   const conflict = JSON.parse((await run({ action: 'preview' })).text)
@@ -246,6 +266,10 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal(readFileSync(join(dir, 'assets', 'tools.md'), 'utf8'), 'USER CUSTOM TOOLS')
   const learningId = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.learning(dir, agent.session.id)))[0].id
   renameSync(project, project + '-missing')
+  await owner.withProject([{ directory: dir, sessionId: agent.session.id }], signal, () => {
+    assert.equal(owner.learning(dir, agent.session.id)[0].id, learningId, '旧项目目录丢失不能阻断共享记忆')
+    assert.equal(owner.legacyIds(dir, agent.session.id).size, 0, '失去旧目录身份的项目授权不再可用')
+  })
   await manage({ action: 'learning-forget', sourceId: learningId }, 'other-session')
   assert.equal(owner.status(dir).binding.learning.find(row => row.id === learningId).state, 'forgotten', '已共享学习可由另一项目的主会话撤回')
   const forgotten = await Promise.allSettled([manage({ action: 'learning-forget', sourceId: learningId })])
@@ -257,7 +281,7 @@ test('用户升级与资料导入：预览校验、私有资产和知识库绑�
   assert.equal(owner.status(dir).state, 'unavailable', '普通目录替换不能沿用受控升级的身份交接')
 })
 
-test('知识库接入：用户预览确认、部分授权和旧预览拒绝，不改旧资料', async t => {
+test('旧授权兼容：拒绝建库与选项目，保留来源和旧账边界，撤权不改原文', async t => {
   const { Context } = await import('@deepseek-ai/cordis')
   const storage = await import('@deepseek-ai/dsh-storage')
   const json = await import('@deepseek-ai/dsh-storage-json')
@@ -278,6 +302,25 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   await ctx.plugin(domain, { backend: 'json' })
   const events = [{ seq: 1, type: 'user/message', data: { text: 'HISTORY ONE' } }, { seq: 2, type: 'user/message', data: { text: 'HISTORY TWO' } }]
   let onLoad = async () => {}
+  const beta = join(f.root, 'modules', 'beta')
+  mkdirSync(beta)
+  writeFileSync(join(beta, 'module.yml'), 'id: beta\nmodules: []\nrules: []\n')
+  const alias = join(f.root, 'modules', 'BETA')
+  const root = join(existsSync(alias) ? alias : beta, 'data')
+  mkdirSync(root)
+  writeFileSync(join(root, 'old.md'), 'CHANGED')
+  writeFileSync(join(root, 'shared.md'), 'NEW SOURCE')
+  writeFileSync(join(root, 'SELF.src.md'), 'MY SELF')
+  writeFileSync(join(root, '02-soul.jsonl'), 'OLD LEDGER')
+  const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  const ledgerPath = join(f.dir, 'data', '02-soul.jsonl')
+  for (const text of ['FIRST LEGACY', 'SECOND LEGACY']) appendSoulLedger(f.dir, { type: 'fact', text, ref: 'general' }, { sessionId: 'past' })
+  const original = readFileSync(ledgerPath)
+  const projectDirectory = join(f.root, 'project')
+  mkdirSync(projectDirectory)
+  const unrelatedProject = join(f.root, 'unrelated-project')
+  mkdirSync(unrelatedProject)
+  await seedLegacyBinding(ctx.storageDomain, f.dir, root, { 'session-a': projectDirectory, 'other-session': unrelatedProject }, ['old.md', 'shared.md'])
   const owner = await openSoulKnowledge(ctx.storageDomain, async id => {
     const snapshot = await onLoad(id) ?? events
     return { id, snapshotEvents: () => snapshot }
@@ -289,43 +332,28 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
     registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? f.dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
+  await ctx.plugin(Sessions)
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt.default)
   await ctx.plugin(ToolRuntime.default)
   await ctx.plugin(NativeRegistry)
-  const agent = { id: 'user', session: { id: 'session-a', header: {}, snapshotEvents: () => [], append: () => ({}) } }
+  const primary = await createLiveSession(ctx, { id: 'session-a', meta: { cwd: unrelatedProject } })
+  const other = await createLiveSession(ctx, { id: 'other-session', meta: { cwd: projectDirectory } })
+  const agent = { id: 'user', session: other }
   agent.ctx = createScope(ctx, agent).ctx
   assert.ok(ctx.commands.find(agent, 'prompt-tool'), '用户命令必须正式注册')
   const upgrade = (await ctx.commands.execute(agent, '/prompt-tool upgrade ' + JSON.stringify({ moduleId: 'missing', action: 'preview' }), [], new AbortController().signal)).result
   assert.match(upgrade.text, /升级.*模块|模块.*升级/, '升级命令必须走用户专用入口并校验目标')
   const run = async request => (await ctx.commands.execute(agent, '/prompt-tool knowledge ' + JSON.stringify(request), [], new AbortController().signal)).result
-  const beta = join(f.root, 'modules', 'beta')
-  mkdirSync(beta)
-  writeFileSync(join(beta, 'module.yml'), 'id: beta\nmodules: []\nrules: []\n')
-  const alias = join(f.root, 'modules', 'BETA')
-  const root = join(existsSync(alias) ? alias : beta, 'data')
-  mkdirSync(root)
-  writeFileSync(join(root, 'old.md'), 'PRIVATE')
-  writeFileSync(join(root, 'SELF.src.md'), 'MY SELF')
-  writeFileSync(join(root, '02-soul.jsonl'), 'OLD LEDGER')
-  const request = { moduleId: 'alice', action: 'preview', root, read: ['old.md'], write: ['general', 'projects'] }
-  const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
-  const ledgerPath = join(f.dir, 'data', '02-soul.jsonl')
-  for (const text of ['FIRST LEGACY', 'SECOND LEGACY']) appendSoulLedger(f.dir, { type: 'fact', text, ref: 'general' }, { sessionId: 'past' })
-  const original = readFileSync(ledgerPath)
-  assert.equal(owner.status(f.dir).state, 'unbound')
-  const preview = JSON.parse((await run(request)).text)
-  assert.equal(preview.state, 'preview')
-  assert.equal(owner.status(f.dir).state, 'unbound')
-  writeFileSync(join(root, 'old.md'), 'CHANGED')
-  assert.equal((await run({ ...request, action: 'confirm', expectedRevision: preview.revision })).kind, 'error')
-  assert.equal(owner.status(f.dir).state, 'unbound')
-  assert.deepEqual(readdirSync(root).sort(), ['02-soul.jsonl', 'SELF.src.md', 'old.md'])
-  const fresh = JSON.parse((await run(request)).text)
-  assert.equal((await run({ ...request, action: 'confirm', expectedRevision: fresh.revision })).kind, 'success')
   assert.equal(owner.status(f.dir).state, 'bound')
-  assert.equal((await owner.withEvidence([{ directory: f.dir, sessionId: 'session-a' }], undefined, () => owner.sources(f.dir, 'session-a'))).state, 'pending-classification')
+  const currentRevision = () => owner.status(f.dir, agent.session.id).revision
+  const request = { moduleId: 'alice', action: 'preview', root, read: ['old.md'], write: ['general', 'projects'] }
+  for (const removed of [request, { ...request, action: 'confirm', expectedRevision: currentRevision() },
+    { moduleId: 'alice', action: 'bind', expectedRevision: currentRevision() },
+    { moduleId: 'alice', action: 'project', projectDirectory, expectedRevision: currentRevision() }]) {
+    assert.equal((await run(removed)).kind, 'error', removed.action)
+  }
   const host = { target: (exec, id) => resolveModuleToolTarget(exec, join(f.root, 'modules'), () => ['alice', 'beta'], id) }
   registerModuleFileTools(agent.ctx, host, () => owner)
   const { registerSoulLedgerTools } = await import('../../src/runtime/soul-ledger-tools.ts')
@@ -358,7 +386,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   registerManageSoulTool(agent.ctx, host, { status: () => ({}), check: () => { upgradeRead = true; return { upgrade: { files: [{ content: 'PRIVATE UPGRADE' }] } } } }, () => variables, () => owner)
   assert.equal((await call('manage_soul', { action: 'check', includeUpgrade: true })).isError, true, '模型升级预览不能泄露已绑定资料正文')
   assert.equal(upgradeRead, false, '必须在生成含正文升级候选之前拒绝')
-  assert.equal((await call('soul_ledger', { action: 'list' })).isError, true, '绑定后旧账本未归类不能绕过检索')
+  assert.equal((await call('soul_ledger', { action: 'list' })).isError, true, '旧账项目授权不能跨会话泄露')
   assert.equal((await call('module_read', { moduleId: 'beta', path: 'data/old.md' })).isError, true, '未绑定模块也不能绕过其他模块登记的根')
   assert.equal((await call('module_append', { moduleId: 'beta', path: 'data/old.md', content: 'LEAK' })).isError, true)
   assert.deepEqual((await ok('search_sources', { query: 'CHANGED' })).hits, [])
@@ -366,21 +394,17 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.equal(unknown.isError, true)
   assert.match(unknown.content[0].text, /alice/)
   assert.doesNotMatch(unknown.content[0].text, /beta/, '未提供检索的模块不进入候选')
-  const projectDirectory = join(f.root, 'project')
-  mkdirSync(projectDirectory)
-  const currentRevision = () => owner.status(f.dir).binding.revision
+  agent.session = primary
   const knowledge = async (action, args = {}) => {
     const result = await run({ moduleId: 'alice', action, ...args })
     assert.equal(result.kind, 'success', result.text)
     return JSON.parse(result.text)
   }
   assert.equal((await knowledge('status')).continuity?.nextAction, 'enable')
-  const unselected = (await ok('manage_soul', { action: 'status' })).knowledge.continuity
-  assert.equal(unselected.enabled, false)
-  assert.equal(unselected.participating, false)
-  assert.equal(unselected.nextAction, 'enable')
-  assert.equal((await run({ moduleId: 'alice', action: 'project', projectDirectory, expectedRevision: currentRevision() })).kind, 'success')
-  assert.equal((await knowledge('status')).continuity.nextAction, 'enable')
+  const disabled = (await ok('manage_soul', { action: 'status' })).knowledge.continuity
+  assert.equal(disabled.enabled, false)
+  assert.equal(disabled.participating, false)
+  assert.equal(disabled.nextAction, 'enable')
   assert.equal((await run({ moduleId: 'alice', action: 'enable', expectedRevision: currentRevision() })).kind, 'success')
   assert.equal((await knowledge('status')).continuity.participating, true)
   assert.equal(owner.status(f.dir).binding.continuity.enabled, true)
@@ -393,9 +417,6 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   renameSync(projectDirectory + '-original', projectDirectory)
   await owner.withEvidence([{ directory: f.dir, sessionId: 'session-a' }], undefined, () => {})
   assert.throws(assertProjectControl, /变化/, '恢复原目录也不能恢复旧控制凭据')
-  const unrelatedProject = join(f.root, 'unrelated-project')
-  mkdirSync(unrelatedProject)
-  await owner.manage(f.dir, { moduleId: 'alice', action: 'project', projectDirectory: unrelatedProject, expectedRevision: currentRevision() }, 'unrelated-session', new AbortController().signal)
   renameSync(unrelatedProject, unrelatedProject + '-moved')
   await owner.withEvidence([{ directory: f.dir, sessionId: 'session-a' }], undefined, () => {})
   owner.control(f.dir, 'session-a')()
@@ -403,70 +424,63 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.equal((await call('module_read', { path: 'memory.md' })).isError, false, '文件工具按真实会话准备，不受其他项目丢失影响')
   renameSync(unrelatedProject + '-moved', unrelatedProject)
   const select = async selection => {
-    const request = { moduleId: 'alice', action: 'source-preview', scope: 'project', ...selection }
+    const request = { moduleId: 'alice', action: 'source-preview', scope: 'general', ...selection }
     const preview = JSON.parse((await run(request)).text)
     assert.equal(preview.state, 'source-preview')
     assert.equal((await run({ ...request, action: 'source-confirm', expectedRevision: preview.expectedRevision })).kind, 'success')
     return preview.source.id
   }
-  const selected = await select({ path: 'old.md' })
+  const selected = owner.status(f.dir).binding.sources[0].id
+  const previewFile = { moduleId: 'alice', action: 'source-preview', scope: 'general', path: 'shared.md' }
+  assert.equal((await run({ ...previewFile, scope: 'project' })).kind, 'error')
+  assert.equal((await run({ ...previewFile, path: 'old.md' })).kind, 'error', '旧项目文件不能改为通用授权')
   const hit = (await ok('search_sources', { query: 'CHANGED' })).hits[0]
   assert.equal(hit.reference.kind, 'knowledge')
-  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
-  assert.deepEqual((await owner.withEvidence([{ directory: f.dir, sessionId: 'other-session' }], undefined, () => owner.sources(f.dir, 'other-session'))).documents, [], '未绑定其他项目不获得项目资料')
-  agent.session.header.cwd = join(f.root, 'other-cwd')
-  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED', 'cwd变化不改持久项目')
-  const switchProject = async path => {
-    const result = await run({ moduleId: 'alice', action: 'project', projectDirectory: path, expectedRevision: currentRevision() })
-    assert.equal(result.kind, 'success', result.text)
-    return JSON.parse((await run({ moduleId: 'alice', action: 'sources' })).text)
-  }
+  assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED', 'cwd 不改变历史授权')
+  assert.deepEqual((await owner.withEvidence([{ directory: f.dir, sessionId: 'other-session' }], undefined, () => owner.sources(f.dir, 'other-session'))).documents, [], '其他项目不能取得旧项目资料')
   const listOld = () => call('soul_ledger', { action: 'list' })
   const granted = async () => (await ok('soul_ledger', { action: 'list' })).entries.map(row => row.id)
-  assert.equal((await listOld()).isError, true, 'ref 不授予通用权限')
   const page = await knowledge('legacy-list', { limit: 1 })
   const last = await knowledge('legacy-list', { limit: 1, cursor: page.nextCursor })
   assert.equal(page.entries.length, 1)
   assert.equal(last.nextCursor, undefined)
   assert.notEqual(page.entries[0].id, last.entries[0].id)
   const pick = { entryId: page.entries[0].id, scope: 'project' }
-  const proposed = await knowledge('legacy-preview', pick)
-  const confirm = { ...pick, action: 'legacy-confirm', moduleId: 'alice', expectedRevision: proposed.expectedRevision }
-  agent.session.header.origin = 'subagent'
+  assert.deepEqual(page.entries[0].scopes, ['project'])
+  assert.deepEqual(await granted(), [pick.entryId])
+  assert.equal((await ok('soul_ledger', { action: 'list', targetId: last.entries[0].id })).total, 0)
+  assert.deepEqual(await owner.withEvidence([{ directory: f.dir, sessionId: agent.session.id }], undefined, () => owner.records(f.dir, agent.session.id)), [])
+  assert.ok(!JSON.stringify(await ok('manage_soul', { action: 'status' })).includes(pick.entryId), '状态不输出旧账授权表')
+  const globalPick = { entryId: last.entries[0].id, scope: 'general' }
+  assert.equal((await run({ moduleId: 'alice', action: 'legacy-preview', ...pick })).kind, 'error')
+  const proposed = await knowledge('legacy-preview', globalPick)
+  const confirm = { ...globalPick, action: 'legacy-confirm', moduleId: 'alice', expectedRevision: proposed.expectedRevision }
+  agent.session = await createLiveSession(ctx, { id: 'child', meta: { origin: 'subagent' } })
+  assert.equal((await run({ moduleId: 'alice', action: 'legacy-preview', ...globalPick })).kind, 'error')
   assert.equal((await run(confirm)).kind, 'error')
-  delete agent.session.header.origin
-  assert.equal((await run({ ...confirm, scope: 'general' })).kind, 'error')
+  agent.session = primary
+  assert.equal((await run({ ...confirm, scope: 'project' })).kind, 'error')
   assert.equal((await run({ ...confirm, sessionId: agent.session.id })).kind, 'error')
   assert.equal((await call('manage_soul', confirm)).isError, true)
   writeFileSync(ledgerPath, original.toString().replace('FIRST LEGACY', 'ALTERED ROW'))
   assert.equal((await run(confirm)).kind, 'error')
   writeFileSync(ledgerPath, original)
-  assert.equal((await listOld()).isError, true)
-  await knowledge('legacy-confirm', { ...pick, expectedRevision: (await knowledge('legacy-preview', pick)).expectedRevision })
-  assert.deepEqual(await granted(), [pick.entryId])
-  assert.equal((await ok('soul_ledger', { action: 'list', targetId: last.entries[0].id })).total, 0)
-  agent.session.header.delegationDepth = 1
-  assert.equal((await listOld()).isError, true, '旧账的读取授权仅适用于主会话')
-  delete agent.session.header.delegationDepth
-  assert.deepEqual(await owner.withEvidence([{ directory: f.dir, sessionId: agent.session.id }], undefined, () => owner.records(f.dir, agent.session.id)), [])
-  assert.ok(!JSON.stringify(await ok('manage_soul', { action: 'status' })).includes(pick.entryId), '状态不输出旧账授权表')
-  const globalPick = { entryId: last.entries[0].id, scope: 'general' }
-  const proposedGeneral = await knowledge('legacy-preview', globalPick)
-  await switchProject(unrelatedProject)
-  assert.equal((await listOld()).isError, true)
-  assert.equal((await run({ moduleId: 'alice', action: 'legacy-confirm', ...globalPick, expectedRevision: proposedGeneral.expectedRevision })).kind, 'error')
+  agent.session = other
+  assert.equal((await listOld()).isError, true, 'ref 不授予通用权限')
+  assert.equal((await call('open_reference', { reference: hit.reference })).isError, true, '其他主会话不能打开旧项目引用')
+  assert.equal((await run(confirm)).kind, 'error', '不能确认其他主会话的预览')
   await knowledge('legacy-confirm', { ...globalPick, expectedRevision: (await knowledge('legacy-preview', globalPick)).expectedRevision })
   assert.deepEqual(await granted(), [globalPick.entryId])
-  assert.equal((await call('open_reference', { reference: hit.reference })).isError, true, '切换项目即停用旧项目引用')
-  const after = await switchProject(projectDirectory)
+  agent.session = await createLiveSession(ctx, { id: 'delegated', meta: { delegationDepth: 1 } })
+  assert.equal((await listOld()).isError, true, '旧账的读取授权仅适用于主会话')
+  agent.session = primary
   assert.deepEqual(await granted(), [pick.entryId, globalPick.entryId])
   assert.equal((await run({ moduleId: 'alice', action: 'legacy-revoke', ...pick, expectedRevision: page.revision })).kind, 'error')
-  await knowledge('legacy-revoke', { ...pick, expectedRevision: after.revision })
+  await knowledge('legacy-revoke', { ...pick, expectedRevision: currentRevision() })
   assert.deepEqual(await granted(), [globalPick.entryId])
   await knowledge('legacy-revoke', { ...globalPick, expectedRevision: currentRevision() })
   assert.equal((await listOld()).isError, true)
   assert.deepEqual(readFileSync(ledgerPath), original, '逐项授权和撤权不能改动原账本')
-  assert.equal(after.projects.length, 2)
   assert.equal((await ok('open_reference', { reference: hit.reference })).content, 'CHANGED')
   const oldSource = await select({ sessionId: 'old', seqs: [1] })
   const historyHit = (await ok('search_sources', { query: 'HISTORY ONE' })).hits[0]
@@ -476,7 +490,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   try {
     assert.equal((await ok('search_sources', { query: 'HISTORY ONE' })).hits.length, 1, '单份外部资料离线不应阻断其他授权来源')
     assert.equal((await call('open_reference', { reference: hit.reference })).isError, true)
-    const version = (await knowledge('status')).binding.revision
+    const version = (await knowledge('status')).revision
     await knowledge('revoke', { sourceId: temporary, expectedRevision: version })
     assert.deepEqual((await ok('search_sources', { query: 'HISTORY TWO' })).hits, [])
   } finally { renameSync(join(root, 'offline.md'), join(root, 'old.md')) }
@@ -512,13 +526,15 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   assert.equal((await call('open_reference', { reference: hit.reference })).isError, true, '旧引用撤权后立即拒绝')
   assert.deepEqual((await ok('search_sources', { query: 'CHANGED' })).hits, [])
   assert.equal(readFileSync(join(root, 'old.md'), 'utf8'), 'CHANGED')
-  await select({ path: 'old.md' })
-  const beforeRebind = (await ok('search_sources', { query: 'CHANGED' })).hits[0].reference
-  const rebound = JSON.parse((await run(request)).text)
-  assert.equal((await run({ ...request, action: 'confirm', expectedRevision: rebound.revision })).kind, 'success')
-  assert.equal((await run({ moduleId: 'alice', action: 'project', projectDirectory, expectedRevision: currentRevision() })).kind, 'success')
-  await select({ path: 'old.md' })
-  assert.equal((await call('open_reference', { reference: beforeRebind })).isError, true, '同根重绑并重新授权也不复活上一绑定引用')
+  const stale = await knowledge('source-preview', { path: 'shared.md', scope: 'general' })
+  writeFileSync(join(root, 'shared.md'), 'UPDATED SOURCE')
+  assert.equal((await run({ ...previewFile, action: 'source-confirm', expectedRevision: stale.expectedRevision })).kind, 'error')
+  const shared = await select({ path: 'shared.md' })
+  agent.session = other
+  const reference = (await ok('search_sources', { query: 'UPDATED SOURCE' })).hits[0].reference
+  assert.equal((await ok('open_reference', { reference })).content, 'UPDATED SOURCE')
+  await knowledge('revoke', { sourceId: shared, expectedRevision: currentRevision() })
+  assert.equal((await call('open_reference', { reference })).isError, true)
   mkdirSync(join(f.root, 'other'))
   assert.equal(owner.status(join(f.root, 'other')).state, 'unbound')
   assert.equal(readFileSync(join(root, 'old.md'), 'utf8'), 'CHANGED')
@@ -536,8 +552,7 @@ test('知识库接入：用户预览确认、部分授权和旧预览拒绝，�
   renameSync(join(root, 'general-original'), join(root, 'general'))
   mkdirSync(join(root, '.runtime'))
   writeFileSync(join(root, '.runtime', 'snapshot.json'), '{}')
-  assert.equal((await run({ ...request, root: join(root, '.RUNTIME'), read: ['snapshot.json'] })).kind, 'error', '保护目录不能通过大小写或新根绕过白名单')
-  assert.equal((await run({ ...request, read: ['SELF.src.md'] })).kind, 'error')
+  for (const path of ['.RUNTIME/snapshot.json', 'SELF.src.md']) assert.equal((await run({ ...previewFile, path })).kind, 'error')
   renameSync(root, root + '-moved')
   mkdirSync(root)
   assert.equal(owner.status(f.dir).state, 'unavailable')

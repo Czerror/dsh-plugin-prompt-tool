@@ -88,7 +88,7 @@ export function recallProject(view: ProjectView, moduleId: string, request: Reca
   }
   if (targetId) {
     const row = ledger[0] ?? learning[0] ?? publications[0]
-    if (!row) throw new Error('项目记忆不存在或未授权')
+    if (!row) throw new Error('记忆不存在或未授权')
     if (ledger.length) reference = pointer(byId.get(targetId))
     const entry = compact(row, 4096 - size({ reference, entry: {} }), true)
     return { entry, ...(reference ? { reference } : {}) }

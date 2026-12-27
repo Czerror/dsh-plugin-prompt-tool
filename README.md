@@ -42,7 +42,9 @@ dsh --profile web
 
 仅整个 `rules/` 缺失时才自动恢复。优先恢复唯一且有效的交换备份，没有备份时才从 `module.yml` 重建。备份无效或有多份时保留现场。单个文件损坏时先备份，再就地修复。
 
-升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。知识库接入与持续记忆需另行确认。
+升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。
+
+**Soul 共享记忆默认关闭。** 在主会话打开模块的「配置能力 → 记忆账本」，展开「共享记忆」，点「启用共享记忆」。同一模块只需启用一次，跨项目、跨会话保留正式记忆，无需另建知识库。原文访问仍需授权。
 
 [数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
@@ -56,7 +58,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
 - Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition to keep `module.yml` up to date. If the entire `rules/` directory is missing, recovery uses a single valid swap backup first. Multiple or invalid backups stop recovery. Only when no backup exists does recovery use `module.yml`.
 - Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
-- Updates preserve existing modules. User instruction files, knowledge access, and persistent learning require separate authorization. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
+- Updates preserve existing modules. Editing user instructions requires permission. Soul shared memory is off by default. In a main session, choose **Configure capabilities → Memory ledger → Shared memory → Enable shared memory** once per module. Records persist across projects and sessions without a separate knowledge base. Access to original sources still requires authorization. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源
 
