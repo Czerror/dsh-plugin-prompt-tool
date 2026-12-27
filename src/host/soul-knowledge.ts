@@ -26,9 +26,10 @@ interface MemoryScope { directory: string; sessionId: string; permissions?: Soul
 interface EvidenceScope extends MemoryScope { search?: boolean; reference?: boolean; sessionIds?: readonly string[] }
 function continuityStatus(value: ContinuityState) {
   const enabled = value.continuity?.enabled === true
-  const guidance = enabled ? '共享记忆已启用，同一模块跨会话和项目使用获准的正式记忆。'
-    : '共享记忆未启用。用户可在主会话的「配置能力 → 记忆账本」中启用，无需选择目录。'
-  return { enabled, participating: enabled, ...(!enabled ? { nextAction: 'enable' } : {}), guidance }
+  const guidance = enabled ? '正在记录。'
+    : value.continuity ? '记录已暂停，可在「配置能力 → 记忆账本」中恢复。'
+      : '请在主会话启用模块。已开启但尚未记录时，停用后重新启用即可。'
+  return { enabled, participating: enabled, ...(!enabled && value.continuity ? { nextAction: 'enable' } : {}), guidance }
 }
 export interface SoulKnowledgeRequest { moduleId: string; action: 'status' | 'sources' | 'source-preview' | 'source-confirm' | 'revoke' | 'enable' | 'disable' | 'learning-list' | 'learning-confirm' | 'learning-forget' | 'learning-withdraw'; expectedRevision?: string; sourceId?: string; sessionId?: string; seqs?: number[] }
 export interface SoulKnowledgeOwner {
@@ -53,7 +54,7 @@ export interface SoulKnowledgeOwner {
   readEvidence: LoadRetrievalSession
   learn(directory: string, sessionId: string, request: { text: string; layer: string; ref: string; refs?: string[]; assessment?: z.infer<typeof assessment>; expectedRevision: string; basis?: string; previous?: string }, signal: AbortSignal, assertAuthorized?: () => void, permissions?: SoulAccess & { learn: 'candidate' | 'allow' | 'deny' }): Promise<Record<string, unknown>>
   learning(directory: string, sessionId: string, includeInactive?: boolean, confirmedOnly?: boolean): z.infer<typeof learning>[]
-  manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void): Promise<Record<string, unknown>>
+  manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void, activate?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string): void
   observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, parentAccess?: SoulAccess & { atDispatch: boolean }): Promise<void>
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal, permissions?: SoulAccess): Promise<Record<string, unknown> & { reference?: z.infer<typeof recorded> }>
@@ -89,9 +90,18 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   })
   const conflicts = conflictDomain.table('conflicts')
   const controls = new Map<string, { revision: string; token: symbol }>()
-  const saveBinding = async (id: string, value: Binding) => {
+  const saveBinding = async (id: string, value: Binding, activate?: () => void) => {
     const changed = table.get(id)?.revision !== value.revision
     await table.put(id, value)
+    if (activate) {
+      try { activate() }
+      catch (error) {
+        // 同一模块的队列仍被占用，此时只有本次首次授权，尚未发布。
+        try { await table.delete(id) }
+        catch (rollback) { throw new AggregateError([error, rollback], '模块启用失败，首次记录授权未能撤回，请核对记录状态') }
+        throw error
+      }
+    }
     boundModuleIds.add(directoryKey(basename(value.directory)))
     reindex(value)
     const revision = consolidationRevision(value)
@@ -270,7 +280,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     pendingCount(directory) {
       assertActive()
       const value = table.get(revisionOf(key(directory)))
-      if (!value?.continuity?.enabled) return
+      if (!value) return
       assertRoot(directory, value)
       if (!value.records?.length) return 0
       const version = value.revision + ledgerVersion(directory)
@@ -301,7 +311,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       if (value) assertRoot(directory, value, stamp)
       const bindingRevision = value?.revision ?? initialRevision(directory, sessionId)
       const revision = revisionOf(JSON.stringify([stamp, sessionId, bindingRevision]))
-      return { bindingRevision, view: { revision, enabled: value?.continuity?.enabled === true } }
+      return { bindingRevision, view: { revision, initialized: !!value, enabled: value?.continuity?.enabled === true } }
     },
     control(directory, sessionId, permissions) {
       const access = status(directory)
@@ -348,7 +358,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return owner.withEvidence([{ ...scope, permissions }], signal, () => tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted()
         const value = readBinding(directory)
-        if (!value.continuity?.enabled || consolidationRevision(value) !== parsed.expectedRevision) throw new Error('学习版本冲突或持续记忆关闭')
+        if (!value.continuity?.enabled || consolidationRevision(value) !== parsed.expectedRevision) throw new Error('学习版本冲突或记录已暂停')
         const initial = memoryView(directory, sessionId)
         const records = new Map(initial.currentRecords().map(row => [row.entryId, row]))
         const record = records.get(parsed.ref)
@@ -428,7 +438,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         signal.throwIfAborted()
         verify()
         const view = memoryView(directory, sessionId)
-        if (!view.value.continuity?.enabled) throw new Error('持续记忆未启用，请通过 status 查看启用指引')
         const ids = view.visible().filter(row => row.pending).map(row => row.entryId)
         return pendingPage(view.ledger, sessionId, ids, consolidationRevision(view.value), limit, cursor)
       })))
@@ -449,7 +458,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, request.text, request.refs]))
         const prior = value.publications?.find(row => row.id === id)
         const revision = consolidationRevision(value)
-        if (!prior && (!value.continuity?.enabled || revision !== request.expectedRevision)) throw new Error('整理版本冲突或持续记忆已关闭')
+        if (!prior && (!value.continuity?.enabled || revision !== request.expectedRevision)) throw new Error('整理版本冲突或记录已暂停')
         const records = view.currentRecords()
         const progress = (processed: number, version = revision) => permissions?.overview && permissions.memory !== 'none'
           ? { processed, remaining: records.filter(row => row.pending).length - processed, consolidationRevision: version }
@@ -647,7 +656,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       if (local === 'data/.soul/memory' || local.startsWith('data/.soul/memory/')) throw new Error('共享记忆摘要只能通过授权检索读取')
       if (table.get(revisionOf(key(directory))) && (isProtectedDataPath(local) || local === 'data/.soul/overview.md')) throw new Error('账本和 SELF 诊断快照不能经普通文件入口使用')
     },
-    async manage(directory, request, sessionId, signal, assertAuthorized) {
+    async manage(directory, request, sessionId, signal, assertAuthorized, activate) {
       const run = async () => tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted()
         if (!sessionId || request.moduleId !== basename(directory)) throw new Error('记忆来源操作缺少真实会话或模块主语')
@@ -655,8 +664,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const fields = source ? ['sessionId', 'seqs']
           : ['revoke', 'learning-confirm', 'learning-forget', 'learning-withdraw'].includes(request.action) ? ['sourceId'] : []
         if (Object.keys(request).some(field => !['moduleId', 'action', 'expectedRevision', ...fields].includes(field))) throw new Error('记忆请求含未知字段')
-        if (request.action === 'enable' && !table.get(revisionOf(key(directory)))) {
-          if (!assertAuthorized) throw new Error('首次启用共享记忆需要主会话用户授权')
+        if (activate) {
+          if (request.action !== 'enable' || table.get(revisionOf(key(directory)))) throw new Error('模块记录状态已变化，请刷新')
+          if (!assertAuthorized) throw new Error('首次记录需要真实主会话')
           const verify = () => {
             signal.throwIfAborted(); assertActive(); assertAuthorized()
             if (initialRevision(directory, sessionId) !== request.expectedRevision) throw new Error('模块或授权已变化，请刷新')
@@ -668,10 +678,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           verify()
           const root = ensureMemoryRoot(directory), revision = revisionOf(randomUUID())
           await saveBinding(revisionOf(key(directory)), { ...next, directory: canonicalDirectory(directory), moduleIdentity: identity(directory),
-            identity: identity(root), generation: randomUUID(), revision })
+            identity: identity(root), generation: randomUUID(), revision }, () => { verify(); activate() })
           return { state: 'persisted', revision }
         }
         const value = readBinding(directory)
+        if (!value.continuity?.enabled && (source || request.action === 'learning-confirm')) throw new Error(continuityStatus(value).guidance)
         if (request.action === 'learning-list') {
           const view = memoryView(directory, sessionId)
           return { learning: view.learning(true), active: view.learning(), revision: value.revision }

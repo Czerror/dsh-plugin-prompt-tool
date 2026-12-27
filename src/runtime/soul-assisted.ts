@@ -178,7 +178,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
     const directory = source(id, agent), owner = knowledge()
     if (!owner) throw new Error('共享记忆持久状态不可用')
     const access = owner.status(directory, agent.session.id), participant = access.binding?.participants?.findLast(row => row.sessionId === agent.session.id && row.generation === access.binding?.continuity?.generation)
-    if (access.state !== 'bound' || !access.binding?.continuity?.enabled || !participant?.rootMessageId) throw new Error('持续记忆未启用或缺少真实根用户回合')
+    if (!access.continuity?.enabled) throw new Error(access.continuity?.guidance ?? '记忆授权状态不可用')
+    if (access.state !== 'bound' || !access.binding || !participant?.rootMessageId) throw new Error('辅助整理缺少真实根用户回合')
     const key = JSON.stringify([directory, access.binding.assistedIdentity ?? access.binding.moduleIdentity, participant.rootSessionId])
     return { directory, owner, access, participant, key }
   }
@@ -217,7 +218,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
       controller, time: Date.now(), observation,
       backlog: owner.assisted.observeBacklog(key, () => publish(job)),
       showBacklog() {
-        try { return knowledge() === owner && soulPermissions(agent, id).overview && !!owner.pendingCount(directory) }
+        try { return knowledge() === owner && soulPermissions(agent, id).overview && owner.continuityEnabled(directory) && !!owner.pendingCount(directory) }
         catch { return false }
       },
     }

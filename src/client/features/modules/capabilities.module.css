@@ -61,14 +61,8 @@
 .scope label, .fields label { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--pt-muted); }
 .entry summary { font-weight: 500; }
 .entry details[open] .fields { padding-block: 6px; }
-.knowledge { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px 8px; }
-.knowledgeState { font-weight: 500; }
-.knowledgeState:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
-.knowledge button { justify-self: start; min-block-size: 32px; }
-@container declarations (width < 21rem) {
-  .knowledge { padding-inline: 2px; }
-  .knowledge button { justify-self: stretch; }
-}
+.knowledge { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.knowledge button { min-block-size: 32px; }
 .fields { align-items: end; }
 @container declarations (width >= 26rem) {
   .entry, .columns {

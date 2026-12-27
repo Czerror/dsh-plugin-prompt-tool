@@ -31,9 +31,10 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   const signal = new AbortController().signal
   const { createLiveSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
   const current = await createLiveSession(root, { id: 'current' })
+  const { setModuleEnabled } = await import('../../src/host/config-store.ts')
   await owner.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: owner.status(dir, current.id).revision }, current.id, signal, () => {
     assert.equal(root.sessions.get(current.id), current)
-  })
+  }, () => setModuleEnabled(join(home, 'modules'), 'alice', true))
   for (const sessionId of ['lost', 'kept']) {
     const data = await root.sessionData.create(sessionId, { cwd: home })
     data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])

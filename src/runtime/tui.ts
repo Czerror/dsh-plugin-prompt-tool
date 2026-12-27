@@ -183,7 +183,7 @@ export function registerTuiCommand(
           `  on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
           '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
-          '  主会话用 knowledge 的 action=status 查看共享记忆。enable、disable 用 status 的 revision 作为 expectedRevision。按模块启用一次，跨项目和会话共享。\n' +
+          '  主会话启用带记忆账本的模块即授权记录并跨项目、跨会话共享记忆。knowledge 的 action=status 查状态，enable 仅恢复记录，disable 暂停记录但保留查询。后两者用最新 status 的 revision 作为 expectedRevision。\n' +
           '  sources 查看授权，source-preview 传 sessionId 和 seqs，source-confirm 加上预览返回的 expectedRevision。撤权用 revoke。学习用 learning-list、learning-confirm、learning-withdraw、learning-forget。\n' +
           '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。升级不导入旧记忆。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
