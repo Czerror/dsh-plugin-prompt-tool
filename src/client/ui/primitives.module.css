@@ -19,8 +19,8 @@
 .button.icon { flex: none; width: 28px; padding: 0; }
 .button:is(:disabled, [aria-disabled=true]) { cursor: default; opacity: .45; }
 .primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); font-weight: 500; }
-.primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-.primary:active:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 80%, var(--dsw-alias-label-primary-foreground)); }
+.primary:hover:not(:disabled, [aria-disabled=true]) { background: var(--dsw-alias-button-primary-hover); }
+.primary:active:not(:disabled, [aria-disabled=true]) { background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 80%, var(--dsw-alias-label-primary-foreground)); }
 .outline { border: .5px solid var(--dsw-alias-border-l3); }
 :is(.ghost, .outline):hover:not(:disabled, [aria-disabled=true]) { background: var(--dsw-alias-interactive-bg-hover); }
 :is(.ghost, .outline):active:not(:disabled, [aria-disabled=true]) { background: var(--dsw-alias-button-ghost-active-fill); }
@@ -28,15 +28,27 @@
   color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-primary));
   border-color: color-mix(in srgb, currentColor 35%, var(--dsw-alias-border-l2));
 }
-.button[data-danger]:hover:not(:disabled) { border-color: currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }
-.button[data-danger]:active:not(:disabled) { background: color-mix(in srgb, currentColor 15%, transparent); }
+.button[data-danger]:hover:not(:disabled, [aria-disabled=true]) { border-color: currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }
+.button[data-danger]:active:not(:disabled, [aria-disabled=true]) { background: color-mix(in srgb, currentColor 15%, transparent); }
 .button:focus-visible, .switch:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .switch { box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 999px; corner-shape: round; background: transparent; cursor: pointer; }
-.switchTrack { box-sizing: border-box; display: block; flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-border-l3); }
+.switchTrack { box-sizing: border-box; display: block; flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 999px; corner-shape: round; background: transparent; }
+@media (forced-colors: none) {
+  .switch[aria-checked='false'] .switchTrack { outline: 1px solid var(--dsw-alias-label-tertiary); outline-offset: -1px; }
+  @media (hover: hover) {
+    .switch[aria-checked='false']:enabled:hover .switchTrack { background: var(--dsw-alias-interactive-bg-hover); }
+  }
+}
 .switch[aria-checked='true'] .switchTrack { background: var(--dsw-alias-label-secondary); }
+.switch:enabled:active .switchTrack { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -1px; }
 .switch:disabled { cursor: default; opacity: .5; }
-.thumb { display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-switch-thumb); transition: transform 120ms ease; }
+.thumb { display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-label-secondary); transition: transform 120ms ease; }
 .switch[aria-checked='true'] .thumb { background: var(--dsw-alias-bg-layer-1); transform: translateX(16px); }
 @media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
 @media (pointer: coarse) { .button.icon { width: 44px; } .button, .switch { min-width: 44px; min-height: 44px; } }
-@media (forced-colors: active) { .switchTrack { outline: 1px solid ButtonText; } .switch[aria-checked='true'] .switchTrack { background: Highlight; } .thumb, .switch[aria-checked='true'] .thumb { background: ButtonText; } }
+@media (forced-colors: active) {
+  .switchTrack { outline: 1px solid ButtonText; }
+  .switch[aria-checked='true'] .switchTrack { background: Highlight; }
+  .thumb { background: ButtonText; }
+  .switch[aria-checked='true'] .thumb { background: HighlightText; }
+}

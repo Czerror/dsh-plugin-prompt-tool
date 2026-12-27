@@ -200,10 +200,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       }
       return committed
     },
-    onCommitted: async (label) => {
-      if (!await store.moduleActions.refresh()) throw new Error(t('moduleSwitcher.notice.refreshFailed'))
-      store.showNotice('ok', t('moduleSwitcher.notice.imported', { id: label ?? '' }))
-    },
+    refresh: store.moduleActions.refresh,
   })
 
   const deleteModule = async (id: string): Promise<void> => {
