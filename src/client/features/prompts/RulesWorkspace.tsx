@@ -178,7 +178,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const blocked = useSyncExternalStore(store.subscribe, orderBlocked, orderBlocked)
   const sortDisabled = order.busy || modulePending || blocked
   const query = browse.filter.trim().toLowerCase(), view = browse.viewFilter
+  const [settingsExpanded, setSettingsExpanded] = useState<boolean>()
   const changeFilter = (value: string): void => {
+    setSettingsExpanded(undefined)
     browse.filter = value
     browse.publish()
   }
@@ -207,6 +209,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       && module.broken === undefined && module.renderable !== false
       && moduleSettingsLayers(module).has(settingsSelection.layer)) : undefined
   const activeSettings = settingsModule === undefined ? undefined : settingsSelection
+  const settingsOpen = !!activeSettings || (settingsExpanded ?? !!query)
   const moduleSettings = useMemo(() => showList && props.renderModuleSettings
     ? ruleModuleSettings(modules, owners, filter, moduleFilter) : [],
   [showList, props.renderModuleSettings, modules, owners, revision, filter, moduleFilter])
@@ -306,6 +309,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     select(key)
   }
   const clearFilters = (): void => {
+    setSettingsExpanded(undefined)
     browse.filter = ''
     browse.viewFilter = 'all'
     browse.rulesScroll = 0
@@ -690,9 +694,15 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           : create.toolbar}
     </div>}
     {props.beforeCards}
-    {moduleSettings.length > 0 && <section className={css.settingsGroup}>
-      <h3 className={css.groupHeading}>{t('rules.settings')}</h3>
-      <ul className={css.moduleSettingsList}>
+    {moduleSettings.length > 0 && <details className={`${css.settingsGroup} ${ui.foldCard}`} open={settingsOpen}>
+      <summary aria-disabled={!!activeSettings} onClick={event => {
+        event.preventDefault()
+        if (!activeSettings) setSettingsExpanded(!settingsOpen)
+      }}>
+        <IconChevronDownOutlineRegular className={ui.chevron} />{t('rules.settings')}
+        <span>{t('rules.itemCount', { count: moduleSettings.reduce((sum, item) => sum + item.layers.length, 0) })}</span>
+      </summary>
+      {settingsOpen && <ul className={css.moduleSettingsList}>
         {moduleSettings.flatMap(item => item.layers.map(layer => <li key={configIdentityKey({ moduleId: item.moduleId, configId: layer })}>
           <button className={css.ruleChoice} type="button" data-open-module-settings data-overflow-hint=""
             aria-current={activeSettings?.moduleId === item.moduleId && activeSettings.layer === layer || undefined}
@@ -705,8 +715,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             <strong data-hint-text>{item.name}</strong><small>{translateLabel(t, LAYER_LABEL_KEYS, layer)}</small>
           </button>
         </li>))}
-      </ul>
-    </section>}
+      </ul>}
+    </details>}
     </div>
     {!selected && files.length > 0 && <div className={css.ruleDetail}>
       <InstructionCanvas t={t} files={files} activeId={activeFileId} onSelect={openInstruction} onPaneClick={closeRightEditor} />

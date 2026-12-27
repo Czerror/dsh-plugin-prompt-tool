@@ -445,7 +445,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleList > li[data-group-end] { padding-block-end: 3px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .ruleList > li[data-group-start]:not(:first-child) { margin-block-start: 4px; }
 .ruleList > li[role=presentation] { padding: 0; border: 0; background: transparent; overflow-anchor: none; }
-.settingsGroup { min-inline-size: 0; border: 0.5px solid var(--pt-border); border-radius: var(--dsw-radius-sm, 8px); }
+.settingsGroup { flex: none; }
+.settingsGroup > summary[aria-disabled=true] { cursor: default; }
 .groupHeading {
   min-inline-size: 0;
   padding: 4px 9px;
@@ -826,7 +827,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   background: linear-gradient(var(--dsw-alias-interactive-bg-hover) 0 0) var(--pt-section-bg);
 }
 .toolNames > div { padding: 6px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
-.toolNames summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
+:is(.toolNames, .settingsGroup) > summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
 .toolNames > div > button { margin-block-start: 4px; }
 .toolNames[open] :is(button, input) { scroll-margin-block-start: 3rem; }
 @container tool-editor (height < 42rem) {

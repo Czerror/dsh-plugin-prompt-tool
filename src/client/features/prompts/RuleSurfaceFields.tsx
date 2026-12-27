@@ -116,7 +116,7 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
   const count = tools === undefined ? t('rules.surface.notSet')
     : !names(tools) ? t('rules.surface.invalidList')
     : list === 'allow' && !tools.length ? t('rules.surface.emptyAllow')
-    : t('rules.surface.toolCount', { count: tools.length })
+    : t('rules.itemCount', { count: tools.length })
   const summary = useRef<HTMLElement>(null)
   const save = useContext(AutoSaveSelection)
   const [confirm, setConfirm] = useState<'remove' | 'empty'>()
