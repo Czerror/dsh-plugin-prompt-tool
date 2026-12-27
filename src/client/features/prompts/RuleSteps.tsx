@@ -73,7 +73,7 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
       <strong>{t('rules.nodeLibrary')}</strong>
       <Button icon aria-label={t('rules.hideLibrary')} onClick={event => { event.stopPropagation(); onCloseLibrary() }}><IconCloseFillRegular /></Button>
     </header>
-    <SearchInput aria-label={t('rules.librarySearch')} placeholder={t('rules.librarySearch')} value={query} onChange={event => {
+    <SearchInput aria-label={t('rules.librarySearch')} value={query} onChange={event => {
       onBrowse()
       setQuery(event.target.value)
       setSearchBoth(true)

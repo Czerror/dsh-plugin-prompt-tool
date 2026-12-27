@@ -65,7 +65,7 @@ export function CanvasChoiceDialog({ t, id, title, query, onQueryChange, onAccep
       <h2 id={titleId}>{title}</h2>
       <Button icon aria-label={t('choice.close')} onClick={onClose}><IconCloseFillRegular /></Button>
     </header>
-    <SearchInput ref={search} aria-label={t('choice.search')} placeholder={t('choice.search')} value={query}
+    <SearchInput ref={search} aria-label={t('choice.search')} value={query}
       onChange={event => onQueryChange(event.currentTarget.value)} onKeyDown={event => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
         event.preventDefault()
@@ -98,7 +98,7 @@ function ChoiceOptions({ props, t, id, choose }: {
   }
 
   return <>
-    {props.options.length > 8 && <SearchInput aria-label={t('choice.search')} placeholder={t('choice.search')}
+    {props.options.length > 8 && <SearchInput aria-label={t('choice.search')}
       aria-controls={id} value={query} onChange={event => setQuery(event.currentTarget.value)}
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return

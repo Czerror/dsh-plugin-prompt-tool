@@ -28,7 +28,10 @@
 @media (forced-colors: none) {
   .radio input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
 }
-.radio:hover:has(input:enabled:not(:checked)) { background: var(--dsw-alias-interactive-bg-hover); color: var(--pt-text); }
+.radio:has(input:enabled:not(:checked)) {
+  &:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--pt-text); }
+  &:active { background: var(--pt-selected); }
+}
 .radio:has(input:checked) { background: var(--pt-segment); color: var(--pt-text); box-shadow: var(--pt-segment-shadow); font-weight: 600; }
 .radio:has(input:disabled) { color: var(--dsw-alias-label-tertiary); cursor: default; }
 .radio:has(input:focus-visible) { outline: 2px solid var(--pt-focus); outline-offset: 1px; }
@@ -64,9 +67,7 @@
 .dropdown .list p { padding: 8px; margin: 0; color: var(--pt-muted); }
 @media (prefers-reduced-motion: no-preference) {
   .trigger svg { transition: rotate 150ms ease-out; }
-  .dropdown:popover-open { animation: reveal 120ms ease-out; }
 }
-@keyframes reveal { from { opacity: .65; } }
 
 .dialog:modal {
   position: fixed;

@@ -39,6 +39,25 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, sch
   return ids[0]
 }
 
+test('旧模块列表响应不能覆盖后一次刷新的成功状态', async context => {
+  await editorBridge(context)
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  const { moduleActions } = owner.getSnapshot()
+  const release = Promise.withResolvers()
+  const request = globalThis.fetch
+  request.mock.mockImplementationOnce(async (...args) => {
+    const response = await request(...args)
+    await release.promise
+    return response
+  })
+  const previous = moduleActions.refresh()
+  assert.equal(await moduleActions.refresh(), true)
+  release.resolve()
+  await previous
+  assert.equal(moduleActions.getEnableState().refreshFailed, false)
+})
+
 test('排序在旧读取期间收到失效后补读，冲突重读完成前阻止再次提交', async context => {
   const rules = ['alpha', 'beta'].map(id => ({ id, then: [{ id: 'text', kind: 'inject-text', config: { text: id } }] }))
   const id = await editorBridge(context, { definition: { modules: ['rule-engine'], rules } })

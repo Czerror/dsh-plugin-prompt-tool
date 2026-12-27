@@ -5,18 +5,16 @@ import { useAnchoredPopoverStyle } from './anchored-popover.ts'
 import { useDismissOnOutsidePointer } from './outside-pointer.ts'
 import css from './Menu.module.css'
 
-export type MenuEntry = { id: string; label: ReactNode; disabled?: boolean; danger?: boolean }
+export type MenuEntry = { id: string; label: ReactNode; disabled?: boolean }
   | { id: string; type: 'label'; text: string }
 
-export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align = 'start', compact = false, className }: {
+export function Menu({ open, anchor, items, onSelect, onClose, align = 'start', className }: {
   open: boolean
   anchor: ReactNode
   items: readonly MenuEntry[]
-  selectedId?: string
   onSelect: (id: string) => void
   onClose: () => void
   align?: 'start' | 'end'
-  compact?: boolean
   className?: string
 }): ReactNode {
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -31,8 +29,7 @@ export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align
     const previous = focusedItem.current
     if (previous === null || listRef.current?.contains(previous) && !previous.disabled) return
     if (document.activeElement !== document.body && document.activeElement !== previous) return
-    const next = listRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)')
-      ?? listRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    const next = listRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     if (next) next.focus({ preventScroll: true })
     else focusTrigger()
   }, [open, items])
@@ -73,19 +70,17 @@ export function Menu({ open, anchor, items, selectedId, onSelect, onClose, align
   return <span ref={rootRef} className={clsx(css.root, className)} onKeyDown={onKeyDown}>
     {anchor}
     {open && typeof document !== 'undefined' && createPortal(
-      <div ref={listRef} className={clsx(css.list, compact && css.compact)} role="menu"
+      <div ref={listRef} className={css.list} role="menu"
         onFocusCapture={(event) => { if (event.target instanceof HTMLButtonElement) focusedItem.current = event.target }}
         style={position ?? { visibility: 'hidden', left: 0, top: 0 }} onClick={(event) => event.stopPropagation()}>
         {items.map((item) => 'type' in item
           ? <div key={item.id} className={css.label} role="presentation">{item.text}</div>
-          : <button key={item.id} type="button" role={selectedId === undefined ? 'menuitem' : 'menuitemradio'}
-            aria-checked={selectedId === undefined ? undefined : selectedId === item.id}
-            className={clsx(css.item, item.danger && css.danger)} disabled={item.disabled} onClick={() => {
+          : <button key={item.id} type="button" role="menuitem"
+            className={css.item} disabled={item.disabled} onClick={() => {
               focusTrigger()
               onSelect(item.id)
             }}>
             <span className={css.itemLabel}>{item.label}</span>
-            {selectedId === item.id && <span aria-hidden="true">✓</span>}
           </button>)}
       </div>, document.body)}
   </span>

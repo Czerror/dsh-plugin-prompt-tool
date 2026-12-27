@@ -4,6 +4,7 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { IconRefreshOutlineRegular } from '../../ui/icons.tsx'
+import { StatusBar } from '../../ui/StatusBar.tsx'
 import ui from '../../ui/controls.module.css'
 import css from './PromptWorkspace.module.css'
 
@@ -29,6 +30,6 @@ export function WorkspaceFrame(props: {
           : loadingInitial ? <div className={css.surfaceFeedback} role="status" aria-busy="true">{t('app.loading')}</div> : props.children}
       </div>
     </main>
-    {!loadFailed && store.notice !== '' && <p className={css.surfaceNotice} data-kind={store.noticeKind} role="status">{store.notice}</p>}
+    {!loadFailed && store.notice !== '' && <StatusBar kind={store.noticeKind}>{store.notice}</StatusBar>}
   </div>
 }

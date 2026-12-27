@@ -29,10 +29,13 @@ export function createModuleActions(deps: {
   refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
 }) {
   const { t } = deps
+  let refreshSequence = 0
   const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
+    const sequence = ++refreshSequence
     let refreshed = false
     try { refreshed = await deps.refresh(nameChange) } catch {}
-    publishEnable({ ...enableState, refreshFailed: !refreshed })
+    // 只有模块操作会更新开关状态，页面恢复时的后台读取不参与回执排序。
+    if (sequence === refreshSequence) publishEnable({ ...enableState, refreshFailed: !refreshed })
     return refreshed
   }
   const performWrite = async <T extends PublicationFields>(request: () => Promise<BridgeResult<T>>, refreshAfter: false | (() => Promise<boolean>) = () => refresh()): Promise<ModuleActionResult<T>> => {
@@ -89,8 +92,8 @@ export function createModuleActions(deps: {
       await writeEnable({ refreshOnly: true })
     } else if (enableState.refreshFailed) {
       beginEnable()
-      const refreshed = await deps.enqueue(refresh).catch(() => false)
-      finishEnable({ refreshFailed: !refreshed })
+      await deps.enqueue(refresh).catch(() => false)
+      finishEnable({})
     }
   }
   let creating: Promise<ModuleActionResult<{ id: string }>> | undefined

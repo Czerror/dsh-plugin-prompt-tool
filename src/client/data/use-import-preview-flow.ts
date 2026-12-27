@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StConversionReport, StOrderGroupCandidate } from '../../shared/bridge-contract.ts'
 import { MAX_BRIDGE_BODY_BYTES } from '../../shared/bridge-contract.ts'
+import { isWorkbenchModuleId } from '../../shared/module-ids.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ImportChoices, ImportKind } from '../../shared/asset-transfer.ts'
 import type { ImportOrderCandidates, ImportPreviewState } from '../prompt-tool-types.ts'
 import type { PromptToolTranslate } from '../locales.ts'
@@ -33,6 +34,12 @@ async function readImportFiles(files: readonly File[], t: PromptToolTranslate): 
   })))
 }
 
+function targetErrors({ targetId, targetName }: ImportChoices) {
+  const id = targetId !== undefined && !isWorkbenchModuleId(targetId)
+  const name = targetName?.trim() === ''
+  return id || name ? { id, name } : undefined
+}
+
 type ImportFlowPhase = 'idle' | 'reading' | 'confirming' | 'submitting' | 'stale' | 'error' | 'complete'
 export type ImportPreviewOutcome =
   | { kind: 'ready'; sourceDigest?: string; previewRevision?: string; report?: StConversionReport; summary?: AssetSummary }
@@ -46,10 +53,10 @@ export interface ImportCommitResult {
   label?: string
   publication?: { pending: boolean; error?: string }
 }
-interface ImportFlowHandlers {
+export interface ImportFlowHandlers {
   preview: (request: AssetImportRequest) => Promise<ImportPreviewOutcome>
   commit: (preview: ImportPreviewState) => Promise<ImportCommitResult>
-  onCommitted?: (label?: string) => Promise<void> | void
+  refresh: () => Promise<boolean>
   t: PromptToolTranslate
 }
 
@@ -94,8 +101,12 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     if (!alive.current || submitting.current || !files) return
     const seq = ++sequence.current
     ready.current = undefined
-    setPhase('reading')
     setError('')
+    if (targetErrors(selected.current)) {
+      setPhase('confirming')
+      return
+    }
+    setPhase('reading')
     try {
       if (source.current === undefined) {
         const first = files[0]!
@@ -143,8 +154,6 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     const first = files[0]
     if (!first || input.current) return
     input.current = files
-    selected.current = {}
-    setChoices({})
     setSourceName(first.name)
     imageUrl.current = first.type === 'image/png' || /\.png$/i.test(first.name) ? URL.createObjectURL(first) : undefined
     setSourceImage(imageUrl.current)
@@ -159,6 +168,15 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     setChoices(selected.current)
     void inspect()
   }, [inspect])
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      const ok = await api.current.refresh()
+      if (alive.current) setRefreshError(ok ? '' : api.current.t('rules.moduleListRefreshFailed'))
+    } catch (reason) {
+      if (alive.current) setRefreshError(errorMessage(reason))
+    }
+  }, [])
 
   const confirm = useCallback(async (): Promise<void> => {
     const state = ready.current
@@ -177,12 +195,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       }
       setResultLabel(committed.label)
       setPublication(committed.publication)
-      try {
-        await api.current.onCommitted?.(committed.label)
-      } catch (reason) {
-        if (!alive.current) return
-        setRefreshError(errorMessage(reason))
-      }
+      await refresh()
       if (!alive.current) return
       release()
       setPreview(undefined)
@@ -192,7 +205,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
       setError(errorMessage(reason))
       setPhase('error')
     } finally { submitting.current = false }
-  }, [release])
+  }, [refresh, release])
   const cancel = useCallback((): void => {
     if (submitting.current) return
     sequence.current += 1
@@ -202,6 +215,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     setCandidates(undefined)
     setKinds(undefined)
     setError('')
+    selected.current = {}
+    setChoices(selected.current)
     setPhase('idle')
   }, [release])
   const retryPublication = useCallback(async (): Promise<void> => {
@@ -210,20 +225,21 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     try {
       const response = await bridgeCall(api.current.t, 'importModulePackage', importPublicationRequest(resultLabel))
       if (!alive.current) return
-      if (!response.ok) { setRefreshError(response.message ?? ''); return }
-      const next = readPublication(response.value)
-      setPublication(next)
-      if (!next.pending) setRefreshError('')
+      setPublication(response.ok ? readPublication(response.value) : { pending: true, error: response.message })
     } catch (reason) {
-      if (alive.current) setRefreshError(errorMessage(reason))
+      if (alive.current) setPublication({ pending: true, error: errorMessage(reason) })
     } finally { submitting.current = false }
   }, [resultLabel])
   const retryRefresh = useCallback(async (): Promise<void> => {
     if (submitting.current) return
     submitting.current = true
-    try { await api.current.onCommitted?.(resultLabel); if (alive.current) setRefreshError('') }
-    catch (reason) { if (alive.current) setRefreshError(errorMessage(reason)) }
+    try { await refresh() }
     finally { submitting.current = false }
-  }, [resultLabel])
-  return { phase, preview, candidates, kinds, choices, error, sourceName, sourceImage, resultLabel, refreshError, publication, run, updateChoices, chooseGroup: (characterId: string) => updateChoices({ promptOrderCharacterId: characterId }), confirm, cancel, repreview: inspect, retryRefresh, retryPublication }
+  }, [refresh])
+  return {
+    phase, preview, candidates, kinds, choices, targetErrors: targetErrors(choices), error,
+    sourceName, sourceImage, resultLabel, refreshError, publication, run, updateChoices,
+    chooseGroup: (characterId: string) => updateChoices({ promptOrderCharacterId: characterId }),
+    confirm, cancel, repreview: inspect, retryRefresh, retryPublication,
+  }
 }

@@ -78,7 +78,7 @@ export function ToolCatalog(props: ToolLists & {
     <DialogSurface title={title} closeLabel={t('choice.close')} onClose={close}
       initialFocusRef={search} returnFocusRef={button} footer={footer}>
       <div className={css.catalogSearch}>
-        <SearchInput ref={search} aria-label={t('rules.catalog.search')} placeholder={t('rules.catalog.search')}
+        <SearchInput ref={search} aria-label={t('rules.catalog.search')}
           value={query} onChange={event => setQuery(event.currentTarget.value)} />
       </div>
       {!result ? <p role="status">{t('app.loading')}</p> : !result.ok
