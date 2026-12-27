@@ -7,5 +7,78 @@ meta:
   source: manual
 capabilities:
   - use: plugin.presentation
+  - use: plugin.rules
 order: 9
-rules: []
+rules:
+  - id: ptc-arguments
+    name: PTC 调用参数提示（通用与原生）
+    enabled: true
+    then:
+      - id: ptc-arguments
+        kind: assembly
+        target:
+          toolDescriptions:
+            - name: run_code
+              match: Show selected text and images with inspect(...values).
+              text: >-
+                Show selected text and images with inspect(...values).
+                正则含反斜杠时用原始字符串，如 String.raw`\bfn\(`。
+                工具参数须为无损 JSON，省略值为 undefined 的可选字段。
+      - if:
+          tool:
+            name: read
+        then:
+          - id: read
+            kind: assembly
+            target:
+              toolDescriptions:
+                - name: run_code
+                  match: Show selected text and images with inspect(...values).
+                  text: >-
+                    Show selected text and images with inspect(...values).
+                    原生 read.limit 取 1 至 SDK 声明的默认值，按需用 offset 续读。
+      - if:
+          tool:
+            name: grep
+        then:
+          - id: grep
+            kind: assembly
+            target:
+              toolDescriptions:
+                - name: run_code
+                  match: Show selected text and images with inspect(...values).
+                  text: >-
+                    Show selected text and images with inspect(...values).
+                    原生 grep.pattern 传正则字符串。
+
+  - id: ptc-ops-arguments
+    name: PTC 调用参数提示（OPS）
+    enabled: true
+    then:
+      - if:
+          tool:
+            name: ops_inspect_local_file
+        then:
+          - id: ops-inspect-local-file
+            kind: assembly
+            target:
+              toolDescriptions:
+                - name: run_code
+                  match: Show selected text and images with inspect(...values).
+                  text: >-
+                    Show selected text and images with inspect(...values).
+                    OPS 的 ops_inspect_local_file.limit 默认 200 行，文本可取 1–10000 行，
+                    十六进制每页最多 1900 行。按需用 offset 续读。
+      - if:
+          tool:
+            name: ops_grep
+        then:
+          - id: ops-grep
+            kind: assembly
+            target:
+              toolDescriptions:
+                - name: run_code
+                  match: Show selected text and images with inspect(...values).
+                  text: >-
+                    Show selected text and images with inspect(...values).
+                    OPS 的 ops_grep.pattern 传单个 Rust 正则字符串。
