@@ -410,9 +410,18 @@ rules:
           - read
           - write
           - edit
+          - apply_patch
           - glob
           - grep
+          - job_list
+          - job_output
+          - job_kill
           - todo_write
+          - timeline_tree
+          - timeline_tasks
+          - timeline_read
+          - timeline_reply
+          - timeline_pull
           - ask_user_question
           - list_subagent_models
           - subagent
@@ -420,6 +429,10 @@ rules:
           - list_agents
           - send_message
           - wait_agent
+          - team_task_create
+          - team_task_list
+          - team_task_get
+          - team_task_update
           - skill_search
           - skill_load
           - unlock_tools
@@ -447,7 +460,7 @@ rules:
           - ops_status
         discovery:
           kind: tools
-          releaseIdle: true
+          releaseIdle: false
         requireMatch: true
       - if:
           count:
