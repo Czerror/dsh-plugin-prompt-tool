@@ -27,13 +27,6 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
   ],
-  'assets/ledger.md': [
-    'e70ff7df5b77ec6621df18521f0434e42e00959df8ebdb7ebc8314933ea7e14f',
-    '4ba3d9b2bf891d241c6e5feb20280aef9f60f08dc348131f3098425ecf643f38',
-    '61ba3a7e5254fce4531c0c57fae43105ecea44407c3818a4d2221700999c6928',
-    'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
-    '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',
-  ],
 }
 
 const RULE_BASELINES: Record<string, readonly string[]> = {
