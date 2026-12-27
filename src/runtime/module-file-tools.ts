@@ -19,7 +19,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
     const disposers = [
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileRead,
-        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。受管资料须在当前会话获授权。启用共享记忆后，账本请用 soul_ledger 读取；本工具不能读取受控 SELF 快照和私有摘要。文件不会自动注入规则。',
+        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。旧记忆路径已停用。启用共享记忆后，账本请用 soul_ledger 读取；本工具不能读取受控 SELF 快照和私有摘要。文件不会自动注入规则。',
         parameters: { moduleId: MODULE_ID_PARAM, path: PATH_PARAM },
         output: {
           schema: {
@@ -43,22 +43,20 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
             exec.signal?.throwIfAborted()
             if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('模块文件读取来源或会话已变化')
             assertSoulFileAccess(exec.agent, target.id, args.path)
-            owner?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }), sessionId)
+            owner?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
             return readModuleFile(target.dir, args.path)
           }
           if (!owner || owner.bindingState(target.dir) === 'unbound') return read()
           const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, ['memory', 'evidence'])
-          const scope = { directory: target.dir, sessionId: sessionId ?? '', permissions }
-          const authorizedRead = () => { verify(); return read() }
-          const sessionIds = owner.fileEvidence(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
-          return sessionIds.length
-            ? owner.withEvidence([{ ...scope, sessionIds }], exec.signal, authorizedRead)
-            : owner.withProject([scope], exec.signal, authorizedRead)
+          return owner.withMemory([{ directory: target.dir, sessionId: sessionId ?? '', permissions }], exec.signal, () => {
+            verify()
+            return read()
+          })
         },
       })),
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileAppend,
-        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/ 和受管知识资料不能追加。追加账本请用 soul_ledger。操作不修改规则，也不重新装配模块。',
+        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/、旧记忆路径和私有记忆资料不能追加。追加账本请用 soul_ledger。操作不修改规则，也不重新装配模块。',
         parameters: {
           moduleId: MODULE_ID_PARAM,
           path: PATH_PARAM,
@@ -81,7 +79,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
           const target = host.target(exec, args.moduleId)
           if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
           assertSoulFileAccess(exec.agent, target.id, args.path)
-          knowledge?.()?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }), exec.agent?.session.id, true)
+          knowledge?.()?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
           exec.signal?.throwIfAborted()
           let line: string
           if (hasContent) {

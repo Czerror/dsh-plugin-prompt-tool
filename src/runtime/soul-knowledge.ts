@@ -3,7 +3,7 @@ import type { ReadonlySessionData, SessionDataService } from '@deepseek-ai/dsh-s
 import type { RetrievalSession } from '../host/module-retrieval.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { isProtectedDataPath } from '../host/capability-resources.ts'
+import { isProtectedDataPath, isRetiredMemoryPath } from '../host/capability-resources.ts'
 import { permissionFields, soulPermissions } from '../engine/soul-permissions.ts'
 
 export function captureSoulPermissions(agent: Agent | undefined, moduleId: string, fields: readonly (typeof permissionFields)[number][] = permissionFields) {
@@ -19,7 +19,8 @@ export function captureSoulPermissions(agent: Agent | undefined, moduleId: strin
 export function assertSoulFileAccess(agent: Agent | undefined, moduleId: string, path: string) {
   const local = path.replaceAll('\\', '/').toLowerCase()
   if (/^data\/\.soul\/state-[a-f0-9]{64}\.json$/.test(local)) throw new Error('会话标记只能通过当前会话的状态或变量入口访问')
-  if ((isProtectedDataPath(local) || local === 'data/.soul/self.md') && (!agent || soulPermissions(agent, moduleId).memory !== 'global')) {
+  if (isRetiredMemoryPath(local)) throw new Error('旧记忆路径已停用，不能通过模块工具访问')
+  if ((isProtectedDataPath(local) || local === 'data/.soul/overview.md') && (!agent || soulPermissions(agent, moduleId).memory !== 'global')) {
     throw new Error('未获准读取完整账本或 SELF 快照')
   }
 }

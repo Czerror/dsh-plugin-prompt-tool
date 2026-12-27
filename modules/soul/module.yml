@@ -18,7 +18,7 @@ capabilities:
   - use: plugin.retrieval
     with:
       paths:
-        - data/02-soul.jsonl
+        - data/soul-ledger.jsonl
         - data/SELF.src.md
         - data/AGENTS.md
       sessions: []

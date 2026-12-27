@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { packageModulesDir } from '../../src/host/module-dirs.ts'
 import { parse } from 'yaml'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
@@ -583,44 +583,52 @@ test('复制模块保留账本收口与未结事项，副本独立引用和追�
   assert.deepEqual(readSoulLedgerProjection(dir), original)
 })
 
-test('未挂载的旧模块保护两种账本路径，读取和受控追加不创建第二账本', async () => {
+test('新账本独立起步，旧资料不回读、不改写、不经清单或通用导入恢复', async () => {
   const { appendModuleLine } = await import('../../src/host/module-files.ts')
   const { readSoulLedgerProjection, appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
-  const { previewModuleDataImport, applyModuleDataImport } = await import('../../src/host/module-data-import.ts')
-  const id = 'ledger-compat', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
+  const { previewModuleDataImport } = await import('../../src/host/module-data-import.ts')
+  const { runModuleManifest } = await import('../../src/host/module-manifest.ts')
+  const { readSoulSelfSnapshot, refreshSoulSelf } = await import('../../src/host/soul-self.ts')
+  const id = 'ledger-cut', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
   restoreModuleRules(dir)
-  const legacy = '02-墨.jsonl', canonical = '02-soul.jsonl'
-  const oldFile = join(dir, 'data', legacy), newFile = join(dir, 'data', canonical)
-  const row = JSON.stringify({ t: '2026-01-01', by: 'owner', type: 'fact', text: 'original' }) + '\n'
-  mkdirSync(join(dir, 'data'))
-  writeFileSync(oldFile, row)
-  for (const name of [legacy, canonical]) assert.throws(() => appendModuleLine(dir, 'data/' + name, 'outside'))
+  const data = join(dir, 'data'), assets = join(dir, 'assets')
+  mkdirSync(assets)
+  const retired = ['02-soul.jsonl', '02-墨.jsonl', '.soul-ledger-v2.json', '.soul/SELF.md', 'general/note.md', 'projects/p/note.md']
+  for (const path of retired) {
+    mkdirSync(dirname(join(data, path)), { recursive: true })
+    writeFileSync(join(data, path), 'untouched')
+  }
+  const metadata = join(data, '.soul-ledger.json'), ledger = join(data, 'soul-ledger.jsonl')
+  const append = () => appendSoulLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
+  assert.equal(readSoulLedgerProjection(dir).total, 0)
+  assert.equal(existsSync(metadata), false)
+  append()
   assert.equal(readSoulLedgerProjection(dir).total, 1)
-  appendSoulLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
-  assert.equal(readSoulLedgerProjection(dir).total, 2)
-  assert.equal(existsSync(newFile), false)
-  const sourceDirectory = join(home, 'legacy-source')
-  mkdirSync(sourceDirectory)
-  writeFileSync(join(sourceDirectory, legacy), row)
-  const input = { moduleId: id, sourceDirectory, paths: [legacy] }
-  assert.throws(() => previewModuleDataImport(dir, input))
-  writeFileSync(newFile, row)
-  assert.throws(() => readSoulLedgerProjection(dir))
-  assert.throws(() => appendSoulLedger(dir, { type: 'fact', text: 'refused' }, { sessionId: 'owner' }))
-  assert.equal(readFileSync(newFile, 'utf8'), row)
-  const target = fixture('ledger-target', source('ledger-target', { modules: undefined, capabilities: [{ use: 'plugin.soul-ledger' }] }))
-  restoreModuleRules(target)
-  for (const name of [legacy, canonical]) {
+  const saved = readFileSync(ledger, 'utf8')
+  assert.equal(JSON.parse(saved)['概要'], 'new')
+  assert.equal(readSoulSelfSnapshot(dir).revision, null)
+  const snapshot = refreshSoulSelf(dir, { state: 'ready' }, { expectedRevision: null })
+  assert.equal(readSoulSelfSnapshot(dir).revision, snapshot.revision)
+  for (const path of retired) {
+    writeFileSync(join(assets, 'manifest.yml'), JSON.stringify({ checks: [{ path: 'data/' + path, kind: 'file' }] }))
+    assert.throws(() => runModuleManifest(dir, 'check'))
+    assert.equal(readFileSync(join(data, path), 'utf8'), 'untouched')
+  }
+  for (const path of [...retired, 'soul-ledger.jsonl', '.soul-ledger.json', '.soul/overview.md']) {
+    assert.throws(() => appendModuleLine(dir, 'data/' + path, 'outside'))
+    assert.throws(() => previewModuleDataImport(dir, { moduleId: id, sourceDirectory: data, paths: [path] }))
     assert.throws(() => moduleImportPreview(moduleRoot, [
       { path: 'module.yml', content: JSON.stringify(source('nested-ledger')) },
-      { path: 'data/' + name + '/note', content: 'reserved' },
+      { path: 'data/' + path + '/note', content: 'reserved' },
     ], { targetId: 'nested-ledger' }))
   }
-  const request = { ...input, moduleId: 'ledger-target' }
-  const preview = previewModuleDataImport(target, request)
-  await applyModuleDataImport(target, { ...request, expectedRevision: preview.revision })
-  assert.equal(readFileSync(join(target, 'data', canonical), 'utf8'), row)
-  assert.equal(existsSync(join(target, 'data', legacy)), false)
+  const boundary = JSON.parse(readFileSync(metadata, 'utf8'))
+  for (const broken of ['', JSON.stringify({ ...boundary, version: 2 }), JSON.stringify({ ...boundary, prefix: 'invalid' })]) {
+    writeFileSync(metadata, broken)
+    assert.throws(append)
+    assert.equal(readFileSync(metadata, 'utf8'), broken)
+    assert.equal(readFileSync(ledger, 'utf8'), saved)
+  }
 })
 
 test('覆盖安装拒绝 data/ 内的链接', async () => {

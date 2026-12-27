@@ -150,9 +150,9 @@ export function registerTuiCommand(
           assertUser()
           if (request.action === 'status') {
             if (Object.keys(request).some(key => key !== 'moduleId' && key !== 'action')) throw new Error('status 只接受 moduleId 和 action')
-            const { binding, ...summary } = owner.status(directory, sessionId)
+            const { binding: _binding, ...summary } = owner.status(directory, sessionId)
             const assistedConsolidation = (ctx.get(SOUL_SELF_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: 'Soul运行时未装配' }
-            return { kind: 'success', text: JSON.stringify({ ...summary, binding: binding && { revision: binding.revision }, assistedConsolidation }) }
+            return { kind: 'success', text: JSON.stringify({ ...summary, assistedConsolidation }) }
           }
           const result = await owner.manage(directory, request, sessionId, invocation.signal, assertUser)
           if (result.state !== 'persisted') assertUser()
@@ -184,9 +184,8 @@ export function registerTuiCommand(
           '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
           '  主会话用 knowledge 的 action=status 查看共享记忆。enable、disable 用 status 的 revision 作为 expectedRevision。按模块启用一次，跨项目和会话共享。\n' +
-          '  资料用 sources、source-preview、source-confirm、revoke，新授权用 scope=general。学习用 learning-list、learning-confirm、learning-withdraw、learning-forget。\n' +
-          '  legacy-list 分页查看旧账（limit 1–30，下一页传 cursor=nextCursor）。legacy-preview 指定 entryId 和 scope=general，legacy-confirm 加上预览返回的 expectedRevision。legacy-revoke 指定原条目和范围，用列表的 revision 作为 expectedRevision。\n' +
-          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。保留授权。\n' +
+          '  sources 查看授权，source-preview 传 sessionId 和 seqs，source-confirm 加上预览返回的 expectedRevision。撤权用 revoke。学习用 learning-list、learning-confirm、learning-withdraw、learning-forget。\n' +
+          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。升级不导入旧记忆。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
       const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)

@@ -10,7 +10,7 @@ import { DEFAULT_SELF_BUDGET_BYTES } from '../engine/capabilities/options.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
 
 const SOUL_SELF_SOURCE = 'data/SELF.src.md'
-const SOUL_SELF_SNAPSHOT = 'data/.soul/SELF.md'
+const SOUL_SELF_SNAPSHOT = 'data/.soul/overview.md'
 export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
 export const soulContributionTag = revisionOf
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
@@ -147,10 +147,9 @@ export function refreshSoulSelf(moduleDir: string, index: SoulIndexStatus, optio
   })
 }
 
-export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, _index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, allowLegacyLedger = true, learning: readonly { text: string; protected: boolean }[] = []): string {
+export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, _index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, learning: readonly { text: string; protected: boolean }[] = []): string {
   signal?.throwIfAborted()
   let text = selfIdentity(moduleDir, agent, template)
-  if (!allowLegacyLedger) text += '- 旧账本待归类，按授权查阅。\n'
   const core = learning.filter(row => row.protected)
   if (core.length) text += '\n## 已确认核心与锁定偏好\n' + core.map(row => seal(row.text)).join('\n') + '\n'
   if (Buffer.byteLength(text) > validateSelfBudget(budgetBytes)) throw new Error('SELF 动态上下文超预算')

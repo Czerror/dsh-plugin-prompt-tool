@@ -26,7 +26,6 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
     '9ee7bfcbba11153c2afc0da55815e087007cd6a047503c8705582da3b3873095',
     '88f2f18d6f87777f2e8fc850b5938d063f68f5d9730066f62221ba2aa4cba557',
     'c9da1ae9570967063fb23ee9c381adf42dd22f71e558f9b7341e5db2f370ed0d',
-    '96af6e2ed3e77fc1ac0753f2b280ac041ab9d76f87d7e24a5cb4c8cae0825493',
   ],
   'assets/ledger.md': [
     'e70ff7df5b77ec6621df18521f0434e42e00959df8ebdb7ebc8314933ea7e14f',
@@ -34,10 +33,7 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
     '61ba3a7e5254fce4531c0c57fae43105ecea44407c3818a4d2221700999c6928',
     'd386102c931a553e1c4d7e5516a8b0901ce560da66501c67c5f7b6daffb6084c',
     '3ba3829f1319f325bb3d0771729ed9b35af851c6d752e1b452211d3942427e15',
-    '302d24db99f919353025150f680127f84522699a3e3506979fc007903d00c80e',
   ],
-  'assets/templates/agents-template.md': ['38dacbfd2987639cb8785c31c4a8ecaa7143506c311f7420fd3cb045de5ee762'],
-  'assets/reference/ECHO-权威口径.md': ['3e35d8a2ebd8810b940fc23ac4920f89f6115de76583500c98deb2073c47edd1'],
 }
 
 const RULE_BASELINES: Record<string, readonly string[]> = {
@@ -103,7 +99,7 @@ export async function readSoulUpgradePreview(moduleDir: string) {
   const seed = readFileSync(join(packageModulesDir(), 'soul/module.yml'), 'utf8')
   const preview = previewSoulUpgrade(source, BASELINE, seed, modulePathExists(join(directory, 'data/SELF.src.md')))
   const result = { ...preview, expectedRevision: revision, files: [] as AssetFile[],
-    apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；升级不改变共享记忆授权，不自动更新用户副本。' }
+    apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；切换新版前须停写、备份并自行迁移，升级不导入旧记忆，不自动更新用户副本。' }
   if (!preview.candidate) return result
   const exported = await exportModulePackage(userModulesDir(), { id: basename(moduleDir), mode: 'zip' })
   const files = await expandModuleSource([{ path: 'soul.zip', content: exported.content, encoding: 'base64' }])

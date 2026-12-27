@@ -44,6 +44,8 @@ dsh --profile web
 
 升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。
 
+**从旧版 Soul 升级须[离线切换](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换)。** 先停写并自行备份旧部署和项目知识库。新记忆从空白开始，不继承旧授权。
+
 **Soul 共享记忆默认关闭。** 在主会话打开模块的「配置能力 → 记忆账本」，展开「共享记忆」，点「启用共享记忆」。同一模块只需启用一次，跨项目、跨会话保留正式记忆，无需另建知识库。原文访问仍需授权。
 
 [数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
@@ -58,6 +60,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
 - Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition to keep `module.yml` up to date. If the entire `rules/` directory is missing, recovery uses a single valid swap backup first. Multiple or invalid backups stop recovery. Only when no backup exists does recovery use `module.yml`.
 - Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
+- **Upgrading Soul requires an [offline switch](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换).** Stop writes and back up the old deployment and project knowledge base first. Shared memory starts empty. Previous grants do not carry over.
 - Updates preserve existing modules. Editing user instructions requires permission. Soul shared memory is off by default. In a main session, choose **Configure capabilities → Memory ledger → Shared memory → Enable shared memory** once per module. Records persist across projects and sessions without a separate knowledge base. Access to original sources still requires authorization. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

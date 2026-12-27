@@ -142,7 +142,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
           fileAllowed: (path: string) => {
             try {
               assertSoulFileAccess(agent, moduleId, path)
-              owner?.assertFile(current.dir, resolveModuleReadPath(current.dir, path, ['assets', 'data'], { allowRootMemory: true }), agent.session.id)
+              owner?.assertFile(current.dir, resolveModuleReadPath(current.dir, path, ['assets', 'data'], { allowRootMemory: true }))
               return true
             } catch { return false }
           } }
@@ -156,7 +156,7 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         if (!current) throw new Error('检索模块未授权')
         const owner = knowledge?.()
         const binding = owner?.bindingState(current.dir)
-        if (binding === 'unavailable') throw new Error('知识库暂不可用，恢复原目录后可重试')
+        if (binding === 'unavailable') throw new Error('共享记忆暂不可用，请检查模块和记忆目录')
         if (!owner || binding === 'unbound') return callback()
         const { permissions, verify } = captureSoulPermissions(agent, moduleId, ['memory', 'evidence'])
         const scope = { directory: current.dir, sessionId: agent.session.id, permissions }

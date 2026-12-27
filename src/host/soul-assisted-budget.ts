@@ -9,7 +9,7 @@ import { revisionOf } from './module-write.ts'
 export interface AssistedLimits { inputTarget: number; outputTokens: number; timeoutMs: number; sessionTokens: number; sessionMs: number; backlogTurns: number }
 const attempt = z.object({ id: z.string(), sessionId: z.string().optional(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
 const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean() }).strict()
-const definition = defineDomain({ name: 'prompt_tool_soul_assisted', version: 1, tables: { budgets: domainTable(budget) } })
+const definition = defineDomain({ name: 'prompt_tool_soul_memory_assisted', version: 1, tables: { budgets: domainTable(budget) } })
 type AssistedBudget = z.infer<typeof budget>
 interface BacklogObserver { notify(): void; cleared: boolean }
 

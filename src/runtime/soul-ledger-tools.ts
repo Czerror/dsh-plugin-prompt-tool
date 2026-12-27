@@ -34,7 +34,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
       'list 默认读取最近的历史记录，query 按主题、概要、出处、理由、重议条件或位置查找，targetId 精确查一条。用 supersededBy 或 invalidatedBy 的 ID 回查取代或失效记录。仅展示已授权记录，未标记不代表仍有效。',
       'view=pending 列出未收口的 promise 和 shelved，包含 open 和 pending-review。各视图保持筛选条件和 limit 不变，将 nextCursor 传给 cursor 翻页。',
       'append 需传 type，text 和概要二选一。ref 填证据出处。只有用户明确指定主导会话并提供依据时才可写入 lead，须附 ref。写入结果中 derived.state=pending 表示已保存、待整理。',
-      'decision 决定、rejection 否决、artifact 成果均需 topic 和 ref。否决需 reason，可填 revisit 重议条件。成果需 location 位置，本工具不核实文件。取代同范围原件时附 targetId。失效用 invalidate，附 targetId、ref 并在概要说明原因。',
+      'decision 决定、rejection 否决、artifact 成果均需 topic 和 ref。否决需 reason，可填 revisit 重议条件。成果需 location 位置，本工具不核实文件。取代获准修订的原件时附 targetId。失效用 invalidate，附 targetId、ref 并在概要说明原因。',
       'close 需传 targetId、outcome（completed 或 cancelled）和非空 reason。只有当前 lead 可写入或收口 promise。shelved 可由原作者或当前 lead 收口。',
     ].join('\n'),
     parameters: {
@@ -74,7 +74,7 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
         else if (action === 'resume') request = { action }
         else throw new Error('recall 需要非空 query（最多 8 KiB），detail 需要有效 targetId')
         if (Object.keys(input).some(key => !Object.hasOwn(request, key))) throw new Error('共享记忆读取包含无关字段')
-        return owner.withProject([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
+        return owner.withMemory([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
           if (knowledge?.() !== owner || host.target(exec, moduleId).dir !== target.dir || exec.agent?.session !== session) throw new Error('共享记忆授权已变化')
           verify()
           const result = owner.recall(target.dir, target.id, session.id, request)
@@ -127,17 +127,13 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
           if (controlled) {
             const session = exec.agent?.session
             if (!session) throw new Error('读取受控账本需要真实会话')
-            return owner.withProject([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
+            return owner.withMemory([{ directory: target.dir, sessionId: session.id, permissions }], exec.signal, () => {
               verify()
               const allowed = new Set(owner.records(target.dir, session.id).map(row => row.entryId))
-              if (permissions.memory === 'global' && (input.view ?? 'history') === 'history' && session.header.origin !== 'subagent' && !session.header.delegationDepth) {
-                for (const id of owner.legacyIds(target.dir, session.id)) allowed.add(id)
-              }
-              if (!allowed.size) throw new Error('旧账本待归类，无受控账本来源')
               return readSoulLedger(target.dir, input, allowed)
             })
           }
-          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)), exec.agent?.session.id)
+          owner.assertFile(target.dir, join(target.dir, resolveLedgerPath(target.dir)))
         }
         return readSoulLedger(target.dir, input)
       }

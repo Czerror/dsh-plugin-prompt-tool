@@ -39,9 +39,9 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
     data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
     await data.flush()
     await data.close()
-    for (const action of ['source-preview', 'source-confirm']) {
-      await owner.manage(dir, { moduleId: 'alice', action, sessionId, seqs: [0], scope: 'general', expectedRevision: owner.status(dir, current.id).revision }, current.id, signal)
-    }
+    const selection = { moduleId: 'alice', sessionId, seqs: [0] }
+    const { expectedRevision } = await owner.manage(dir, { ...selection, action: 'source-preview' }, current.id, signal)
+    await owner.manage(dir, { ...selection, action: 'source-confirm', expectedRevision }, current.id, signal)
     if (sessionId === 'lost') renameSync(sessions, join(home, 'archived'))
   }
   await owner.withEvidence([{ directory: dir, sessionId: 'current' }], signal, async verify => {

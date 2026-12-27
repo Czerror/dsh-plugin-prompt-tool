@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 import { readModuleFile } from './module-files.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
 import { modulePathExists } from './module-install.ts'
-import { declaredResourcePath, isProtectedDataPath, isTimelineSource } from './capability-resources.ts'
+import { declaredResourcePath, isProtectedDataPath, isRetiredMemoryPath, isTimelineSource } from './capability-resources.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
@@ -119,8 +119,7 @@ function timeOf(value: unknown): number | undefined {
 
 function fileContent(scope: RetrievalScope, path: string): string {
   if (scope.fileAllowed && !scope.fileAllowed(path)) throw new Error('受管知识资料未授权')
-  if (!scope.paths.some(allowed => allowed === path || (allowed.endsWith('/') && path.startsWith(allowed))
-    || (isProtectedDataPath(path) && declaredResourcePath(scope.dir, allowed) === path && (!scope.fileAllowed || scope.fileAllowed(allowed))))) throw new Error('检索来源未授权')
+  if (!scope.paths.some(allowed => allowed === path || (allowed.endsWith('/') && path.startsWith(allowed)))) throw new Error('检索来源未授权')
   if (declaredResourcePath(scope.dir, path) !== path) throw new Error('检索引用已失效，请重新搜索')
   resolveModuleReadPath(scope.dir, path, ['assets', 'data'], { allowRootMemory: true })
   return readModuleFile(scope.dir, path).content
@@ -132,6 +131,7 @@ function filePaths(scope: RetrievalScope): string[] {
     ? findModuleDir(packageModulesDir(), basename(scope.dir)) : undefined
   let total = 0
   const walk = (path: string): void => {
+    if (isRetiredMemoryPath(path)) return
     const resolved = resolveModuleReadPath(scope.dir, path, ['assets', 'data'], { allowRootMemory: true })
     if (!modulePathExists(resolved)) return
     const stat = lstatSync(resolved)
@@ -152,7 +152,7 @@ function filePaths(scope: RetrievalScope): string[] {
     }
   }
   for (const path of scope.paths) {
-    if (isProtectedDataPath(path) && scope.fileAllowed && !scope.fileAllowed(path)) continue
+    if (isRetiredMemoryPath(path) || (isProtectedDataPath(path) && scope.fileAllowed && !scope.fileAllowed(path))) continue
     const selected = path.endsWith('/') ? path.slice(0, -1) : declaredResourcePath(scope.dir, path)
     const resolved = resolveModuleReadPath(scope.dir, selected, ['assets', 'data'], { allowRootMemory: true })
     if (!modulePathExists(resolved)) continue

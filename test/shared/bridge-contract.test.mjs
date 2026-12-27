@@ -394,15 +394,11 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   const attempts = await Promise.all([request(enable), request(enable)])
   assert.equal(attempts.filter(result => result.ok).length, 1, '同一版本只能启用一次')
   assert.equal(attempts.find(result => result.ok).value.enabled, true)
-  const { read, write, projects } = owner.status(dir).binding
-  assert.deepEqual(read, [])
-  assert.deepEqual(write, [])
-  assert.equal(projects, undefined)
-  const observe = async text => { send(text); await owner.observe(dir, sessionId) }
-  await observe('first')
+  const observe = async text => { const event = send(text); await owner.observe(dir, sessionId); return event }
+  const first = await observe('first')
   const visible = await owner.withEvidence([{ directory: dir, sessionId }], undefined, () => owner.sources(dir, sessionId))
   assert.equal(visible.state, 'ready')
-  assert.deepEqual(visible.histories.map(row => row.scope), ['general'], '只采集启用后的新消息')
+  assert.deepEqual(visible.histories.map(row => row.seqs), [[first.seq]], '只采集启用后的新消息')
   const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
   const signal = new AbortController().signal
   const record = async (id, operation) => owner.record(dir, id, operation, origin => appendSoulLedger(dir,
@@ -421,7 +417,7 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   assert.deepEqual(search.histories, [], '跨会话搜索不返回已关联或未关联的原始对话')
   const evidence = await owner.withEvidence([{ directory: dir, sessionId: nextId, sessionIds: [sessionId] }], signal, () => owner.sources(dir, nextId))
   assert.deepEqual(evidence.histories.map(row => row.id), [formal.reference.sourceId])
-  const readFromNext = () => owner.withProject([{ directory: dir, sessionId: nextId }], signal, () => owner.records(dir, nextId))
+  const readFromNext = () => owner.withMemory([{ directory: dir, sessionId: nextId }], signal, () => owner.records(dir, nextId))
   assert.deepEqual((await readFromNext()).map(row => row.entryId), [formal.reference.entryId])
   await owner.observe(dir, nextId)
   const disabled = await request({ action: 'disable', sessionId: nextId, expectedRevision: afterRestart.value.revision })
@@ -432,13 +428,12 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   assert.equal(enabled.value.enabled, true)
   const current = send('after enabling', next.session)
   await owner.observe(dir, nextId, current.seq)
-  assert.equal(owner.status(dir).binding.histories.at(-1).scope, 'general')
   const restored = await record(nextId, 'after-restart')
   assert.equal(restored.reference.seq, current.seq)
   const historiesAfter = owner.status(dir).binding.histories.filter(row => row.sessionId === nextId)
   assert.deepEqual(historiesAfter.map(row => row.seqs), [[current.seq]], '重开和启用不追溯装配前或停用期间的消息')
   assert.deepEqual((await readFromNext()).map(row => row.entryId), [formal.reference.entryId, restored.reference.entryId])
-  await owner.manage(dir, { moduleId: id, action: 'revoke', sourceId: formal.reference.sourceId, expectedRevision: owner.status(dir).binding.revision }, nextId, signal)
+  await owner.manage(dir, { moduleId: id, action: 'revoke', sourceId: formal.reference.sourceId, expectedRevision: owner.status(dir, nextId).revision }, nextId, signal)
   assert.deepEqual((await readFromNext()).map(row => row.entryId), [restored.reference.entryId])
 })
 
