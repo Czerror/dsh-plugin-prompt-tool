@@ -116,7 +116,6 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
     function readPublication(row: Publication): KnowledgeDocument | undefined {
       if (loaded.has(row.id)) return loaded.get(row.id)
       loaded.set(row.id, undefined)
-      if (!value.continuity?.enabled) return
       if (!row.roots.length || !row.roots.every((id, index) => {
         return registered(id, row.rootVersions[index]!) && (!sourceAt(id)?.automatic || hasRecord(id))
       }) || !row.refs.every(validRef)) return
@@ -142,7 +141,6 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
       return result
     }
     const learning = (includeInactive = false, confirmedOnly = false) => {
-      if (!includeInactive && !value.continuity?.enabled) return []
       const candidates = confirmedOnly ? value.learning?.filter(row => row.confirmation && (row.layer === 'core' || row.layer === 'locked')) : value.learning
       const learningById = new Map(candidates?.map(row => [row.id, row]))
       const validity = new Map<string, boolean>()

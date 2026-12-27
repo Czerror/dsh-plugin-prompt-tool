@@ -29,8 +29,8 @@ export function registerSoulLedgerTools(ctx: Context, host: Pick<ModuleToolHost,
     const offTool = toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulLedger,
     description: [
-      '读取、追加或逐项收口目标模块的账本。重要决定、长期反馈、完成事项和保留问题应实际写入，未写入不得声称已记住。作者、时间和受控来源由真实会话提供。',
-      '共享记忆启用后用 recall 加 query 查同一模块的正式记忆（最多三条），明确续做用 resume 查最近交接与未结。detail 加 targetId 读取命中 id 的详情，核对出处时将 reference 原样交给 open_reference。三种操作每轮合计 8 KiB。',
+      '读取、追加或逐项收口目标模块的账本。获准写入时记录重要决定、长期反馈、完成事项和保留问题。暂停记录时不追加或收口。未写入不得声称已记住。作者、时间和受控来源由真实会话提供。',
+      '授权后即使暂停记录，仍可用 recall 加 query 查同一模块的正式记忆（最多三条），明确续做用 resume 查最近交接与未结。detail 加 targetId 读取命中 id 的详情，核对出处时将 reference 原样交给 open_reference。三种操作每轮合计 8 KiB。',
       'list 默认读取最近的历史记录，query 按主题、概要、出处、理由、重议条件或位置查找，targetId 精确查一条。用 supersededBy 或 invalidatedBy 的 ID 回查取代或失效记录。仅展示已授权记录，未标记不代表仍有效。',
       'view=pending 列出未收口的 promise 和 shelved，包含 open 和 pending-review。各视图保持筛选条件和 limit 不变，将 nextCursor 传给 cursor 翻页。',
       'append 需传 type，text 和概要二选一。ref 填证据出处。只有用户明确指定主导会话并提供依据时才可写入 lead，须附 ref。写入结果中 derived.state=pending 表示已保存、待整理。',

@@ -27,7 +27,7 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.soulState,
     description: [
-      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。查看 knowledge.continuity 了解模块的共享记忆启用状态，需用户操作时转达 guidance。',
+      'status 读取当前会话的 Soul 状态、版本和辅助整理进度，包括生成、发布、取消、失败及预算。knowledge.state=bound 表示已授权；若此时 knowledge.continuity.enabled=false，记录已暂停，可查 pending，不提交学习或整理。需用户操作时转达 knowledge.continuity.guidance。',
       'check 只读诊断。仅 knowledge.state=unbound 时可用 includeUpgrade=true 查看完整升级候选。',
       'mark 用 text 记录短状态，expectedRevision 取 status 返回的 revision，无版本时传 null。记录时间不代表实际活动时间，也不关闭账本事项。',
       '整理先用 pending 取当前授权的待整理记录、总数和 consolidationRevision。limit 为 1–50，默认 20，翻页时保持 limit 并传 cursor=nextCursor。需要详情用 soul_ledger detail。',

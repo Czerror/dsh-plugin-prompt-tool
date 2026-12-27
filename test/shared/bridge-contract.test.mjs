@@ -342,7 +342,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(readFileSync(settingsFile, 'utf8'), 'module: [')
 })
 
-test('共享记忆：主会话按模块启停，跨项目与会话保留记录和证据边界', async t => {
+test('共享记忆：启用模块即记录，暂停状态跨项目和会话保留', async t => {
   const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
   const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
@@ -362,7 +362,9 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   restoreModuleRules(dir)
   const bridge = makeHarness({ agents: ctx.agents, sessions: ctx.sessions })
   let available = true
-  registerSettingsBridge(bridge.ctx, { knowledge: () => owner, moduleDirectory: subject => subject === id && available ? dir : '' })
+  let rejectAtCommit = false
+  registerSettingsBridge(bridge.ctx, { knowledge: () => owner, moduleDirectory: subject =>
+    subject === id && available && !(rejectAtCommit && owner.bindingState(dir) === 'bound') ? dir : '' })
   const handle = bridge.handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.soulKnowledge)
   assert.ok(handle, '用户界面需要共享记忆入口')
   const sessionId = agent.session.id
@@ -375,8 +377,20 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   send('before')
   const initial = await request({ action: 'status' })
   assert.equal(initial.ok, true, initial.message)
-  assert.deepEqual(initial.value, { revision: initial.value.revision, enabled: false })
+  assert.deepEqual(initial.value, { revision: initial.value.revision, initialized: false, enabled: false })
   const enable = { action: 'enable', expectedRevision: initial.value.revision }
+  const toggle = async (enabled, sessionId) => {
+    const res = fakeRes()
+    const handler = bridge.handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleEnable)
+    await handler(fakeReq({ body: { id, enabled, sessionId } }), res)
+    return JSON.parse(res.body)
+  }
+  const { enabledModuleIds } = await import('../../src/host/config-store.ts')
+  const isEnabled = () => enabledModuleIds(userModulesDir()).includes(id)
+  assert.equal((await toggle(true)).ok, false, '首次记录需要真实主会话')
+  assert.equal(isEnabled(), false)
+  assert.equal((await toggle(false, sessionId)).ok, false)
+  assert.equal((await toggle(true, { sessionId })).ok, false)
   for (const change of [{ action: 'bind', root: other }, { action: 'project', projectDirectory: other },
     { root: other }, { projectDirectory: other }, { expectedRevision: 'invalid' }]) {
     assert.equal((await request({ ...enable, ...change })).code, 'bridge-request-invalid')
@@ -384,16 +398,30 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   assert.equal((await request({ ...enable, sessionId: 'not-current' })).ok, false)
   const { agent: child } = await ctx.agents.create({ sessionId: 'child', meta: { delegationDepth: 1 }, agentOptions: { provider: 'local', model: 'fixture' } })
   assert.equal((await request({ action: 'status', sessionId: child.session.id })).ok, false)
-  assert.equal((await request(enable)).ok, false, '不能核实会话界线时不得启用')
+  assert.equal((await toggle(true, child.session.id)).ok, false)
+  assert.equal((await toggle(true, sessionId)).ok, false, '不能核实会话界线时不得启用')
   loadSession = id => { available = false; return ctx.sessions.get(id) }
-  assert.equal((await request(enable)).ok, false, '核实界线期间模块不可用，不得提交启用')
+  assert.equal((await toggle(true, sessionId)).ok, false, '核实界线期间模块不可用，不得提交启用')
+  assert.equal(isEnabled(), false)
   assert.equal(owner.status(dir).state, 'unbound')
   available = true
   loadSession = id => ctx.sessions.get(id)
-  assert.equal((await request({ ...enable, expectedRevision: '0'.repeat(64) })).ok, false)
-  const attempts = await Promise.all([request(enable), request(enable)])
-  assert.equal(attempts.filter(result => result.ok).length, 1, '同一版本只能启用一次')
-  assert.equal(attempts.find(result => result.ok).value.enabled, true)
+  assert.equal((await request(enable)).ok, false, '记录操作不能单独启用模块')
+  assert.equal((await toggle(true, 'not-current')).ok, false)
+  rejectAtCommit = true
+  assert.equal((await toggle(true, sessionId)).ok, false, '落盘期间模块退出时不能发布授权')
+  assert.equal(owner.bindingState(dir), 'unbound')
+  assert.equal(isEnabled(), false)
+  rejectAtCommit = false
+  let changes = 0
+  const release = owner.onChange(() => { changes++ })
+  const attempts = await Promise.all([toggle(true, sessionId), toggle(true, sessionId)])
+  release()
+  assert.ok(attempts.every(result => result.ok), '重复启用幂等')
+  assert.equal(changes, 1, '并发启用仅初始化一次记忆')
+  assert.equal(isEnabled(), true)
+  assert.equal((await request({ action: 'status' })).value.enabled, true)
+  assert.equal((await request({ action: 'status' })).value.initialized, true)
   const observe = async text => { const event = send(text); await owner.observe(dir, sessionId); return event }
   const first = await observe('first')
   const visible = await owner.withEvidence([{ directory: dir, sessionId }], undefined, () => owner.sources(dir, sessionId))
@@ -422,7 +450,14 @@ test('共享记忆：主会话按模块启停，跨项目与会话保留记录�
   await owner.observe(dir, nextId)
   const disabled = await request({ action: 'disable', sessionId: nextId, expectedRevision: afterRestart.value.revision })
   assert.equal(disabled.value.enabled, false)
-  send('disabled', next.session)
+  assert.equal((await toggle(false)).ok, true)
+  assert.equal((await toggle(true, sessionId)).ok, true)
+  assert.equal((await request({ action: 'status', sessionId: nextId })).value.enabled, false, '重新开启模块不得取消已选择的暂停')
+  const skipped = send('disabled', next.session)
+  const selection = { moduleId: id, sessionId: nextId, seqs: [skipped.seq] }
+  await assert.rejects(owner.manage(dir, { ...selection, action: 'source-preview' }, nextId, signal))
+  await assert.rejects(owner.manage(dir, { ...selection, action: 'source-confirm', expectedRevision: owner.status(dir, nextId).revision }, nextId, signal))
+  assert.deepEqual((await readFromNext()).map(row => row.entryId), [formal.reference.entryId])
   assert.equal((await request({ action: 'enable', sessionId: nextId, expectedRevision: afterRestart.value.revision })).ok, false)
   const enabled = await request({ action: 'enable', sessionId: nextId, expectedRevision: disabled.value.revision })
   assert.equal(enabled.value.enabled, true)

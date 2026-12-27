@@ -105,6 +105,7 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
     {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
     {configurable && editableOptions.length > 0 && <details open={editableOptions.some(key => Object.hasOwn(row.options, key)) || undefined}>
       <summary><IconChevronDownOutlineRegular />{t('capability.options')}</summary>
+      {row.use === 'plugin.soul-maintenance' && <p>{t('knowledge.usage')}</p>}
       <div className={css.fields}>
         {editableOptions.map(key => {
           const kind = capabilityOptionKind(definition, key)
@@ -180,8 +181,10 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   const ledger = (row: CapabilityDeclaration) => row.use === 'plugin.soul-ledger' && row.mode !== 'disable'
   const ledgerIndex = rows.findIndex(ledger)
   const legacyLedger = snapshot?.modules.some(id => id.trim() === 'soul-ledger')
+  const sessionId = store.api.currentSessionId()
   const knowledge = editable && snapshot && (legacyLedger || (ledgerIndex >= 0 && snapshot.capabilities.some(ledger)))
-    ? <SoulKnowledge api={store.api} moduleId={moduleId} t={t} disabled={busy} />
+    ? sessionId ? <SoulKnowledge key={sessionId} moduleId={moduleId} sessionId={sessionId} t={t} disabled={busy} />
+      : <p role="status">{t('knowledge.noSession')}</p>
     : null
   const edit = (entries: CapabilityRow[], rebase = false) => {
     editor.edit(entries, rebase)

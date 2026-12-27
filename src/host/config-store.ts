@@ -99,19 +99,21 @@ export function resolveRequestedModuleDir(modulesDir: string, subject: string | 
 
 type AppendOrder = (root: string, id: string, snapshots: ReadonlyMap<string, ModuleDefinitionSnapshot>) => void
 
-export async function enableModuleWithOrder(moduleRoot: string, id: string, appendOrder: AppendOrder): Promise<string[]> {
+export async function prepareModuleEnable(moduleRoot: string, id: string, appendOrder: AppendOrder) {
   assertModuleId(id)
   const initial = enabledModuleIds(moduleRoot)
   const ids = [...initial.filter(key => key !== id).sort(), id]
   assertCrossModuleParticipantPaths(moduleRoot, ids)
   const snapshots = await readWorkbenchDefinitions(ids.map(key => assertModuleDirectory(moduleRoot, key)))
-  if (!isDeepStrictEqual(initial, enabledModuleIds(moduleRoot))) throw rulesConflict('启用模块已变化，请重新读取后启用')
   if (!initial.includes(id)) {
     const rules = new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot.rules]))
     assertCrossModuleGroups(moduleRoot, ids, rules)
   }
-  appendOrder(moduleRoot, id, new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot])))
-  return writeModuleEnabled(moduleRoot, id, true)
+  return () => {
+    if (!isDeepStrictEqual(initial, enabledModuleIds(moduleRoot))) throw rulesConflict('启用模块已变化，请重新读取后启用')
+    appendOrder(moduleRoot, id, new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot])))
+    return writeModuleEnabled(moduleRoot, id, true)
+  }
 }
 
 export function setModuleEnabled(moduleRoot: string, id: string, enabled: boolean): string[] {

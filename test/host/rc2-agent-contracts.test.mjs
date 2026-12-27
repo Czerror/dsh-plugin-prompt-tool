@@ -92,7 +92,7 @@ test('ST 角色与预设转入 pre-step 后按 user 持久化，重载仍可继�
   assert.equal(preset.rules[0].then[0].config.position, 'before-all')
 })
 
-test('连续记录沿真实消息和工具执行，重放不增原文，旧历史与关闭后材料不纳入', { timeout: 30000 }, async t => {
+test('连续记录沿真实消息和工具执行，重放不增原文，旧历史与暂停期间材料不纳入', { timeout: 30000 }, async t => {
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-record-'))
   const dir = join(home, 'modules', 'alice')
   mkdirSync(join(dir, 'data'), { recursive: true })
@@ -256,7 +256,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const initial = await status()
   assert.equal(initial.state, 'unbound')
   assert.equal(initial.continuity.enabled, false)
-  assert.equal(initial.continuity.nextAction, 'enable')
+  assert.equal(initial.continuity.nextAction, undefined)
   assert.ok(initial.revision)
   const overviewFile = { path: 'data/.soul/overview.md' }
   writeFileSync(join(dir, overviewFile.path), 'PRIVATE OVERVIEW')
@@ -273,8 +273,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.equal((await command({ action: 'status', sessionId: 'foreign' })).kind, 'error')
   assert.equal((await command({ action: 'enable', expectedRevision: initial.revision, projectDirectory: home })).kind, 'error')
-  const enabled = await command({ action: 'enable', expectedRevision: initial.revision })
-  assert.equal(enabled.kind, 'success', enabled.text)
+  assert.equal((await command({ action: 'enable', expectedRevision: initial.revision })).kind, 'error', '命令只能恢复已启用模块的记录')
+  assert.equal(owner.bindingState(dir), 'unbound')
+  const { setModuleEnabled } = await import('../../src/host/config-store.ts')
+  await owner.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: initial.revision }, agent.session.id, signal,
+    () => assert.equal(root.sessions.get(agent.session.id), agent.session), () => setModuleEnabled(host.root, 'alice', true))
   assert.equal((await command({ action: 'disable', expectedRevision: initial.revision })).kind, 'error')
   const manage = action => owner.manage(dir, { moduleId: 'alice', ...action, expectedRevision: owner.status(dir, agent.session.id).revision }, agent.session.id, signal)
   const send = async message => { agent.send(message, 'next-turn', true); await agent.whenIdle(); await owner.observe(dir, agent.session.id) }
@@ -700,12 +703,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   deliveryRetrieval.status = retrievalStatus
   const recordsBeforeDisable = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.records(dir, agent.session.id)))
   await manage({ action: 'disable' })
-  assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id))), [])
-  assert.doesNotMatch(await self(), /Keep answers concise/, '关闭同时撤回SELF和persona共享的学习贡献')
+  const pausedLoads = evidenceLoads
+  assert.deepEqual((await lookup({ action: 'recall', query: 'concise' }, 'soul_ledger', fresh.agent)).entries.map(row => row.id), [learned.id])
+  assert.match(await self(), /Keep answers concise/, '暂停记录不撤回已确认的学习贡献')
+  assert.equal(evidenceLoads, pausedLoads, '暂停时查正式记忆和装配不读取历史会话')
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: fresh.agent.session.id }], undefined, () => owner.learning(dir, fresh.agent.session.id, true))).find(row => row.id === learned.id).text, 'Keep answers concise')
-  assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.records(dir, agent.session.id))), recordsBeforeDisable, '关闭保留正式原文及历史查询')
+  assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.records(dir, agent.session.id))), recordsBeforeDisable, '暂停保留正式原文及历史查询')
   await manage({ action: 'enable' })
-  assert.match(await self(), /Keep answers concise/, '重新启用恢复仍有效来源的学习')
+  assert.match(await self(), /Keep answers concise/, '恢复记录后仍能使用有效学习')
   await manage({ action: 'learning-withdraw', sourceId: learned.id })
   assert.doesNotMatch(await self(), /Keep answers concise/)
   const withdrawnCore = await deliveryService.renderChanges('alice', fresh.agent, signal)
@@ -904,8 +909,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await lookup({ reference: publicationDetail.reference }, 'open_reference')).content, publication.text)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).content, publication.text)
   await manage({ action: 'disable' })
-  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.length, 0, '关闭撤回自动整理贡献')
-  assert.ok((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.length, '关闭保留合法历史查询')
+  assert.equal((await lookup({ action: 'recall', query: publication.text }, 'soul_ledger', fresh.agent)).entries[0].id, publicationHit.id, '暂停保留跨会话摘要')
+  assert.equal((await lookup({ reference: publicationDetail.reference }, 'open_reference')).content, publication.text)
+  assert.ok((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.length, '暂停保留合法历史查询')
   await manage({ action: 'enable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).documents.at(-1).content, publication.text)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))).pending, 0)
@@ -1129,9 +1135,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   learningRuntime.replace(learningRules)
   assert.doesNotMatch(await self(), /刷新验证仍待运行/, '已收口事项不能在新会话重新打开')
   await manage({ action: 'disable' })
-  assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '关闭撤回交接贡献')
-  await manage({ action: 'enable' })
+  assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '暂停不改变交接按需读取的方式')
+  const resumePaused = () => lookup({ action: 'resume' }, 'soul_ledger', otherProject.agent)
+  assert.ok((await resumePaused()).entries.some(row => row.id === handoff.value.reference.entryId))
   await manage({ action: 'revoke', sourceId: handoff.value.reference.sourceId })
+  assert.equal((await resumePaused()).entries.some(row => row.id === handoff.value.reference.entryId), false, '暂停期间撤权立即生效')
+  await manage({ action: 'enable' })
   assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '撤权后下一次装配停止交接贡献')
   assert.deepEqual(await receive('after revocation'), baseline, '未投递交接撤权不产生通知')
   await send(createUserMessage({ content: [{ type: 'text', text: '排查刷新失败' }], source: { kind: 'user' } }))
@@ -1495,7 +1504,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(nextStatus.state, 'missing-evidence')
   assert.equal(nextStatus.notice, undefined, '清零后新材料不能恢复缺少证据的旧提示')
   await manage({ action: 'disable' })
-  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '关闭不能丢失子任务范围上限')
+  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '暂停不能丢失子任务范围上限')
   await manage({ action: 'enable' })
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
   await deliveryService.admit('alice', restricted)
@@ -1593,16 +1602,53 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(receipt.remaining, after.total)
   assert.equal(receipt.consolidationRevision, after.consolidationRevision)
   assert.notEqual(after.entries[0]?.entryId, before.entries[0].entryId)
-  const autoTurn = async turn => {
+  const autoTurn = async (turn, pause = false) => {
     agent.session.append('turn/start', { turn })
-    assert.equal((await call('auto-' + turn)).isError, false)
+    const saved = await call('auto-' + turn)
+    assert.equal(saved.isError, false)
+    if (pause) await manage({ action: 'disable' })
     agent.session.append('turn/end', { turn, reason: { kind: 'completed' } })
     await owner.observe(dir, agent.session.id)
     await new Promise(resolve => setImmediate(resolve))
+    return saved.value.reference.entryId
   }
+  heldAuxiliary = true
+  try {
+    const beforePause = auxiliary.length
+    assert.equal((await assistTool('assist')).isError, false)
+    await waitFor(() => assert.equal(auxiliary.length, beforePause + 1))
+    await manage({ action: 'disable' })
+    assert.equal(auxiliary.at(-1).signal.aborted, true, '暂停记录立即取消在途辅助整理')
+    assert.equal(backlogItem(), undefined)
+  } finally { heldAuxiliary = false }
+  await manage({ action: 'enable' })
+  await send(createUserMessage({ content: [{ type: 'text', text: 'automatic recording' }], source: { kind: 'user' } }))
   const automaticBaseline = auxiliary.length
   const autoDefinition = loadModuleDefinition(dir)
   commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]'))
+  const pausedEntry = await autoTurn(99, true)
+  const pausedHistory = owner.status(dir).binding.histories
+  const pendingLoads = evidenceLoads
+  const pausedPage = await pending({ limit: 1 })
+  assert.equal(evidenceLoads, pendingLoads, '暂停时查待整理清单不读取历史')
+  assert.equal(pausedPage.total, after.total + 1, '暂停仍可读取积压')
+  assert.equal(overview(agent.session.id).value, String(pausedPage.total))
+  assert.equal(overview(agent.session.id).navigate.kind, 'workbench', '暂停时不引导发起整理')
+  assert.equal((await assistTool('assist')).isError, true)
+  assert.equal((await runLookup({ action: 'learn', layer: 'experience', ref: pausedEntry, text: 'paused learning', expectedRevision: owner.status(dir).learningRevision }, 'manage_soul')).isError, true)
+  await consolidate({ text: 'paused publication', refs: [pausedEntry], expectedRevision: pausedPage.consolidationRevision }, true)
+  assert.equal(auxiliary.length, automaticBaseline, '回合结束前暂停，不能再向辅助模型发送已记材料')
+  const gap = createUserMessage({ content: [{ type: 'text', text: 'PAUSED MATERIAL' }], source: { kind: 'user' } })
+  await send(gap)
+  assert.equal((await call('during-pause')).isError, true)
+  assert.deepEqual(owner.status(dir).binding.histories, pausedHistory)
+  await owner.dispose()
+  owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  assert.equal(owner.status(dir, agent.session.id).continuity.enabled, false, '重新挂载不改变暂停选择')
+  await manage({ action: 'enable' })
+  await send(createUserMessage({ content: [{ type: 'text', text: 'RESUMED MATERIAL' }], source: { kind: 'user' } }))
+  const gapSeq = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.id === gap.id).seq
+  assert.equal(owner.status(dir).binding.histories.some(row => row.sessionId === agent.session.id && row.seqs.includes(gapSeq)), false, '恢复后不补采暂停期间的消息')
   const noAuto = permissionsFor(agent, { autoAssist: false })
   try {
     await autoTurn(100)

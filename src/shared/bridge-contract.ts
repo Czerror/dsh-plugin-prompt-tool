@@ -158,7 +158,7 @@ export interface BridgeRequestMap {
   moduleDuplicate: { id: string; refreshOnly?: boolean }
   moduleOpen: { id: string }
   moduleName: { name?: string; expectedRevision?: string; expectedModuleId?: string; refreshOnly?: boolean }
-  moduleEnable: { id: string; enabled: boolean; refreshOnly?: false } | { refreshOnly: true; id?: never; enabled?: never }
+  moduleEnable: { id: string; enabled: boolean; refreshOnly?: false; sessionId?: string } | { refreshOnly: true; id?: never; enabled?: never; sessionId?: never }
   moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never; move?: never }
     | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false; move?: never }
     | { move: ModuleConfigMove; expectedRevision: string; entries?: never; moduleId?: never; refreshOnly?: never } | undefined
@@ -363,7 +363,7 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: ModuleVariablesSnapshot
-  soulKnowledge: { revision: string; enabled: boolean }
+  soulKnowledge: { revision: string; initialized: boolean; enabled: boolean }
   customTools: { customTools: unknown[]; revision: string } & PublicationFields
   importModulePackage: {
     id?: string

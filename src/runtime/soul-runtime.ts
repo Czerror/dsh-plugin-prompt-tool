@@ -109,9 +109,10 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     const dir = source(id, agent), owner = knowledge?.()
     watchOverview?.(owner)
     if (!owner || !owner.hasOverview(id)) return
-    const binding = owner.bindingState(dir)
-    if (binding === 'unbound') return
-    if (binding === 'unavailable') { reportUnavailable(agent, id); return }
+    if (!owner.continuityEnabled(dir)) {
+      if (owner.bindingState(dir) === 'unavailable') reportUnavailable(agent, id)
+      return
+    }
     const { origin, parentSession, delegationDepth } = agent.session.header
     const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
     const parentId = isSubagent ? parentSession : undefined
@@ -231,11 +232,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         for (const id of moduleIds(agent.id)) {
           if (!owner.hasOverview(id) || !soulPermissions(agent, id).overview) continue
           try {
-            const pending = owner.pendingCount(join(host.root, id))
+            const dir = join(host.root, id), pending = owner.pendingCount(dir)
             if (pending !== undefined) items.push({
               id, state: 'pending', value: String(pending), exposeValue: true, status: 'inactive',
               text: `Soul 待整理 ${pending} 条 · ${id}`,
-              navigate: { kind: pending > 0 ? 'soul-organize' : 'workbench', moduleId: id },
+              navigate: { kind: pending > 0 && owner.continuityEnabled(dir) ? 'soul-organize' : 'workbench', moduleId: id },
             })
           } catch {}
         }
@@ -459,8 +460,9 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
         const operations = added?.get(id)
-        if (operations?.size && soulPermissions(agent, id).autoAssist && ['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')
-          && readModuleFacts(source(id, agent)).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
+        if (!operations?.size || !soulPermissions(agent, id).autoAssist || !['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')) return
+        const dir = source(id, agent)
+        if (knowledge?.()?.continuityEnabled(dir) && readModuleFacts(dir).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
     if (event.type !== 'user/message') return

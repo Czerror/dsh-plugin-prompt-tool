@@ -97,7 +97,9 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
     assert.equal(result.kind, 'success', result.text)
     return JSON.parse(result.text)
   }
-  await manage({ action: 'enable' })
+  const { setModuleEnabled } = await import('../../src/host/config-store.ts')
+  await owner.manage(dir, { moduleId: id, action: 'enable', expectedRevision: owner.status(dir, agent.session.id).revision }, agent.session.id, signal,
+    () => assert.equal(ctx.sessions.get(agent.session.id), agent.session), () => setModuleEnabled(dirname(dir), id, true))
   const selection = { sessionId: history.id, seqs: [selected.seq] }
   const { source, expectedRevision } = await manage({ action: 'source-preview', ...selection })
   await manage({ action: 'source-confirm', ...selection, expectedRevision })
@@ -308,18 +310,21 @@ test('共享记忆：旧文件隔离、主会话逐项授权、证据复核与�
     assert.equal(result.kind, 'success', result.text)
     return JSON.parse(result.text)
   }
-  assert.equal((await knowledge('status')).continuity?.nextAction, 'enable')
+  assert.equal((await knowledge('status')).continuity?.nextAction, undefined)
   const disabled = (await ok('manage_soul', { action: 'status' })).knowledge.continuity
   assert.equal(disabled.enabled, false)
   assert.equal(disabled.participating, false)
-  assert.equal(disabled.nextAction, 'enable')
+  assert.equal(disabled.nextAction, undefined)
   for (const meta of [{ origin: 'subagent' }, { delegationDepth: 1 }]) {
     agent.session = await createLiveSession(ctx, { id: meta.origin ?? 'delegated', meta })
     assert.equal((await run({ moduleId: 'alice', action: 'enable', expectedRevision: currentRevision() })).kind, 'error')
   }
   agent.session = primary
   assert.equal(owner.status(f.dir).state, 'unbound')
-  await knowledge('enable', { expectedRevision: currentRevision() })
+  assert.equal((await run({ moduleId: 'alice', action: 'enable', expectedRevision: currentRevision() })).kind, 'error')
+  const { setModuleEnabled } = await import('../../src/host/config-store.ts')
+  await owner.manage(f.dir, { moduleId: 'alice', action: 'enable', expectedRevision: currentRevision() }, agent.session.id, new AbortController().signal,
+    () => assert.equal(ctx.sessions.get(agent.session.id), agent.session), () => setModuleEnabled(dirname(f.dir), 'alice', true))
   const status = await knowledge('status')
   assert.equal(status.continuity.participating, true)
   assert.equal(Object.hasOwn(status, 'binding'), false)

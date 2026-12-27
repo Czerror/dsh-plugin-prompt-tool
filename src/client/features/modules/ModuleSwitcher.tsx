@@ -266,11 +266,11 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     } finally { creatingRef.current = false; setCreating(false) }
   }
 
-  const setModuleEnabled = async (id: string, enabled: boolean): Promise<void> => {
+  const setModuleEnabled = async (id: string, enabled: boolean, sessionId?: string): Promise<void> => {
     const { busy, refreshFailed } = getEnableState()
     if (busy || refreshFailed) return
     const action = document.activeElement
-    const res = await store.moduleActions.enable(id, enabled)
+    const res = await store.moduleActions.enable(id, enabled, sessionId)
     if (res.ok && !res.refreshError && !res.publication?.pending) {
       store.showNotice('ok', t(enabled ? 'moduleSwitcher.notice.enabled' : 'moduleSwitcher.notice.disabled', { id }))
     }
@@ -363,6 +363,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const rules = draft?.loaded ? draft.entries.filter(entry => !entry.deleted) : undefined
     const name = module.name || module.id
     const enabled = module.enabled === true
+    const ledger = module.facts?.effectiveModules?.includes('soul-ledger')
     const current = props.scope === `module:${module.id}`
     const blocked = isBlocked(module)
     const renameDisabled = !canRename(module)
@@ -388,7 +389,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </button>
           <div className={css.switchLabel}>
             <Switch checked={enabled} disabled={(!enabled && blocked) || enableState.busy || enableState.refreshFailed}
-              label={t('rules.moduleSwitchLabel', { name })} onChange={next => void setModuleEnabled(module.id, next)} />
+              label={t('rules.moduleSwitchLabel', { name })} hint={!enabled && ledger ? t('knowledge.shared') : undefined}
+              onChange={next => void setModuleEnabled(module.id, next, next && ledger ? store.api.currentSessionId() : undefined)} />
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}
