@@ -45,24 +45,23 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
     const participant = value.participants?.findLast(row => row.sessionId === sessionId)
     const memory = permissions?.memory ?? (participant?.parent ? 'delegated' : 'global')
     const evidence = permissions?.evidence ?? memory
-    const permitted = (level: SoulAccess['memory'], ids?: string[]) => {
-      const grants = level === 'delegated' ? new Set(ids) : undefined
-      return (row: History | Source) => !row.revoked && (level === 'global' || grants?.has(row.id) === true)
-    }
-    const authorizedRoot = permitted(memory, participant?.grants)
-    const evidenceRoot = permitted(evidence, participant?.evidenceGrants ?? participant?.grants)
     const local = (row: History) => row.sessionId === sessionId && (row.scope === 'general' || row.scope === project)
     const allowedSource = (row: History | Source) => 'seqs' in row && row.automatic
       ? local(row) || indexOf(value).recorded.has(row.id)
       : row.scope === 'general' || row.scope === project
-    const authorized = (row: History | Source) => authorizedRoot(row) && allowedSource(row)
+    const permitted = (level: SoulAccess['memory'], ids?: string[]) => {
+      const grants = level === 'delegated' ? new Set(ids) : undefined
+      return (row: History | Source) => !row.revoked && (level === 'global' || grants?.has(row.id) === true) && allowedSource(row)
+    }
+    const authorized = permitted(memory, participant?.grants)
+    const evidenceRoot = permitted(evidence, participant?.evidenceGrants ?? participant?.grants)
     const histories = (sessionIds?: ReadonlySet<string>) => {
       const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
-      return candidates.filter(row => evidenceRoot(row) && allowedSource(row))
+      return candidates.filter(evidenceRoot)
     }
     const boundary = memory === 'delegated' && participant?.parent ? participant.recordBoundary ?? 0 : undefined
     const evidenceBoundary = evidence === 'delegated' && participant?.parent ? participant.evidenceBoundary ?? participant.recordBoundary ?? 0 : undefined
-    return { project, participant, local, allowedSource, authorized, authorizedRoot, histories, boundary, evidenceRoot, evidenceBoundary }
+    return { project, participant, local, authorized, histories, boundary, evidenceRoot, evidenceBoundary }
   }
 
   const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number, ledger = () => readLedgerIndex(directory)) => {
@@ -103,7 +102,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
     const access = accessFor(value, sessionId, permissions)
     let index: Ledger | undefined
     const ledger = () => index ??= readLedgerIndex(directory)
-    const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorizedRoot, sessionId, access.boundary, ledger)
+    const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorized, sessionId, access.boundary, ledger)
     const evidenceRecords = recordView(directory, value, access.evidenceRoot, sessionId, access.evidenceBoundary, ledger)
     const registered = (id: string, version: string) => {
       const row = sourceAt(id)
@@ -160,7 +159,7 @@ export function createSoulViews({ evidence, key, readBinding, scopeOf, conflicte
     const documents = (publicationsOnly = false, path?: string) => {
       const result: KnowledgeDocument[] = []
       if (!publicationsOnly) for (const file of files) {
-        if (!access.authorized(file) || path !== undefined && file.path !== path) continue
+        if (path !== undefined && file.path !== path) continue
         const document = read(file)
         if (document) result.push(document)
       }

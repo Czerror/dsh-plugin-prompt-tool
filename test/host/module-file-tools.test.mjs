@@ -12,7 +12,7 @@ import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 
-async function seedLegacyBinding(storage, dir, root, sessions, read = ['old.md']) {
+async function seedLegacyBinding(storage, dir, root, sessions, read = ['old.md'], privateEvents = []) {
   const { definition } = await import('../../src/host/soul-binding.ts')
   const { canonicalDirectory, directoryKey, revisionOf } = await import('../../src/host/module-write.ts')
   const { identity } = await import('../../src/host/soul-root.ts')
@@ -28,9 +28,12 @@ async function seedLegacyBinding(storage, dir, root, sessions, read = ['old.md']
     const id = revisionOf(JSON.stringify([rootIdentity, path]))
     const version = revisionOf(readFileSync(join(root, path), 'utf8'))
     const entryId = readSoulLedgerProjection(dir).entries[0].id
+    const seqs = privateEvents.map(event => event.seq), sessionId = 'private-history'
+    const histories = privateEvents.length ? [{ id: revisionOf(JSON.stringify([sessionId, seqs])), sessionId, seqs, scope,
+      versions: privateEvents.map(event => revisionOf(JSON.stringify(event))), revoked: false }] : []
     await domain.table('bindings').put(revisionOf(directoryKey(directory)), {
       directory, moduleIdentity: identity(directory), root: canonicalDirectory(root), identity: rootIdentity,
-      read, write, revision: revisionOf(randomUUID()), generation: randomUUID(), projects,
+      read, write: privateEvents.length ? [] : write, revision: revisionOf(randomUUID()), generation: randomUUID(), projects, histories,
       sources: [{ id, path, scope, version, revoked: false }], legacy: [{ entryId, scope, revoked: false }],
     })
   } finally { identities.dispose(); await domain.close() }
@@ -102,8 +105,9 @@ test('用户升级与资料导入：预览校验、私有资产和旧授权保�
   mkdirSync(project); mkdirSync(root)
   writeFileSync(join(root, 'old.md'), 'AUTHORIZED SOURCE')
   appendSoulLedger(dir, { type: 'fact', text: 'PRE-BINDING' }, { sessionId: agent.session.id, signal })
+  const privateEvents = [1, 2].map(seq => ({ seq, type: 'user/message', data: { text: 'PRIVATE ' + seq } }))
   await seedLegacyBinding(ctx.storageDomain, dir, root, { [agent.session.id]: project })
-  const openOwner = () => openSoulKnowledge(facility, async sessionId => ({ id: sessionId, snapshotEvents: () => events }))
+  const openOwner = () => openSoulKnowledge(facility, async id => ({ id, snapshotEvents: () => id === 'private-history' ? privateEvents : events }))
   let owner = await openOwner()
   await ctx.plugin(commands.default); ctx.provide('settings', {})
   await ctx.plugin({ name: 'upgrade-command-test', inject: ['commands'], apply(scope) {
@@ -231,7 +235,7 @@ test('用户升级与资料导入：预览校验、私有资产和旧授权保�
   const other = join(home, 'other-project')
   mkdirSync(other)
   await owner.dispose()
-  await seedLegacyBinding(ctx.storageDomain, dir, join(dir, 'data'), { [agent.session.id]: project, 'other-session': other }, ['old.md', 'shared.md'])
+  await seedLegacyBinding(ctx.storageDomain, dir, join(dir, 'data'), { [agent.session.id]: project, 'other-session': other }, ['old.md', 'shared.md'], privateEvents)
   owner = await openOwner()
   await manage({ action: 'enable' })
   const shared = { path: 'shared.md', scope: 'general' }
@@ -265,6 +269,17 @@ test('用户升级与资料导入：预览校验、私有资产和旧授权保�
   assert.equal(conflict.status, 'conflict')
   assert.equal(readFileSync(join(dir, 'assets', 'tools.md'), 'utf8'), 'USER CUSTOM TOOLS')
   const learningId = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.learning(dir, agent.session.id)))[0].id
+  const { binding, consolidationRevision } = owner.status(dir)
+  const summary = await owner.consolidate(dir, agent.session.id, { expectedRevision: consolidationRevision,
+    refs: [internalRecord.reference.entryId, binding.histories[0].id], text: 'PRIVATE SUMMARY' }, signal)
+  assert.equal(summary.state, 'published')
+  const recall = sessionId => owner.withProject([{ directory: dir, sessionId }], signal, () =>
+    owner.recall(dir, id, sessionId, { action: 'recall', query: 'PRIVATE SUMMARY' }).total)
+  assert.equal(await recall(agent.session.id), 1)
+  assert.equal(await recall('other-session'), 0, '私有会话的摘要不能扩大原文的项目权限')
+  for (const seqs of [[1], [2, 1]]) {
+    await assert.rejects(manage({ action: 'source-preview', scope: 'general', sessionId: 'private-history', seqs }))
+  }
   renameSync(project, project + '-missing')
   await owner.withProject([{ directory: dir, sessionId: agent.session.id }], signal, () => {
     assert.equal(owner.learning(dir, agent.session.id)[0].id, learningId, '旧项目目录丢失不能阻断共享记忆')
@@ -446,6 +461,7 @@ test('旧授权兼容：拒绝建库与选项目，保留来源和旧账边界�
   assert.equal(last.nextCursor, undefined)
   assert.notEqual(page.entries[0].id, last.entries[0].id)
   const pick = { entryId: page.entries[0].id, scope: 'project' }
+  assert.equal((await run({ moduleId: 'alice', action: 'legacy-preview', ...pick, scope: 'general' })).kind, 'error', '旧项目账目不能改为通用授权')
   assert.deepEqual(page.entries[0].scopes, ['project'])
   assert.deepEqual(await granted(), [pick.entryId])
   assert.equal((await ok('soul_ledger', { action: 'list', targetId: last.entries[0].id })).total, 0)

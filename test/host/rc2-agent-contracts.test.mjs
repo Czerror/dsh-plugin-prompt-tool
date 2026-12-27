@@ -1328,6 +1328,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const legacyChild = await delegate('prior-format')
   const previousFormat = structuredClone(bindingsTable.get(bindingId))
   const priorGrant = previousFormat.participants.find(row => row.sessionId === legacyChild.session.id)
+  priorGrant.scope = 'directory:legacy'
   delete priorGrant.recordBoundary
   delete priorGrant.evidenceBoundary
   delete priorGrant.evidenceGrants
@@ -1504,6 +1505,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true)
   assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
+  await deliveryService.admit('alice', legacyChild)
+  legacyChild.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '继续受限任务' }], source: { kind: 'agent-message' } }), { surfaceOp: 'append' })
+  const rejoin = permissionsFor(legacyChild, { append: true })
+  try {
+    const appended = await runLookup({ action: 'append', type: 'fact', text: '恢复旧任务' }, 'soul_ledger', legacyChild)
+    assert.equal(appended.isError, false, '恢复旧项目子任务后仍可按重新核实的权限写入')
+    assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', legacyChild)).isError, true)
+    assert.equal((await runLookup(lateEntrySource, 'open_reference', legacyChild)).isError, true)
+  } finally { rejoin.dispose() }
   await send(createUserMessage({ content: [{ type: 'text', text: 'budget round' }], source: { kind: 'user' } }))
   for (let i = 0; i < 4; i++) await lookup({ action: 'append', type: 'container', text: '长度检查' + i + '🙂"'.repeat(1100) })
   const abstracts = await lookup({ action: 'recall', query: '长度检查' })

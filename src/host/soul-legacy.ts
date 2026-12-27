@@ -48,6 +48,7 @@ export function manageLegacy(input: unknown, context: {
     if (command.expectedRevision !== revision || !grant || grant.revoked) throw new Error('旧账授权不存在或版本已变化，请重新列出')
     grant.revoked = true
   } else {
+    if (legacy.some(row => row.entryId === entry.id && row.scope !== 'general')) throw new Error('不能将旧项目账目改为通用授权')
     const key = JSON.stringify([directory, sessionId])
     const expectedRevision = revisionOf(JSON.stringify([...version, entry.id, scope]))
     if (command.action === 'legacy-preview') {

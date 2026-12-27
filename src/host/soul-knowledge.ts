@@ -593,10 +593,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (participant && attached && eventSeq !== undefined) participant.cursor = Math.max(participant.cursor, eventSeq - 1)
         if (!participant) {
           const parent = parentSessionId && next.participants?.find(row => row.sessionId === parentSessionId && row.generation === control.generation)
-          const scope = parent ? parent.scope : 'general'
           if (parentSessionId && !parent) return
           const boundary = eventSeq === undefined ? events.reduce((max, row) => Math.max(max, row.seq), -1) : eventSeq - 1
-          participant = { sessionId, scope, generation: control.generation, boundary, cursor: boundary, grants: [], rootSessionId: sessionId }
+          participant = { sessionId, scope: 'general', generation: control.generation, boundary, cursor: boundary, grants: [], rootSessionId: sessionId }
           const priorTask = next.participants?.findLast(row => row.sessionId === sessionId && row.parent)
           if (parent) {
             const inherit = parentAccess?.atDispatch || priorTask !== undefined
@@ -613,11 +612,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             for (const item of value.histories ?? []) {
               if (item.automatic && !recorded.has(item.id) || conflicted(item)) continue
               if (access.authorized(item)) participant.grants.push(item.id)
-              if (access.evidenceRoot(item) && access.allowedSource(item)) participant.evidenceGrants.push(item.id)
+              if (access.evidenceRoot(item)) participant.evidenceGrants.push(item.id)
             }
           }
           if (priorTask) {
-            if (priorTask.scope !== scope || priorTask.parent !== parentSessionId) return
+            if (priorTask.parent !== parentSessionId) return
             const priorGrants = new Set(priorTask.grants)
             const priorEvidence = new Set(priorTask.evidenceGrants ?? priorTask.grants)
             participant.recordBoundary = Math.min(participant.recordBoundary!, priorTask.recordBoundary ?? Infinity)
@@ -796,19 +795,20 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           if (!selected) throw new Error('来源不存在')
           selected.revoked = true
         } else if (request.action === 'source-preview' || request.action === 'source-confirm') {
-          if (request.scope !== 'general' || (request.path === undefined) === (request.sessionId === undefined) || request.path !== undefined && request.seqs !== undefined) throw new Error('新来源只支持通用授权，须明确选择资料或会话')
+          if (request.scope !== 'general') throw new Error('新来源只支持通用授权')
+          if (request.path !== undefined && (request.sessionId !== undefined || request.seqs !== undefined)) throw new Error('不能同时选择资料和会话')
           const scope = 'general'
           if (request.sessionId) {
             if (typeof request.sessionId !== 'string' || request.sessionId.length > 256 || !Array.isArray(request.seqs) || !request.seqs.length || request.seqs.length > 1000 || request.seqs.some(seq => !Number.isSafeInteger(seq) || seq < 0)) throw new Error('历史范围必须明确选择真实事件')
+            const selectedSeqs = new Set(request.seqs)
+            if (value.histories?.some(row => row.sessionId === request.sessionId && row.scope !== scope && row.seqs.some(seq => selectedSeqs.has(seq)))) throw new Error('不能将旧项目事件改为通用授权')
             const session = await evidence.loadRaw(request.sessionId, signal)
             if (!session || session.id !== request.sessionId) throw new Error('历史范围必须明确选择真实事件')
             const events = session.snapshotEvents(), eventsBySeq = new Map(events.map(event => [event.seq, event]))
-            if (request.seqs.some(seq => !eventsBySeq.has(seq)) || new Set(request.seqs).size !== request.seqs.length) throw new Error('历史范围必须明确选择真实事件')
-            const selectedSeqs = new Set(request.seqs)
+            if (request.seqs.some(seq => !eventsBySeq.has(seq)) || selectedSeqs.size !== request.seqs.length) throw new Error('历史范围必须明确选择真实事件')
             const selectedEvents = request.seqs.map(seq => eventsBySeq.get(seq)!)
             const item = { id: revisionOf(JSON.stringify([request.sessionId, request.seqs])), sessionId: request.sessionId, seqs: request.seqs, versions: selectedEvents.map(event => revisionOf(JSON.stringify(event))), scope, revoked: false }
             const revision = revisionOf(JSON.stringify([value.revision, sessionId, item, events.filter(event => selectedSeqs.has(event.seq))]))
-            if (value.histories?.some(row => row.id === item.id && row.scope !== scope)) throw new Error('不能覆盖旧项目的来源授权')
             const previewKey = key(directory) + ':' + sessionId
             if (request.action === 'source-preview') { previews.set(previewKey, revision); return { state: 'source-preview', source: item, revision, expectedRevision: value.revision } }
             if (previews.get(previewKey) !== revision || readBinding(directory).revision !== value.revision) throw new Error('来源预览失效，请重新预览')
