@@ -20,7 +20,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { ImportDialog } from './ImportDialog.tsx'
 import { ModuleExportDialog } from './ModuleExportDialog.tsx'
 import { CapabilityDialog } from './CapabilityDialog.tsx'
-import { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
+import type { ImportFlowHandlers } from '../../data/use-import-preview-flow.ts'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
@@ -185,7 +185,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     else store.showNotice('error', t('moduleSwitcher.notice.listRefreshFailed', { status: success }))
   }
 
-  const flow = useImportPreviewFlow({
+  const importHandlers: ImportFlowHandlers = {
     t,
     preview: (request) => previewAsset('importModulePackage', request, t),
     commit: async (preview) => {
@@ -201,7 +201,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
       return committed
     },
     refresh: store.moduleActions.refresh,
-  })
+  }
 
   const deleteModule = async (id: string): Promise<void> => {
     const res = await store.moduleActions.remove(id)
@@ -323,8 +323,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           : visibleModules.map(renderCard)}
       </div>
       </div>}
-      {importOpen && <ImportDialog t={t} flow={flow} targets={modules} onUse={props.onBrowse}
-        onClose={() => { flow.cancel(); setImportOpen(false) }} />}
+      {importOpen && <ImportDialog {...importHandlers} targets={modules} onUse={props.onBrowse}
+        onClose={() => setImportOpen(false)} />}
       {exportTarget && <ModuleExportDialog t={t} module={exportTarget} writeBack={exportTarget.writeBack} onClose={() => setExportTarget(undefined)} />}
       {capabilityTarget && <CapabilityDialog key={capabilityTarget} moduleId={capabilityTarget} t={t} store={store}
         enabled={modules.some(module => module.id === capabilityTarget && module.enabled)}

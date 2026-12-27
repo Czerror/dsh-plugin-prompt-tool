@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import type { useImportPreviewFlow } from '../../data/use-import-preview-flow.ts'
-import type { PromptToolTranslate } from '../../locales.ts'
+import { useImportPreviewFlow, type ImportFlowHandlers } from '../../data/use-import-preview-flow.ts'
 import { DialogSurface } from '../../ui/DialogSurface.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
@@ -35,14 +34,13 @@ function ImportFileButton({ label, directory, onFiles }: {
   </>
 }
 
-export function ImportDialog(props: {
-  t: PromptToolTranslate
-  flow: ReturnType<typeof useImportPreviewFlow>
+export function ImportDialog(props: ImportFlowHandlers & {
   targets: Array<{ id: string; name: string }>
   onClose: () => void
   onUse: (moduleId: string) => void
 }): ReactNode {
-  const { t, flow } = props
+  const { t } = props
+  const flow = useImportPreviewFlow(props)
   const { phase, preview, choices, targetErrors, resultLabel, updateChoices } = flow
   const [confirming, setConfirming] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
@@ -58,7 +56,7 @@ export function ImportDialog(props: {
   const close = (): void => { if (!busy) props.onClose() }
   useEffect(() => {
     if (flow.error && !(document.activeElement instanceof HTMLInputElement)) errorRef.current?.focus()
-    else if (phase === 'complete' || (phase === 'confirming' && document.activeElement === document.body)) headingRef.current?.focus()
+    else if (phase === 'complete' || (phase !== 'idle' && document.activeElement === document.body)) headingRef.current?.focus()
     else if (phase === 'idle' && document.activeElement === document.body) fileActions.current?.querySelector('button')?.focus()
   }, [flow.error, flow.refreshError, phase])
   useEffect(() => { setConfirming(false) }, [preview?.previewRevision, phase])
@@ -82,10 +80,13 @@ export function ImportDialog(props: {
     {targetErrors.name && <span id={`${id}-name`}>{t('moduleSwitcher.name.required')}</span>}{' '}
     {targetErrors.id && <span id={`${id}-id`}>{t('assetImport.invalidId')}</span>}
   </>
-  else if (flow.error) status = phase === 'stale' ? `${t('assetImport.stale')} ${flow.error}` : flow.error
-  else if (complete && flow.refreshError) status = t('assetImport.refreshFailed', { reason: flow.refreshError })
-  else if (complete) status = t('moduleSwitcher.notice.imported', { id: resultLabel ?? flow.sourceName })
-  else if (busy || phase === 'reading') status = t(busy ? 'assetImport.submitting' : 'assetImport.reading')
+  else if (flow.error) status = phase === 'stale' ? t('assetImport.stale') : flow.error
+  else if (complete) {
+    const importedId = resultLabel ?? flow.sourceName
+    status = flow.refreshError
+      ? t('assetImport.refreshFailed', { id: importedId, reason: flow.refreshError })
+      : t('moduleSwitcher.notice.imported', { id: importedId })
+  } else if (busy || phase === 'reading') status = t(busy ? 'assetImport.submitting' : 'assetImport.reading')
   else if (!preview && phase === 'confirming') status = t('assetImport.chooseFirst')
   else status = t('assetImport.noWrite')
   return <DialogSurface title={t('assetImport.moduleTitle')}

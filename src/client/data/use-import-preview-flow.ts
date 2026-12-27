@@ -53,7 +53,7 @@ export interface ImportCommitResult {
   label?: string
   publication?: { pending: boolean; error?: string }
 }
-interface ImportFlowHandlers {
+export interface ImportFlowHandlers {
   preview: (request: AssetImportRequest) => Promise<ImportPreviewOutcome>
   commit: (preview: ImportPreviewState) => Promise<ImportCommitResult>
   refresh: () => Promise<boolean>
@@ -225,12 +225,9 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     try {
       const response = await bridgeCall(api.current.t, 'importModulePackage', importPublicationRequest(resultLabel))
       if (!alive.current) return
-      if (!response.ok) { setRefreshError(response.message ?? ''); return }
-      const next = readPublication(response.value)
-      setPublication(next)
-      if (!next.pending) setRefreshError('')
+      setPublication(response.ok ? readPublication(response.value) : { pending: true, error: response.message })
     } catch (reason) {
-      if (alive.current) setRefreshError(errorMessage(reason))
+      if (alive.current) setPublication({ pending: true, error: errorMessage(reason) })
     } finally { submitting.current = false }
   }, [resultLabel])
   const retryRefresh = useCallback(async (): Promise<void> => {
