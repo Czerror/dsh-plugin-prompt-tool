@@ -1,12 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { PromptToolTranslate } from '../locales.ts'
-import { AutoSaveSelection } from './AutoSaveSelection.ts'
 import { CanvasChoice } from './CanvasChoice.tsx'
-import clsx from 'clsx'
-import { IconChevronDownOutlineRegular } from './icons.tsx'
-import { Menu, type MenuEntry } from './Menu.tsx'
-import { Button } from './Button.tsx'
-import styles from './controls.module.css'
 
 export interface MenuSelectOption {
   value: string
@@ -36,94 +30,6 @@ export const CanvasChoiceContext = createContext<PromptToolTranslate | null>(nul
 
 export function MenuSelect(props: MenuSelectProps): ReactNode {
   const t = useContext(CanvasChoiceContext)
-  return t ? <CanvasChoice {...props} t={t} /> : <AnchoredSelect {...props} />
-}
-
-function AnchoredSelect(props: MenuSelectProps): ReactNode {
-  const [open, setOpen] = useState(false)
-  const commitSelection = useContext(AutoSaveSelection)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const pointerBeganInside = useRef(true)
-  const ownsFocus = useRef(false)
-  const disabled = props.disabled === true
-  const compact = props.compact === true
-  const selected = props.options.find((option) => option.value === props.value)
-  let previousGroup: string | undefined
-  const items: MenuEntry[] = props.options.flatMap((option, index) => {
-    const entries: MenuEntry[] = []
-    if (option.group !== undefined && option.group.length > 0 && option.group !== previousGroup) {
-      entries.push({ type: 'label', id: `group-${index}`, text: option.group })
-    }
-    previousGroup = option.group
-    entries.push({
-      id: option.value,
-      label: option.label,
-      ...(option.disabled !== undefined ? { disabled: option.disabled } : {}),
-    })
-    return entries
-  })
-
-  useEffect(() => {
-    if (disabled) setOpen(false)
-  }, [disabled])
-
-  return (
-    <span className={styles.menuSelectOwner} onBlur={(event) => {
-      const next = event.relatedTarget
-      if (next instanceof Node && event.currentTarget.contains(next)) return
-      ownsFocus.current = false
-      requestAnimationFrame(() => { if (!ownsFocus.current) setOpen(false) })
-    }} onFocus={() => { ownsFocus.current = true }}>
-    <Menu
-      open={open && !disabled}
-      compact={compact}
-      align={props.align ?? 'end'}
-      className={clsx(styles.menuSelect, props.className)}
-      items={items}
-      selectedId={props.value}
-      onClose={() => setOpen(false)}
-      onSelect={(value) => {
-        setOpen(false)
-        triggerRef.current?.focus()
-        if (triggerRef.current?.matches(':disabled')) return
-        if (value !== props.value) { props.onChange(value); if (commitSelection) queueMicrotask(commitSelection) }
-      }}
-      anchor={(
-        <Button
-          ref={triggerRef}
-          id={props.id}
-          variant="outline"
-          size={compact ? 'sm' : 'md'}
-          className={styles.menuSelectTrigger}
-          aria-label={props.ariaLabel}
-          aria-labelledby={props['aria-labelledby']}
-          aria-haspopup="menu"
-          aria-expanded={open && !disabled}
-          aria-invalid={props['aria-invalid']}
-          aria-describedby={props['aria-describedby']}
-          disabled={disabled}
-          onPointerDown={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            pointerBeganInside.current = event.clientX >= rect.left && event.clientX <= rect.right
-              && event.clientY >= rect.top && event.clientY <= rect.bottom
-            if (!pointerBeganInside.current) event.preventDefault()
-          }}
-          onPointerCancel={() => { pointerBeganInside.current = true }}
-          onClick={(event) => {
-            const inside = pointerBeganInside.current
-            pointerBeganInside.current = true
-            if (event.detail !== 0 && !inside) return
-            if (!open) props.onOpen?.()
-            setOpen(!open)
-          }}
-        >
-          <span className={styles.menuSelectLabel}>
-            {selected?.label ?? (props.value || props.placeholder || props.ariaLabel)}
-          </span>
-          <IconChevronDownOutlineRegular className={styles.menuSelectChevron} />
-        </Button>
-      )}
-    />
-    </span>
-  )
+  if (t === null) throw new Error('MenuSelect requires CanvasChoiceContext')
+  return <CanvasChoice {...props} t={t} />
 }

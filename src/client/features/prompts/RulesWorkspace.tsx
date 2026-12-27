@@ -57,7 +57,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse}
     feedback={feedback} search={<div>
-      <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} placeholder={t('rules.moduleSearch')} value={query}
+      <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query.trim()) return
           const results = event.currentTarget.closest('aside')?.querySelectorAll<HTMLButtonElement>('[data-module-browse]')
@@ -564,7 +564,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
     <div className={css.ruleFilters}>
-      <SearchInput aria-label={t('rules.search')} placeholder={t('rules.search')} value={browse.filter}
+      <SearchInput aria-label={t('rules.search')} value={browse.filter}
         onChange={event => changeFilter(event.target.value)} onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !filtered || visibleRows.length !== 1) return
           event.preventDefault()

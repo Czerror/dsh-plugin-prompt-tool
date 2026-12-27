@@ -274,13 +274,6 @@
   cursor: pointer;
 }
 
-.inlineControls {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
-
 .tagInput {
   display: flex;
   min-width: 0;
@@ -465,33 +458,6 @@
 
 .readOnly { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }
 
-.menuSelect,
-.menuSelectOwner {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-}
-.menuSelectOwner { width: max-content; max-width: min(100%, 18rem); flex: 0 1 auto; align-self: flex-start; }
-[data-layer-settings-content='tool-pipeline'] .menuSelectOwner { width: 100%; max-width: 100%; }
-.menuSelectOwner > .menuSelect { width: 100%; min-width: 0; max-width: 100%; flex: 0 1 auto; }
-
-.menuSelectTrigger {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  justify-content: flex-start;
-}
-
-.menuSelectLabel {
-  min-width: 0;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.menuSelectChevron { flex: none; }
-
 .listStatus { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pt-muted); }
 .listStatus > div { display: flex; align-items: center; gap: 4px; }
 .listStatus p { margin: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -536,8 +502,7 @@
   .directoryInput { min-width: 44px; height: 44px; min-height: 44px; }
   .tagChipRemove,
   .dialogClose,
-  .configEnable,
-  .menuSelectTrigger { min-width: 44px; min-height: 44px; }
+  .configEnable { min-width: 44px; min-height: 44px; }
 }
 
 @media (forced-colors: active) {
