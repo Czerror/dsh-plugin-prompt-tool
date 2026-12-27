@@ -48,3 +48,20 @@
 按主题用 `consolidate` 提交 `text`，`refs` 至少含一个待整理的 `entryId`，可补充授权来源或已发布摘要。用生成前的 `consolidationRevision` 填 `expectedRevision`。仅 `published` 表示已发布，按 `publication.processed` 和 `remaining` 核对进度。发布后用回执中的新整理版本，重新查询从首页开始。`no-work` 仅表示本批未命中。候选、取消或失败仍待整理。必要时用 `assist` 请求一次预算内辅助整理，新输入优先，排队不代表成功。
 
 学习用 `manage_soul status` 的 `knowledge.learningRevision`。用户通过命令暂停或恢复记录时，`expectedRevision` 取 `/prompt-tool knowledge` 的 `status` 返回的顶层 `revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
+
+## ECHO 分层与核对
+
+ECHO 是 Soul 整体六层中的第一层。L0–L5 只描述 ECHO 内部的分工。
+
+| 层 | 核对内容 |
+|---|---|
+| L0 时钟 | 用 `manage_soul status` 区分当前时间、实际活动和手工标记。维护默认不唤醒模型。 |
+| L1 自我 | 用 `manage_soul check` 核对 SELF 的实际投递和预算。学习候选须与已采纳内容区分。 |
+| L2 工作台 | 会话压缩时保留原文引用。缺少精确位置时留下检索词，不猜坐标。 |
+| L3 一手资料 | 按来源分别核对账本、会话和其他原文的权限与版本。 |
+| L4 索引 | 摘要和索引只用于定位。来源撤权、失效或无法回取时，说明哪些结论仍待核实。 |
+| L5 检索 | 用 `search_sources` 查找出处，将返回的 `reference` 原样交给 `open_reference`。 |
+
+判断现状时，分别核对事实生效时间、原话时间和补记时间。原文冲突时查找更正或取代关系。无法判定时列出各自依据，检索未命中时说明查过的范围。
+
+本模块参考 [cyanwell/dsh-agent-soul v4.3.0](https://github.com/cyanwell/dsh-agent-soul/tree/v4.3.0) 的 [SELF 骨架](https://github.com/cyanwell/dsh-agent-soul/blob/v4.3.0/seed/SELF.src.md)、[ECHO 架构](https://github.com/cyanwell/dsh-agent-soul/blob/v4.3.0/docs/ECHO-ARCHITECTURE.md)和[证据时效](https://github.com/cyanwell/dsh-agent-soul/blob/v4.3.0/docs/v4/echo-v43-unified-math-and-mingjian-rfc.md)，沿用[上游 MIT 许可](https://github.com/cyanwell/dsh-agent-soul/blob/v4.3.0/LICENSE)。使用这些规则无需安装上游运行时。
