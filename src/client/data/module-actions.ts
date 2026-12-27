@@ -26,12 +26,14 @@ export function createModuleActions(deps: {
   t: PromptToolTranslate
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   changed: () => void
-  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
+  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean | undefined>
 }) {
   const { t } = deps
   const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
-    let refreshed = false
+    let refreshed: boolean | undefined = false
     try { refreshed = await deps.refresh(nameChange) } catch {}
+    // 被更新请求取代的响应不能改写共享的列表状态。
+    if (refreshed === undefined) return false
     publishEnable({ ...enableState, refreshFailed: !refreshed })
     return refreshed
   }
@@ -89,8 +91,8 @@ export function createModuleActions(deps: {
       await writeEnable({ refreshOnly: true })
     } else if (enableState.refreshFailed) {
       beginEnable()
-      const refreshed = await deps.enqueue(refresh).catch(() => false)
-      finishEnable({ refreshFailed: !refreshed })
+      await deps.enqueue(refresh).catch(() => false)
+      finishEnable({})
     }
   }
   let creating: Promise<ModuleActionResult<{ id: string }>> | undefined
