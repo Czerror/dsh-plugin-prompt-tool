@@ -60,7 +60,7 @@ export function ImportDialog(props: {
     if (flow.error && !(document.activeElement instanceof HTMLInputElement)) errorRef.current?.focus()
     else if (phase === 'complete' || (phase === 'confirming' && document.activeElement === document.body)) headingRef.current?.focus()
     else if (phase === 'idle' && document.activeElement === document.body) fileActions.current?.querySelector('button')?.focus()
-  }, [flow.error, phase])
+  }, [flow.error, flow.refreshError, phase])
   useEffect(() => { setConfirming(false) }, [preview?.previewRevision, phase])
   useEffect(() => { setImageFailed(false) }, [flow.sourceImage])
   const fromCharacter = summary?.kind === 'native-character' || summary?.kind === 'st-character'

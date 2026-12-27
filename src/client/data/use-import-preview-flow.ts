@@ -154,8 +154,6 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     const first = files[0]
     if (!first || input.current) return
     input.current = files
-    selected.current = {}
-    setChoices({})
     setSourceName(first.name)
     imageUrl.current = first.type === 'image/png' || /\.png$/i.test(first.name) ? URL.createObjectURL(first) : undefined
     setSourceImage(imageUrl.current)
@@ -174,7 +172,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
   const refresh = useCallback(async (): Promise<void> => {
     try {
       const ok = await api.current.refresh()
-      if (alive.current) setRefreshError(ok ? '' : api.current.t('moduleSwitcher.notice.refreshFailed'))
+      if (alive.current) setRefreshError(ok ? '' : api.current.t('rules.moduleListRefreshFailed'))
     } catch (reason) {
       if (alive.current) setRefreshError(errorMessage(reason))
     }
@@ -217,6 +215,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     setCandidates(undefined)
     setKinds(undefined)
     setError('')
+    selected.current = {}
+    setChoices(selected.current)
     setPhase('idle')
   }, [release])
   const retryPublication = useCallback(async (): Promise<void> => {
