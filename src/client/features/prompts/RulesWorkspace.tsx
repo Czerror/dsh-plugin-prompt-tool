@@ -553,6 +553,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           <span data-hint-text>{moduleNames.get(moduleFilter)}</span><IconCloseFillRegular />
         </button> : t('rules.list')}
       </h2>
+      {loaded && entries.length > 0 && !messages.length && <span className={css.ruleCount}>{t('rules.itemCount', { count: entries.length })}</span>}
       <div className={ui.listStatus}>
         {messages.length > 0 && <div>
           <p role="alert" tabIndex={0} className={css.error} data-hint-on-click="" data-action-hint={messages.join('\n')}>{messages.join(' · ')}</p>
@@ -648,7 +649,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleName || sources.size > 1)
         const ruleId = sources.get(id)! > 1 ? entry.value.id : undefined
         const label = ruleId ? `${name} · ${ruleId}` : name
-        return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length} data-even={index % 2 === 1 || undefined}
+        return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length}
           data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
           {heading && <div className={css.groupHeading}>{moduleName}</div>}
           <div className={css.ruleRow} data-hint-side>
@@ -684,9 +685,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           </div>
         </li>
       }} />}
-    {empty && !showReturn && <div className={css.scopeFeedback}>
+    {empty && !showReturn && <div className={css.scopeFeedback} data-inactive={noActive || undefined}>
       <span>{t(noActive ? 'rules.noActive' : filtered ? 'rules.noMatch' : 'rules.noRules')}</span>
-      {noActive ? <Button variant="outline" onClick={() => {
+      {noActive ? <Button variant="primary" onClick={() => {
         clearFilters()
         changeModuleScope('all')
       }}>{t('rules.viewAll')}</Button>
