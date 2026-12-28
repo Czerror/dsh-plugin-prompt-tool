@@ -23,7 +23,7 @@ export function TemplatePicker(props: {
     const title = String(name || id || file)
     const showFile = needle && file.toLowerCase().includes(needle) && !title.toLowerCase().includes(needle)
     const detail = showFile ? file : id && id !== title ? String(id) : undefined
-    return <button key={file} type="button" className={styles.templateModalItem} title={file} aria-description={file} onClick={select}>
+    return <button key={file} type="button" className={styles.templateModalItem} title={title === file || detail === file ? undefined : file} aria-description={file} onClick={select}>
       <strong>{title}</strong>
       {detail && <small>{detail}</small>}
     </button>

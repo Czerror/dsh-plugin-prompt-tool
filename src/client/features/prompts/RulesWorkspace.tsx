@@ -556,7 +556,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       {loaded && entries.length > 0 && !messages.length && <span className={css.ruleCount}>{t('rules.itemCount', { count: entries.length })}</span>}
       <div className={ui.listStatus}>
         {messages.length > 0 && <div>
-          <p role="alert" tabIndex={0} className={css.error} data-hint-on-click="" data-action-hint={messages.join('\n')}>{messages.join(' · ')}</p>
+          <p role="alert" tabIndex={0} className={css.error} data-hint-on-click="" data-overflow-hint={messages.join('\n')}>{messages.join(' · ')}</p>
           {(failedReads.length > 0 || orderError?.kind === 'read') &&
             <Button icon data-action-hint="" aria-label={t(failedReads.length ? 'rules.reloadAria' : 'workspace.retry')}
               disabled={modulePending || order.busy || failedReads.some(({ draft }) => draft.busy !== undefined)}
@@ -584,8 +584,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           ...store.meta.layers.map(value => ({ value, label: translateLabel(t, LAYER_LABEL_KEYS, value) })),
         ]} onChange={props.onViewFilterChange} />
       <div className={ui.segmentedFilter} role="group" aria-label={t('rules.browseScope')}>
-        <button type="button" aria-label={t('rules.participatingModules')} data-action-hint="" aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
-        <button type="button" aria-label={t('rules.allModules')} data-action-hint="" aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
+        <button type="button" aria-label={t('rules.participatingModules')} aria-pressed={!moduleFilter && !allModules} onClick={() => changeModuleScope('active')}>{t('canvas.participating')}</button>
+        <button type="button" aria-label={t('rules.allModules')} aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
     {showReturn && <div className={css.scopeFeedback}>

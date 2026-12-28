@@ -750,15 +750,15 @@ export function RuleCanvas(props: RuleCanvasProps) {
       {props.nodes.map(node => {
         const position = byId.get(node.id) ?? node
         const emphasis = node.id === focusedNodeId ? 'selected' : node.id === focus?.previewNode ? 'preview' : focus?.neighbors.has(node.id) ? 'related' : undefined
-        const hint = depth && node.id !== focusedNodeId
-          ? [node.kind === 'action' ? noticeTitles.get(node.id) : node.title, node.value].filter(Boolean).join('\n') : undefined
+        const title = depth && node.kind === 'action' ? noticeTitles.get(node.id) : node.title
+        const hint = depth && node.id !== focusedNodeId ? [title, node.value].filter(Boolean).join('\n') : undefined
         if (node.region) return <button key={node.id} type="button" className={css.region} data-rule-node={node.id} data-canvas-target={node.dropTarget}
           data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
-          data-emphasis={emphasis} data-action-hint={node.value ?? hint} aria-description={node.value} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
-          onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong data-route-title>{node.title}</strong></button>
-        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-overflow-hint=""
+          data-emphasis={emphasis} data-action-hint={node.value} data-overflow-hint={hint} aria-description={node.value} aria-pressed={node.id === selectedNodeId} onClick={() => props.onSelect(node.id)}
+          onPointerDown={event => event.stopPropagation()} style={regions.get(node.id)}><strong data-route-title data-hint-text>{node.title}</strong></button>
+        return <button key={node.id} type="button" className={css.node} data-rule-node={node.id} data-node-kind={node.kind ?? 'condition'} data-overflow-hint={hint ?? ''}
           data-canvas-target={node.dropTarget} data-drop-ready={node.dropTarget !== undefined && node.dropTarget === dropTarget || undefined}
-          data-emphasis={emphasis} data-action-hint={hint} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')}
+          data-emphasis={emphasis} data-action-hint={title !== node.title ? hint : undefined} aria-pressed={node.id === selectedNodeId} aria-description={t('canvas.nodeKeys')}
           style={{ left: position.x, top: position.y, width: node.width ?? 216 }} onClick={event => { if (event.detail === 0 || !suppressClick.current) props.onSelect(node.id); suppressClick.current = false }} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           const delta = event.shiftKey ? 40 : 16

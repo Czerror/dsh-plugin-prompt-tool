@@ -314,7 +314,7 @@ export function RuleCard(props: {
                   else openDrawer('properties', event.currentTarget)
                 }}>{saveLabel}</button> : saveText && <small className={css.canvasSaveState} data-clean={!saveStatus && !dirty || undefined}>{saveLabel}</small>}
               {feedback.publication && <small className={`${css.canvasSaveState} ${css.canvasPublicationState}`}>{feedback.publication}</small>}
-              {publicationError && <small className={css.canvasPublicationError} title={publicationError}>{publicationError}</small>}
+              {publicationError && <small className={css.canvasPublicationError}>{publicationError}</small>}
             </div>
             <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback} onRetry={props.onRetry} />
             {(draft.pending || draft.remote) && <Button icon data-danger aria-label={t('triggers.discard')} data-action-hint=""
