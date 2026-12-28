@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -117,7 +118,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await root.plugin(SessionDataPersisted)
   for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
   await root.plugin(Commands.default)
-  root.provide('settings', {})
+  const sharedModel = { model: { provider: 'shared', model: 'general' }, reasoningEffort: 'high' }
+  await root.plugin(AuxiliaryModel, sharedModel)
   await root.plugin(json, { root: join(home, 'storage') })
   await root.plugin(domain, { backend: 'json' })
   await root.plugin(Loop)
@@ -136,7 +138,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   class Model extends LlmAdapter {
     async resolveModel(provider, id) {
       if (replaceOnPrepare) replaceEvidence = true
-      return { provider, id, name: id }
+      const levels = provider === 'fixture' ? ['ultra'] : ['off', 'high']
+      return { provider, id, name: id, reasoning: { efforts: levels.map(id => ({ id, name: id })) } }
     }
     async *stream(request) {
       modelCalls++
@@ -161,12 +164,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       yield { type: 'finish', reason: failedFinishes.get(request.model) ?? { kind: 'stop' } }
     }
   }
-  root.llm.registerAdapter(['fixture'], new Model())
+  root.llm.registerAdapter(['fixture', 'shared', 'dedicated'], new Model())
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   await root.plugin(Subagents)
   await root.plugin(Spawn, { providerName: 'spawn' })
   await root.plugin(Tool, { provider: 'spawn', maxDepth: 3, agentOptions: { provider: 'fixture', model: 'held' } })
-  const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
+  const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal', reasoningEffort: 'ultra' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
   let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict
@@ -1156,6 +1159,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     { id: 'replace', kind: 'stream-output', mode: 'replace', text: 'ordinary replacement' },
     { id: 'retry', kind: 'request-retry', text: 'ordinary retry' },
   ] }]) }])
+  const dedicated = { model: { provider: 'dedicated', model: 'organizer' }, reasoningEffort: 'off' }
+  let preference = dedicated
+  const followShared = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => preference)
   const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
   const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'soul-assisted')
   let backlogId
@@ -1445,6 +1451,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await runLookup({ action: 'list' }, 'soul_ledger', child)).isError, true)
   assert.equal((await runLookup({ reference: laterDetail.reference }, 'open_reference', child)).isError, true)
   childRules.replace([])
+  preference = { model: 'primary' }
   const selection = agent.model.current()
   agent.model.select({ provider: 'missing-provider', model: 'unavailable' })
   await assistTool('assist')
@@ -1509,6 +1516,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(assistedItem()?.status, 'failed', '其他会话清零不抹去发起会话的失败')
   assert.deepEqual(assistedItems(otherProject.agent.session.id), [])
   agent.model.select(selection)
+  followShared()
   const nextMaterial = await call('after-backlog-cleared')
   assert.equal(nextMaterial.isError, false)
   const afterClear = (await assistTool('status')).value.assistedConsolidation
@@ -1682,6 +1690,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal((await assistTool('assist')).isError, true)
     await autoTurn(101)
     await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
+    const route = ({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })
+    assert.deepEqual([route(auxiliary[0]), route(auxiliary.at(-1))], [
+      { ...dedicated.model, reasoningEffort: dedicated.reasoningEffort },
+      { ...sharedModel.model, reasoningEffort: sharedModel.reasoningEffort },
+    ])
     await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
   } finally { onlyAuto.dispose() }
   await send(createUserMessage({ content: [{ type: 'text', text: 'verify selected evidence' }], source: { kind: 'user' } }))

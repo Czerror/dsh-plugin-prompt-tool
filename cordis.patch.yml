@@ -1,3 +1,5 @@
 - insert:
     - id: prompt-tool
       name: dsh-plugin-prompt-tool
+    - id: auxiliary-model-soul-continuity-organize
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'

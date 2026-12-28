@@ -50,6 +50,8 @@ dsh --profile web
 
 在「配置能力 → 记忆账本」可暂停或恢复记录。暂停期间仍可查询已授权记忆。重新启用模块会保留暂停状态，恢复记录后不补采暂停期间的消息。
 
+「Soul 辅助整理」默认使用「设置 → 模型」中的辅助模型和推理等级。可在插件设置中单独指定。手动和自动整理都会将获授权的账本条目及关联原文发送给所选模型的提供方，可能与主会话不同。
+
 [数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
 ## English
@@ -65,6 +67,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - **Migrating from the old project knowledge base requires an [offline switch](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换).** Stop writes and back up the old deployment and project knowledge base first. Shared memory starts empty. Previous grants do not carry over.
 - Resolve local open items first. Enabling a Soul module with **Memory ledger** in a main session authorizes recording and sharing memory across projects and sessions. Original sources require separate permission. If an upgrade left the module enabled without recording permission, turn it off and back on.
 - Pause or resume recording under **Configure capabilities → Memory ledger**. Authorized memory stays available while paused. Re-enabling the module keeps recording paused. Resuming skips messages sent during the pause.
+- **Soul assisted consolidation** uses the auxiliary model and reasoning effort in **Settings → Models** by default. You can override them in the plugin settings. Manual and automatic consolidation send authorized ledger entries and related source material to the selected provider, which may differ from the main conversation’s provider.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源
