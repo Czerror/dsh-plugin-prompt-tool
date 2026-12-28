@@ -151,10 +151,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
       await Promise.resolve()
       let stage: keyof typeof FAILURE_REASONS = 'idle'
       try {
-        await waitForAgentIdle(owner.agent, cycle.signal)
-        if (!valid()) return
-        stage = 'evidence'
-        await options.withMemory(id, owner.agent, cycle.signal, () => {
+        const run = () => {
           if (!valid()) return Promise.resolve()
           try {
             return owner.agent.runMaintenance(async activitySignal => {
@@ -181,7 +178,15 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
             if (!(error instanceof Error) || error.message !== 'agent "' + owner.agent.id + '" already has active work') throw error
             return Promise.resolve()
           }
-        })
+        }
+        // 同轮辅助发布可能先占用会话。受控写账没有定时周期，须释放授权后再等空闲。
+        do {
+          stage = 'idle'
+          await waitForAgentIdle(owner.agent, cycle.signal)
+          if (!valid()) return
+          stage = 'evidence'
+          await options.withMemory(id, owner.agent, cycle.signal, run)
+        } while (agent && state.state === 'waiting' && valid())
         if (!ownsCycle()) return
         if (state.state === 'waiting' && valid()) {
           publish(id, state, cycle, 'inactive', 'deferred', '会话有新工作，等待下次维护周期')
