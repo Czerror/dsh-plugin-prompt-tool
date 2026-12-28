@@ -347,6 +347,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     assistedStatus: assisted.status,
     requestAssisted: assisted.request,
     recorded(id: string, agent: Agent, operation: string, entryId: string, programCallId?: string) {
+      retrieval.invalidate(agent, id)
+      void maintenance.tick(id, agent)
       const turn = turnRecords.get(agent.session)
       if (!turn) return
       let entries = turn.get(id)
@@ -500,7 +502,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (includeUpgrade && !localLedgerAllowed(dir)) throw new Error('模块已有受控记忆，模型不能展开完整升级正文；请使用用户升级入口')
     const diagnostics = readSoulDiagnostics(dir, { index: retrieval.status(agent, id),
       selfRenderedAt: rendered.get(key)?.at, selfDeliveredAt: delivered.get(key),
-      maintenance: maintenance.status(id), recovery: recoveryObservationOf(agent) })
+      maintenance: maintenance.status(id, localLedgerAllowed(dir) ? undefined : agent), recovery: recoveryObservationOf(agent) })
     const sessionId = agent.session.id
     const upgrade = includeUpgrade ? await readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
     if (includeUpgrade && !localLedgerAllowed(dir)) throw new Error('知识来源授权已变化，不能返回升级正文')

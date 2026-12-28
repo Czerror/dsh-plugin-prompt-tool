@@ -12,6 +12,14 @@ interface SoulDiagnosticObservations {
 }
 interface SoulDiagnosticCheck { name: string; state: string; observedAt?: string; reason?: string; nextAction?: string }
 
+const indexActions: Record<string, string> = {
+  unbuilt: '当前会话尚未刷新索引，可先用 search_sources 按需检索，再用 open_reference 核对原文',
+  stale: '索引已过期，请核对维护状态，在会话空闲后用 check 复查',
+  refreshing: '等待索引刷新完成后用 check 复查',
+  failed: '查看会话面板中的维护失败原因，核对检索来源及读取权限',
+  unauthorized: '核对当前会话是否已挂载检索模块并获准读取来源',
+}
+
 export function readSoulDiagnostics(moduleDir: string, observations: SoulDiagnosticObservations = {}) {
   const observedAt = new Date().toISOString(), checks: SoulDiagnosticCheck[] = []
   const read = (name: string, action: () => Omit<SoulDiagnosticCheck, 'name' | 'observedAt'>): void => {
@@ -41,7 +49,14 @@ export function readSoulDiagnostics(moduleDir: string, observations: SoulDiagnos
     const observation = observations[name]
     if (!observation) checks.push({ name, state: 'not-observed', nextAction: '核对能力启用并等待运行观测' })
     else if (name !== 'index' && observation.state === 'ready' && observation.last == null && !observation.observedAt) checks.push({ name, state: 'not-observed', reason: '仅已装配，尚无执行证据' })
-    else checks.push({ name, state: observation.state, ...(observation.observedAt ? { observedAt: observation.observedAt } : {}), ...(['ready', 'success'].includes(observation.state) ? {} : { nextAction: name === 'index' ? '显式刷新授权索引或检查刷新失败' : '核对能力状态与最近执行证据' }) })
+    else {
+      const check: SoulDiagnosticCheck = { name, state: observation.state }
+      if (observation.observedAt) check.observedAt = observation.observedAt
+      if (name === 'index' && indexActions[observation.state]) check.nextAction = indexActions[observation.state]
+      else if (name === 'maintenance' && observation.state === 'idle') check.nextAction = '按需维护，当前没有刷新任务'
+      else if (!['ready', 'success'].includes(observation.state)) check.nextAction = '核对能力状态与最近执行证据'
+      checks.push(check)
+    }
   }
   return { state: checks.every(check => ['ready', 'observed', 'success', 'optional'].includes(check.state)) ? 'ready' as const : 'attention' as const, observedAt, checks }
 }

@@ -8,8 +8,9 @@
 - 仅最后一条 `lead` 署名的会话可写 `promise`。写 `lead` 须在 `ref` 中注明用户指定主导的依据，并经审批。
 - 用 `search_sources` 检索，再把命中的 `reference` 传给 `open_reference` 回取原文。每次回取都要核验授权与版本。
 - `soul_ledger` 收口：先 `action: list, view: pending` 取稳定 `id`（有 `nextCursor` 则继续）；再 `action: close, targetId: id, outcome: completed/cancelled, reason: 非空依据`，可附 `ref`。promise 仅当前 lead 确认，shelved 原作者或当前 lead 可确认；暂时搁置仍未结。历史项标待核对，不自动视为已完成。
-- `manage_soul`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF实际投递、索引及运行观测。标记时间与实际活动时间分开，不能指定其他会话。
+- `manage_soul`：`status` 看当前时钟、会话状态和来源；`mark` 用 `text`＋`expectedRevision` 显式记短状态（取 `status` 的 `revision`，无版本时传 `null`）；`check` 只读核对文件、SELF 实际投递、索引及运行观测，不触发刷新或整理。标记时间与实际活动时间分开，不能指定其他会话。
 - `search_sources` 的 `mode: timeline` 按可信时间查已授权账本/会话，可用带时区的 `since/until` 和 `cursor`；未知时间明确标记。普通查询标注精确/归一/近义，原文不改。
+- 启用维护后，受控写账登记成功会安排宿主在写入会话空闲时刷新授权索引。`index=unbuilt` 表示当前会话尚未刷新，仍可按需检索。检索命中不代表刷新成功；共享记忆的 `ready` 不代表预建了历史会话索引。索引刷新不整理记忆，也无需重复写账。
 - 升级旧副本时，由真实用户执行 `/prompt-tool upgrade` 预览并确认，有冲突先处理。模型不能替用户确认。模块已有记忆授权时，模型不能读取完整升级包。升级模块定义不会迁移旧版项目记忆或授予新权限。
 - 用 `module_read` 按授权读取 `memory.md`、`assets/` 和 `data/`。用 `module_append` 只向 `memory.md` 或 `data/` 中的可写文件追加，每次写一行。用 `soul_ledger` 读写账本 `data/soul-ledger.jsonl`，通用文件工具不能追加账本。
 - `module_manifest` 用 `action: next` 定位首个缺失、类型不符或检查失败的项目。`check` 只检查账本。用户同意后用 `apply` 补齐清单模板。保留已有资料，首次正式记账时创建账本。
@@ -45,7 +46,7 @@
 
 整理时用 `manage_soul action: pending` 查询当前会话获准读取的待整理记录。翻页时保持 `limit` 不变，将 `nextCursor` 传给 `cursor`。概要不足时用 `soul_ledger detail` 核对详情，按需用 `open_reference` 回取原文。
 
-按主题用 `consolidate` 提交 `text`，`refs` 至少含一个待整理的 `entryId`，可补充授权来源或已发布摘要。用生成前的 `consolidationRevision` 填 `expectedRevision`。仅 `published` 表示已发布，按 `publication.processed` 和 `remaining` 核对进度。发布后用回执中的新整理版本，重新查询从首页开始。`no-work` 仅表示本批未命中。候选、取消或失败仍待整理。必要时用 `assist` 请求一次预算内辅助整理，新输入优先，排队不代表成功。
+按主题用 `consolidate` 提交 `text`，`refs` 至少含一个待整理的 `entryId`，可补充授权来源或已发布摘要。用生成前的 `consolidationRevision` 填 `expectedRevision`。仅 `published` 表示已发布，按 `publication.processed` 和 `remaining` 核对进度。发布后用回执中的新整理版本，重新查询从首页开始。`no-work` 仅表示本批未命中。候选、取消或失败仍待整理。需要辅助时用 `assist` 请求一次预算内整理，新输入优先。用 `status` 查看 `assistedConsolidation`，排队不代表发布。
 
 学习用 `manage_soul status` 的 `knowledge.learningRevision`。用户通过命令暂停或恢复记录时，`expectedRevision` 取 `/prompt-tool knowledge` 的 `status` 返回的顶层 `revision`。版本冲突先重读来源和状态，不盲目重试旧正文。
 

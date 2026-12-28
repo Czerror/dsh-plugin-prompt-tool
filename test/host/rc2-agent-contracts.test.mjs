@@ -217,9 +217,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
   const coordinator = installPreStepCoordinator(root)
-  installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
+  const observation = installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
-  registerManageSoulTool(root, host, undefined, () => variables, () => owner)
+  registerManageSoulTool(root, host, observation, () => variables, () => owner)
   const { registerManageVariablesTool } = await import('../../src/runtime/manage-variables.ts')
   registerManageVariablesTool(root, host, () => variables)
   registerModuleFileTools(root, host, () => owner)
@@ -283,8 +283,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const send = async message => { agent.send(message, 'next-turn', true); await agent.whenIdle(); await owner.observe(dir, agent.session.id) }
   await owner.observe(dir, agent.session.id)
   const maintenance = root.get(SOUL_MAINTENANCE_SERVICE)
-  const releaseMaintenance = maintenance.mount(agent.ctx,
-    { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 },
+  const maintenanceConfig = { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 }
+  const releaseMaintenance = maintenance.mount(agent.ctx, maintenanceConfig,
     { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
   const idle = activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-maintenance')
   assert.equal(idle?.status, 'inactive', '已启用记忆的会话在没有刷新任务时仍应显示维护状态')
@@ -327,7 +327,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(message)
   const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
   const retrieval = createSourceRetrievalProvider(host, loadKnowledgeSession, () => owner)
-  t.after(retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir }))
+  const releaseTestRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
+  t.after(releaseTestRetrieval)
   const search = async query => {
     const callId = 'recall-' + query
     agent.session.append('tool/call', { callId, name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query }) })
@@ -1144,8 +1145,6 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '撤权后下一次装配停止交接贡献')
   assert.deepEqual(await receive('after revocation'), baseline, '未投递交接撤权不产生通知')
   await send(createUserMessage({ content: [{ type: 'text', text: '排查刷新失败' }], source: { kind: 'user' } }))
-  const resolved = await handoffTool('record-result', { action: 'append', type: 'fact', text: '刷新因缓存键冲突失败，已通过隔离缓存键解决' })
-  assert.equal(resolved.isError, false, JSON.stringify(resolved))
   const { renderSoulSelf } = await import('../../src/host/soul-self.ts')
   const budgeted = renderSoulSelf(dir, fresh.agent, signal, 12288, undefined, ['- [open] ' + '交接'.repeat(8192)], undefined, Array.from({ length: 3 }, () => ({ text: '学'.repeat(2048), protected: false })))
   assert.ok(Buffer.byteLength(budgeted) <= 12288)
@@ -1167,7 +1166,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
   }))
-  assert.equal((await assistTool('assist')).isError, false)
+  releaseTestRetrieval()
+  const writer = { agent, sourceModuleId: 'alice', sourceModuleDir: dir }
+  const releaseIndex = deliveryRetrieval.mount(agent.ctx, { paths: [], sessions: [] }, writer)
+  const stopWriter = maintenance.mount(agent.ctx, maintenanceConfig, writer)
+  const stopOther = maintenance.mount(fresh.agent.ctx, maintenanceConfig, { ...writer, agent: fresh.agent })
+  const maintenanceOf = target => activities.snapshot(target.session.id).items.find(item => item.producerId === 'soul-maintenance')
+  const resolved = await agent.runMaintenance(async () => {
+    const result = await handoffTool('record-result', { action: 'append', type: 'fact', text: '刷新因缓存键冲突失败，已通过隔离缓存键解决' })
+    assert.equal(result.isError, false, JSON.stringify(result))
+    assert.equal((await assistTool('assist')).isError, false)
+    await waitFor(() => assert.equal(assistedItem()?.state, 'candidate'))
+    assert.equal(maintenanceOf(agent)?.status, 'waiting')
+    return result
+  })
   let assisted
   for (let tries = 0; tries < 200; tries++) {
     assisted = (await assistTool('status')).value.assistedConsolidation
@@ -1175,6 +1187,17 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await new Promise(resolve => setTimeout(resolve, 5))
   }
   assert.equal(assisted.state, 'published', JSON.stringify(assisted))
+  await waitFor(() => assert.equal(maintenanceOf(agent)?.status, 'done', '同轮辅助发布占用会话后，索引仍须完成刷新'))
+  const { checks } = (await lookup({ action: 'check' }, 'manage_soul')).observation
+  for (const name of ['index', 'maintenance']) {
+    const check = checks.find(item => item.name === name)
+    assert.equal(check.state, 'ready')
+    assert.ok(check.observedAt)
+  }
+  assert.equal(maintenanceOf(fresh.agent)?.state, 'idle')
+  stopOther()
+  stopWriter()
+  releaseIndex()
   assert.equal(assistedItem()?.status, 'done')
   assert.equal(assistedItem().navigate.moduleId, 'alice')
   assert.equal(assistedItem().details.usage.tokens, 23)
