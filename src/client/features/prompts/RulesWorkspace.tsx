@@ -505,7 +505,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         if (!target.closest('[data-rule-drawer], [data-rule-drawer-trigger]')) dismissDrawer.current?.()
         if (!target.closest('[data-open-module-settings]')) closeSettings(false)
       }}>
-    <div ref={nav} className={css.moduleScope} data-canvas-obstacle="top" role="group" aria-label={t('rules.sidebar')}>
+    <div ref={nav} className={css.moduleScope} data-canvas-obstacle="top" data-hint-below role="group" aria-label={t('rules.sidebar')}>
       <HintTooltip label={enableFeedback ? `${t('rules.sidebarModules')} · ${t('rules.moduleFeedback')}` : t('rules.sidebarModules')}>
         <button type="button" aria-label={t('rules.sidebarModules')} aria-description={enableFeedback ? t('rules.moduleFeedback') : undefined}
           aria-pressed={sidebar === 'modules'} aria-controls={modulePaneId} onClick={() => setSidebar(sidebar === 'modules' ? 'hidden' : 'modules')}>
