@@ -86,7 +86,7 @@
 .canvasIdentity:hover { background: var(--pt-hover); }
 .canvasIdentity[aria-expanded=true] { background: var(--pt-selected); color: var(--pt-text); }
 .canvasIdentity:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: 2px; }
-.canvasIdentity > span, .canvasIdentity strong, .ruleChoice strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvasIdentity > span, .canvasIdentity strong, .ruleChoice strong, .ruleDisambiguator { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvasIdentity strong { max-inline-size: 24rem; color: var(--pt-text); font: 600 14px/22px var(--dsw-font-family, system-ui, sans-serif); }
 .canvasIdentity > span { max-inline-size: 15rem; padding-inline-start: 10px; border-inline-start: 0.5px solid var(--pt-border-strong); }
 .canvasIdentity svg { flex: none; }
@@ -495,28 +495,34 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   display: block;
   flex: none;
   min-inline-size: 0;
-  padding-block: 1px;
+  padding: 1px 3px;
+  border-inline: 0.5px solid var(--pt-border);
+  background: var(--dsw-alias-bg-layer-1);
 }
-.ruleList > li[data-group-start] { padding-block-start: 4px; }
-.ruleList > li[data-group-end] { padding-block-end: 4px; }
+.ruleList > li[data-group-start] { padding-block-start: 3px; border-block-start: 0.5px solid var(--pt-border); border-start-start-radius: 8px; border-start-end-radius: 8px; }
+.ruleList > li[data-group-end] { padding-block-end: 3px; border-block-end: 0.5px solid var(--pt-border); border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .ruleList > li[data-group-start]:not(:first-child) { margin-block-start: 4px; }
 .ruleList > li[role=presentation] { padding: 0; border: 0; background: transparent; overflow-anchor: none; }
 .settingsGroup { flex: none; }
 .settingsGroup > summary[aria-disabled=true] { cursor: default; }
 .groupHeading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 6px 4px;
-  color: var(--pt-muted);
-  font: 600 12px/18px var(--dsw-font-family, system-ui, sans-serif);
+  min-inline-size: 0;
+  padding: 4px 9px;
+  margin: 0;
+  border-start-start-radius: 7px;
+  border-start-end-radius: 7px;
+  background: var(--pt-fill);
+  color: var(--pt-text);
+  font: 500 12px/18px var(--dsw-font-family, system-ui, sans-serif);
   overflow-wrap: anywhere;
+  border-block-end: 0.5px solid var(--pt-border);
 }
-.groupHeading::after { content: ""; flex: 1; border-block-end: 1px solid var(--pt-floating-border); }
+.ruleList .groupHeading { margin: -3px -3px 3px; }
 .ruleRow { display: flex; align-items: center; border-radius: var(--pt-row-radius); }
 .ruleRow, .moduleSettingsList .ruleChoice, .libraryItem, .inspectorNodeRow, .outlineLink {
   transition: var(--pt-row-transition);
 }
+.ruleList > :where(li[data-even]:not([data-group-start])) .ruleRow,
 .moduleSettingsList > :where(li:nth-child(even)) .ruleChoice,
 .libraryGroup > div > :where(.libraryItem:nth-child(even)),
 .inspectorNodeRow:where(:nth-child(even of .inspectorNodeRow)),
@@ -530,17 +536,8 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .ruleChoice { display: grid; align-content: center; min-inline-size: 0; min-block-size: 30px; padding: 3px 6px; border: 1px solid transparent; border-radius: 5px; text-align: start; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .ruleList .ruleChoice { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 0; }
 .ruleChoice strong { font: 400 13px/19px var(--dsw-font-family, system-ui, sans-serif); }
-.ruleList .ruleChoice strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.ruleTitle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; min-inline-size: 0; }
-.ruleDisambiguator { font: 400 12px/16px var(--dsw-font-family, system-ui, sans-serif); color: var(--pt-muted); overflow-wrap: anywhere; }
+.ruleTitle { display: flex; align-items: baseline; gap: 6px; min-inline-size: 0; }
+.ruleDisambiguator { font: 400 12px/16px var(--dsw-font-family, system-ui, sans-serif); color: var(--pt-muted); }
 .ruleList .ruleChoice small { font-size: 12px; line-height: 18px; }
 .ruleList .ruleChoice small[data-unsaved] { color: var(--pt-warn); }
 .ruleList .ruleChoice small::before { content: ""; display: inline-block; inline-size: 6px; block-size: 6px; margin-inline-end: 5px; vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; }

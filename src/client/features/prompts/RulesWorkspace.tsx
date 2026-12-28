@@ -649,7 +649,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         const heading = startsGroup && !moduleFilter && (!endsGroup || name !== moduleName || sources.size > 1)
         const ruleId = sources.get(id)! > 1 ? entry.value.id : undefined
         const label = ruleId ? `${name} · ${ruleId}` : name
-        return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length}
+        return <li key={key} aria-posinset={index + 1} aria-setsize={entries.length} data-even={index % 2 === 1 || undefined}
           data-module-id={id} data-group-start={startsGroup || undefined} data-group-end={endsGroup || undefined}>
           {heading && <div className={css.groupHeading}>{moduleName}</div>}
           <div className={css.ruleRow} data-hint-side>
