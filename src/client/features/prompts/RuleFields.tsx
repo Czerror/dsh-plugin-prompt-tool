@@ -12,7 +12,7 @@ import { TextInput } from '../../ui/TextInput.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import { Switch } from '../../ui/Switch.tsx'
 import { Button } from '../../ui/Button.tsx'
-import { IconAddOutlineRegular } from '../../ui/icons.tsx'
+import { IconAddOutlineRegular, IconChevronDownOutlineRegular } from '../../ui/icons.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel, ruleFieldOptions } from './rule-labels.ts'
@@ -43,6 +43,23 @@ export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, 
     else if (at > index) fields.set(prefix + ':' + (at - 1) + (separator < 0 ? '' : tail.slice(separator)), value)
   }
 }
+
+function InjectionText({ t, text, readOnly, onChange }: {
+  t: PromptToolTranslate; text: string; readOnly?: boolean; onChange: (text: string) => void
+}): ReactNode {
+  // 仅在打开节点时判断，输入或粘贴长内容不能收起正在编辑的字段。
+  const [open, setOpen] = useState(() => text.length <= 120 && text.split('\n', 7).length <= 6)
+  const label = t('form.text.label')
+  return <details className={`${ui.foldCard} ${css.inspectorPrompt}`} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>
+      <IconChevronDownOutlineRegular className={ui.chevron} />{label}
+      <span>{t('card.instructionLength', { count: text.length })}</span>
+    </summary>
+    <div><textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={readOnly}
+      value={text} onChange={event => onChange(event.currentTarget.value)} /></div>
+  </details>
+}
+
 export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; defaults?: Record<string, unknown>; fieldOptions?: Record<string, string[]>; omit?: string[]; configOmit?: string[]; depth?: number; injectionGroup?: 'config' | 'params'; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
   const { t } = props
   const injectionConfig = props.injectionGroup === 'config'
@@ -54,8 +71,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const delegationLimitField = props.delegationLimits === true && ['maxDepth', 'askTimeout'].includes(key)
     const value = readLimitField || delegationLimitField ? props.value[key] : mergedValue
     const fieldKey = props.fieldKey + ':' + key
-    const label = injectionConfig && key === 'text' ? t('form.text.label')
-      : readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit')
+    const label = readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit')
       : props.value.kind === 'host-control' && key === 'value' ? hostCapabilityLabel(t, props.value.capability)
       : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
       : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
@@ -149,9 +165,10 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
+    if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
     return <FormField key={key} className={multiline ? css.full : row} label={label}
       hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
-      {multiline ? <textarea className={injectionConfig && key === 'text' ? `${ui.configTextarea} ${css.inspectorPrompt}` : ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
+      {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
         : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}
     </FormField>
   }
