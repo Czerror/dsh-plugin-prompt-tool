@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
 import type Llm from '@deepseek-ai/dsh-llm'
 import type { FinishReason, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
@@ -109,6 +110,12 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
 }
 
 export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeOwner | undefined, source: (id: string, agent: Agent) => string, admit: (id: string, agent: Agent) => Promise<void>) {
+  const modelSlot = AuxiliaryModel.bindSlot(ctx, {
+    id: ASSISTED_PURPOSE,
+    label: { zh: activityLabel, en: 'Soul assisted consolidation' },
+    defaultModel: 'auxiliary',
+    defaultEffort: 'inherit',
+  })
   const running = new Map<string, AssistedJob>()
   const observations = new Map<string, AssistedJob>()
   const bySession = new Map<string, Set<AssistedJob>>()
@@ -334,7 +341,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         observation.inputTokens = inputTokens; observation.omitted = omitted
         job.tokens = inputTokens + jobLimits.outputTokens
         job.estimated = true
-        const selection = agent.model.current(), llm = ctx.get('llm') as Llm | undefined
+        const llm = ctx.get('llm')
         const routeUnavailable = (reason: string) => {
           job.description = reason
           observation.reason = reason
@@ -342,13 +349,14 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           measureActivity()
           setState('unavailable')
         }
-        if (!selection || !llm) { routeUnavailable('当前会话合法模型路由不可用'); return }
+        if (!llm) { routeUnavailable('辅助模型服务不可用。'); return }
         let call: Awaited<ReturnType<Llm['prepareCall']>>
         try {
-          call = await llm.prepareCall({ ...selection, maxTokens: jobLimits.outputTokens }, signal)
+          const { route, configure } = await modelSlot.resolve(agent.model.current(), signal)
+          call = await llm.prepareCall({ ...route, maxTokens: jobLimits.outputTokens }, signal, configure)
         } catch {
           valid()
-          routeUnavailable('无法准备当前会话的辅助模型调用。')
+          routeUnavailable('无法准备辅助模型调用，请检查「Soul 辅助整理」的模型和推理等级。')
           return
         }
         valid()
