@@ -11,7 +11,7 @@ import type { SessionActivityProducerItem } from './session-activities.ts'
 
 interface SoulMaintenanceConfig { enabled: boolean; intervalMs: number; wake: boolean; audience: 'all' | 'main' | 'subagent'; budgetBytes: number; pressureThresholds?: readonly number[] }
 interface Mount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
-type Member = Mount & { config: SoulMaintenanceConfig }
+type Member = Mount & Run & { config: SoulMaintenanceConfig }
 type MaintenanceState = 'idle' | 'waiting' | 'running' | 'ready' | 'cancelled' | 'failed'
 interface Cycle {
   readonly id: string
@@ -22,12 +22,15 @@ interface Cycle {
   readonly work: Promise<void>
   signal: AbortSignal
 }
-interface State {
-  members: Set<Member>
+interface Run {
   state: MaintenanceState
   error?: string
-  timer?: ReturnType<typeof setTimeout>
+  observedAt?: string
   cycle?: Cycle
+}
+interface State extends Run {
+  members: Set<Member>
+  timer?: ReturnType<typeof setTimeout>
 }
 
 const FAILURE_REASONS = {
@@ -67,7 +70,8 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
       const item = activities.producer.list(sessionId).find(item => item.id === itemId)
       const id = item?.navigate?.moduleId
       if (id === undefined || !item?.stoppable) return false
-      const state = states.get(id)
+      const group = states.get(id)
+      const state = group?.cycle?.id === itemId ? group : group && [...group.members].find(member => member.cycle?.id === itemId)
       const cycle = state?.cycle
       if (!state || cycle?.id !== itemId || cycle.owner.agent.session.id !== sessionId || cycle.signal.aborted
         || state.state !== 'waiting' && state.state !== 'running') return false
@@ -77,10 +81,10 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
   })
 
   const publish = (
-    id: string, state: State, cycle: Cycle, status: SessionActivityProducerItem['status'],
+    id: string, state: Run, cycle: Cycle, status: SessionActivityProducerItem['status'],
     phase: string, statusText: string, reason?: string,
   ): void => {
-    if (states.get(id) !== state || state.cycle !== cycle || !state.members.has(cycle.owner)) return
+    if (state.cycle !== cycle || !states.get(id)?.members.has(cycle.owner)) return
     const sessionId = cycle.owner.agent.session.id
     const items = activities.producer.list(sessionId).filter(item => item.navigate?.moduleId !== id)
     const stoppable = status === 'waiting' || status === 'running'
@@ -101,8 +105,9 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
 
   const remove = (id: string, state: State, member: Member): void => {
     if (!state.members.delete(member)) return
-    const ownsCycle = state.cycle?.owner === member
-    if (ownsCycle) state.cycle?.controller.abort()
+    const ownsCycle = state.cycle?.owner === member || !!member.cycle
+    if (state.cycle?.owner === member) state.cycle.controller.abort()
+    member.cycle?.controller.abort()
     if (!state.members.size && states.get(id) === state) {
       if (state.timer) clearTimeout(state.timer)
       states.delete(id)
@@ -123,20 +128,24 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     }
   }, { global: true })
 
-  const status = (id: string): { state: string; error?: string } => {
-    const state = states.get(id)
-    return state ? { state: state.state, ...(state.error ? { error: state.error } : {}) } : { state: 'disabled' }
+  const status = (id: string, agent?: Agent) => {
+    const group = states.get(id)
+    const state = agent && group ? [...group.members].findLast(member => member.agent === agent) : group
+    return state ? { state: state.state, observedAt: state.observedAt, ...(state.error ? { error: state.error } : {}) } : { state: 'disabled' }
   }
-  const tick = (id: string): Promise<void> => {
-    const state = states.get(id)
+  const tick = (id: string, agent?: Agent): Promise<void> => {
+    const group = states.get(id)
     const lifetime = ctx.fiber.signal
-    if (!state || !state.members.size || lifetime.aborted) return Promise.resolve()
+    if (!group || lifetime.aborted) return Promise.resolve()
+    const owner = [...group.members].findLast(member => !agent || member.agent === agent)
+    if (!owner) return Promise.resolve()
+    // 受控索引属于写入的 Agent；未绑定模块仍共享一个定时维护周期。
+    const state = agent ? owner : group
     if (state.cycle) return state.cycle.work
-    if (state.timer) clearTimeout(state.timer)
-    state.timer = undefined
-    const owner = [...state.members].at(-1)!
+    if (group.timer) clearTimeout(group.timer)
+    group.timer = undefined
     const controller = new AbortController()
-    const ownsCycle = (): boolean => states.get(id) === state && state.members.has(owner)
+    const ownsCycle = (): boolean => states.get(id) === group && group.members.has(owner)
     const valid = (): boolean => !cycle.signal.aborted && ownsCycle()
     const work = ctx.fiber.task<void>(async () => {
       await Promise.resolve()
@@ -179,8 +188,9 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
           return
         }
         if (state.state !== 'ready') return
+        state.observedAt = new Date().toISOString()
         stage = 'wake'
-        if (owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
+        if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
         publish(id, state, cycle, 'done', 'done', '维护完成')
       } catch (error) {
         if (valid()) {
@@ -194,15 +204,15 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
           publish(id, state, cycle, 'canceled', 'canceled', '维护已取消')
         }
         state.cycle = undefined
-        if (!lifetime.aborted && states.get(id) === state && state.members.size) {
-          const current = [...state.members].at(-1)!
-          if (current !== owner && !state.members.has(owner)) void tick(id)
+        if (!agent && !lifetime.aborted && states.get(id) === group && group.members.size) {
+          const current = [...group.members].at(-1)!
+          if (current !== owner && !group.members.has(owner)) void tick(id)
           else if (!options.bound(current.sourceModuleDir)) {
-            state.timer = setTimeout(() => {
-              state.timer = undefined
+            group.timer = setTimeout(() => {
+              group.timer = undefined
               if (!lifetime.aborted && !options.bound(current.sourceModuleDir)) void tick(id)
             }, current.config.intervalMs)
-            state.timer.unref()
+            group.timer.unref()
           }
         }
       }
@@ -211,6 +221,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     state.cycle = cycle
     state.state = 'waiting'
     delete state.error
+    delete state.observedAt
     publish(id, state, cycle, 'waiting', 'waiting', '等待会话空闲')
     return work
   }
@@ -222,7 +233,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     let state = states.get(id)
     if (!state) { state = { members: new Set(), state: 'idle' }; states.set(id, state) }
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
-    const member = { ...source, config }
+    const member: Member = { ...source, config, state: 'idle' }
     state.members.add(member)
     if (options.bound(member.sourceModuleDir)) {
       const sessionId = member.agent.session.id
@@ -246,7 +257,10 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
     for (const state of states.values()) {
       state.cycle?.controller.abort()
       if (state.timer) clearTimeout(state.timer)
-      for (const member of state.members) sessions.add(member.agent.session.id)
+      for (const member of state.members) {
+        member.cycle?.controller.abort()
+        sessions.add(member.agent.session.id)
+      }
       state.members.clear()
     }
     states.clear()

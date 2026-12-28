@@ -217,9 +217,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
   const coordinator = installPreStepCoordinator(root)
-  installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
+  const observation = installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
-  registerManageSoulTool(root, host, undefined, () => variables, () => owner)
+  registerManageSoulTool(root, host, observation, () => variables, () => owner)
   const { registerManageVariablesTool } = await import('../../src/runtime/manage-variables.ts')
   registerManageVariablesTool(root, host, () => variables)
   registerModuleFileTools(root, host, () => owner)
@@ -283,8 +283,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const send = async message => { agent.send(message, 'next-turn', true); await agent.whenIdle(); await owner.observe(dir, agent.session.id) }
   await owner.observe(dir, agent.session.id)
   const maintenance = root.get(SOUL_MAINTENANCE_SERVICE)
-  const releaseMaintenance = maintenance.mount(agent.ctx,
-    { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 },
+  const maintenanceConfig = { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 }
+  const releaseMaintenance = maintenance.mount(agent.ctx, maintenanceConfig,
     { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
   const idle = activities.snapshot(agent.session.id).items.find(item => item.producerId === 'soul-maintenance')
   assert.equal(idle?.status, 'inactive', '已启用记忆的会话在没有刷新任务时仍应显示维护状态')
@@ -327,7 +327,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(message)
   const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
   const retrieval = createSourceRetrievalProvider(host, loadKnowledgeSession, () => owner)
-  t.after(retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir }))
+  const releaseTestRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
+  t.after(releaseTestRetrieval)
   const search = async query => {
     const callId = 'recall-' + query
     agent.session.append('tool/call', { callId, name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query }) })
@@ -1572,8 +1573,25 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const append = 'await tools.soul_ledger({moduleId:"alice",action:"append",type:"fact",text})'
   programs.push(`const text="visible"; inspect((${append}).reference.entryId)`,
     `for (const text of ["one","two","three"]) ${append}; inspect("saved")`, `const text="later"; ${append}; inspect("saved")`)
+  releaseTestRetrieval()
+  const writer = { agent, sourceModuleId: 'alice', sourceModuleDir: dir }
+  const releaseIndex = deliveryRetrieval.mount(agent.ctx, { paths: [], sessions: [] }, writer)
+  const stopWriter = maintenance.mount(agent.ctx, maintenanceConfig, writer)
+  const stopOther = maintenance.mount(fresh.agent.ctx, maintenanceConfig, { ...writer, agent: fresh.agent })
   const start = primaryRequests.length
   await send(recordTurn)
+  const maintenanceOf = target => activities.snapshot(target.session.id).items.find(item => item.producerId === 'soul-maintenance')
+  await waitFor(() => assert.equal(maintenanceOf(agent)?.status, 'done', '受控写账应在写入会话空闲后完成维护'))
+  const { checks } = (await lookup({ action: 'check' }, 'manage_soul')).observation
+  for (const name of ['index', 'maintenance']) {
+    const check = checks.find(item => item.name === name)
+    assert.equal(check.state, 'ready')
+    assert.ok(check.observedAt)
+  }
+  assert.equal(maintenanceOf(fresh.agent)?.state, 'idle')
+  stopOther()
+  stopWriter()
+  releaseIndex()
   removeGuide()
   const ids = await owner.withMemory([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id)
     .filter(row => row.rootMessageId === recordTurn.id && row.pending).map(row => row.entryId))
