@@ -864,7 +864,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 }
 .inspectorBody :is(input, textarea, button[aria-haspopup]):focus-visible { outline-offset: 0; }
 .inspectorBody .fields textarea { min-block-size: 5rem; }
-.inspectorBody textarea.inspectorPrompt { min-block-size: 5rem; font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
+.inspectorPrompt textarea { display: block; max-block-size: min(16rem, 40dvh); font: 13px/20px var(--dsw-font-family, system-ui, sans-serif); }
 @media (pointer: fine) {
   .inspectorBody [data-layer-asset='custom-tools'] button[aria-haspopup=dialog] { min-block-size: 28px; }
   .inspectorBody .fieldRow > :is(button[aria-haspopup=listbox], input[aria-labelledby]) { min-block-size: 32px; }
@@ -882,15 +882,15 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .propertySummary > p:first-of-type { color: var(--pt-text); font-weight: 500; }
 
 .toolNames { color: var(--pt-text); }
-.toolNames > summary { font-size: 13px; line-height: 19px; }
+:is(.toolNames, .inspectorPrompt) > summary { font-size: 13px; line-height: 19px; }
 .toolNames[open] > summary {
   position: sticky;
   inset-block-start: -2px;
   z-index: 1;
   background: linear-gradient(var(--dsw-alias-interactive-bg-hover) 0 0) var(--pt-section-bg);
 }
-.toolNames > div { padding: 6px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
-:is(.toolNames, .settingsGroup) > summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
+:is(.toolNames, .inspectorPrompt) > div { padding: 6px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+:is(.toolNames, .inspectorPrompt, .settingsGroup) > summary span { margin-inline-start: auto; color: var(--pt-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
 .toolNames > div > button { margin-block-start: 4px; }
 .toolNames[open] :is(button, input) { scroll-margin-block-start: 3rem; }
 @container tool-editor (height < 42rem) {
