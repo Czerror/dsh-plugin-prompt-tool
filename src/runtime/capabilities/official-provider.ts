@@ -120,13 +120,14 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     }
   })
   const ready = ctx.inject(required, async scope => {
-    let active = true, installing = false
+    const { signal } = scope.fiber
+    let installing = false
     let usingSharedDiscovery = false
     const install = async (): Promise<void> => {
-      if (!active || installing) return
+      if (signal.aborted || installing) return
       const scopes = [...scopeChainOf(agent), undefined]
       const peers = [...(ctx.registry.get(driver)?.fibers ?? [])].filter(fiber =>
-        fiber !== mounted && fiber.uid !== null && scopes.includes(scopeOf(fiber.ctx)))
+        fiber !== mounted && !fiber.isDisposed && scopes.includes(scopeOf(fiber.ctx)))
       const sharingDiscovery = config.modelDiscovery === true && peers.some(fiber =>
         (fiber.effectiveConfig ?? fiber.config)?.modelDiscovery === true)
       const loaded = peers.find(fiber => {
@@ -151,7 +152,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
         return report('conflict', '上级工具目录不完整或已有当前作用域不可见的同名工具')
       }
       if (loaded) {
-        if (!names.length && loaded.state !== 2) report('waiting', '等待宿主完成 ' + pkg + ' 初始化')
+        if (!names.length && !loaded.isReady) report('waiting', '等待宿主完成 ' + pkg + ' 初始化')
         else if (!names.length) report(mode === 'override' ? 'conflict' : 'inherited')
         else report('waiting', activationReason(definition.use, names, config))
         return
@@ -159,8 +160,8 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       if (mode === 'inherit') return report('waiting', '当前预设尚未提供所需能力')
       installing = true
       try {
-        const owner = await scope.plugin(driver, sharingDiscovery ? { ...config, modelDiscovery: false } : config)
-        if (!active) return
+        const owner = await scope.use(driver, sharingDiscovery ? { ...config, modelDiscovery: false } : config)
+        if (signal.aborted) return
         mounted = owner
         usingSharedDiscovery = sharingDiscovery
       } finally { installing = false }
@@ -168,7 +169,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     }
     const refresh = () => {
       void install().catch(error => {
-        if (active) report('unavailable', String(error.message ?? error))
+        if (!signal.aborted) report('unavailable', String(error.message ?? error))
       })
     }
     scope.on('tools/change', refresh, { global: true })
@@ -178,9 +179,8 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       if (owner === undefined || scopeChainOf(agent).includes(owner)) queueMicrotask(refresh)
     }, { global: true })
     scope.effect(() => () => {
-      active = false
       mounted = undefined
-      if (ctx.fiber.uid !== null) report('waiting', '等待宿主恢复 ' + required.join('、'))
+      if (!ctx.fiber.isDisposed) report('waiting', '等待宿主恢复 ' + required.join('、'))
     })
     await install()
   })

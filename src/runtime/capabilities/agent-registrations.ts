@@ -81,7 +81,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (refreshing) visibilityChanged = true
       else options.onReady()
     }
-    const fiber = scope.plugin({
+    const fiber = scope.use({
       name: 'prompt-tool:' + capability.use,
       inject: capability.services,
       async apply(child) {

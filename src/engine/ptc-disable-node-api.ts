@@ -139,7 +139,7 @@ export function createPtcDisableNodeApi() {
         const matches: { fiber: Fiber; instance: NodePtcRuntime }[] = []
         for (const runtime of ctx.registry.values()) {
           for (const fiber of runtime.fibers) {
-            if (fiber.uid === null || fiber.state !== 2 || managedFibers.has(fiber)) continue
+            if (fiber.isDisposed || !fiber.isReady || managedFibers.has(fiber)) continue
             for (const provision of fiber.provisions) {
               if (provision.name === 'ptcRuntime' && provision.isolate === targetIsolate && isOfficialInstance(provision.value)) {
                 matches.push({ fiber, instance: unwrap(provision.value) })
@@ -207,7 +207,7 @@ export function createPtcDisableNodeApi() {
             && current.officialFiber === official.fiber
             && current.officialInstance === official.instance
             && current.configKey === configKey
-            && current.scope.uid !== null
+            && !current.scope.isDisposed
           ) {
             lastError = undefined
             return
@@ -218,7 +218,7 @@ export function createPtcDisableNodeApi() {
           let scope
           constructing = true
           try {
-            scope = isolatedCtx.plugin(function ptcDisableNodeApiManaged() {})
+            scope = isolatedCtx.use(function ptcDisableNodeApiManaged() {})
             managedFibers.add(scope.ctx.fiber)
             const instance = new NodePtcRuntimeClass(scope.ctx, nextConfig)
             const releaseObserve = observeProgramRuntimeInstance(root, instance)
@@ -250,7 +250,7 @@ export function createPtcDisableNodeApi() {
       }
 
       const selectRuntime = (caller: Context, service: unknown) => {
-        if (disposed || constructing || current === undefined || current.scope.uid === null) return service
+        if (disposed || constructing || current === undefined || current.scope.isDisposed) return service
         const callerIsolate = caller?.[Context.isolate]?.ptcRuntime
         if (callerIsolate !== current.targetIsolate || callerIsolate === current.isolatedKey || managedFibers.has(caller?.fiber)) {
           return service

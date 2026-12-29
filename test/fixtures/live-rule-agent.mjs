@@ -19,7 +19,7 @@ const { default: Sessions } = await import(pathToFileURL(peer.resolve('@deepseek
 export async function startRuleAgent(t, cwd) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  for (const service of [Llm, Sessions, MemorySessionDataService, Projections, SystemPrompt, Tools, native, Agents, Loop]) await ctx.plugin(service)
+  for (const service of [Llm, Sessions, MemorySessionDataService, Projections, SystemPrompt, Tools, native, Agents, Loop]) await ctx.use(service)
   const sessionId = /** @type {import('@deepseek-ai/dsh-agent').CreateAgentOptions['sessionId']} */ ('reload')
   const { agent } = await ctx.agents.create({ sessionId, meta: { cwd }, agentOptions: { provider: 'local', model: 'selected-flash' } })
   /** @type {import('../../src/engine/rule-runtime.ts').RuleOutcomeReport[]} */

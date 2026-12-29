@@ -128,11 +128,11 @@ test('fs 执行器：越界与 junction 逃逸在 read/write/append/list/delete 
 
 async function realHarness(t, approvals = false) {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(ToolRuntime)
-  await root.plugin(NativeRegistry)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(ToolRuntime)
+  await root.use(NativeRegistry)
   if (approvals) root.provide('approval', { request: async () => 'allowed-once' })
   t.after(() => root.fiber.dispose())
   const agent = { id: 'agent-' + Math.random().toString(36).slice(2), session: { id: 'session', header: { cwd: process.cwd() } } }

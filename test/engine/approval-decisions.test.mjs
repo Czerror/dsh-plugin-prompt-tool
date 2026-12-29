@@ -14,11 +14,11 @@ import { createRuleRuntime } from '../../src/engine/rule-runtime.ts'
 
 test('文件读取服务缺失仅暂停依赖分支并保留独立正文', async t => {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(Tools)
-  await root.plugin(Native)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(Tools)
+  await root.use(Native)
   const agent = { id: 'files', session: { id: 'files', header: {}, snapshotEvents: () => [] } }
   agent.ctx = createScope(root, agent).ctx
   const outcomes = []
@@ -33,7 +33,7 @@ test('文件读取服务缺失仅暂停依赖分支并保留独立正文', async
     body('independent', 'INDEPENDENT BODY'),
   ] }]) }])
   let services
-  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, prompt: ctx.systemPrompt } } })
+  await agent.ctx.use({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, prompt: ctx.systemPrompt } } })
   const context = { agent, scope: scopeOf(agent.ctx), signal: new AbortController().signal }
   const toolStep = ToolStep.capture(services.tools, agent)
   const assembly = await services.prompt.assemble({ ...context, toolStep })
@@ -48,10 +48,10 @@ test('保留真实审批拒绝与审计事件', async t => {
   const session = { id: 'approval-owner', header: {}, snapshotEvents: () => events,
     append(type, data) { const event = { type, data, seq: events.length }; events.push(event); return event } }
   root.provide('sessionProjections', { register: async definition => ({ stateOf: target => target.snapshotEvents().reduce((state, event) => definition.apply(state, event), definition.init()) }) })
-  await root.plugin(SystemPrompt)
-  await root.plugin(Tools)
-  await root.plugin(Native)
-  await root.plugin(Approval, { policy: 'never' })
+  await root.use(SystemPrompt)
+  await root.use(Tools)
+  await root.use(Native)
+  await root.use(Approval, { policy: 'never' })
 
   const agent = { id: 'owners', session }
   agent.ctx = createScope(root, agent).ctx
@@ -63,7 +63,7 @@ test('保留真实审批拒绝与审计事件', async t => {
   t.after(async () => { runtime.dispose(); childRuntime.dispose(); await root.fiber.dispose() })
   runtime.replace([])
   let tools, prompt, bodies = 0
-  await root.plugin({ inject: ['tools', 'systemPrompt'], apply(ctx) {
+  await root.use({ inject: ['tools', 'systemPrompt'], apply(ctx) {
     tools = ctx.tools; prompt = ctx.systemPrompt
     ctx.effect(() => ctx.tools.register({ name: 'owner_memory_fixture', description: 'Memory fixture', parameters: { type: 'object', properties: {} },
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },

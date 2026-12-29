@@ -20,12 +20,12 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   restoreModuleRules(dir)
   const root = new Context()
   t.after(() => root.fiber.dispose())
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: sessions, compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin((await import('@deepseek-ai/dsh-storage')).default)
-  await root.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
-  await root.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  await root.use(Sessions)
+  await root.use(Persistence, { root: sessions, compression: 'none' })
+  await root.use(SessionDataPersisted)
+  await root.use((await import('@deepseek-ai/dsh-storage')).default)
+  await root.use(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await root.use(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
   const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
   t.after(() => owner.dispose())
   const signal = new AbortController().signal
@@ -68,10 +68,10 @@ test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页�
   await assert.rejects(() => loadKnowledgeSession(bare, 'missing'), /历史会话持久服务不可用/)
 
   const root = new Context()
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  await root.plugin(Projections)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.use(SessionDataPersisted)
+  await root.use(Projections)
   t.after(() => root.fiber.dispose())
 
   const writeOffline = async (id, buildEvents) => {

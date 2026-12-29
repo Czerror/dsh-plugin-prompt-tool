@@ -70,7 +70,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   writeFileSync(join(dir, 'data', 'private.jsonl'), 'PRIVATE LEDGER')
   writeFileSync(join(dir, 'unknown.bin'), 'UNKNOWN')
   const ctx = new Context(); let refreshes = 0
-  await ctx.plugin(storage.default); await ctx.plugin(json, { root: join(home, 'storage') }); await ctx.plugin(domain, { backend: 'json' })
+  await ctx.use(storage.default); await ctx.use(json, { root: join(home, 'storage') }); await ctx.use(domain, { backend: 'json' })
   let memoryTable, budgetTable
   const facility = { open: async spec => {
     const opened = await ctx.storageDomain.open(spec)
@@ -78,7 +78,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
     if (spec.name === 'prompt_tool_soul_memory_assisted') budgetTable = opened.table('budgets')
     return opened
   } }
-  await ctx.plugin(Sessions); await ctx.plugin(MemorySessionDataService)
+  await ctx.use(Sessions); await ctx.use(MemorySessionDataService)
   const agent = { id: 'user', session: await createLiveSession(ctx, { id: 'upgrade-user' }) }
   const other = await createLiveSession(ctx, { id: 'other-session' })
   const signal = new AbortController().signal
@@ -87,8 +87,8 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const selected = send(history, '已授权原文')
   const openOwner = () => openSoulKnowledge(facility, async id => ctx.sessions.get(id))
   let owner = await openOwner()
-  await ctx.plugin(commands.default); ctx.provide('settings', {})
-  await ctx.plugin({ name: 'upgrade-command-test', inject: ['commands'], apply(scope) {
+  await ctx.use(commands.default); ctx.provide('settings', {})
+  await ctx.use({ name: 'upgrade-command-test', inject: ['commands'], apply(scope) {
     registerTuiCommand(scope, () => [], () => ({}), async () => ({}), target => target === id ? dir : '', undefined, async () => { refreshes++ }, () => owner)
   } })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
@@ -274,9 +274,9 @@ test('共享记忆：旧文件隔离、主会话逐项授权、证据复核与�
   const NativeRegistry = await import('@deepseek-ai/dsh-tool-registry-native')
   const f = fixture(t), ctx = new Context()
   restoreModuleRules(f.dir)
-  await ctx.plugin(storage.default)
-  await ctx.plugin(json, { root: join(f.root, 'storage') })
-  await ctx.plugin(domain, { backend: 'json' })
+  await ctx.use(storage.default)
+  await ctx.use(json, { root: join(f.root, 'storage') })
+  await ctx.use(domain, { backend: 'json' })
   const events = [{ seq: 1, type: 'user/message', data: { text: 'HISTORY ONE' } }, { seq: 2, type: 'user/message', data: { text: 'HISTORY TWO' } }]
   let onLoad = async () => {}
   const beta = join(f.root, 'modules', 'beta')
@@ -295,18 +295,18 @@ test('共享记忆：旧文件隔离、主会话逐项授权、证据复核与�
     return { id, snapshotEvents: () => snapshot }
   })
   t.after(async () => { await owner.dispose(); await ctx.fiber.dispose() })
-  await ctx.plugin(commands.default)
+  await ctx.use(commands.default)
   ctx.provide('settings', {})
-  await ctx.plugin({ name: 'knowledge-command-test', inject: ['commands'], apply(scope) {
+  await ctx.use({ name: 'knowledge-command-test', inject: ['commands'], apply(scope) {
     registerTuiCommand(scope, () => [], () => ({}), async () => ({}), id => id === 'alice' ? f.dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
-  await ctx.plugin(Sessions)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt.default)
-  await ctx.plugin(ToolRuntime.default)
-  await ctx.plugin(NativeRegistry)
+  await ctx.use(Sessions)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt.default)
+  await ctx.use(ToolRuntime.default)
+  await ctx.use(NativeRegistry)
   const primary = await createLiveSession(ctx, { id: 'session-a' })
   const other = await createLiveSession(ctx, { id: 'other-session' })
   const agent = { id: 'user', session: primary }

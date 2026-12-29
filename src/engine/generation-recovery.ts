@@ -252,7 +252,7 @@ export async function recoveryCompactionOf(agent: Agent): Promise<Context['compa
   const key = scopeOf(ctx)
   const target = scopeTarget(agent, key) as Scoped<Agent> & { [Context.filter](ctx: Context): boolean }
   const owners = [...ctx.registry.get(official.BasicCompactionEngine)?.fibers ?? []]
-    .filter(fiber => fiber.uid !== null && fiber.state === 2 && target[Context.filter](fiber.ctx))
+    .filter(fiber => !fiber.isDisposed && fiber.isReady && target[Context.filter](fiber.ctx))
   for (const scope of [...scopeChainOf(key), undefined]) {
     const matches = owners.filter(fiber => scopeOf(fiber.ctx) === scope)
     if (matches.length > 0) return matches.length === 1 ? matches[0]!.ctx.get('compaction') : undefined
