@@ -109,6 +109,44 @@ test('重开旧绑定移除参与清单，恢复首笔写账并保护正式来�
   assert.deepEqual(again.status(dir).binding, saved)
 })
 
+test('首次委派观察排队时的新用户消息不改变委派出处', async t => {
+  const { root, owner, current, dir } = await knowledgeFixture(t)
+  t.after(() => owner.dispose())
+  const { createLiveSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
+  const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
+  const input = text => current.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  const initial = input('dispatch')
+  const child = await createLiveSession(root, { id: 'child', meta: { origin: 'subagent', parentSession: current.id, delegationDepth: 1 } })
+  const admitted = owner.observe(dir, child.id, child.seq, current)
+  input('later')
+  await admitted
+  assert.equal(owner.participant(dir, child.id).rootMessageId, initial.data.id)
+})
+
+test('启动时目录离线，恢复后的新会话首笔写账不依赖旧参与清单', async t => {
+  const { root, owner, open, current, dir, signal } = await knowledgeFixture(t)
+  const { definition } = await import('../../src/host/soul-binding.ts')
+  const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
+  await owner.dispose()
+  const domain = await root.storageDomain.open(definition), table = domain.table('memories')
+  const [[key, binding]] = table.entries()
+  await table.put(key, { ...binding, participants: [{ sessionId: 'old', generation: binding.continuity.generation,
+    rootSessionId: 'old', cursor: 0, boundary: 0, grants: [] }] })
+  await domain.close()
+  let reopened
+  renameSync(dir, dir + '.offline')
+  try { reopened = await open() } finally { renameSync(dir + '.offline', dir) }
+  t.after(() => reopened.dispose())
+  const event = current.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'current' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  await reopened.observe(dir, current.id, event.seq)
+  const result = await reopened.record(dir, current.id, 'new', origin => appendSoulLedger(dir,
+    { type: 'fact', text: '恢复后写账' }, { sessionId: current.id, signal, origin }), signal)
+  assert.equal(result.derived.state, 'pending')
+  assert.equal(result.reference.seq, event.seq)
+  assert.equal(reopened.status(dir).binding.participants, undefined)
+})
+
 test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'pt-offline-knowledge-'))
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')

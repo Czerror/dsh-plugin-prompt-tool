@@ -61,7 +61,7 @@ export interface SoulKnowledgeOwner {
   learning(directory: string, sessionId: string, includeInactive?: boolean, confirmedOnly?: boolean): z.infer<typeof learning>[]
   manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void, activate?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string): void
-  observe(directory: string, sessionId: string, eventSeq?: number, root?: RetrievalSession, assertAuthorized?: () => void, attached?: boolean): Promise<void>
+  observe(directory: string, sessionId: string, eventSeq?: number, root?: RetrievalSession & { readonly seq: number }, assertAuthorized?: () => void, attached?: boolean): Promise<void>
   participant(directory: string, sessionId: string): Pick<Observation, 'rootSessionId' | 'rootMessageId'> | undefined
   releaseSession(sessionId: string): void
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal, permissions?: SoulAccess): Promise<Record<string, unknown> & { reference?: z.infer<typeof recorded> }>
@@ -260,6 +260,22 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       ;(value.records ??= []).push({ ...origin, entryId, pending: true })
     }
     delete value.pendingWrite
+  }
+  const recover = async (id: string, value: Binding) => {
+    const next = structuredClone(value)
+    const { origins } = readLedgerIndex(value.directory)
+    reconcile(value.directory, next, origins)
+    const sources = new Set<string>()
+    for (const origin of origins.values()) if (origin) sources.add(origin.sourceId)
+    const pruned = pruneUnusedSources(next, sources, conflicted)
+    if (value.participants || pruned || value.pendingWrite || next.records?.length !== value.records?.length) {
+      delete next.participants
+      next.revision = revisionOf(randomUUID())
+      if (readBinding(value.directory).revision !== value.revision) throw new Error('记忆来源版本已变化')
+      await saveBinding(id, next)
+    }
+    unreconciled.delete(id)
+    return next
   }
   const bindingHandoff = (directory: string, signal: AbortSignal) => {
     signal.throwIfAborted(); assertActive()
@@ -590,29 +606,29 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       return { persisted, pending: records.filter(row => row.pending).length, derivedFailed }
     },
     observe(directory, sessionId, eventSeq, root, assertAuthorized, attached) {
+      const rootBoundary = root?.seq
       return tracked(queue.run(key(directory), async () => {
-        const value = readBinding(directory), control = value.continuity
+        let value = readBinding(directory)
+        const control = value.continuity
         if (!control?.enabled) return
         const session = await evidence.loadRaw(sessionId)
         if (session?.id !== sessionId) throw new Error('真实会话不可读取')
         const events = session.snapshotEvents()
         const id = revisionOf(key(directory))
         assertActive(); assertAuthorized?.()
-        if (value.pendingWrite || unreconciled.has(id)) {
-          const next = structuredClone(value)
-          reconcile(directory, next)
-          if (readBinding(directory).revision !== value.revision) throw new Error('记忆来源版本已变化')
-          if (next.records?.length !== value.records?.length) next.revision = revisionOf(randomUUID())
-          await saveBinding(id, next)
-          unreconciled.delete(id)
+        if (value.participants || value.pendingWrite || unreconciled.has(id)) {
+          value = await recover(id, value)
           assertActive(); assertAuthorized?.()
         }
         const boundary = eventSeq === undefined ? events.at(-1)?.seq ?? -1 : eventSeq - 1
         let observed = observation(value, sessionId)
         if (!observed) {
           // 重开只核实当前根输入，挂载前的事件不进入临时检索或首次写账范围。
-          const latest = (root ?? session).snapshotEvents().findLast(isRetrievalUserEvent)
-          const rootMessageId = latest?.time !== undefined && latest.time >= control.enabledAt
+          const previous = root && indexOf(value).bySession.has(sessionId)
+            ? value.records?.findLast(row => row.sessionId === sessionId && row.rootSessionId === root.id) : undefined
+          const latest = root ? root.snapshotEvents().findLast(event => event.seq < rootBoundary! && isRetrievalUserEvent(event)
+            && event.time !== undefined && event.time <= (session.header?.createdAt ?? Infinity)) : events.findLast(isRetrievalUserEvent)
+          const rootMessageId = previous ? previous.rootMessageId : latest?.time !== undefined && latest.time >= control.enabledAt
             ? (latest as { data?: { id?: string } }).data?.id : undefined
           observed = { generation: control.generation, rootSessionId: root?.id ?? sessionId, rootMessageId, cursor: boundary, visible: new WeakSet() }
           remember(value, sessionId, observed)
@@ -644,6 +660,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         signal.throwIfAborted()
         const value = readBinding(directory), participant = observation(value, sessionId)
         if (!value.continuity?.enabled || !participant) throw new Error(continuityStatus(value).guidance)
+        if (value.participants) throw new Error('旧会话参与清单尚未完成迁移')
         const allowed = memoryView(directory, sessionId).histories()
         const session = await loadEvidence(sessionId)
         const events = session?.snapshotEvents() ?? []
@@ -816,17 +833,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     boundModuleIds.add(directoryKey(basename(value.directory)))
     try {
       if (id !== revisionOf(key(value.directory))) throw new Error('存储键不匹配')
-      const next = structuredClone(readBinding(value.directory))
-      const { origins } = readLedgerIndex(value.directory)
-      reconcile(value.directory, next, origins)
-      const sources = new Set<string>()
-      for (const origin of origins.values()) if (origin) sources.add(origin.sourceId)
-      const pruned = pruneUnusedSources(next, sources, conflicted)
-      if (value.participants || pruned || value.pendingWrite || next.records?.length !== value.records?.length) {
-        delete next.participants
-        next.revision = revisionOf(randomUUID())
-        await saveBinding(id, next)
-      }
+      await recover(id, readBinding(value.directory))
     } catch { warn?.('Soul 启动时未能完成来源核验与清理，请检查模块及账本状态。') }
   }
   return owner
