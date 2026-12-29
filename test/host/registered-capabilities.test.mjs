@@ -132,9 +132,14 @@ test('账本隔离受控与非受控修订，重复操作不能改写或读回�
   assert.equal(readSoulLedger(dir).total, 3)
 })
 
-test('模块能力声明独立生效，未知驱动和越界工具在装配前拒绝', () => {
+test('模块能力声明独立生效，未知驱动和越界工具在装配前拒绝', async () => {
   const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})
   assert.deepEqual(facts.effectiveModules, ['unlock-tools'])
+  const legacy = { id: 'fixture', modules: ['soul-maintenance'], moduleConfigs: {
+    'soul-maintenance': { assistedSessionTokens: 100, assistedSessionMs: 100, assistedTimeoutMs: 500 },
+  } }
+  const prepared = await prepareCapabilities(selectCapabilities(legacy, resolveModuleFacts(legacy, {}), []), tmpdir())
+  assert.equal(prepared.find(row => row.id === 'soul-maintenance').config.assistedTimeoutMs, 500)
   for (const entry of [
     { use: '../external' },
     { use: 'plugin.custom-tools', with: { requireApproval: 'shell' } },
@@ -147,6 +152,9 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
     { use: 'plugin.retrieval', with: { sessions: [false] } },
     { use: 'plugin.generation-recovery', with: { mainRecoveryLimit: 1001 } },
     { use: 'plugin.soul-maintenance', with: { pressureThresholds: [0.4, 0.2, 0.7] } },
+    { use: 'plugin.soul-maintenance', with: { assistedSessionMs: 100, assistedTimeoutMs: 20001 } },
+    { use: 'plugin.soul-maintenance', with: { assistedSessionMs: 100, assistedSessionTypo: 1 } },
+    { use: 'plugin.retrieval', with: { assistedSessionTokens: 100 } },
     { use: 'official.filesystem', tools: ['pwsh'] },
     { use: 'official.subagent', with: { agentOptions: { provider: 'external' } } },
     { use: 'official.filesystem', tools: ['read'], with: { write: true } },

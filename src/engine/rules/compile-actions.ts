@@ -11,6 +11,7 @@ import { INJECT_CONFIG_FIELDS, INJECTION_CHANNELS, assertLlmCallPatch } from '..
 import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
 import { WATERFALL_POSITIONS } from '../trigger.ts'
+import { permissionFields } from '../soul-permissions.ts'
 import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '../compile/execution-point.ts'
 import { conjunction, expandActions } from '../branch.ts'
 import { record } from '../registry/definitions.ts'
@@ -132,6 +133,13 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (source.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: ${PREPEND_RETIRED}`)
     rejectMatch(spec, source)
     const action: Action = { ...source, id: source.id, kind: source.kind }
+    const retiredAuto = action.kind === 'soul-permissions' && Object.hasOwn(action, 'autoAssist')
+    if (retiredAuto) {
+      if (typeof action.autoAssist !== 'boolean') throw new TypeError('非法 Soul 权限：autoAssist')
+      // 保留旧拒绝，旧授权不能变成新的手动整理授权。
+      if (!action.autoAssist) action.assist = false
+      delete action.autoAssist
+    }
     const retiredPersonaInstructions = action.kind === 'persona' && Object.hasOwn(action, 'instructionsMaxBytes')
     if (retiredPersonaInstructions) {
       delete action.instructionsMaxBytes
@@ -171,6 +179,8 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (action.kind === 'inject-text') {
       validateActionOptions(action)
       pendingConfigs.push({ action, source: action.config!, sequence: channelOrder, ruleId: spec.id, actionIndex })
+    } else if (retiredAuto && !permissionFields.some(field => action[field] !== undefined)) {
+      validateActionOptions(action)
     } else {
       if (action.kind === 'request-retry' && action.templateFile !== undefined) {
         action.text = retryTextOf(action, 'prompt-actions', options.promptConfigOptions)

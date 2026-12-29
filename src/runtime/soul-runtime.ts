@@ -30,6 +30,7 @@ import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import { visibleSessionVariables } from './module-variable-adapter.ts'
+import { auxiliaryDispatchSignal, SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { soulPermissions } from '../engine/soul-permissions.ts'
 import { captureSoulPermissions, loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
@@ -54,7 +55,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   }
   const rendered = new Map<string, { at: string; candidates: string[]; sessionId: string }>()
   const acceptedDelivery = createSoulDelivery()
-  const turnRecords = new WeakMap<Agent['session'], Map<string, Set<string>>>()
+  const turns = new WeakMap<Agent['session'], { messageId?: string }>()
   const queued = new WeakMap<Agent['session'], Array<{ id: string; entryId: string; programCallId: string; missing?: boolean }>>()
   const reminded = new WeakSet<Agent['session']>()
   const noticePlugin = 'soul-ledger-receipt'
@@ -345,15 +346,11 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     ...hooks,
     status,
     assistedStatus: assisted.status,
-    requestAssisted: assisted.request,
-    recorded(id: string, agent: Agent, operation: string, entryId: string, programCallId?: string) {
+    requestAssisted: (id: string, agent: Agent) => assisted.request(id, agent),
+    recorded(id: string, agent: Agent, entryId: string, programCallId?: string) {
       retrieval.invalidate(agent, id)
       void maintenance.tick(id, agent)
-      const turn = turnRecords.get(agent.session)
-      if (!turn) return
-      let entries = turn.get(id)
-      if (!entries) { entries = new Set(); turn.set(id, entries) }
-      entries.add(operation)
+      if (!turns.has(agent.session)) return
       const { session } = agent
       if (!programCallId || session.header.origin === 'subagent' || session.header.delegationDepth
         || reminded.has(session) || sessionActivityOf(agent)?.ledgerNotice) return
@@ -420,7 +417,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     queued.delete(session)
     const missing = Map.groupBy(batch.filter(row => row.missing), row => row.id)
     if (!missing.size) return decision
-    const turn = turnRecords.get(session)
+    const turn = turns.get(session)
     try {
       const refs = await withMemory([...missing.keys()], agent, signal, () => {
         const owner = knowledge?.()
@@ -435,7 +432,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         }
         return result
       })
-      if (!refs.length || signal.aborted || !active || turnRecords.get(session) !== turn) return decision
+      if (!refs.length || signal.aborted || !active || turns.get(session) !== turn) return decision
       const text = `【Soul 写账回执】待整理引用（模块 / entryId）\n${refs.join('\n')}\n后续写账请保留 reference.entryId，获准整理时按模块填入 refs。`
       const notice = pluginMessage(noticePlugin, text, 'Soul 待整理记录')
       notice.source = { ...notice.source, kind: noticeKind, plugin: noticePlugin }
@@ -454,17 +451,22 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         if (row.programCallId === message.toolCallId) row.missing = !message.content.some(block => block.type === 'text' && block.text.includes(row.entryId))
       }
     }
-    if (event.type === 'turn/start') turnRecords.set(session, new Map())
-    const added = event.type === 'turn/end' ? turnRecords.get(session) : undefined
-    if (event.type === 'turn/end') { turnRecords.delete(session); queued.delete(session) }
+    if (event.type === 'turn/start') turns.set(session, {})
+    const turn = turns.get(session)
+    if (turn && event.type === 'user/message' && event.data.source.kind === 'user') turn.messageId = event.data.id
+    if (event.type === 'turn/end') { turns.delete(session); queued.delete(session) }
     const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
     const agent = agents?.get(session.id)
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
-        const operations = added?.get(id)
-        if (!operations?.size || !soulPermissions(agent, id).autoAssist || !['completed', 'no-visible-output'].includes((event.data as { reason?: { kind?: string } }).reason?.kind ?? '')) return
+        if (event.type !== 'turn/end' || !turn?.messageId || session.header.origin === 'subagent' || session.header.delegationDepth
+          || !['completed', 'no-visible-output'].includes(event.data.reason?.kind ?? '')) return
+        const signal = auxiliaryDispatchSignal(agent, id, SOUL_ORGANIZE_TASK)
+        if (!signal || !soulPermissions(agent, id).assist) return
         const dir = source(id, agent)
-        if (knowledge?.()?.continuityEnabled(dir) && readModuleFacts(dir).effectiveConfigs?.['soul-maintenance']?.enabled === true) await assisted.request(id, agent, operations)
+        if (knowledge?.()?.continuityEnabled(dir) && readModuleFacts(dir).effectiveConfigs?.['soul-maintenance']?.enabled === true) {
+          await assisted.request(id, agent, { messageId: turn.messageId, signal })
+        }
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
     if (event.type !== 'user/message') return

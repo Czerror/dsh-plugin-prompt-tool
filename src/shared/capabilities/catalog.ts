@@ -1,4 +1,4 @@
-import { pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
+import { legacyAssistedLimits, pluginContracts, TOOL_PRESENTATION_MODES } from '../../engine/capabilities/options.ts'
 import { UNLOCK_TOOLS } from '../../engine/discovery.ts'
 import { indexDefinitions } from '../../engine/registry/definitions.ts'
 import { ENGINE_PARAM_DEFINITIONS } from './setting-definitions.ts'
@@ -97,8 +97,8 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
     ['textRepeatChars', 'reasoningRepeatChars', 'silentReasoningChars', 'lineRepeatChars', 'crossCallRepeatChars',
       'recoverEmpty', 'mainRecoveryLimit', 'subagentRecoveryLimit', 'maintenanceCompression', 'maxCycleChars'], false),
   plugin('soul-maintenance', '记忆维护', 'soul-maintenance', [],
-    ['intervalMs', 'wake', 'budgetBytes', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs', 'assistedSessionTokens',
-      'assistedSessionMs', 'assistedBacklogTurns', 'pressureThresholds'], false),
+    ['intervalMs', 'wake', 'budgetBytes', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs',
+      'assistedBacklogTurns', 'pressureThresholds'], false),
 ]
 
 const byUse = indexDefinitions('能力', CAPABILITY_CATALOG.map(row => [row.use, row] as const))
@@ -194,7 +194,8 @@ export function parseCapabilityDeclarations(value: unknown, modules: unknown,
     if (item.with !== undefined) {
       if (!record(item.with)) throw new TypeError(label + '.with 必须是对象')
       for (const [key, option] of Object.entries(item.with)) {
-        if (!definition.options.includes(key) || mode === 'disable' || mode === 'inherit') throw new TypeError(describe('capability.unsupportedOption', { field: label, detail: key }))
+        const legacyLimit = definition.legacy === 'soul-maintenance' && Object.hasOwn(legacyAssistedLimits, key)
+        if ((!legacyLimit && !definition.options.includes(key)) || mode === 'disable' || mode === 'inherit') throw new TypeError(describe('capability.unsupportedOption', { field: label, detail: key }))
         const field = definition.legacy && pluginContracts[definition.legacy]?.fields[key]
         if (field) {
           field.parse(option, label + '.with', key)

@@ -6,9 +6,10 @@ import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { revisionOf } from './module-write.ts'
 
-export interface AssistedLimits { inputTarget: number; outputTokens: number; timeoutMs: number; sessionTokens: number; sessionMs: number; backlogTurns: number }
+export interface AssistedLimits { inputTarget: number; outputTokens: number; timeoutMs: number; backlogTurns: number }
 const attempt = z.object({ id: z.string(), sessionId: z.string().optional(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
-const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean() }).strict()
+// v1 仍要求 stopped 字段，旧停用标记不再代表当前状态。
+const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()), notified: z.boolean(), stopped: z.boolean().transform(() => false) }).strict()
 const definition = defineDomain({ name: 'prompt_tool_soul_memory_assisted', version: 1, tables: { budgets: domainTable(budget) } })
 type AssistedBudget = z.infer<typeof budget>
 interface BacklogObserver { notify(): void; cleared: boolean }
@@ -65,23 +66,17 @@ export async function openAssistedBudget(facility: DomainFacility) {
     },
     reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits, sessionId?: string) => mutate(key, value => {
       if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少真实回合或合法估算')
-      const tokens = value.attempts.reduce((sum, row) => sum + row.tokens, 0), elapsedMs = value.attempts.reduce((sum, row) => sum + row.elapsedMs, 0)
-      if (value.stopped || value.attempts.some(row => row.message === message)) return { state: 'deferred' as const, reason: value.stopped ? '实际用量超限，后续辅助已停止' : '本根用户回合已消费一次辅助额度' }
-      if (tokens + inputTokens + limits.outputTokens > limits.sessionTokens || elapsedMs + limits.timeoutMs > limits.sessionMs) return { state: 'deferred' as const, reason: '根会话累计预留预算不足' }
+      if (value.attempts.some(row => row.message === message)) return { state: 'deferred' as const, reason: '本根用户回合已消费一次辅助额度' }
       const row = { id: randomUUID(), ...(sessionId ? { sessionId } : {}), message, state: 'reserved', tokens: inputTokens + limits.outputTokens, elapsedMs: limits.timeoutMs, estimated: true }
       value.attempts.push(row)
       return { state: 'reserved' as const, id: row.id }
     }),
-    settle: (key: string, id: string, state: string, elapsedMs: number, tokens: number | undefined, limits: AssistedLimits, reason?: string, overrun = false) => mutate(key, value => {
+    settle: (key: string, id: string, state: string, elapsedMs: number, tokens: number | undefined, reason?: string) => mutate(key, value => {
       const row = value.attempts.find(row => row.id === id)
       if (!row || !Number.isFinite(elapsedMs) || elapsedMs < 0) throw new Error('辅助结算缺少预留或合法耗时')
       row.state = state; row.elapsedMs = Math.ceil(elapsedMs)
       if (reason) row.reason = reason
       if (tokens !== undefined && Number.isSafeInteger(tokens) && tokens >= 0) { row.tokens = tokens; row.estimated = false }
-      if (overrun || value.attempts.reduce((sum, row) => sum + row.tokens, 0) > limits.sessionTokens || value.attempts.reduce((sum, row) => sum + row.elapsedMs, 0) > limits.sessionMs) {
-        value.stopped = true
-        row.reason = '实际辅助用量超过累计预算，已消费资源无法收回；后续辅助已停止'
-      }
     }),
     backlog: (key: string, message: string, hasPending: boolean, limits: AssistedLimits) => mutate(key, value => {
       if (!hasPending) { value.backlog = []; value.notified = false; return false }

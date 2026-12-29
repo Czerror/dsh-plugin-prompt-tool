@@ -11,6 +11,11 @@ const bounded = (fallback: number, min: number, max: number): ConfigField<number
     return value
   },
 })
+export const legacyAssistedLimits = {
+  assistedSessionTokens: bounded(32768, 1, 32768),
+  assistedSessionMs: bounded(120000, 1, 120000),
+}
+
 const soulMaintenanceOptions = defineConfig({
   enabled: bool({ default: false }), intervalMs: bounded(60000, 1000, 2147483647),
   wake: bool({ default: false }), audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
@@ -18,8 +23,7 @@ const soulMaintenanceOptions = defineConfig({
   assistedInputTarget: bounded(4096, 1, 32768),
   assistedOutputTokens: bounded(1024, 1, 1024),
   assistedTimeoutMs: bounded(20000, 1, 20000),
-  assistedSessionTokens: bounded(32768, 1, 32768),
-  assistedSessionMs: bounded(120000, 1, 120000),
+  ...legacyAssistedLimits,
   assistedBacklogTurns: bounded(3, 1, 3),
   pressureThresholds: passthrough((value, plugin, field) => {
     if (value === undefined) return undefined

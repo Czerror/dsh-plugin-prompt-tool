@@ -756,6 +756,12 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
+  assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown' }] }]))
+  const [legacy] = compileRules([{ id: 'legacy', then: [
+    { id: 'deny', kind: 'soul-permissions', autoAssist: false },
+    { id: 'allow', kind: 'soul-permissions', autoAssist: true },
+  ] }])
+  assert.deepEqual(legacy.actions.map(action => action.assist), [false, undefined], '旧自动权限不能放开原拒绝或授予手动权限')
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },
   ] }]), /action deny: unknown config key\(s\) toolName — allowed keys: .*reason/)

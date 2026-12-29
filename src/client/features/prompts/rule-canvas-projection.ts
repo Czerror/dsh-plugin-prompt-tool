@@ -210,7 +210,7 @@ export function projectRuleCanvas(input: {
         const item = items[entry.index] as RuleAction
         const nodePath = `${path}:${entry.index}`
         const id = entry.id
-        addNode({ id, title: triggerLabel(t, item.kind), value: actionSummary(t, item),
+        addNode({ id, title: triggerLabel(t, item.kind, 'action'), value: actionSummary(t, item),
           x, y: startY + order * 136, width: 216, height: 112, kind: 'action' },
         { kind: 'action', path: nodePath, actionId: item.id, value: item })
         edges.push({ from: order === 0 ? branchId : sequence[order - 1]!.id, to: id, label: order === 0 ? undefined : t('canvas.order'), kind: order === 0 ? branchKind : 'order' })
