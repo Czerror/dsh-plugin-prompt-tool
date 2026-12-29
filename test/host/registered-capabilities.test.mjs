@@ -32,12 +32,12 @@ const peer = name => import(pathToFileURL(resolvePeer.resolve('@deepseek-ai/dsh-
 async function harness(t, native = true) {
   const root = new Context()
   t.after(() => root.fiber.dispose())
-  for (const plugin of [MemorySessionDataService, SessionProjections, SystemPrompt, Tools]) await root.plugin(plugin)
-  if (native) await root.plugin(Native)
+  for (const plugin of [MemorySessionDataService, SessionProjections, SystemPrompt, Tools]) await root.use(plugin)
+  if (native) await root.use(Native)
   const key = {}
   const { ctx } = createScope(root, key)
   const states = []
-  const mount = driver => ctx.plugin({ inject: driver.services, apply: scope => driver.apply(scope, driver.config,
+  const mount = driver => ctx.use({ inject: driver.services, apply: scope => driver.apply(scope, driver.config,
     { agent: key, report: state => { states.push(state) } }) })
   return { root, ctx, key, states, mount }
 }
@@ -217,7 +217,7 @@ test('官方工具在缺失的作用域补齐，释放后还原，继承时保�
   await owner.dispose()
   assert.equal(root.tools.get('todo_write', key), undefined)
   const preset = await peer('tool-todo')
-  const global = await root.plugin(preset, { allowParallelInProgress: true })
+  const global = await root.use(preset, { allowParallelInProgress: true })
   const inherited = root.tools.get('todo_write')
   assert.ok(inherited)
   const reused = await mount(todo)
@@ -227,7 +227,7 @@ test('官方工具在缺失的作用域补齐，释放后还原，继承时保�
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   assert.notEqual(root.tools.get('todo_write', key), inherited)
   await reused.dispose()
-  await root.plugin(preset, { allowParallelInProgress: true })
+  await root.use(preset, { allowParallelInProgress: true })
   ctx.get('tools').restrict({ deny: ['todo_write'] })
   await mount(todo)
   assert.equal(root.tools.get('todo_write', key), undefined)
@@ -240,7 +240,7 @@ test('模型适配器变化同时失效工作台目录和推理档位，晚到�
   const { buildEffortOptions } = await import('../../src/client/features/models/model-options.ts')
   const root = new Context()
   t.after(() => root.fiber.dispose())
-  await root.plugin(Llm)
+  await root.use(Llm)
   let scope, version = 'old'
   await root.inject(['llm'], ctx => { scope = ctx })
   const delayed = Promise.withResolvers()
@@ -277,7 +277,7 @@ test('同名适配器替换后重新打开工作台模型菜单，旧推理档�
   const { modelChoiceValue } = await import('../../src/client/data/model-choice.ts')
   const root = new Context()
   t.after(() => root.fiber.dispose())
-  await root.plugin(Llm)
+  await root.use(Llm)
   root.on('llm/adapters-updated', () => invalidateModelCatalog(root))
   let level = 'old'
   class Local extends LlmAdapter {
@@ -386,15 +386,15 @@ test('旧模型字段不能在请求阶段改变已选路由，保留采样参�
 
 test('官方委派工具跟随真实提供者，选模和发现分别生效，卸载恢复原状', async t => {
   const { root, key, states, mount } = await harness(t)
-  for (const name of ['fs-local', 'working-directory']) await root.plugin((await peer(name)).default)
+  for (const name of ['fs-local', 'working-directory']) await root.use((await peer(name)).default)
   const [driver] = await prepare({ use: 'official.subagent', with: { modelSelection: true, modelDiscovery: true } })
   const owner = await mount(driver)
   assert.equal(states.at(-1), 'waiting')
   assert.equal(root.tools.get('list_subagent_models', key), undefined)
-  const service = await root.plugin((await peer('subagent')).default)
+  const service = await root.use((await peer('subagent')).default)
   await t.waitFor(() => assert.ok(root.tools.get('list_subagent_models', key)))
   assert.equal(root.tools.get('subagent', key), undefined)
-  const provider = await root.plugin(Spawn, { providerName: 'spawn' })
+  const provider = await root.use(Spawn, { providerName: 'spawn' })
   assert.equal(states.at(-1), 'mounted')
   const tool = root.tools.get('subagent', key)
   assert.equal(tool.parameters.properties.model.type, 'string')
@@ -409,8 +409,8 @@ test('官方委派工具跟随真实提供者，选模和发现分别生效，�
 
 test('呈现模式复用 Native，显式切换 PTC 后撤回，并可重选 Native', async t => {
   const { root, key, states, mount: register } = await harness(t)
-  for (const plugin of [(await peer('fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
-  await root.plugin(SandboxPolicyService, { workspaceRoot: tmpdir() })
+  for (const plugin of [(await peer('fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.use(plugin)
+  await root.use(SandboxPolicyService, { workspaceRoot: tmpdir() })
   const mount = async mode => {
     const [driver] = await prepare({ use: 'plugin.presentation', mode: 'override', with: { mode } })
     return register(driver)
@@ -421,12 +421,12 @@ test('呈现模式复用 Native，显式切换 PTC 后撤回，并可重选 Nati
   assert.deepEqual(root.tools.getAll(key), [])
   const ptc = await mount('ptc')
   assert.equal(states.at(-1), 'waiting')
-  const runtime = await root.plugin(NodePtcRuntime)
+  const runtime = await root.use(NodePtcRuntime)
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   assert.ok(root.tools.get('run_code', key))
   await runtime.dispose()
   assert.equal(states.at(-1), 'waiting')
-  await root.plugin(NodePtcRuntime)
+  await root.use(NodePtcRuntime)
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   assert.ok(root.tools.get('run_code', key))
   await ptc.dispose()
@@ -447,23 +447,23 @@ test('工具根晚到时补挂，根卸载期间暂停，重选后不重复注�
   const [driver] = await prepare({ use: 'official.todo' })
   await mount(driver)
   assert.equal(states.at(-1), 'waiting')
-  const owner = await root.plugin(Native)
+  const owner = await root.use(Native)
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   const tool = root.tools.get('todo_write', key)
   assert.ok(tool)
   assert.equal(states.at(-1), 'mounted')
   await owner.dispose()
   assert.equal(states.at(-1), 'waiting')
-  await root.plugin(Native)
+  await root.use(Native)
   assert.equal(root.tools.get('todo_write', key), tool)
   assert.equal(states.at(-1), 'mounted')
 })
 
 test('委派工具共用预设提供的模型发现，原提供者卸载后接管并释放', async t => {
   const { root, key, states, mount } = await harness(t)
-  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await peer(name)).default)
-  await root.plugin(Spawn, { providerName: 'spawn' })
-  const preset = await root.plugin(await peer('tool-subagent'), {
+  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.use((await peer(name)).default)
+  await root.use(Spawn, { providerName: 'spawn' })
+  const preset = await root.use(await peer('tool-subagent'), {
     provider: 'spawn', toolName: 'preset_delegate', modelDiscovery: true,
   })
   const discovery = () => root.tools.get('list_subagent_models', key)
@@ -483,12 +483,12 @@ test('委派工具共用预设提供的模型发现，原提供者卸载后接�
 
 test('延迟激活的预设沿用官方默认工具名，不能用同名委派工具覆盖选模限制', async t => {
   const { root, key, states, mount } = await harness(t)
-  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await peer(name)).default)
-  await root.plugin(await peer('tool-subagent'), { provider: 'spawn' })
+  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.use((await peer(name)).default)
+  await root.use(await peer('tool-subagent'), { provider: 'spawn' })
   const [driver] = await prepare({ use: 'official.subagent', with: { modelSelection: true } })
   await mount(driver)
   assert.equal(states.at(-1), 'waiting')
-  await root.plugin(Spawn, { providerName: 'spawn' })
+  await root.use(Spawn, { providerName: 'spawn' })
   assert.equal(root.tools.get('subagent', key), root.tools.get('subagent'))
   assert.equal(states.at(-1), 'conflict')
 })

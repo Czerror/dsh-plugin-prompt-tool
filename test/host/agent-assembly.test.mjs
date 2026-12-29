@@ -42,18 +42,18 @@ const peer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/
 const official = name => import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-' + name)).href)
 
 async function installPtcRuntime(root) {
-  for (const plugin of [(await official('fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
-  await root.plugin(SandboxPolicyService, { workspaceRoot: moduleRoot })
-  await root.plugin(NodePtcRuntime)
+  for (const plugin of [(await official('fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.use(plugin)
+  await root.use(SandboxPolicyService, { workspaceRoot: moduleRoot })
+  await root.use(NodePtcRuntime)
 }
 
 async function liveAssembly(t, enabledModules, beforeAssembly) {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(ToolRuntime)
-  await root.plugin(nativeRegistry)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(ToolRuntime)
+  await root.use(nativeRegistry)
   root.provide('llm', {})
   const agents = []
   root.provide('agents', { list: () => agents })
@@ -77,7 +77,7 @@ async function liveAssembly(t, enabledModules, beforeAssembly) {
     })
   const assemble = async (agent, toolStep) => {
     let prompt
-    const request = agent.ctx.plugin({ inject: ['systemPrompt'], async apply(ctx) { prompt = await ctx.systemPrompt.assemble({ agent, scope: agent, toolStep }) } })
+    const request = agent.ctx.use({ inject: ['systemPrompt'], async apply(ctx) { prompt = await ctx.systemPrompt.assemble({ agent, scope: agent, toolStep }) } })
     try { await request; return prompt } finally { await request.dispose() }
   }
   return { root, runtime, makeAgent, inject, assemble, warnings, coordinator }
@@ -118,7 +118,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
   assert.equal(state(), 'waiting')
   assert.ok(root.tools.get('unlock_tools', main))
-  const service = await root.plugin(SkillRegistry)
+  const service = await root.use(SkillRegistry)
   root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
   await runtime.settled()
   assert.deepEqual(names(main), pair)
@@ -128,7 +128,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   await runtime.settled()
   assert.equal(state(), 'waiting')
   assert.deepEqual(names(main), [])
-  const restored = await root.plugin(SkillRegistry)
+  const restored = await root.use(SkillRegistry)
   await runtime.settled()
   assert.equal(state(), 'mounted')
   enabled.push(allow)
@@ -180,8 +180,8 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const saved = replaceModuleCapabilities(dir, created.capabilities, created.revision)
   await restored.dispose()
   await installPtcRuntime(root)
-  await main.ctx.plugin(ptcRegistry)
-  await child.ctx.plugin(ptcRegistry)
+  await main.ctx.use(ptcRegistry)
+  await child.ctx.use(ptcRegistry)
   await runtime.refresh()
   assert.equal(runtime.moduleGenerations(id).find(row => row.agentId === main.id)?.generation, saved.revision, JSON.stringify(runtime.capabilityStatus(id)))
   replaceModuleCapabilities(dir, [useRules], saved.revision)
@@ -197,7 +197,7 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   assert.equal(runtime.moduleGenerations(legacy).find(row => row.agentId === main.id)?.generation, readModuleCapabilities(legacyDir).revision)
   const legacySkills = () => runtime.capabilityStatus(legacy).find(row => row.agentId === main.id && row.use === useSkills.use)
   assert.equal(legacySkills().state, 'waiting')
-  await root.plugin(SkillRegistry)
+  await root.use(SkillRegistry)
   await runtime.settled()
   assert.equal(legacySkills().state, 'mounted')
   enabled[0] = notice
@@ -240,7 +240,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
   const key = {}
   const preset = createScope(root, key)
-  const native = await preset.ctx.plugin(nativeRegistry)
+  const native = await preset.ctx.use(nativeRegistry)
   const main = await makeAgent('shared-presentation', 0, key)
   assert.deepEqual(enabled.map(id => runtime.capabilityStatus(id)[0]?.state), ['disabled', 'inherited'])
   const states = () => runtime.capabilityStatus('presentation-on').map(row => row.state)
@@ -248,7 +248,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   assert.throws(() => root.tools.getAll(main), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
   assert.deepEqual(states(), ['waiting'])
   await installPtcRuntime(root)
-  const ptc = await preset.ctx.plugin(ptcRegistry)
+  const ptc = await preset.ctx.use(ptcRegistry)
   const child = await makeAgent('shared-presentation-child', 1, key)
   assert.ok(root.tools.get('run_code', child))
   assert.equal(root.tools.get('run_code', main), root.tools.get('run_code', child))
@@ -256,7 +256,7 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   await ptc.dispose()
   assert.throws(() => root.tools.getAll(child), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
   assert.deepEqual(states(), ['waiting', 'waiting'])
-  await preset.ctx.plugin(nativeRegistry)
+  await preset.ctx.use(nativeRegistry)
   assert.deepEqual(states(), ['inherited', 'conflict'])
 })
 
@@ -272,7 +272,7 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
     assert.equal(runtime.moduleGenerations(id)[0].generation !== undefined, state === 'mounted')
     assert.deepEqual(runtime.capabilityStatus(id).map(row => row.state), [state, state])
   }
-  const native = await agent.ctx.plugin(nativeRegistry)
+  const native = await agent.ctx.use(nativeRegistry)
   const tool = root.tools.get('simple', agent)
   assert.ok(tool)
   check('mounted')
@@ -280,11 +280,11 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
   assert.throws(() => root.tools.getAll(agent), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
   check('waiting')
   await installPtcRuntime(root)
-  const ptc = await agent.ctx.plugin(ptcRegistry)
+  const ptc = await agent.ctx.use(ptcRegistry)
   check('mounted')
   await ptc.dispose()
   check('waiting')
-  await agent.ctx.plugin(nativeRegistry)
+  await agent.ctx.use(nativeRegistry)
   assert.equal(root.tools.get('simple', agent), tool)
   check('mounted')
 })
@@ -292,7 +292,7 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
 test('发现只提示当前 Agent 可见的同组工具和命中技能的依据', async t => {
   const id = 'discovery-scope'
   installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.skill-search' }] })
-  const { root, makeAgent } = await liveAssembly(t, () => [id], ctx => ctx.plugin(SkillRegistry))
+  const { root, makeAgent } = await liveAssembly(t, () => [id], ctx => ctx.use(SkillRegistry))
   const agent = await makeAgent('reader')
   const tools = new AgentToolRegistry()
   for (const name of ['sample_read', 'sample_edit', 'samplex_read']) {
@@ -401,7 +401,7 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
   const key = {}
   const { root, runtime, makeAgent, assemble } = await liveAssembly(t, () => [id], async ctx => {
     await installPtcRuntime(ctx)
-    await createScope(ctx, key).ctx.plugin(ptcRegistry)
+    await createScope(ctx, key).ctx.use(ptcRegistry)
   })
   const agent = await makeAgent('native-delegate')
   const check = async state => {
@@ -415,7 +415,7 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
     for (const name of ['alias', 'relay']) assert.equal(prompt.tools.some(tool => tool.name === name), state === 'mounted')
   }
   await check('waiting')
-  const target = await root.plugin(await official('tool-todo'), { allowParallelInProgress: false })
+  const target = await root.use(await official('tool-todo'), { allowParallelInProgress: false })
   await check('mounted')
   const lift = agent.ctx.get('tools').restrict({ deny: ['todo_write'] })
   await check('waiting')
@@ -425,7 +425,7 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
   assert.ok(root.tools.get('run_code', opaque))
   const ptcStates = () => runtime.capabilityStatus(id).filter(row => row.agentId === opaque.id && row.use === 'plugin.custom-tools').map(row => row.state)
   assert.deepEqual(ptcStates(), ['unavailable', 'unavailable'])
-  const published = await opaque.ctx.plugin(ptcRegistry)
+  const published = await opaque.ctx.use(ptcRegistry)
   assert.deepEqual(ptcStates(), ['mounted', 'mounted'])
   await target.dispose()
   await check('waiting')
@@ -438,13 +438,13 @@ test('尚未激活的官方委派工具撤回后仍可补挂，提供者晚到�
   const id = 'agent-late-provider'
   installFixture(id, { id, capabilities: [{ use: 'official.subagent' }] })
   const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
-  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.plugin((await official(name)).default)
-  const preset = await root.plugin(await official('tool-subagent'), { provider: 'spawn' })
+  for (const name of ['fs-local', 'working-directory', 'subagent']) await root.use((await official(name)).default)
+  const preset = await root.use(await official('tool-subagent'), { provider: 'spawn' })
   const agent = await makeAgent('delegate')
   assert.equal(runtime.capabilityStatus(id)[0]?.state, 'waiting')
   await preset.dispose()
   await runtime.settled()
-  await root.plugin(Spawn, { providerName: 'spawn' })
+  await root.use(Spawn, { providerName: 'spawn' })
   await runtime.settled()
   assert.ok(root.tools.get('subagent', agent))
   assert.equal(runtime.capabilityStatus(id)[0]?.state, 'mounted')
@@ -457,7 +457,7 @@ test('官方能力按当前预设补挂，切回已提供工具的预设时释�
   const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
   const first = {}, second = {}
   const preset = createScope(root, first)
-  await preset.ctx.plugin(await official('tool-todo'), { allowParallelInProgress: false })
+  await preset.ctx.use(await official('tool-todo'), { allowParallelInProgress: false })
   const agent = await makeAgent('switch')
   const parent = bindScopeParent(agent, first)
   const current = () => root.tools.get('todo_write', agent)
@@ -989,10 +989,10 @@ test('会话活动按模块和会话隔离，变量变化刷新显示并控制�
   let activities, sessionValues
   const ids = [writer, reader]
   const h = await liveAssembly(t, () => ids, async root => {
-    await root.plugin(Storage)
+    await root.use(Storage)
     root.provide('settings', {})
-    await root.plugin(Json, { root: join(moduleRoot, 'activity-data') })
-    await root.plugin(Domain, { backend: 'json' })
+    await root.use(Json, { root: join(moduleRoot, 'activity-data') })
+    await root.use(Domain, { backend: 'json' })
     activities = installSessionActivities(root)
     sessionValues = await openSessionVariables(root.storageDomain)
     t.after(() => sessionValues.dispose())
@@ -1081,7 +1081,7 @@ test('捕获人设时保留继承的会话 ID，启动回调只读取和执行�
     setup: { enumerable: true, get() { reads++; return () => { calls++ } } },
   })
   let handle
-  await ctx.plugin({ inject: ['agents'], async apply(scope) { handle = await scope.agents.create(options) } })
+  await ctx.use({ inject: ['agents'], async apply(scope) { handle = await scope.agents.create(options) } })
   t.after(() => handle.dispose())
   assert.deepEqual([handle.agent.session.id, reads, calls], ['inherited', 1, 1])
 })
@@ -1090,11 +1090,11 @@ test('部署人设 Volatile 热更新立即反映在继承人设的装配结果�
   const { installPersonaCapture } = await import('../../src/runtime/persona-registration.ts')
   const { PERSONA_PREFIX_SECTION } = await import('@deepseek-ai/dsh-system-prompt')
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  const promptFiber = await root.plugin(SystemPrompt, { personaPrefix: 'ROOT-INITIAL', includeHarnessIdentity: false })
-  await root.plugin(ToolRuntime)
-  await root.plugin(nativeRegistry)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  const promptFiber = await root.use(SystemPrompt, { personaPrefix: 'ROOT-INITIAL', includeHarnessIdentity: false })
+  await root.use(ToolRuntime)
+  await root.use(nativeRegistry)
   root.provide('llm', {})
   const agents = []
   const capturedBase = {
@@ -1144,7 +1144,7 @@ test('部署人设 Volatile 热更新立即反映在继承人设的装配结果�
   const fromDataSession = await createUnpublishedSession(root, { id: 'from-data-session' })
   const handle = await root.agents.createFromData({ id: 'from-data-agent', session: fromDataSession }, {
     setup: async agentCtx => {
-      await agentCtx.plugin({ inject: ['systemPrompt'], apply(sctx) {
+      await agentCtx.use({ inject: ['systemPrompt'], apply(sctx) {
         sctx.systemPrompt.section({ name: PERSONA_PREFIX_SECTION, order: 0, text: 'OFFICIAL-SAME-SCOPE' })
       } })
     },

@@ -43,7 +43,7 @@ test('独立工具动作只放行一次，原样传播下游异常', async t => 
 
 test('停用后复用原编译规则，重新挂载重复调用提醒控制', async t => {
   const { ctx, agent, runtime } = await startRuleAgent(t)
-  await ctx.plugin(repeatReminder, { thresholds: [2, 3, 4] })
+  await ctx.use(repeatReminder, { thresholds: [2, 3, 4] })
   ctx.tools.register({
     name: 'probe', description: 'probe', parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'number' }, render: () => [] }, execute: () => 1,

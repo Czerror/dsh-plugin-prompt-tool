@@ -112,7 +112,7 @@ export async function apply(ctx: Context, config: unknown, { agent, report }: { 
       else report?.('conflict', '当前作用域已有工具根，请先在宿主移除冲突配置')
     })
     runtimeCtx.effect(() => () => {
-      if (ctx.fiber.uid !== null) report?.('waiting', '等待宿主恢复 ptcRuntime 或显式重选 Native')
+      if (!ctx.fiber.isDisposed) report?.('waiting', '等待宿主恢复 ptcRuntime 或显式重选 Native')
     })
   })
 }

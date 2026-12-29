@@ -40,11 +40,11 @@ const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules } = awa
 async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: 'tool-visibility', allow: ['keep'] }] }], modules = ['rule-engine']) {
   const modulesDirectory = mkdtempSync(join(home, 'step-modules-'))
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(Tools)
-  await root.plugin(native)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(Tools)
+  await root.use(native)
   installPreStepCoordinator(root)
   const rawTools = root.get('tools')
   root.provide('llm', {})
@@ -76,7 +76,7 @@ async function harness(t, rules = [{ id: 'narrow', then: [{ id: 'allow', kind: '
   }))
   provider.set(agent, ['keep', 'hidden'])
   let services
-  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, get prompt() { return ctx.systemPrompt } } } })
+  await agent.ctx.use({ inject: ['tools', 'systemPrompt'], apply(ctx) { services = { tools: ctx.tools, get prompt() { return ctx.systemPrompt } } } })
   const signal = new AbortController().signal
   const context = { agent, scope: agent, signal, modelSelection: { model: 'deepseek-pro' } }
   const execute = (toolStep, name = 'keep', tools = services.tools) => tools.execute({ agent, signal, toolStep,
@@ -152,7 +152,7 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   const root = new Context()
   let runtime, handle
   t.after(async () => { await runtime?.dispose(); await handle?.dispose(); await root.fiber.dispose() })
-  for (const plugin of [Llm, Sessions, MemorySessionDataService, SessionProjections, SystemPrompt, Tools, Agents]) await root.plugin(plugin)
+  for (const plugin of [Llm, Sessions, MemorySessionDataService, SessionProjections, SystemPrompt, Tools, Agents]) await root.use(plugin)
   const bodyRuns = { fixture_keep: 0, fixture_hidden: 0, fixture_private: 0, replacement: 0 }
   const namespaces = []
   root.provide('ptcRuntime', {
@@ -167,7 +167,7 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
     },
   })
   if (opaque) {
-    await root.plugin({ inject: ['tools', 'systemPrompt', 'ptcRuntime'], apply(ctx) {
+    await root.use({ inject: ['tools', 'systemPrompt', 'ptcRuntime'], apply(ctx) {
       const registry = Object.freeze(new ptc.PtcToolRegistry(ctx, { name: 'run_code', config: { maxParallelSubCalls: 2 } }))
       registry.register({ name: 'fixture_private', description: 'Private fixture',
         parameters: { type: 'object', properties: {} },
@@ -178,8 +178,8 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
     } })
   }
   root.effect(() => installRegistryRoots(root))
-  if (!opaque) await root.plugin(forcePtc ? native : ptc)
-  await root.plugin(Loop)
+  if (!opaque) await root.use(forcePtc ? native : ptc)
+  await root.use(Loop)
   root.provide('workingDirectory', { get: () => home, ensure: async () => home, set: async () => home })
   const requests = []
   class Model extends LlmAdapter {
@@ -199,7 +199,7 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   })
   const withdrawKeep = addTool('fixture_keep')
   addTool('fixture_hidden')
-  await root.plugin({ inject: ['tools'], apply(ctx) {
+  await root.use({ inject: ['tools'], apply(ctx) {
     mountCustomTools(ctx, { tools: [{ id: 'fixture_alias', name: 'fixture_alias', description: 'Alias fixture',
       parameters: { type: 'object' }, output: { schema: { type: 'object', additionalProperties: true } },
       execute: { kind: 'delegate', tool: opaque ? 'fixture_keep' : 'fixture_hidden' },
@@ -207,10 +207,10 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   } })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
   handle = await root.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: home } })
-  await root.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  await root.use(WebServer, { host: '127.0.0.1', port: 0 })
   const peerConnection = new Peer(root, { principal: { kind: 'owner' } })
   root.on('webserver/authorize', () => ({ kind: 'allow', peer: peerConnection }))
-  await root.plugin({ apply(ctx) { registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }) }) } })
+  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }) }) } })
   const catalog = async sessionId => {
     const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.toolCatalog,
       { method: 'POST', body: JSON.stringify({ sessionId }) })
@@ -357,21 +357,21 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostRoot, r
   const workspaceRoot = mkdtempSync(join(home, 'real-ptc-workspace-'))
   const root = new Context()
   root.provide('fs', { processPathFromHostPath: path => path })
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(Tools)
-  await root.plugin(LocalSubprocessRuntime)
-  await root.plugin(LocalSandboxProvider)
-  await root.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot })
-  const officialFiber = await root.plugin(NodePtcRuntime, nodeConfig)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(Tools)
+  await root.use(LocalSubprocessRuntime)
+  await root.use(LocalSandboxProvider)
+  await root.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot })
+  const officialFiber = await root.use(NodePtcRuntime, nodeConfig)
   const officialInstance = root.get('ptcRuntime')[symbols.original] ?? root.get('ptcRuntime')
   const originalGet = root.reflect.get
   installPreStepCoordinator(root)
   root.provide('llm', {})
   root.provide('promptToolDiscovery', createDiscoveryRegistry())
   root.provide('workingDirectory', { get: () => workspaceRoot, ensure: async () => workspaceRoot, set: async () => workspaceRoot })
-  if (hostRoot) await root.plugin(hostRoot, rootConfig)
+  if (hostRoot) await root.use(hostRoot, rootConfig)
 
   const spawnedHandles = []
   const rawSubprocess = root.subprocess[symbols.original] ?? root.subprocess
@@ -428,7 +428,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostRoot, r
     agent.ctx = createScope(root, agent, { parent }).ctx
     agents.push(agent)
     let services
-    await agent.ctx.plugin({
+    await agent.ctx.use({
       inject: ['tools', 'systemPrompt'],
       apply(ctx) {
         services = {
@@ -625,9 +625,9 @@ test('工具面收窄允许已准入的专用 PTC 入口调用私有绑定，显
       },
     },
   })
-  await root.plugin(native)
+  await root.use(native)
   const calls = []
-  await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
+  await agent.ctx.use({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
     const registry = new ptc.PtcToolRegistry(ctx, { name: 'cua_run_code', runtime: ctx.ptcRuntime })
     for (const name of ['cua', 'blocked', 'shared']) {
       const tool = {

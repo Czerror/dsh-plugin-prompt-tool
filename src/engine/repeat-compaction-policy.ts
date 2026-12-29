@@ -115,7 +115,7 @@ export function installPrunerGate(ctx: Context, ownsSession: Predicate) {
   const sessionAgents = new WeakMap<Session, Agent>()
   let active = true, refreshing = false
   const reachable = (agent: Agent | undefined, fiber: Fiber) => (scopeTarget({}, scopeOf(agent?.ctx ?? ctx)) as FilterScope)[Context.filter](fiber.ctx)
-  const live = (fiber: Fiber) => fiber.uid !== null && fiber.state === 2
+  const ready = (fiber: Fiber) => !fiber.isDisposed && fiber.isReady
   const attach = (fiber: Fiber, status: PrunerStatus) => fiber.ctx.inject(['toolResultPruner'], dependent => {
     const owner = (dependent.get('toolResultPruner') as (ToolResultPruner & { [key: symbol]: ToolResultPruner | undefined }) | undefined)?.[symbols.original] ?? dependent.get('toolResultPruner')
     if (!(owner instanceof official!) || typeof owner.pruneSession !== 'function') return () => {}
@@ -139,7 +139,7 @@ export function installPrunerGate(ctx: Context, ownsSession: Predicate) {
     }
     status.wrapper = state.wrapper
     const predicate = (session: Session) => {
-      if (!active || !live(fiber)) return undefined
+      if (!active || !ready(fiber)) return undefined
       const decision = ownsSession(session)
       if (decision === undefined) return undefined
       const agent = sessionAgents.get(session)
@@ -159,7 +159,7 @@ export function installPrunerGate(ctx: Context, ownsSession: Predicate) {
     if (!active || refreshing) return
     refreshing = true
     try {
-      const fibers = new Set(official ? [...ctx.registry?.get(official)?.fibers ?? []].filter(live) : [])
+      const fibers = new Set(official ? [...ctx.registry?.get(official)?.fibers ?? []].filter(ready) : [])
       for (const [fiber, mount] of mounts) if (!fibers.has(fiber)) { mount.gate.dispose(); mounts.delete(fiber) }
       for (const fiber of fibers) if (!mounts.has(fiber)) {
         const status = { mounted: false }
@@ -178,7 +178,7 @@ export function installPrunerGate(ctx: Context, ownsSession: Predicate) {
   dispose.available = (agent: Agent | undefined) => {
     refresh()
     if (agent?.session) sessionAgents.set(agent.session, agent)
-    return [...mounts].some(([fiber, { status }]) => live(fiber) && reachable(agent, fiber) && status.mounted)
+    return [...mounts].some(([fiber, { status }]) => ready(fiber) && reachable(agent, fiber) && status.mounted)
   }
   return dispose
 }

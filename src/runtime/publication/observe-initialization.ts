@@ -5,14 +5,13 @@ interface InitializationOwner {
   failed(error: unknown): void
 }
 
-const ACTIVE = 2
-
 export function createModuleInitialization(ctx: Context) {
   type Group = { fibers: Map<number, Fiber>; owner: InitializationOwner; active: boolean; failed: boolean }
   const groups = new Map<number, Group>()
+  const groupFor = (fiber: Fiber) => fiber.isDisposed ? undefined : groups.get(fiber.id)
   const tasks = new Map<Promise<void>, Group>()
   const pruneDisposed = (group: Group): void => {
-    for (const [id, fiber] of group.fibers) if (fiber.uid === null) {
+    for (const [id, fiber] of group.fibers) if (fiber.isDisposed) {
       group.fibers.delete(id)
       groups.delete(id)
     }
@@ -21,10 +20,10 @@ export function createModuleInitialization(ctx: Context) {
     if (!group.active || group.failed) return
     pruneDisposed(group)
     const task = Promise.resolve().then(async () => {
-      await Promise.all([...group.fibers.values()].filter(fiber => fiber.uid !== null).map(fiber => fiber.await()))
+      await Promise.all([...group.fibers.values()].filter(fiber => !fiber.isDisposed).map(fiber => fiber.await()))
       if (!group.active || group.failed) return
       pruneDisposed(group)
-      if ([...group.fibers.values()].every(fiber => fiber.uid === null || fiber.state === ACTIVE)) group.owner.ready()
+      if ([...group.fibers.values()].every(fiber => fiber.isReady)) group.owner.ready()
     }).catch((error: unknown) => {
       if (!group.active || group.failed) return
       group.failed = true
@@ -34,17 +33,15 @@ export function createModuleInitialization(ctx: Context) {
   }
   const listeners = [
     ctx.on('internal/plugin', fiber => {
-      const parentId = fiber.parent.fiber.uid
-      const group = parentId === null ? undefined : groups.get(parentId)
+      const group = groupFor(fiber.parent.fiber)
       if (group === undefined || !group.active) return
-      if (fiber.uid === null) { pruneDisposed(group); return }
-      group.fibers.set(fiber.uid, fiber)
-      groups.set(fiber.uid, group)
+      if (fiber.isDisposed) { pruneDisposed(group); return }
+      group.fibers.set(fiber.id, fiber)
+      groups.set(fiber.id, group)
       check(group)
     }, { global: true }),
     ctx.on('internal/status', fiber => {
-      const id = fiber.uid ?? fiber.parent.fiber.uid
-      const group = id === null ? undefined : groups.get(id)
+      const group = groupFor(fiber.isDisposed ? fiber.parent.fiber : fiber)
       if (group !== undefined) check(group)
     }, { global: true }),
   ]
@@ -55,9 +52,9 @@ export function createModuleInitialization(ctx: Context) {
   }, 'prompt-tool module initialization')
   return {
     observe(root: Fiber, owner: InitializationOwner): () => void {
-      if (root.uid === null) return () => {}
-      const group: Group = { fibers: new Map([[root.uid, root]]), owner, active: true, failed: false }
-      groups.set(root.uid, group)
+      if (root.isDisposed) return () => {}
+      const group: Group = { fibers: new Map([[root.id, root]]), owner, active: true, failed: false }
+      groups.set(root.id, group)
       check(group)
       return () => {
         group.active = false
@@ -66,7 +63,7 @@ export function createModuleInitialization(ctx: Context) {
       }
     },
     async settled(roots?: readonly Fiber[]): Promise<void> {
-      const selected = roots === undefined ? undefined : new Set(roots.flatMap(root => root.uid === null ? [] : [groups.get(root.uid)]))
+      const selected = roots === undefined ? undefined : new Set(roots.map(groupFor))
       while (true) {
         const pending = [...tasks].filter(([, group]) => group.active && (selected === undefined || selected.has(group))).map(([task]) => task)
         if (pending.length === 0) return

@@ -45,9 +45,9 @@ test('ST 角色与预设转入 pre-step 后按 user 持久化，重载仍可继�
     await root.fiber.dispose()
     rmSync(home, { recursive: true, force: true })
   })
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: home })
-  for (const service of [SessionDataPersisted, Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(service)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: home })
+  for (const service of [SessionDataPersisted, Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.use(service)
   const requests = []
   class Model extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id } }
@@ -113,16 +113,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { registerManageSoulTool } = await import('../../src/runtime/manage-soul.ts')
   const { registerModuleFileTools } = await import('../../src/runtime/module-file-tools.ts')
   const { readSoulLedgerProjection } = await import('../../src/host/soul-ledger.ts')
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.plugin(plugin)
-  await root.plugin(Commands.default)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.use(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, storage.default]) await root.use(plugin)
+  await root.use(Commands.default)
   const sharedModel = { model: { provider: 'shared', model: 'general' }, reasoningEffort: 'high' }
-  await root.plugin(AuxiliaryModel, sharedModel)
-  await root.plugin(json, { root: join(home, 'storage') })
-  await root.plugin(domain, { backend: 'json' })
-  await root.plugin(Loop)
+  await root.use(AuxiliaryModel, sharedModel)
+  await root.use(json, { root: join(home, 'storage') })
+  await root.use(domain, { backend: 'json' })
+  await root.use(Loop)
   let modelCalls = 0
   const auxiliary = []
   const failedFinishes = new Map([
@@ -166,9 +166,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   root.llm.registerAdapter(['fixture', 'shared', 'dedicated'], new Model())
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
-  await root.plugin(Subagents)
-  await root.plugin(Spawn, { providerName: 'spawn' })
-  await root.plugin(Tool, { provider: 'spawn', maxDepth: 3, agentOptions: { provider: 'fixture', model: 'held' } })
+  await root.use(Subagents)
+  await root.use(Spawn, { providerName: 'spawn' })
+  await root.use(Tool, { provider: 'spawn', maxDepth: 3, agentOptions: { provider: 'fixture', model: 'held' } })
   const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal', reasoningEffort: 'ultra' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
@@ -230,7 +230,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const { registerManageVariablesTool } = await import('../../src/runtime/manage-variables.ts')
   registerManageVariablesTool(root, host, () => variables)
   registerModuleFileTools(root, host, () => owner)
-  await root.plugin({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
+  await root.use({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
     registerTuiCommand(scope, () => [], () => ({ available: true, providers: ['fixture'] }), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
@@ -1591,10 +1591,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await lookup({ action: 'append', type: 'invalidate', targetId: b, text: '作废', ref: 'fixture' })
   assert.equal((await pending()).entries.some(row => row.entryId === b || row.type === 'invalidate'), false)
   assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
-  for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.plugin(plugin)
-  await root.plugin(SandboxPolicyService, { workspaceRoot: home })
-  await root.plugin(NodePtcRuntime)
-  await agent.ctx.plugin({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
+  for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.use(plugin)
+  await root.use(SandboxPolicyService, { workspaceRoot: home })
+  await root.use(NodePtcRuntime)
+  await agent.ctx.use({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
     const registry = new PtcToolRegistry(ctx, { name: 'run_code', runtime: ctx.ptcRuntime })
     registry.register(ctx.tools.get('soul_ledger', agent))
     registry.register(ctx.tools.get('manage_soul', agent))
@@ -1829,7 +1829,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await call('unload-pending')).isError, false)
   const { createSoulAssisted } = await import('../../src/runtime/soul-assisted.ts')
   let organizer, stateAtCleanup
-  const plugin = await root.plugin({ inject: ['agents', 'llm'], apply(ctx) {
+  const plugin = await root.use({ inject: ['agents', 'llm'], apply(ctx) {
     organizer = createSoulAssisted(ctx, () => owner, () => dir, deliveryService.admit)
     ctx.effect(() => () => {
       stateAtCleanup = organizer.status('alice', agent).budget.attempts.at(-1).state
@@ -1867,10 +1867,10 @@ test('会话面板停止所属会话的维护周期并在卸载后清除索引�
   mkdirSync(join(dir, 'data'), { recursive: true })
   writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
   writeFileSync(join(dir, 'data', 'SELF.src.md'), 'Maintenance fixture')
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.use(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.use(plugin)
   const { installSoulRuntime } = await import('../../src/runtime/soul-runtime.ts')
   const host = { root: home, target: () => ({ id: 'alice', dir }) }
   const activities = installSessionActivities(root)
@@ -1936,17 +1936,17 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
       })
     }
   }
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(SessionDataPersisted)
-  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents]) await root.plugin(plugin)
-  await root.plugin(Loop)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.use(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents]) await root.use(plugin)
+  await root.use(Loop)
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
-  await root.plugin(Subagents)
-  await root.plugin(Spawn, { providerName: 'spawn' })
+  await root.use(Subagents)
+  await root.use(Spawn, { providerName: 'spawn' })
   const disposeOfficialToolOwners = installOfficialToolLimitOwners(root)
   t.after(disposeOfficialToolOwners)
-  const toolOwner = await root.plugin(Tool, { provider: 'spawn', maxDepth: 1 })
+  const toolOwner = await root.use(Tool, { provider: 'spawn', maxDepth: 1 })
   root.llm.registerAdapter(['memory'], new HeldModel())
   root.on('subagent/start', info => {
     starts.push(info)
@@ -2023,12 +2023,12 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
   const { SOUL_SELF_SERVICE } = await import('../../src/engine/service-names.ts')
-  await root.plugin(Sessions)
-  await root.plugin(Persistence, { root: join(home, 'sessions'), compression: 'none' })
-  await root.plugin(storage.default)
+  await root.use(Sessions)
+  await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
+  await root.use(storage.default)
   root.provide('settings', {})
-  await root.plugin(json, { root: join(home, 'storage') })
-  await root.plugin(domain, { backend: 'json' })
+  await root.use(json, { root: join(home, 'storage') })
+  await root.use(domain, { backend: 'json' })
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
   const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
   const variables = await openSessionVariables(root.storageDomain)
@@ -2046,8 +2046,8 @@ test('activityOf 与 boundary 在长会话中不调用 snapshotEvents() 全量�
   let enabled = false
   assert.equal(root.get('sessionData'), undefined)
   const observation = installSoulRuntime(root, host, () => (enabled ? ['alice'] : []), () => variables, () => owner)
-  await root.plugin(SessionDataPersisted)
-  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.plugin(plugin)
+  await root.use(SessionDataPersisted)
+  for (const plugin of [Llm, Projections, Prompt, Tools, Native, Agents, Loop]) await root.use(plugin)
   class IdleModel extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id } }
     async *stream() {

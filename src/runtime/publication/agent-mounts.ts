@@ -47,7 +47,8 @@ export function mountRecoveryFailed(error: unknown): boolean {
 }
 
 export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, hooks: PublicationHooks) {
-  const { isActive, warn, warnOnce, ruleDiagnostics } = hooks
+  const { warn, warnOnce, ruleDiagnostics } = hooks
+  const isActive = (agent: Agent) => hooks.isActive(agent) && ctx.fiber.isLive && agent.ctx.fiber.isLive
   const persona = inheritedPersona(ctx, options.personaCapture, warn)
   const soul = () => ctx.get(SOUL_SELF_SERVICE) as SoulRuntimeHooks | undefined
   const updateParticipation = (agent: Agent, previous: readonly string[], next: readonly string[]) => {
@@ -117,7 +118,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     }
     if (current === undefined) {
       let scope: Context | undefined
-      const root = agent.ctx.plugin({ name: 'prompt-tool-assembly', apply: (scopeCtx: Context) => { scope = scopeCtx } })
+      const root = agent.ctx.use({ name: 'prompt-tool-assembly', apply: (scopeCtx: Context) => { scope = scopeCtx } })
       try { await root } catch (error) { await root.dispose(); throw error }
       if (!isActive(agent)) { await root.dispose(); return }
       if (scope === undefined) { await root.dispose(); throw new Error('运行时配装作用域未初始化') }
@@ -129,7 +130,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       catch (error) { await root.dispose(); throw error }
       const registrations = createAgentRegistrations({
         agent, scope, initialization, recoveryState,
-        isActive: () => record.live && isActive(agent),
+        isActive: () => record.live && root.isLive && isActive(agent),
         onReady: () => promote(record),
         onFailure(owners, error) {
           if (!record.live || !isActive(agent) || record.mutating || !record.committed) return

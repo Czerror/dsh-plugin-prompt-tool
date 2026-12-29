@@ -42,19 +42,19 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   const spec = { id, capabilities: [{ use: 'plugin.module-rules' }] }
   const [driver] = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), moduleRoot)
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
-  await root.plugin(ToolRuntime)
-  await root.plugin(NativeRegistry)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
+  await root.use(ToolRuntime)
+  await root.use(NativeRegistry)
   t.after(() => root.fiber.dispose())
   const agent = { id: 'agent-' + id, session: { id: 'session-' + id, header: {} } }
   const scope = createScope(root, agent)
   agent.ctx = scope.ctx
   const targets = { ids: [id] }
   const host = { root: moduleRoot, target: (exec, moduleId) => resolveModuleToolTarget(exec, moduleRoot, () => targets.ids, moduleId), rebuild }
-  const install = () => root.plugin(ctx => { ctx.provide('pt-module-rule-tools', { mount: context => registerModuleRuleTools(context, host) }) })
-  const wrapper = scope.ctx.plugin({
+  const install = () => root.use(ctx => { ctx.provide('pt-module-rule-tools', { mount: context => registerModuleRuleTools(context, host) }) })
+  const wrapper = scope.ctx.use({
     inject: driver.services,
     apply(ctx) {
       const dispose = driver.apply(ctx, driver.config, { agent })

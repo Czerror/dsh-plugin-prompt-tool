@@ -349,9 +349,9 @@ test('共享记忆：启用模块即记录，暂停状态跨项目和会话保�
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const cwd = tempDir('pt-project-'), other = tempDir('pt-other-')
   const { ctx, agent } = await startRuleAgent(t, cwd)
-  await ctx.plugin((await import('@deepseek-ai/dsh-storage')).default)
-  await ctx.plugin(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
-  await ctx.plugin(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
+  await ctx.use((await import('@deepseek-ai/dsh-storage')).default)
+  await ctx.use(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
+  await ctx.use(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
   let loadSession = () => undefined
   const open = () => openSoulKnowledge(ctx.storageDomain, async id => loadSession(id))
   let owner = await open()
@@ -513,7 +513,7 @@ async function startActivityWeb(t) {
 
   const host = new Context()
   t.after(() => host.fiber.dispose())
-  await host.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  await host.use(WebServer, { host: '127.0.0.1', port: 0 })
   const peer = new Peer(host, { principal: { kind: 'owner' } })
   host.on('webserver/authorize', () => ({ kind: 'allow', peer }))
   const stream = SETTINGS_BRIDGE_PREFIX + SESSION_ACTIVITIES_STREAM_PATH
@@ -530,7 +530,7 @@ async function startActivityWeb(t) {
   })
 
   let service
-  const mount = items => host.plugin({ apply(ctx) {
+  const mount = items => host.use({ apply(ctx) {
     const current = installSessionActivities(ctx)
     service = current
     ctx.provide(SESSION_ACTIVITIES_SERVICE, current)
@@ -538,7 +538,7 @@ async function startActivityWeb(t) {
     producer.set('session-1', items)
     ctx.effect(() => current.registerProducer(producer.producer))
   } })
-  const mountBridge = () => host.plugin({ apply(ctx) {
+  const mountBridge = () => host.use({ apply(ctx) {
     registerSettingsBridge(ctx, { models: () => ({ available: true, providers: [] }) })
   } })
   const bridge = await mountBridge()
@@ -793,7 +793,7 @@ async function mountActivityClient(t, baseUrl) {
     const { SessionPanelActivityHub } = await import(hubUrl)
     const { registerSessionActivities } = await import('../../src/client/app/session-panel/register-session-activities.tsx')
     const hub = new SessionPanelActivityHub()
-    await client.plugin({ apply(ctx) {
+    await client.use({ apply(ctx) {
       ctx.effect(() => registerSessionActivities(ctx, { t: key => key }))
     } })
     assert.equal(client.get('sessionPanelActivities'), undefined)
@@ -855,7 +855,7 @@ test('集成：会话面板按需接收活动并通过官方 WebServer 停止对
   })
   const running = { id: 'task-1', status: 'running', text: 'Running task', stoppable: true }
   runner.set('session-1', [running, { id: 'task-2', status: 'waiting', text: 'Waiting task' }])
-  const owner = await web.host.plugin({ apply(ctx) {
+  const owner = await web.host.use({ apply(ctx) {
     ctx.effect(() => web.service().registerProducer(runner.producer))
   } })
   const hub = await mountActivityClient(t, web.baseUrl)

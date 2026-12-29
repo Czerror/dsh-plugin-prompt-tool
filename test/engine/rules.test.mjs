@@ -207,8 +207,8 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
 
 test('共享规则计划独立绑定同名会话，增量编译仍检查跨规则投递冲突', async t => {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
   t.after(() => root.fiber.dispose())
   const source = { id: 'greet', if: { count: { of: 'turn', min: 1 } }, then: [textAction('notice', 'hello')] }
   const plan = compileRulePlan([source])
@@ -304,8 +304,8 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
 
 test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩后可重试', async t => {
   const { ctx, agent } = await startRuleAgent(t)
-  await ctx.plugin((await import('@deepseek-ai/dsh-skill')).default)
-  await ctx.plugin(await import('../../src/engine/skill-search.ts'))
+  await ctx.use((await import('@deepseek-ai/dsh-skill')).default)
+  await ctx.use(await import('../../src/engine/skill-search.ts'))
   ctx.skills.register({ name: 'sample', source: 'runtime', description: 'Example', content: 'Body' })
   const load = (target = agent) => ctx.tools.get('skill_load', target).execute({ name: 'sample' }, { agent: target })
   await Promise.all([load(), load()])
@@ -380,9 +380,9 @@ test('候选预检失败后同轮的 turn-stop 不重复投递', async t => {
 
 test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众隔离且卸载移除注册', async () => {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt)
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt)
   const main = actor()
   const child = { ...actor(), session: { ...actor().session, id: 'child', header: { delegationDepth: 1 } } }
   createScope(root, main)
@@ -415,9 +415,9 @@ test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众
 
 test('章节按画布跨档排序，同名贡献独立投递且规则按原名匹配', async t => {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())
   const outside = [{ name: 'external', order: 10, text: 'EXTERNAL' },
     { name: 'same', order: 20, text: 'ORIGINAL' }, { name: 'remove-me', order: 30, text: 'OLD' }]
@@ -460,9 +460,9 @@ test('章节按画布跨档排序，同名贡献独立投递且规则按原名�
 
 test('独立装配动作按原名组合并在解除后撤回', async t => {
   const root = new Context()
-  await root.plugin(MemorySessionDataService)
-  await root.plugin(SessionProjections)
-  await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  await root.use(MemorySessionDataService)
+  await root.use(SessionProjections)
+  await root.use(SystemPrompt, { includeHarnessIdentity: false })
   t.after(() => root.fiber.dispose())
   const session = await createUnpublishedSession(root, { id: 'standalone-sections' })
   session.append('turn/start', { turn: 1 })
@@ -529,14 +529,14 @@ test('冷恢复以原声明识别经宿主插值的同名章节', async t => {
   })
   const runtime = async (memory = false) => {
     const root = new Context()
-    if (memory) await root.plugin(MemorySessionDataService)
+    if (memory) await root.use(MemorySessionDataService)
     else {
-      await root.plugin(SessionStore)
-      await root.plugin(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
-      await root.plugin(SessionDataPersisted)
+      await root.use(SessionStore)
+      await root.use(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
+      await root.use(SessionDataPersisted)
     }
-    await root.plugin(SessionProjections)
-    await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    await root.use(SessionProjections)
+    await root.use(SystemPrompt, { includeHarnessIdentity: false })
     const rules = createRuleRuntime(root)
     t.after(async () => { rules.dispose(); await root.fiber.dispose() })
     return { root, rules }
@@ -835,11 +835,11 @@ test('promptToolSections 迁至 sessionData：不进客户端投影、跨真实�
   ] }]) }]
   const startPersisted = async () => {
     const root = new Context()
-    await root.plugin(SessionStore)
-    await root.plugin(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
-    await root.plugin(SessionDataPersisted)
-    await root.plugin(SessionProjections)
-    await root.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    await root.use(SessionStore)
+    await root.use(SessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
+    await root.use(SessionDataPersisted)
+    await root.use(SessionProjections)
+    await root.use(SystemPrompt, { includeHarnessIdentity: false })
     const rules = createRuleRuntime(root)
     return { root, rules }
   }
@@ -883,10 +883,10 @@ test('promptToolSections 迁至 sessionData：不进客户端投影、跨真实�
   const isolated = new Context()
   const warnings = []
   isolated.logger = { warn: msg => warnings.push(msg), info() {}, error() {}, debug() {} }
-  await isolated.plugin(SessionStore)
-  await isolated.plugin(MemorySessionDataService)
-  await isolated.plugin(SessionProjections)
-  await isolated.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  await isolated.use(SessionStore)
+  await isolated.use(MemorySessionDataService)
+  await isolated.use(SessionProjections)
+  await isolated.use(SystemPrompt, { includeHarnessIdentity: false })
   const isolatedRules = createRuleRuntime(isolated)
   t.after(async () => { isolatedRules.dispose(); await isolated.fiber.dispose() })
   const { z } = await import('zod')
@@ -928,9 +928,9 @@ test('promptToolSections 迁至 sessionData：不进客户端投影、跨真实�
 
   const degraded = new Context()
   const promptScope = degraded.isolate('sessionData')
-  await promptScope.plugin(MemorySessionDataService)
-  await promptScope.plugin(SessionProjections)
-  await promptScope.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  await promptScope.use(MemorySessionDataService)
+  await promptScope.use(SessionProjections)
+  await promptScope.use(SystemPrompt, { includeHarnessIdentity: false })
   const degradedRules = createRuleRuntime(degraded)
   t.after(async () => { degradedRules.dispose(); await degraded.fiber.dispose() })
   degradedRules.replace(source(['DEGRADED']))

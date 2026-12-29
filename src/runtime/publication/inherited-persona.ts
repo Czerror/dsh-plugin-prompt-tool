@@ -17,9 +17,9 @@ export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefin
       personaPlugin = plugin
     } catch (error) { if (active) warn(error) }
   })
-  const liveFiber = (fiber: Fiber): boolean => fiber.uid !== null && fiber.state === 2
+  const ready = (fiber: Fiber) => !fiber.isDisposed && fiber.isReady
   const officialAt = (scope: ScopeKey): Fiber | undefined => {
-    const fibers = [...(personaPlugin ? ctx.registry.get(personaPlugin)?.fibers ?? [] : [])].filter(fiber => liveFiber(fiber) && scopeOf(fiber.ctx) === scope)
+    const fibers = [...(personaPlugin ? ctx.registry.get(personaPlugin)?.fibers ?? [] : [])].filter(fiber => ready(fiber) && scopeOf(fiber.ctx) === scope)
     if (fibers.length > 1) throw new Error('同作用域存在多个官方人设实例，拒绝猜测所有者')
     return fibers[0]
   }
@@ -44,7 +44,7 @@ export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefin
     if (captured !== undefined) return captured.section
     for (const parent of [...scopeChainOf(scope).slice(1), undefined]) {
       const fiber = parent === undefined
-        ? [...(ctx.registry.get(SystemPrompt)?.fibers ?? [])].find(item => liveFiber(item) && scopeOf(item.ctx) === undefined)
+        ? [...(ctx.registry.get(SystemPrompt)?.fibers ?? [])].find(item => ready(item) && scopeOf(item.ctx) === undefined)
         : officialAt(parent)
       if (fiber !== undefined) return sectionFromConfig(fiber, name, parent === undefined)
     }
