@@ -172,7 +172,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal', reasoningEffort: 'ultra' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
-  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict
+  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict, onPublishedCharge
   const facility = { async open(definition) {
     const domain = await root.storageDomain.open(definition)
     return { close: () => domain.close(), table(name) {
@@ -181,6 +181,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
         if (key === 'put') return async (id, value) => {
           if (definition.name === 'prompt_tool_soul_memory_conflicts') onConflict?.()
           if (definition.name === 'prompt_tool_soul_memory') { bindingsTable = table; bindingId = id }
+          if (value.attempts?.at(-1)?.state === 'published') onPublishedCharge?.()
           if (failPublication && value.publications?.length) { failPublication = false; throw new Error('injected publication CAS failure') }
           if (failDerived && value.records?.length > 1) { failDerived = false; throw new Error('injected derived persistence failure') }
           return target.put(id, value)
@@ -1771,10 +1772,21 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual(assisted.budget.attempts.slice(-2).map(row => row.state), ['published', 'cancelled'])
   assert.equal(sawBacklog, false, '正常续批与输入打断期间不闪现积压提醒')
 
+  const beforeCancel = auxiliary.length
+  onPublishedCharge = () => agent.cancel({ kind: 'user' }, { keepInbox: true })
+  const cancelBatch = [...interrupted.slice(1), await autoTurn(110)]
+  await waitFor(() => assert.equal(auxiliary.length, beforeCancel + 1))
+  await waitForAssist('cancelled')
+  onPublishedCharge = undefined
+  assert.deepEqual(batchRefs(beforeCancel), [[cancelBatch[0]]], '结算期间取消不得发送下一批')
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), cancelBatch.slice(1))
+  assert.equal(assisted.budget.notified, false)
+  assert.equal(agent.cancel, originalCancel)
+
   const failRoute = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => ({ model: { provider: 'fixture', model: 'timeout' } }))
   const beforeFailure = auxiliary.length
   try {
-    const retryBatch = [...interrupted.slice(1), await autoTurn(110)]
+    const retryBatch = [...cancelBatch.slice(1), await autoTurn(111)]
     await waitForAssist('failed')
     assert.equal(auxiliary.length, beforeFailure + 1)
     assert.deepEqual((await pending()).entries.map(row => row.entryId), retryBatch)

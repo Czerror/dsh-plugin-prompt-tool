@@ -305,10 +305,6 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           if (next.owner !== owner || next.key !== key || next.participant.rootMessageId !== participant.rootMessageId
             || next.access.consolidationRevision !== expectedRevision) { abort('来源或授权变化'); return }
         }
-        const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
-        for (const target of new Set([agent, agents?.get(participant.rootSessionId)].filter((value): value is Agent => !!value))) {
-          releases.push(attachCancel(target, () => abort('用户取消')))
-        }
         const jobLimits = limitsOf(directory)
         const scope = { directory, sessionId: agent.session.id, permissions }
         const records = await owner.withMemory([scope], signal, () => {
@@ -485,12 +481,18 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
     }
     const work = ctx.fiber.task<void>(async () => {
       await Promise.resolve()
+      const releaseCancel: Array<() => void> = []
       try {
+        const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
+        for (const target of new Set([agent, agents?.get(participant.rootSessionId)].filter((value): value is Agent => !!value))) {
+          releaseCancel.push(attachCancel(target, () => abort('用户取消')))
+        }
         do {
           previousId = await runBatch()
         } while (previousId && !signal.aborted)
       } finally {
         signal.removeEventListener('abort', cancelled)
+        for (const release of releaseCancel) release()
         running.delete(id)
         measureActivity()
         publish(job)
