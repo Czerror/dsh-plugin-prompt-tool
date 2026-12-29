@@ -38,7 +38,6 @@ capabilities:
       assistedInputTarget: 4096
       assistedOutputTokens: 1024
       assistedTimeoutMs: 20000
-      assistedBacklogTurns: 3
       pressureThresholds:
         - 0.45
         - 0.6

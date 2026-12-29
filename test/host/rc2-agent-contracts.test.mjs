@@ -97,7 +97,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'soul-record-'))
   const dir = join(home, 'modules', 'alice')
   mkdirSync(join(dir, 'data'), { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\nmoduleConfigs:\n  soul-maintenance:\n    assistedBacklogTurns: 1\n')
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: []\nrules: []\n')
   const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules } = await import('../../src/host/module-slices.ts')
   restoreModuleRules(dir)
   writeFileSync(join(dir, 'data', 'SELF.src.md'), 'USER SKELETON')
@@ -134,7 +134,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   ])
   const primaryRequests = []
   const programs = []
-  let heldAuxiliary = false, omitUsage = false, replaceOnPrepare = false
+  let heldAuxiliary = false, holdAt = 0, omitUsage = false, replaceOnPrepare = false
   class Model extends LlmAdapter {
     async resolveModel(provider, id) {
       if (replaceOnPrepare) replaceEvidence = true
@@ -153,7 +153,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
         return
       }
-      if (request.purpose && heldAuxiliary) await new Promise((_, reject) => {
+      if (request.purpose && (heldAuxiliary || auxiliary.length === holdAt)) await new Promise((_, reject) => {
         if (request.signal.aborted) reject(request.signal.reason)
         else request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true })
       })
@@ -172,7 +172,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const handle = await root.agents.create({ sessionId: 'record-parent', agentOptions: { provider: 'fixture', model: 'normal', reasoningEffort: 'ultra' }, meta: { cwd: home } })
   const agent = handle.agent
   const handles = [handle]
-  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict
+  let failDerived = false, failPublication = false, bindingsTable, bindingId, onConflict, onPublishedCharge
   const facility = { async open(definition) {
     const domain = await root.storageDomain.open(definition)
     return { close: () => domain.close(), table(name) {
@@ -181,6 +181,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
         if (key === 'put') return async (id, value) => {
           if (definition.name === 'prompt_tool_soul_memory_conflicts') onConflict?.()
           if (definition.name === 'prompt_tool_soul_memory') { bindingsTable = table; bindingId = id }
+          if (value.attempts?.at(-1)?.state === 'published') onPublishedCharge?.()
           if (failPublication && value.publications?.length) { failPublication = false; throw new Error('injected publication CAS failure') }
           if (failDerived && value.records?.length > 1) { failDerived = false; throw new Error('injected derived persistence failure') }
           return target.put(id, value)
@@ -1167,13 +1168,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const followShared = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => preference)
   const assistTool = async action => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'assist-' + action, name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action }) }] })).results[0].result
   const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'soul-assisted')
-  let backlogId
-  const backlogItem = (sessionId) => assistedItems(sessionId).find(item => item.id === backlogId)
-  const assistedItem = () => assistedItems().find(item => item.id !== backlogId)
+  const backlogItem = sessionId => assistedItems(sessionId).find(item => item.state === 'backlog')
+  const assistedItem = () => assistedItems().find(item => item.state !== 'backlog')
   const waitFor = (check, options) => t.waitFor(check, { interval: 5, ...options })
   const assistedStates = new Set()
+  let sawBacklog = false
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
+    sawBacklog ||= event.items.some(item => item.producerId === 'soul-assisted' && item.state === 'backlog')
   }))
   releaseTestRetrieval()
   const writer = { agent, sourceModuleId: 'alice', sourceModuleDir: dir }
@@ -1236,9 +1238,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await call('same-root-more-material')).isError, false)
   await assistTool('assist')
   await waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'deferred'), { timeout: 5000 })
-  assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
-  backlogId = assistedItems()[0].id
-  assert.deepEqual(backlogItem().navigate, { kind: 'soul-organize', moduleId: 'alice' })
+  assert.equal(backlogItem(), undefined, '同回合重复请求不产生积压提醒')
   assert.equal(auxiliary.length, 1, '同根用户回合新增条目也不获得第二次辅助额度')
   const originalCancel = agent.cancel, originalCancelDescriptor = Object.getOwnPropertyDescriptor(agent, 'cancel')
   heldAuxiliary = true
@@ -1258,8 +1258,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.equal(assisted.state, 'cancelled', JSON.stringify(assisted))
   assert.equal(assistedItem().status, 'canceled')
-  assert.equal(backlogItem()?.id, backlogId, '取消后恢复同一条仍待处理的积压提醒')
-  assert.equal(await activities.stop(agent.session.id, backlogId), false)
+  assert.equal(backlogItem(), undefined, '取消后不产生积压提醒')
   assert.equal(assisted.budget.attempts.at(-1).estimated, true, '取消或缺usage保留预留')
   assert.equal(agent.cancel, originalCancel)
   assert.deepEqual(Object.getOwnPropertyDescriptor(agent, 'cancel'), originalCancelDescriptor)
@@ -1285,7 +1284,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   heldAuxiliary = false; omitUsage = true
   assert.equal((await call('another-pending-record')).isError, false)
   const moduleBeforePartial = loadModuleDefinition(dir)
-  commitModuleDefinition(moduleBeforePartial, moduleBeforePartial.text + '    assistedInputTarget: 1\n')
+  const smallBatch = 'moduleConfigs:\n  soul-maintenance:\n    assistedInputTarget: 1\n'
+  commitModuleDefinition(moduleBeforePartial, moduleBeforePartial.text + smallBatch)
   try {
     await assistTool('assist')
     await waitFor(async () => {
@@ -1298,21 +1298,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.ok(assisted.omitted.length > 0)
   assert.equal(assistedItem()?.status, 'done')
-  assert.equal(backlogItem()?.id, backlogId, '部分发布后仍提醒处理剩余材料')
+  assert.equal(sawBacklog, false, '手动单批有进展时不显示积压提醒')
   assert.equal(assisted.budget.attempts.at(-1).estimated, true)
   assert.ok(assisted.budget.attempts.at(-1).tokens >= 1024)
   const remaining = await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], signal, () => owner.records(dir, agent.session.id).filter(row => row.pending).map(row => row.entryId))
   assert.deepEqual(remaining, assisted.omitted)
-  let clearedBacklog = false
-  const releaseBacklog = activities.subscribe(agent.session.id, event => {
-    if (!event.items.some(item => item.id === backlogId)) clearedBacklog = true
-  })
-  try {
-    assert.equal((await consolidate({ expectedRevision: owner.status(dir).consolidationRevision, text: 'Manually organized remaining material.', refs: remaining })).state, 'published')
-    assert.equal(clearedBacklog, true, '手工整理清零后主动推送清除提醒')
-  } finally {
-    releaseBacklog()
-  }
+  assert.equal((await consolidate({ expectedRevision: owner.status(dir).consolidationRevision, text: 'Manually organized remaining material.', refs: remaining })).state, 'published')
   assert.equal(backlogItem(), undefined)
   assert.equal(assistedItem()?.status, 'done')
   await assistTool('assist')
@@ -1409,11 +1400,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
   const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
-  await waitFor(() => assert.equal(backlogItem(childId)?.status, 'attention'), { timeout: 5000 })
+  await waitFor(async () => assert.equal((await lookup({ action: 'status' }, 'manage_soul', child)).assistedConsolidation.state, 'deferred'), { timeout: 5000 })
+  assert.equal(backlogItem(childId), undefined)
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
   const childBudget = (await lookup({ action: 'status' }, 'manage_soul', child)).assistedConsolidation.budget
   assert.ok(childBudget.attempts.length && childBudget.attempts.every(row => row.state === undefined && row.reason === undefined), '共享预算不公开其他会话的任务状态或失败原因')
-  assert.equal(backlogItem(), undefined, '子任务积压提醒仅在发起会话显示')
+  assert.equal(backlogItem(), undefined, '子任务重复请求不会给根会话增加提醒')
   assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   const lateEntry = await call('after-dispatch-on-same-source')
   assert.ok(parentSourceIds.includes(lateEntry.value.reference.sourceId))
@@ -1463,6 +1455,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await assistTool('assist')
   await waitFor(() => assert.equal(assistedItem()?.status, 'attention'))
   assert.equal(assistedItem().navigate.kind, 'workbench')
+  assert.equal(backlogItem(), undefined, '路由不可用只提示一次')
   agent.model.select(selection)
   const beforePanelRequest = auxiliary.length
   await assistTool('assist')
@@ -1492,7 +1485,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     })
     assert.equal(assistedItem()?.status, 'failed')
     assert.equal(overview(agent.session.id).value, pendingBeforeFailures)
-    assert.ok(backlogItem(), '整理失败后保留仍待处理的积压提醒')
+    assert.deepEqual(assistedItems().filter(item => item.state === 'backlog').map(item => item.status), ['attention'])
     assert.equal(assisted.budget.attempts.at(-1).reason, assisted.reason)
     assert.equal(assistedItem().details.description[0], assisted.reason)
     assert.ok(assisted.notice.includes(assisted.reason))
@@ -1501,6 +1494,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   assert.equal(failureReasons.size, failedFinishes.size)
   assert.equal(auxiliary.length - beforeFailures, failedFinishes.size)
+  assert.deepEqual(backlogItem().navigate, { kind: 'soul-organize', moduleId: 'alice' })
+  assert.equal(await activities.stop(agent.session.id, backlogItem().id), false)
   const hiddenBacklog = permissionsFor(agent, { overview: false })
   try {
     assert.equal(backlogItem(), undefined)
@@ -1508,7 +1503,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   } finally { hiddenBacklog.dispose() }
   assert.equal(backlogItem()?.state, 'backlog')
   const owed = await pending({}, otherProject.agent)
-  const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'manage_soul', otherProject.agent)
+  let clearedBacklog = false
+  const releaseBacklog = activities.subscribe(agent.session.id, event => {
+    if (!event.items.some(item => item.state === 'backlog')) clearedBacklog = true
+  })
+  const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'manage_soul', otherProject.agent).finally(releaseBacklog)
+  assert.equal(clearedBacklog, true, '其他会话整理清零后主动推送清除提醒')
   assert.equal(settled.publication.state, 'published')
   assert.equal(settled.publication.processed, owed.total)
   assert.equal(settled.publication.remaining, 0)
@@ -1525,12 +1525,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(nextMaterial.isError, false)
   const afterClear = (await assistTool('status')).value.assistedConsolidation
   assert.equal(afterClear.notice, undefined, '新材料不能恢复旧失败提示')
+  assert.equal(backlogItem(), undefined)
   assert.equal(afterClear.reason, assisted.reason)
   const noEvidence = permissionsFor(agent, { evidence: 'none' })
   try {
     await assistTool('assist')
     await waitFor(() => assert.equal(assistedItem()?.state, 'missing-evidence'))
     assert.ok((await assistTool('status')).value.assistedConsolidation.notice)
+    assert.equal(backlogItem(), undefined, '证据缺失只提示一次')
   } finally { noEvidence.dispose() }
   const resolvedElsewhere = await lookup({ action: 'consolidate', refs: [nextMaterial.value.reference.entryId], text: '另一会话整理', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', otherProject.agent)
   assert.equal(resolvedElsewhere.publication.state, 'published')
@@ -1659,9 +1661,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   } finally { heldAuxiliary = false }
   await manage({ action: 'enable' })
   await send(createUserMessage({ content: [{ type: 'text', text: 'automatic recording' }], source: { kind: 'user' } }))
+  const waitForAssist = state => waitFor(async () => {
+    assisted = (await assistTool('status')).value.assistedConsolidation
+    assert.equal(assisted.state, state)
+    assert.notEqual(assisted.budget.attempts.at(-1)?.state, 'reserved')
+  }, { timeout: 5000 })
+  const batchRefs = start => auxiliary.slice(start).map(request => JSON.parse(request.messages[0].content[0].text).materials.map(row => row.ref))
+  sawBacklog = false
   const automaticBaseline = auxiliary.length
   const autoDefinition = loadModuleDefinition(dir)
-  commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]'))
+  commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]') + smallBatch)
   await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
   const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
   const dispatchRule = [{ moduleId: 'alice', rules: compileRules([{
@@ -1730,18 +1739,62 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       throw new Error('fixture unavailable history')
     }
     await send(createUserMessage({ content: [{ type: 'text', text: 'no new records' }], source: { kind: 'user' } }))
-    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
+    await waitForAssist('missing-evidence')
     assert.ok(attempted)
-    assert.equal(auxiliary.length, automaticBaseline + 1)
-    assert.deepEqual(JSON.parse(auxiliary.at(-1).messages[0].content[0].text).materials.map(row => row.ref), batch)
+    assert.deepEqual(batchRefs(automaticBaseline), batch.map(ref => [ref]))
+    assert.deepEqual([assisted.processed, assisted.remaining], [2, 1])
+    assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
     const route = ({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })
     assert.deepEqual([route(auxiliary[0]), route(auxiliary.at(-1))], [
       { ...dedicated.model, reasoningEffort: dedicated.reasoningEffort },
       { ...sharedModel.model, reasoningEffort: sharedModel.reasoningEffort },
     ])
-  } finally { evidenceObservation = undefined; noDirect.dispose(); dispatch.dispose() }
+  } finally { evidenceObservation = undefined; noDirect.dispose() }
   assert.deepEqual((await pending()).entries.map(row => row.entryId), [unavailableEntry])
-  await publish([unavailableEntry], '补齐恢复后的记录')
+  const beforeDrain = auxiliary.length
+  const recovered = [unavailableEntry, await autoTurn(105), await autoTurn(106)]
+  await waitFor(() => assert.equal(overview(agent.session.id).value, '0'), { timeout: 5000 })
+  await waitForAssist('published')
+  assert.deepEqual(batchRefs(beforeDrain), recovered.map(ref => [ref]))
+  assert.deepEqual([assisted.processed, assisted.remaining, (await pending()).total], [3, 0, 0])
+  assert.deepEqual(assisted.budget.attempts.slice(-3).map(row => row.state), ['published', 'published', 'published'])
+  assert.equal(backlogItem(), undefined)
+
+  const beforeYield = auxiliary.length
+  holdAt = beforeYield + 2
+  const interrupted = [await autoTurn(107), await autoTurn(108), await autoTurn(109)]
+  await waitFor(() => assert.equal(auxiliary.length, holdAt), { timeout: 5000 })
+  agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'interrupt next batch' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  assert.equal(auxiliary.at(-1).signal.aborted, true)
+  await waitForAssist('cancelled')
+  assert.deepEqual(batchRefs(beforeYield), [[interrupted[0]], [interrupted[1]]])
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), interrupted.slice(1))
+  assert.deepEqual(assisted.budget.attempts.slice(-2).map(row => row.state), ['published', 'cancelled'])
+  assert.equal(sawBacklog, false, '正常续批与输入打断期间不闪现积压提醒')
+
+  const beforeCancel = auxiliary.length
+  onPublishedCharge = () => agent.cancel({ kind: 'user' }, { keepInbox: true })
+  const cancelBatch = [...interrupted.slice(1), await autoTurn(110)]
+  await waitFor(() => assert.equal(auxiliary.length, beforeCancel + 1))
+  await waitForAssist('cancelled')
+  onPublishedCharge = undefined
+  assert.deepEqual(batchRefs(beforeCancel), [[cancelBatch[0]]], '结算期间取消不得发送下一批')
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), cancelBatch.slice(1))
+  assert.equal(assisted.budget.notified, false)
+  assert.equal(agent.cancel, originalCancel)
+
+  const failRoute = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => ({ model: { provider: 'fixture', model: 'timeout' } }))
+  const beforeFailure = auxiliary.length
+  try {
+    const retryBatch = [...cancelBatch.slice(1), await autoTurn(111)]
+    await waitForAssist('failed')
+    assert.equal(auxiliary.length, beforeFailure + 1)
+    assert.deepEqual((await pending()).entries.map(row => row.entryId), retryBatch)
+    assert.equal(backlogItem()?.status, 'attention')
+    assert.equal(assisted.budget.notified, true)
+    await publish(retryBatch, '手动清理中断和失败的批次')
+  } finally { failRoute(); dispatch.dispose() }
+  const afterAutomatic = auxiliary.length
   await send(createUserMessage({ content: [{ type: 'text', text: 'verify selected evidence' }], source: { kind: 'user' } }))
   const selected = (await call('verify-selected')).value.reference
   assert.deepEqual((await pending()).entries.map(row => row.entryId), [selected.entryId])
@@ -1751,7 +1804,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal((await assistTool('assist')).isError, false, '关闭派遣规则后仍可手动整理')
     await waitFor(() => assert.ok(['cancelled', 'failed'].includes(assistedItem()?.state)))
     assert.ok(replaceEvidence)
-    assert.equal(auxiliary.length, automaticBaseline + 1, '准备路由期间原文被替换时不得向模型发送材料')
+    assert.equal(auxiliary.length, afterAutomatic, '准备路由期间原文被替换时不得向模型发送材料')
   } finally { replaceOnPrepare = false; replaceEvidence = false }
 
   await send(createUserMessage({ content: [{ type: 'text', text: 'unload assisted job' }], source: { kind: 'user' } }))
@@ -1768,7 +1821,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   heldAuxiliary = true
   try {
     await organizer.request('alice', agent)
-    await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 2))
+    await waitFor(() => assert.equal(auxiliary.length, afterAutomatic + 1))
   } finally { await plugin.dispose(); heldAuxiliary = false }
   assert.equal(auxiliary.at(-1).signal.aborted, true)
   assert.equal(stateAtCleanup, 'cancelled', '卸载须在释放服务前取消辅助流并结算预算')

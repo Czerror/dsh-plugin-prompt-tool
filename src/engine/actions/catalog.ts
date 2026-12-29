@@ -223,7 +223,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     title: '辅助模型派遣', stages: ['auxiliary-dispatch'] as const,
     fields: ['task'], options: { task: [SOUL_ORGANIZE_TASK] },
     events: ['session/event'], phase: 'turn-end', services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '主会话正常结束时检查条件，同一用户回合至多派遣一批。',
+    timing: '主会话正常结束时检查启动条件，启动后逐批整理至清零或中断。',
     note: '仅派遣来源模块已授权的任务，模型和推理等级使用宿主的任务设置。',
   },
   'soul-permissions': {

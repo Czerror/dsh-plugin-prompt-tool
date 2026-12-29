@@ -14,6 +14,7 @@ const bounded = (fallback: number, min: number, max: number): ConfigField<number
 export const legacyAssistedLimits = {
   assistedSessionTokens: bounded(32768, 1, 32768),
   assistedSessionMs: bounded(120000, 1, 120000),
+  assistedBacklogTurns: bounded(3, 1, 3),
 }
 
 const soulMaintenanceOptions = defineConfig({
@@ -24,7 +25,6 @@ const soulMaintenanceOptions = defineConfig({
   assistedOutputTokens: bounded(1024, 1, 1024),
   assistedTimeoutMs: bounded(20000, 1, 20000),
   ...legacyAssistedLimits,
-  assistedBacklogTurns: bounded(3, 1, 3),
   pressureThresholds: passthrough((value, plugin, field) => {
     if (value === undefined) return undefined
     if (!Array.isArray(value) || value.length !== 3 || value.some((ratio, index) => typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio <= 0 || ratio >= 1 || index > 0 && ratio <= value[index - 1])) throw new TypeError(`${plugin}: ${field} must be three increasing ratios between 0 and 1`)

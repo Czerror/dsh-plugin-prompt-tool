@@ -457,15 +457,17 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (event.type === 'turn/end') { turns.delete(session); queued.delete(session) }
     const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
     const agent = agents?.get(session.id)
+    const idleTurn = event.type === 'turn/end' && turn?.messageId && agent && session.header.origin !== 'subagent'
+      && !session.header.delegationDepth && ['completed', 'no-visible-output'].includes(event.data.reason?.kind ?? '')
+      ? assisted.untilNextInput(agent) : undefined
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
-        if (event.type !== 'turn/end' || !turn?.messageId || session.header.origin === 'subagent' || session.header.delegationDepth
-          || !['completed', 'no-visible-output'].includes(event.data.reason?.kind ?? '')) return
+        if (!idleTurn || idleTurn.aborted || !turn?.messageId) return
         const signal = auxiliaryDispatchSignal(agent, id, SOUL_ORGANIZE_TASK)
         if (!signal || !soulPermissions(agent, id).assist) return
         const dir = source(id, agent)
         if (knowledge?.()?.continuityEnabled(dir) && readModuleFacts(dir).effectiveConfigs?.['soul-maintenance']?.enabled === true) {
-          await assisted.request(id, agent, { messageId: turn.messageId, signal })
+          await assisted.request(id, agent, { messageId: turn.messageId, signal: AbortSignal.any([idleTurn, signal]) })
         }
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
