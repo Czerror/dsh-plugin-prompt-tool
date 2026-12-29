@@ -13,7 +13,7 @@ import { createRetrievalEventProjection, retrievalEventRevision } from './soul-e
 export { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRevision } from './soul-events.ts'
 
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
-export interface RetrievalSession { id: string; snapshotEvents: () => readonly RetrievalEvent[] }
+export interface RetrievalSession { id: string; header?: { origin?: string; delegationDepth?: number; createdAt?: number }; snapshotEvents: () => readonly RetrievalEvent[] }
 export type LoadRetrievalSession = (id: string, signal?: AbortSignal) => Promise<RetrievalSession | undefined>
 interface RetrievalScope {
   moduleId: string

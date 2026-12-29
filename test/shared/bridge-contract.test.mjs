@@ -423,7 +423,13 @@ test('共享记忆：启用模块即记录，暂停状态跨项目和会话保�
   assert.equal((await request({ action: 'status' })).value.enabled, true)
   assert.equal((await request({ action: 'status' })).value.initialized, true)
   const observe = async text => { const event = send(text); await owner.observe(dir, sessionId); return event }
+  const initialBinding = owner.status(dir).binding
+  const stopWatching = owner.onChange(() => { changes++ })
   const first = await observe('first')
+  stopWatching()
+  assert.equal(changes, 1, '没有新账时，真实用户输入不发布持久状态变更')
+  assert.deepEqual(owner.status(dir).binding, initialBinding)
+  assert.equal(initialBinding.participants, undefined, '启用时不存会话参与清单')
   const visible = await owner.withEvidence([{ directory: dir, sessionId, search: true }], undefined, () => owner.sources(dir, sessionId))
   assert.equal(visible.state, 'ready')
   assert.deepEqual(visible.histories.map(row => row.seqs), [[first.seq]], '只采集启用后的新消息')
@@ -436,6 +442,7 @@ test('共享记忆：启用模块即记录，暂停状态跨项目和会话保�
     { type: 'fact', text: operation }, { sessionId: id, origin, signal }), signal)
   await observe('linked')
   const formal = await record(sessionId, 'approved')
+  assert.equal(owner.status(dir).binding.participants, undefined, '写账只登记正式来源，不保存会话授权副本')
   const { agent: next } = await ctx.agents.create({ sessionId: 'next', meta: { cwd: other }, agentOptions: { provider: 'local', model: 'fixture' } })
   const nextId = next.session.id
   send('preexisting', next.session)

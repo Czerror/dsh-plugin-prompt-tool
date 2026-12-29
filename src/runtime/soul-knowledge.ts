@@ -6,6 +6,14 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { isProtectedDataPath, isRetiredMemoryPath } from '../host/capability-resources.ts'
 import { permissionFields, soulPermissions } from '../engine/soul-permissions.ts'
 
+export function soulRoot(ctx: Context, agent: Agent) {
+  const { origin, delegationDepth, parentSession } = agent.session.header
+  if (origin !== 'subagent' && !delegationDepth) return agent.session
+  const root = ctx.get('subagents')?.rootOf(agent)
+  if (!parentSession || !root || root === agent) throw new Error('子代理真实委派关系不可核实')
+  return root.session
+}
+
 export function captureSoulPermissions(agent: Agent | undefined, moduleId: string, fields: readonly (typeof permissionFields)[number][] = permissionFields) {
   if (!agent) throw new Error('Soul 权限需要真实会话')
   const permissions = soulPermissions(agent, moduleId)
@@ -77,7 +85,7 @@ export async function loadKnowledgeSession(ctx: Context, id: string, signal?: Ab
         events.push(event as unknown as RetrievalEvent)
       }
     }
-    return { id, snapshotEvents: () => events }
+    return { id, header: data.header, snapshotEvents: () => events }
   } finally {
     const closable = data as ReadonlySessionData & { close?: () => Promise<void> }
     if (typeof closable.close === 'function') await closable.close()

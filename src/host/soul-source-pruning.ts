@@ -20,14 +20,7 @@ export function pruneUnusedSources(value: Binding, ledgerSourceIds: ReadonlySet<
     if (used.has(source.id)) continue
     if (!source.automatic || source.revoked || conflicted(source)) used.add(source.id)
   }
-  const removed = new Set<string>()
-  for (const { id } of value.histories) if (!used.has(id)) removed.add(id)
-  if (!removed.size) return false
-  const keep = (id: string) => !removed.has(id)
-  value.histories = value.histories.filter(row => keep(row.id))
-  for (const row of value.participants ?? []) {
-    row.grants = row.grants.filter(keep)
-    if (row.evidenceGrants) row.evidenceGrants = row.evidenceGrants.filter(keep)
-  }
-  return true
+  const before = value.histories.length
+  value.histories = value.histories.filter(row => used.has(row.id))
+  return value.histories.length !== before
 }

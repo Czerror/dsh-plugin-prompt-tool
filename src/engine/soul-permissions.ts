@@ -1,8 +1,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { SOUL_READ_LEVELS as access } from '../shared/rules.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
 import { actionMatches, ruleFrame } from './conditions/evaluation.ts'
 
-const access = ['none', 'delegated', 'global'] as const
 const learning = ['deny', 'candidate', 'allow'] as const
 const switches = ['overview', 'append', 'revise', 'consolidate', 'assist'] as const
 export const permissionFields = [...switches, 'memory', 'evidence', 'learn'] as const
@@ -41,8 +41,9 @@ export function bindSoulPermissions(agent: Agent, entry: BoundEntry) {
 export function soulPermissions(agent: Agent, moduleId: string): Permissions {
   const header = agent.session.header
   const main = header?.origin !== 'subagent' && !header?.delegationDepth
+  const read = main ? 'global' : 'none'
   const result: Permissions = {
-    overview: true, memory: main ? 'global' : 'delegated', evidence: main ? 'global' : 'delegated',
+    overview: true, memory: read, evidence: read,
     append: main, revise: main, consolidate: main, assist: main, learn: main ? 'allow' : 'deny',
   }
   const rules = policies.get(agent.session)?.get(moduleId)
@@ -59,7 +60,7 @@ export function soulPermissions(agent: Agent, moduleId: string): Permissions {
       }
       for (const key of ['memory', 'evidence'] as const) {
         const level = values[key]
-        if (level && access.indexOf(level) <= access.indexOf(overrides[key] ?? 'global')) overrides[key] = level
+        if (level && overrides[key] !== 'none') overrides[key] = level
       }
       if (values.learn && learning.indexOf(values.learn) <= learning.indexOf(overrides.learn ?? 'allow')) overrides.learn = values.learn
     }
