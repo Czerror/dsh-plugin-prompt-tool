@@ -424,9 +424,12 @@ test('共享记忆：启用模块即记录，暂停状态跨项目和会话保�
   assert.equal((await request({ action: 'status' })).value.initialized, true)
   const observe = async text => { const event = send(text); await owner.observe(dir, sessionId); return event }
   const first = await observe('first')
-  const visible = await owner.withEvidence([{ directory: dir, sessionId }], undefined, () => owner.sources(dir, sessionId))
+  const visible = await owner.withEvidence([{ directory: dir, sessionId, search: true }], undefined, () => owner.sources(dir, sessionId))
   assert.equal(visible.state, 'ready')
   assert.deepEqual(visible.histories.map(row => row.seqs), [[first.seq]], '只采集启用后的新消息')
+  const registered = await owner.manage(dir, { action: 'sources', moduleId: id }, sessionId, new AbortController().signal)
+  assert.deepEqual(registered.histories, [], '临时搜索结果不得出现在已登记的来源列表中')
+  assert.deepEqual(registered.registrations, [])
   const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
   const signal = new AbortController().signal
   const record = async (id, operation) => owner.record(dir, id, operation, origin => appendSoulLedger(dir,

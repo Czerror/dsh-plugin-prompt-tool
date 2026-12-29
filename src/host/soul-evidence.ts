@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { RetrievalSession } from './module-retrieval.ts'
+import type { History as RegisteredHistory } from './soul-binding.ts'
 import { publicEventSequences, retrievalEventRevision } from './soul-events.ts'
 import { revisionOf } from './module-write.ts'
 
@@ -8,6 +9,7 @@ export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
 export type LoadSoulSession = (id: string, signal?: AbortSignal, userSeqs?: ReadonlySet<number>) => Promise<RetrievalSession | undefined>
 interface EvidenceSelection {
   search?: boolean; reference?: boolean; candidates?: boolean; recordSources?: ReadonlySet<string>
+  temporary?: readonly RegisteredHistory[]
   permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[]
 }
 interface Reference { version: string; public: boolean }
@@ -240,6 +242,10 @@ export function createSoulEvidence(loadSession: LoadSoulSession | undefined,
         let seqs = selected.get(history.sessionId)
         if (!seqs) { seqs = new Set(); selected.set(history.sessionId, seqs) }
         for (const seq of history.seqs) seqs.add(seq)
+      }
+      // 临时事件只在本次读取中校验，不纳入持久冲突表。
+      for (const selection of selections) for (const row of selection.temporary ?? []) {
+        selected.get(selection.sessionId)!.add(row.seqs[0]!)
       }
       if (parent) {
         current()

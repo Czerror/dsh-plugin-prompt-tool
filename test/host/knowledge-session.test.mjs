@@ -9,7 +9,7 @@ import Projections from '@deepseek-ai/dsh-session-projection'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 
-test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
+async function knowledgeFixture(t) {
   const { openSoulKnowledge } = await import('../../src/host/soul-knowledge.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/soul-knowledge.ts')
   const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
@@ -26,8 +26,8 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   await root.use((await import('@deepseek-ai/dsh-storage')).default)
   await root.use(await import('@deepseek-ai/dsh-storage-json'), { root: join(home, 'storage') })
   await root.use(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
-  const owner = await openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
-  t.after(() => owner.dispose())
+  const open = () => openSoulKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  const owner = await open()
   const signal = new AbortController().signal
   const { createLiveSession } = await import('@deepseek-ai/dsh-agent-loop-testkit')
   const current = await createLiveSession(root, { id: 'current' })
@@ -35,6 +35,12 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   await owner.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: owner.status(dir, current.id).revision }, current.id, signal, () => {
     assert.equal(root.sessions.get(current.id), current)
   }, () => setModuleEnabled(join(home, 'modules'), 'alice', true))
+  return { root, owner, open, current, dir, home, sessions, signal }
+}
+
+test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
+  const { root, owner, current, dir, home, sessions, signal } = await knowledgeFixture(t)
+  t.after(() => owner.dispose())
   for (const sessionId of ['lost', 'kept']) {
     const data = await root.sessionData.create(sessionId, { cwd: home })
     data.append([{ type: 'turn/start', seq: 0, time: Date.now(), data: { turn: 1 } }])
@@ -56,6 +62,45 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   renameSync(join(home, 'archived'), sessions)
   const restored = await owner.manage(dir, { moduleId: 'alice', action: 'sources' }, 'current', signal)
   assert.deepEqual(restored.histories.map(row => row.sessionId), ['lost'])
+})
+
+test('重开旧绑定只清理无引用自动来源和对应授权', async t => {
+  const { root, owner, open, current, dir } = await knowledgeFixture(t)
+  const { definition, conflictDefinition } = await import('../../src/host/soul-binding.ts')
+  const { revisionOf } = await import('../../src/host/module-write.ts')
+  const { appendSoulLedger } = await import('../../src/host/soul-ledger.ts')
+  await owner.dispose()
+  const domain = await root.storageDomain.open(definition)
+  const table = domain.table('memories')
+  const [[key, binding]] = table.entries()
+  const sessionId = current.id
+  const ids = ['manual', 'unused', 'revoked', 'conflict', 'ledger', 'record', 'root', 'ref', 'learning', 'evidence', 'basis', 'support', 'counter']
+  const histories = ids.map((id, seq) => ({ id, sessionId, seqs: [seq], versions: ['v1'], revoked: id === 'revoked', ...(id === 'manual' ? {} : { automatic: true }) }))
+  histories.unshift({ id: 'revoked', sessionId, seqs: [ids.indexOf('revoked')], versions: ['v0'], revoked: false, automatic: true })
+  const origin = { operation: 'write', sessionId, rootSessionId: sessionId, seq: ids.indexOf('ledger'), time: 1, sourceId: 'ledger', version: 'v2' }
+  appendSoulLedger(dir, { type: 'fact', text: '未能补登记' }, { sessionId, origin })
+  await table.put(key, { ...binding, histories,
+    participants: [{ ...binding.participants[0], grants: ids, evidenceGrants: ['outside', 'unused', 'root'] }],
+    records: [{ ...origin, operation: 'previous', sourceId: 'record', seq: ids.indexOf('record'), version: 'v1', entryId: 'entry', pending: false }],
+    publications: [{ id: 'publication', path: 'published.md', version: 'v1', roots: ['root'], rootVersions: ['v1'], refs: ['ref'] }],
+    learning: [{ id: 'learn', text: '旧学习', layer: 'expression', state: 'withdrawn', sourceId: 'learning', sourceVersion: 'v1',
+      evidence: [{ id: 'evidence', version: 'v1' }], roots: ['basis'], refs: ['support'],
+      assessment: { decision: 'candidate', reason: '待核实', unresolved: true, counterRefs: ['counter'] } }],
+  })
+  await domain.close()
+  const conflicts = await root.storageDomain.open(conflictDefinition)
+  await conflicts.table('conflicts').put(revisionOf(JSON.stringify(histories.find(row => row.id === 'conflict'))), true)
+  await conflicts.close()
+
+  const reopened = await open()
+  const saved = reopened.status(dir).binding
+  await reopened.dispose()
+  assert.deepEqual(saved.histories, histories.filter(row => row.id !== 'unused'))
+  const kept = ids.filter(id => id !== 'unused')
+  assert.deepEqual(saved.participants, [{ ...binding.participants[0], grants: kept, evidenceGrants: ['outside', 'root'] }])
+  const again = await open()
+  t.after(() => again.dispose())
+  assert.deepEqual(again.status(dir).binding, saved)
 })
 
 test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页读取离线会话并拒绝超预算会话', { timeout: 20000 }, async t => {
