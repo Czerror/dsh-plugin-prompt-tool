@@ -1667,7 +1667,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const dispatchRule = [{ moduleId: 'alice', rules: compileRules([{
     id: 'organize-backlog',
     if: { all: [
-      { scope: { audience: 'main' } },
+      { scope: { audience: 'main', modelScope: 'pro' } },
       { activity: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' } },
       { variable: { scope: 'session', key: 'organize', value: 'yes' } },
     ] },

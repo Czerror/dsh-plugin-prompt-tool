@@ -762,6 +762,9 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
     { id: 'allow', kind: 'soul-permissions', autoAssist: true },
   ] }])
   assert.deepEqual(legacy.actions.map(action => action.assist), [false, undefined], '旧自动权限不能放开原拒绝或授予手动权限')
+  assert.throws(() => compileRules([{ id: 'bad', then: [
+    { id: 'mixed', kind: 'soul-permissions', autoAssist: false, assist: 'false', append: true },
+  ] }]), /assist/)
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },
   ] }]), /action deny: unknown config key\(s\) toolName — allowed keys: .*reason/)

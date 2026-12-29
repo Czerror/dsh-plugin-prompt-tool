@@ -6,7 +6,8 @@ export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } 
 
 export function soulPermissionValue(action: Record<string, unknown>, field: string) {
   // 保留旧拒绝，但旧的自动授权不能授予手动权限。
-  return field === 'assist' && action.autoAssist === false ? false : action[field]
+  const value = action[field]
+  return field === 'assist' && action.autoAssist === false && (value === undefined || value === true) ? false : value
 }
 
 export function isReservedRuleFileName(id: string): boolean {

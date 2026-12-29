@@ -24,7 +24,7 @@ export function auxiliaryDispatchSignal(agent: Agent, moduleId: string, task: st
   if (!entries) return
   const frame = ruleFrame('session/event', [agent.session], undefined, agent.ctx)
   frame.subject.agent = agent
-  frame.subject.model = modelOf(agent)
+  frame.subject.model = modelOf(undefined, agent)
   for (const [entry, controller] of entries) {
     if (entry.sourceModuleId === moduleId && entry.action.task === task && actionMatches(entry, frame)) return controller.signal
   }
