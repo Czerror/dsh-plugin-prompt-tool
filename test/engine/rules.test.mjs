@@ -757,6 +757,11 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
   assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown' }] }]))
+  const dispatch = assistedInputTarget => compileRules([{ id: 'send', then: [
+    { id: 'task', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize', assistedInputTarget },
+  ] }])
+  assert.doesNotThrow(() => dispatch(32768))
+  for (const invalid of [0, 32769, 1.5, '4096', null]) assert.throws(() => dispatch(invalid), /assistedInputTarget/)
   const [legacy] = compileRules([{ id: 'legacy', then: [
     { id: 'deny', kind: 'soul-permissions', autoAssist: false },
     { id: 'allow', kind: 'soul-permissions', autoAssist: true },

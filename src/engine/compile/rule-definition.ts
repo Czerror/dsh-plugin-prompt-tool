@@ -38,6 +38,7 @@ export interface CompiledRuleAction {
   id: string
   kind: string
   maxPerTurn?: number
+  assistedInputTarget?: number
   execution: RuleExecutionPoint
   channelOrder: number
   waterfallPosition: string

@@ -19,13 +19,19 @@ export function bindAuxiliaryDispatch(agent: Agent, entry: BoundEntry) {
   }
 }
 
-export function auxiliaryDispatchSignal(agent: Agent, moduleId: string, task: string): AbortSignal | undefined {
+export function auxiliaryDispatch(agent: Agent, moduleId: string, task: string): { signal: AbortSignal; inputTarget?: number } | undefined {
   const entries = dispatches.get(agent.session)
   if (!entries) return
   const frame = ruleFrame('session/event', [agent.session], undefined, agent.ctx)
   frame.subject.agent = agent
   frame.subject.model = modelOf(undefined, agent)
   for (const [entry, controller] of entries) {
-    if (entry.sourceModuleId === moduleId && entry.action.task === task && actionMatches(entry, frame)) return controller.signal
+    if (entry.sourceModuleId === moduleId && entry.action.task === task && actionMatches(entry, frame)) {
+      return { signal: controller.signal, inputTarget: entry.action.assistedInputTarget }
+    }
   }
+}
+
+export function auxiliaryDispatchSignal(agent: Agent, moduleId: string, task: string): AbortSignal | undefined {
+  return auxiliaryDispatch(agent, moduleId, task)?.signal
 }

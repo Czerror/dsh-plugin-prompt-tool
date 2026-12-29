@@ -30,7 +30,7 @@ import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleSoulReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import { visibleSessionVariables } from './module-variable-adapter.ts'
-import { auxiliaryDispatchSignal, SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import { auxiliaryDispatch, SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { soulPermissions } from '../engine/soul-permissions.ts'
 import { captureSoulPermissions, loadKnowledgeSession } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
@@ -463,11 +463,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (agent && ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'command/run', 'command/done', 'turn/end'].includes(event.type)) for (const id of moduleIds(agent.id)) {
       void admit(id, agent, event.seq).then(async () => {
         if (!idleTurn || idleTurn.aborted || !turn?.messageId) return
-        const signal = auxiliaryDispatchSignal(agent, id, SOUL_ORGANIZE_TASK)
-        if (!signal || !soulPermissions(agent, id).assist) return
+        const dispatch = auxiliaryDispatch(agent, id, SOUL_ORGANIZE_TASK)
+        if (!dispatch || !soulPermissions(agent, id).assist) return
         const dir = source(id, agent)
         if (knowledge?.()?.continuityEnabled(dir) && readModuleFacts(dir).effectiveConfigs?.['soul-maintenance']?.enabled === true) {
-          await assisted.request(id, agent, { messageId: turn.messageId, signal: AbortSignal.any([idleTurn, signal]) })
+          await assisted.request(id, agent, {
+            messageId: turn.messageId, signal: AbortSignal.any([idleTurn, dispatch.signal]), inputTarget: dispatch.inputTarget,
+          })
         }
       }).catch(error => ctx.logger?.warn?.(`Soul来源登记或整理失败：${String(error)}`))
     }
