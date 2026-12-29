@@ -37,7 +37,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const current = parse(readFileSync(join(seed, 'module.yml'), 'utf8'))
   const maintenance = current.capabilities.find(row => row.use === 'plugin.soul-maintenance')
   const expectedTarget = maintenance.with.assistedInputTarget
-  const obsolete = { assistedSessionTokens: 100, assistedSessionMs: 100 }
+  const obsolete = { assistedSessionTokens: 100, assistedSessionMs: 100, assistedBacklogTurns: 1 }
   Object.assign(maintenance.with, obsolete)
   for (const key of Object.keys(obsolete)) assert.ok(!capabilityDefinition(maintenance.use).options.includes(key), key)
   delete maintenance.with.assistedInputTarget
@@ -123,7 +123,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   assert.equal(await recall(), 1)
   const before = owner.status(dir).binding
   const budgetKey = JSON.stringify([dir, before.moduleIdentity, agent.session.id])
-  const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10, backlogTurns: 2 }
+  const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10 }
   const reserved = await owner.assisted.reserve(budgetKey, message.data.id, 10, limits)
   assert.equal(reserved.state, 'reserved')
   const reason = '历史失败原因'
@@ -209,17 +209,33 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   assert.deepEqual(owner.status(dir).binding, imported)
   const [storedKey, stored] = budgetTable.entries().next().value
   assert.equal(stored.stopped, false)
-  await budgetTable.put(storedKey, { ...stored, stopped: true })
+  await budgetTable.put(storedKey, { ...stored, stopped: true, backlog: [message.data.id], notified: true })
   await owner.dispose()
   owner = await openOwner()
   assert.equal(owner.status(dir).state, 'bound', '重新打开持久域仍保持绑定')
   assert.equal(await recall(), 0, '导入和重启不能恢复已撤销的来源')
   assert.equal((await owner.assisted.reserve(upgradedBudgetKey, message.data.id, 10, limits)).state, 'deferred')
   const next = send(agent.session, '继续整理')
-  const resumed = await owner.assisted.reserve(upgradedBudgetKey, next.data.id, 10, limits)
+  const resumed = await owner.assisted.reserve(upgradedBudgetKey, next.data.id, 10, limits, agent.session.id)
   assert.equal(resumed.state, 'reserved', resumed.reason)
+  const follow = (previousId, sessionId = agent.session.id) => owner.assisted.reserve(upgradedBudgetKey, next.data.id, 10, limits, sessionId, previousId)
+  assert.equal((await follow(resumed.id)).state, 'deferred', '未结算不得续批')
+  await owner.assisted.settle(upgradedBudgetKey, resumed.id, 'published', 8, 12)
+  assert.equal((await follow()).state, 'deferred', '不能再次启动同一根消息')
+  assert.equal((await follow('missing')).state, 'deferred')
+  assert.equal((await follow(resumed.id, other.id)).state, 'deferred')
+  assert.equal((await owner.assisted.reserve('other-key', next.data.id, 10, limits, agent.session.id, resumed.id)).state, 'deferred')
+  assert.equal((await owner.assisted.reserve(upgradedBudgetKey, message.data.id, 10, limits, agent.session.id, resumed.id)).state, 'deferred')
+  const [continued, replay] = await Promise.all([follow(resumed.id), follow(resumed.id)])
+  assert.equal(continued.state, 'reserved', continued.reason)
+  assert.equal(replay.state, 'deferred')
+  await owner.assisted.settle(upgradedBudgetKey, continued.id, 'failed', 9, 13)
+  assert.equal((await follow(continued.id)).state, 'deferred', '失败不得续批')
+  assert.equal((await follow(resumed.id)).state, 'deferred', '不能重用更早的成功预约')
   const resumedBudget = owner.assisted.read(upgradedBudgetKey)
   assert.equal(resumedBudget.stopped, false)
+  assert.deepEqual(resumedBudget.backlog, [])
+  assert.equal(resumedBudget.notified, false)
   assert.equal(resumedBudget.attempts[0].reason, reason)
   assert.equal(resumedBudget.attempts[0].tokens, 32769)
   assert.equal(resumedBudget.attempts[0].elapsedMs, 120001)

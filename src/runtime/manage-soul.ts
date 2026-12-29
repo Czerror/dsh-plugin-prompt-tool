@@ -35,7 +35,7 @@ export function registerManageSoulTool(ctx: Context, host: Pick<ModuleToolHost, 
       'learn 提交 text 和 layer，在 ref 中填写正式记录的 entryId。expectedRevision 取 knowledge.learningRevision。previous 可指定要替换的同层学习条目 ID。核心和锁定项仅保存为候选，由用户通过 /prompt-tool knowledge 确认。不能自行指定作者或确认。',
       '明确的长期用户反馈可标 basis=explicit-long-term，符合条件时一条即可自动采纳。推断用 basis=inference，可用 refs 补充正式条目或已发布摘要。推断自动采纳须有至少两次独立经历支持，评估为 adopt 且无未解反证。同源摘要不重复计数。不得把推断称为用户意见，也不得将局部经历推广到全局。',
       'assessment 包含 decision（adopt 或 candidate）、reason（采纳、替代或保留的依据及反证处理）、unresolved（是否有未解反证）和 counterRefs（反证引用数组）。不确定时保留 candidate。',
-      'assist 手动请求一次无工具辅助整理，与规则派遣在同一根用户回合内合计最多一次。立即返回请求状态，不刷新索引。用 status 核对发布结果。不接受自报来源或用量。',
+      'assist 手动请求一次无工具辅助整理，与规则派遣在同一根用户回合内只启动一次。自动派遣可连续处理多批。立即返回请求状态，不刷新索引。用 status 核对发布结果。不接受自报来源或用量。',
     ].join('\n'),
     parameters: {
       moduleId: MODULE_ID_PARAM, action: { type: 'string', enum: ['status', 'mark', 'check', 'pending', 'consolidate', 'learn', 'assist'], required: true },

@@ -220,7 +220,7 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
   }
   const defaults = parseCapabilities(seed!.toJS().capabilities)
   const declarations = parseCapabilities(expected.capabilities, expected.modules)
-  for (const [capability, keys] of [['retrieval', ['synonymsFile']], ['soul-maintenance', ['pressureThresholds', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs', 'assistedBacklogTurns']], ['generation-recovery', ['lineRepeatChars', 'crossCallRepeatChars', 'maxCycleChars']]] as const) {
+  for (const [capability, keys] of [['retrieval', ['synonymsFile']], ['soul-maintenance', ['pressureThresholds', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs']], ['generation-recovery', ['lineRepeatChars', 'crossCallRepeatChars', 'maxCycleChars']]] as const) {
     const use = byLegacy.get(capability)!.use
     const fresh = defaults.find(row => row.use === use)?.with
     const targets = declarations.filter(row => row.use === use)

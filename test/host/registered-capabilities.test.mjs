@@ -136,7 +136,7 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
   const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})
   assert.deepEqual(facts.effectiveModules, ['unlock-tools'])
   const legacy = { id: 'fixture', modules: ['soul-maintenance'], moduleConfigs: {
-    'soul-maintenance': { assistedSessionTokens: 100, assistedSessionMs: 100, assistedTimeoutMs: 500 },
+    'soul-maintenance': { assistedSessionTokens: 100, assistedSessionMs: 100, assistedBacklogTurns: 1, assistedTimeoutMs: 500 },
   } }
   const prepared = await prepareCapabilities(selectCapabilities(legacy, resolveModuleFacts(legacy, {}), []), tmpdir())
   assert.equal(prepared.find(row => row.id === 'soul-maintenance').config.assistedTimeoutMs, 500)

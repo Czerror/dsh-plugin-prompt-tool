@@ -97,8 +97,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
     ['textRepeatChars', 'reasoningRepeatChars', 'silentReasoningChars', 'lineRepeatChars', 'crossCallRepeatChars',
       'recoverEmpty', 'mainRecoveryLimit', 'subagentRecoveryLimit', 'maintenanceCompression', 'maxCycleChars'], false),
   plugin('soul-maintenance', '记忆维护', 'soul-maintenance', [],
-    ['intervalMs', 'wake', 'budgetBytes', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs',
-      'assistedBacklogTurns', 'pressureThresholds'], false),
+    ['intervalMs', 'wake', 'budgetBytes', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs', 'pressureThresholds'], false),
 ]
 
 const byUse = indexDefinitions('能力', CAPABILITY_CATALOG.map(row => [row.use, row] as const))

@@ -234,13 +234,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       },
     }
   }
-  const clearResolvedBacklog = async (directory: string, value: Binding) => {
-    try {
-      if (owner.pendingCount(directory) !== 0) return
-      const roots = new Set(value.participants?.map(row => row.rootSessionId))
-      await Promise.all([...roots].map(root => assisted.clearBacklog(JSON.stringify([directory, value.assistedIdentity ?? value.moduleIdentity, root]))))
-    } catch { warn?.('Soul 记录变更已保存，积压提醒清理失败。请核对整理状态。') }
-  }
   const writingScope = (directory: string, sessionId: string, refs: readonly string[], learningId?: string) => {
     const value = readBinding(directory), { byId } = indexOf(value)
     const participant = value.participants?.findLast(row => row.sessionId === sessionId)
@@ -513,7 +506,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
             next.revision = revisionOf(randomUUID())
             signal.throwIfAborted(); assertActive(); assertAuthorized?.()
             const newRevision = await saveBinding(revisionOf(key(directory)), next)
-            await clearResolvedBacklog(directory, next)
             return { state: 'published', candidateId: id, revision: next.revision, reference: row, ...progress(processed.size, newRevision) }
           }))
         } catch (error) { return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' } }
@@ -648,7 +640,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           next.revision = revisionOf(randomUUID())
           signal.throwIfAborted(); assertActive()
           await saveBinding(revisionOf(key(directory)), next)
-          if (result.entry.type === 'invalidate') await clearResolvedBacklog(directory, next)
           const actualOperation = (result.entry.origin as ContinuitySource | undefined)?.operation ?? operation
           const record = next.records?.find(row => row.operation === actualOperation)
           if (!record) throw new Error('原始条目未能关联有效来源')
@@ -747,7 +738,6 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         next.revision = revisionOf(randomUUID())
         signal.throwIfAborted(); assertActive(); assertAuthorized?.()
         await saveBinding(revisionOf(key(directory)), next)
-        if (request.action === 'revoke') await clearResolvedBacklog(directory, next)
         return { state: 'persisted', revision: next.revision }
       }))
       if (request.action === 'learning-list') return owner.withMemory([{ directory, sessionId }], signal, run)
