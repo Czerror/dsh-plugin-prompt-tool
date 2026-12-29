@@ -12,6 +12,7 @@ import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
 import { WATERFALL_POSITIONS } from '../trigger.ts'
 import { permissionFields } from '../soul-permissions.ts'
+import { soulPermissionValue } from '../../shared/rules.ts'
 import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '../compile/execution-point.ts'
 import { conjunction, expandActions } from '../branch.ts'
 import { record } from '../registry/definitions.ts'
@@ -136,8 +137,7 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     const retiredAuto = action.kind === 'soul-permissions' && Object.hasOwn(action, 'autoAssist')
     if (retiredAuto) {
       if (typeof action.autoAssist !== 'boolean') throw new TypeError('非法 Soul 权限：autoAssist')
-      // 保留旧拒绝，旧授权不能变成新的手动整理授权。
-      if (!action.autoAssist) action.assist = false
+      action.assist = soulPermissionValue(action, 'assist')
       delete action.autoAssist
     }
     const retiredPersonaInstructions = action.kind === 'persona' && Object.hasOwn(action, 'instructionsMaxBytes')

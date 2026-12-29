@@ -1662,10 +1662,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const automaticBaseline = auxiliary.length
   const autoDefinition = loadModuleDefinition(dir)
   commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]'))
-  const dispatch = createRuleRuntime(agent.ctx, { agent })
+  await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
+  const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
   const dispatchRule = [{ moduleId: 'alice', rules: compileRules([{
     id: 'organize-backlog',
-    if: { all: [{ scope: { audience: 'main' } }, { activity: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' } }] },
+    if: { all: [
+      { scope: { audience: 'main' } },
+      { activity: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' } },
+      { variable: { scope: 'session', key: 'organize', value: 'yes' } },
+    ] },
     then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize' }],
   }], { moduleId: 'alice' }) }]
   dispatch.replace(dispatchRule)
@@ -1697,12 +1702,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await autoTurn(100)
   assert.equal(assistedItem()?.id, beforeDispatch, '有写账但没有派遣规则时不启动自动整理')
   await publish((await pending()).entries.map(row => row.entryId), '整理既有记录')
+  otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'older material' }], source: { kind: 'user' } }), 'next-turn', true)
+  await otherProject.agent.whenIdle()
+  const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'soul_ledger', otherProject.agent)).reference.entryId
   dispatch.replace(dispatchRule)
-  const batch = [await autoTurn(101), await autoTurn(102)]
+  const batch = [await autoTurn(101)]
   assert.equal(assistedItem()?.id, beforeDispatch, '积压不足三条时不自动派遣')
   const noAssist = permissionsFor(agent, { assist: false })
   try {
-    batch.push(await autoTurn(103))
+    batch.push(await autoTurn(102))
     assert.equal(assistedItem()?.id, beforeDispatch, '满足阈值时仍须获得自动整理授权')
     assert.equal(auxiliary.length, automaticBaseline)
     assert.equal((await assistTool('assist')).isError, true)
@@ -1715,16 +1723,25 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await owner.observe(dir, agent.session.id)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(assistedItem()?.id, beforeDispatch, '没有真实用户消息的回合不能消耗整理额度')
+    let attempted = false
+    evidenceObservation = id => {
+      if (id !== otherProject.agent.session.id) return
+      attempted = true
+      throw new Error('fixture unavailable history')
+    }
     await send(createUserMessage({ content: [{ type: 'text', text: 'no new records' }], source: { kind: 'user' } }))
-    await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
+    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
+    assert.ok(attempted)
+    assert.equal(auxiliary.length, automaticBaseline + 1)
     assert.deepEqual(JSON.parse(auxiliary.at(-1).messages[0].content[0].text).materials.map(row => row.ref), batch)
     const route = ({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })
     assert.deepEqual([route(auxiliary[0]), route(auxiliary.at(-1))], [
       { ...dedicated.model, reasoningEffort: dedicated.reasoningEffort },
       { ...sharedModel.model, reasoningEffort: sharedModel.reasoningEffort },
     ])
-    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
-  } finally { noDirect.dispose(); dispatch.dispose() }
+  } finally { evidenceObservation = undefined; noDirect.dispose(); dispatch.dispose() }
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), [unavailableEntry])
+  await publish([unavailableEntry], '补齐恢复后的记录')
   await send(createUserMessage({ content: [{ type: 'text', text: 'verify selected evidence' }], source: { kind: 'user' } }))
   const selected = (await call('verify-selected')).value.reference
   assert.deepEqual((await pending()).entries.map(row => row.entryId), [selected.entryId])

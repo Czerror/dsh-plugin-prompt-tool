@@ -309,7 +309,8 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         const entries = new Map(readSoulLedgerProjection(directory).entries.map(entry => [entry.id, entry]))
         const selectedSessions = new Set([participant.rootSessionId])
         const availableSources = () => new Set(owner.histories(directory, scope.sessionId).map(row => row.id))
-        const pending = { ...scope, sessionIds: [...new Set([participant.rootSessionId, ...records.map(row => row.sessionId)])] }
+        const pending = { ...scope, candidates: true, recordRefs: records.map(row => row.entryId),
+          sessionIds: [...new Set([participant.rootSessionId, ...records.map(row => row.sessionId)])] }
         await owner.withEvidence([pending], signal, async () => {
           const rootSession = await readRoot()
           const available = availableSources()
@@ -383,7 +384,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
         watcher.on('error', () => abort('知识来源监视不可用'))
         releases.push(() => watcher.close())
         failure = '待整理来源或授权已变化，未发送材料。'
-        await owner.withEvidence([{ ...scope, sessionIds: [...selectedSessions] }], signal, async () => {
+        await owner.withEvidence([{ ...scope, recordRefs: selected.map(row => row.ref), sessionIds: [...selectedSessions] }], signal, async () => {
           await readRoot()
           const available = availableSources()
           const remaining = new Set(owner.records(directory, scope.sessionId).filter(row => row.pending).map(row => row.entryId))

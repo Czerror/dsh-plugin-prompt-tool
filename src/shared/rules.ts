@@ -4,6 +4,11 @@ import type { PublicationFields } from './publication.ts'
 
 export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../engine/compile/rule-definition.ts'
 
+export function soulPermissionValue(action: Record<string, unknown>, field: string) {
+  // 保留旧拒绝，但旧的自动授权不能授予手动权限。
+  return field === 'assist' && action.autoAssist === false ? false : action[field]
+}
+
 export function isReservedRuleFileName(id: string): boolean {
   return id.startsWith('_') || id.toLowerCase() === 'variables'
     || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)

@@ -1,4 +1,4 @@
-import type { RuleAction, RuleBranch, RuleCondition, RuleNode } from '../../../shared/rules.ts'
+import { soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
 import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
@@ -116,7 +116,7 @@ export function actionSummary(t: PromptToolTranslate, action: RuleAction): strin
   }
   if (action.kind === 'soul-permissions') {
     const fields = Object.entries(permissionOptions).flatMap(([key, choices]) => {
-      const choice = choices.find(value => value === action[key])
+      const choice = choices.find(value => value === soulPermissionValue(action, key))
       return choice === undefined ? [] : [`${triggerLabel(t, key)}=${permissionLabel(t, choice)}`]
     })
     return clipped(t, fields, t('rules.steps.listSeparator'))

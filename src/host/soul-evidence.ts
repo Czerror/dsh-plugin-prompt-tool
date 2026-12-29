@@ -1,23 +1,29 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
+import type { RetrievalSession } from './module-retrieval.ts'
 import { publicEventSequences, retrievalEventRevision } from './soul-events.ts'
 import { revisionOf } from './module-write.ts'
 
 type SoulLevel = 'global' | 'delegated' | 'none'
 export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
-interface EvidenceSelection { search?: boolean; reference?: boolean; permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[] }
+export type LoadSoulSession = (id: string, signal?: AbortSignal, userSeqs?: ReadonlySet<number>) => Promise<RetrievalSession | undefined>
+interface EvidenceSelection {
+  search?: boolean; reference?: boolean; candidates?: boolean; recordSources?: ReadonlySet<string>
+  permissions?: SoulAccess; key: string; sessionId: string; sessionIds?: ReadonlySet<string>; histories: readonly History[]; live?: readonly string[]
+}
 interface Reference { version: string; public: boolean }
 type History = { id: string; sessionId: string; seqs: readonly number[]; versions: readonly string[] }
 interface Operation { active: boolean; keys: Set<string>; scopes: Map<string, EvidenceSelection>; histories: Map<string, History[]>; references: Map<string, Map<number, Reference>>; selected: Map<string, Set<number>>; signal: AbortSignal; parent?: Operation }
 
 function optionalHistory(operation: Operation, id: string, partial: boolean) {
   for (const scope of operation.scopes.values()) {
-    if (scope.sessionId === id || !scope.search && !(partial && scope.reference)) return false
+    if (scope.sessionId === id) return false
+    if (scope.candidates && !scope.live?.includes(id)) continue
+    if (!scope.search && !(partial && scope.reference)) return false
   }
   return true
 }
 
-export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined,
+export function createSoulEvidence(loadSession: LoadSoulSession | undefined,
   checkVersions: (histories: readonly History[], references: ReadonlyMap<number, Reference>) => Promise<void>,
   sourceAvailability: (id: string, available: boolean) => void) {
   const storage = new AsyncLocalStorage<Operation>()
@@ -80,34 +86,38 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
       if (!task.controller.signal.aborted) { task.started = true; runningLoads++; task.start() }
     }
   }
-  const read = async (id: string, signal: AbortSignal) => {
+  const read = async (id: string, signal: AbortSignal, operation?: Operation) => {
     signal.throwIfAborted(); lifetime.signal.throwIfAborted()
-    let task = loading.get(id)
+    // 只有已登记的非根材料可按序号读取，不能用片段判断最新用户消息。
+    const seqs = operation && [...operation.scopes.values()].every(scope => scope.recordSources && !scope.live?.includes(id))
+      ? operation.selected.get(id) : undefined
+    const loadKey = JSON.stringify([id, seqs && [...seqs]])
+    let task = loading.get(loadKey)
     if (!task) {
       const controller = new AbortController()
       let start!: () => void
       const promise = new Promise<RetrievalSession | undefined>((resolve, reject) => {
         start = () => {
-          void Promise.resolve().then(() => loadSession?.(id, controller.signal)).then(session => {
+          void Promise.resolve().then(() => loadSession?.(id, controller.signal, seqs)).then(session => {
             controller.signal.throwIfAborted()
-            if (loading.get(id) === created) loading.delete(id)
+            if (loading.get(loadKey) === created) loading.delete(loadKey)
             const events = session?.snapshotEvents()
             return session && events ? { id: session.id, snapshotEvents: () => events } : undefined
           }).then(resolve, reject).finally(() => {
-            if (loading.get(id) === created) loading.delete(id)
+            if (loading.get(loadKey) === created) loading.delete(loadKey)
             runningLoads--; startLoads()
           })
         }
         controller.signal.addEventListener('abort', () => { if (!created.started) reject(controller.signal.reason) }, { once: true })
       })
       const created: Loading = { controller, users: 0, started: false, promise, start }
-      task = created; loading.set(id, task); pendingLoads.push(task)
+      task = created; loading.set(loadKey, task); pendingLoads.push(task)
     }
     task.users++; startLoads()
     try { return await wait(task.promise, signal) }
     finally {
       if (--task.users === 0) {
-        if (loading.get(id) === task) loading.delete(id)
+        if (loading.get(loadKey) === task) loading.delete(loadKey)
         task.controller.abort(new Error('历史装载已无消费者'))
         const index = pendingLoads.indexOf(task)
         if (index >= 0) pendingLoads.splice(index, 1)
@@ -201,7 +211,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
       for (const [id, seqs] of operation.selected) {
         const expected = operation.references.get(id)
         if (!expected || !seqs.size) continue
-        const session = await read(id, operation.signal)
+        const session = await read(id, operation.signal, operation)
         await capture(operation, id, session)
         const actual = operation.references.get(id)!
         if ([...seqs].some(seq => expected.get(seq)?.version !== actual.get(seq)?.version || expected.get(seq)?.public !== actual.get(seq)?.public)) throw new Error('原始证据已变化，请重新准备')
@@ -212,7 +222,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
       const operation = current()
       const combined = signal ? AbortSignal.any([signal, operation.signal]) : operation.signal
       if (!operation.selected.has(id)) throw new Error('嵌套读取需要额外材料，请结束当前证据操作后重试')
-      const session = await read(id, combined)
+      const session = await read(id, combined, operation)
       await capture(operation, id, session)
       return session
     },
@@ -249,7 +259,7 @@ export function createSoulEvidence(loadSession: LoadRetrievalSession | undefined
           for (const [id, seqs] of selected) {
             if (!seqs.size) continue
             let session: RetrievalSession | undefined
-            try { session = await read(id, operation.signal) }
+            try { session = await read(id, operation.signal, operation) }
             catch (error) {
               current()
               if (!optionalHistory(operation, id, false)) throw error

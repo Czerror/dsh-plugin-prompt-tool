@@ -120,6 +120,16 @@ test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页�
   await bytesData.close()
   assert.equal(root.sessions.get('offline-over-bytes'), undefined)
   await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /授权会话超出检索预算/)
+  const selected = await loadKnowledgeSession(root, 'offline-over-bytes', undefined, new Set([34, 1, 2]))
+  assert.deepEqual(selected.snapshotEvents().map(event => [event.seq, event.data.id, event.data.content[0].text.length]), [
+    [1, 'u-1', chunk.length], [2, 'u-2', chunk.length], [34, 'u-34', chunk.length],
+  ])
+  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes', undefined,
+    new Set(Array.from({ length: 34 }, (_, index) => index + 1))), /授权会话超出检索预算/)
+  assert.deepEqual((await loadKnowledgeSession(bare, 'missing', undefined, new Set())).snapshotEvents(), [])
+  for (const seq of [0, 2050]) {
+    await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', undefined, new Set([seq])), /授权原始事件/)
+  }
 
   await writeOffline('offline-over-count', () => {
     const events = [{ type: 'turn/start', seq: 0, time: now, data: { turn: 1 } }]
