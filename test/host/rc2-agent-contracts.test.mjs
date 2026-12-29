@@ -183,7 +183,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
           if (definition.name === 'prompt_tool_soul_memory') { bindingsTable = table; bindingId = id }
           if (value.attempts?.at(-1)?.state === 'published') onPublishedCharge?.()
           if (failPublication && value.publications?.length) { failPublication = false; throw new Error('injected publication CAS failure') }
-          if (failDerived && value.records?.length > 1) { failDerived = false; throw new Error('injected derived persistence failure') }
+          if (failDerived && value.records?.length > (target.get(id)?.records?.length ?? 0)) { failDerived = false; throw new Error('injected derived persistence failure') }
           return target.put(id, value)
         }
         const value = target[key]
@@ -356,10 +356,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await owner.observe(dir, agent.session.id)
   assert.deepEqual((await search('PUBLIC ASSISTANT MARKER')).hits, [], '本回合助手输出不能被同回合搜索自召回')
   const dirty = owner.status(dir).binding
+  assert.deepEqual(dirty.histories ?? [], [], '未写账的会话不持久登记自动来源')
   const { revisionOf } = await import('../../src/host/module-write.ts')
-  dirty.histories.push({ id: 'legacy-derived-context', sessionId: agent.session.id, seqs: [injected.seq], versions: [revisionOf(JSON.stringify(injected))], revoked: false, automatic: true })
-  dirty.histories.push({ id: 'legacy-derived-state', sessionId: agent.session.id, seqs: [derivedState.seq], versions: [revisionOf(JSON.stringify(derivedState))], revoked: false, automatic: true })
-  dirty.histories.push({ ...dirty.histories.find(row => row.seqs.includes(privateAssistant.seq)), id: 'same-seq-stale-version', seqs: [privateAssistant.seq], versions: ['stale-version'] })
+  const legacySource = (id, event, version = revisionOf(JSON.stringify(event))) => ({ id, sessionId: agent.session.id, seqs: [event.seq], versions: [version], revoked: false, automatic: true })
+  dirty.histories = [legacySource('legacy-derived-context', injected), legacySource('legacy-derived-state', derivedState),
+    legacySource('legacy-assistant', privateAssistant), legacySource('same-seq-stale-version', privateAssistant, 'stale-version')]
   await bindingsTable.put(bindingId, dirty)
   await send(createUserMessage({ content: [{ type: 'text', text: 'next retrieval turn' }], source: { kind: 'user' } }))
   const publicHits = (await search('PUBLIC ASSISTANT MARKER')).hits
@@ -367,6 +368,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(publicHits[0].reference.seqs[0], privateAssistant.seq)
   assert.doesNotMatch(publicHits[0].content, /PRIVATE REASONING|PRIVATE STREAM|tool-call/)
   assert.deepEqual((await search('DERIVED CONTEXT MARKER')).hits, [], '旧automatic注入污染记录读时也排除')
+  assert.deepEqual((await search('OLD HISTORY')).hits, [], '临时搜索不暴露启用前的消息')
   assert.deepEqual((await search('PRIVATE REASONING MARKER')).hits, [])
   assert.deepEqual((await search('PRIVATE STREAM MARKER')).hits, [])
   assert.deepEqual((await search('DERIVED LEARNING MARKER')).hits, [])
@@ -376,6 +378,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.match(externalHits[0].content, /fixture_external/)
   assert.deepEqual((await search('next retrieval turn')).hits.map(hit => hit.reference.seqs[0]), [agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source?.kind === 'user').seq], '搜索回执不回灌为下一次搜索证据')
   const open = async reference => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: 'open-public', name: 'open_reference', arguments: JSON.stringify({ moduleId: 'alice', reference }) }] })).results[0].result
+  assert.equal((await open(externalHits[0].reference)).value.content, externalHits[0].content, '未写账的工具观察可在当前会话追溯')
+  assert.equal(owner.status(dir).binding.histories?.some(row => row.seqs.includes(external.seq)) ?? false, false, '临时检索不补登记')
   const opened = await open(publicHits[0].reference)
   assert.equal(opened.isError, false, JSON.stringify(opened))
   assert.equal(opened.value.content, publicHits[0].content, '新引用回取与搜索使用相同公开投影')
@@ -399,10 +403,34 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await owner.observe(dir, fresh.agent.session.id)
   assert.equal(owner.status(dir, fresh.agent.session.id).continuity.participating, true)
   const call = async (id = 'stable-operation') => (await root.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id, name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'project decision' }) }] })).results[0].result
+  const unmountFresh = retrieval.mount(fresh.agent.ctx, { paths: [], sessions: [] }, { agent: fresh.agent, sourceModuleId: 'alice', sourceModuleDir: dir })
+  try {
+    assert.deepEqual((await earlyTool('search_sources', { query: 'EXTERNAL OBSERVATION MARKER' }, fresh.agent)).value.hits, [])
+    assert.equal((await earlyTool('open_reference', { reference: externalHits[0].reference }, fresh.agent)).isError, true, '临时检索引用不能跨会话打开')
+  } finally { unmountFresh() }
   evidenceObservation = async id => assert.equal(id, agent.session.id, '登记只核实当前会话')
+  failDerived = true
+  const firstWrite = await call()
+  assert.equal(firstWrite.value.persisted, true)
+  assert.equal(firstWrite.value.derived.state, 'failed')
+  const failedCounts = () => owner.recording(dir, agent.session.id)
+  assert.deepEqual(await owner.withMemory([{ directory: dir, sessionId: agent.session.id }], signal, failedCounts),
+    { persisted: 1, pending: 0, derivedFailed: 1 }, '来源登记失败时不得误报账本未写入')
+  assert.equal((await owner.withMemory([{ directory: dir, sessionId: fresh.agent.session.id }], signal,
+    () => owner.recording(dir, fresh.agent.session.id))).derivedFailed, 0, '首次登记未完成时其他会话不能借原账取得授权')
+  await owner.dispose()
+  const beforeRecovery = evidenceLoads
+  owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  assert.equal(evidenceLoads, beforeRecovery, '首笔登记失败后冷启动不加载历史正文')
+  const coldBinding = owner.status(dir).binding
+  const [entry] = readSoulLedgerProjection(dir).entries
+  assert.deepEqual(coldBinding.records.map(row => row.entryId), [entry.id])
+  assert.deepEqual(coldBinding.histories.filter(row => row.id === entry.origin.sourceId).map(row => row.seqs), [[entry.origin.seq]])
   const first = await call()
   evidenceObservation = undefined
   assert.equal(first.isError, false, JSON.stringify(first))
+  assert.equal(first.value.reference.entryId, entry.id)
+  assert.equal(readSoulLedgerProjection(dir).total, 1, '重放已恢复的首笔操作不重复记账')
   assert.equal(first.value.persisted, true)
   assert.equal(first.value.reference.rootMessageId, message.id)
   assert.equal(first.value.reference.scope, undefined)
@@ -883,7 +911,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(missed.state, 'no-work')
   assert.equal(missed.remaining, 3)
   const checkSelected = owner.control(dir, agent.session.id)
-  const independent = owner.status(dir).binding.histories.find(row => row.sessionId === agent.session.id && row.automatic && row.seqs[0] !== first.value.reference.seq)
+  const independent = owner.status(dir).binding.histories.find(row => row.sessionId === fresh.agent.session.id && row.automatic)
   const duringWrites = []
   onConflict = () => {
     const usable = id => { try { checkSelected([id]); return true } catch { return false } }
@@ -1468,6 +1496,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(await activities.stop(agent.session.id, pendingItem.id), true)
   assert.equal(auxiliary.at(-1).signal.aborted, true)
   assert.equal(assistedItem().status, 'canceled')
+  // 面板先显示取消，后续独立的失败用例须等上一笔用量结算且任务已释放。
+  await waitFor(async () => {
+    assert.equal((await assistTool('status')).value.assistedConsolidation.budget.attempts.at(-1).state, 'cancelled')
+    assert.equal(agent.cancel, originalCancel)
+  })
   const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
   heldAuxiliary = false; omitUsage = false
@@ -1708,6 +1741,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await send(createUserMessage({ content: [{ type: 'text', text: 'RESUMED MATERIAL' }], source: { kind: 'user' } }))
   const gapSeq = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.id === gap.id).seq
   assert.equal(owner.status(dir).binding.histories.some(row => row.sessionId === agent.session.id && row.seqs.includes(gapSeq)), false, '恢复后不补采暂停期间的消息')
+  const unmountResumed = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'alice', sourceModuleDir: dir })
+  try { assert.equal((await search('PAUSED MATERIAL')).hits.some(hit => hit.reference.sessionId === agent.session.id && hit.reference.seqs.includes(gapSeq)), false, '临时搜索不暴露暂停期间的消息') }
+  finally { unmountResumed() }
   const beforeDispatch = assistedItem()?.id
   await autoTurn(100)
   assert.equal(assistedItem()?.id, beforeDispatch, '有写账但没有派遣规则时不启动自动整理')

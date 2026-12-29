@@ -55,7 +55,8 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
     }
     const boundary = memory === 'delegated' && participant?.parent ? participant.recordBoundary ?? 0 : undefined
     const evidenceBoundary = evidence === 'delegated' && participant?.parent ? participant.evidenceBoundary ?? 0 : undefined
-    return { participant, local, authorized, histories, boundary, evidenceRoot, evidenceBoundary }
+    const localEvidence = evidence === 'global' || evidence === 'delegated' && !!participant?.parent
+    return { participant, local, localEvidence, authorized, histories, boundary, evidenceRoot, evidenceBoundary }
   }
 
   const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number, ledger = () => readLedgerIndex(directory)) => {
@@ -91,7 +92,7 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
 
   const memoryView = (directory: string, sessionId: string) => {
     const id = key(directory)
-    const { sessionIds, permissions, search, recordSources } = evidence.assert(JSON.stringify([id, sessionId]))
+    const { sessionIds, permissions, search, recordSources, temporary } = evidence.assert(JSON.stringify([id, sessionId]))
     const value = readBinding(directory, id)
     const access = accessFor(value, sessionId, permissions)
     let index: Ledger | undefined
@@ -165,7 +166,7 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
       const replaced = new Set(rows.map(row => row.previous))
       return structuredClone(rows.filter(row => !replaced.has(row.id)))
     }
-    const histories = () => access.histories(sessionIds).filter(item => {
+    const registeredHistories = () => access.histories(sessionIds).filter(item => {
       if (recordSources && !recordSources.has(item.id)) return false
       if (item.automatic && !access.local(item) && (search || !evidenceRecords.hasRecord(item.id))) return false
       if (item.seqs.some(seq => !evidence.includes(item.sessionId, seq))) throw new Error('当前证据集合已变化，请结束操作后重新准备')
@@ -174,6 +175,15 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
         return reference && (!item.automatic || reference.public)
       })
     })
+    const histories = () => {
+      const rows = registeredHistories()
+      for (const item of temporary ?? []) {
+        if (indexOf(value).byId.has(item.id)) continue
+        const ref = evidence.reference(sessionId, item.seqs[0]!)
+        if (ref?.public && ref.version === item.versions[0]) rows.push(item)
+      }
+      return rows
+    }
     const sources = () => ({
       state: 'ready', documents: documents(), histories: structuredClone(histories()),
     })
