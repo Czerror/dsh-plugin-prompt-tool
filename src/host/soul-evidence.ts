@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import type { SOUL_READ_LEVELS } from '../shared/rules.ts'
 import type { RetrievalSession } from './module-retrieval.ts'
 import type { History as RegisteredHistory } from './soul-binding.ts'
 import { publicEventSequences, retrievalEventRevision } from './soul-events.ts'
 import { revisionOf } from './module-write.ts'
 
-type SoulLevel = 'global' | 'delegated' | 'none'
+type SoulLevel = typeof SOUL_READ_LEVELS[number]
 export interface SoulAccess { memory: SoulLevel; evidence: SoulLevel }
 export type LoadSoulSession = (id: string, signal?: AbortSignal, userSeqs?: ReadonlySet<number>) => Promise<RetrievalSession | undefined>
 interface EvidenceSelection {
@@ -104,7 +105,7 @@ export function createSoulEvidence(loadSession: LoadSoulSession | undefined,
             controller.signal.throwIfAborted()
             if (loading.get(loadKey) === created) loading.delete(loadKey)
             const events = session?.snapshotEvents()
-            return session && events ? { id: session.id, snapshotEvents: () => events } : undefined
+            return session && events ? { id: session.id, header: session.header, snapshotEvents: () => events } : undefined
           }).then(resolve, reject).finally(() => {
             if (loading.get(loadKey) === created) loading.delete(loadKey)
             runningLoads--; startLoads()

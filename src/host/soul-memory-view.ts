@@ -38,28 +38,19 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
   }
 
   const accessFor = (value: Binding, sessionId: string, permissions?: SoulAccess) => {
-    const participant = value.participants?.findLast(row => row.sessionId === sessionId)
-    const memory = permissions?.memory ?? (participant?.parent ? 'delegated' : 'global')
-    const evidence = permissions?.evidence ?? memory
     const local = (row: History) => row.sessionId === sessionId
-    const allowedSource = (row: History) => !row.automatic || local(row) || indexOf(value).recorded.has(row.id)
-    const permitted = (level: SoulAccess['memory'], ids?: string[]) => {
-      const grants = level === 'delegated' ? new Set(ids) : undefined
-      return (row: History) => !row.revoked && (level === 'global' || grants?.has(row.id) === true) && allowedSource(row)
-    }
-    const authorized = permitted(memory, participant?.grants)
-    const evidenceRoot = permitted(evidence, participant?.evidenceGrants)
+    const allowedSource = (row: History) => !row.revoked && (!row.automatic || local(row) || indexOf(value).recorded.has(row.id))
+    const authorized = (row: History) => (!permissions || permissions.memory === 'global') && allowedSource(row)
+    const localEvidence = !permissions || permissions.evidence === 'global'
+    const evidenceRoot = (row: History) => localEvidence && allowedSource(row)
     const histories = (sessionIds?: ReadonlySet<string>) => {
       const candidates = sessionIds ? [...sessionIds].flatMap(id => indexOf(value).bySession.get(id) ?? []) : value.histories ?? []
       return candidates.filter(evidenceRoot)
     }
-    const boundary = memory === 'delegated' && participant?.parent ? participant.recordBoundary ?? 0 : undefined
-    const evidenceBoundary = evidence === 'delegated' && participant?.parent ? participant.evidenceBoundary ?? 0 : undefined
-    const localEvidence = evidence === 'global' || evidence === 'delegated' && !!participant?.parent
-    return { participant, local, localEvidence, authorized, histories, boundary, evidenceRoot, evidenceBoundary }
+    return { local, localEvidence, authorized, histories, evidenceRoot }
   }
 
-  const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, sessionId?: string, boundary?: number, ledger = () => readLedgerIndex(directory)) => {
+  const recordView = (directory: string, value: Binding, authorized: (row: History) => boolean, ledger = () => readLedgerIndex(directory)) => {
     const sourceAt = (id: string) => {
       const row = indexOf(value).byId.get(id)
       if (row && authorized(row) && !conflicted(row)) return row
@@ -70,8 +61,7 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
       if (records) return records
       if (!value.records?.length) return []
       const { origins, current } = ledger()
-      records = value.records.filter((record, index) => {
-        if (boundary !== undefined && index >= boundary && sessionId !== record.sessionId) return false
+      records = value.records.filter(record => {
         const origin = origins.get(record.entryId), row = sourceAt(record.sourceId)
         return origin && origin.operation === record.operation && origin.sessionId === record.sessionId
           && origin.sourceId === record.sourceId && origin.seq === record.seq && origin.version === record.version
@@ -97,8 +87,8 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
     const access = accessFor(value, sessionId, permissions)
     let index: Ledger | undefined
     const ledger = () => index ??= readLedgerIndex(directory)
-    const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorized, sessionId, access.boundary, ledger)
-    const evidenceRecords = recordView(directory, value, access.evidenceRoot, sessionId, access.evidenceBoundary, ledger)
+    const { visible, currentRecords, hasRecord, sourceAt, entryIds } = recordView(directory, value, access.authorized, ledger)
+    const evidenceRecords = recordView(directory, value, access.evidenceRoot, ledger)
     const registered = (id: string, version: string) => {
       const row = sourceAt(id)
       return !!row && revisionOf(JSON.stringify(row)) === version
@@ -187,7 +177,7 @@ export function createSoulViews({ evidence, key, readBinding, conflicted }: View
     const sources = () => ({
       state: 'ready', documents: documents(), histories: structuredClone(histories()),
     })
-    return { value, participant: access.participant, ledger, visible, currentRecords, evidenceRecords, validRef, sourceAt, documents, learning, histories, sources }
+    return { value, ledger, visible, currentRecords, evidenceRecords, validRef, sourceAt, documents, learning, histories, sources }
   }
 
   const reindex = (value: Binding) => {

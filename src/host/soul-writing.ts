@@ -43,15 +43,15 @@ export async function learningEvidence(evidence: Evidence, view: MemoryView, rec
   for (const ref of refs) visit(ref, true, new Set())
   for (const ref of counterRefs) visit(ref, false, new Set())
 
-  const children = new Set(view.value.participants?.filter(row => row.parent).map(row => row.sessionId))
   for (const [id, references] of Map.groupBy(selected.values(), row => row.origin.sessionId)) {
     const session = await evidence.load(id)
+    const child = session?.header?.origin === 'subagent' || !!session?.header?.delegationDepth
     const events = new Map(session?.snapshotEvents().map(event => [event.seq, event]))
     for (const { origin, messages } of references) {
       for (const [index, seq] of origin.seqs.entries()) {
         const event = events.get(seq)
         if (!event || revisionOf(JSON.stringify(event)) !== origin.versions[index]) throw new Error('学习证据版本变化')
-        if (children.has(id) || !isRetrievalUserEvent(event)) continue
+        if (child || !isRetrievalUserEvent(event)) continue
         const message = (event as { data?: { id?: string } }).data?.id
         if (message) messages.push(message)
       }

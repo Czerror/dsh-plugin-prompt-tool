@@ -200,7 +200,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     if (replaceAfterLoads > 0 && --replaceAfterLoads === 0) replaceEvidence = true
     const session = root.sessions.get(id)
     const events = session?.snapshotEvents().map(event => replaceEvidence && event.seq === replacedSeq ? { ...event, data: { ...event.data, replacement: true } } : event)
-    return events && { id, snapshotEvents: () => events }
+    return events && { id, header: session.header, snapshotEvents: () => events }
   }
   const initializationError = new Error('injected knowledge open failure')
   let assistedClosed = false
@@ -308,23 +308,21 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(active.continuity.enabled, true)
   assert.equal(active.binding, undefined, '状态只提供启停版本，不回传授权记录')
   const commandRevision = active.revision
-  assert.equal(owner.status(dir).binding.participants.some(row => row.sessionId === commandAgent.session.id), false)
+  assert.equal(owner.participant(dir, commandAgent.session.id), undefined)
   let observedCommand, releaseCommand
   const commandObserved = new Promise(resolve => { observedCommand = resolve })
   const commandReleased = new Promise(resolve => { releaseCommand = resolve })
   commandObservation = async () => { observedCommand(); await commandReleased }
   let commandSettled = false
   const pendingCommand = command({ action: 'disable', expectedRevision: commandRevision }, commandAgent).finally(() => { commandSettled = true })
-  let commandStart
   try {
     await Promise.race([commandObserved, pendingCommand.then(() => assert.fail('命令未经过开启后的observe'))])
-    commandStart = commandAgent.session.snapshotEvents().find(event => event.type === 'command/run')
-    assert.ok(commandStart, '持续记忆开启后的真实command/run必须进入observe的会话读取')
+    assert.ok(commandAgent.session.snapshotEvents().some(event => event.type === 'command/run'), '持续记忆开启后的真实command/run必须进入observe的会话读取')
     assert.equal(commandSettled, false, '管理命令必须等待前面的观察队列')
   } finally { commandObservation = undefined; releaseCommand() }
   const disabled = await pendingCommand
   assert.equal(disabled.kind, 'success', disabled.text)
-  assert.ok(owner.status(dir).binding.participants.find(row => row.sessionId === commandAgent.session.id).cursor >= commandStart.seq, '新会话观察必须实际持久化')
+  assert.equal(bindingsTable.get(bindingId).participants, undefined, '命令会话的观察状态不写入绑定')
   assert.equal((await command({ action: 'enable', expectedRevision: commandRevision }, commandAgent)).kind, 'error', '真实命令生命周期后的旧控制版本必须拒绝')
   const off = await status()
   assert.equal(off.continuity.enabled, false)
@@ -394,7 +392,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const attachmentInput = createUserMessage({ content: [], source: { kind: 'user' } })
   agent.session.append('user/message', attachmentInput, { surfaceOp: 'append' })
   await owner.observe(dir, agent.session.id)
-  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId, attachmentInput.id, '无text真实输入仍推进用户根身份')
+  assert.equal(owner.participant(dir, agent.session.id).rootMessageId, attachmentInput.id, '无text真实输入仍推进用户根身份')
   await send(message)
   let fresh = await root.agents.create({ sessionId: 'record-new-main', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: join(home, 'modules') } })
   handles.push(fresh)
@@ -422,6 +420,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const beforeRecovery = evidenceLoads
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
   assert.equal(evidenceLoads, beforeRecovery, '首笔登记失败后冷启动不加载历史正文')
+  assert.equal(owner.participant(dir, agent.session.id), undefined, '冷启动恢复账本，不恢复运行期参与身份')
   const coldBinding = owner.status(dir).binding
   const [entry] = readSoulLedgerProjection(dir).entries
   assert.deepEqual(coldBinding.records.map(row => row.entryId), [entry.id])
@@ -760,7 +759,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.records(dir, agent.session.id)))[0].entryId, id)
   assert.equal((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.some(row => row.sessionId === agent.session.id && row.seqs.includes(agent.session.snapshotEvents().find(event => event.type === 'user/message').seq)), false)
   await send(createUserMessage({ content: [{ type: 'text', text: 'AUTOMATIC FOLLOWUP' }], source: { kind: 'agent-message' } }))
-  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId, message.id)
+  assert.equal(owner.participant(dir, agent.session.id).rootMessageId, message.id)
   failDerived = true
   const partial = await call('partial-operation')
   assert.equal(partial.value.persisted, true)
@@ -1026,7 +1025,12 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const interruptLearning = async (target, ref) => {
     const entered = Promise.withResolvers(), released = Promise.withResolvers()
     const expectedRevision = owner.status(dir).learningRevision
-    learningObservation = async () => { entered.resolve(); await released.promise }
+    // 首次读取是队列外预加载，在队列内复核同一来源时才插入新消息。
+    let reads = 0
+    evidenceObservation = async id => {
+      if (id !== target.session.id || ++reads !== 2) return
+      entered.resolve(); await released.promise
+    }
     const pending = root.tools.execute({ agent: target, signal, calls: [{ type: 'tool-call', id: 'stale-learning', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'learn', expectedRevision, text: '迟到学习不得生效', layer: 'expression', basis: 'explicit-long-term', ref }) }] })
     try {
       await Promise.race([entered.promise, pending.then(() => assert.fail('学习必须经过真实来源读取'))])
@@ -1035,7 +1039,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       await agent.whenIdle()
       assert.ok(agent.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.id === input.id), '学习读取未结束时真实新输入已可处理')
       assert.equal(owner.status(dir).learningRevision, expectedRevision, '观察排队期间不能只靠学习版本识别新输入')
-    } finally { learningObservation = undefined; released.resolve() }
+    } finally { evidenceObservation = undefined; released.resolve() }
     const result = (await pending).results[0].result
     assert.equal(result.isError, true, '根会话的新真实输入必须阻止迟到学习提交')
     assert.equal((await owner.withEvidence([{ directory: dir, sessionId: target.session.id }], undefined, () => owner.learning(dir, target.session.id, true))).some(row => row.text === '迟到学习不得生效'), false, '迟到候选不能持久化')
@@ -1348,9 +1352,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const context = { agent, scope: scopeOf(agent.ctx), signal }
   const toolStep = ToolStep.capture(root.tools, agent)
   await root.systemPrompt.assemble({ ...context, toolStep })
+  const taskInput = 'Always check task evidence before reporting.'
   const delegate = async (name, parent = agent) => {
     const spawned = (await root.tools.execute({ agent: parent, scope: scopeOf(parent.ctx), signal, toolStep: ToolStep.capture(root.tools, parent),
-      calls: [{ type: 'tool-call', id: 'delegate-' + name, name: 'subagent', arguments: JSON.stringify({ name, description: 'record fixture', prompt: 'Task experience; this is not a new human input.' }) }] })).results[0].result
+      calls: [{ type: 'tool-call', id: 'delegate-' + name, name: 'subagent', arguments: JSON.stringify({ name, description: 'record fixture', prompt: taskInput }) }] })).results[0].result
     assert.equal(spawned.isError, false, JSON.stringify(spawned))
     const id = root.sessionProjections.getProjections(parent.session).values.subagentCatalog.find(entry => entry.name === name).id
     const worker = root.agents.get(id)
@@ -1360,6 +1365,15 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }
   const priorDetail = { action: 'detail', targetId: planning.value.reference.entryId }
   const priorSource = { reference: (await lookup(priorDetail)).reference }
+  const denied = async (worker, detail = priorDetail, source = priorSource) => {
+    assert.equal((await runLookup(detail, 'soul_ledger', worker)).isError, true)
+    assert.equal((await runLookup(source, 'open_reference', worker)).isError, true)
+  }
+  const resumedChild = await delegate('resumed')
+  await denied(resumedChild)
+  const legacyAccess = permissionsFor(resumedChild, { memory: 'delegated', evidence: 'delegated' })
+  await denied(resumedChild)
+  legacyAccess.dispose()
   const restrictParent = permissionsFor(agent, { memory: 'none', evidence: 'none' })
   const restricted = await delegate('restricted')
   const generalStatus = (await root.commands.execute(restricted, '/prompt-tool module alice status', [], signal)).result
@@ -1371,34 +1385,31 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   finally { renameSync(boundRoot + '.offline', boundRoot) }
   restrictParent.dispose()
   await deliveryService.admit('alice', offlineChild)
-  assert.equal((await runLookup(priorDetail, 'soul_ledger', offlineChild)).isError, true, '离线派发后不追授父会话记忆')
-  assert.equal((await runLookup(priorSource, 'open_reference', offlineChild)).isError, true)
-  assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true, '派发时父会话没有正式记忆权限')
-  assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
-  const evidenceOnly = permissionsFor(agent, { memory: 'none' })
-  const proofReader = await delegate('evidence')
-  evidenceOnly.dispose()
-  assert.equal((await runLookup(priorDetail, 'soul_ledger', proofReader)).isError, true)
-  assert.ok((await lookup(priorSource, 'open_reference', proofReader)).content)
-  const memoryOnly = permissionsFor(agent, { evidence: 'none' })
-  const recordReader = await delegate('records')
-  memoryOnly.dispose()
-  assert.equal((await lookup(priorDetail, 'soul_ledger', recordReader)).entry.id, priorDetail.targetId)
-  assert.equal((await runLookup(priorSource, 'open_reference', recordReader)).isError, true)
-  const nested = await delegate('nested', recordReader)
+  await denied(offlineChild)
+  await denied(restricted)
+  const evidenceOnly = permissionsFor(restricted, { evidence: 'global' })
+  assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true)
+  assert.ok((await lookup(priorSource, 'open_reference', restricted)).content)
+  const nested = await delegate('nested', restricted)
+  await denied(nested)
+  const memoryOnly = permissionsFor(nested, { memory: 'global' })
   assert.equal((await lookup(priorDetail, 'soul_ledger', nested)).entry.id, priorDetail.targetId)
   assert.equal((await runLookup(priorSource, 'open_reference', nested)).isError, true)
-  const explicit = permissionsFor(restricted, { memory: 'global', evidence: 'global' })
-  assert.ok((await lookup(priorSource, 'open_reference', restricted)).content)
-  assert.equal((await lookup(priorDetail, 'soul_ledger', restricted)).entry.id, priorDetail.targetId)
-  explicit.dispose()
-  const resumedChild = await delegate('resumed')
+  memoryOnly.dispose()
+  evidenceOnly.dispose()
+  await denied(nested)
+  await denied(restricted)
+  const readAccess = { memory: 'global', evidence: 'global' }
+  const explicit = permissionsFor(resumedChild, readAccess)
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
+  assert.equal(owner.participant(dir, resumedChild.session.id), undefined)
   assert.equal((await lookup(priorDetail, 'soul_ledger', resumedChild)).entry.id, priorDetail.targetId)
+  assert.ok((await lookup(priorSource, 'open_reference', resumedChild)).content)
+  explicit.dispose()
+  await denied(resumedChild)
   await deliveryService.attached('alice', restricted, restricted.session.seq - 1)
-  assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true)
-  assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
+  await denied(restricted)
   const child = await delegate('worker')
   const childId = child.session.id
   assert.equal(root.subagents.rootOf(child), agent)
@@ -1407,28 +1418,33 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const childRules = createRuleRuntime(child.ctx, { agent: child })
   t.after(() => childRules.dispose())
   const grant = permissions => childRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'permissions', if: { scope: { audience: 'subagent' } }, then: [{ id: 'grant', kind: 'soul-permissions', ...permissions }] }], { moduleId: 'alice' }) }])
-  grant({ append: true, learn: 'candidate', assist: true })
+  grant({ append: true })
   const priorPending = overview(childId).value
   evidenceObservation = () => { grant({ append: false }); evidenceObservation = undefined }
   assert.equal((await runLookup({ action: 'append', type: 'fact', text: '权限收回后不写' }, 'soul_ledger', child)).isError, true)
   assert.equal(overview(childId).value, priorPending)
-  grant({ append: true, learn: 'candidate', assist: true })
+  grant({ append: true })
   const childResult = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-fact', name: 'soul_ledger', arguments: JSON.stringify({ moduleId: 'alice', action: 'append', type: 'fact', text: 'task experience' }) }] })).results[0].result
   assert.equal(childResult.isError, false, JSON.stringify(childResult))
-  const delegatedSearch = (await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-recall-input', name: 'search_sources', arguments: JSON.stringify({ moduleId: 'alice', query: 'Task experience; this is not a new human input.' }) }] })).results[0].result
-  assert.equal(delegatedSearch.isError, false, JSON.stringify(delegatedSearch))
-  assert.ok(delegatedSearch.value.hits.some(hit => hit.reference.sessionId === childId), '子任务真实委派输入仍可检索，当前回合过滤仅针对助手和工具输出')
+  assert.equal(childResult.value.reference.sessionId, childId)
+  assert.deepEqual((await lookup({ query: taskInput }, 'search_sources', child)).hits, [], '写账授权不放行原文检索')
+  grant({ ...readAccess, learn: 'allow' })
+  const delegatedSearch = await lookup({ query: taskInput }, 'search_sources', child)
+  assert.ok(delegatedSearch.hits.some(hit => hit.reference.sessionId === childId && hit.reference.seqs.includes(childResult.value.reference.seq)), '子任务真实委派输入仍可检索，当前回合过滤仅针对助手和工具输出')
   const childLearning = (await lookup({ action: 'learn', text: 'delegate claims user preference', layer: 'expression', basis: 'explicit-long-term', ref: childResult.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, 'manage_soul', child)).learning
+  assert.equal(childLearning.state, 'candidate', '允许学习时子任务委派提示也不能充当用户长期意见')
+  grant({ ...readAccess, learn: 'candidate', assist: true })
   const forcedCandidate = await lookup({ action: 'learn', text: '仅提交学习候选', layer: 'expression', basis: 'explicit-long-term', ref: planning.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, 'manage_soul', child)
   assert.equal(forcedCandidate.learning.state, 'candidate', '可提交候选不能自动采纳父会话的明确长期反馈')
   assert.equal((await runLookup({ action: 'consolidate', refs: [childResult.value.reference.entryId], text: 'forbidden', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_soul', child)).isError, true)
-  assert.equal(childLearning.state, 'candidate', '子任务委派提示不能充当用户长期意见')
   const childConfirmation = await command({ action: 'learning-confirm', sourceId: childLearning.id, expectedRevision: owner.status(dir, child.session.id).revision }, child)
   assert.equal(childConfirmation.kind, 'error')
   assert.equal(owner.status(dir).binding.learning.find(row => row.id === childLearning.id).state, 'candidate')
-  const childParticipation = owner.status(dir).binding.participants.findLast(row => row.sessionId === childId)
-  assert.equal(childParticipation.rootSessionId, agent.session.id)
-  assert.equal(childResult.value.reference.rootMessageId, owner.status(dir).binding.participants.findLast(row => row.sessionId === agent.session.id).rootMessageId)
+  const rootInput = agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source?.kind === 'user')
+  assert.equal(owner.participant(dir, childId).rootSessionId, agent.session.id)
+  assert.equal(childResult.value.reference.rootSessionId, agent.session.id)
+  assert.equal(childResult.value.reference.rootMessageId, rootInput.data.id)
+  assert.equal(bindingsTable.get(bindingId).participants, undefined, '写账和学习不持久化委派身份')
   const childAssist = await root.tools.execute({ agent: child, signal, calls: [{ type: 'tool-call', id: 'child-assist', name: 'manage_soul', arguments: JSON.stringify({ moduleId: 'alice', action: 'assist' }) }] })
   assert.equal(childAssist.results[0].result.isError, false)
   await waitFor(async () => assert.equal((await lookup({ action: 'status' }, 'manage_soul', child)).assistedConsolidation.state, 'deferred'), { timeout: 5000 })
@@ -1437,18 +1453,19 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const childBudget = (await lookup({ action: 'status' }, 'manage_soul', child)).assistedConsolidation.budget
   assert.ok(childBudget.attempts.length && childBudget.attempts.every(row => row.state === undefined && row.reason === undefined), '共享预算不公开其他会话的任务状态或失败原因')
   assert.equal(backlogItem(), undefined, '子任务重复请求不会给根会话增加提醒')
-  assert.ok(parentSourceIds.every(id => childParticipation.grants.includes(id)))
   const lateEntry = await call('after-dispatch-on-same-source')
   assert.ok(parentSourceIds.includes(lateEntry.value.reference.sourceId))
   const lateEntryQuery = { action: 'detail', targetId: lateEntry.value.reference.entryId }
   assert.ok((await pending()).entries.some(row => row.entryId === lateEntryQuery.targetId))
-  assert.equal((await pending({}, child)).entries.some(row => row.entryId === lateEntryQuery.targetId), false)
+  assert.ok((await pending({}, child)).entries.some(row => row.entryId === lateEntryQuery.targetId))
   const lateEntrySource = { reference: (await lookup(lateEntryQuery)).reference }
-  assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', child)).isError, true)
-  assert.equal((await runLookup(lateEntrySource, 'open_reference', child)).isError, true)
-  assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', resumedChild)).isError, true, '持久状态重开后不得扩展到同源新增记录')
-  assert.equal((await runLookup(lateEntrySource, 'open_reference', resumedChild)).isError, true)
+  assert.equal((await lookup(lateEntryQuery, 'soul_ledger', child)).entry.id, lateEntryQuery.targetId)
+  assert.ok((await lookup(lateEntrySource, 'open_reference', child)).content)
+  await denied(resumedChild, lateEntryQuery, lateEntrySource)
   await interruptLearning(child, childResult.value.reference.entryId)
+  childRules.replace([])
+  await denied(child, lateEntryQuery, lateEntrySource)
+  assert.equal((await runLookup({ action: 'pending' }, 'manage_soul', child)).isError, true)
   const rewindHandle = await root.agents.create({ sessionId: 'record-rewind-child', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home, origin: 'rewind', parentSession: agent.session.id } })
   handles.push(rewindHandle)
   assert.equal(rewindHandle.agent.session.header.origin, 'rewind')
@@ -1456,7 +1473,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const rewindRuntime = createRuleRuntime(rewindHandle.agent.ctx, { agent: rewindHandle.agent })
   rewindRuntime.replace(learningRules)
   await assert.doesNotReject(() => deliveryService.admit('alice', rewindHandle.agent), 'rewind 会话带 parentSession 不应被误判为缺少委派关系的子代理')
-  assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === 'record-rewind-child')?.rootSessionId, 'record-rewind-child')
+  assert.equal(owner.participant(dir, rewindHandle.agent.session.id).rootSessionId, 'record-rewind-child')
   rewindRuntime.dispose()
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'resolve pending records' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
@@ -1469,16 +1486,16 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await runLookup(afterDispatch, 'soul_ledger', child)).isError, true)
   assert.equal(overview(childId).value, overview(agent.session.id).value)
   grant({ memory: 'global' })
-  const laterDetail = await lookup(afterDispatch, 'soul_ledger', child)
-  assert.equal((await runLookup({ reference: laterDetail.reference }, 'open_reference', child)).isError, true)
-  grant({ memory: 'global', evidence: 'global' })
-  assert.match((await lookup({ reference: laterDetail.reference }, 'open_reference', child)).content, /later private parent input/)
+  const laterSource = { reference: (await lookup(afterDispatch, 'soul_ledger', child)).reference }
+  assert.equal((await runLookup(laterSource, 'open_reference', child)).isError, true)
+  grant(readAccess)
+  assert.match((await lookup(laterSource, 'open_reference', child)).content, /later private parent input/)
   assert.deepEqual((await lookup({ query: 'later private parent input' }, 'search_sources', child)).hits, [])
   grant({ overview: false, memory: 'none', evidence: 'none' })
   assert.equal(overview(childId), undefined)
   assert.equal((await runLookup({ action: 'status' }, 'manage_soul', child)).isError, true)
   assert.equal((await runLookup({ action: 'list' }, 'soul_ledger', child)).isError, true)
-  assert.equal((await runLookup({ reference: laterDetail.reference }, 'open_reference', child)).isError, true)
+  assert.equal((await runLookup(laterSource, 'open_reference', child)).isError, true)
   childRules.replace([])
   preference = { model: 'primary' }
   const selection = agent.model.current()
@@ -1504,8 +1521,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal((await assistTool('status')).value.assistedConsolidation.budget.attempts.at(-1).state, 'cancelled')
     assert.equal(agent.cancel, originalCancel)
   })
-  const laterSource = (await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.sources(dir, agent.session.id))).histories.findLast(row => row.sessionId === agent.session.id).id
-  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
+  await denied(child, afterDispatch, laterSource)
   heldAuxiliary = false; omitUsage = false
   const failureReasons = new Set(), beforeFailures = auxiliary.length
   const pendingBeforeFailures = overview(agent.session.id).value
@@ -1577,12 +1593,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(nextStatus.state, 'missing-evidence')
   assert.equal(nextStatus.notice, undefined, '清零后新材料不能恢复缺少证据的旧提示')
   await manage({ action: 'disable' })
-  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false, '暂停不能丢失子任务范围上限')
+  await denied(child, afterDispatch, laterSource)
   await manage({ action: 'enable' })
-  assert.equal((await owner.withEvidence([{ directory: dir, sessionId: childId }], undefined, () => owner.sources(dir, childId))).histories.some(row => row.id === laterSource), false)
+  await denied(child, afterDispatch, laterSource)
   await deliveryService.admit('alice', restricted)
-  assert.equal((await runLookup(priorDetail, 'soul_ledger', restricted)).isError, true)
-  assert.equal((await runLookup(priorSource, 'open_reference', restricted)).isError, true)
+  await denied(restricted)
   assert.doesNotMatch(await self(), /维修承诺结合零件与沟通需求|使用中文回答|Use detailed answers/, '重新启用不恢复失效来源的贡献')
   await deliveryService.admit('alice', resumedChild)
   resumedChild.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '继续受限任务' }], source: { kind: 'agent-message' } }), { surfaceOp: 'append' })
@@ -1595,8 +1610,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await deliveryService.attached('alice', resumedChild, resumedChild.session.seq - 1)
     const continued = await lookup({ action: 'append', type: 'fact', text: '重挂后继续' }, 'soul_ledger', resumedChild)
     assert.equal(continued.reference.seq, latestInput.seq, '重挂不得将新任务关联到上一条已登记的原文')
-    assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', resumedChild)).isError, true)
-    assert.equal((await runLookup(lateEntrySource, 'open_reference', resumedChild)).isError, true)
+    await denied(resumedChild, lateEntryQuery, lateEntrySource)
   } finally { rejoin.dispose() }
   await send(createUserMessage({ content: [{ type: 'text', text: 'budget round' }], source: { kind: 'user' } }))
   for (let i = 0; i < 4; i++) await lookup({ action: 'append', type: 'container', text: '长度检查' + i + '🙂"'.repeat(1100) })

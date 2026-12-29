@@ -1,7 +1,7 @@
+import { SOUL_READ_LEVELS as access } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { TRIGGERS_ZH } from '../../locales-triggers.ts'
 
-const access = ['none', 'delegated', 'global'] as const
 const switches = [true, false] as const
 export const permissionOptions = {
   overview: switches, memory: access, evidence: access, append: switches, revise: switches,

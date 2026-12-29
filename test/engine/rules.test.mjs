@@ -17,6 +17,7 @@ import { compileWhen } from '../../src/engine/conditions/index.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
+import { soulPermissions } from '../../src/engine/soul-permissions.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -753,6 +754,19 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
     'owner= other={{other}} home=<resolved>',
     'owner=CURRENT other=OTHER home=<resolved>',
   ], '停用模块不读取变量，启用模块使用 adapter 的当前快照')
+})
+
+test('Soul 旧委派读取按拒绝生效，冲突顺序不影响结果，规则原值保留', async t => {
+  const { agent, runtime } = await startRuleAgent(t)
+  const then = [
+    { id: 'first', kind: 'soul-permissions', memory: 'global', evidence: 'delegated' },
+    { id: 'second', kind: 'soul-permissions', memory: 'delegated', evidence: 'global' },
+  ]
+  const rules = compileRules([{ id: 'legacy', then }])
+  runtime.replace([{ moduleId: 'alice', rules }])
+  const { memory, evidence } = soulPermissions(agent, 'alice')
+  assert.deepEqual({ memory, evidence }, { memory: 'none', evidence: 'none' })
+  assert.deepEqual(rules[0].definition.then, then)
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {

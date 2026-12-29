@@ -183,7 +183,8 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
     const after = owner.status(dir).binding
     assert.notEqual(after.moduleIdentity, previous.moduleIdentity)
     assert.notEqual(after.identity, previous.identity, '模块内记忆目录身份随受控目录交换')
-    for (const key of ['generation', 'histories', 'continuity', 'participants', 'records', 'publications', 'learning']) assert.deepEqual(after[key], previous[key], key)
+    for (const key of ['generation', 'histories', 'continuity', 'records', 'publications', 'learning']) assert.deepEqual(after[key], previous[key], key)
+    assert.equal(after.participants, undefined)
   }
   assertPreserved(preserved)
   const after = owner.status(dir).binding

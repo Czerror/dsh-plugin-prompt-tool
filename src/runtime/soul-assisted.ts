@@ -17,7 +17,7 @@ import type { SessionActivityStatus } from '../shared/session-activities.ts'
 import { MAX_ASSISTED_INPUT_TARGET } from '../shared/rules.ts'
 import { SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { soulPermissions } from '../engine/soul-permissions.ts'
-import { captureSoulPermissions } from './soul-knowledge.ts'
+import { captureSoulPermissions, soulRoot } from './soul-knowledge.ts'
 import { waitForAgentIdle } from './agent-idle.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
 import type { SessionActivityProducerItem } from './session-activities.ts'
@@ -187,9 +187,9 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
   const identity = (id: string, agent: Agent) => {
     const directory = source(id, agent), owner = knowledge()
     if (!owner) throw new Error('共享记忆持久状态不可用')
-    const access = owner.status(directory, agent.session.id), participant = access.binding?.participants?.findLast(row => row.sessionId === agent.session.id && row.generation === access.binding?.continuity?.generation)
-    if (!access.continuity?.enabled) throw new Error(access.continuity?.guidance ?? '记忆授权状态不可用')
-    if (access.state !== 'bound' || !access.binding || !participant?.rootMessageId) throw new Error('辅助整理缺少真实根用户回合')
+    const access = owner.status(directory, agent.session.id)
+    if (!access.continuity?.enabled || !access.binding) throw new Error(access.continuity?.guidance ?? '记忆授权状态不可用')
+    const participant = owner.participant(directory, agent.session.id) ?? { rootSessionId: soulRoot(ctx, agent).id, rootMessageId: undefined }
     const key = JSON.stringify([directory, access.binding.assistedIdentity ?? access.binding.moduleIdentity, participant.rootSessionId])
     return { directory, owner, access, participant, key }
   }
@@ -217,6 +217,7 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
     lifetime.throwIfAborted()
     verify()
     const initial = identity(id, agent), { directory, owner, participant, key } = initial
+    if (!participant.rootMessageId) throw new Error('辅助整理缺少真实根用户回合')
     if (!active) throw new Error('辅助整理已释放')
     const busy = running.get(id)
     if (busy) return busy.key === key ? status(id, agent) : { state: 'deferred', reason: '该模块正在其他会话整理。' }

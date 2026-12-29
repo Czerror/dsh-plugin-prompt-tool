@@ -134,6 +134,11 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (source.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: ${PREPEND_RETIRED}`)
     rejectMatch(spec, source)
     const action: Action = { ...source, id: source.id, kind: source.kind }
+    if (action.kind === 'soul-permissions') {
+      for (const field of ['memory', 'evidence']) {
+        if (action[field] !== undefined) action[field] = soulPermissionValue(action, field)
+      }
+    }
     const retiredAuto = action.kind === 'soul-permissions' && Object.hasOwn(action, 'autoAssist')
     if (retiredAuto) {
       if (typeof action.autoAssist !== 'boolean') throw new TypeError('非法 Soul 权限：autoAssist')

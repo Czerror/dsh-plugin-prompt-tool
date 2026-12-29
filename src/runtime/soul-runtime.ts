@@ -32,7 +32,7 @@ import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import { visibleSessionVariables } from './module-variable-adapter.ts'
 import { auxiliaryDispatch, SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { soulPermissions } from '../engine/soul-permissions.ts'
-import { captureSoulPermissions, loadKnowledgeSession } from './soul-knowledge.ts'
+import { captureSoulPermissions, loadKnowledgeSession, soulRoot } from './soul-knowledge.ts'
 import { createSoulMaintenanceProvider } from './soul-maintenance.ts'
 import { createSoulAssisted } from './soul-assisted.ts'
 import type { SessionActivitiesService, SessionActivityProducerItem } from './session-activities.ts'
@@ -101,12 +101,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     return owner && scopes.length ? owner.withMemory(scopes, signal, consume) : consume()
   }
   let watchOverview: ((owner: SoulKnowledgeOwner | undefined) => void) | undefined
-  const starting = new WeakMap<Agent, { fresh: boolean; boundaries: Map<string, number> }>()
-  ctx.effect(() => ctx.on('agent/created', ({ agent, source }) => {
-    if (agent.session.header.origin === 'subagent') starting.set(agent, { fresh: source === 'startup', boundaries: new Map() })
+  const starting = new WeakMap<Agent, Map<string, number>>()
+  ctx.effect(() => ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.header.origin === 'subagent') starting.set(agent, new Map())
     return undefined
   }, { prepend: true }))
-  const admit = async (id: string, agent: Agent, seq?: number, attached = false, atDispatch = false) => {
+  ctx.effect(() => ctx.on('agent/disposed', ({ agent }) => knowledge?.()?.releaseSession(agent.session.id), { global: true }))
+  const admit = async (id: string, agent: Agent, seq?: number, attached = false) => {
     const dir = source(id, agent), owner = knowledge?.()
     watchOverview?.(owner)
     if (!owner || !owner.hasOverview(id)) return
@@ -114,26 +115,13 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       if (owner.bindingState(dir) === 'unavailable') reportUnavailable(agent, id)
       return
     }
-    const { origin, parentSession, delegationDepth } = agent.session.header
-    const isSubagent = origin === 'subagent' || (delegationDepth ?? 0) > 0
-    const parentId = isSubagent ? parentSession : undefined
-    if (isSubagent && !parentId) throw new Error('子代理缺少真实父会话')
-    let parentAccess
-    if (parentId) {
-      const subagents = ctx.get('subagents')
-      const agents = ctx.get('agents')
-      const parent = agents?.get(parentId)
-      if (!parent || !subagents || agents?.get(agent.id) !== agent) throw new Error('子代理真实委派关系不可核实')
-      const pending = starting.get(agent)
-      if (pending && attached && seq !== undefined) {
-        pending.boundaries.set(id, seq)
-        return
-      }
-      if (subagents.rootOf(parent) !== subagents.rootOf(agent)) throw new Error('子代理真实委派关系不可核实')
-      source(id, parent)
-      parentAccess = { ...soulPermissions(parent, id), atDispatch }
+    const pending = starting.get(agent)
+    if (pending && attached && seq !== undefined) {
+      pending.set(id, seq)
+      return
     }
-    await owner.observe(dir, agent.session.id, seq, parentId, () => { source(id, agent) }, attached, parentAccess)
+    const root = soulRoot(ctx, agent)
+    await owner.observe(dir, agent.session.id, seq, root === agent.session ? undefined : root, () => { source(id, agent) }, attached)
     source(id, agent)
   }
   ctx.effect(() => ctx.on('subagent/start', ({ id, parentSessionId, local }) => {
@@ -144,8 +132,8 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     if (!pending) return
     starting.delete(agent)
     for (const moduleId of moduleIds(agent.id)) {
-      const seq = pending.boundaries.get(moduleId) ?? agent.session.seq
-      void admit(moduleId, agent, seq, true, pending.fresh).catch(error => ctx.logger?.warn?.(`模块参与界线登记失败：${String(error)}`))
+      const seq = pending.get(moduleId) ?? agent.session.seq
+      void admit(moduleId, agent, seq, true).catch(error => ctx.logger?.warn?.(`模块参与界线登记失败：${String(error)}`))
     }
   }))
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
@@ -334,7 +322,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
   const hooks: SoulRuntimeHooks = {
     withMemory,
     detached(id, agent) {
-      starting.get(agent)?.boundaries.delete(id)
+      starting.get(agent)?.delete(id)
       unavailable.get(agent)?.delete(id)
       assisted.detached(id, agent)
     },

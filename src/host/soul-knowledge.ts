@@ -5,7 +5,7 @@ import type { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { canonicalDirectory, directoryKey, revisionOf } from './module-write.ts'
-import type { KnowledgeDocument, LoadRetrievalSession } from './module-retrieval.ts'
+import type { KnowledgeDocument, LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import { isRetrievalUserEvent, publicEventSequences, retrievalEventRevision } from './soul-events.ts'
 import { ledgerVersion, readLedgerIndex } from './soul-ledger.ts'
@@ -61,7 +61,9 @@ export interface SoulKnowledgeOwner {
   learning(directory: string, sessionId: string, includeInactive?: boolean, confirmedOnly?: boolean): z.infer<typeof learning>[]
   manage(directory: string, request: SoulKnowledgeRequest, sessionId: string, signal: AbortSignal, assertAuthorized?: () => void, activate?: () => void): Promise<Record<string, unknown>>
   assertFile(directory: string, absolute: string): void
-  observe(directory: string, sessionId: string, eventSeq?: number, parentSessionId?: string, assertAuthorized?: () => void, attached?: boolean, parentAccess?: SoulAccess & { atDispatch: boolean }): Promise<void>
+  observe(directory: string, sessionId: string, eventSeq?: number, root?: RetrievalSession, assertAuthorized?: () => void, attached?: boolean): Promise<void>
+  participant(directory: string, sessionId: string): Pick<Observation, 'rootSessionId' | 'rootMessageId'> | undefined
+  releaseSession(sessionId: string): void
   record(directory: string, sessionId: string, operation: string, commit: (source: ContinuitySource) => { entry: Record<string, unknown> }, signal: AbortSignal, permissions?: SoulAccess): Promise<Record<string, unknown> & { reference?: z.infer<typeof recorded> }>
   evidenceRecord(directory: string, sessionId: string, entryId: string): z.infer<typeof recorded> | undefined
   records(directory: string, sessionId: string): z.infer<typeof recorded>[]
@@ -93,6 +95,8 @@ function writingInput(events: readonly RetrievalEvent[], delegated: boolean) {
 
 interface Observation {
   generation: string
+  rootSessionId: string
+  rootMessageId?: string
   cursor: number
   visible: WeakSet<RetrievalEvent>
   input?: { seq: number; version: string }
@@ -173,9 +177,19 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       for (const listener of changeListeners) { try { listener() } catch {} }
     }
   }, sourceAvailability)
-  const observations = new Map<string, Observation>()
+  const observations = new Map<string, Map<string, Observation>>()
+  const inputRevisions = new Map<string, string>()
+  const runtime = randomUUID()
   const unreconciled = new Set<string>()
-  const observationKey = (directory: string, sessionId: string) => JSON.stringify([key(directory), sessionId])
+  const observation = (value: Binding, sessionId: string) => {
+    const row = observations.get(sessionId)?.get(value.generation)
+    return row && row.generation === value.continuity?.generation ? row : undefined
+  }
+  const remember = (value: Binding, sessionId: string, row: Observation) => {
+    let modules = observations.get(sessionId)
+    if (!modules) observations.set(sessionId, modules = new Map())
+    modules.set(value.generation, row)
+  }
   const loadEvidence = evidence.load
   let active = true
   const pending = new Set<Promise<unknown>>()
@@ -186,7 +200,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const consolidationRevision = (value: Binding) => {
     const recordedSources = new Set(value.records?.map(record => record.sourceId))
     return revisionOf(JSON.stringify({ ...value, revision: undefined, pendingWrite: undefined,
-      participants: value.participants?.map(({ cursor: _cursor, grants: _grants, evidenceGrants: _evidenceGrants, ...row }) => row),
+      input: inputRevisions.get(value.generation) ?? runtime,
       histories: value.histories?.filter(row => !row.automatic || recordedSources.has(row.id) || row.revoked),
     }))
   }
@@ -214,13 +228,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   const joinContinuity = async (next: ContinuityState, sessionId: string, signal: AbortSignal) => {
     const control = next.continuity
     if (!control?.enabled) return
-    const participants = next.participants ??= []
-    if (participants.some(row => row.sessionId === sessionId && row.generation === control.generation)) return
     const session = await evidence.loadRaw(sessionId, signal)
     if (!session || session.id !== sessionId) throw new Error('无法核实启用会话界线')
-    const boundary = session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
-    const grants = next.histories?.filter(row => !row.revoked && row.sessionId === sessionId).map(row => row.id) ?? []
-    participants.push({ sessionId, boundary, cursor: boundary, generation: control.generation, rootSessionId: sessionId, grants })
+    return { generation: control.generation, rootSessionId: sessionId, cursor: session.snapshotEvents().at(-1)?.seq ?? -1, visible: new WeakSet<RetrievalEvent>() }
   }
   const { memoryView, recordView, accessFor, indexOf, reindex } = createSoulViews({ evidence, key, readBinding, conflicted })
   const sources = (directory: string, sessionId: string) => memoryView(directory, sessionId).sources()
@@ -238,13 +248,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       let source = indexOf(value).byId.get(origin.sourceId)
       if (!source && pending && pending.proof === writeProof(origin)) {
         // 只有已核验写入的凭据才能补回首次登记，账本原文不能自行授予访问权。
-        const participant = value.participants?.find(row => row.sessionId === origin.sessionId && row.generation === pending.generation)
-        if (!participant || participant.rootSessionId !== origin.rootSessionId) throw new Error('写账来源的参与身份已变化')
+        if (value.participants && !value.participants.some(row => row.sessionId === origin.sessionId
+          && row.generation === pending.generation && row.rootSessionId === origin.rootSessionId)) throw new Error('写账来源的参与身份已变化')
         source = { id: origin.sourceId, sessionId: origin.sessionId, seqs: [origin.seq], versions: [origin.version], revoked: false, automatic: true }
         if (conflicted(source)) throw new Error('写账原文版本存在冲突')
         ;(value.histories ??= []).push(source)
-        participant.grants.push(source.id)
-        participant.evidenceGrants?.push(source.id)
         reindex(value)
       }
       if (!source || source.sessionId !== origin.sessionId || source.versions[source.seqs.indexOf(origin.seq)] !== origin.version) continue
@@ -276,7 +284,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
   }
   const writingScope = (directory: string, sessionId: string, refs: readonly string[], learningId?: string) => {
     const value = readBinding(directory), { byId } = indexOf(value)
-    const participant = value.participants?.findLast(row => row.sessionId === sessionId)
+    const participant = observation(value, sessionId)
     const ids = new Set([sessionId, participant?.rootSessionId ?? sessionId])
     const addSource = (id: string) => {
       const source = byId.get(id)
@@ -331,6 +339,11 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     publications(directory, sessionId) { return memoryView(directory, sessionId).documents() },
     readEvidence: evidence.load,
     assisted,
+    participant(directory, sessionId) {
+      const row = observation(readBinding(directory), sessionId)
+      return row && { rootSessionId: row.rootSessionId, rootMessageId: row.rootMessageId }
+    },
+    releaseSession(sessionId) { observations.delete(sessionId) },
     onChange(listener) { changeListeners.add(listener); return () => { changeListeners.delete(listener) } },
     status(directory, sessionId) {
       const snapshot = status(directory)
@@ -404,15 +417,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const event = session?.snapshotEvents().find(event => event.seq === record!.seq)
         if (!event || revisionOf(JSON.stringify(event)) !== record!.version) throw new Error('学习原始来源版本已变化')
         const data = (event as unknown as { data: { source?: { kind?: string }; content?: Array<{ type: string; text?: string }> } }).data
-        const participant = value.participants?.findLast(row => row.sessionId === source.sessionId)
         const original = data.content?.filter(row => row.type === 'text').map(row => row.text ?? '').join('\n')
         const scopeText = original?.replace(/(?:不|并非|绝非|不是)(?:只|仅仅|仅)?(?:是|限于|限)?(?:这次|本次|暂时|今天|当前任务)|not (?:just |only )(?:this time|temporar\w*)/gi, '')
-        const direct = parsed.basis === 'explicit-long-term' && !participant?.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof scopeText === 'string' && /以后|今后|长期|始终|总是|from now on|always|going forward/i.test(scopeText) && !/这次|本次|暂时|今天|当前任务|just this|this time|temporar/i.test(scopeText) && !/身份|核心|原则|锁定|identity|principle|locked/i.test(original!) && !['core', 'locked'].includes(parsed.layer)
+        const direct = parsed.basis === 'explicit-long-term' && record!.rootSessionId === source.sessionId && event.type === 'user/message' && data.source?.kind === 'user' && typeof scopeText === 'string' && /以后|今后|长期|始终|总是|from now on|always|going forward/i.test(scopeText) && !/这次|本次|暂时|今天|当前任务|just this|this time|temporar/i.test(scopeText) && !/身份|核心|原则|锁定|identity|principle|locked/i.test(original!) && !['core', 'locked'].includes(parsed.layer)
         const view = memoryView(directory, sessionId)
         if (parsed.previous && !view.learning().some(row => row.id === parsed.previous && row.layer === parsed.layer)) throw new Error('被替换学习不存在或不适用')
         const refs = [...new Set([parsed.ref, ...(parsed.refs ?? [])])]
         const { dependencies, roots, supporting, derivedRefs } = await learningEvidence(evidence, view, records, refs, parsed.assessment?.counterRefs ?? [])
-        const currentParticipant = value.participants?.findLast(row => row.sessionId === sessionId && row.generation === value.continuity?.generation)
+        const currentParticipant = observation(value, sessionId)
         const rootSession = await loadEvidence(currentParticipant?.rootSessionId ?? sessionId)
         const finalView = memoryView(directory, sessionId)
         const finalAccess = finalView.sources()
@@ -456,7 +468,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           continue
         }
         const sessionIds = requested && new Set(requested)
-        const live = [sessionId, access.participant?.rootSessionId ?? sessionId].filter(id => !sessionIds || sessionIds.has(id))
+        const observed = observation(value, sessionId)
+        const live = [sessionId, observed?.rootSessionId ?? sessionId].filter(id => !sessionIds || sessionIds.has(id))
         const refs = recordRefs && new Set(recordRefs)
         const records = refs && value.records?.filter(row => refs.has(row.entryId))
         const recordSources = records?.length && records.length === refs?.size ? new Set(records.map(row => row.sourceId)) : undefined
@@ -464,17 +477,13 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         const histories = access.histories(sessionIds).filter(row =>
           (!recordSources || recordSources.has(row.id)) && (!roots || !row.automatic || access.local(row) || roots.has(row.id)))
         const temporary: History[] = []
-        const participant = access.participant
-        if (participant && access.localEvidence && live.includes(sessionId) && (search || reference) && !recordRefs) {
-          const observed = observations.get(observationKey(directory, sessionId))
-          if (observed?.generation === participant.generation) {
-            const session = await evidence.loadRaw(sessionId, signal)
-            if (session?.id !== sessionId) throw new Error('当前会话暂不可用')
-            for (const event of session.snapshotEvents()) {
-              if (!observed.visible.has(event)) continue
-              const row = automaticSource(value, sessionId, event)
-              if (!indexOf(value).byId.has(row.id)) temporary.push(row)
-            }
+        if (observed && access.localEvidence && live.includes(sessionId) && (search || reference) && !recordRefs) {
+          const session = await evidence.loadRaw(sessionId, signal)
+          if (session?.id !== sessionId) throw new Error('当前会话暂不可用')
+          for (const event of session.snapshotEvents()) {
+            if (!observed.visible.has(event)) continue
+            const row = automaticSource(value, sessionId, event)
+            if (!indexOf(value).byId.has(row.id)) temporary.push(row)
           }
         }
         selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, sessionIds, permissions, search, reference,
@@ -497,8 +506,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       })))
     },
     pendingEntryIds(directory, sessionId, ids) {
-      const { value, participant, visible } = memoryView(directory, sessionId)
-      if (!value.continuity?.enabled || participant?.generation !== value.continuity.generation || !participant.rootMessageId) return []
+      const { value, visible } = memoryView(directory, sessionId)
+      const participant = observation(value, sessionId)
+      if (!value.continuity?.enabled || !participant?.rootMessageId) return []
       return visible().filter(row => row.pending && row.sessionId === sessionId
         && row.rootMessageId === participant.rootMessageId && ids.has(row.entryId)).map(row => row.entryId)
     },
@@ -528,7 +538,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           const allowed = availableSources(currentAccess)
           if (![...roots].every(root => allowed.has(root))) throw new Error('整理证据已失效')
           const historyRoots = currentAccess.histories.filter(row => roots.has(row.id))
-          const participant = current.participants?.findLast(row => row.sessionId === sessionId && row.generation === current.continuity?.generation)
+          const participant = observation(current, sessionId)
           const session = await verifyConsolidationEvidence(evidence, historyRoots, sessionId, participant?.rootSessionId ?? sessionId)
           const finalView = memoryView(directory, sessionId)
           const finalAllowed = availableSources(finalView.sources())
@@ -569,7 +579,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const view = memoryView(directory, sessionId), records = view.visible()
       const ids = new Set(records.map(row => row.entryId))
       const pending = view.value.pendingWrite
-      const ownWrite = pending && pending.generation === view.participant?.generation
+      const ownWrite = pending && pending.generation === observation(view.value, sessionId)?.generation
         && evidence.assert(JSON.stringify([key(directory), sessionId])).permissions?.memory !== 'none'
       let persisted = 0, derivedFailed = 0
       for (const [id, origin] of view.ledger().origins) {
@@ -579,114 +589,70 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       }
       return { persisted, pending: records.filter(row => row.pending).length, derivedFailed }
     },
-    observe(directory, sessionId, eventSeq, parentSessionId, assertAuthorized, attached, parentAccess) {
-      const run = () => tracked(queue.run(key(directory), async () => {
+    observe(directory, sessionId, eventSeq, root, assertAuthorized, attached) {
+      return tracked(queue.run(key(directory), async () => {
         const value = readBinding(directory), control = value.continuity
         if (!control?.enabled) return
         const session = await evidence.loadRaw(sessionId)
-        if (!session) throw new Error('真实会话不可读取')
+        if (session?.id !== sessionId) throw new Error('真实会话不可读取')
         const events = session.snapshotEvents()
-        const priorParticipant = value.participants?.find(row => row.sessionId === sessionId && row.generation === control.generation)
-        const location = observationKey(directory, sessionId)
         const id = revisionOf(key(directory))
-        const recover = value.pendingWrite || unreconciled.has(id)
-        const previous = observations.get(location)
-        const observed: Observation = previous?.generation === control.generation ? previous
-          : { generation: control.generation, cursor: -1, visible: new WeakSet() }
-        const cursor = Math.max(priorParticipant?.cursor ?? -1, observed.cursor)
-        if (priorParticipant && !attached && !recover && (events.at(-1)?.seq ?? -1) <= cursor) return
-        const next = recover ? structuredClone(value) : {
-          ...value, participants: value.participants?.map(row => row === priorParticipant ? { ...row } : row),
-        }
-        let participant = next.participants?.find(row => row.sessionId === sessionId && row.generation === control.generation)
-        if (participant && attached && eventSeq !== undefined) participant.cursor = Math.max(participant.cursor, eventSeq - 1)
-        if (!participant) {
-          const parent = parentSessionId && next.participants?.find(row => row.sessionId === parentSessionId && row.generation === control.generation)
-          if (parentSessionId && !parent) return
-          const boundary = eventSeq === undefined ? events.reduce((max, row) => Math.max(max, row.seq), -1) : eventSeq - 1
-          participant = { sessionId, generation: control.generation, boundary, cursor: boundary, grants: [], rootSessionId: sessionId }
-          const priorTask = next.participants?.findLast(row => row.sessionId === sessionId && row.parent)
-          if (parent) {
-            const inherit = parentAccess?.atDispatch || priorTask !== undefined
-            const access = accessFor(value, parent.sessionId, inherit ? parentAccess : { memory: 'none', evidence: 'none' })
-            const count = inherit ? value.records?.length ?? 0 : 0
-            participant.parent = parent.sessionId
-            participant.rootSessionId = parent.rootSessionId
-            participant.rootMessageId = parent.rootMessageId
-            participant.recordBoundary = access.boundary ?? count
-            participant.evidenceBoundary = access.evidenceBoundary ?? count
-            participant.evidenceGrants = []
-            const recorded = indexOf(value).recorded
-            for (const item of value.histories ?? []) {
-              if (item.automatic && !recorded.has(item.id) || conflicted(item)) continue
-              if (access.authorized(item)) participant.grants.push(item.id)
-              if (access.evidenceRoot(item)) participant.evidenceGrants.push(item.id)
-            }
-          }
-          if (priorTask) {
-            if (priorTask.parent !== parentSessionId) return
-            const priorGrants = new Set(priorTask.grants)
-            const priorEvidence = new Set(priorTask.evidenceGrants)
-            participant.recordBoundary = Math.min(participant.recordBoundary!, priorTask.recordBoundary ?? 0)
-            participant.evidenceBoundary = Math.min(participant.evidenceBoundary!, priorTask.evidenceBoundary ?? 0)
-            participant.grants = participant.grants.filter(id => priorGrants.has(id))
-            participant.evidenceGrants = participant.evidenceGrants!.filter(id => priorEvidence.has(id))
-            participant.rootSessionId = priorTask.rootSessionId
-            participant.rootMessageId = priorTask.rootMessageId
-          }
-          ;(next.participants ??= []).push(participant)
-        }
-        if (participant.parent) {
-          const parent = next.participants?.find(row => row.sessionId === participant!.parent && row.generation === control.generation)
-          if (!parent) return
-        }
-        participant.cursor = Math.max(participant.cursor, cursor)
-        let offset = events.length
-        while (offset > 0 && events[offset - 1]!.seq > participant.cursor) offset--
-        const delta = events.slice(offset)
-        const visible = publicEventSequences(events, offset)
-        for (const event of delta) {
-          participant.cursor = event.seq
-          const data = (event as unknown as { data: { id?: string; source?: { kind?: string } } }).data
-          if (!data || event.time === undefined || event.time < control.enabledAt) continue
-          if (!participant.parent && event.type === 'user/message' && data.source?.kind === 'user' && typeof data.id === 'string') participant.rootMessageId = data.id
-        }
-        if (recover) reconcile(directory, next)
         assertActive(); assertAuthorized?.()
-        if (!priorParticipant || attached || recover || participant.rootMessageId !== priorParticipant.rootMessageId
-          || delta.some(event => event.type === 'command/run' || event.type === 'command/done')) {
+        if (value.pendingWrite || unreconciled.has(id)) {
+          const next = structuredClone(value)
+          reconcile(directory, next)
           if (readBinding(directory).revision !== value.revision) throw new Error('记忆来源版本已变化')
           if (next.records?.length !== value.records?.length) next.revision = revisionOf(randomUUID())
           await saveBinding(id, next)
           unreconciled.delete(id)
+          assertActive(); assertAuthorized?.()
         }
-        for (const event of delta) {
+        const boundary = eventSeq === undefined ? events.at(-1)?.seq ?? -1 : eventSeq - 1
+        let observed = observation(value, sessionId)
+        if (!observed) {
+          // 重开只核实当前根输入，挂载前的事件不进入临时检索或首次写账范围。
+          const latest = (root ?? session).snapshotEvents().findLast(isRetrievalUserEvent)
+          const rootMessageId = latest?.time !== undefined && latest.time >= control.enabledAt
+            ? (latest as { data?: { id?: string } }).data?.id : undefined
+          observed = { generation: control.generation, rootSessionId: root?.id ?? sessionId, rootMessageId, cursor: boundary, visible: new WeakSet() }
+          remember(value, sessionId, observed)
+        } else if (observed.rootSessionId !== (root?.id ?? sessionId)) throw new Error('写账根会话已变化')
+        else if (attached) observed.cursor = Math.max(observed.cursor, boundary)
+        let offset = events.length
+        while (offset > 0 && events[offset - 1]!.seq > observed.cursor) offset--
+        if (offset === events.length) return
+        const visible = publicEventSequences(events, offset)
+        for (let i = offset; i < events.length; i++) {
+          const event = events[i]!
+          observed.cursor = event.seq
           if (!visible.has(event.seq) || event.time === undefined || event.time < control.enabledAt) continue
           observed.visible.add(event)
-          if (event.type === 'user/message' && (participant.parent || isRetrievalUserEvent(event))) {
+          if (event.type === 'user/message' && (root || isRetrievalUserEvent(event))) {
             observed.input = { seq: event.seq, version: retrievalEventRevision(event) }
+            if (!root) {
+              observed.rootMessageId = (event as { data?: { id?: string } }).data?.id
+              inputRevisions.set(value.generation, randomUUID())
+              controls.delete(id)
+            }
           }
         }
-        observed.cursor = participant.cursor
-        observations.set(location, observed)
       }))
-      return parentSessionId ? owner.withMemory([{ directory, sessionId: parentSessionId, permissions: parentAccess }], undefined, run) : run()
     },
     record(directory, sessionId, operation, commit, signal, permissions) {
       const access = permissions && { ...permissions, evidence: 'global' as const }
       return owner.withEvidence([{ directory, sessionId, sessionIds: [sessionId], permissions: access }], signal, () => tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted()
-        const value = readBinding(directory), participant = value.participants?.find(row => row.sessionId === sessionId && row.generation === value.continuity?.generation)
+        const value = readBinding(directory), participant = observation(value, sessionId)
         if (!value.continuity?.enabled || !participant) throw new Error(continuityStatus(value).guidance)
         const allowed = memoryView(directory, sessionId).histories()
         const session = await loadEvidence(sessionId)
         const events = session?.snapshotEvents() ?? []
-        const observed = observations.get(observationKey(directory, sessionId))
-        const input = observed?.generation === participant.generation ? observed.input : undefined
-        const current = writingInput(events, !!participant.parent)
-        if (!current || !participant.parent && (!participant.rootMessageId || latestHumanInput(session) !== participant.rootMessageId)) throw new Error('缺少当前已授权真实来源')
+        const delegated = participant.rootSessionId !== sessionId
+        const current = writingInput(events, delegated)
+        if (!current || !delegated && (!participant.rootMessageId || latestHumanInput(session) !== participant.rootMessageId)) throw new Error('缺少当前已授权真实来源')
         const proposed = automaticSource(value, sessionId, current)
-        const existing = allowed.find(row => row.sessionId === sessionId && row.id === proposed.id && participant.grants.includes(row.id))
+        const existing = allowed.find(row => row.sessionId === sessionId && row.id === proposed.id)
+        const input = participant.input
         if (!existing && (!input || input.seq !== current.seq || input.version !== proposed.versions[0]
           || indexOf(value).byId.has(proposed.id) || conflicted(proposed))) throw new Error('缺少当前已授权真实来源')
         const source = existing ?? proposed
@@ -705,9 +671,9 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         try {
           if (!existing) {
             const latest = await loadEvidence(sessionId, signal)
-            const original = latest && writingInput(latest.snapshotEvents(), !!participant.parent)
+            const original = latest && writingInput(latest.snapshotEvents(), delegated)
             if (!original || revisionOf(JSON.stringify(original)) !== origin.version
-              || !participant.parent && latestHumanInput(latest) !== participant.rootMessageId) throw new Error('原始事件版本已变化')
+              || !delegated && latestHumanInput(latest) !== participant.rootMessageId) throw new Error('原始事件版本已变化')
             signal.throwIfAborted(); assertActive()
             if (readBinding(directory).revision !== value.revision) throw new Error('记忆来源版本已变化')
           }
@@ -758,11 +724,13 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           verify()
           const next: ContinuityState = {}
           enableContinuity(next)
-          await joinContinuity(next, sessionId, signal)
+          const joined = await joinContinuity(next, sessionId, signal)
           verify()
           const root = ensureMemoryRoot(directory), revision = revisionOf(randomUUID())
-          await saveBinding(revisionOf(key(directory)), { ...next, directory: canonicalDirectory(directory), moduleIdentity: identity(directory),
-            identity: identity(root), generation: randomUUID(), revision }, () => { verify(); activate() })
+          const binding = { ...next, directory: canonicalDirectory(directory), moduleIdentity: identity(directory),
+            identity: identity(root), generation: randomUUID(), revision }
+          await saveBinding(revisionOf(key(directory)), binding, () => { verify(); activate() })
+          if (joined) remember(binding, sessionId, joined)
           return { state: 'persisted', revision }
         }
         const value = readBinding(directory)
@@ -774,8 +742,10 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         if (request.action === 'sources') return { ...sources(directory, sessionId), registrations: value.histories ?? [], revision: value.revision }
         if (request.expectedRevision !== value.revision && request.action !== 'source-preview') throw new Error('记忆状态版本冲突，请重新查询')
         const next = structuredClone(value)
+        let joined: Observation | undefined
         if (['learning-confirm', 'learning-forget', 'learning-withdraw'].includes(request.action)) {
-          if (value.participants?.findLast(row => row.sessionId === sessionId)?.parent) throw new Error('子任务不能确认或管理用户学习')
+          const participant = observation(value, sessionId)
+          if (participant && participant.rootSessionId !== sessionId) throw new Error('子任务不能确认或管理用户学习')
           const row = next.learning?.find(row => row.id === request.sourceId)
           const manageable = request.action === 'learning-confirm' ? sources(directory, sessionId).histories : value.histories ?? []
           if (!row || !manageable.some(source => source.id === row.sourceId)) throw new Error('学习不存在或当前无权管理')
@@ -799,7 +769,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
           next.directory = canonicalDirectory(directory)
           if (request.action === 'enable') enableContinuity(next)
           else next.continuity = { enabled: false, enabledAt: Date.now(), generation: randomUUID() }
-          await joinContinuity(next, sessionId, signal)
+          if (!observation(next, sessionId)) joined = await joinContinuity(next, sessionId, signal)
         } else if (request.action === 'revoke') {
           const selected = next.histories?.find(item => item.id === request.sourceId)
           if (!selected) throw new Error('来源不存在')
@@ -824,6 +794,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         next.revision = revisionOf(randomUUID())
         signal.throwIfAborted(); assertActive(); assertAuthorized?.()
         await saveBinding(revisionOf(key(directory)), next)
+        if (joined) remember(next, sessionId, joined)
         return { state: 'persisted', revision: next.revision }
       }))
       if (request.action === 'learning-list') return owner.withMemory([{ directory, sessionId }], signal, run)
@@ -835,7 +806,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       active = false
       evidence.dispose()
       skippedSources.clear()
-      controls.clear(); observations.clear(); unreconciled.clear()
+      controls.clear(); observations.clear(); inputRevisions.clear(); unreconciled.clear()
       for (const listener of changeListeners) { try { listener() } catch {} }
       notifyOverview(); overviewListeners.clear(); changeListeners.clear(); previews.clear()
       await Promise.allSettled(pending); await conflictDomain.close(); await assisted.dispose(); await domain.close()
@@ -851,7 +822,8 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       const sources = new Set<string>()
       for (const origin of origins.values()) if (origin) sources.add(origin.sourceId)
       const pruned = pruneUnusedSources(next, sources, conflicted)
-      if (pruned || value.pendingWrite || next.records?.length !== value.records?.length) {
+      if (value.participants || pruned || value.pendingWrite || next.records?.length !== value.records?.length) {
+        delete next.participants
         next.revision = revisionOf(randomUUID())
         await saveBinding(id, next)
       }

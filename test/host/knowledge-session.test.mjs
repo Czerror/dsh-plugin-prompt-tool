@@ -64,7 +64,7 @@ test('已登记的历史会话缺失时只跳过对应引用，保留其他证�
   assert.deepEqual(restored.histories.map(row => row.sessionId), ['lost'])
 })
 
-test('重开旧绑定只清理无引用自动来源和对应授权', async t => {
+test('重开旧绑定移除参与清单，恢复首笔写账并保护正式来源', async t => {
   const { root, owner, open, current, dir } = await knowledgeFixture(t)
   const { definition, conflictDefinition } = await import('../../src/host/soul-binding.ts')
   const { revisionOf } = await import('../../src/host/module-write.ts')
@@ -79,8 +79,12 @@ test('重开旧绑定只清理无引用自动来源和对应授权', async t => 
   histories.unshift({ id: 'revoked', sessionId, seqs: [ids.indexOf('revoked')], versions: ['v0'], revoked: false, automatic: true })
   const origin = { operation: 'write', sessionId, rootSessionId: sessionId, seq: ids.indexOf('ledger'), time: 1, sourceId: 'ledger', version: 'v2' }
   appendSoulLedger(dir, { type: 'fact', text: '未能补登记' }, { sessionId, origin })
+  const first = { ...origin, operation: 'first', seq: ids.length, sourceId: 'first-source' }
+  appendSoulLedger(dir, { type: 'fact', text: '待恢复的首笔' }, { sessionId, origin: first })
+  const generation = binding.continuity.generation
   await table.put(key, { ...binding, histories,
-    participants: [{ ...binding.participants[0], grants: ids, evidenceGrants: ['outside', 'unused', 'root'] }],
+    participants: [{ sessionId, generation, rootSessionId: sessionId, cursor: 0, boundary: 0, grants: ids, evidenceGrants: ['outside', 'unused', 'root'] }],
+    pendingWrite: { generation, proof: revisionOf(JSON.stringify([first.operation, first.sourceId, sessionId, first.seq, first.time, first.version, sessionId, null])) },
     records: [{ ...origin, operation: 'previous', sourceId: 'record', seq: ids.indexOf('record'), version: 'v1', entryId: 'entry', pending: false }],
     publications: [{ id: 'publication', path: 'published.md', version: 'v1', roots: ['root'], rootVersions: ['v1'], refs: ['ref'] }],
     learning: [{ id: 'learn', text: '旧学习', layer: 'expression', state: 'withdrawn', sourceId: 'learning', sourceVersion: 'v1',
@@ -95,9 +99,11 @@ test('重开旧绑定只清理无引用自动来源和对应授权', async t => 
   const reopened = await open()
   const saved = reopened.status(dir).binding
   await reopened.dispose()
-  assert.deepEqual(saved.histories, histories.filter(row => row.id !== 'unused'))
-  const kept = ids.filter(id => id !== 'unused')
-  assert.deepEqual(saved.participants, [{ ...binding.participants[0], grants: kept, evidenceGrants: ['outside', 'root'] }])
+  assert.deepEqual(saved.histories, [...histories.filter(row => row.id !== 'unused'),
+    { id: first.sourceId, sessionId, seqs: [first.seq], versions: [first.version], revoked: false, automatic: true }])
+  assert.deepEqual(saved.records.map(row => row.operation), ['previous', 'first'])
+  assert.equal(saved.pendingWrite, undefined)
+  assert.equal(saved.participants, undefined)
   const again = await open()
   t.after(() => again.dispose())
   assert.deepEqual(again.status(dir).binding, saved)
