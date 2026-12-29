@@ -1,5 +1,5 @@
 import { Children, useState, type ReactNode } from 'react'
-import type { RuleCondition, RuleEditorMeta } from '../../../shared/rules.ts'
+import { MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import { ActivityConditionFields } from './ActivityFields.tsx'
 import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
@@ -152,15 +152,32 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     }
     const fallbackNumber = key === 'fallbackAfter' && props.fieldKey.endsWith(':anchor')
     const textLength = ['minChars', 'maxChars'].includes(key) && props.fieldKey.endsWith(':text')
-    const instructionsBudget = readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
+    const inputTarget = props.value.kind === 'auxiliary-dispatch' && key === 'assistedInputTarget'
+    const positiveInteger = inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
     const delegationDepth = key === 'maxDepth'
     const countBound = props.fieldKey.endsWith(':count') && ['min', 'max', 'every'].includes(key)
-    const optionalNumber = countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
+    const optionalNumber = inputTarget || countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
     if (typeof value === 'number' || optionalNumber) {
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
-      return <FormField key={key} className={row} label={label} hint={readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : undefined} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}><TextInput aria-label={label} inputMode="decimal" readOnly={props.disabled} value={draft?.text ?? String(value ?? '')}
-        onChange={event => { const text = event.target.value, empty = text.trim() === '', valid = optionalNumber && empty || !empty && Number.isFinite(Number(text)) && (!countBound || Number.isSafeInteger(Number(text)) && Number(text) >= (key === 'every' ? 1 : 0)) && (!fallbackNumber || Number.isInteger(Number(text)) && Number(text) > 0) && (!textLength || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!instructionsBudget || Number.isSafeInteger(Number(text)) && Number(text) > 0) && (!delegationDepth || Number.isSafeInteger(Number(text)) && Number(text) >= 0) && (!(delegationLimitField && key === 'askTimeout') || Number.isInteger(Number(text)) && Number(text) >= 1 && Number(text) <= 2147483); props.fields.set(fieldKey, { source: valid ? text : String(value ?? ''), text, error: valid ? '' : t('triggers.number') }); if (valid) patch(empty ? undefined : Number(text)); props.onDraft() }} /></FormField>
+      const targetHint = inputTarget ? t('triggers.hint.assistedInputTarget', { max: MAX_ASSISTED_INPUT_TARGET }) : undefined
+      const hint = readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : targetHint
+      return <FormField key={key} className={row} label={label} hint={inputTarget && draft?.error ? undefined : hint} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}>
+        <TextInput aria-label={label} inputMode="decimal" readOnly={props.disabled} value={draft?.text ?? String(value ?? '')} onChange={event => {
+          const text = event.target.value, empty = text.trim() === '', number = Number(text)
+          const valid = optionalNumber && empty || !empty && Number.isFinite(number)
+            && (!countBound || Number.isSafeInteger(number) && number >= (key === 'every' ? 1 : 0))
+            && (!fallbackNumber || Number.isInteger(number) && number > 0)
+            && (!textLength || Number.isSafeInteger(number) && number >= 0)
+            && (!positiveInteger || Number.isSafeInteger(number) && number > 0)
+            && (!inputTarget || number <= MAX_ASSISTED_INPUT_TARGET)
+            && (!delegationDepth || Number.isSafeInteger(number) && number >= 0)
+            && (!(delegationLimitField && key === 'askTimeout') || Number.isInteger(number) && number >= 1 && number <= 2147483)
+          props.fields.set(fieldKey, { source: valid ? text : String(value ?? ''), text, error: valid ? '' : targetHint ?? t('triggers.number') })
+          if (valid) patch(empty ? undefined : number)
+          props.onDraft()
+        }} />
+      </FormField>
     }
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')

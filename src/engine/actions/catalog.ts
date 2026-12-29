@@ -15,6 +15,7 @@ import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
 import { SOUL_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
+import { pluginContracts } from '../capabilities/options.ts'
 import { permissionFields, validateSoulPermissions } from '../soul-permissions.ts'
 import { activityStatuses, prepareActivity } from '../session-activity.ts'
 import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
@@ -219,9 +220,10 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     example: { task: SOUL_ORGANIZE_TASK },
     validate(action: Record<string, unknown>) {
       if (action.task !== SOUL_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      pluginContracts['soul-maintenance'].fields.assistedInputTarget.parse(action.assistedInputTarget, 'auxiliary-dispatch', 'assistedInputTarget')
     },
     title: '辅助模型派遣', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task'], options: { task: [SOUL_ORGANIZE_TASK] },
+    fields: ['task', 'assistedInputTarget'], options: { task: [SOUL_ORGANIZE_TASK] },
     events: ['session/event'], phase: 'turn-end', services: [], degrade: ACTION_DEGRADE.keep,
     timing: '主会话正常结束时检查启动条件，启动后逐批整理至清零或中断。',
     note: '仅派遣来源模块已授权的任务，模型和推理等级使用宿主的任务设置。',

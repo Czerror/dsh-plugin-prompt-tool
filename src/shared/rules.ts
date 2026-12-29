@@ -4,6 +4,8 @@ import type { PublicationFields } from './publication.ts'
 
 export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../engine/compile/rule-definition.ts'
 
+export const MAX_ASSISTED_INPUT_TARGET = 32768
+
 export function soulPermissionValue(action: Record<string, unknown>, field: string) {
   // 保留旧拒绝，但旧的自动授权不能授予手动权限。
   const value = action[field]

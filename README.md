@@ -58,6 +58,8 @@ dsh --profile web
 
 在规则面板调整「读取会话面板」条件，或停用该规则以仅保留手动整理。已有模块不会被覆盖，可添加「辅助模型派遣」动作并选择「Soul 辅助整理」。手动与自动整理都遵守「辅助整理」权限和记录暂停状态。
 
+「辅助模型派遣」动作中的「单批输入目标」可填 1–32768 的整数（tokens）。填写后仅覆盖这条规则启动的各批次；清空则继承「记忆维护」中的设置，默认 4096。手动整理始终用模块设置。该值用于估算每批可放入的材料，不会拆开首条过长记录。
+
 [数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
 ## English
@@ -75,6 +77,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Pause or resume recording under **Configure capabilities → Memory ledger**. Authorized memory stays available while paused. Re-enabling the module keeps recording paused. Resuming skips messages sent during the pause.
 - **Soul assisted consolidation** uses the auxiliary model and reasoning effort in **Settings → Models** by default. You can override them in the plugin settings. Manual and automatic consolidation send authorized ledger entries and related source material to the selected provider, which may differ from the main conversation’s provider.
 - The built-in **Soul** rule starts at three pending records by default, after a main user turn. It processes batches in order until none remain, including a final batch below the threshold. New input interrupts the run without undoing published batches. The next turn checks the rule again. Manual requests process one batch. An automatic run may incur charges for multiple model calls. Yellow alerts indicate a blocker, not a nonempty queue.
+- **Dispatch auxiliary model** accepts an optional batch input target of 1–32768 tokens. It applies only to batches started by that action. Clear it to use the module setting (default 4096), which manual requests always use. The target is an estimate; the first record stays intact even if it exceeds that target.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

@@ -1,4 +1,5 @@
 import { type ConfigField, bool, defineConfig, enumOf, int, passthrough, stringList, text } from '../fields.ts'
+import { MAX_ASSISTED_INPUT_TARGET } from '../../shared/rules.ts'
 
 export type { ConfigField as PluginField } from '../fields.ts'
 export const TOOL_PRESENTATION_MODES = Object.freeze(['native', 'ptc'])
@@ -21,7 +22,7 @@ const soulMaintenanceOptions = defineConfig({
   enabled: bool({ default: false }), intervalMs: bounded(60000, 1000, 2147483647),
   wake: bool({ default: false }), audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
   budgetBytes: bounded(DEFAULT_SELF_BUDGET_BYTES, 1024, 65536),
-  assistedInputTarget: bounded(4096, 1, 32768),
+  assistedInputTarget: bounded(4096, 1, MAX_ASSISTED_INPUT_TARGET),
   assistedOutputTokens: bounded(1024, 1, 1024),
   assistedTimeoutMs: bounded(20000, 1, 20000),
   ...legacyAssistedLimits,

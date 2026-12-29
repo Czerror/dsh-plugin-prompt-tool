@@ -1670,19 +1670,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   sawBacklog = false
   const automaticBaseline = auxiliary.length
   const autoDefinition = loadModuleDefinition(dir)
-  commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]') + smallBatch)
+  const autoText = autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]')
+  commitModuleDefinition(autoDefinition, autoText + smallBatch)
   await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
   const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
-  const dispatchRule = [{ moduleId: 'alice', rules: compileRules([{
+  const dispatchRule = options => [{ moduleId: 'alice', rules: compileRules([{
     id: 'organize-backlog',
     if: { all: [
       { scope: { audience: 'main', modelScope: 'pro' } },
       { activity: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' } },
       { variable: { scope: 'session', key: 'organize', value: 'yes' } },
     ] },
-    then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize' }],
+    then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize', ...options }],
   }], { moduleId: 'alice' }) }]
-  dispatch.replace(dispatchRule)
+  dispatch.replace(dispatchRule())
   const pausedEntry = await autoTurn(99, true)
   const pausedHistory = owner.status(dir).binding.histories
   const pendingLoads = evidenceLoads
@@ -1714,7 +1715,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'older material' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
   const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'soul_ledger', otherProject.agent)).reference.entryId
-  dispatch.replace(dispatchRule)
+  dispatch.replace(dispatchRule())
   const batch = [await autoTurn(101)]
   assert.equal(assistedItem()?.id, beforeDispatch, '积压不足三条时不自动派遣')
   const noAssist = permissionsFor(agent, { assist: false })
@@ -1751,6 +1752,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     ])
   } finally { evidenceObservation = undefined; noDirect.dispose() }
   assert.deepEqual((await pending()).entries.map(row => row.entryId), [unavailableEntry])
+  commitModuleDefinition(loadModuleDefinition(dir), autoText)
+  dispatch.replace(dispatchRule({ assistedInputTarget: 1 }))
   const beforeDrain = auxiliary.length
   const recovered = [unavailableEntry, await autoTurn(105), await autoTurn(106)]
   await waitFor(() => assert.equal(overview(agent.session.id).value, '0'), { timeout: 5000 })
@@ -1760,9 +1763,24 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.deepEqual(assisted.budget.attempts.slice(-3).map(row => row.state), ['published', 'published', 'published'])
   assert.equal(backlogItem(), undefined)
 
+  await send(createUserMessage({ content: [{ type: 'text', text: 'manual batch' }], source: { kind: 'user' } }))
+  const beforeManual = auxiliary.length, manual = []
+  for (const id of ['manual-a', 'manual-b', 'manual-c']) manual.push((await call(id)).value.reference.entryId)
+  assert.equal((await assistTool('assist')).isError, false)
+  await waitForAssist('published')
+  assert.deepEqual(batchRefs(beforeManual), [manual], '手动整理仍按模块输入目标一次处理三条')
+
+  dispatch.replace(dispatchRule())
+  const beforeInherited = auxiliary.length
+  const inherited = [await autoTurn(107), await autoTurn(108), await autoTurn(109)]
+  await waitFor(() => assert.equal(overview(agent.session.id).value, '0'), { timeout: 5000 })
+  await waitForAssist('published')
+  assert.deepEqual(batchRefs(beforeInherited), [inherited], '清空动作输入目标后自动整理恢复模块默认值')
+
+  dispatch.replace(dispatchRule({ assistedInputTarget: 1 }))
   const beforeYield = auxiliary.length
   holdAt = beforeYield + 2
-  const interrupted = [await autoTurn(107), await autoTurn(108), await autoTurn(109)]
+  const interrupted = [await autoTurn(110), await autoTurn(111), await autoTurn(112)]
   await waitFor(() => assert.equal(auxiliary.length, holdAt), { timeout: 5000 })
   agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'interrupt next batch' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   assert.equal(auxiliary.at(-1).signal.aborted, true)
@@ -1774,7 +1792,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
 
   const beforeCancel = auxiliary.length
   onPublishedCharge = () => agent.cancel({ kind: 'user' }, { keepInbox: true })
-  const cancelBatch = [...interrupted.slice(1), await autoTurn(110)]
+  const cancelBatch = [...interrupted.slice(1), await autoTurn(113)]
   await waitFor(() => assert.equal(auxiliary.length, beforeCancel + 1))
   await waitForAssist('cancelled')
   onPublishedCharge = undefined
@@ -1786,7 +1804,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const failRoute = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => ({ model: { provider: 'fixture', model: 'timeout' } }))
   const beforeFailure = auxiliary.length
   try {
-    const retryBatch = [...cancelBatch.slice(1), await autoTurn(111)]
+    const retryBatch = [...cancelBatch.slice(1), await autoTurn(114)]
     await waitForAssist('failed')
     assert.equal(auxiliary.length, beforeFailure + 1)
     assert.deepEqual((await pending()).entries.map(row => row.entryId), retryBatch)
