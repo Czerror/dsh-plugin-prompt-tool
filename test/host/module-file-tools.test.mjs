@@ -37,6 +37,9 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const current = parse(readFileSync(join(seed, 'module.yml'), 'utf8'))
   const maintenance = current.capabilities.find(row => row.use === 'plugin.soul-maintenance')
   const expectedTarget = maintenance.with.assistedInputTarget
+  const obsolete = { assistedSessionTokens: 100, assistedSessionMs: 100 }
+  Object.assign(maintenance.with, obsolete)
+  for (const key of Object.keys(obsolete)) assert.ok(!capabilityDefinition(maintenance.use).options.includes(key), key)
   delete maintenance.with.assistedInputTarget
   const selfConfig = value => value.rules.flatMap(rule => rule.then).find(action => action.config?.fill === 'soul-self-changes').config
   delete selfConfig(current).text
@@ -68,8 +71,13 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   writeFileSync(join(dir, 'unknown.bin'), 'UNKNOWN')
   const ctx = new Context(); let refreshes = 0
   await ctx.plugin(storage.default); await ctx.plugin(json, { root: join(home, 'storage') }); await ctx.plugin(domain, { backend: 'json' })
-  let memoryTable
-  const facility = { open: async spec => { const opened = await ctx.storageDomain.open(spec); if (spec.name === 'prompt_tool_soul_memory') memoryTable = opened.table('memories'); return opened } }
+  let memoryTable, budgetTable
+  const facility = { open: async spec => {
+    const opened = await ctx.storageDomain.open(spec)
+    if (spec.name === 'prompt_tool_soul_memory') memoryTable = opened.table('memories')
+    if (spec.name === 'prompt_tool_soul_memory_assisted') budgetTable = opened.table('budgets')
+    return opened
+  } }
   await ctx.plugin(Sessions); await ctx.plugin(MemorySessionDataService)
   const agent = { id: 'user', session: await createLiveSession(ctx, { id: 'upgrade-user' }) }
   const other = await createLiveSession(ctx, { id: 'other-session' })
@@ -115,8 +123,11 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   assert.equal(await recall(), 1)
   const before = owner.status(dir).binding
   const budgetKey = JSON.stringify([dir, before.moduleIdentity, agent.session.id])
-  const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10, sessionTokens: 100, sessionMs: 100, backlogTurns: 2 }
-  assert.equal((await owner.assisted.reserve(budgetKey, message.data.id, 10, limits)).state, 'reserved')
+  const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10, backlogTurns: 2 }
+  const reserved = await owner.assisted.reserve(budgetKey, message.data.id, 10, limits)
+  assert.equal(reserved.state, 'reserved')
+  const reason = '历史失败原因'
+  await owner.assisted.settle(budgetKey, reserved.id, 'failed', 120001, 32769, reason)
   const preview = JSON.parse((await run({ action: 'preview' })).text)
   assert.equal(preview.status, 'ready')
   assert.equal(selfConfig(parse(preview.candidate)).text, undefined, '保留已有私有骨架，不叠加默认人设')
@@ -196,11 +207,22 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const skipped = JSON.parse((await runImport(name)).text)
   assert.equal(JSON.parse((await runImport(name, skipped.revision)).text).installed, false)
   assert.deepEqual(owner.status(dir).binding, imported)
+  const [storedKey, stored] = budgetTable.entries().next().value
+  assert.equal(stored.stopped, false)
+  await budgetTable.put(storedKey, { ...stored, stopped: true })
   await owner.dispose()
   owner = await openOwner()
   assert.equal(owner.status(dir).state, 'bound', '重新打开持久域仍保持绑定')
   assert.equal(await recall(), 0, '导入和重启不能恢复已撤销的来源')
   assert.equal((await owner.assisted.reserve(upgradedBudgetKey, message.data.id, 10, limits)).state, 'deferred')
+  const next = send(agent.session, '继续整理')
+  const resumed = await owner.assisted.reserve(upgradedBudgetKey, next.data.id, 10, limits)
+  assert.equal(resumed.state, 'reserved', resumed.reason)
+  const resumedBudget = owner.assisted.read(upgradedBudgetKey)
+  assert.equal(resumedBudget.stopped, false)
+  assert.equal(resumedBudget.attempts[0].reason, reason)
+  assert.equal(resumedBudget.attempts[0].tokens, 32769)
+  assert.equal(resumedBudget.attempts[0].elapsedMs, 120001)
   assert.equal(readFileSync(join(dir, 'data', 'SELF.src.md'), 'utf8'), 'USER SKELETON')
   assert.equal(readFileSync(join(dir, 'data', 'private.jsonl'), 'utf8'), 'PRIVATE LEDGER')
   assert.equal(readFileSync(join(dir, 'unknown.bin'), 'utf8'), 'CHANGED')

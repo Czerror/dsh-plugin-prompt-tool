@@ -4,7 +4,7 @@ import { actionMatches, ruleFrame } from './conditions/evaluation.ts'
 
 const access = ['none', 'delegated', 'global'] as const
 const learning = ['deny', 'candidate', 'allow'] as const
-const switches = ['overview', 'append', 'revise', 'consolidate', 'assist', 'autoAssist'] as const
+const switches = ['overview', 'append', 'revise', 'consolidate', 'assist'] as const
 export const permissionFields = [...switches, 'memory', 'evidence', 'learn'] as const
 
 type Permissions = Record<typeof switches[number], boolean> & {
@@ -43,7 +43,7 @@ export function soulPermissions(agent: Agent, moduleId: string): Permissions {
   const main = header?.origin !== 'subagent' && !header?.delegationDepth
   const result: Permissions = {
     overview: true, memory: main ? 'global' : 'delegated', evidence: main ? 'global' : 'delegated',
-    append: main, revise: main, consolidate: main, assist: main, autoAssist: main, learn: main ? 'allow' : 'deny',
+    append: main, revise: main, consolidate: main, assist: main, learn: main ? 'allow' : 'deny',
   }
   const rules = policies.get(agent.session)?.get(moduleId)
   if (!rules || evaluating.has(rules)) return result

@@ -19,6 +19,7 @@ import { supportsTurnLimit } from '../actions/registration.ts'
 import { instantiateCompiledRules, rebindConditions } from '../rule-spec.ts'
 import { bindResultTextDependencies } from '../result-text.ts'
 import { subagentParamsStatus } from '../subagent-params.ts'
+import { bindAuxiliaryDispatch } from '../auxiliary-dispatch.ts'
 import { bindSoulPermissions } from '../soul-permissions.ts'
 import { promotionSubscriptions } from '../../internal/promotion-subscriptions.ts'
 
@@ -151,6 +152,11 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         sourceModuleId: moduleId, ruleIndex, ruleActionIndex: action.actionIndex,
         actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }
       if (stages.includes('host-control')) { hostControls.collect(binding, entry); continue }
+      if (stages.includes('auxiliary-dispatch')) {
+        if (!options.agent) throw new TypeError('辅助模型派遣需要实际会话')
+        releases.push(bindAuxiliaryDispatch(options.agent, entry))
+        continue
+      }
       if (stages.includes('soul-permissions')) {
         if (!options.agent) throw new TypeError('Soul 权限需要实际会话')
         releases.push(bindSoulPermissions(options.agent, entry))

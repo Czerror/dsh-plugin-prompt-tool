@@ -54,7 +54,7 @@ function RuleLibrary({ t, meta, libraryOpen, libraryId, onCloseLibrary, disabled
   const branchLabel = t('rules.steps.branchLabel')
   const groups = useMemo(() => (['condition', 'action'] as const).map(kind => {
     const items: LibraryItem[] = (kind === 'condition' ? meta.predicates : meta.actions).map(entry => ({
-      kind, name: entry.kind, label: triggerLabel(t, entry.kind), example: entry.example,
+      kind, name: entry.kind, label: triggerLabel(t, entry.kind, kind), example: entry.example,
     }))
     if (kind === 'action' && meta.predicates.length) items.push({ kind: 'branch', name: 'branch', label: branchLabel })
     return { kind, items: items.map(item => ({ item, search: `${item.name} ${item.label}`.toLowerCase() })) }
@@ -123,7 +123,7 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : item.name === 'activity' || item.name === 'soul-permissions' ? actionSummary(t, { ...item.example, id: '', kind: item.name })
+    : ['activity', 'soul-permissions', 'auxiliary-dispatch'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
       : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
@@ -529,7 +529,7 @@ export function RuleStepsPanel(props: {
           {t(missingCondition ? 'rules.steps.elseRequiresCondition' : 'rules.steps.elseHint')}
         </p> : <FormField label={t('rules.steps.addActionType')}>
           <MenuSelect ariaLabel={t('rules.steps.addActionType')} value={selected?.kind ?? ''} disabled={disabled}
-            options={actions.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))} onChange={setAddActionKind} />
+            options={actions.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind, 'action') }))} onChange={setAddActionKind} />
         </FormField>}
         <Button className={css.stepAddSubmit} icon data-action-hint="" variant="primary" disabled={!canSubmit} onClick={create}
           aria-label={t(createElse ? 'rules.steps.addElse' : createBranch ? 'rules.steps.addBranch' : 'rules.addAction')}
@@ -687,7 +687,7 @@ export function RuleStepsPanel(props: {
             id={`${propertyId}-heading`} ref={propertyHeading} tabIndex={-1} data-overflow-hint={inspectorTitle}>
             {actionEditor?.entry && actionEditor.choices.length > 1
               ? <MenuSelect compact className={css.actionType} aria-describedby={`${propertyId}-heading`} ariaLabel={t('triggers.actionType')} value={actionEditor.action.kind}
-                disabled={disabled} options={actionEditor.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind) }))}
+                disabled={disabled} options={actionEditor.choices.map(item => ({ value: item.kind, label: triggerLabel(t, item.kind, 'action') }))}
                 onChange={kind => {
                   const next = actionEditor.choices.find(item => item.kind === kind)!
                   cleared(context.fields, actionEditor.fieldKey)

@@ -1,6 +1,7 @@
-import type { RuleAction, RuleBranch, RuleCondition, RuleNode } from '../../../shared/rules.ts'
+import { soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
+import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { permissionLabel, permissionOptions, triggerLabel } from './rule-labels.ts'
+import { permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
 import {
   AUDIENCE_LABEL_KEYS, LAYER_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, POSITION_LABEL_KEYS,
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
@@ -49,10 +50,18 @@ export function valueText(t: PromptToolTranslate, key: string, value: unknown): 
   if (typeof value === 'boolean') return value ? t('rules.steps.yes') : t('rules.steps.no')
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
+    if (key === 'activityId' && Object.hasOwn(BUILTIN_ACTIVITY_STATES, value)) return triggerLabel(t, value)
     const keys = VALUE_LABEL_KEYS[key]
     return keys === undefined ? value : translateLabel(t, keys, value)
   }
   if (Array.isArray(value)) return clipped(t, value.map(item => valueText(t, key, item)), t('rules.steps.listSeparator'))
+  if (key === 'activity') {
+    const { activityId, op = 'eq', value: threshold, ...filters } = asRecord(value)
+    if (typeof op === 'string' && typeof threshold === 'string') {
+      const comparison = [valueText(t, 'activityId', activityId), triggerOptionLabel(t, op), threshold].filter(Boolean).join(' ')
+      return [comparison, valueText(t, key, filters)].filter(Boolean).join(' · ')
+    }
+  }
   const entries = Object.entries(asRecord(value))
   if (entries.length === 0) return ''
   return clipped(t, entries.map(([field, item]) => `${triggerLabel(t, field)}=${valueText(t, field, item)}`), t('rules.steps.listSeparator'))
@@ -100,13 +109,14 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 }
 
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
+  if (action.kind === 'auxiliary-dispatch' && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')
     return [operation, action.name || action.activityId, action.label || action.state].filter(Boolean).join(' · ')
   }
   if (action.kind === 'soul-permissions') {
     const fields = Object.entries(permissionOptions).flatMap(([key, choices]) => {
-      const choice = choices.find(value => value === action[key])
+      const choice = choices.find(value => value === soulPermissionValue(action, key))
       return choice === undefined ? [] : [`${triggerLabel(t, key)}=${permissionLabel(t, choice)}`]
     })
     return clipped(t, fields, t('rules.steps.listSeparator'))

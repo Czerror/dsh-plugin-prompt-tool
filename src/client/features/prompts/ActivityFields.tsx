@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
-import type { RuleAction, RuleCondition, RuleNode } from '../../../shared/rules.ts'
+import { soulPermissionValue, type RuleAction, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { FormField } from '../../ui/FormField.tsx'
@@ -50,12 +50,15 @@ export function SoulPermissionFields(props: Props<RuleAction>): ReactNode {
   return <div className={css.fields}>
     <p className={ui.configFieldHint}>{t('activity.permissionHint')}</p>
     {Object.entries(permissionOptions).map(([key, choices]) => {
-      const current = value[key]
+      const current = soulPermissionValue(value, key)
       const options = [{ value: '', label: t('activity.unset') }, ...choices.map(item => ({
         value: String(item), label: permissionLabel(t, item),
       }))]
       return select(props, key, String(current ?? ''), options, next => {
-        patch(props, { [key]: choices.find(choice => String(choice) === next) })
+        patch(props, {
+          ...(key === 'assist' ? { autoAssist: undefined } : {}),
+          [key]: choices.find(choice => String(choice) === next),
+        })
       })
     })}
   </div>

@@ -220,7 +220,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   root.provide(SESSION_ACTIVITIES_SERVICE, activities)
   const { installPreStepCoordinator } = await import('../../src/runtime/pre-step-coordinator.ts')
   const coordinator = installPreStepCoordinator(root)
-  const observation = installSoulRuntime(root, host, id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : [], () => variables, () => owner)
+  const { installRuleActivities } = await import('../../src/runtime/rule-activities.ts')
+  const modulesOf = id => root.agents.get(id) && !excluded.has(id) ? ['alice'] : []
+  installRuleActivities(root, host.root, activities, modulesOf, () => variables)
+  const observation = installSoulRuntime(root, host, modulesOf, () => variables, () => owner)
   registerSoulLedgerTools(root, host, () => owner)
   registerManageSoulTool(root, host, observation, () => variables, () => owner)
   const { registerManageVariablesTool } = await import('../../src/runtime/manage-variables.ts')
@@ -1432,6 +1435,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await assert.doesNotReject(() => deliveryService.admit('alice', rewindHandle.agent), 'rewind 会话带 parentSession 不应被误判为缺少委派关系的子代理')
   assert.equal(owner.status(dir).binding.participants.findLast(row => row.sessionId === 'record-rewind-child')?.rootSessionId, 'record-rewind-child')
   rewindRuntime.dispose()
+  otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'resolve pending records' }], source: { kind: 'user' } }), 'next-turn', true)
+  await otherProject.agent.whenIdle()
+  await owner.observe(dir, otherProject.agent.session.id)
   await send(createUserMessage({ content: [{ type: 'text', text: 'later private parent input' }], source: { kind: 'user' } }))
   heldAuxiliary = true
   const stopMaterial = await call('panel-stop')
@@ -1463,6 +1469,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await waitFor(() => assert.equal(auxiliary.length, beforePanelRequest + 1))
   const pendingItem = assistedItem()
   assert.equal(pendingItem.stoppable, true)
+  assert.equal((await deliveryService.requestAssisted('alice', otherProject.agent)).state, 'deferred', '同一模块的其他会话不得并发发送同一批材料')
   assert.equal(await activities.stop(commandAgent.session.id, pendingItem.id), false)
   assert.equal(auxiliary.at(-1).signal.aborted, false)
   assert.equal(await activities.stop(agent.session.id, pendingItem.id), true)
@@ -1500,9 +1507,6 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal((await runLookup({ action: 'pending' }, 'manage_soul')).isError, true)
   } finally { hiddenBacklog.dispose() }
   assert.equal(backlogItem()?.state, 'backlog')
-  otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'resolve pending records' }], source: { kind: 'user' } }), 'next-turn', true)
-  await otherProject.agent.whenIdle()
-  await owner.observe(dir, otherProject.agent.session.id)
   const owed = await pending({}, otherProject.agent)
   const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'manage_soul', otherProject.agent)
   assert.equal(settled.publication.state, 'published')
@@ -1635,6 +1639,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.notEqual(after.entries[0]?.entryId, before.entries[0].entryId)
   const autoTurn = async (turn, pause = false) => {
     agent.session.append('turn/start', { turn })
+    agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'auto-' + turn }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     const saved = await call('auto-' + turn)
     assert.equal(saved.isError, false)
     if (pause) await manage({ action: 'disable' })
@@ -1657,6 +1662,18 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const automaticBaseline = auxiliary.length
   const autoDefinition = loadModuleDefinition(dir)
   commitModuleDefinition(autoDefinition, autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]'))
+  await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
+  const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
+  const dispatchRule = [{ moduleId: 'alice', rules: compileRules([{
+    id: 'organize-backlog',
+    if: { all: [
+      { scope: { audience: 'main', modelScope: 'pro' } },
+      { activity: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' } },
+      { variable: { scope: 'session', key: 'organize', value: 'yes' } },
+    ] },
+    then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize' }],
+  }], { moduleId: 'alice' }) }]
+  dispatch.replace(dispatchRule)
   const pausedEntry = await autoTurn(99, true)
   const pausedHistory = owner.status(dir).binding.histories
   const pendingLoads = evidenceLoads
@@ -1676,39 +1693,69 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   await owner.dispose()
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
   assert.equal(owner.status(dir, agent.session.id).continuity.enabled, false, '重新挂载不改变暂停选择')
+  dispatch.replace([])
   await manage({ action: 'enable' })
   await send(createUserMessage({ content: [{ type: 'text', text: 'RESUMED MATERIAL' }], source: { kind: 'user' } }))
   const gapSeq = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.id === gap.id).seq
   assert.equal(owner.status(dir).binding.histories.some(row => row.sessionId === agent.session.id && row.seqs.includes(gapSeq)), false, '恢复后不补采暂停期间的消息')
-  const noAuto = permissionsFor(agent, { autoAssist: false })
+  const beforeDispatch = assistedItem()?.id
+  await autoTurn(100)
+  assert.equal(assistedItem()?.id, beforeDispatch, '有写账但没有派遣规则时不启动自动整理')
+  await publish((await pending()).entries.map(row => row.entryId), '整理既有记录')
+  otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'older material' }], source: { kind: 'user' } }), 'next-turn', true)
+  await otherProject.agent.whenIdle()
+  const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'soul_ledger', otherProject.agent)).reference.entryId
+  dispatch.replace(dispatchRule)
+  const batch = [await autoTurn(101)]
+  assert.equal(assistedItem()?.id, beforeDispatch, '积压不足三条时不自动派遣')
+  const noAssist = permissionsFor(agent, { assist: false })
   try {
-    await autoTurn(100)
+    batch.push(await autoTurn(102))
+    assert.equal(assistedItem()?.id, beforeDispatch, '满足阈值时仍须获得自动整理授权')
     assert.equal(auxiliary.length, automaticBaseline)
-  } finally { noAuto.dispose() }
-  const onlyAuto = permissionsFor(agent, { assist: false, consolidate: false, autoAssist: true })
-  try {
     assert.equal((await assistTool('assist')).isError, true)
-    await autoTurn(101)
-    await waitFor(() => assert.equal(auxiliary.length, automaticBaseline + 1))
+  } finally { noAssist.dispose() }
+  const noDirect = permissionsFor(agent, { consolidate: false })
+  try {
+    await publish(batch, '直接整理仍受限', true)
+    agent.session.append('turn/start', { turn: 104 })
+    agent.session.append('turn/end', { turn: 104, reason: { kind: 'no-visible-output' } })
+    await owner.observe(dir, agent.session.id)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(assistedItem()?.id, beforeDispatch, '没有真实用户消息的回合不能消耗整理额度')
+    let attempted = false
+    evidenceObservation = id => {
+      if (id !== otherProject.agent.session.id) return
+      attempted = true
+      throw new Error('fixture unavailable history')
+    }
+    await send(createUserMessage({ content: [{ type: 'text', text: 'no new records' }], source: { kind: 'user' } }))
+    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
+    assert.ok(attempted)
+    assert.equal(auxiliary.length, automaticBaseline + 1)
+    assert.deepEqual(JSON.parse(auxiliary.at(-1).messages[0].content[0].text).materials.map(row => row.ref), batch)
     const route = ({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })
     assert.deepEqual([route(auxiliary[0]), route(auxiliary.at(-1))], [
       { ...dedicated.model, reasoningEffort: dedicated.reasoningEffort },
       { ...sharedModel.model, reasoningEffort: sharedModel.reasoningEffort },
     ])
-    await waitFor(() => assert.equal(assistedItem()?.state, 'published'))
-  } finally { onlyAuto.dispose() }
+  } finally { evidenceObservation = undefined; noDirect.dispose(); dispatch.dispose() }
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), [unavailableEntry])
+  await publish([unavailableEntry], '补齐恢复后的记录')
   await send(createUserMessage({ content: [{ type: 'text', text: 'verify selected evidence' }], source: { kind: 'user' } }))
   const selected = (await call('verify-selected')).value.reference
+  assert.deepEqual((await pending()).entries.map(row => row.entryId), [selected.entryId])
   replacedSeq = selected.seq
   replaceOnPrepare = true
   try {
-    await deliveryService.requestAssisted('alice', agent, new Set([selected.operation]))
+    assert.equal((await assistTool('assist')).isError, false, '关闭派遣规则后仍可手动整理')
     await waitFor(() => assert.ok(['cancelled', 'failed'].includes(assistedItem()?.state)))
     assert.ok(replaceEvidence)
     assert.equal(auxiliary.length, automaticBaseline + 1, '准备路由期间原文被替换时不得向模型发送材料')
   } finally { replaceOnPrepare = false; replaceEvidence = false }
 
   await send(createUserMessage({ content: [{ type: 'text', text: 'unload assisted job' }], source: { kind: 'user' } }))
+  assert.equal((await call('unload-pending')).isError, false)
   const { createSoulAssisted } = await import('../../src/runtime/soul-assisted.ts')
   let organizer, stateAtCleanup
   const plugin = await root.plugin({ inject: ['agents', 'llm'], apply(ctx) {

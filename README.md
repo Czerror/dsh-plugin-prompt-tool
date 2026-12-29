@@ -52,6 +52,10 @@ dsh --profile web
 
 「Soul 辅助整理」默认使用「设置 → 模型」中的辅助模型和推理等级。可在插件设置中单独指定。手动和自动整理都会将获授权的账本条目及关联原文发送给所选模型的提供方，可能与主会话不同。
 
+内置 Soul 的「自动整理积压材料」规则在主会话的用户回合正常结束时读取「Soul 待整理」条数。默认满 3 条时优先整理最早的可用记录，每个用户回合手动与自动合计最多一批。剩余不足 3 条可等新记录或手动整理。会话不再按累计耗时和词元数停用整理，长会话可能产生更多模型费用。
+
+在规则面板调整「读取会话面板」条件，或停用该规则以仅保留手动整理。已有模块不会被覆盖，可添加「辅助模型派遣」动作并选择「Soul 辅助整理」。手动与自动整理都遵守「辅助整理」权限和记录暂停状态。
+
 [数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
 ## English
@@ -68,6 +72,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Resolve local open items first. Enabling a Soul module with **Memory ledger** in a main session authorizes recording and sharing memory across projects and sessions. Original sources require separate permission. If an upgrade left the module enabled without recording permission, turn it off and back on.
 - Pause or resume recording under **Configure capabilities → Memory ledger**. Authorized memory stays available while paused. Re-enabling the module keeps recording paused. Resuming skips messages sent during the pause.
 - **Soul assisted consolidation** uses the auxiliary model and reasoning effort in **Settings → Models** by default. You can override them in the plugin settings. Manual and automatic consolidation send authorized ledger entries and related source material to the selected provider, which may differ from the main conversation’s provider.
+- The built-in **Soul** rule checks the pending count at the end of a completed main user turn. At three or more entries, it processes older eligible records first. Manual and automatic requests share one batch per user turn. Change the count in the rule panel or disable the rule for manual-only operation. Existing modules can add **Soul assisted consolidation** as an auxiliary dispatch action. Session-wide time and token caps no longer block later turns, so long sessions may incur additional costs.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

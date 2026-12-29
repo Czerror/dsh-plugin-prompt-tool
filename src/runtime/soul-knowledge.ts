@@ -32,12 +32,15 @@ const KNOWLEDGE_PAGE_SIZE = 1000
 type OpenSessionId = Parameters<SessionDataService['open']>[0]
 type LogOffset = NonNullable<Parameters<ReadonlySessionData['readEvents']>[0]>
 
-export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal): Promise<RetrievalSession | undefined> {
+export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal, userSeqs?: ReadonlySet<number>): Promise<RetrievalSession | undefined> {
   signal?.throwIfAborted()
+  if (userSeqs?.size === 0) return { id, snapshotEvents: () => [] }
   const live = (ctx.get('sessions') as { get(id: string): RetrievalSession | undefined } | undefined)?.get(id)
   if (live) return live
   const sessionData = ctx.get('sessionData')
   if (!sessionData) throw new Error('历史会话持久服务不可用')
+  if (userSeqs && userSeqs.size > MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
+  const seqs = userSeqs && [...userSeqs].sort((a, b) => a - b)
   const data = await sessionData.open(
     id as OpenSessionId,
     signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
@@ -49,23 +52,30 @@ export async function loadKnowledgeSession(ctx: Context, id: string, signal?: Ab
   })
   if (!data) return undefined
   try {
-    if (data.seq > MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
+    const count = seqs?.length ?? data.seq
+    if (count > MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
+    if (seqs?.some(seq => !Number.isSafeInteger(seq) || seq < 0 || seq >= data.seq)) throw new Error('授权原始事件缺失')
     const events: RetrievalEvent[] = []
     let bytes = 2
-    let offset = 0
-    while (offset < data.seq) {
+    while (events.length < count) {
       signal?.throwIfAborted()
-      const end = Math.min(offset + KNOWLEDGE_PAGE_SIZE, data.seq)
-      const page = await data.readEvents(offset as LogOffset, end as LogOffset)
+      const offset = seqs?.[events.length] ?? events.length
+      let size = Math.min(KNOWLEDGE_PAGE_SIZE, count - events.length)
+      if (seqs) {
+        size = 1
+        while (size < KNOWLEDGE_PAGE_SIZE && seqs[events.length + size] === offset + size) size++
+      }
+      const page = await data.readEvents(offset as LogOffset, (offset + size) as LogOffset)
       signal?.throwIfAborted()
+      if (seqs && page.length !== size) throw new Error('授权原始事件缺失')
       if (page.length === 0) break
       for (const event of page) {
+        if (seqs && (event.seq !== seqs[events.length] || event.type !== 'user/message')) throw new Error('授权原始事件已变化')
         if (events.length >= MAX_KNOWLEDGE_EVENTS) throw new Error('授权会话超出检索预算')
         bytes += Buffer.byteLength(JSON.stringify(event)) + (events.length > 0 ? 1 : 0)
         if (bytes > MAX_KNOWLEDGE_BYTES) throw new Error('授权会话超出检索预算')
         events.push(event as unknown as RetrievalEvent)
       }
-      offset += page.length
     }
     return { id, snapshotEvents: () => events }
   } finally {

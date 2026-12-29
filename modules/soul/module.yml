@@ -38,8 +38,6 @@ capabilities:
       assistedInputTarget: 4096
       assistedOutputTokens: 1024
       assistedTimeoutMs: 20000
-      assistedSessionTokens: 32768
-      assistedSessionMs: 120000
       assistedBacklogTurns: 3
       pressureThresholds:
         - 0.45
@@ -380,6 +378,22 @@ rules:
               scanDepth: 6
               selective: false
 
+  - id: soul-auto-organize
+    name: 自动整理积压材料
+    enabled: true
+    if:
+      all:
+        - scope:
+            audience: main
+        - activity:
+            activityId: soul-overview
+            state: pending
+            op: gte
+            value: '3'
+    then:
+      - id: organize
+        kind: auxiliary-dispatch
+        task: soul-continuity-organize
   - id: soul-post-compaction
     name: 压缩后指针纪律
     enabled: true

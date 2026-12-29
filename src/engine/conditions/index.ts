@@ -68,7 +68,7 @@ export const CONDITIONS = indexDefinitions<ConditionDefinition>('规则条件', 
   soul: { factory: createSoulPredicate, fields: ['pending'], example: { pending: true }, dependencies: ['soulReminder', 'moduleId'] },
   tool: { factory: createToolPredicate, fields: ['name'], example: { name: 'tool_name' }, dependencies: ['ctx'] },
   activity: { factory: createActivityPredicate, fields: ['moduleId', 'activityId', 'state', 'status', 'match', 'op', 'value'],
-    example: { activityId: 'soul-assisted', state: 'backlog' }, defaults: { match: 'any' },
+    example: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' }, defaults: { match: 'any' },
     options: { status: activityStatuses, match: ['any', 'all', 'none'], op: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte'] },
     dependencies: ['ctx', 'moduleId'] },
 }))

@@ -11,7 +11,7 @@ import { ledgerVersion, readSoulLedgerProjection } from './soul-ledger.ts'
 import { pendingPage, recallMemory, type RecallRequest } from './soul-recall.ts'
 import { isProtectedDataPath, isRetiredMemoryPath } from './capability-resources.ts'
 import { openAssistedBudget } from './soul-assisted-budget.ts'
-import { createSoulEvidence, type SoulAccess } from './soul-evidence.ts'
+import { createSoulEvidence, type LoadSoulSession, type SoulAccess } from './soul-evidence.ts'
 import { installModulePackage } from './module-package.ts'
 import { runModuleDataImport, type ModuleDataImportRequest } from './module-data-import.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
@@ -23,7 +23,10 @@ import { availableSources, consolidationPlan, latestHumanInput, learningEvidence
 import { assertRoot, ensureMemoryRoot, identity, memoryRoot, moduleStamp } from './soul-root.ts'
 
 interface MemoryScope { directory: string; sessionId: string; permissions?: SoulAccess; onUnavailable?: () => void }
-interface EvidenceScope extends MemoryScope { search?: boolean; reference?: boolean; sessionIds?: readonly string[] }
+interface EvidenceScope extends MemoryScope {
+  search?: boolean; reference?: boolean; sessionIds?: readonly string[]
+  recordRefs?: readonly string[]; candidates?: boolean
+}
 function continuityStatus(value: ContinuityState) {
   const enabled = value.continuity?.enabled === true
   const guidance = enabled ? '正在记录。'
@@ -69,7 +72,7 @@ export interface SoulKnowledgeOwner {
 }
 export interface ContinuitySource { sourceId: string; sessionId: string; seq: number; time: number; version: string; operation: string; rootSessionId: string; rootMessageId?: string }
 
-export async function openSoulKnowledge(facility: DomainFacility, loadSession?: LoadRetrievalSession, warn?: (message: string) => void): Promise<SoulKnowledgeOwner> {
+export async function openSoulKnowledge(facility: DomainFacility, loadSession?: LoadSoulSession, warn?: (message: string) => void): Promise<SoulKnowledgeOwner> {
   const assisted = await openAssistedBudget(facility)
   const changeListeners = new Set<() => void>()
   const overviewListeners = new Set<() => void>()
@@ -406,7 +409,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
     async withEvidence(scopes, signal, callback) {
       assertActive(); signal?.throwIfAborted()
       const selections = []
-      for (const { directory, sessionId, sessionIds: requested, permissions, search, reference, onUnavailable } of scopes) {
+      for (const { directory, sessionId, sessionIds: requested, permissions, search, reference, recordRefs, candidates, onUnavailable } of scopes) {
         if (!sessionId) throw new Error('证据操作缺少真实会话')
         let value: Binding, access: ReturnType<typeof accessFor>
         try {
@@ -421,10 +424,14 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
         }
         const sessionIds = requested && new Set(requested)
         const live = [sessionId, access.participant?.rootSessionId ?? sessionId].filter(id => !sessionIds || sessionIds.has(id))
-        const histories = access.histories(sessionIds)
+        const refs = recordRefs && new Set(recordRefs)
+        const records = refs && value.records?.filter(row => refs.has(row.entryId))
+        const recordSources = records?.length && records.length === refs?.size ? new Set(records.map(row => row.sourceId)) : undefined
         const roots = search && new Set(value.publications?.flatMap(row => row.roots))
+        const histories = access.histories(sessionIds).filter(row =>
+          (!recordSources || recordSources.has(row.id)) && (!roots || !row.automatic || access.local(row) || roots.has(row.id)))
         selections.push({ key: JSON.stringify([key(directory), sessionId]), sessionId, sessionIds, permissions, search, reference,
-          histories: roots ? histories.filter(row => !row.automatic || access.local(row) || roots.has(row.id)) : histories, live })
+          histories, live, recordSources, candidates })
       }
       return evidence.run(selections, signal, () => { signal?.throwIfAborted(); return callback(evidence.verify) })
     },
@@ -452,7 +459,7 @@ export async function openSoulKnowledge(facility: DomainFacility, loadSession?: 
       signal.throwIfAborted(); assertAuthorized?.()
       if (typeof request.text !== 'string' || !request.text.trim() || Buffer.byteLength(request.text) > 1024 * 1024 || !Array.isArray(request.refs) || !request.refs.length || request.refs.length > 200 || request.refs.some(ref => typeof ref !== 'string' || ref.length > 256) || typeof request.expectedRevision !== 'string') throw new Error('整理正文或引用非法、缺失或超限')
       const selection = await queue.run(key(directory), () => writingScope(directory, sessionId, request.refs))
-      return owner.withEvidence([{ ...selection, permissions }], signal, async () => {
+      return owner.withEvidence([{ ...selection, permissions, recordRefs: request.refs }], signal, async () => {
         signal.throwIfAborted(); assertAuthorized?.()
         const value = readBinding(directory), view = memoryView(directory, sessionId), access = view.sources()
         const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, request.text, request.refs]))
