@@ -766,6 +766,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(partial.value.persisted, true)
   assert.equal(partial.value.derived.state, 'failed')
   assert.deepEqual((await owner.withEvidence([{ directory: dir, sessionId: agent.session.id }], undefined, () => owner.recording(dir, agent.session.id))), { persisted: 4, pending: 3, derivedFailed: 1 })
+  await send(createUserMessage({ content: [{ type: 'text', text: 'resume registration' }], source: { kind: 'user' } }))
+  assert.deepEqual(await owner.withMemory([{ directory: dir, sessionId: agent.session.id }], signal, failedCounts),
+    { persisted: 4, pending: 4, derivedFailed: 0 }, '同源后续写入的登记失败也须在下一次观察时恢复')
   await owner.dispose()
   const beforeReopenLoads = evidenceLoads
   owner = await openSoulKnowledge(facility, loadKnowledgeSession)
@@ -1587,6 +1590,11 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   try {
     const appended = await runLookup({ action: 'append', type: 'fact', text: '继续委派任务' }, 'soul_ledger', resumedChild)
     assert.equal(appended.isError, false, '重新启用后子任务仍可按重新核实的权限写入')
+    const latestInput = resumedChild.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '新的委派输入' }], source: { kind: 'agent-message' } }), { surfaceOp: 'append' })
+    await deliveryService.admit('alice', resumedChild)
+    await deliveryService.attached('alice', resumedChild, resumedChild.session.seq - 1)
+    const continued = await lookup({ action: 'append', type: 'fact', text: '重挂后继续' }, 'soul_ledger', resumedChild)
+    assert.equal(continued.reference.seq, latestInput.seq, '重挂不得将新任务关联到上一条已登记的原文')
     assert.equal((await runLookup(lateEntryQuery, 'soul_ledger', resumedChild)).isError, true)
     assert.equal((await runLookup(lateEntrySource, 'open_reference', resumedChild)).isError, true)
   } finally { rejoin.dispose() }
