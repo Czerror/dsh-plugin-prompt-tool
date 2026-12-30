@@ -2,14 +2,13 @@ import { revisionOf as digest } from '../host/module-write.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SoulSelfParts } from '../host/soul-self.ts'
 import { SOUL_CONTEXT_RESET, soulContributionTag } from '../host/soul-self.ts'
-import { eventMessage } from '../engine/delivery.ts'
 
 interface SoulDeliverySource {
   kind: string
   moduleId: string
   sessionId: string
   actionId: string
-  soulDelivery: { version: 1; sessionId: string; audience: string; form: 'baseline' | 'update'; digest: string; previous?: string; parts: Record<string, string>; textDigest: string }
+  soulDelivery: { version: 1; audience: string; form: 'baseline' | 'update'; digest: string; previous?: string; parts: Record<string, string>; textDigest: string }
 }
 export function deliverySource(value: unknown): SoulDeliverySource | undefined {
   if (!value || typeof value !== 'object') return
@@ -18,7 +17,7 @@ export function deliverySource(value: unknown): SoulDeliverySource | undefined {
   const stamp = delivery as Record<string, unknown>
   if (typeof source.kind === 'string' && source.kind.startsWith('plugin:') && source.kind === `plugin:${source.plugin}` && typeof source.moduleId === 'string'
     && typeof source.sessionId === 'string' && typeof source.actionId === 'string' && stamp.version === 1
-    && stamp.sessionId === source.sessionId && typeof stamp.audience === 'string'
+    && (!('sessionId' in stamp) || stamp.sessionId === source.sessionId) && typeof stamp.audience === 'string'
     && (stamp.form === 'baseline' || stamp.form === 'update') && typeof stamp.digest === 'string' && /^[a-f0-9]{64}$/.test(stamp.digest)
     && typeof stamp.textDigest === 'string' && /^[a-f0-9]{64}$/.test(stamp.textDigest)
     && stamp.parts !== null && typeof stamp.parts === 'object' && !Array.isArray(stamp.parts)
@@ -34,59 +33,62 @@ export function messageText(value: unknown): string | undefined {
 
 const summarize = (mapping: Record<string, string>) => digest(JSON.stringify(Object.entries(mapping).sort(([a], [b]) => a.localeCompare(b))))
 
+type Session = Agent['session']
+type Delivery = SoulDeliverySource['soulDelivery']
+
 export function createSoulDelivery() {
-  const deliveryIndexes = new WeakMap<Agent['session'], { surface: unknown; replace: unknown; content: unknown; length: Agent['session']['seq'] | undefined; nodes: number; chains: Map<string, SoulDeliverySource['soulDelivery']> }>()
-  return (agent: Agent, id: string, audience: string) => {
-    const session = agent.session, surface = session.surface
-    const reliable = Number.isSafeInteger(surface?.replaceGeneration) && Number.isSafeInteger(surface?.contentGeneration)
-    let index = deliveryIndexes.get(session)
-    if (!reliable || !index || index.surface !== surface || index.replace !== surface.replaceGeneration
-      || index.content !== surface.contentGeneration || (index.length !== undefined && index.length > session.seq) || index.nodes > surface.nodes.length) {
-      index = { surface, replace: surface?.replaceGeneration, content: surface?.contentGeneration, length: undefined, nodes: 0, chains: new Map() }
-      deliveryIndexes.set(session, index)
-    }
-    const events = index.length === session.seq ? [] : session.snapshotEvents(index.length)
-    const visible = new Set(surface?.nodes.slice(index.nodes))
-    for (const event of events) {
-      if (event.type !== 'user/message' || event.seq < (session.inheritedEventCount ?? 0) || (surface && !visible.has(event.seq))) continue
-      const raw = deliverySource(eventMessage(event)?.source)
+  const cursors = new WeakMap<Session, { generation: number; end: Session['seq']; nodes: number; chains: Map<string, Delivery> }>()
+  return async function accepted(session: Session, id: string, audience: string, signal?: AbortSignal): Promise<Delivery | undefined> {
+    const { surface, seq: end } = session
+    const generation = surface.contentGeneration
+    const prior = cursors.get(session)
+    const cursor = prior?.generation === generation ? prior : undefined
+    const key = JSON.stringify([id, audience])
+    if (cursor?.end === end) return cursor.chains.get(key)
+    const start = cursor?.end ?? session.inheritedEventCount
+    const events = await session.readEvents(start, end)
+    signal?.throwIfAborted()
+    if (session.seq !== end) return accepted(session, id, audience, signal)
+    const nodes = surface.nodes
+    const chains = new Map(cursor?.chains)
+    for (let i = cursor?.nodes ?? 0; i < nodes.length; i++) {
+      const seq = nodes[i]!
+      if (!session.isOwnSeq(seq)) continue
+      const event = events[seq - start]
+      if (event?.type !== 'user/message') continue
+      const raw = deliverySource(event.data.source)
       if (!raw || raw.sessionId !== session.id) continue
       const message = session.deriveEventMessage(event)
       const source = deliverySource(message?.source)
       if (!source || source.sessionId !== session.id || source.kind !== raw.kind || source.moduleId !== raw.moduleId
         || source.actionId !== raw.actionId || source.soulDelivery.audience !== raw.soulDelivery.audience) continue
-      const stamp = source.soulDelivery, key = JSON.stringify([source.moduleId, stamp.audience])
+      const stamp = source.soulDelivery, chain = JSON.stringify([source.moduleId, stamp.audience])
       const body = messageText(message)
-      const summary = summarize(stamp.parts)
-      if (body === undefined || digest(body) !== stamp.textDigest || summary !== stamp.digest) { index.chains.delete(key); continue }
-      if (stamp.form === 'baseline' || index.chains.get(key)?.digest === stamp.previous) index.chains.set(key, stamp)
-      else index.chains.delete(key)
+      if (body === undefined || digest(body) !== stamp.textDigest || summarize(stamp.parts) !== stamp.digest
+        || (stamp.form === 'update' && chains.get(chain)?.digest !== stamp.previous)) chains.delete(chain)
+      else chains.set(chain, stamp)
     }
-    index.length = session.seq
-    index.nodes = surface?.nodes.length ?? 0
-    return index.chains.get(JSON.stringify([id, audience]))
+    cursors.set(session, { generation, end, nodes: nodes.length, chains })
+    return chains.get(key)
   }
 }
 
-export function proposeSoulDelivery(parts: SoulSelfParts, previous: SoulDeliverySource['soulDelivery'] | undefined, sessionId: string, audience: string, budget: number, waterKnown: boolean) {
+export function proposeSoulDelivery(parts: SoulSelfParts, previous: Delivery | undefined, audience: string, budget: number) {
   const entries = [['identity', parts.identity], ...parts.learning.map(row => [row.id, row.text]), ...parts.facts.map(row => [row.id, row.text])] as Array<[string, string]>
   const current = Object.fromEntries(entries.map(([key, text]) => [key, digest(text)]))
-  if (!waterKnown && previous?.parts['pressure:warning']) current['pressure:warning'] = previous.parts['pressure:warning']
-  let summary = summarize(current)
+  const summary = summarize(current)
   if (previous?.digest === summary) return null
   let form: 'baseline' | 'update' = previous ? 'update' : 'baseline'
   if (previous && ('omission:budget' in previous.parts || 'omission:budget' in current)) form = 'baseline'
   const changes = entries.filter(([key]) => previous?.parts[key] !== current[key]).map(([, text]) => text)
-  for (const key of Object.keys(previous?.parts ?? {})) if (!(key in current)) changes.push(key === 'pressure:warning'
-    ? '此前水位警告解除。' : `[贡献 ${soulContributionTag(key)}] 已失效，不再依据。`)
+  for (const key of Object.keys(previous?.parts ?? {})) {
+    if (key !== 'pressure:warning' && !(key in current)) changes.push(`[贡献 ${soulContributionTag(key)}] 已失效，不再依据。`)
+  }
+  if (!changes.length) return null
   let text = form === 'baseline' ? [SOUL_CONTEXT_RESET, ...entries.map(([, text]) => text)].filter(Boolean).join('\n') : changes.join('\n')
   if (Buffer.byteLength(text) > budget) {
     form = 'baseline'
     text = [SOUL_CONTEXT_RESET, ...entries.map(([, text]) => text)].filter(Boolean).join('\n')
   }
-  if (form === 'baseline' && !waterKnown) {
-    delete current['pressure:warning']
-    summary = summarize(current)
-  }
-  return { text, source: { soulDelivery: { version: 1 as const, sessionId, audience, form, digest: summary, parts: current, textDigest: digest(text), ...(form === 'update' ? { previous: previous!.digest } : {}) } } }
+  return { text, source: { soulDelivery: { version: 1 as const, audience, form, digest: summary, parts: current, textDigest: digest(text), ...(form === 'update' ? { previous: previous!.digest } : {}) } } }
 }
