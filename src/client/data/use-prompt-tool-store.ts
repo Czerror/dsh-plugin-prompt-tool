@@ -350,6 +350,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     if (resuming) {
       if (!resuming() || !visible() || !api.isConnected()) return false
       if (commandPending || !deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      if (commandPending) paramEditor.invalidateModules(openEditors)
       commandPending = false
       // Multiple surfaces can display the same draft; only one mounted view needs to read it.
       for (const views of openEditors.values()) views.values().next().value?.()
@@ -459,7 +460,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     commandExecuted() {
       if (!hasLoaded && !loadInFlight) return
       commandPending = true
-      paramEditor.invalidateModules(openEditors)
       refreshAfterCommand()
     },
     connectionReset() {

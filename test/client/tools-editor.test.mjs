@@ -116,7 +116,6 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   const tick = () => new Promise(resolve => setImmediate(resolve))
   const close = store.openParams('clean')
   await tick()
-  close()
   assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'clean', overrides: { gitBashEnabled: false } }, 'clean')).ok)
   store.setModuleParam(id, 'gitBashExecutable', 'draft')
   const enabled = () => owner.getSnapshot().meta.modules.find(item => item.id === id).enabled === true
@@ -144,6 +143,7 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   await tick()
   assert.equal(enabled(), initial)
   emit()
+  close()
   await context.waitFor(() => assert.equal(enabled(), !initial))
   release.resolve()
   await tick()
