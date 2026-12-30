@@ -348,25 +348,28 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
     },
     admit: (id: string, agent: Agent, seq?: number) => admit(id, agent, seq),
     assertParticipating: source,
-    renderChanges: (id: string, agent: Agent, signal?: AbortSignal, persona = '') => withMemory([id], agent, signal, () => {
-      const dir = source(id, agent, signal), budget = readSelfBudget(dir)
+    async renderChanges(id: string, agent: Agent, signal?: AbortSignal, persona = '') {
+      const dir = source(id, agent, signal)
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
-      const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
-      const facts: Array<{ id: string; text: string }> = []
-      const state = readSoulState(dir, agent.session.id, sessionOwner())
-      if (state.mark && soulPermissions(agent, id).memory !== 'none') facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
-      const water = pressure(dir, agent)
-      if (water.state === 'known' && water.level !== 'normal') facts.push({ id: 'pressure:warning', text: `- 上下文水位：${water.guidance}` })
-      const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, persona, signal))
-      const proposal = proposeSoulDelivery(parts, acceptedDelivery(agent, id, audience), agent.session.id, audience, budget, water.state === 'known')
-      if (!proposal) return null
-      const { text } = proposal
-      source(id, agent, signal)
-      const key = keyOf(id, agent)
-      if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
-      rendered.set(key, { at: new Date().toISOString(), candidates: [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16), sessionId: agent.session.id })
-      return proposal
-    }),
+      const previous = await acceptedDelivery(agent.session, id, audience, signal)
+      return withMemory([id], agent, signal, () => {
+        if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
+        const budget = readSelfBudget(dir)
+        const learning = confirmedLearning(dir, agent).map(row => ({ id: `learning:${row.id}`, text: `- ${row.text}` }))
+        const facts: Array<{ id: string; text: string }> = []
+        const state = readSoulState(dir, agent.session.id, sessionOwner())
+        if (state.mark && soulPermissions(agent, id).memory !== 'none') facts.push({ id: 'mark:session', text: `- 显式状态：${state.mark.text}` })
+        const parts = deriveSoulSelfParts(dir, agent, budget, learning, facts, selfTemplate(dir, id, agent, persona, signal))
+        const proposal = proposeSoulDelivery(parts, previous, audience, budget)
+        if (!proposal) return null
+        const { text } = proposal
+        source(id, agent, signal)
+        const key = keyOf(id, agent)
+        if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
+        rendered.set(key, { at: new Date().toISOString(), candidates: [...(rendered.get(key)?.candidates ?? []), digest(text)].slice(-16), sessionId: agent.session.id })
+        return proposal
+      })
+    },
     committed: (id: string, agent: Agent) => {
       source(id, agent)
       retrieval.invalidateModule(id)
@@ -378,16 +381,12 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       return withMemory([id], agent, signal, () => {
         if (source(id, agent, signal) !== dir) throw new Error('SELF来源发生变化')
         const state = readSoulState(dir, agent.session.id, sessionOwner())
-        const water = pressure(dir, agent)
         const permissions = soulPermissions(agent, id)
         const assistedState = permissions.overview ? assisted.status(id, agent) : {}
         const learning = confirmedLearning(dir, agent).map(row => ({ text: `- ${row.text}`, protected: true }))
         const text = renderSoulSelf(dir, agent, signal, budget, undefined, [
           ...(permissions.memory === 'none' ? [] : [`- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`]),
           ...(typeof assistedState.notice === 'string' ? [`- 整理提示：${assistedState.notice}`] : []),
-          ...(water.state === 'disabled' ? [] : [water.state === 'known'
-            ? `- 上下文水位：${water.guidance}。此为提示，不自动压缩。`
-            : `- 上下文水位：未知；${water.reason}`]),
         ], selfTemplate(dir, id, agent, persona, signal), learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
