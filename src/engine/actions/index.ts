@@ -4,9 +4,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
 import { createWarnOnce, keepDisposer } from '../shared.ts'
 import { labelOf } from './shared.ts'
+import { createTurnBudget } from '../execution/turn-limits.ts'
 import { eventLimit } from './runtime-event.ts'
 import { ACTION_KINDS, ACTIONS } from './catalog.ts'
-import { actionSupportsWhen, actionExecutionPoint, createTurnBudget, withWhen, channelBinder, supportsTurnLimit } from './registration.ts'
+import { actionSupportsWhen, actionExecutionPoint, withWhen, channelBinder, supportsTurnLimit } from './registration.ts'
 
 interface ActionOptions {
   plugin?: string
@@ -14,7 +15,7 @@ interface ActionOptions {
   on?: BindChannel
   when?: Parameters<typeof withWhen>[1]
   prepend?: boolean
-  budget?: Pick<NonNullable<ReturnType<typeof createTurnBudget>>, 'take'>
+  budget?: ReturnType<typeof createTurnBudget>
   promptConfigOptions?: PromptConfigCompileOptions
   sectionOwner?: string[]
   warnOnce?: WarnOnce
@@ -58,15 +59,14 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
     if (action.maxPerTurn !== undefined && max === undefined) {
       warnOnce(`${plugin}: ${kind} 动作 ${labelOf(action)} 不适用 maxPerTurn，已忽略该字段，策略在整轮内持续生效`)
     }
-    const standaloneBudget = options.budget === undefined ? createTurnBudget(max) : undefined
-    const budget = options.budget ?? standaloneBudget
+    const budget = options.budget ?? (max === undefined ? undefined : createTurnBudget(ctx, max))
     const disposers: Array<() => void> = []
     const collect = (disposer: unknown) => { if (typeof disposer === 'function') disposers.push(disposer as () => void) }
     const missHandlers: Array<(frame: Miss) => void> = []
     const onMiss = (callback: (frame: Miss) => void) => { if (typeof callback === 'function') missHandlers.push(callback) }
     const missAll = (...args: [Miss]) => { for (const callback of missHandlers) { try { callback(...args) } catch {} } }
     const on = withWhen(options.on ?? channelBinder(ctx, kind, plugin, options.prepend === true, options.agent), options.when, warnOnce, phase, missAll)
-    const take = (subject: unknown) => budget?.take(subject) ?? true
+    const take = budget?.take ?? (() => true)
     const dispose = () => {
       for (const release of disposers.splice(0)) {
         try {
@@ -76,7 +76,6 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
       }
     }
     try {
-      if (standaloneBudget !== undefined) collect(ctx.on('session/event', (session, event) => standaloneBudget.observe(session, event)))
       bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent })
       if (options.on === undefined) keepDisposer(ctx, dispose, `${plugin}: action ${labelOf(action)}`)
     } catch (error) { dispose(); throw error }

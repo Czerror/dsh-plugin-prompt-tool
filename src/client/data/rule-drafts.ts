@@ -337,6 +337,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     if (draft.pending) return force ? reconcile(true) : false
     if (!deps.isCurrent() || draft.busy !== undefined) return false
     if (draft.loaded && !force) return true
+    if (draft.retry === 'read' && !draft.retrySave && !draft.remote) clearFailure()
     const sequence = beginLatest(draft)
     draft.busy = 'read'; deps.changed()
     const readFailed = (message: string, code?: string): false => {

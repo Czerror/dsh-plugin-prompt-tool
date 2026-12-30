@@ -67,7 +67,9 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
   const endActions = injectionConfig && (props.value.layer ?? props.defaults?.layer) === 'subagent-end'
     ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
   const eventAction = props.fieldOptions?.action?.includes('observe')
-  const values = Object.entries({ ...(endActions ? { params: {} } : {}), ...props.defaults, ...props.value }).filter(([key]) => !props.omit?.includes(key))
+  const fields = { ...props.defaults, ...props.value }
+  if (endActions) fields.params ??= {}
+  const values = Object.entries(fields).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
     if (props.value.kind === 'tool-result' && props.value.action === 'edit-text' && key === 'text') return null
     const readLimitField = props.hostCapability === 'file-read-limits' && ['maxLineLength', 'maxBytes', 'limit'].includes(key)

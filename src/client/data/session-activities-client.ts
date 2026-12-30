@@ -4,6 +4,7 @@ import type {
   SessionPanelActivityItemAction,
   SessionPanelActivityItemDetails,
 } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import { isClientHook, type ClientHook } from '../../shared/client-hooks.ts'
 import { SETTINGS_BRIDGE_PREFIX } from '../../shared/bridge-contract.ts'
 import {
   SESSION_ACTIVITIES_STREAM_PATH,
@@ -23,6 +24,7 @@ interface SessionActivityEventSourceLike {
 }
 
 interface SessionActivitiesClientOptions {
+  readonly onClientHooks?: (hooks: readonly ClientHook[]) => void
   readonly baseUrl?: string
   readonly createEventSource?: (url: string) => SessionActivityEventSourceLike
   readonly stopItem: (sessionId: string, itemId: string) => Promise<boolean>
@@ -107,6 +109,7 @@ export function createSessionActivitiesClient(
 
   const sessions = new Map<string, SessionStreamEntry>()
   let disposed = false
+  const first = () => sessions.values().next().value
 
   const closeConnection = (entry: SessionStreamEntry): void => {
     if (entry.reconnectTimer !== undefined) {
@@ -198,13 +201,12 @@ export function createSessionActivitiesClient(
   }
 
   const scheduleReconnect = (entry: SessionStreamEntry): void => {
-    if (disposed || entry.listeners.size === 0 || entry.reconnectTimer !== undefined) return
+    if (disposed || sessions.get(entry.sessionId) !== entry || entry.reconnectTimer !== undefined) return
     if (entry.retries >= maxRetries) return
     const delay = Math.min(maxDelayMs, baseDelayMs * (2 ** entry.retries))
     entry.retries += 1
     const timer = setTimeout(() => {
       entry.reconnectTimer = undefined
-      if (disposed || entry.listeners.size === 0) return
       connect(entry)
     }, delay)
     const unref = (timer as unknown as { unref?: () => void }).unref
@@ -213,9 +215,13 @@ export function createSessionActivitiesClient(
   }
 
   const connect = (entry: SessionStreamEntry): void => {
-    if (disposed || entry.listeners.size === 0) return
+    if (disposed || sessions.get(entry.sessionId) !== entry) return
     closeConnection(entry)
-    const streamUrl = `${baseUrl}${SETTINGS_BRIDGE_PREFIX}${SESSION_ACTIVITIES_STREAM_PATH}?sessionId=${encodeURIComponent(entry.sessionId)}`
+    const hooks = entry === first() ? options.onClientHooks : undefined
+    const query = new URLSearchParams()
+    if (entry.sessionId) query.set('sessionId', entry.sessionId)
+    if (hooks) query.set('hooks', '1')
+    const streamUrl = `${baseUrl}${SETTINGS_BRIDGE_PREFIX}${SESSION_ACTIVITIES_STREAM_PATH}?${query}`
     const source = createEventSource(streamUrl)
     if (source === undefined) return
     entry.source = source
@@ -243,18 +249,27 @@ export function createSessionActivitiesClient(
       entry.items = mapSnapshotItems(entry, payload.items)
       notifyListeners(entry)
     }
+    const onHooks = (event: SessionActivityMessageEventLike): void => {
+      if (disposed || entry.source !== source || !hooks) return
+      let value: unknown
+      try { value = JSON.parse(event.data) } catch { return hooks([]) }
+      hooks(Array.isArray(value) && value.every(isClientHook) ? value : [])
+    }
     const onError = (): void => {
       if (entry.source !== source) return
       closeConnection(entry)
+      hooks?.([])
       scheduleReconnect(entry)
     }
 
     source.addEventListener('open', onOpen)
     source.addEventListener('snapshot', onSnapshot)
+    if (hooks) source.addEventListener('hooks', onHooks)
     source.addEventListener('error', onError)
     entry.detachSource = () => {
       source.removeEventListener?.('open', onOpen)
       source.removeEventListener?.('snapshot', onSnapshot)
+      if (hooks) source.removeEventListener?.('hooks', onHooks)
       source.removeEventListener?.('error', onError)
     }
   }
@@ -278,6 +293,12 @@ export function createSessionActivitiesClient(
     return entry
   }
 
+  // 没有会话面板时，权限确认也需要进程配置。首个活动订阅接管同一条流。
+  const followHooks = () => {
+    if (!disposed && options.onClientHooks) connect(first() ?? getOrCreateEntry(''))
+  }
+  followHooks()
+
   const observe = (sessionId: string): ObservableSnapshot<readonly SessionPanelActivityItem[]> => {
     const empty: readonly SessionPanelActivityItem[] = []
     return {
@@ -287,6 +308,11 @@ export function createSessionActivitiesClient(
       },
       subscribe: (listener) => {
         if (disposed) return () => {}
+        const idle = sessions.get('')
+        if (idle) {
+          sessions.delete('')
+          closeConnection(idle)
+        }
         const entry = getOrCreateEntry(sessionId)
         const wasEmpty = entry.listeners.size === 0
         entry.listeners.add(listener)
@@ -302,7 +328,9 @@ export function createSessionActivitiesClient(
           entry.retries = 0
           entry.stopCallbacks.clear()
           entry.navCallbacks.clear()
+          const primary = first() === entry
           sessions.delete(sessionId)
+          if (primary) followHooks()
         }
       },
     }
@@ -310,10 +338,9 @@ export function createSessionActivitiesClient(
 
   const reset = (): void => {
     if (disposed) return
+    options.onClientHooks?.([])
     for (const entry of sessions.values()) {
-      if (entry.listeners.size === 0) continue
       entry.retries = 0
-      closeConnection(entry)
       connect(entry)
     }
   }
@@ -329,6 +356,7 @@ export function createSessionActivitiesClient(
       entry.items = []
     }
     sessions.clear()
+    options.onClientHooks?.([])
   }
 
   return {

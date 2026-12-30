@@ -349,13 +349,15 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     if (seq !== metaSeq || !result.ok) return false
     if (resuming) {
       if (!resuming() || !visible() || !api.isConnected()) return false
-      if (commandPending || !deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
-      if (commandPending) paramEditor.invalidateModules(openEditors)
+      const afterCommand = commandPending
       commandPending = false
+      if (afterCommand || !deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      if (afterCommand) paramEditor.invalidateModules(openEditors)
       // Multiple surfaces can display the same draft; only one mounted view needs to read it.
       for (const views of openEditors.values()) views.values().next().value?.()
       for (const [id, draft] of editorDrafts.rules) {
-        if (!draft.loaded || draft.busy || draft.pending || draft.retry || draft.publicationPending
+        const refreshable = draft.busy ? afterCommand && draft.busy === 'read' : draft.loaded
+        if (!refreshable || draft.pending || draft.retry || draft.publicationPending
           || draft.activationPending || draft.composing?.size || rulesDirty(draft)) continue
         invalidateRules(draft, 'all')
         publishDrafts(id)

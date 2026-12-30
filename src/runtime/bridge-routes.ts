@@ -4,7 +4,6 @@ import {
   readSubjectHeader, type BridgeEndpointKey,
 } from '../shared/bridge-contract.ts'
 import { MAX_MODULE_ID_LENGTH } from '../shared/module-ids.ts'
-import { CLIENT_HOOKS_STREAM_PATH } from '../shared/client-hooks.ts'
 import { SESSION_ACTIVITIES_STREAM_PATH } from '../shared/session-activities.ts'
 import { failureReason } from '../host/module-write.ts'
 import type { BridgeDeps } from './bridge-runtime.ts'
@@ -14,7 +13,6 @@ import { gateFor, type GateHandle } from './module-subject-gate.ts'
 
 type Request = BridgeTransaction & { module: GateHandle }
 type Handlers = Record<BridgeEndpointKey, (tx: Request) => void | Promise<void>> & {
-  clientHooksStream: (tx: BridgeTransaction) => void
   sessionActivityStream: (tx: BridgeTransaction) => void
 }
 export type BridgeHandlers = Partial<Handlers>
@@ -29,10 +27,9 @@ export function mountBridgeRoutes(
   for (const key of Object.keys(routes) as Array<keyof Handlers>) {
     const handle = routes[key]
     if (!handle) continue
-    const stream = key === 'sessionActivityStream' || key === 'clientHooksStream'
-    const path = !stream ? BRIDGE_ENDPOINTS[key] : key === 'sessionActivityStream' ? SESSION_ACTIVITIES_STREAM_PATH : CLIENT_HOOKS_STREAM_PATH
+    const path = key === 'sessionActivityStream' ? SESSION_ACTIVITIES_STREAM_PATH : BRIDGE_ENDPOINTS[key]
     const handler = bridgeTransaction({
-      body: stream ? 'event-stream' : requestBodyMode(key),
+      body: key === 'sessionActivityStream' ? 'event-stream' : requestBodyMode(key),
       handle(tx) {
         if (readSubjectHeader(tx.req.headers[EDIT_TARGET_HEADER]).state === 'invalid') {
           tx.write(400, {
@@ -42,7 +39,7 @@ export function mountBridgeRoutes(
           })
           return
         }
-        if (stream) return routes[key]?.(tx)
+        if (key === 'sessionActivityStream') return routes.sessionActivityStream?.(tx)
         try {
           assertBridgeRequest(key, tx.record)
         } catch (error) {

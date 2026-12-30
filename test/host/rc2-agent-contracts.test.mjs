@@ -14,7 +14,7 @@ import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
-import { compileRules } from '../../src/engine/rule-spec.ts'
+import { compileRulePlan, compileRules, instantiateCompiledRules } from '../../src/engine/rule-spec.ts'
 import { createRuleRuntime } from '../../src/engine/rule-runtime.ts'
 import { delegationLimitsStatus } from '../../src/engine/delegation-limits.ts'
 import { installOfficialToolLimitOwners } from '../../src/engine/official-tool-limit-owners.ts'
@@ -2048,11 +2048,17 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   const notice = (id, action) => ({ id, kind: 'inject-text', config: { layer: 'subagent-end', text: id, params: { action } } })
   const external = notice('external', 'inject-main-external')
   assert.throws(() => compileRules([{ id: 'restricted', if: { soul: { pending: true } }, then: [external] }]), /soul reminder/)
-  const notices = [{ moduleId: 'notifications', rules: compileRules([
-    { id: 'local-only', then: [notice('local', 'inject-main'), notice('observe')] },
-    { id: 'external-only', if: { names: { allow: ['remote'] } }, then: [external] },
-  ]) }]
-  parentRuntime.replace([...rules(0), ...notices])
+  const sibling = { id: 'other', then: [notice('other', 'observe')] }
+  const local = { id: 'local-only', then: [notice('local', 'inject-main'), notice('observe')] }
+  const remoteRule = { id: 'external-only', if: { names: { allow: ['remote'] } }, then: [external] }
+  let plan, instances
+  const publish = (settings, definitions) => {
+    const ruleRevisions = Object.fromEntries(definitions.map(({ id }) => [id, `${id}:${settings}`]))
+    plan = compileRulePlan(definitions, { configOrder: { 'external-only': 20 }, ruleRevisions }, plan)
+    instances = instantiateCompiledRules(plan, undefined, instances)
+    parentRuntime.replace([...rules(0), { moduleId: 'notifications', rules: instances }])
+  }
+  publish(1, [local, sibling, remoteRule])
   const spawned = await call(await prepare(parent), 'reviewer')
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
   assert.deepEqual(spawned.value, { kind: 'activation', name: 'reviewer' })
@@ -2074,13 +2080,18 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   assert.equal(childDenied.isError, true)
   assert.match(childDenied.error.message, /depth 2 exceeds maxDepth 1/)
   assert.equal(starts.length, 1, 'child observes the official one-level limit')
+  const finish = Promise.withResolvers()
   root.subagents.registerProvider({
     name: 'remote', capabilities: { agentOptions: false, agentPreset: false, depthLimit: false }, inheritsParentContext: false,
-    async start() { return { id: 'remote-task', result: Promise.resolve({ stopReason: 'completed', output: [] }), async dispose() {} } },
+    async start() { return { id: 'remote-task', result: finish.promise, async dispose() {} } },
   })
   const activation = await root.subagents.startActivation({
     parent: child, provider: 'remote', label: 'remote', delivery: 'caller', signal: accepted.signal, prompt: [],
   })
+  parentRuntime.replace([...rules(0), { moduleId: 'notifications', rules: instances.filter(rule => rule.id !== sibling.id) }])
+  publish(2, [local, { ...sibling, enabled: false }, remoteRule])
+  publish(3, [local, remoteRule])
+  finish.resolve({ stopReason: 'completed', output: [] })
   assert.equal((await activation.result).stopReason, 'completed')
   const [remote] = ends
   assert.equal(remote.local, false)
@@ -2106,8 +2117,12 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   root.emit(scopeTarget(root.subagents, child), 'subagent/end', pending)
   root.emit(carrier, 'subagent/end', { ...pending, runId: 'unknown' })
   parentRuntime.replace([])
-  parentRuntime.replace([...rules(0), ...notices])
+  publish(3, [local, remoteRule])
   root.emit(carrier, 'subagent/end', pending)
+  const replaced = { ...pending, runId: 'replaced' }
+  root.emit(carrier, 'subagent/start', replaced)
+  publish(4, [local, { ...remoteRule, then: [{ ...external, config: { ...external.config, text: 'changed' } }] }])
+  root.emit(carrier, 'subagent/end', replaced)
   assert.deepEqual(messages(parent), ['external', 'local'])
   assert.equal(child.session.snapshotEvents().findLast(event => event.type === 'turn/end').data.reason.kind, 'aborted')
   await toolOwner.dispose()

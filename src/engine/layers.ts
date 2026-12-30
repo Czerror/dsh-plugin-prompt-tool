@@ -45,11 +45,12 @@ type Assemble = (assembly: PromptPresentation, context: AssembleContext, next: (
 type SessionId = Agent['session']['id']
 type ChildEvent = Parameters<HostEvents['subagent/start']>[0]
 type ChildHandler = (info: ChildEvent, next?: unknown, invocation?: RuleFrame) => void
+type Capturable<T> = T & { capture?: (replacements: Replacements) => T }
 interface Events {
-  'system-prompt/assemble': Assemble & { capture?: (replacements: Replacements) => Assemble }
+  'system-prompt/assemble': Capturable<Assemble>
   'agent/turn-stopping': (payload: { agent: Agent; turn: number; signal?: AbortSignal }, next?: unknown, invocation?: RuleFrame) => void
   'subagent/start': ChildHandler
-  'subagent/end': ChildHandler
+  'subagent/end': Capturable<ChildHandler>
 }
 type On = <K extends keyof Events>(channel: K, handler: Events[K]) => Release
 type LayerContext = Context & { on: On }
@@ -603,7 +604,9 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
     })
   }
   if (endConfigs.length > 0) {
-    on('subagent/end', function (this: unknown, info, _next, invocation) {
+    const capture = (replacements?: Replacements): Events['subagent/end'] => Object.assign(function (
+      this: unknown, info: ChildEvent, _next?: unknown, invocation?: RuleFrame,
+    ) {
       try {
         const agents = getService<Context['agents']>(ctx, 'agents')
         const recorded = runs.get(info?.runId)
@@ -626,7 +629,8 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (child === undefined) frame.subject.model = modelOf(info, { options: { model: recorded?.model } })
         }
         runs.delete(info?.runId)
-        for (const config of endConfigs) {
+        for (const original of endConfigs) {
+          const config = replacements?.get(original.runtimeRegistration ?? original) ?? original
           if (!actionMatches(config, frame)) continue
           if (!matchesModel(config.modelScope, modelOf(frame.subject))) continue
           const action = config.params?.action
@@ -658,7 +662,8 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
       } catch (error) {
         warnOnce(`${name}: subagent-end failed: ${String(error instanceof Error ? error.message : error)}`)
       }
-    })
+    }, { capture })
+    on('subagent/end', capture())
   }
 }
 
@@ -790,7 +795,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
   }
   const mount = (configs: PromptConfig[]) => {
     const ordered: Order = { sections: [], contexts: [] }
-    const handlers: { channel: keyof Events; handler: Events[keyof Events] & { capture?: (replacements: Replacements) => Assemble }; config: PromptConfig }[] = []
+    const handlers: { channel: keyof Events; handler: Capturable<Events[keyof Events]>; config: PromptConfig }[] = []
     const dispose = wireLayers(ctx, configs, warnOnce, {
       ...options, sharedVariables, ordered, deliveryOrder: false,
       on(channel, handler) { handlers.push({ channel, handler, config: configs[0]! }); return () => {} },

@@ -354,6 +354,26 @@ test('运行事件：请求结束沿用重试裁决，通知按真实轮次限�
   assert.equal((await run()).length, 6)
 })
 
+for (const standalone of [false, true]) {
+  test(`运行事件：流式中途首次${standalone ? '独立注册' : '发布'}请求结束通知，按当前轮次限次`, async t => {
+    const { agent, runtime, run } = await startRuleAgent(t)
+    const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
+    const finish = { id: 'finish', kind: 'request-finish', action: 'inject', text: 'notice' }
+    const publish = rules => runtime.replace([{ moduleId: 'events', rules: compileRules(rules) }])
+    let revoke = () => publish([reply])
+    publish([reply])
+    agent.ctx.once('agent/assistant-stream', () => {
+      if (standalone) revoke = registerAction(agent.ctx, { ...finish, maxPerTurn: 2 })
+      else publish([reply, { id: 'notice', then: [finish] }])
+    })
+    const steps = standalone ? 3 : 2
+    assert.equal((await run()).length, steps)
+    assert.equal((await run()).length, steps * 2)
+    revoke()
+    assert.equal((await run()).length, steps * 2 + 1)
+  })
+}
+
 test('运行事件：最终结果只读，PTC 只替换未被下游改写的日志，状态丢失核对所属对象', async t => {
   const { ctx, agent, runtime, reports } = await startRuleAgent(t)
   const inject = { action: 'inject', text: 'notice' }
