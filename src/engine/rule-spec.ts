@@ -136,7 +136,7 @@ export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: 
       if (action.kind === 'request-retry') delete action.templateFile
       if (action.compiledConfig !== undefined) {
         const config = { ...action.compiledConfig }
-        if (config.layer === 'system-section' || config.layer === 'runtime-context') {
+        if (config.layer === 'system-section' || config.layer === 'runtime-context' || config.layer === 'subagent-end') {
           config.runtimeRegistration = retained?.actions[action.actionIndex]!.compiledConfig!.runtimeRegistration ?? Symbol('text registration')
         }
         config.resolve = bindResolver(config, instance.promptConfigOptions.strategyDir)

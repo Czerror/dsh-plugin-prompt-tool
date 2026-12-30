@@ -10,6 +10,7 @@ import { bridgeCall } from '../../data/bridge-client.ts'
 import { PROMPT_TOOL_NS, type PromptToolTranslate } from '../../locales.ts'
 import { WORKBENCH_ENTRY_ID } from '../workbench/register-workbench.tsx'
 import { PromptToolIcon } from '../PromptToolIcon.tsx'
+import type { ClientHook } from '../../../shared/client-hooks.ts'
 import type { SessionActivityNavigateTarget } from '../../../shared/session-activities.ts'
 import { isModuleId } from '../../../shared/module-ids.ts'
 
@@ -21,6 +22,7 @@ function SessionPanelActivityIcon() {
 
 interface RegisterSessionActivitiesOptions {
   readonly t: PromptToolTranslate
+  readonly onClientHooks?: (hooks: readonly ClientHook[]) => void
   readonly selectModule?: (moduleId: string) => void
 }
 
@@ -66,24 +68,24 @@ export function registerSessionActivities(
   ctx: ClientContext,
   options: RegisterSessionActivitiesOptions,
 ): () => void {
+  const client = createSessionActivitiesClient({
+    onClientHooks: options.onClientHooks,
+    stopItem: async (sessionId, itemId) => {
+      const response = await bridgeCall(options.t, 'sessionActivityStop', { sessionId, itemId })
+      return response.ok && response.value.stopped === true
+    },
+    formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
+    onNavigate: ({ kind, moduleId, placement }, sessionId) => {
+      if (kind === 'soul-organize') {
+        if (isModuleId(moduleId)) fillSoulPrompt(ctx, sessionId, moduleId, options.t)
+        return
+      }
+      if (!openWorkbench(ctx, placement)) return
+      if (typeof moduleId === 'string' && moduleId.length > 0) options.selectModule?.(moduleId)
+    },
+  })
+  const off = ctx.on('connection/reset', client.reset)
   const fiber = ctx.inject(['sessionPanelActivities'], (scope) => {
-    const client = createSessionActivitiesClient({
-      stopItem: async (sessionId, itemId) => {
-        const response = await bridgeCall(options.t, 'sessionActivityStop', { sessionId, itemId })
-        return response.ok && response.value.stopped === true
-      },
-      formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
-      onNavigate: ({ kind, moduleId, placement }, sessionId) => {
-        if (kind === 'soul-organize') {
-          if (isModuleId(moduleId)) fillSoulPrompt(ctx, sessionId, moduleId, options.t)
-          return
-        }
-        if (!openWorkbench(ctx, placement)) return
-        if (typeof moduleId === 'string' && moduleId.length > 0) options.selectModule?.(moduleId)
-      },
-    })
-
-    scope.effect(() => client.dispose, 'prompt-tool: session-panel-activities')
     scope.effect(() => scope.sessionPanelActivities.register({
       id: PROMPT_TOOL_NS,
       title: () => options.t('app.title'),
@@ -127,9 +129,7 @@ export function registerSessionActivities(
         },
       )))
     }
-
-    scope.on('connection/reset', client.reset)
   })
 
-  return fiber.dispose
+  return () => { off(); client.dispose(); return fiber.dispose() }
 }

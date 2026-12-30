@@ -516,12 +516,12 @@ test('契约：JSON 端点拒绝未知字段——400 bridge-request-invalid', a
 test('进程规则按需更新模型缓存和客户端槽位，撤销后不再响应', async t => {
   const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
   const { createClientHooks } = await import('../../src/runtime/client-hooks.ts')
-  const { subscribeClientHooks } = await import('../../src/client/data/client-hooks.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { listAdvertisedModels, refreshModelReasoning } = await import('../../src/runtime/models.ts')
   const { compileRules } = await import('../../src/engine/rule-spec.ts')
   const clientHooks = createClientHooks()
-  const { host, baseUrl } = await startActivityWeb(t, clientHooks)
+  const web = await startActivityWeb(t, clientHooks)
+  const { host, baseUrl, requests } = web
   await host.use(Llm)
   let version = 'first'
   class Listing extends LlmAdapter {
@@ -549,11 +549,13 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   let enabled = []
   const runtime = createAgentAssembly(host, { moduleRoot, enabledModules: () => enabled, clientHooks })
   await runtime.settled()
-  const hub = await mountActivityClient(t, baseUrl)
   let current
-  const unsubscribe = subscribeClientHooks(value => { current = value })
-  t.after(() => { unsubscribe(); hub.dispose() })
+  const hub = await mountActivityClient(t, baseUrl, value => { current = value })
+  t.after(() => hub.dispose())
   await t.waitFor(() => assert.deepEqual(current, []))
+  const release = hub.hold('session-1')
+  await t.waitFor(() => assert.equal(requests.streams, 2))
+  await t.waitFor(() => assert.equal(requests.open.size, 1))
   assert.deepEqual(await view(), ['first', 'first'])
   version = 'second'
   host.emit('llm/models-updated', 'sample')
@@ -561,6 +563,15 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   enabled = [id]
   await runtime.refresh()
   await t.waitFor(() => assert.deepEqual(current, hooks))
+  assert.equal(requests.open.size, 1, '进程配置与会话活动共用连接')
+  await web.bridge.dispose()
+  const gap = host.webServer.register({ kind: 'exact', path: web.stream, handler(_req, res) { res.writeHead(404); res.end() } })
+  await t.waitFor(() => assert.equal(requests.streams, 3), { timeout: 2500 })
+  assert.deepEqual(current, [])
+  await gap()
+  await web.mountBridge()
+  await t.waitFor(() => assert.deepEqual(current, hooks), { timeout: 2500 })
+  release()
   host.emit('llm/models-updated', 'sample')
   assert.deepEqual(await view(), ['second', 'second'])
   enabled = []
@@ -589,7 +600,7 @@ async function startActivityWeb(t, clientHooks) {
   const baseUrl = 'http://127.0.0.1:' + host.webServer.port
   const requests = { streams: 0, open: new Set() }
   host.on('webserver/request', (req, res, dispatch) => {
-    if (req.headers.accept === 'text/event-stream' && new URL(req.url, baseUrl).pathname === stream) {
+    if (req.headers.accept === 'text/event-stream') {
       requests.streams++
       requests.open.add(res)
       res.once('close', () => requests.open.delete(res))
@@ -825,7 +836,7 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   assert.deepEqual((await request({})).capabilities, capabilities)
 })
 
-async function mountActivityClient(t, baseUrl) {
+async function mountActivityClient(t, baseUrl, onClientHooks) {
   const { Context } = await import('@deepseek-ai/cordis')
   const { createRequire, registerHooks } = await import('node:module')
   const { pathToFileURL } = await import('node:url')
@@ -862,7 +873,7 @@ async function mountActivityClient(t, baseUrl) {
     const { registerSessionActivities } = await import('../../src/client/app/session-panel/register-session-activities.tsx')
     const hub = new SessionPanelActivityHub()
     await client.use({ apply(ctx) {
-      ctx.effect(() => registerSessionActivities(ctx, { t: key => key }))
+      ctx.effect(() => registerSessionActivities(ctx, { t: key => key, onClientHooks }))
     } })
     assert.equal(client.get('sessionPanelActivities'), undefined)
     assert.equal(hub.registeredActivities.getSnapshot().length, 0)

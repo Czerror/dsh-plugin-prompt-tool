@@ -72,7 +72,7 @@ const same = <T>(list: T[], previous: T[]) => list.length === previous.length &&
 
 export function createRuleBindings(ctx: Context, options: BindingOptions & Pick<ReturnType<typeof preStepRegistrations>, 'registerPreStep'>) {
   const live = new Map<string, ModuleBindings>()
-  const limits = new TurnLimits(observe => ctx.on('session/event', observe))
+  const limits = new TurnLimits(ctx)
   const dependencies = { ...options, ctx, limits }
   const staged = new Map<string, Registration>()
 

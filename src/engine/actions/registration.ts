@@ -4,8 +4,6 @@ import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import type { WarnOnce } from '../shared.ts'
-import { record } from '../registry/definitions.ts'
-import { MAX_TRACKED_SESSIONS } from '../shared.ts'
 import { subjectOf } from '../conditions/subject.ts'
 import { injectionPoint } from '../../internal/injection-point.ts'
 import { ACTION_KINDS } from './catalog.ts'
@@ -53,43 +51,6 @@ export function actionExecutionPoint(action: Pick<Action, 'kind' | 'config'>) {
   if (action.kind === 'inject-text') return injectionPoint(action.config?.layer)
   const { events, phase } = ACTION_KINDS[action.kind]!
   return { channel: events[0]!, phase: phase! }
-}
-
-export function createTurnBudget(max?: number) {
-  if (max === undefined) return undefined
-  const budgets = new Map<unknown, {turn?: number;used: number}>()
-  const entryOf = (session: unknown) => {
-    if (!record(session) || session.id === undefined) return undefined
-    let entry = budgets.get(session.id)
-    if (entry === undefined) {
-      if (budgets.size >= MAX_TRACKED_SESSIONS) budgets.clear()
-      entry = { turn: undefined, used: 0 }
-      budgets.set(session.id, entry)
-    }
-    return entry
-  }
-  return {
-    take(subject: unknown) {
-      if (!record(subject)) return true
-      const session = subject?.session ?? (record(subject.agent) ? subject.agent.session : undefined)
-      const entry = entryOf(session)
-      if (entry === undefined) return true
-      if (entry.used >= max) return false
-      entry.used += 1
-      return true
-    },
-    observe(session: unknown, event: unknown) {
-      if (!record(event) || !record(event.data)) return
-      const turn = event?.data?.turn
-      if (typeof turn !== 'number' || !Number.isFinite(turn)) return
-      const entry = entryOf(session)
-      if (entry === undefined) return
-      if (entry.turn === undefined || turn > entry.turn) {
-        entry.turn = turn
-        entry.used = 0
-      }
-    },
-  }
 }
 
 export function withWhen(on: BindChannel, when: ((subject: ReturnType<typeof subjectOf>) => boolean | Promise<boolean>) | undefined, warnOnce: WarnOnce, phase: string | undefined, onMiss: (miss: Miss) => void): BindChannel {

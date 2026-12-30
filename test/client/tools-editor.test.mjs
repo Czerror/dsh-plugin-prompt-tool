@@ -2,10 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
 import { bridgeCall } from '../../src/client/data/bridge-client.ts'
 import { createModuleConfigOrderSession } from '../../src/client/data/use-module-config-order.ts'
 import { createPromptToolStore } from '../../src/client/data/use-prompt-tool-store.ts'
+import { createRuleEditor, getRulesDraft } from '../../src/client/data/rule-drafts.ts'
 import { capabilityEditor, createWorkspaceDrafts, poolDirty } from '../../src/client/data/workspace-drafts.ts'
 import { createToolsEditor } from '../../src/client/data/tools-editor.ts'
 import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDeclared } from '../../src/client/data/layer-cards.ts'
@@ -39,24 +42,29 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, sch
   return ids[0]
 }
 
-async function hookClient(context, refresh = () => {}) {
-  const { Context } = await import('@deepseek-ai/cordis')
+async function registerClientModules() {
   const { registerHooks } = await import('node:module')
   const ts = (await import('typescript')).default
   // Load the published registry sources without the browser's module loader.
   const slots = import.meta.resolve('@deepseek-ai/dsh-client-ui-slots/src/client/index.ts')
-  const hook = registerHooks({
+  return registerHooks({
     resolve(id, context, next) {
       return id === '@deepseek-ai/dsh-client-ui-slots/client' ? { url: slots, shortCircuit: true } : next(id, context)
     },
     load(url, context, next) {
-      if (!url.endsWith('/host-hooks.tsx') && !(url.includes('dsh-client-ui-') && url.endsWith('.ts'))) return next(url, context)
+      if (url.endsWith('.module.css')) return { format: 'module', source: 'export default {}', shortCircuit: true }
+      if (!url.endsWith('.tsx') && !(url.includes('dsh-client-ui-') && url.endsWith('.ts'))) return next(url, context)
       const source = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2024, jsx: ts.JsxEmit.ReactJSX },
       }).outputText
       return { format: 'module', source, shortCircuit: true }
     },
   })
+}
+
+async function hookClient(context, refresh = () => {}) {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const hook = await registerClientModules()
   try {
     const { SlotRegistry } = await import('@deepseek-ai/dsh-client-ui-renderer/src/client/registry.ts')
     const { createHostHookReceiver } = await import('../../src/client/app/host-hooks.tsx')
@@ -71,8 +79,6 @@ async function hookClient(context, refresh = () => {}) {
 
 test('客户端规则按配置增撤，精确标注工具并让出已有和后到的权限说明', async context => {
   const { ctx, update, plugin } = await hookClient(context)
-  const { createElement } = await import('react')
-  const { renderToStaticMarkup } = await import('react-dom/server')
   const tool = 'tool.call.annotation', permission = 'permission.confirmation.content'
   const badge = label => ({ capability: tool, value: { toolName: 'check', label } })
   const notice = preset => ({ capability: permission, value: { preset, text: 'extra' } })
@@ -95,6 +101,8 @@ test('客户端规则按配置增撤，精确标注工具并让出已有和后�
   update([badge('next'), notice('early'), notice('free')])
   assert.match(render('check'), /next/)
   assert.deepEqual(keys(), ['early', 'free', 'late'])
+  const free = ctx.slots.entries(permission).find(entry => entry.options.key === 'free')
+  assert.match(renderToStaticMarkup(createElement(free.component, { preset: 'free' })), /extra/)
   update([])
   assert.equal(ctx.slots.entries(tool).length, 0)
   assert.deepEqual(keys(), ['early', 'late'])
@@ -106,8 +114,24 @@ test('客户端规则按配置增撤，精确标注工具并让出已有和后�
   assert.deepEqual(keys(), [])
 })
 
+test('子代理结束层的空参数显示默认动作，不改写已有配置', async context => {
+  const hook = await registerClientModules()
+  context.after(() => hook.deregister())
+  const { getEngineMeta } = await import('../../src/engine/schema.ts')
+  const { CanvasChoiceContext } = await import('../../src/client/ui/MenuSelect.tsx')
+  const { RuleParameterFields } = await import('../../src/client/features/prompts/RuleFields.tsx')
+  const config = { layer: 'subagent-end', params: null }
+  const fields = createElement(RuleParameterFields, {
+    t, fieldKey: 'action', fields: new Map(), engineMeta: getEngineMeta(), value: { kind: 'inject-text', config }, omit: ['kind'],
+  })
+  const rendered = renderToStaticMarkup(createElement(CanvasChoiceContext, { value: t }, fields))
+  assert.ok(rendered.includes(t('triggers.option.observe')))
+  assert.ok(rendered.includes(t('triggers.option.inject-main-external')))
+  assert.equal(config.params, null)
+})
+
 test('客户端规则只在本地命令成功后刷新工作台，保留未保存参数', async context => {
-  const id = await editorBridge(context, { ids: ['draft', 'clean', 'reading'] })
+  const id = await editorBridge(context, { ids: ['draft', 'clean', 'reading'], definition: { rules: [] } })
   const owner = createPromptToolStore({ isConnected: () => true }, t)
   context.after(owner.dispose)
   await owner.getSnapshot().openWorkspace()
@@ -127,15 +151,30 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   await tick()
   assert.equal(enabled(), initial)
   const request = globalThis.fetch
-  const captured = Promise.withResolvers(), release = Promise.withResolvers()
-  request.mock.mockImplementationOnce(async (...args) => {
-    const response = await request(...args)
-    captured.resolve()
-    await release.promise
-    return response
-  })
+  const release = Promise.withResolvers()
+  const holdNextRead = () => {
+    const captured = Promise.withResolvers()
+    request.mock.mockImplementationOnce(async (...args) => {
+      const response = await request(...args)
+      captured.resolve()
+      await release.promise
+      return response
+    })
+    return captured.promise
+  }
+  const paramsRead = holdNextRead()
   context.after(store.openParams('reading'))
-  await captured.promise
+  await paramsRead
+  const draft = getRulesDraft(store.editorDrafts, 'reading')
+  const editor = createRuleEditor('reading', draft, {
+    t, isCurrent: () => true, changed: () => store.publishDrafts('reading'),
+    request: body => bridgeCall(t, 'rules', body, 'reading'),
+  })
+  const rulesRead = holdNextRead()
+  const stale = editor.load()
+  await rulesRead
+  const createRule = { id: 'added', then: [{ id: 'text', kind: 'inject-text', config: { text: 'added' } }] }
+  assert.ok((await bridgeCall(t, 'rules', { expectedModuleId: 'reading', createRule }, 'reading')).ok)
   assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'reading', overrides: { gitBashEnabled: false } }, 'reading')).ok)
   update([{ capability: 'command/executed', value: true }])
   emit('other')
@@ -145,7 +184,10 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   emit()
   close()
   await context.waitFor(() => assert.equal(enabled(), !initial))
+  assert.ok(await editor.load())
   release.resolve()
+  assert.equal(await stale, false)
+  assert.deepEqual(draft.saved.map(rule => rule.id), ['added'])
   await tick()
   assert.equal(store.moduleParamsOf('reading').gitBashEnabled, false)
   assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'draft')

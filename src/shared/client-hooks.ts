@@ -1,7 +1,5 @@
 import { record } from './values.ts'
 
-export const CLIENT_HOOKS_STREAM_PATH = '/client-hooks/stream'
-
 export type ClientHook =
   | { capability: 'command/executed'; value: true }
   | { capability: 'tool.call.annotation'; value: { toolName: string; label: string } }
