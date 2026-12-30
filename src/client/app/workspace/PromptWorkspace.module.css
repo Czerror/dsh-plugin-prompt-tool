@@ -1,6 +1,6 @@
 .shell {
-  --pt-canvas: light-dark(#f2f4f7, #0e1116);
-  --pt-dot: light-dark(rgb(22 32 52 / 17%), rgb(226 234 248 / 13%));
+  --pt-canvas: var(--dsw-alias-bg-base);
+  --pt-dot: var(--dsw-alias-border-l3);
   --pt-panel: light-dark(var(--dsw-alias-bg-layer-2), color-mix(in srgb, var(--pt-canvas) 68%, var(--dsw-alias-bg-layer-2)));
   --pt-condition: light-dark(#1f63cf, #72aaff);
   --pt-then: light-dark(#137751, #70d5ad);
