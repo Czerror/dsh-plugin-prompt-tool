@@ -1,6 +1,8 @@
 import { actionFailure } from './shared.ts'
-import type { Action, BindChannel, Miss } from './shared.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Action, BindChannel, Handler, Miss } from './shared.ts'
+import type { Context, Events } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import type { WarnOnce } from '../shared.ts'
 import { record } from '../registry/definitions.ts'
 import { MAX_TRACKED_SESSIONS } from '../shared.ts'
@@ -8,13 +10,23 @@ import { subjectOf } from '../conditions/subject.ts'
 import { injectionPoint } from '../../internal/injection-point.ts'
 import { ACTION_KINDS } from './catalog.ts'
 
-export function channelBinder(ctx: Context, kind: string, plugin: string, prepend: boolean): BindChannel {
+export function stateLossListener(ctx: Context, agent: Agent | undefined, listener: Handler<'ptc-runtime/state-lost'>): Events['ptc-runtime/state-lost'] {
+  // 宿主广播丢失事件，必须在条件求值和命中诊断前核对对象身份。
+  const owner = agent ?? scopeOf(ctx)
+  return loss => { if (owner && loss.owner === owner) listener(loss) }
+}
+
+export function channelBinder(ctx: Context, kind: string, plugin: string, prepend: boolean, agent?: Agent): BindChannel {
   const legal = new Set<string>(ACTION_KINDS[kind]!.events)
   return (event, handler, options) => {
     if (!legal.has(event)) {
       throw new TypeError(`${plugin}: action ${kind} must not register on ${JSON.stringify(event)} — legal channel(s): ${[...legal].join(', ')}`)
     }
-    return (ctx.on as BindChannel)(event, handler, prepend === true ? { ...options, prepend: true } : options)
+    const placement = prepend ? { ...options, prepend } : options
+    if (event === 'ptc-runtime/state-lost') {
+      return ctx.on('ptc-runtime/state-lost', stateLossListener(ctx, agent, handler as Handler<'ptc-runtime/state-lost'>), placement)
+    }
+    return (ctx.on as BindChannel)(event, handler, placement)
   }
 }
 
@@ -31,6 +43,10 @@ export const NEXT_FREE_CHANNELS = new Set([
   'session/event',
   'agent/inbox/inserted',
   'agent/turn-stopping',
+  'subagent/start',
+  'subagent/end',
+  'tools/result',
+  'ptc-runtime/state-lost',
 ])
 
 export function actionExecutionPoint(action: Pick<Action, 'kind' | 'config'>) {

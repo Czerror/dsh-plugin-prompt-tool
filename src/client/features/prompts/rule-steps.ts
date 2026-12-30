@@ -1,7 +1,7 @@
 import { soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
 import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
+import { hostCapabilityLabel, permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
 import {
   AUDIENCE_LABEL_KEYS, LAYER_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, POSITION_LABEL_KEYS,
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
@@ -62,7 +62,10 @@ export function valueText(t: PromptToolTranslate, key: string, value: unknown): 
       return [comparison, valueText(t, key, filters)].filter(Boolean).join(' · ')
     }
   }
-  const entries = Object.entries(asRecord(value))
+  const record = asRecord(value)
+  if (key === 'admitting' && typeof record.present === 'boolean') return valueText(t, 'present', record.present)
+  if (key === 'autoReview' && typeof record.kind === 'string') return triggerOptionLabel(t, record.kind)
+  const entries = Object.entries(record)
   if (entries.length === 0) return ''
   return clipped(t, entries.map(([field, item]) => `${triggerLabel(t, field)}=${valueText(t, field, item)}`), t('rules.steps.listSeparator'))
 }
@@ -109,6 +112,8 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 }
 
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
+  if (action.kind === 'host-control') return hostCapabilityLabel(t, action.capability)
+  if (action.action === 'observe' || action.action === 'inject' || action.action === 'replace-log') return triggerOptionLabel(t, action.action)
   if (action.kind === 'auxiliary-dispatch' && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')

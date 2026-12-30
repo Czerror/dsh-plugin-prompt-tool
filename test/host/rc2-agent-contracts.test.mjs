@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
@@ -2045,7 +2045,14 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   ] })).results[0].result
   const accepted = await prepare(parent)
   assert.equal(delegationLimitsStatus(parent, accepted, 'maxDepth').available, true)
-  parentRuntime.replace(rules(0))
+  const notice = (id, action) => ({ id, kind: 'inject-text', config: { layer: 'subagent-end', text: id, params: { action } } })
+  const external = notice('external', 'inject-main-external')
+  assert.throws(() => compileRules([{ id: 'restricted', if: { soul: { pending: true } }, then: [external] }]), /soul reminder/)
+  const notices = [{ moduleId: 'notifications', rules: compileRules([
+    { id: 'local-only', then: [notice('local', 'inject-main'), notice('observe')] },
+    { id: 'external-only', if: { names: { allow: ['remote'] } }, then: [external] },
+  ]) }]
+  parentRuntime.replace([...rules(0), ...notices])
   const spawned = await call(await prepare(parent), 'reviewer')
   assert.equal(spawned.isError, false, JSON.stringify(spawned))
   assert.deepEqual(spawned.value, { kind: 'activation', name: 'reviewer' })
@@ -2067,12 +2074,41 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   assert.equal(childDenied.isError, true)
   assert.match(childDenied.error.message, /depth 2 exceeds maxDepth 1/)
   assert.equal(starts.length, 1, 'child observes the official one-level limit')
+  root.subagents.registerProvider({
+    name: 'remote', capabilities: { agentOptions: false, agentPreset: false, depthLimit: false }, inheritsParentContext: false,
+    async start() { return { id: 'remote-task', result: Promise.resolve({ stopReason: 'completed', output: [] }), async dispose() {} } },
+  })
+  const activation = await root.subagents.startActivation({
+    parent: child, provider: 'remote', label: 'remote', delivery: 'caller', signal: accepted.signal, prompt: [],
+  })
+  assert.equal((await activation.result).stopReason, 'completed')
+  const [remote] = ends
+  assert.equal(remote.local, false)
+  assert.equal(remote.parentSessionId, child.id)
+  const messages = agent => agent.inbox.nextStep.filter(message => message.source?.kind.startsWith('plugin:'))
+    .map(message => message.content[0].text)
+  assert.deepEqual(messages(parent), ['external'])
+  assert.deepEqual(messages(child), [])
+  const carrier = scopeTarget(root.subagents, parent)
+  const stale = { ...remote, runId: 'stale' }
+  root.emit(carrier, 'subagent/start', stale)
   await root.subagents.drainDescendants([parent])
   assert.equal(root.agents.get(childId), undefined)
-  assert.equal(ends.length, 1)
-  assert.equal(ends[0].id, childId)
-  assert.equal(ends[0].parentSessionId, parent.session.id)
-  assert.equal(ends[0].stopReason, 'aborted')
+  assert.equal(ends.length, 2)
+  assert.equal(ends[1].id, childId)
+  assert.equal(ends[1].parentSessionId, parent.session.id)
+  assert.equal(ends[1].stopReason, 'aborted')
+  root.emit(carrier, 'subagent/end', stale)
+  root.emit(carrier, 'subagent/end', remote)
+  const pending = { ...remote, runId: 'pending', parentSessionId: parent.id }
+  root.emit(carrier, 'subagent/start', pending)
+  root.emit(carrier, 'subagent/end', { ...pending, parentSessionId: child.id })
+  root.emit(scopeTarget(root.subagents, child), 'subagent/end', pending)
+  root.emit(carrier, 'subagent/end', { ...pending, runId: 'unknown' })
+  parentRuntime.replace([])
+  parentRuntime.replace([...rules(0), ...notices])
+  root.emit(carrier, 'subagent/end', pending)
+  assert.deepEqual(messages(parent), ['external', 'local'])
   assert.equal(child.session.snapshotEvents().findLast(event => event.type === 'turn/end').data.reason.kind, 'aborted')
   await toolOwner.dispose()
   assert.equal(delegationLimitsStatus(parent, accepted, 'maxDepth').available, false)

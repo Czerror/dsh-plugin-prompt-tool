@@ -61,8 +61,8 @@ const LAYER_DEFINITIONS = [
     channel: 'subagent/end', phase: 'before-next',
     fields: { position: false, dedupe: false, promotion: false, audience: false, modelScope: true, merge: false, order: true, role: false, placeholder: false },
     editing: { content: 'subagent-result', variables: true, messageMetadata: false,
-      params: { action: { type: 'enum', values: ['observe', 'inject-main'] } } },
-    label: { title: '子代理结束层', detail: 'subagent/end 层：默认记录；action=inject-main 时向所属主会话注入配置文本，不改写子代理返回结果。' },
+      params: { action: { type: 'enum', values: ['observe', 'inject-main', 'inject-main-external'] } } },
+    label: { title: '子代理结束层', detail: 'subagent/end 层：默认只记录。inject-main 仅用于本地委派，inject-main-external 仅用于外部委派；均向所属主会话注入配置文本，不改写返回结果。' },
   },
 ] as const
 

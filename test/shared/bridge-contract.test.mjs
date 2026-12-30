@@ -513,7 +513,65 @@ test('契约：JSON 端点拒绝未知字段——400 bridge-request-invalid', a
   assert.match(payload.message, /extra/, '错误消息点名多余字段')
 })
 
-async function startActivityWeb(t) {
+test('进程规则按需更新模型缓存和客户端槽位，撤销后不再响应', async t => {
+  const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
+  const { createClientHooks } = await import('../../src/runtime/client-hooks.ts')
+  const { subscribeClientHooks } = await import('../../src/client/data/client-hooks.ts')
+  const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
+  const { listAdvertisedModels, refreshModelReasoning } = await import('../../src/runtime/models.ts')
+  const { compileRules } = await import('../../src/engine/rule-spec.ts')
+  const clientHooks = createClientHooks()
+  const { host, baseUrl } = await startActivityWeb(t, clientHooks)
+  await host.use(Llm)
+  let version = 'first'
+  class Listing extends LlmAdapter {
+    async listModels(provider) { return [{ provider, id: version, name: version }] }
+    async resolveModel(provider, id) { return { provider, id, name: id, reasoning: { efforts: [{ id: version, name: version }] } } }
+  }
+  host.llm.registerAdapter(['sample'], new Listing())
+  const view = async () => [(await listAdvertisedModels(host)).sample[0], (await refreshModelReasoning(host, 'sample', 'stable')).efforts[0].id]
+  const moduleRoot = tempDir('pt-optional-hooks-'), id = 'controls', dir = join(moduleRoot, id)
+  const hooks = [
+    { capability: 'command/executed', value: true },
+    { capability: 'tool.call.annotation', value: { toolName: 'read', label: 'source' } },
+    { capability: 'permission.confirmation.content', value: { preset: 'custom', text: 'scope' } },
+  ]
+  const makeRule = entries => ({ id: 'events', executionScope: 'process',
+    then: entries.map((item, i) => ({ id: 'control-' + i, kind: 'host-control', ...item })) })
+  assert.throws(() => compileRules([makeRule([{ ...hooks[1], value: { ...hooks[1].value, extra: true } }])]), /invalid value/)
+  for (const capability of ['llm/models-updated', 'command/executed']) {
+    assert.throws(() => compileRules([makeRule([{ capability: [capability], value: true }])]), /unsupported host-control/)
+  }
+  const rule = makeRule([...hooks, { capability: 'llm/models-updated', value: true }])
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
+  restoreModuleRules(dir)
+  let enabled = []
+  const runtime = createAgentAssembly(host, { moduleRoot, enabledModules: () => enabled, clientHooks })
+  await runtime.settled()
+  const hub = await mountActivityClient(t, baseUrl)
+  let current
+  const unsubscribe = subscribeClientHooks(value => { current = value })
+  t.after(() => { unsubscribe(); hub.dispose() })
+  await t.waitFor(() => assert.deepEqual(current, []))
+  assert.deepEqual(await view(), ['first', 'first'])
+  version = 'second'
+  host.emit('llm/models-updated', 'sample')
+  assert.deepEqual(await view(), ['first', 'first'])
+  enabled = [id]
+  await runtime.refresh()
+  await t.waitFor(() => assert.deepEqual(current, hooks))
+  host.emit('llm/models-updated', 'sample')
+  assert.deepEqual(await view(), ['second', 'second'])
+  enabled = []
+  await runtime.refresh()
+  await t.waitFor(() => assert.deepEqual(current, []))
+  version = 'third'
+  host.emit('llm/models-updated', 'sample')
+  assert.deepEqual(await view(), ['second', 'second'])
+})
+
+async function startActivityWeb(t, clientHooks) {
   const { Context } = await import('@deepseek-ai/cordis')
   const { Peer } = await import('@deepseek-ai/dsh-client-connection')
   const { default: WebServer } = await import('@deepseek-ai/dsh-host-webserver')
@@ -549,7 +607,7 @@ async function startActivityWeb(t) {
     ctx.effect(() => current.registerProducer(producer.producer))
   } })
   const mountBridge = () => host.use({ apply(ctx) {
-    registerSettingsBridge(ctx, { models: () => ({ available: true, providers: [] }) })
+    registerSettingsBridge(ctx, { clientHooks, models: () => ({ available: true, providers: [] }) })
   } })
   const bridge = await mountBridge()
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }

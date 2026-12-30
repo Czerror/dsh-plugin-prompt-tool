@@ -199,9 +199,11 @@ export function projectRuleCanvas(input: {
     for (const [execution, { point, sequence }] of byPoint) {
       const x = nextColumnX()
       const laneId = `lane:${identity.get(`${path}:${execution}`)}`
-      const laneLabel = point ? `${triggerLabel(t, point.channel)} · ${triggerLabel(t, point.lifecycle === 'registration' ? point.lifecycle : point.phase)}`
-        : t('canvas.unknownExecutionPoint')
-      const detail = point && `${branchKind.toUpperCase()} · ${execution.replaceAll('\u0000', ' · ')}`
+      const display = rule.executionScope === 'process' ? t('canvas.processPublication')
+        : point?.channel === 'tools/result' || point?.channel === 'ptc-runtime/state-lost' ? `${triggerLabel(t, point.channel)} · ${t('canvas.notification')}` : undefined
+      const laneLabel = !point ? t('canvas.unknownExecutionPoint')
+        : display ?? `${triggerLabel(t, point.channel)} · ${triggerLabel(t, point.lifecycle === 'registration' ? point.lifecycle : point.phase)}`
+      const detail = point && `${branchKind.toUpperCase()} · ${display ?? execution.replaceAll('\u0000', ' · ')}`
       bottom = Math.max(bottom, startY + sequence.length * 136 + 56)
       addNode({ id: laneId, title: laneLabel, value: detail, x: x - 16, y: startY - 56, width: 248, height: 48 + sequence.length * 136, kind: 'group', region: true, members: sequence.map(entry => entry.id) },
         { kind: 'group', path })

@@ -219,8 +219,10 @@ export function RuleCard(props: {
   const availability = effective.some(record => record.identityOutcome !== 'matched') ? 'rules.identity.unavailable'
     : effective.length > 0 ? 'rules.identity.matched' : 'rules.identity.unverified'
   const reason = observed.filter(record => record.reason).map(record => record.reason).join(' · ')
-  const status = t(rule.enabled === false ? 'rules.identity.disabled' : 'rules.identity.enabled') + ' · '
-    + t(scope === 'process' && availability === 'rules.identity.matched' ? targets.has('host:command-confine') ? 'rules.commandReady' : 'rules.processReady' : availability)
+  const processStatus = scope === 'process' && targets.size === 1 && availability === 'rules.identity.matched'
+    ? targets.has('host:command-confine') ? 'rules.commandReady' : targets.has('host:ptc-disable-node-api') ? 'rules.processReady' : undefined
+    : undefined
+  const status = t(rule.enabled === false ? 'rules.identity.disabled' : 'rules.identity.enabled') + ' · ' + t(processStatus ?? availability)
   const feedback = ruleFeedback(draft, editor, t)
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const ruleEnabled = rule.enabled !== false

@@ -8,6 +8,7 @@ import type { ProcessAction } from './host-control-process.ts'
 import type { MountRuleSourcesOptions, RuleOutcomeReport } from './rule-runtime.ts'
 import type { BoundEntry } from './runtime/bind-rule.ts'
 import { indexDefinitions } from './registry/definitions.ts'
+import { isClientHook } from '../shared/client-hooks.ts'
 import { validateReadLimits, bindReadLimitsDependencies, prepareReadLimits } from './read-limits.ts'
 import { validateDelegationLimits, bindDelegationLimitsDependencies, prepareDelegationLimits } from './delegation-limits.ts'
 import { validateCommandConfine, commandConfineState, installCommandConfine } from './command-confine.ts'
@@ -41,8 +42,8 @@ interface AgentControl<Owner = { dispose(): void; reset?(): void } | undefined> 
   prepare(entries: BoundEntry[], frame: RuleFrame, preview: boolean, owner: Owner, context?: AssembleContext):
     { values: object; observations?: RuleOutcomeReport[] } | void
 }
-type Descriptor = { value: unknown; default?: boolean; validate(action: Action): void } & (
-  | { scope: 'process'; process: ProcessControl; agent?: never }
+type Descriptor = { value: unknown; default?: boolean; fixed?: boolean; validate(action: Action): void } & (
+  | { scope: 'process'; process: ProcessControl | { channel: string }; agent?: never }
   | { scope: 'agent'; process?: never; agent: AgentControl }
 )
 
@@ -52,7 +53,22 @@ const repeatCompaction: AgentControl<ReturnType<typeof registerRepeatCompaction>
   create: registerRepeatCompaction, dependencyOrder: 9,
   bind: (rule, moduleId, _entries, onOutcome, owner) => bindRepeatCompactionDependencies(rule, moduleId, (action, agent) => owner.status(action, agent), onOutcome),
   prepare: (entries, frame, _preview, owner, context) => { owner.prepare(entries, frame, context) } }
+function hook(channel: string, value: unknown): [string, Descriptor] {
+  return [channel, { scope: 'process', process: { channel }, value, fixed: value === true,
+    validate(action) {
+      const valid = channel === 'llm/models-updated' ? action.value === true : isClientHook({ capability: channel, value: action.value })
+      if (!valid || action.waterfallPosition !== undefined && action.waterfallPosition !== 'default') {
+        throw new TypeError(`host-control ${channel}: invalid value or waterfall position`)
+      }
+    },
+  }]
+}
+
 const catalog = indexDefinitions<Descriptor>('宿主控制', [
+  hook('llm/models-updated', true),
+  hook('command/executed', true),
+  hook('tool.call.annotation', { toolName: 'read', label: '读取' }),
+  hook('permission.confirmation.content', { preset: 'custom', text: '请核对授权范围' }),
   ['command-confine-passthrough', { scope: 'process', value: true, validate: validateCommandConfine, process: command }],
   ['ptc-disable-node-api', { scope: 'process', value: true, default: true, validate: validatePtcDisableNodeApi, process: ptcDisableNodeApi }],
   ['file-read-limits', { scope: 'agent', value: { maxLineLength: 10000, maxBytes: 1048576, limit: 20000 }, default: true, validate: validateReadLimits,
@@ -66,13 +82,14 @@ const catalog = indexDefinitions<Descriptor>('宿主控制', [
       bind: (rule, moduleId, _entries, onOutcome) => bindMessageShapeGuardsDependencies(rule, moduleId, onOutcome) } }],
 ])
 
-export const hostControlDescriptor = (action: Record<string, unknown>) => action?.kind === 'host-control' ? catalog[action.capability as string] : undefined
+export const hostControlDescriptor = (action: Record<string, unknown>) => action?.kind === 'host-control' && typeof action.capability === 'string'
+  ? catalog[action.capability] : undefined
 export const hostControlEditorMeta = () => Array.from(Object.entries(catalog), ([capability, descriptor]) => ({
   capability, scope: descriptor.scope, channel: descriptor.process?.channel ?? `host:${capability}`,
-  value: structuredClone(descriptor.value), default: descriptor.default === true,
+  value: structuredClone(descriptor.value), default: descriptor.default === true, ...(descriptor.fixed ? { fixed: true } : {}),
 }))
 export const agentHostControls = () => [...new Set(Object.values(catalog).flatMap(descriptor => descriptor.agent === undefined ? [] : [descriptor.agent]))]
-export const processHostControls = () => [...new Set(Object.values(catalog).flatMap(descriptor => descriptor.process === undefined ? [] : [descriptor.process]))]
+export const processHostControls = () => [...new Set(Object.values(catalog).flatMap(({ process }) => process && 'state' in process ? [process] : []))]
 
 export function validateHostControl(action: Action) {
   const descriptor = hostControlDescriptor(action)

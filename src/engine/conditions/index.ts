@@ -9,6 +9,7 @@ import { createCountPredicate, COUNT_DEFAULTS, COUNT_OPTIONS } from './count.ts'
 import { createNameListPredicate } from './names.ts'
 import { createScopePredicate, createSessionStatePredicate } from './session.ts'
 import { createPresetPredicate } from './preset.ts'
+import { createAdmittingPredicate, createAutoReviewPredicate, AUTO_REVIEW_KINDS } from './projection.ts'
 import { createAnchorPredicate, ANCHOR_DEFAULTS, ANCHOR_FIELDS, ANCHOR_SUBJECTS } from './anchor.ts'
 import { createVariablePredicate, VARIABLE_DEFAULTS, VARIABLE_OPTIONS } from './variable.ts'
 import { createActivityPredicate, activityStatuses } from '../session-activity.ts'
@@ -29,7 +30,7 @@ export * from './variable.ts'
 export * from './manifest.ts'
 export { subjectOf, channelTextSubjects, channelFactSubjects, FACT_PREDICATE_SUBJECTS } from './subject.ts'
 export { composite } from './composite.ts'
-export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'promotionPool' | 'variableStore' | 'manifestCheck' | 'soulReminder'> {
+export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'agent' | 'promotionPool' | 'variableStore' | 'manifestCheck' | 'soulReminder'> {
   ctx?: { get(name: string): unknown }
   moduleId?: string
   resolveAction?(id: string): Fields | undefined
@@ -56,6 +57,8 @@ export const CONDITIONS = indexDefinitions<ConditionDefinition>('规则条件', 
     defaults: COUNT_DEFAULTS, options: COUNT_OPTIONS },
   names: { factory: createNameListPredicate, fields: ['allow', 'deny', 'caseSensitive'], example: { allow: ['bash'] } },
   session: { requireInput: true, factory: createSessionStatePredicate, fields: ['type', 'present', 'delegated'], example: { type: 'user/message', present: false }, defaults: { present: false } },
+  admitting: { factory: createAdmittingPredicate, fields: ['present'], example: { present: true }, dependencies: ['ctx'] },
+  autoReview: { factory: createAutoReviewPredicate, fields: ['kind'], example: { kind: 'reviewed' }, options: { kind: AUTO_REVIEW_KINDS }, dependencies: ['ctx'] },
   preset: { requireInput: true, factory: createPresetPredicate, fields: ['presetId'], example: { presetId: 'preset-id' },
     dependencies: ['ctx'], bind: (options, context) => createPresetPredicate({ ...options, ctx: context.ctx }) },
   scope: { requireInput: true, factory: createScopePredicate, fields: ['audience', 'modelScope'], example: { audience: 'main', modelScope: 'all' }, defaults: { modelScope: 'all' } },

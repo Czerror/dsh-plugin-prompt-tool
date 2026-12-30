@@ -17,8 +17,9 @@ import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
 import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery } from './delivery.ts'
 import { createSectionPresentation } from './sections.ts'
+import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Events as HostEvents } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { AssembleContext, PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
@@ -42,7 +43,7 @@ type Budgets = Map<string, ReturnType<typeof createTurnStopBudget>>
 type Replacements = Map<symbol | PromptConfig, PromptConfig>
 type Assemble = (assembly: PromptPresentation, context: AssembleContext, next: () => Promise<PromptPresentation>, invocation?: RuleFrame) => Promise<PromptPresentation>
 type SessionId = Agent['session']['id']
-type ChildEvent = { id: SessionId; runId: string }
+type ChildEvent = Parameters<HostEvents['subagent/start']>[0]
 type ChildHandler = (info: ChildEvent, next?: unknown, invocation?: RuleFrame) => void
 interface Events {
   'system-prompt/assemble': Assemble & { capture?: (replacements: Replacements) => Assemble }
@@ -550,25 +551,40 @@ function mainSessionForChild(ctx: Context, id: SessionId) {
   }
 }
 
-function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On, keep: Keep) {
+function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce: WarnOnce, on: On, keep: Keep, owner?: Agent) {
   const startConfigs = configs.filter((config) => config.layer === 'subagent-start')
   const endConfigs = configs.filter((config) => config.layer === 'subagent-end')
-  const runs = new Map<string, {id: string; mainId?: SessionId; agent?: Agent; session: Agent['session']; model?: string}>()
+  const trackExternal = endConfigs.some(config => config.params?.action === 'inject-main-external')
+  type LocalRun = { id: SessionId; mainId?: SessionId; agent?: Agent; session: Agent['session']; model?: string }
+  type ExternalRun = { id: SessionId; provider: string; parent: Agent; main: Agent }
+  const runs = new Map<string, LocalRun | ExternalRun>()
   if (endConfigs.length > 0) {
-    const stop = ctx.on('subagent/start', (info) => {
-      if (typeof info?.runId !== 'string' || typeof info?.id !== 'string') return
-      const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info.id)
-      const session = child?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info.id)
-      if (session === undefined) return
-      const mainId = mainSessionForChild(ctx, info.id)
+    const stop = ctx.on('subagent/start', function (this: unknown, info) {
+      if (typeof info?.runId !== 'string' || !info.runId || typeof info.id !== 'string' || !info.id || runs.has(info.runId)) return
+      const agents = getService<Context['agents']>(ctx, 'agents')
+      let run: LocalRun | ExternalRun
+      if (info.local === false) {
+        if (!trackExternal || !info.provider || !info.parentSessionId || agents?.get(info.id)) return
+        const parent = agents?.get(info.parentSessionId)
+        if (!parent?.ctx.fiber.isLive) return
+        const main = ctx.get('subagents')?.rootOf(parent)
+        if (!main?.ctx.fiber.isLive || main !== carrierKeyOf(this) || (owner && main !== owner)) return
+        run = { id: info.id, provider: info.provider, parent, main }
+      } else {
+        const child = agents?.get?.(info.id)
+        const session = child?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info.id)
+        if (session === undefined) return
+        run = { id: info.id, mainId: mainSessionForChild(ctx, info.id), agent: child, session, model: modelOf(info, child) }
+      }
       if (runs.size >= MAX_TRACKED_SESSIONS) runs.delete(runs.keys().next().value!)
-      runs.set(info.runId, { id: info.id, mainId, agent: child, session, model: modelOf(info, child) })
+      runs.set(info.runId, run)
     })
     keep(() => { stop(); runs.clear() }, `${name}: track subagent runs`)
   }
   if (startConfigs.length > 0) {
     on('subagent/start', (info, _next, invocation) => {
       try {
+        if (info?.local === false) return
         const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
         if (child === undefined) return
         const frame = invocation ?? ruleFrame('subagent/start', [info], warnOnce, ctx)
@@ -587,26 +603,44 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
     })
   }
   if (endConfigs.length > 0) {
-    on('subagent/end', (info, _next, invocation) => {
+    on('subagent/end', function (this: unknown, info, _next, invocation) {
       try {
-        const child = getService<Context['agents']>(ctx, 'agents')?.get?.(info?.id)
+        const agents = getService<Context['agents']>(ctx, 'agents')
         const recorded = runs.get(info?.runId)
-        runs.delete(info?.runId)
-        if (recorded !== undefined && recorded.id !== info?.id) return
+        const external = info?.local === false
+        if (recorded && (recorded.id !== info.id || ('parent' in recorded) !== external)) return
         const frame = invocation ?? ruleFrame('subagent/end', [info], warnOnce, ctx)
-        frame.subject.agent = child ?? recorded?.agent
-        frame.subject.session = child?.session ?? recorded?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info?.id)
-        if (child === undefined) frame.subject.model = modelOf(info, { options: { model: recorded?.model } })
+        let externalMain: Agent | undefined
+        let localMainId: SessionId | undefined
+        if (recorded && 'parent' in recorded) {
+          const { parent, main, provider } = recorded
+          if (info.provider !== provider || info.parentSessionId !== parent.id || agents?.get(info.id)
+            || carrierKeyOf(this) !== main || !parent.ctx.fiber.isLive || !main.ctx.fiber.isLive
+            || ctx.get('subagents')?.rootOf(parent) !== main) return
+          externalMain = main
+        } else if (!external) {
+          localMainId = recorded?.mainId
+          const child = agents?.get?.(info?.id)
+          frame.subject.agent = child ?? recorded?.agent
+          frame.subject.session = child?.session ?? recorded?.session ?? getService<Context['sessions']>(ctx, 'sessions')?.get?.(info?.id)
+          if (child === undefined) frame.subject.model = modelOf(info, { options: { model: recorded?.model } })
+        }
+        runs.delete(info?.runId)
         for (const config of endConfigs) {
           if (!actionMatches(config, frame)) continue
           if (!matchesModel(config.modelScope, modelOf(frame.subject))) continue
-          if (config.params?.action !== 'inject-main') {
+          const action = config.params?.action
+          if (action !== 'inject-main' && action !== 'inject-main-external') {
             ctx.logger?.info?.(`${name}: subagent-end ${config.id} matched (observe only)`)
             continue
           }
           if (typeof info?.runId !== 'string' || info.runId.length === 0) continue
-          const mainId = recorded?.mainId ?? mainSessionForChild(ctx, info?.id)
-          const main = mainId === undefined ? undefined : getService<Context['agents']>(ctx, 'agents')?.get?.(mainId)
+          let main = externalMain
+          if (action === 'inject-main') {
+            if (external) continue
+            const mainId = localMainId ?? mainSessionForChild(ctx, info.id)
+            main = mainId === undefined ? undefined : agents?.get?.(mainId)
+          } else if (!main) continue
           if (main?.session === undefined || typeof main.inject !== 'function') {
             warnOnce(`${name}: subagent-end ${config.id} has no live main session`)
             continue
@@ -707,7 +741,7 @@ export function wireLayers(ctx: Context, configs: PromptConfig[], warnOnce: Warn
     wireRuntimeContexts(ctx, regular.filter((config) => config.layer === 'runtime-context'), registry, warnOnce, keep, on, ordered, options.sourceError)
     wireRuleTextContributions(ctx, conditional, registry, warnOnce, keep, on, ordered, options.sourceError)
     wireTurnStops(configs.filter((config) => config.layer === 'turn-stop'), warnOnce, on, options.turnStopBudgets)
-    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on, keep)
+    wireSubagentEvents(host, configs.filter((config) => config.layer === 'subagent-start' || config.layer === 'subagent-end'), warnOnce, on, keep, options.agent)
     if (options.deliveryOrder !== false) {
       const names = orderedNamesOf(ordered.sections)
       if (names.length > 1) {

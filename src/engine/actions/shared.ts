@@ -28,7 +28,9 @@ export interface Action extends Record<string, unknown> {
   unset?: Record<string, unknown>
   match?: (...args: unknown[]) => boolean
 }
-export type Channel = 'agent/pre-step' | 'agent/request' | 'agent/inbox/inserted' | 'tools/pre-execute' | 'tools/post-execute' | 'llm/stream' | 'system-prompt/assemble'
+export type Channel = 'agent/pre-step' | 'agent/request' | 'agent/request-finish' | 'agent/inbox/inserted'
+  | 'tools/pre-execute' | 'tools/post-execute' | 'tools/result' | 'tools/ptc-dispatch-log' | 'ptc-runtime/state-lost'
+  | 'llm/stream' | 'system-prompt/assemble'
 type Evidence = WeakMap<object, { key: string; text: string }>
 type Extra = [frame?: unknown, replacements?: { sections: Evidence; contexts: Evidence }, observe?: (state: string, reason?: string) => void]
 export type Handler<K extends Channel> = (...args: [...Parameters<Events[K]>, ...Extra]) => unknown

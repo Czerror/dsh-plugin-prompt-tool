@@ -1,5 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { BridgeHandlers } from '../bridge-routes.ts'
+import type { BridgeTransaction } from '../bridge-transaction.ts'
+import type { ClientHooks } from '../client-hooks.ts'
 import { readActivityItemId, readSessionActivityQueryId, type SessionActivitySnapshotEvent } from '../../shared/session-activities.ts'
 import type { SessionActivitiesService } from '../session-activities.ts'
 
@@ -17,12 +19,80 @@ function readStreamSessionId(req: IncomingMessage): string | undefined {
   }
 }
 
-export function sessionActivityRoutes(resources: DisposableStack, sessionActivities: () => SessionActivitiesService | undefined) {
+export function sessionActivityRoutes(resources: DisposableStack, sessionActivities: () => SessionActivitiesService | undefined, clientHooks?: ClientHooks) {
   const activeStreams = new Set<() => void>()
   resources.defer(() => {
     for (const close of activeStreams) close()
   })
+  function stream(tx: BridgeTransaction, subscribe: (write: (snapshot: unknown) => void) => (() => void) | undefined) {
+    const { req } = tx
+    const res = tx.openEventStream()
+    let closed = false
+    let unsubscribe: (() => void) | undefined
+
+    const cleanup = (): void => {
+      if (closed) return
+      closed = true
+      activeStreams.delete(cleanup)
+      clearInterval(heartbeat)
+      try {
+        unsubscribe?.()
+      } catch {
+      }
+      unsubscribe = undefined
+      if (typeof req.off === 'function') req.off('close', cleanup)
+      if (typeof res.off === 'function') {
+        res.off('close', cleanup)
+        res.off('error', cleanup)
+      }
+      if (!res.writableEnded && !res.destroyed) {
+        try {
+          res.end()
+        } catch {
+        }
+      }
+    }
+
+    const writeChunk = (chunk: string): boolean => {
+      if (closed || res.writableEnded || res.destroyed) {
+        cleanup()
+        return false
+      }
+      try {
+        res.write(chunk)
+        return true
+      } catch {
+        cleanup()
+        return false
+      }
+    }
+
+    const heartbeat = setInterval(() => {
+      writeChunk(': keepalive\n\n')
+    }, SSE_HEARTBEAT_MS)
+    heartbeat.unref()
+
+    activeStreams.add(cleanup)
+    if (typeof req.on === 'function') req.on('close', cleanup)
+    if (typeof res.on === 'function') {
+      res.on('close', cleanup)
+      res.on('error', cleanup)
+    }
+    try {
+      unsubscribe = subscribe(snapshot => { writeChunk(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`) })
+      if (closed) unsubscribe?.()
+    } catch (error) {
+      cleanup()
+      throw error
+    }
+  }
   return {
+    clientHooksStream(tx) {
+      stream(tx, write => {
+        write(clientHooks?.snapshot() ?? [])
+        return clientHooks?.subscribe(write)
+      })
+    },
     sessionActivityStop: async tx => {
       const sessionId = readSessionActivityQueryId(tx.record.sessionId)
       const itemId = readActivityItemId(tx.record.itemId)
@@ -47,75 +117,16 @@ export function sessionActivityRoutes(resources: DisposableStack, sessionActivit
       }
       const service = sessionActivities()
       const initial = service?.snapshot(sessionId) ?? { sessionId, revision: 0, updatedAt: Date.now(), items: [] }
-      const res = tx.openEventStream()
-      let closed = false
-      let unsubscribe: (() => void) | undefined
-      let lastRevision = -1
-
-      const cleanup = (): void => {
-        if (closed) return
-        closed = true
-        activeStreams.delete(cleanup)
-        clearInterval(heartbeat)
-        try {
-          unsubscribe?.()
-        } catch {
+      stream(tx, write => {
+        let lastRevision = -1
+        const writeSnapshot = (snapshot: SessionActivitySnapshotEvent) => {
+          if (snapshot.revision === lastRevision && lastRevision >= 0) return
+          lastRevision = snapshot.revision
+          write(snapshot)
         }
-        unsubscribe = undefined
-        if (typeof req.off === 'function') req.off('close', cleanup)
-        if (typeof res.off === 'function') {
-          res.off('close', cleanup)
-          res.off('error', cleanup)
-        }
-        if (!res.writableEnded && !res.destroyed) {
-          try {
-            res.end()
-          } catch {
-          }
-        }
-      }
-
-      const writeChunk = (chunk: string): boolean => {
-        if (closed || res.writableEnded || res.destroyed) {
-          cleanup()
-          return false
-        }
-        try {
-          res.write(chunk)
-          return true
-        } catch {
-          cleanup()
-          return false
-        }
-      }
-
-      const writeSnapshot = (snapshot: SessionActivitySnapshotEvent): void => {
-        if (snapshot.revision === lastRevision && lastRevision >= 0) return
-        lastRevision = snapshot.revision
-        writeChunk(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`)
-      }
-
-      const heartbeat = setInterval(() => {
-        writeChunk(': keepalive\n\n')
-      }, SSE_HEARTBEAT_MS)
-      heartbeat.unref()
-
-      activeStreams.add(cleanup)
-      if (typeof req.on === 'function') req.on('close', cleanup)
-      if (typeof res.on === 'function') {
-        res.on('close', cleanup)
-        res.on('error', cleanup)
-      }
-
-      try {
         writeSnapshot(initial)
-        if (closed) return
-        unsubscribe = service?.subscribe(sessionId, writeSnapshot)
-        if (closed) unsubscribe?.()
-      } catch (error) {
-        cleanup()
-        throw error
-      }
+        return service?.subscribe(sessionId, writeSnapshot)
+      })
     },
   } satisfies BridgeHandlers
 }

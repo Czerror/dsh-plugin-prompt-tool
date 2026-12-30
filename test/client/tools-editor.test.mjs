@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
 import { bridgeCall } from '../../src/client/data/bridge-client.ts'
@@ -38,6 +38,127 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, sch
   })
   return ids[0]
 }
+
+async function hookClient(context, refresh = () => {}) {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const { registerHooks } = await import('node:module')
+  const ts = (await import('typescript')).default
+  // Load the published registry sources without the browser's module loader.
+  const slots = import.meta.resolve('@deepseek-ai/dsh-client-ui-slots/src/client/index.ts')
+  const hook = registerHooks({
+    resolve(id, context, next) {
+      return id === '@deepseek-ai/dsh-client-ui-slots/client' ? { url: slots, shortCircuit: true } : next(id, context)
+    },
+    load(url, context, next) {
+      if (!url.endsWith('/host-hooks.tsx') && !(url.includes('dsh-client-ui-') && url.endsWith('.ts'))) return next(url, context)
+      const source = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2024, jsx: ts.JsxEmit.ReactJSX },
+      }).outputText
+      return { format: 'module', source, shortCircuit: true }
+    },
+  })
+  try {
+    const { SlotRegistry } = await import('@deepseek-ai/dsh-client-ui-renderer/src/client/registry.ts')
+    const { createHostHookReceiver } = await import('../../src/client/app/host-hooks.tsx')
+    const ctx = new Context()
+    context.after(() => ctx.fiber.dispose())
+    await ctx.use(SlotRegistry)
+    let update
+    const plugin = await ctx.use({ inject: ['slots'], apply(scope) { update = createHostHookReceiver(scope, refresh) } })
+    return { ctx, update, plugin }
+  } finally { hook.deregister() }
+}
+
+test('客户端规则按配置增撤，精确标注工具并让出已有和后到的权限说明', async context => {
+  const { ctx, update, plugin } = await hookClient(context)
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const tool = 'tool.call.annotation', permission = 'permission.confirmation.content'
+  const badge = label => ({ capability: tool, value: { toolName: 'check', label } })
+  const notice = preset => ({ capability: permission, value: { preset, text: 'extra' } })
+  const render = toolName => renderToStaticMarkup(createElement(ctx.slots.entries(tool)[0].component, { toolName }))
+  const keys = () => ctx.slots.entries(permission).map(entry => entry.options.key).sort()
+  update([badge('<first>'), badge('second'), notice('late')])
+  const declare = () => ctx.slots.register({ name: 'root', children: {
+    [tool]: { kind: 'list', scope: 'session', inline: true }, [permission]: { kind: 'keyed', scope: 'root' },
+  } }, () => null)
+  const collapse = declare()
+  assert.match(render('check'), /&lt;first&gt;/)
+  assert.equal(render('check2'), '')
+  assert.deepEqual(keys(), ['late'])
+  const other = () => 'occupied'
+  ctx.slots.register({ name: permission, key: 'late' }, other)
+  ctx.slots.register({ name: permission, key: 'early', priority: 9 }, other)
+  assert.equal(ctx.slots.entriesOfSlot(permission).find(entry => entry.options.key === 'late').component, other)
+  await Promise.resolve()
+  assert.deepEqual(keys(), ['early', 'late'])
+  update([badge('next'), notice('early'), notice('free')])
+  assert.match(render('check'), /next/)
+  assert.deepEqual(keys(), ['early', 'free', 'late'])
+  update([])
+  assert.equal(ctx.slots.entries(tool).length, 0)
+  assert.deepEqual(keys(), ['early', 'late'])
+  update([notice('free')])
+  collapse()
+  declare()
+  assert.deepEqual(keys(), ['free'])
+  await plugin.dispose()
+  assert.deepEqual(keys(), [])
+})
+
+test('客户端规则只在本地命令成功后刷新工作台，保留未保存参数', async context => {
+  const id = await editorBridge(context, { ids: ['draft', 'clean', 'reading'] })
+  const owner = createPromptToolStore({ isConnected: () => true }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace()
+  const store = owner.getSnapshot()
+  context.after(store.openParams(id))
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const close = store.openParams('clean')
+  await tick()
+  assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'clean', overrides: { gitBashEnabled: false } }, 'clean')).ok)
+  store.setModuleParam(id, 'gitBashExecutable', 'draft')
+  const enabled = () => owner.getSnapshot().meta.modules.find(item => item.id === id).enabled === true
+  const initial = enabled()
+  assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: !initial })).ok)
+  const { ctx, update } = await hookClient(context, owner.commandExecuted)
+  const emit = (name = 'prompt-tool', kind = 'success') => ctx.emit('command/executed', 'session', name, { kind })
+  emit()
+  await tick()
+  assert.equal(enabled(), initial)
+  const request = globalThis.fetch
+  const captured = Promise.withResolvers(), release = Promise.withResolvers()
+  request.mock.mockImplementationOnce(async (...args) => {
+    const response = await request(...args)
+    captured.resolve()
+    await release.promise
+    return response
+  })
+  context.after(store.openParams('reading'))
+  await captured.promise
+  assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'reading', overrides: { gitBashEnabled: false } }, 'reading')).ok)
+  update([{ capability: 'command/executed', value: true }])
+  emit('other')
+  emit('prompt-tool', 'error')
+  await tick()
+  assert.equal(enabled(), initial)
+  emit()
+  close()
+  await context.waitFor(() => assert.equal(enabled(), !initial))
+  release.resolve()
+  await tick()
+  assert.equal(store.moduleParamsOf('reading').gitBashEnabled, false)
+  assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'draft')
+  assert.ok(poolDirty(store.editorDrafts, id))
+  context.after(store.openParams('clean'))
+  await tick()
+  assert.equal(store.moduleParamsOf('clean').gitBashEnabled, false)
+  update([])
+  assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: initial })).ok)
+  emit()
+  await tick()
+  assert.equal(enabled(), !initial)
+})
 
 test('旧模块列表响应不能覆盖后一次刷新的成功状态', async context => {
   await editorBridge(context)

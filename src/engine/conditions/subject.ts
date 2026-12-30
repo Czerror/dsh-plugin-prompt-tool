@@ -23,6 +23,10 @@ interface HostInput extends ModelInput {
   message?: { source?: { kind?: string; plugin?: string } }
   messages?: unknown[]
   arguments?: unknown
+  config?: { model?: string }
+  reason?: { kind?: string }
+  exec?: ModelInput
+  owner?: object
 }
 interface AgentStore { get?(id: string): SubjectAgent | undefined }
 interface AgentSource { agents?: AgentStore; get?(name: 'agents'): AgentStore | undefined }
@@ -74,9 +78,17 @@ const SUBAGENT_FACTS: Readers = {
   model: (args, ctx) => modelOf(args[0], subagentAgent(args, ctx)),
 }
 
+const TOOL_RESULT = {
+  facts: { agent: args => args[0]?.agent, name: args => args[0]?.name, model: args => modelOf(args[0], undefined, false) },
+  text: { argsText: args => toolArgsText(args[0]?.arguments), resultText: args => extractText(args[1]) },
+} satisfies { facts: Readers; text: Readers }
+
 const CHANNELS: Record<string, { facts: Readers; text?: Readers }> = {
   'system-prompt/assemble': { facts: { agent: args => args[1]?.agent } },
   'agent/request': { facts: { agent: args => args[0]?.agent } },
+  'agent/request-finish': {
+    facts: { agent: args => args[0]?.agent, name: args => args[0]?.reason?.kind, model: args => args[0]?.config?.model },
+  },
   'agent/pre-step': {
     facts: { agent: args => args[0]?.agent },
     text: { userText: args => userMessagesText(args[0]?.messages) },
@@ -93,10 +105,13 @@ const CHANNELS: Record<string, { facts: Readers; text?: Readers }> = {
     facts: { agent: args => args[0]?.agent, name: args => args[0]?.name },
     text: { argsText: args => toolArgsText(args[0]?.arguments) },
   },
-  'tools/post-execute': {
-    facts: { agent: args => args[0]?.agent, name: args => args[0]?.name },
-    text: { argsText: args => toolArgsText(args[0]?.arguments), resultText: args => extractText(args[1]) },
+  'tools/post-execute': TOOL_RESULT,
+  'tools/result': TOOL_RESULT,
+  'tools/ptc-dispatch-log': {
+    facts: { agent: args => args[0]?.agent, name: args => args[0]?.name, model: args => modelOf(args[0]?.exec, args[0]?.agent, false) },
+    text: { resultText: args => extractText(args[0]) },
   },
+  'ptc-runtime/state-lost': { facts: { agent: args => args[0]?.owner } },
   'session/event': { facts: { session: args => args[0] } },
   'llm/stream': { facts: { model: args => modelOf(args[0], undefined, false), agent: streamAgent } },
   'subagent/start': { facts: SUBAGENT_FACTS, text: { subagentText: args => subagentTextOf(args[0]) } },
@@ -170,7 +185,7 @@ export function subjectOf(channel: string, raw: readonly unknown[], warn?: WarnO
   const facts = pickFields(spec.facts, args, ctx)
   const payload = channel === 'system-prompt/assemble' ? args[1] : first
   const model = Object.hasOwn(spec.facts ?? {}, 'model') ? facts.model
-    : modelOf(payload, facts.agent, !['llm/stream', 'tools/pre-execute', 'tools/post-execute'].includes(channel))
+    : modelOf(payload, facts.agent, !['llm/stream', 'tools/pre-execute'].includes(channel))
   const subject = { ...base, ...facts, model, [SUBJECT_MARK]: true, channel, args }
   if (spec.text !== undefined) attachText(subject, spec.text, args, ctx)
   return subject

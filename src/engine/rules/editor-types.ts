@@ -28,7 +28,7 @@ export interface RuleParameterMeta {
 }
 
 export interface RuleEditorMeta {
-  hostControls: Array<{ capability: string; scope: 'agent' | 'process'; channel: string; value: unknown; default: boolean }>
+  hostControls: Array<{ capability: string; scope: 'agent' | 'process'; channel: string; value: unknown; default: boolean; fixed?: boolean }>
   injectionPoints: Record<string, { channel: string; phase: string }>
   predicates: RuleParameterMeta[]
   composites: string[]
