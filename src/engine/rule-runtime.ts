@@ -177,6 +177,10 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
     preStep.releaseUnused()
     bindings.commit()
     layers?.commit(text)
+    if (releaseAssembly && !needsAssembly()) {
+      releaseAssembly()
+      releaseAssembly = undefined
+    }
   }
 
   let accepted: RuleSourceLike[] = []

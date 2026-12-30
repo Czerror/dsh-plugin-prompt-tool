@@ -107,7 +107,7 @@ test('客户端规则按配置增撤，精确标注工具并让出已有和后�
 })
 
 test('客户端规则只在本地命令成功后刷新工作台，保留未保存参数', async context => {
-  const id = await editorBridge(context, { ids: ['draft', 'clean'] })
+  const id = await editorBridge(context, { ids: ['draft', 'clean', 'reading'] })
   const owner = createPromptToolStore({ isConnected: () => true }, t)
   context.after(owner.dispose)
   await owner.getSnapshot().openWorkspace()
@@ -127,6 +127,17 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   emit()
   await tick()
   assert.equal(enabled(), initial)
+  const request = globalThis.fetch
+  const captured = Promise.withResolvers(), release = Promise.withResolvers()
+  request.mock.mockImplementationOnce(async (...args) => {
+    const response = await request(...args)
+    captured.resolve()
+    await release.promise
+    return response
+  })
+  context.after(store.openParams('reading'))
+  await captured.promise
+  assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'reading', overrides: { gitBashEnabled: false } }, 'reading')).ok)
   update([{ capability: 'command/executed', value: true }])
   emit('other')
   emit('prompt-tool', 'error')
@@ -134,6 +145,9 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   assert.equal(enabled(), initial)
   emit()
   await context.waitFor(() => assert.equal(enabled(), !initial))
+  release.resolve()
+  await tick()
+  assert.equal(store.moduleParamsOf('reading').gitBashEnabled, false)
   assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'draft')
   assert.ok(poolDirty(store.editorDrafts, id))
   context.after(store.openParams('clean'))

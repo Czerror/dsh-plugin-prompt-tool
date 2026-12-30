@@ -82,7 +82,8 @@ const catalog = indexDefinitions<Descriptor>('宿主控制', [
       bind: (rule, moduleId, _entries, onOutcome) => bindMessageShapeGuardsDependencies(rule, moduleId, onOutcome) } }],
 ])
 
-export const hostControlDescriptor = (action: Record<string, unknown>) => action?.kind === 'host-control' ? catalog[action.capability as string] : undefined
+export const hostControlDescriptor = (action: Record<string, unknown>) => action?.kind === 'host-control' && typeof action.capability === 'string'
+  ? catalog[action.capability] : undefined
 export const hostControlEditorMeta = () => Array.from(Object.entries(catalog), ([capability, descriptor]) => ({
   capability, scope: descriptor.scope, channel: descriptor.process?.channel ?? `host:${capability}`,
   value: structuredClone(descriptor.value), default: descriptor.default === true, ...(descriptor.fixed ? { fixed: true } : {}),

@@ -18,8 +18,10 @@ export function prepareRuntimeEvent(action: Action, plugin: string): BindAction 
   if (mode !== 'observe' && !text.trim()) throw new TypeError(`${plugin}: ${label}.text must be non-empty for ${mode}`)
 
   return (ctx, { on, collect, agent, take, warnOnce }) => {
+    let active = true
+    collect(() => { active = false })
     const inject = (target?: Agent) => {
-      if (mode !== 'inject' || !target || (agent && agent !== target)) return
+      if (!active || mode !== 'inject' || !target || (agent && agent !== target)) return
       try {
         if (take(target)) target.inject(pluginMessage(label, text, `${action.kind} ${label}`))
       } catch (error) {
@@ -43,7 +45,7 @@ export function prepareRuntimeEvent(action: Action, plugin: string): BindAction 
       case 'ptc-dispatch-log':
         return collect(on('tools/ptc-dispatch-log', async (dispatch, next) => {
           const content = await next()
-          if (mode !== 'replace-log' || content !== dispatch.content || !take(dispatch)) return content
+          if (!active || mode !== 'replace-log' || content !== dispatch.content || !take(dispatch)) return content
           return [{ type: 'text', text }]
         }))
     }

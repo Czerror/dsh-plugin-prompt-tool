@@ -539,6 +539,9 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   const makeRule = entries => ({ id: 'events', executionScope: 'process',
     then: entries.map((item, i) => ({ id: 'control-' + i, kind: 'host-control', ...item })) })
   assert.throws(() => compileRules([makeRule([{ ...hooks[1], value: { ...hooks[1].value, extra: true } }])]), /invalid value/)
+  for (const capability of ['llm/models-updated', 'command/executed']) {
+    assert.throws(() => compileRules([makeRule([{ capability: [capability], value: true }])]), /unsupported host-control/)
+  }
   const rule = makeRule([...hooks, { capability: 'llm/models-updated', value: true }])
   mkdirSync(dir)
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))

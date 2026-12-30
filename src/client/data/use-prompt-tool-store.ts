@@ -10,7 +10,7 @@ import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 import { invalidateRules, rulesDirty } from './rule-drafts.ts'
-import { createWorkspaceDrafts, paramsDirty } from './workspace-drafts.ts'
+import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
 import { refreshOnly, type Publication } from './resource-track.ts'
@@ -459,9 +459,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     commandExecuted() {
       if (!hasLoaded && !loadInFlight) return
       commandPending = true
-      for (const [id, draft] of editorDrafts.params) {
-        if (!openEditors.has(draft) && !paramsDirty(draft) && !draft.publicationPending && !paramDeps.hasRawDraft(id)) draft.loaded = false
-      }
+      paramEditor.invalidateModules(openEditors)
       refreshAfterCommand()
     },
     connectionReset() {

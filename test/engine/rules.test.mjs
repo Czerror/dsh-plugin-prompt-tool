@@ -330,6 +330,10 @@ test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩�
 })
 
 test('运行事件：请求结束沿用重试裁决，通知按真实轮次限次并随规则撤回', async t => {
+  for (const kind of ['request-finish', 'tool-settled', 'ptc-state-lost']) {
+    assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
+      then: [{ id: 'notice', kind, action: 'inject', text: 'notice' }] }]), /soul reminder/)
+  }
   const { ctx, agent, runtime, reports, run } = await startRuleAgent(t)
   const publish = action => runtime.replace([{ moduleId: 'events', rules: compileRules([
     { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] },
@@ -389,8 +393,16 @@ test('运行事件：最终结果只读，PTC 只替换未被下游改写的日�
   lost(agent)
   assert.equal(checked, 1)
   assert.equal(agent.inbox.nextStep.length, 2)
+  const held = Promise.withResolvers()
+  const pending = log('probe', held.promise)
+  const unregister = registerAction(agent.ctx, { kind: 'ptc-dispatch-log', id: 'standalone', action: 'replace-log', text: 'direct' })
+  const direct = log('other', held.promise)
+  unregister()
   off()
   runtime.replace([])
+  held.resolve(content)
+  assert.equal(await pending, content)
+  assert.equal(await direct, content)
   reports.length = 0
   lost(agent)
   assert.equal(checked, 1)

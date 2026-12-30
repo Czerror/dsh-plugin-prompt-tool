@@ -23,6 +23,7 @@ export interface ParamEditorDependencies {
 
 interface ParamEditor extends ParamsPort {
   applyGlobal: (patch: Record<string, unknown>) => void
+  invalidateModules: (mounted: ReadonlyMap<object, unknown>) => void
   reloadModules: () => void
   refreshModules: () => void
 }
@@ -37,7 +38,9 @@ const emptyEntry = (): ParamEntry => ({ values: { ...EMPTY_PARAMS }, baseline: {
 
 export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
   const { t, entries } = deps
-  const reading = new Set<ParamEntry>()
+  const reading = new Map<ParamEntry, symbol>()
+  const canRefresh = (entry: ParamEntry, id: string) =>
+    !paramsDirty(entry) && !entry.publicationPending && !deps.hasRawDraft(id)
   const global = emptyEntry()
   const entryOf = (moduleId: string): ParamEntry => {
     const retained = entries.get(moduleId)
@@ -51,11 +54,12 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     const entry = moduleId === undefined ? global : entryOf(moduleId)
     if (moduleId !== undefined && !deps.declares(moduleId)) { entry.loaded = true; return }
     if (reading.has(entry)) return
-    reading.add(entry)
+    const token = Symbol()
+    reading.set(entry, token)
     const baseline = entry.baseline
     try {
       const result = await bridgeCall(t, 'paramOverrides', {}, moduleId)
-      if (entry.pending || entry.baseline !== baseline) return
+      if (reading.get(entry) !== token || entry.pending || entry.baseline !== baseline) return
       if (moduleId !== undefined && (!deps.isPresent(moduleId) || entries.get(moduleId) !== entry || !deps.declares(moduleId))) return
       if (!result.ok) {
         const reason = result.message ?? t('store.bridgeUnavailable')
@@ -64,7 +68,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
       }
       acceptParams(entry, paramSnapshot(readParamOverridesPatch(result.value.effective ?? result.value.overrides ?? {})))
       deps.changed()
-    } finally { reading.delete(entry) }
+    } finally { if (reading.get(entry) === token) reading.delete(entry) }
   }
 
   const persist = async (target: { scope: 'global' } | { scope: 'module'; moduleId: string }, key: keyof ParamSnapshot): Promise<void> => {
@@ -124,8 +128,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
       const entry = moduleId === undefined ? global : entryOf(moduleId)
       if (!entry.loaded && moduleId !== undefined) void read(moduleId)
       return deps.mountEditor(entry, () => {
-        if (paramsDirty(entry) || entry.publicationPending || deps.hasRawDraft(moduleId ?? 'global')) return
-        void read(moduleId)
+        if (canRefresh(entry, moduleId ?? 'global')) void read(moduleId)
       })
     },
     setModuleParam: (moduleId, key, value) => {
@@ -146,6 +149,13 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     applyGlobal: patch => {
       acceptParams(global, paramSnapshot(readParamOverridesPatch(patch)))
       deps.changed()
+    },
+    invalidateModules: mounted => {
+      for (const [id, entry] of entries) {
+        if (!canRefresh(entry, id)) continue
+        reading.delete(entry)
+        if (!mounted.has(entry)) entry.loaded = false
+      }
     },
     reloadModules: () => {
       for (const [moduleId, entry] of entries) {

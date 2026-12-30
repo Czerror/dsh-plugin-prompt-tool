@@ -153,9 +153,10 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     }
     if (action.kind === 'inject-text') {
       action.config = injectionConfigSpec(spec, action, options) as PromptConfig
-      if ((hasSoulCondition(ruleIf) || conditions.some(hasSoulCondition)) && !['pre-step', 'runtime-context'].includes(action.config!.layer)) {
-        throw new TypeError('soul reminder conditions support only pre-step or runtime-context delivery')
-      }
+    }
+    const untrackedDelivery = action.action === 'inject' || action.kind === 'inject-text' && !['pre-step', 'runtime-context'].includes(action.config!.layer)
+    if (untrackedDelivery && (hasSoulCondition(ruleIf) || conditions.some(hasSoulCondition))) {
+      throw new TypeError('soul reminder conditions support only pre-step or runtime-context delivery')
     }
     const execution = ruleActionExecution(action)
     normalizeActionGates(action, execution)
