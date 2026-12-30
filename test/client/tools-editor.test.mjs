@@ -130,7 +130,7 @@ test('子代理结束层的空参数显示默认动作，不改写已有配置',
   assert.equal(config.params, null)
 })
 
-test('客户端规则只在本地命令成功后刷新工作台，保留未保存参数', async context => {
+for (const retry of [false, true]) test(`客户端规则只在本地命令成功后刷新工作台，作废在途${retry ? '重试' : '初读'}并保留草稿`, async context => {
   const id = await editorBridge(context, { ids: ['draft', 'clean', 'reading'], definition: { rules: [] } })
   const owner = createPromptToolStore({ isConnected: () => true }, t)
   context.after(owner.dispose)
@@ -170,8 +170,12 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
     t, isCurrent: () => true, changed: () => store.publishDrafts('reading'),
     request: body => bridgeCall(t, 'rules', body, 'reading'),
   })
+  if (retry) {
+    request.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }))
+    assert.equal(await editor.load(), false)
+  }
   const rulesRead = holdNextRead()
-  const stale = editor.load()
+  const stale = retry ? editor.retry() : editor.load()
   await rulesRead
   const createRule = { id: 'added', then: [{ id: 'text', kind: 'inject-text', config: { text: 'added' } }] }
   assert.ok((await bridgeCall(t, 'rules', { expectedModuleId: 'reading', createRule }, 'reading')).ok)
@@ -184,6 +188,7 @@ test('客户端规则只在本地命令成功后刷新工作台，保留未保�
   emit()
   close()
   await context.waitFor(() => assert.equal(enabled(), !initial))
+  assert.notEqual(draft.retry, 'read', '过期读取不能阻止挂载的编辑器获取新状态')
   assert.ok(await editor.load())
   release.resolve()
   assert.equal(await stale, false)
