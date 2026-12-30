@@ -587,6 +587,9 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await fresh.agent.whenIdle()
     assert.equal(deliveryEvents().length, 1, '首次接纳身份后相同有效正文不新增来源消息')
     const delivered = deliveryEvents()[0].data
+    assert.equal(delivered.source.sessionId, fresh.agent.session.id)
+    assert.equal('sessionId' in delivered.source.soulDelivery, false)
+    assert.equal(delivered.content[0].text.includes(fresh.agent.session.id), false)
     assert.match(JSON.stringify(delivered.content), /USER SKELETON/, '新来源接纳正文包含身份')
     assert.match(delivered.content[0].text, /Keep answers concise/, '确认的核心偏好进入真实接纳消息')
     assert.match(delivered.content[0].text, /moduleId.*alice/, '正文给出工具所需的来源模块 ID')
@@ -613,7 +616,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   learningRuntime.replace(selfRules('FIXED {{name}}', { variablesEnabled: false, variables: { name: 'dynamic' } }))
   const edited = await advanceDelivery('apply fixed persona')
   assert.match(edited.content[0].text, /USER SKELETON\n\nFIXED \{\{name\}\}/)
-  assert.ok(edited.content[0].text.indexOf(fresh.agent.session.id) > edited.content[0].text.indexOf('FIXED'))
+  assert.ok(edited.content[0].text.indexOf('moduleId') > edited.content[0].text.indexOf('FIXED'))
+  assert.equal(edited.content[0].text.includes(fresh.agent.session.id), false)
   assert.deepEqual(primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))?.content, edited.content)
   const editedCount = deliveryEvents().length
   await advanceDelivery('same fixed persona')
@@ -650,16 +654,24 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(deliveryEvents().length, leadBefore, '历史待核对事项不触发投递')
   const moduleBeforePressure = loadModuleDefinition(dir)
   commitModuleDefinition(moduleBeforePressure, 'id: alice\nmodules: []\nrules: []\nmoduleConfigs:\n  soul-maintenance:\n    pressureThresholds: [0.5, 0.7, 0.9]\n')
-  let measuredTokens = 95
+  let measuredTokens = 1
   root.provide('tokenMeter', { measure: () => ({ totalTokens: measuredTokens }) })
   const requestHeader = fresh.agent.session.requestHeader.bind(fresh.agent.session)
   const requestContext = fresh.agent.session.requestContext.bind(fresh.agent.session)
   fresh.agent.session.requestHeader = () => ({ config: { provider: 'fixture', model: 'normal' } })
   fresh.agent.session.requestContext = () => ({ provider: 'fixture', model: 'normal', contextWindow: 100 })
   try {
-    assert.match(JSON.stringify((await advanceDelivery('warning')).content), /优先落盘/)
-    const warningCount = deliveryEvents().length
-    measuredTokens = NaN
+    const beforePressure = deliveryEvents().length
+    const normalSelf = await deliveryService.render('alice', fresh.agent, signal)
+    assert.equal(normalSelf.includes(fresh.agent.session.id), false)
+    for (const [tokens, level] of [[95, 'urgent'], [NaN, 'unknown'], [65, 'organize'], [80, 'persist'], [1, 'normal']]) {
+      measuredTokens = tokens
+      const pressure = deliveryService.status('alice', fresh.agent).pressure
+      assert.equal(pressure.level ?? pressure.state, level)
+      assert.equal(await deliveryService.render('alice', fresh.agent, signal), normalSelf, '水位不改变完整 SELF')
+      await advanceDelivery(`pressure ${level}`)
+      assert.equal(deliveryEvents().length, beforePressure, '水位变化与恢复均不主动投递')
+    }
     const skeletonBeforeBudget = readFileSync(join(dir, 'data', 'SELF.src.md'), 'utf8')
     try {
       const fixedBytes = Buffer.byteLength(deliveryEvents()[0].data.content[0].text) - Buffer.byteLength(skeletonBeforeBudget)
@@ -669,21 +681,10 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       assert.equal(budgetBaseline.source.soulDelivery.form, 'baseline')
       assert.ok(Buffer.byteLength(budgetBaseline.text) <= 4096)
       assert.doesNotMatch(budgetBaseline.text, /OVER BUDGET MARK/)
-      assert.equal('pressure:warning' in budgetBaseline.source.soulDelivery.parts, false, '预算重置不携带正文中不存在的历史警告摘要')
-      assert.doesNotMatch(budgetBaseline.text, /警告解除/)
     } finally {
       writeFileSync(join(dir, 'data', 'SELF.src.md'), skeletonBeforeBudget)
       await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': null }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
     }
-    await advanceDelivery('unknown pressure')
-    assert.equal(deliveryEvents().length, warningCount, '未知测量不解除已接纳警告')
-    measuredTokens = 95
-    await advanceDelivery('same warning restored')
-    assert.equal(deliveryEvents().length, warningCount, '恢复相同警告不重复播报')
-    measuredTokens = 1
-    assert.match(JSON.stringify((await advanceDelivery('normal pressure')).content), /此前水位警告解除/)
-    await advanceDelivery('normal again')
-    assert.equal(deliveryEvents().length, warningCount + 1, '确认正常仅解除一次')
   } finally {
     fresh.agent.session.requestHeader = requestHeader
     fresh.agent.session.requestContext = requestContext
@@ -708,6 +709,13 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     const received = primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))
     assert.deepEqual(received?.content, delivered.content, '每次差量实际模型请求与接纳正文一致')
   }
+  const originalUpdate = deliveryEvents().find(event => event.data.source.soulDelivery.form === 'update')
+  const { source: originalSource, content: originalContent } = originalUpdate.data
+  fresh.agent.session.append('user/message', createUserMessage({
+    source: { ...originalSource, soulDelivery: { ...originalSource.soulDelivery, sessionId: originalSource.sessionId } },
+    content: originalContent,
+  }), { surfaceOp: { op: 'replace', startSeq: originalUpdate.seq, endSeq: originalUpdate.seq }, sourceEventSeqs: [originalUpdate.seq] })
+  assert.equal(await deliveryService.renderChanges('alice', fresh.agent, signal), null, '原位替换为等价旧版消息不打乱可见顺序')
   for (const target of ['middle-update', 'baseline-body', 'wrong-predecessor']) {
     const prior = deliveryEvents()
     const replaced = target === 'middle-update' ? prior[2] : prior.at(-1)
