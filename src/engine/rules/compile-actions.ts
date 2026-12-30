@@ -4,6 +4,7 @@ import type { RuleExecutionPoint } from '../compile/execution-point.ts'
 import type { InjectionConfigSpec } from './editor-types.ts'
 import type { PromptConfig } from '../compile/prompt-config.ts'
 import { retryTextOf } from '../actions/request-retry.ts'
+import { eventLimit } from '../actions/runtime-event.ts'
 import { ACTION_KINDS, actionExecutionPoint, prepareAction, validateActionOptions } from '../actions/index.ts'
 import { ACTION_FIELDS } from '../actions/catalog.ts'
 import { FACT_PREDICATE_SUBJECTS, channelFactSubjects, channelTextSubjects } from '../conditions/index.ts'
@@ -134,6 +135,7 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (source.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: ${PREPEND_RETIRED}`)
     rejectMatch(spec, source)
     const action: Action = { ...source, id: source.id, kind: source.kind }
+    if (action.action === 'inject') action.maxPerTurn = eventLimit(action)
     if (action.kind === 'soul-permissions') {
       for (const field of ['memory', 'evidence']) {
         if (action[field] !== undefined) action[field] = soulPermissionValue(action, field)

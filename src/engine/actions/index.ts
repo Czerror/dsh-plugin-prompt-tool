@@ -4,6 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
 import { createWarnOnce, keepDisposer } from '../shared.ts'
 import { labelOf } from './shared.ts'
+import { eventLimit } from './runtime-event.ts'
 import { ACTION_KINDS, ACTIONS } from './catalog.ts'
 import { actionSupportsWhen, actionExecutionPoint, createTurnBudget, withWhen, channelBinder, supportsTurnLimit } from './registration.ts'
 
@@ -49,7 +50,7 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
     descriptor.validate(action)
     return () => { throw new TypeError(`${kind} requires createRuleRuntime.prepareAssembly`) }
   }
-  const max = supportsTurnLimit(kind) ? action.maxPerTurn : undefined
+  const max = supportsTurnLimit(kind) ? eventLimit(action) : undefined
   const bind = descriptor.prepare(action, plugin, options.promptConfigOptions, options.sectionOwner)
   const phase = actionSupportsWhen(kind) ? actionExecutionPoint(action).phase : undefined
   return (ctx: Context) => {
@@ -64,7 +65,7 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
     const missHandlers: Array<(frame: Miss) => void> = []
     const onMiss = (callback: (frame: Miss) => void) => { if (typeof callback === 'function') missHandlers.push(callback) }
     const missAll = (...args: [Miss]) => { for (const callback of missHandlers) { try { callback(...args) } catch {} } }
-    const on = withWhen(options.on ?? channelBinder(ctx, kind, plugin, options.prepend === true), options.when, warnOnce, phase, missAll)
+    const on = withWhen(options.on ?? channelBinder(ctx, kind, plugin, options.prepend === true, options.agent), options.when, warnOnce, phase, missAll)
     const take = (subject: unknown) => budget?.take(subject) ?? true
     const dispose = () => {
       for (const release of disposers.splice(0)) {

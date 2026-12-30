@@ -23,6 +23,10 @@ export function conditionInputAvailable(kind: string, options: Fields, payload: 
     if (field === undefined || !supportsField(payload, 'text', field) || typeof payload?.[field] !== 'string') return false
     if (Array.isArray(payload.args)) {
       if (options.subject === 'toolArgs') return payload.args[0] != null && Object.hasOwn(payload.args[0], 'arguments')
+      if (options.subject === 'toolResult' && payload.channel === 'tools/ptc-dispatch-log') {
+        const dispatch = payload.args[0]
+        return dispatch != null && 'content' in dispatch && Array.isArray(dispatch.content)
+      }
       if (options.subject === 'toolResult') return payload.args.length > 1 && payload.args[1] !== undefined
       if (options.subject === 'userMessage' && payload.channel === 'agent/pre-step') return Array.isArray(payload.args[0]?.messages)
       if (options.subject === 'userMessage' && payload.channel === 'agent/inbox/inserted') return payload.args[0]?.message != null

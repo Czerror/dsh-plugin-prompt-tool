@@ -6,6 +6,7 @@ import { scheduleWebSurfaceRepair } from './web-surface.ts'
 import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './runtime/models.ts'
 import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
+import { createClientHooks } from './runtime/client-hooks.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
 import { installRuleActivities } from './runtime/rule-activities.ts'
 import { installModuleCapabilities } from './runtime/capabilities/module-tool-providers.ts'
@@ -63,8 +64,9 @@ export function apply(ctx: Context): void {
   }
   const { knowledge, sessionVariables } = installModuleCapabilities(ctx, moduleToolHost, id => assembly?.moduleIds(id) ?? [])
   installRuleActivities(ctx, moduleToolHost.root, sessionActivities, id => assembly?.moduleIds(id) ?? [], sessionVariables)
+  const clientHooks = createClientHooks()
   registerSettingsBridge(ctx, {
-    knowledge,
+    clientHooks, knowledge,
     models: getModelsState,
     moduleDirectory: (subject) => resolveRequestedModuleDir(modulesDir(), subject),
     overridesChanged: refreshModuleRuntime,
@@ -110,7 +112,7 @@ export function apply(ctx: Context): void {
     const agentsFiber = ctx.inject(['agents', MANIFEST_CHECK_SERVICE], (actx: Context) => {
       const mounted = createAgentAssembly(actx, {
         moduleRoot: modulesDir(),
-        sessionVariables,
+        clientHooks, sessionVariables,
         enabledModules: source => enabledModuleIds(modulesDir(), source),
         personaCapture,
         warn: (message) => warn(ctx, message),

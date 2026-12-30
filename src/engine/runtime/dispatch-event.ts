@@ -5,11 +5,11 @@ import type { RuleFrame } from '../conditions/evaluation.ts'
 import type { DispatchEntry } from '../execution/schedule.ts'
 import type { AssemblyFrame } from '../rule-runtime.ts'
 import type { WarnOnce } from '../shared.ts'
+import { NEXT_FREE_CHANNELS } from '../actions/registration.ts'
 import { actionFailure } from '../actions/shared.ts'
 import { ruleFrame, actionMatches } from '../conditions/evaluation.ts'
 import { resultTextOwners } from '../result-text-owners.ts'
 
-const notifications = new Set(['agent/inbox/inserted', 'agent/turn-stopping', 'subagent/start', 'subagent/end'])
 type Replacement = { key: string; text: string }
 
 function matches(entry: DispatchEntry, frame: RuleFrame) {
@@ -43,11 +43,11 @@ function beforeNext(entries: DispatchEntry[], payload: unknown[], frame: RuleFra
   return run(0)
 }
 
-function notify(entries: DispatchEntry[], payload: unknown[], frame: RuleFrame, isActive: () => boolean) {
+function notify(receiver: unknown, entries: DispatchEntry[], payload: unknown[], frame: RuleFrame, isActive: () => boolean) {
   let pending: PromiseLike<unknown> | undefined
   for (const entry of entries) {
     const invoke = () => {
-      if (isActive() && matches(entry, frame)) return entry.handler(...payload, undefined, frame) as PromiseLike<unknown> | undefined
+      if (isActive() && matches(entry, frame)) return entry.handler.call(receiver, ...payload, undefined, frame) as PromiseLike<unknown> | undefined
     }
     pending = pending?.then ? pending.then(invoke) : invoke()
   }
@@ -56,8 +56,8 @@ function notify(entries: DispatchEntry[], payload: unknown[], frame: RuleFrame, 
 
 export function dispatchEvent(ctx: Context, point: DispatchEntry['point'], snapshot: () => DispatchEntry[], warnOnce: WarnOnce,
   report: RuleFrame['onOutcome'], isActive: () => boolean, assemblyFrame: AssemblyFrame) {
-  const free = notifications.has(point.channel)
-  return (...args: unknown[]) => {
+  const free = NEXT_FREE_CHANNELS.has(point.channel)
+  return function (this: unknown, ...args: unknown[]) {
     const entries = snapshot()
     const next = free ? () => undefined : args.at(-1) as () => unknown
     if (!isActive() || !entries.length) return next()
@@ -89,7 +89,7 @@ export function dispatchEvent(ctx: Context, point: DispatchEntry['point'], snaps
     })
     const frame = openFrame()
     if (!frame) return next()
-    if (free) return notify(entries, payload, frame, isActive)
+    if (free) return notify(this, entries, payload, frame, isActive)
     return beforeNext(entries, payload, frame, next, isActive)
   }
 }

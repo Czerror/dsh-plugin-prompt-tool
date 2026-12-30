@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { basename } from 'node:path'
 import type { ModelDetection } from './models.ts'
+import type { ClientHooks } from './client-hooks.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import type { RuleEditSession } from '../host/module-edit-session.ts'
@@ -16,6 +17,7 @@ import { failureReason } from '../shared/values.ts'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
+  clientHooks?: ClientHooks
   knowledge?: () => SoulKnowledgeOwner | undefined
   models: () => ModelDetection
   defaultModel?: () => ReturnType<Context['agentDefaultModel']['currentSelection']> | undefined

@@ -11,6 +11,8 @@ import { createPromptToolStore } from './data/use-prompt-tool-store.ts'
 import { createSessionModelFace } from './data/session-model-face.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
 import { subscribeConfigurationChanges } from './data/bridge-client.ts'
+import { subscribeClientHooks } from './data/client-hooks.ts'
+import { createHostHookReceiver } from './app/host-hooks.tsx'
 import { registerWorkbenchSlots } from './app/workbench/register-workbench.tsx'
 import { registerSessionActivities } from './app/session-panel/register-session-activities.tsx'
 import { createWorkspaceBrowseState } from './app/workspace/workspace-browse-state.ts'
@@ -77,6 +79,10 @@ export function apply(ctx: ClientContext): void {
   })
   const store = createPromptToolStore(sessionApi(), t)
   ctx.effect(() => () => { diagnostics.dispose(); store.dispose() })
+  ctx.effect(() => subscribeClientHooks(createHostHookReceiver(ctx, () => {
+    diagnostics.invalidate()
+    store.commandExecuted()
+  })))
   ctx.effect(() => ctx.on('connection/reset', () => {
     diagnostics.invalidate()
     store.connectionReset()

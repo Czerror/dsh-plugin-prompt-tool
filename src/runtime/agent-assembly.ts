@@ -4,6 +4,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-data'
 import { readModulesRevision } from '../host/module-spec.ts'
 import { createProcessHostControls } from '../engine/host-control-process.ts'
+import { invalidateModelCatalog } from './models.ts'
+import type { ClientHooks } from './client-hooks.ts'
 import { failureReason, ModuleWriteError, rulesConflict, withModuleLock } from '../host/module-write.ts'
 import { createRuleDiagnosticsLedger, emptyRuleDiagnostics, type RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
@@ -36,6 +38,7 @@ export interface AgentAssemblyRuntime {
 }
 
 export interface AgentAssemblyOptions {
+  clientHooks?: ClientHooks
   sessionVariables?: () => SessionVariableOwner | undefined
   moduleRoot: string
   enabledModules: (source?: StorageConfigSnapshot['source']) => readonly string[]
@@ -47,7 +50,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const deferredRules = new Set<string>()
   let adoptingDeferred = false
   const ruleDiagnostics = createRuleDiagnosticsLedger()
-  const processControls = createProcessHostControls(ctx, record => ruleDiagnostics.record(record))
+  let offModels: (() => void) | undefined
+  const processControls = createProcessHostControls(ctx, record => ruleDiagnostics.record(record), (models, hooks) => {
+    if (models) offModels ??= ctx.on('llm/models-updated', () => invalidateModelCatalog(ctx))
+    else { offModels?.(); offModels = undefined }
+    options.clientHooks?.publish(hooks)
+  })
   let processStamp: string | undefined
   let publicationDependencies: ReadonlyMap<string, string> = new Map()
   const processSources = new Map<string, PreparedAssembly>()

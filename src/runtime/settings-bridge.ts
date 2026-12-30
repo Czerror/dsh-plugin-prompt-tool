@@ -55,6 +55,7 @@ export function registerSettingsBridge(ctx: Context, deps: BridgeDeps): void {
   ctx.inject(['webServer'], scope => {
     scope.effect(() => mountBridgeRoutes(scope, deps, resources => sessionActivityRoutes(resources, () =>
       (scope.get?.(SESSION_ACTIVITIES_SERVICE) ?? ctx.get?.(SESSION_ACTIVITIES_SERVICE)) as SessionActivitiesService | undefined,
+      deps.clientHooks,
     )), 'prompt-tool: session activities bridge')
   })
 }

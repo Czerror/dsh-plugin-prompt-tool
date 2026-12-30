@@ -10,7 +10,7 @@ import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 import { invalidateRules, rulesDirty } from './rule-drafts.ts'
-import { createWorkspaceDrafts } from './workspace-drafts.ts'
+import { createWorkspaceDrafts, paramsDirty } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
 import { refreshOnly, type Publication } from './resource-track.ts'
@@ -164,6 +164,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   let metaSeq = 0
   let loadInFlight: Promise<void> | undefined
   let hasLoaded = false
+  let commandPending = false
   let draftVersion = 0
   const edited = () => { draftVersion++; invalidate(); publishDrafts() }
   const enqueueRuleTask = <T,>(task: () => Promise<T>): Promise<T> => moduleSaveQueue.enqueue(task)
@@ -270,6 +271,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     if (first) {
       reconcileRules()
       requestModels()
+      if (commandPending) refreshAfterCommand()
     }
     if (!hasLoaded) await load({ sessionId })
     if (consumers.has(sessionId) && contexts.get(sessionId) === context) await context.ensure()
@@ -347,7 +349,8 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     if (seq !== metaSeq || !result.ok) return false
     if (resuming) {
       if (!resuming() || !visible() || !api.isConnected()) return false
-      if (!deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      if (commandPending || !deepEqual(meta, result.value.meta)) publishMeta(result.value.meta)
+      commandPending = false
       // Multiple surfaces can display the same draft; only one mounted view needs to read it.
       for (const views of openEditors.values()) views.values().next().value?.()
       for (const [id, draft] of editorDrafts.rules) {
@@ -385,6 +388,11 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     },
     enqueue: enqueueRuleTask, actions: moduleActions,
     reconcileRules,
+  })
+
+  const refreshAfterCommand = coalesceRefresh(async current => {
+    if (loadInFlight) await loadInFlight
+    if (visible() && api.isConnected() && hasLoaded && commandPending) await refreshModules(undefined, current)
   })
 
   const resumeWorkspace = coalesceRefresh(async current => {
@@ -448,6 +456,14 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   }
   return {
     getSnapshot, subscribe,
+    commandExecuted() {
+      if (!hasLoaded && !loadInFlight) return
+      commandPending = true
+      for (const [id, draft] of editorDrafts.params) {
+        if (!openEditors.has(draft) && !paramsDirty(draft) && !draft.publicationPending && !paramDeps.hasRawDraft(id)) draft.loaded = false
+      }
+      refreshAfterCommand()
+    },
     connectionReset() {
       models.reset()
       if (!visible()) return

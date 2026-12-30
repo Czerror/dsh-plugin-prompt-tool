@@ -60,19 +60,28 @@ function InjectionText({ t, text, readOnly, onChange }: {
   </details>
 }
 
-export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; defaults?: Record<string, unknown>; fieldOptions?: Record<string, string[]>; omit?: string[]; configOmit?: string[]; depth?: number; injectionGroup?: 'config' | 'params'; requestPatch?: boolean; readLimits?: boolean; delegationLimits?: boolean; onChange: (value: Record<string, unknown>) => void }): ReactNode {
+export function RuleParameterFields(props: FieldContext & { value: Record<string, unknown>; defaults?: Record<string, unknown>; fieldOptions?: Record<string, string[]>; omit?: string[]; configOmit?: string[]; depth?: number; injectionGroup?: 'config' | 'params'; requestPatch?: boolean; hostCapability?: unknown; onChange: (value: Record<string, unknown>) => void }): ReactNode {
   const { t } = props
   const injectionConfig = props.injectionGroup === 'config'
   const row = props.injectionGroup ? css.fieldRow : undefined
-  const values = Object.entries({ ...props.defaults, ...props.value }).filter(([key]) => !props.omit?.includes(key))
+  const endActions = injectionConfig && (props.value.layer ?? props.defaults?.layer) === 'subagent-end'
+    ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
+  const eventAction = props.fieldOptions?.action?.includes('observe')
+  const values = Object.entries({ ...(endActions ? { params: {} } : {}), ...props.defaults, ...props.value }).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
     if (props.value.kind === 'tool-result' && props.value.action === 'edit-text' && key === 'text') return null
-    const readLimitField = props.readLimits === true && ['maxLineLength', 'maxBytes', 'limit'].includes(key)
-    const delegationLimitField = props.delegationLimits === true && ['maxDepth', 'askTimeout'].includes(key)
+    const readLimitField = props.hostCapability === 'file-read-limits' && ['maxLineLength', 'maxBytes', 'limit'].includes(key)
+    const delegationLimitField = props.hostCapability === 'delegation-limits' && ['maxDepth', 'askTimeout'].includes(key)
     const value = readLimitField || delegationLimitField ? props.value[key] : mergedValue
     const fieldKey = props.fieldKey + ':' + key
     const label = readLimitField ? t(key === 'maxLineLength' ? 'triggers.label.readMaxLineLength' : key === 'maxBytes' ? 'triggers.label.readMaxBytes' : 'triggers.label.readLimit')
       : props.value.kind === 'host-control' && key === 'value' ? hostCapabilityLabel(t, props.value.capability)
+      : props.hostCapability === 'tool.call.annotation' && key === 'label' ? t('triggers.label.annotationLabel')
+      : props.hostCapability === 'permission.confirmation.content' && key === 'preset' ? t('triggers.label.permissionPreset')
+      : props.hostCapability === 'permission.confirmation.content' && key === 'text' ? t('triggers.label.permissionText')
+      : key === 'kind' && props.fieldKey.endsWith(':autoReview') ? t('triggers.label.reviewKind')
+      : key === 'present' && props.fieldKey.endsWith(':admitting') ? t('triggers.label.admittingPresent')
+      : key === 'action' && eventAction ? t('triggers.label.eventAction')
       : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
       : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
       : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction')
@@ -132,10 +141,10 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
         {key !== 'config' && !params && <h5>{label}</h5>}
         <div className={css.fields}><RuleParameterFields {...props}
           injectionGroup={params ? 'params' : props.value.kind === 'inject-text' && key === 'config' ? 'config' : undefined}
-          readLimits={props.value.kind === 'host-control' && props.value.capability === 'file-read-limits' && key === 'value'}
-          delegationLimits={props.value.kind === 'host-control' && props.value.capability === 'delegation-limits' && key === 'value'}
+          hostCapability={props.value.kind === 'host-control' && key === 'value' ? props.value.capability : undefined}
           depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey}
-          value={asTriggerRecord(value)} defaults={asTriggerRecord(props.defaults?.[key])} fieldOptions={undefined} onChange={patch} /></div>
+          value={asTriggerRecord(value)} defaults={params && endActions ? { action: 'observe' } : asTriggerRecord(props.defaults?.[key])}
+          fieldOptions={params && endActions ? { action: [...endActions] } : undefined} onChange={patch} /></div>
       </div>
     }
     if (Array.isArray(value) && (key === 'match' || key === 'edits' && props.value.kind === 'tool-result' || !value.every(item => typeof item === 'string'))) return <div key={key} className={css.full}><TriggerJsonField {...props} value={value} shape="array" fieldKey={fieldKey} label={label} onChange={patch} /></div>
@@ -153,15 +162,17 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const fallbackNumber = key === 'fallbackAfter' && props.fieldKey.endsWith(':anchor')
     const textLength = ['minChars', 'maxChars'].includes(key) && props.fieldKey.endsWith(':text')
     const inputTarget = props.value.kind === 'auxiliary-dispatch' && key === 'assistedInputTarget'
-    const positiveInteger = inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
+    const turnLimit = eventAction && key === 'maxPerTurn'
+    const positiveInteger = turnLimit || inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
     const delegationDepth = key === 'maxDepth'
     const countBound = props.fieldKey.endsWith(':count') && ['min', 'max', 'every'].includes(key)
-    const optionalNumber = inputTarget || countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
+    const optionalNumber = turnLimit || inputTarget || countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
     if (typeof value === 'number' || optionalNumber) {
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
       const targetHint = inputTarget ? t('triggers.hint.assistedInputTarget', { max: MAX_ASSISTED_INPUT_TARGET }) : undefined
-      const hint = readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : targetHint
+      const hint = turnLimit && props.value.action === 'inject' ? t('triggers.hint.injectLimit')
+        : readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : targetHint
       return <FormField key={key} className={row} label={label} hint={inputTarget && draft?.error ? undefined : hint} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}>
         <TextInput aria-label={label} inputMode="decimal" readOnly={props.disabled} value={draft?.text ?? String(value ?? '')} onChange={event => {
           const text = event.target.value, empty = text.trim() === '', number = Number(text)
@@ -184,6 +195,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
     if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
     return <FormField key={key} className={multiline ? css.full : row} label={label}
+      error={eventAction && key === 'text' && (props.value.action === 'inject' || props.value.action === 'replace-log') && !text.trim() ? t('triggers.hint.requiredText') : undefined}
       hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
       {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
         : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}

@@ -13,6 +13,7 @@ import { compileRulePlan, getRuleEditorMeta } from '../../src/engine/rule-spec.t
 import { planRuleBatch, ruleBatchProgress, submitRuleBatch } from '../../src/client/data/rule-batch.ts'
 import { acceptPublication } from '../../src/client/data/resource-track.ts'
 import { getEngineMeta } from '../../src/engine/schema.ts'
+import { scopedRuleMeta } from '../../src/client/data/host-control-policy.ts'
 import { actionDraft, conditionFields, injectionStrategies, ruleExecutionPoint } from '../../src/client/data/rule-execution-point.ts'
 
 test('编辑已有规则使用运行时默认值，保留未设的计数下限和继承的注入层', () => {
@@ -129,6 +130,35 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   unmount = mount()
   await save(0, 'after remount')
   assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
+
+  const agent = scopedRuleMeta(draft.meta, 'agent')
+  const processMeta = scopedRuleMeta(draft.meta, 'process')
+  const controls = ['llm/models-updated', 'command/executed', 'tool.call.annotation', 'permission.confirmation.content'].map((capability, index) => {
+    assert.ok(!agent.hostControls.some(item => item.capability === capability))
+    const { value } = processMeta.hostControls.find(item => item.capability === capability)
+    const choice = processMeta.additions.find(entry => entry.name === capability)
+    const action = actionDraft(choice, `hook-${index}`, { executionScope: 'process' }, processMeta)
+    assert.deepEqual(action, { id: `hook-${index}`, kind: 'host-control', capability, value })
+    return action
+  })
+  const events = ['request-finish', 'tool-settled', 'ptc-dispatch-log', 'ptc-state-lost'].map(kind => {
+    const entry = agent.actions.find(item => item.kind === kind)
+    const action = actionDraft(entry, kind, {}, agent)
+    assert.equal(action.action, 'observe')
+    const mode = kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject'
+    assert.ok(entry.options.action.includes(mode))
+    return { ...action, action: mode, text: kind }
+  })
+  const all = ['admitting', 'autoReview'].map(kind => agent.predicates.find(item => item.kind === kind).example)
+  events.push({ id: 'external', kind: 'inject-text', config: { layer: 'subagent-end', params: { action: 'inject-main-external' }, text: 'event' } })
+  editor.add({ id: 'hooks', enabled: false, executionScope: 'process', then: controls })
+  editor.add({ id: 'events', enabled: false, if: { all }, then: events })
+  assert.ok(await editor.submit())
+  assert.ok(await editor.load(true))
+  assert.deepEqual(draft.saved.find(item => item.id === 'hooks').then, controls)
+  const restored = draft.saved.find(item => item.id === 'events')
+  assert.deepEqual(restored.if, { all })
+  assert.deepEqual(restored.then, events)
 })
 
 test('rules bridge: moving commits the module once, rejects incomplete input and preserves in-flight edits', async () => {

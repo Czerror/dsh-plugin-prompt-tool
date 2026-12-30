@@ -6,6 +6,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as repeatReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { parseDocument } from 'yaml'
+import { z } from 'zod'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 import { compileRules } from '../../src/engine/rule-spec.ts'
@@ -89,6 +90,34 @@ test('撤回同名重试来源不解除其余来源的冲突约束，最后一�
   runtime.replace([c, output])
   await run()
   assert.deepEqual(accepted(), ['c'])
+})
+
+test('接纳条件随当前请求变化，最近审查缺失或投影停止时否定也不命中', async t => {
+  const { ctx, agent, runtime, run, reports } = await startRuleAgent(t)
+  const request = () => ctx.waterfall(scopeTarget(agent, agent), 'agent/request', { agent }, async () => ({}))
+  const control = (id, condition, patch) => ({ id, if: condition, then: [{ id, kind: 'request-params', patch }] })
+  runtime.replace([source('views', [
+    control('claim', { admitting: { present: true } }, { maxTokens: 128 }),
+    control('review', { not: { autoReview: { kind: 'reviewed' } } }, { temperature: 0.25 }),
+    fallback,
+  ])])
+  assert.deepEqual(await request(), {})
+  assert.ok(reports.some(item => item.ruleId === 'review' && item.outcome === 'unavailable'))
+  const schema = z.object({ responses: z.array(z.object({ kind: z.string() })) })
+  await ctx.sessionProjections.register({
+    key: 'autoReview', stateVersion: 1, stateSchema: schema,
+    init: () => ({ responses: [{ kind: 'reviewed' }, { kind: 'exempt' }] }),
+    apply(state, event) {
+      if (event.type === 'turn/end') throw new Error('stopped')
+      return state
+    },
+    wire: { summary: false, viewSchema: schema, view: state => state },
+  })
+  assert.deepEqual(await request(), { temperature: 0.25 })
+  await run()
+  assert.equal(agent.session.requestHeader().config.maxTokens, 128)
+  assert.deepEqual(await request(), {})
+  assert.ok(reports.some(item => item.ruleId === 'review' && item.outcome === 'unavailable'))
 })
 
 test('请求只改有效控制项，保留已选模型和推理强度并报告不适用的字段', async t => {

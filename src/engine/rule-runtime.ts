@@ -4,6 +4,7 @@ import type { PromptSection, PromptAssembly, PromptPresentation, AssembleContext
 import type { PromotionPool } from './promotion-pool.ts'
 import type { PreStepPromotion, PreStepOutcomeReport } from './pre-step-source.ts'
 import type { RulePlan } from './compile/rule-definition.ts'
+import type { ConditionPlan } from './compile/condition-tree.ts'
 import type { VariableAdapter, VariableSnapshot } from './compile/prompt-config.ts'
 import type { Rule, RuleFrame } from './conditions/evaluation.ts'
 import type { WarnOnce } from './shared.ts'
@@ -15,6 +16,7 @@ import { withPreStepFilters } from './executor.ts'
 import { dispatchEvent } from './runtime/dispatch-event.ts'
 import { createLayerRuntime } from './layers.ts'
 import { preserveRetryOrder } from './actions/request-retry.ts'
+import { stateLossListener } from './actions/registration.ts'
 import { validateDeliverySources } from './rule-spec.ts'
 import { ruleFrame } from './conditions/evaluation.ts'
 import { createWarnOnce } from './shared.ts'
@@ -81,6 +83,12 @@ export interface RuleRuntime {
 
 export type AssemblyFrame = (context: AssembleContext, assembly?: Partial<PromptPresentation>) => RuleFrame
 
+function readsStepModel(node: ConditionPlan['when']): boolean {
+  if (!node) return false
+  if ('children' in node) return node.children.some(readsStepModel)
+  return node.predicate === 'scope' && node.options.modelScope !== undefined && node.options.modelScope !== 'all'
+}
+
 export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions = {}): RuleRuntime {
   const warnOnce = options.warnOnce ?? createWarnOnce(ctx, options.plugin ?? 'rule-engine')
   const preStep = preStepRegistrations(ctx, options, warnOnce)
@@ -123,7 +131,8 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
       const dispatch = dispatchEvent(ctx, point, () => schedule.points.get(key)?.handlers ?? [], warnOnce, report, () => active,
         (context, assembly) => options.externalAssembly === true || releaseAssembly !== undefined
           ? assemblyFrame(context, assembly) : ruleFrame('system-prompt/assemble', [assembly, context], warnOnce, ctx, report))
-      const listener = prepend && point.channel === 'agent/pre-step' ? withPreStepFilters(dispatch) : dispatch
+      const listener = point.channel === 'ptc-runtime/state-lost' ? stateLossListener(ctx, options.agent, dispatch)
+        : prepend && point.channel === 'agent/pre-step' ? withPreStepFilters(dispatch) : dispatch
       listeners.set(key, ctx.on(point.channel as keyof Events, listener, prepend ? { prepend: true } : undefined))
     }
     for (const [key, off] of listeners) {
@@ -134,7 +143,8 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
     if (rebindSections) sectionPresentation.bind()
   }
 
-  const needsAssembly = () => runtime.needsProgramRoot() || schedule.replacesContexts || schedule.personas.length > 0
+  let eventModel = false
+  const needsAssembly = () => eventModel || runtime.needsProgramRoot() || schedule.replacesContexts || schedule.personas.length > 0
 
   const activate = (sources: readonly RuleSourceLike[]) => {
     records = bindings.synchronize(sources)
@@ -143,6 +153,9 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
     if (text.length > 0) layers ??= createLayerRuntime(ctx, warnOnce, { agent: options.agent, turnStopBudgets: new Map(), sourceError })
     layers?.replace(text)
     schedule = scheduleActions(records.values(), layers?.entries() ?? [])
+    eventModel = options.externalAssembly !== true && [...records.values()].some(record => record.handlers.some(({ point, rule, id }) =>
+      (point.channel === 'tools/result' || point.channel === 'tools/ptc-dispatch-log')
+      && (readsStepModel(rule.conditionPlan.when) || readsStepModel(rule.conditionPlan.actions[id]))))
     const preflight = () => ruleFrame('system-prompt/assemble', [{}, { agent: options.agent }], warnOnce, ctx)
     hostControls.preflight(preflight, 'before')
     policies.prepareSubagentParams({}, true)
