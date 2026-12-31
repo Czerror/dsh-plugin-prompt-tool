@@ -9,8 +9,13 @@ export function ruleExecutionPoint(action: RuleAction, rule: RuleDefinition, met
   return injectionExecution(action.config, rule.layer, meta.injectionPoints ?? {})
 }
 
+export function isRuntimeEvent(kind: unknown) {
+  return kind === 'request-finish' || kind === 'tool-settled' || kind === 'ptc-state-lost' || kind === 'ptc-dispatch-log'
+}
+
 export function actionDraft(entry: RuleEditorMeta['actions'][number], id: string, rule: RuleDefinition, meta: RuleEditorMeta): RuleAction {
   const action = { ...structuredClone(entry.example), id, kind: entry.kind } as RuleAction
+  if (isRuntimeEvent(action.kind)) action.text = ''
   if (action.kind === 'inject-text' && rule.layer && Object.hasOwn(meta.injectionPoints ?? {}, rule.layer)) {
     const config = action.config as Record<string, unknown>
     delete config.layer

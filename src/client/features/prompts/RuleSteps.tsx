@@ -208,8 +208,7 @@ function ActionFields(props: {
     : action.kind === 'inject-text' ? { config: { ...injectionDefaults, layer, text: '', ...(policy?.merge ? { mergeMode } : {}), ...(policy?.position ? { position } : {}), ...(staticAudience ? { audience: '' } : {}) } }
       : host ? control && { value: control.value }
         : ['tool-gate', 'tool-result', 'stream-output'].includes(action.kind) ? { ...entry?.defaults, [action.kind === 'tool-gate' ? 'reason' : 'text']: '' }
-          : entry?.options?.action?.includes('observe') ? { ...entry.defaults, text: '', maxPerTurn: undefined }
-            : entry?.defaults
+          : entry?.defaults
   return <div className={css.inspectorFields}>
     {entry === undefined
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}

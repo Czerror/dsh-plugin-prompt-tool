@@ -31,8 +31,8 @@ export const ACTION_DEGRADE = Object.freeze({
 })
 
 const noticeEvent = {
-  example: { action: 'observe', text: '' },
-  prepare: prepareRuntimeEvent, defaults: { action: 'observe' }, options: { action: ['observe', 'inject'] },
+  example: { action: 'inject', text: '事件通知' },
+  prepare: prepareRuntimeEvent,
   fields: ['action', 'text'], services: [], degrade: ACTION_DEGRADE.keep,
   phase: 'before-next',
 }
@@ -119,23 +119,23 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
   'request-finish': {
     ...noticeEvent, title: '模型请求结束', events: ['agent/request-finish'], phase: 'after-next',
     timing: '每次请求结束后保留下游重试裁决；names 匹配结束原因。',
-    note: '默认只观察。inject 跳过 error、aborted 和 retry，向下一步追加通知，默认每轮一次。',
+    note: '向下一步追加通知，默认每轮一次。跳过 error、aborted 和 retry。',
   },
   'tool-settled': {
     ...noticeEvent, title: '工具最终结果', events: ['tools/result'],
-    timing: '在工具结果冻结后观察最终内容，不改写结果。',
-    note: 'inject 向调用 Agent 追加下一步通知，默认每轮一次。',
+    timing: '工具结果冻结后触发，不改写结果。',
+    note: '向调用 Agent 追加下一步通知，默认每轮一次。',
   },
   'ptc-dispatch-log': {
     ...noticeEvent, title: 'PTC 子调用日志', events: ['tools/ptc-dispatch-log'], phase: 'after-next',
-    options: { action: ['observe', 'replace-log'] },
+    example: { action: 'replace-log', text: '替换后的日志' },
     timing: '子调用结算后、日志写入前，names 匹配子工具名。',
-    note: 'replace-log 仅替换下游未改动的持久副本，不改变程序收到的值。',
+    note: '仅替换下游未改动的持久副本，不改变程序收到的值。',
   },
   'ptc-state-lost': {
     ...noticeEvent, title: 'PTC 状态丢失', events: ['ptc-runtime/state-lost'],
     timing: '仅接收当前 Agent 自己的运行环境丢失事件。',
-    note: 'inject 向所属 Agent 追加下一步通知，默认每轮一次。',
+    note: '向所属 Agent 追加下一步通知，默认每轮一次。',
   },
   'append-context': {
     example: { text: '' },

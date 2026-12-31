@@ -144,10 +144,10 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   const events = ['request-finish', 'tool-settled', 'ptc-dispatch-log', 'ptc-state-lost'].map(kind => {
     const entry = agent.actions.find(item => item.kind === kind)
     const action = actionDraft(entry, kind, {}, agent)
-    assert.equal(action.action, 'observe')
-    const mode = kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject'
-    assert.ok(entry.options.action.includes(mode))
-    return { ...action, action: mode, text: kind }
+    assert.equal(entry.options.action, undefined)
+    assert.equal(action.action, kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject')
+    assert.equal(action.text, '')
+    return { ...action, text: kind, maxPerTurn: 2 }
   })
   const all = ['admitting', 'autoReview'].map(kind => agent.predicates.find(item => item.kind === kind).example)
   events.push({ id: 'external', kind: 'inject-text', config: { layer: 'subagent-end', params: { action: 'inject-main-external' }, text: 'event' } })

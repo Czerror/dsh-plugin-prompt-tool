@@ -2,7 +2,7 @@ import { Children, useState, type ReactNode } from 'react'
 import { MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import { ActivityConditionFields } from './ActivityFields.tsx'
-import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
+import { conditionFields, injectionStrategies, isRuntimeEvent } from '../../data/rule-execution-point.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -66,8 +66,9 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
   const row = props.injectionGroup ? css.fieldRow : undefined
   const endActions = injectionConfig && (props.value.layer ?? props.defaults?.layer) === 'subagent-end'
     ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
-  const eventAction = props.fieldOptions?.action?.includes('observe')
-  const fields = { ...props.defaults, ...props.value }
+  const event = isRuntimeEvent(props.value.kind)
+  const fields = { ...(event ? { text: '', maxPerTurn: undefined } : props.defaults), ...props.value }
+  if (event) delete fields.action
   if (endActions) fields.params ??= {}
   const values = Object.entries(fields).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
@@ -83,7 +84,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       : props.hostCapability === 'permission.confirmation.content' && key === 'text' ? t('triggers.label.permissionText')
       : key === 'kind' && props.fieldKey.endsWith(':autoReview') ? t('triggers.label.reviewKind')
       : key === 'present' && props.fieldKey.endsWith(':admitting') ? t('triggers.label.admittingPresent')
-      : key === 'action' && eventAction ? t('triggers.label.eventAction')
+      : key === 'action' && props.injectionGroup === 'params' ? t('triggers.label.eventAction')
       : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
       : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
       : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction')
@@ -164,7 +165,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const fallbackNumber = key === 'fallbackAfter' && props.fieldKey.endsWith(':anchor')
     const textLength = ['minChars', 'maxChars'].includes(key) && props.fieldKey.endsWith(':text')
     const inputTarget = props.value.kind === 'auxiliary-dispatch' && key === 'assistedInputTarget'
-    const turnLimit = eventAction && key === 'maxPerTurn'
+    const turnLimit = event && key === 'maxPerTurn'
     const positiveInteger = turnLimit || inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
     const delegationDepth = key === 'maxDepth'
     const countBound = props.fieldKey.endsWith(':count') && ['min', 'max', 'every'].includes(key)
@@ -197,7 +198,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
     if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
     const requiredText = props.value.kind === 'auxiliary-prompt' ? 'triggers.hint.requiredPrompt'
-      : eventAction && (props.value.action === 'inject' || props.value.action === 'replace-log') ? 'triggers.hint.requiredText' : undefined
+      : event ? 'triggers.hint.requiredText' : undefined
     return <FormField key={key} className={multiline ? css.full : row} label={label}
       error={key === 'text' && requiredText && !text.trim() ? t(requiredText) : undefined}
       hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
