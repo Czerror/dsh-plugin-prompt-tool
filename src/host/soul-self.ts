@@ -11,7 +11,6 @@ import { revisionOf, withModuleLock } from './module-write.ts'
 
 const SOUL_SELF_SOURCE = 'data/SELF.src.md'
 const SOUL_SELF_SNAPSHOT = 'data/.soul/overview.md'
-export const SOUL_CONTEXT_RESET = '以下为当前有效上下文；未列出的贡献不再作为当前依据。'
 export const soulContributionTag = revisionOf
 export interface SoulIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
 interface SoulSelfAgent { session: { id: string; header?: { delegationDepth?: number } } }
@@ -29,7 +28,7 @@ function selfIdentity(moduleDir: string, agent: SoulSelfAgent, template?: SoulSe
   const identity = template?.(source) ?? source
   if (!identity.trim()) throw new Error('SELF 缺少固定人设：请填写规则的注入内容或补全 data/SELF.src.md')
   const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
-  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 受众：${audience}\n- 授权后按需用 soul_ledger。查主题用 recall，明确续做用 resume，查详情用 detail。\n`)
+  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 受众：${audience}\n`)
 }
 
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
@@ -41,7 +40,7 @@ export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, bud
   const contribution = (row: { id: string; text: string }) => `[贡献 ${soulContributionTag(row.id)}] ${seal(row.text)}`
   const identity = selfIdentity(moduleDir, agent, template)
   const parts: SoulSelfParts = { identity, learning: [], facts: [] }
-  const budget = validateSelfBudget(budgetBytes) - Buffer.byteLength(SOUL_CONTEXT_RESET + '\n')
+  const budget = validateSelfBudget(budgetBytes)
   let text = identity
   for (const row of learning) {
     const sealed = contribution(row)
@@ -104,7 +103,7 @@ function renderSelfFacts({ source, ledger }: ReturnType<typeof selfInputs>, inde
     `- 主导：${ledger.lead ? seal(ledger.lead['概要']).slice(0, 160) : '尚无 lead 记录'}`,
     `- 索引：${index.state}${index.files === undefined ? '' : `；文件 ${count('files')}；会话 ${count('sessions')}；事件 ${count('events')}`}`,
     `- 索引最近成功观测：${index.observedAt ?? '尚未观测'}；未扫描外部变化时不保证当前一致。`]
-  const remaining = (shown: number) => `- 未展示事项：${ledger.items.length - shown}；用 soul_ledger list 的需处理视图分页读取。`
+  const remaining = (shown: number) => `- 未展示事项：${ledger.items.length - shown}`
   const reserve = 224
   if (Buffer.byteLength([...lines, remaining(0)].join('\n')) > budget - reserve) throw new Error('SELF 超预算，需精简骨架；旧快照保留')
   let shown = 0
@@ -157,7 +156,7 @@ export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?:
     const available = budgetBytes - Buffer.byteLength(text) - 1
     const sealed = seal(line)
     if (Buffer.byteLength(sealed) <= available) { text += sealed + '\n'; continue }
-    const suffix = '…（未注入其余状态；可按需回取）'
+    const suffix = '…（未注入其余状态）'
     let summary = ''
     for (const char of sealed) {
       if (Buffer.byteLength(summary + char + suffix) > available) break

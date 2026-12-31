@@ -25,7 +25,7 @@ export function describeMcpLoaders(step: ToolStep, view: ReadonlyMap<string, Too
     result ??= new Map(view)
     result.set(name, {
       ...tool,
-      description: `Load tools from MCP server ${server}. Find raw names with ${UNLOCK_TOOLS} (query). Check declarations next step.`,
+      description: `Load tools from MCP server ${server}. Discovery: ${UNLOCK_TOOLS} (query).`,
       parameters: { ...tool.parameters, properties: { ...properties,
         tools: { ...properties.tools, description: 'Exact raw tool names from this server.' },
       } },
@@ -86,7 +86,7 @@ export function compactMcpCatalogs(presentation: PromptPresentation, step?: Tool
     if (!loader) return section
     const result = catalog(step, loader, section.text)
     if (!result) return section
-    const text = `${result.heading} (${result.items.length})\nSearch with ${UNLOCK_TOOLS} (query). Pass raw names to ${loader.name} (tools).`
+    const text = `${result.heading} (${result.items.length})\nDiscovery: ${UNLOCK_TOOLS} (query). Loader: ${loader.name} (tools).`
     changed = true
     return { ...section, text }
   })

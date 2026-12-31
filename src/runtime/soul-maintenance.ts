@@ -195,7 +195,7 @@ export function createSoulMaintenanceProvider(ctx: Context, options: {
         if (state.state !== 'ready') return
         state.observedAt = new Date().toISOString()
         stage = 'wake'
-        if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。请核对当前未结事项；无需重复写入已有事实。', '书房维护心跳'))
+        if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('soul-maintenance', '书房索引与 SELF 已维护。', '书房维护心跳'))
         publish(id, state, cycle, 'done', 'done', '维护完成')
       } catch (error) {
         if (valid()) {

@@ -15,7 +15,7 @@ import { prepareInstructionPolicy } from './instruction-policy.ts'
 import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
-import { SOUL_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
+import { auxiliaryPromptText, SOUL_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
 import { pluginContracts } from '../capabilities/options.ts'
 import { permissionFields, validateSoulPermissions } from '../soul-permissions.ts'
 import { activityStatuses, prepareActivity } from '../session-activity.ts'
@@ -244,6 +244,18 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     events: ['agent/pre-step'], phase: 'after-next', services: [], degrade: ACTION_DEGRADE.keep,
     timing: '下一步获准时更新所属模块的活动，按变量变化刷新显示。',
     note: '同一活动可保留多个状态。全局绑定适用于启用了此模块的会话，引用其他模块的值需来源明确开放。',
+  },
+  'auxiliary-prompt': {
+    example: { task: SOUL_ORGANIZE_TASK, text: '辅助整理任务说明' },
+    validate(action: Record<string, unknown>) {
+      if (action.task !== SOUL_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      auxiliaryPromptText(action.text)
+    },
+    title: '辅助模型提示词', stages: ['auxiliary-dispatch'] as const,
+    fields: ['task', 'text'], options: { task: [SOUL_ORGANIZE_TASK] },
+    events: ['session/event'], phase: 'before-request', services: [], degrade: ACTION_DEGRADE.keep,
+    timing: '手动或自动整理启动时，在来源模块内选择唯一命中的任务正文。',
+    note: '仅配置辅助请求的系统正文，不触发派遣，不授予访问权限。',
   },
   'auxiliary-dispatch': {
     example: { task: SOUL_ORGANIZE_TASK },

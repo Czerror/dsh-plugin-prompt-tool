@@ -114,7 +114,7 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
   if (action.kind === 'host-control') return hostCapabilityLabel(t, action.capability)
   if (action.action === 'observe' || action.action === 'inject' || action.action === 'replace-log') return triggerOptionLabel(t, action.action)
-  if (action.kind === 'auxiliary-dispatch' && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
+  if ((action.kind === 'auxiliary-dispatch' || action.kind === 'auxiliary-prompt') && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')
     return [operation, action.name || action.activityId, action.label || action.state].filter(Boolean).join(' · ')

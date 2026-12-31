@@ -23,6 +23,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const { packageModulesDir, userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { readModuleDefinitionExport, restoreModuleRules } = await import('../../src/host/module-slices.ts')
   const { readSoulUpgradePreview } = await import('../../src/host/soul-upgrade.ts')
+  const { SOUL_ORGANIZE_TASK } = await import('../../src/engine/auxiliary-dispatch.ts')
   const { capabilityDefinition } = await import('../../src/shared/capabilities/catalog.ts')
   const { parse, stringify } = await import('yaml')
   const home = tempDir('pt-upgrade-'), original = process.env.DSH_HOME
@@ -43,6 +44,9 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   delete maintenance.with.assistedInputTarget
   const selfConfig = value => value.rules.flatMap(rule => rule.then).find(action => action.config?.fill === 'soul-self-changes').config
   delete selfConfig(current).text
+  const prompt = current.rules.find(rule => rule.then.some(action => action.kind === 'auxiliary-prompt' && action.task === SOUL_ORGANIZE_TASK))
+  const custom = { id: 'custom-prompt', enabled: false, then: [{ if: { scope: { audience: 'main' } }, then: [], else: prompt.then }] }
+  current.rules[current.rules.indexOf(prompt)] = custom
   current.id = 'catalog-fixture'
   cpSync(seed, catalogDir, { recursive: true })
   writeFileSync(join(catalogDir, 'module.yml'), stringify(current))
@@ -50,6 +54,8 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   const upgrade = await readSoulUpgradePreview(catalogDir)
   assert.equal(upgrade.status, 'ready')
   const upgraded = parse(upgrade.candidate)
+  assert.deepEqual(upgraded.rules.find(rule => rule.id === custom.id), custom)
+  assert.ok(!upgraded.rules.some(rule => rule.id === prompt.id), '停用规则的条件分支已有同任务提示，不能另加默认规则')
   assert.ok(selfConfig(upgraded).text?.trim(), '旧包未带私有骨架时，升级保留可用的默认人设')
   assert.equal(upgraded.capabilities.find(row => row.use === maintenance.use).with.assistedInputTarget, expectedTarget)
   assert.equal(upgraded.moduleConfigs, undefined)
@@ -57,6 +63,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   mkdirSync(userModulesDir(), { recursive: true }); cpSync(seed, dir, { recursive: true })
   const definition = parse(readFileSync(join(dir, 'module.yml'), 'utf8'))
   delete selfConfig(definition).text
+  definition.rules = definition.rules.filter(rule => rule.id !== prompt.id)
   definition.id = id
   definition.modules = definition.capabilities.map(row => capabilityDefinition(row.use).legacy)
   definition.moduleConfigs = Object.fromEntries(definition.capabilities.filter(row => row.with).map(row =>
@@ -130,6 +137,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   await owner.assisted.settle(budgetKey, reserved.id, 'failed', 120001, 32769, reason)
   const preview = JSON.parse((await run({ action: 'preview' })).text)
   assert.equal(preview.status, 'ready')
+  assert.deepEqual(preview.changes.find(change => change.id === prompt.id), { id: prompt.id, before: null, after: prompt })
   assert.equal(selfConfig(parse(preview.candidate)).text, undefined, '保留已有私有骨架，不叠加默认人设')
   assert.ok(preview.changes.some(change => change.id.endsWith('.assistedInputTarget')))
   assert.equal(refreshes, 0)
@@ -175,6 +183,7 @@ test('用户升级与资料导入：预览校验、私有资产和共享记忆�
   assert.equal(readModuleDefinitionExport(dir).text, oldDefinition)
   assert.equal((await run({ action: 'confirm', expectedRevision: fresh.expectedRevision, expectedSourceDigest: fresh.expectedSourceDigest, expectedPreviewRevision: fresh.expectedPreviewRevision })).kind, 'success')
   const upgradedLegacy = parse(readModuleDefinitionExport(dir).text)
+  assert.deepEqual(upgradedLegacy.rules.find(rule => rule.id === prompt.id), prompt)
   assert.deepEqual(upgradedLegacy.modules, definition.modules)
   assert.equal(upgradedLegacy.moduleConfigs['soul-maintenance'].assistedInputTarget, expectedTarget)
   assert.equal(refreshes, 1)

@@ -14,22 +14,39 @@ export function bindAuxiliaryDispatch(agent: Agent, entry: BoundEntry) {
   entries.set(entry, controller)
   return () => {
     entries.delete(entry)
-    controller.abort(new Error('辅助模型派遣规则已释放'))
+    controller.abort(new Error('辅助模型规则已释放'))
     if (!entries.size) dispatches.delete(agent.session)
   }
 }
 
-export function auxiliaryDispatch(agent: Agent, moduleId: string, task: string): { signal: AbortSignal; inputTarget?: number } | undefined {
+function* matchingActions(agent: Agent, moduleId: string, task: string, kind: 'auxiliary-dispatch' | 'auxiliary-prompt') {
   const entries = dispatches.get(agent.session)
   if (!entries) return
   const frame = ruleFrame('session/event', [agent.session], undefined, agent.ctx)
   frame.subject.agent = agent
   frame.subject.model = modelOf(undefined, agent)
   for (const [entry, controller] of entries) {
-    if (entry.sourceModuleId === moduleId && entry.action.task === task && actionMatches(entry, frame)) {
-      return { signal: controller.signal, inputTarget: entry.action.assistedInputTarget }
+    if (entry.kind === kind && entry.sourceModuleId === moduleId && entry.action.task === task && actionMatches(entry, frame)) {
+      yield { signal: controller.signal, action: entry.action }
     }
   }
+}
+
+export function auxiliaryPromptText(text: unknown): string {
+  if (typeof text !== 'string' || !text.trim()) throw new TypeError('辅助模型提示词不能为空')
+  return text
+}
+
+export function auxiliaryPrompt(agent: Agent, moduleId: string, task: string): { signal: AbortSignal; text: string } {
+  const [match, conflict] = matchingActions(agent, moduleId, task, 'auxiliary-prompt')
+  if (!match) throw new Error('缺少生效的辅助模型提示词规则：' + task)
+  if (conflict) throw new Error('多条辅助模型提示词规则同时生效：' + task)
+  return { signal: match.signal, text: auxiliaryPromptText(match.action.text) }
+}
+
+export function auxiliaryDispatch(agent: Agent, moduleId: string, task: string): { signal: AbortSignal; inputTarget?: number } | undefined {
+  const [match] = matchingActions(agent, moduleId, task, 'auxiliary-dispatch')
+  if (match) return { signal: match.signal, inputTarget: match.action.assistedInputTarget }
 }
 
 export function auxiliaryDispatchSignal(agent: Agent, moduleId: string, task: string): AbortSignal | undefined {

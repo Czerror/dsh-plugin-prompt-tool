@@ -386,7 +386,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         const learning = confirmedLearning(dir, agent).map(row => ({ text: `- ${row.text}`, protected: true }))
         const text = renderSoulSelf(dir, agent, signal, budget, undefined, [
           ...(permissions.memory === 'none' ? [] : [`- 显式状态：${state.mark?.text ?? '尚未标记'}；标记时刻：${state.mark?.recordedAt ?? '无'}`]),
-          ...(typeof assistedState.notice === 'string' ? [`- 整理提示：${assistedState.notice}`] : []),
+          ...(typeof assistedState.notice === 'string' ? [`- 整理状态：${assistedState.notice}`] : []),
         ], selfTemplate(dir, id, agent, persona, signal), learning)
         source(id, agent, signal)
         if (rendered.size > 1024) rendered.delete(rendered.keys().next().value!)
@@ -420,8 +420,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
         return result
       })
       if (!refs.length || signal.aborted || !active || turns.get(session) !== turn) return decision
-      const text = `【Soul 写账回执】待整理引用（模块 / entryId）\n${refs.join('\n')}\n后续写账请保留 reference.entryId，获准整理时按模块填入 refs。`
-      const notice = pluginMessage(noticePlugin, text, 'Soul 待整理记录')
+      const notice = pluginMessage(noticePlugin, refs.join('\n'), 'Soul 待整理记录')
       notice.source = { ...notice.source, kind: noticeKind, plugin: noticePlugin }
       return { ...decision, messages: [...decision.messages, notice] }
     } catch {

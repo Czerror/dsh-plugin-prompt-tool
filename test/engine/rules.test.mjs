@@ -877,6 +877,9 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
   ] }])
   assert.doesNotThrow(() => dispatch(32768))
   for (const invalid of [0, 32769, 1.5, '4096', null]) assert.throws(() => dispatch(invalid), /assistedInputTarget/)
+  for (const text of [undefined, '  ', 1]) assert.throws(() => compileRules([{ id: 'prompt', then: [
+    { id: 'body', kind: 'auxiliary-prompt', task: 'soul-continuity-organize', text },
+  ] }]))
   const [legacy] = compileRules([{ id: 'legacy', then: [
     { id: 'deny', kind: 'soul-permissions', autoAssist: false },
     { id: 'allow', kind: 'soul-permissions', autoAssist: true },

@@ -196,8 +196,10 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const text = String(value ?? '')
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
     if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
+    const requiredText = props.value.kind === 'auxiliary-prompt' ? 'triggers.hint.requiredPrompt'
+      : eventAction && (props.value.action === 'inject' || props.value.action === 'replace-log') ? 'triggers.hint.requiredText' : undefined
     return <FormField key={key} className={multiline ? css.full : row} label={label}
-      error={eventAction && key === 'text' && (props.value.action === 'inject' || props.value.action === 'replace-log') && !text.trim() ? t('triggers.hint.requiredText') : undefined}
+      error={key === 'text' && requiredText && !text.trim() ? t(requiredText) : undefined}
       hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
       {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
         : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}

@@ -1,7 +1,7 @@
 import { revisionOf as digest } from '../host/module-write.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SoulSelfParts } from '../host/soul-self.ts'
-import { SOUL_CONTEXT_RESET, soulContributionTag } from '../host/soul-self.ts'
+import { soulContributionTag } from '../host/soul-self.ts'
 
 interface SoulDeliverySource {
   kind: string
@@ -79,16 +79,15 @@ export function proposeSoulDelivery(parts: SoulSelfParts, previous: Delivery | u
   const summary = summarize(current)
   if (previous?.digest === summary) return null
   let form: 'baseline' | 'update' = previous ? 'update' : 'baseline'
-  if (previous && ('omission:budget' in previous.parts || 'omission:budget' in current)) form = 'baseline'
   const changes = entries.filter(([key]) => previous?.parts[key] !== current[key]).map(([, text]) => text)
   for (const key of Object.keys(previous?.parts ?? {})) {
-    if (key !== 'pressure:warning' && !(key in current)) changes.push(`[贡献 ${soulContributionTag(key)}] 已失效，不再依据。`)
+    if (key !== 'pressure:warning' && !(key in current)) changes.push(`[贡献 ${soulContributionTag(key)}] 已失效。`)
   }
   if (!changes.length) return null
-  let text = form === 'baseline' ? [SOUL_CONTEXT_RESET, ...entries.map(([, text]) => text)].filter(Boolean).join('\n') : changes.join('\n')
-  if (Buffer.byteLength(text) > budget) {
+  let text = changes.join('\n')
+  if (previous && ('omission:budget' in previous.parts || 'omission:budget' in current || Buffer.byteLength(text) > budget)) {
     form = 'baseline'
-    text = [SOUL_CONTEXT_RESET, ...entries.map(([, text]) => text)].filter(Boolean).join('\n')
+    text = entries.map(([, text]) => text).join('\n')
   }
   return { text, source: { soulDelivery: { version: 1 as const, audience, form, digest: summary, parts: current, textDigest: digest(text), ...(form === 'update' ? { previous: previous!.digest } : {}) } } }
 }

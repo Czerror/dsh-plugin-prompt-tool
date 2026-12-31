@@ -128,7 +128,7 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : ['activity', 'soul-permissions', 'auxiliary-dispatch'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
+    : ['activity', 'soul-permissions', 'auxiliary-dispatch', 'auxiliary-prompt'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
       : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
