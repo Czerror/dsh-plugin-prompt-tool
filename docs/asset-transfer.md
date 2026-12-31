@@ -107,4 +107,6 @@ Soul 在 SELF 规则中提供默认人设。初始化只补齐 `data/AGENTS.md`�
 
 `/prompt-tool upgrade` 适用于含 `soul-ledger-open` 和 `soul-check` 两条规则的 Soul 副本。它只升级模块定义和配套资产，不能补回已移除的模板、迁移旧记忆或恢复旧授权。将 `demo` 换成实际模块 ID，执行 `/prompt-tool upgrade {"moduleId":"demo","action":"preview"}`。仅在返回 `ready` 且核对规则、能力和正文后，改用 `confirm`，原样带回 `expectedRevision`、`expectedSourceDigest`、`expectedPreviewRevision`。冲突时重新核对。
 
+**手动和自动辅助整理共用提示词规则。** `soul-continuity-organize` 任务须恰好命中一个 `auxiliary-prompt` 动作，否则不会调用辅助模型。升级预览只在缺少 `soul-organize-prompt` 规则（ID 不区分大小写）且没有同任务的提示词动作时建议补入。停用的规则和条件分支中的动作也计入检查。无法使用升级命令时，可对照新版定义手动补齐。
+
 降级时请按[共享记忆离线切换](#共享记忆离线切换)中的回退步骤操作。不要让两个版本共用存储。

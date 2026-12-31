@@ -33,7 +33,7 @@ export function applySubagentDepthContexts<T extends PromptPresentation>(assembl
     contexts = contexts.filter(item => item.name !== name)
     const depth = context.agent?.session?.header?.delegationDepth ?? 0
     if (depth >= entry.maxDepth) contexts.push({ name, order: entry.contextOrder,
-      text: `Delegation depth for \`${entry.tool}\`: current ${depth}, maximum ${entry.maxDepth}, remaining levels 0. Do not call \`${entry.tool}\` at this depth; carry out the work directly.` })
+      text: `Delegation depth for \`${entry.tool}\`: current ${depth}, maximum ${entry.maxDepth}, remaining levels 0.` })
   }
   return { ...assembly, contexts }
 }

@@ -590,7 +590,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal(delivered.source.sessionId, fresh.agent.session.id)
     assert.equal('sessionId' in delivered.source.soulDelivery, false)
     assert.equal(delivered.content[0].text.includes(fresh.agent.session.id), false)
-    assert.match(JSON.stringify(delivered.content), /USER SKELETON/, '新来源接纳正文包含身份')
+    assert.match(delivered.content[0].text, /^USER SKELETON/, '首次投递从用户正文开始')
     assert.match(delivered.content[0].text, /Keep answers concise/, '确认的核心偏好进入真实接纳消息')
     assert.match(delivered.content[0].text, /moduleId.*alice/, '正文给出工具所需的来源模块 ID')
     const received = primaryRequests.at(-1).find(message => isDeliverySource(message.source))
@@ -675,21 +675,31 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     const skeletonBeforeBudget = readFileSync(join(dir, 'data', 'SELF.src.md'), 'utf8')
     try {
       const fixedBytes = Buffer.byteLength(deliveryEvents()[0].data.content[0].text) - Buffer.byteLength(skeletonBeforeBudget)
+      await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': 'PREVIOUS MARK' }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
+      assert.match((await advanceDelivery('initial mark')).content[0].text, /PREVIOUS MARK/)
       writeFileSync(join(dir, 'data', 'SELF.src.md'), 'B'.repeat(4096 - fixedBytes - 80))
       await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': 'OVER BUDGET MARK' }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
-      const budgetBaseline = await deliveryService.renderChanges('alice', fresh.agent, signal)
+      const budgetBaseline = await advanceDelivery('omit changed mark')
       assert.equal(budgetBaseline.source.soulDelivery.form, 'baseline')
-      assert.ok(Buffer.byteLength(budgetBaseline.text) <= 4096)
-      assert.doesNotMatch(budgetBaseline.text, /OVER BUDGET MARK/)
+      const body = budgetBaseline.content[0].text
+      assert.ok(body.startsWith('B'.repeat(4096 - fixedBytes - 80)), '预算回退也从用户正文开始')
+      assert.match(body, /模块全量快照[\s\S]*moduleId.*alice/, '放不下逐项撤销时标明本模块全量状态')
+      assert.ok(Buffer.byteLength(body) <= 4096)
+      assert.doesNotMatch(body, /OVER BUDGET MARK|PREVIOUS MARK/)
     } finally {
       writeFileSync(join(dir, 'data', 'SELF.src.md'), skeletonBeforeBudget)
       await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': null }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })
     }
+    const cleared = await advanceDelivery('clear omitted mark')
+    assert.equal(cleared.source.soulDelivery.form, 'baseline')
+    assert.match(cleared.content[0].text, /模块全量快照[\s\S]*moduleId.*alice/)
+    assert.equal(await deliveryService.renderChanges('alice', fresh.agent, signal), null)
   } finally {
     fresh.agent.session.requestHeader = requestHeader
     fresh.agent.session.requestContext = requestContext
     commitModuleDefinition(loadModuleDefinition(dir), moduleBeforePressure.text)
   }
+  const startUpdates = deliveryEvents().length
   for (const [index, mark] of ['DELTA MARK A', 'DELTA MARK B', 'DELTA MARK A', null].entries()) {
     const state = variables.read(dir, fresh.agent.session.id)
     await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': mark }, expectedRevision: state.revision }, { signal })
@@ -703,13 +713,14 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     else {
       assert.doesNotMatch(changed, /DELTA MARK A|DELTA MARK B/, '清空只撤销贡献，不回显旧状态正文')
       const priorTag = JSON.stringify(deliveryEvents().at(-2).data.content).match(/\[贡献 ([a-f0-9]{64})\]/)[1]
-      assert.ok(changed.includes(`[贡献 ${priorTag}] 已失效，不再依据。`), '清空明确撤销此前公开标识的贡献')
+      assert.equal(deliveryEvents().at(-1).data.content[0].text, `[贡献 ${priorTag}] 已失效。`, '清空只撤销此前公开标识的贡献')
     }
     const delivered = deliveryEvents().at(-1).data
     const received = primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))
     assert.deepEqual(received?.content, delivered.content, '每次差量实际模型请求与接纳正文一致')
   }
-  const originalUpdate = deliveryEvents().find(event => event.data.source.soulDelivery.form === 'update')
+  const [originalUpdate, middleUpdate] = deliveryEvents().slice(startUpdates)
+  assert.equal(originalUpdate.data.source.soulDelivery.form, 'update')
   const { source: originalSource, content: originalContent } = originalUpdate.data
   fresh.agent.session.append('user/message', createUserMessage({
     source: { ...originalSource, soulDelivery: { ...originalSource.soulDelivery, sessionId: originalSource.sessionId } },
@@ -717,8 +728,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   }), { surfaceOp: { op: 'replace', startSeq: originalUpdate.seq, endSeq: originalUpdate.seq }, sourceEventSeqs: [originalUpdate.seq] })
   assert.equal(await deliveryService.renderChanges('alice', fresh.agent, signal), null, '原位替换为等价旧版消息不打乱可见顺序')
   for (const target of ['middle-update', 'baseline-body', 'wrong-predecessor']) {
-    const prior = deliveryEvents()
-    const replaced = target === 'middle-update' ? prior[2] : prior.at(-1)
+    const replaced = target === 'middle-update' ? middleUpdate : deliveryEvents().at(-1)
     const replacement = target === 'wrong-predecessor'
       ? createUserMessage({ source: { ...replaced.data.source, soulDelivery: { ...replaced.data.source.soulDelivery, form: 'update', previous: '0'.repeat(64) } }, content: replaced.data.content })
       : createUserMessage({ source: replaced.data.source, content: [{ type: 'text', text: 'replacement retains source but not delivery body' }] })
@@ -731,7 +741,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     assert.equal(deliveryEvents().length, before + 1, '移出链中段或改写基线正文后补一份当前基线')
     const recovered = deliveryEvents().at(-1).data
     assert.equal(recovered.source.soulDelivery.form, 'baseline')
-    assert.match(JSON.stringify(recovered.content), /USER SKELETON/)
+    assert.match(recovered.content[0].text, /^USER SKELETON/, '重建基线从用户正文开始')
     assert.deepEqual(primaryRequests.at(-1).findLast(message => isDeliverySource(message.source))?.content, recovered.content, '恢复基线进入下一次真实模型请求')
   }
   const priorSession = fresh.agent.session
@@ -1215,6 +1225,20 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const assistedItem = () => assistedItems().find(item => item.state !== 'backlog')
   const waitFor = (check, options) => t.waitFor(check, { interval: 5, ...options })
   const assistedStates = new Set()
+  const prompts = createRuleRuntime(agent.ctx, { agent })
+  t.after(() => prompts.dispose())
+  const promptRule = (text, id = 'prompt') => ({ id, then: [{ id: 'body', kind: 'auxiliary-prompt', task: 'soul-continuity-organize', text }] })
+  const manualText = 'fixture-only system\n{{literal}}'
+  const setPrompts = (...rules) => prompts.replace([
+    { moduleId: 'other', rules: compileRules([promptRule('other prompt')]) },
+    { moduleId: 'alice', rules: compileRules(rules) },
+  ])
+  setPrompts({ ...promptRule(manualText), enabled: false })
+  assert.equal((await assistTool('assist')).isError, true, '停用时不能借用其他模块的提示词')
+  setPrompts(promptRule(manualText), promptRule('conflicting', 'duplicate'))
+  assert.equal((await assistTool('assist')).isError, true, '正文冲突不能由挂载顺序决定')
+  assert.equal(auxiliary.length, 0)
+  setPrompts(promptRule(manualText))
   let sawBacklog = false
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'soul-assisted') assistedStates.add(item.status)
@@ -1263,6 +1287,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal(auxiliary.length, 1)
   assert.equal(auxiliary[0].sessionId, agent.session.id)
   assert.equal(auxiliary[0].purpose, 'soul-continuity-organize')
+  assert.equal(auxiliary[0].system, manualText, '手动整理仅使用当前模块的规则原文')
+  assert.equal(assisted.inputTokens, Math.ceil(Buffer.byteLength(manualText + auxiliary[0].messages[0].content[0].text) / 2))
   assert.equal(auxiliary[0].maxTokens, 1024)
   assert.deepEqual(auxiliary[0].tools, [])
   const organized = JSON.parse(auxiliary[0].messages[0].content[0].text)
@@ -1425,7 +1451,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   assert.equal((await runLookup({ action: 'assist' }, 'manage_soul', child)).isError, true)
   const childRules = createRuleRuntime(child.ctx, { agent: child })
   t.after(() => childRules.dispose())
-  const grant = permissions => childRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'permissions', if: { scope: { audience: 'subagent' } }, then: [{ id: 'grant', kind: 'soul-permissions', ...permissions }] }], { moduleId: 'alice' }) }])
+  const grant = permissions => childRules.replace([{ moduleId: 'alice', rules: compileRules([promptRule(manualText), { id: 'permissions', if: { scope: { audience: 'subagent' } }, then: [{ id: 'grant', kind: 'soul-permissions', ...permissions }] }], { moduleId: 'alice' }) }])
   grant({ append: true })
   const priorPending = overview(childId).value
   evidenceObservation = () => { grant({ append: false }); evidenceObservation = undefined }
@@ -1690,6 +1716,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const notice = notices(requests[2])[0]
   assert.equal(requests[2].at(-2).source.kind, 'plugin:soul-ledger')
   assert.equal(requests[2].at(-1), notice)
+  assert.equal(notice.content[0].text, `alice / ${ids[1]}\nalice / ${ids[2]}`, '回执只列出待整理引用')
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
   assert.equal(requests[2].findLast(row => row.role === 'tool').content[0].text.trim(), 'saved')
   assert.deepEqual(requests[2].slice(0, requests[1].length), requests[1], '补充引用时保留已有请求前缀')
@@ -1738,6 +1765,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   const batchRefs = start => auxiliary.slice(start).map(request => JSON.parse(request.messages[0].content[0].text).materials.map(row => row.ref))
   sawBacklog = false
   const automaticBaseline = auxiliary.length
+  const automaticText = 'updated fixture prompt'
+  setPrompts(promptRule(automaticText))
   const autoDefinition = loadModuleDefinition(dir)
   const autoText = autoDefinition.text.replace('modules: []', 'modules: [soul-maintenance]')
   commitModuleDefinition(autoDefinition, autoText + smallBatch)
@@ -1815,6 +1844,7 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
     await waitForAssist('missing-evidence')
     assert.ok(attempted)
     assert.deepEqual(batchRefs(automaticBaseline), batch.map(ref => [ref]))
+    assert.deepEqual(auxiliary.slice(automaticBaseline).map(call => call.system), [automaticText, automaticText], '自动续批使用更新后的规则正文')
     assert.deepEqual([assisted.processed, assisted.remaining], [2, 1])
     assert.deepEqual(assistedItems().map(item => item.status), ['attention'])
     const route = ({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })
@@ -1915,6 +1945,21 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
   } finally { await plugin.dispose(); heldAuxiliary = false }
   assert.equal(auxiliary.at(-1).signal.aborted, true)
   assert.equal(stateAtCleanup, 'cancelled', '卸载须在释放服务前取消辅助流并结算预算')
+  await send(createUserMessage({ content: [{ type: 'text', text: 'replace running prompt' }], source: { kind: 'user' } }))
+  heldAuxiliary = true
+  try {
+    assert.equal((await assistTool('assist')).isError, false)
+    await waitFor(() => assert.equal(auxiliary.length, afterAutomatic + 2))
+    setPrompts(promptRule('replacement'))
+    assert.ok(auxiliary.at(-1).signal.aborted, '提示规则被替换时在途请求立即取消')
+    await waitForAssist('cancelled')
+  } finally { heldAuxiliary = false }
+  await send(createUserMessage({ content: [{ type: 'text', text: 'conflict on generating' }], source: { kind: 'user' } }))
+  setPrompts(promptRule(manualText), { ...promptRule('conflicting', 'duplicate'), if: { activity: { activityId: 'soul-assisted', state: 'generating' } } })
+  const beforeConflict = auxiliary.length
+  assert.equal((await assistTool('assist')).isError, false)
+  await waitForAssist('failed')
+  assert.equal(auxiliary.length, beforeConflict, '生成状态下出现提示冲突时不能发送材料')
   await root.subagents.drainDescendants([agent])
   deliveryService.detached('alice', agent)
   assert.deepEqual(assistedItems(), [])

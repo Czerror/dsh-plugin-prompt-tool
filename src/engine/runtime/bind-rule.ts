@@ -153,7 +153,7 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }
       if (stages.includes('host-control')) { hostControls.collect(binding, entry); continue }
       if (stages.includes('auxiliary-dispatch')) {
-        if (!options.agent) throw new TypeError('辅助模型派遣需要实际会话')
+        if (!options.agent) throw new TypeError('辅助模型规则需要实际会话')
         releases.push(bindAuxiliaryDispatch(options.agent, entry))
         continue
       }

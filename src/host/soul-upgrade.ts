@@ -7,6 +7,8 @@ import { packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
 import { expandModuleSource, exportModulePackage } from './module-package.ts'
+import { SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import { expandActionsLenient } from '../engine/branch.ts'
 import type { AssetFile } from '../shared/asset-transfer.ts'
 import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
 import type { ModuleSpec } from './module-spec.ts'
@@ -176,6 +178,16 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
   const changes: { id: string; before: unknown; after: unknown }[] = []
   const sourceRules = document!.get('rules'), baseRules = base!.get('rules'), seedRules = seed!.get('rules')
   if (!isSeq(sourceRules) || !isSeq(baseRules) || !isSeq(seedRules)) throw new Error('Soul升级YAML缺少rules数组')
+  const rules = expected.rules as Rule[]
+  const promptId = 'soul-organize-prompt'
+  const prompt = seedRules.items.find(rule => isMap(rule) && rule.get('id') === promptId)
+  if (isMap(prompt) && !rules.some(rule => String(rule.id).toLowerCase() === promptId)
+    && !expandActionsLenient(rules).some(({ node }) => node.kind === 'auxiliary-prompt' && node.task === SOUL_ORGANIZE_TASK)) {
+    const after = prompt.toJSON()
+    sourceRules.add(prompt.clone())
+    rules.push(after)
+    changes.push({ id: promptId, before: null, after })
+  }
   if (!hasSkeleton) {
     const id = 'soul-self'
     const current = sourceRules.items.find(rule => isMap(rule) && rule.get('id') === id)
@@ -188,7 +200,7 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
       if (isDeepStrictEqual(normalizedBehavior(before), normalizedBehavior(prior.toJSON()))) {
         current.setIn(path, fresh.getIn(path))
         const after = current.toJSON()
-        ;(expected.rules as Rule[])[sourceRules.items.indexOf(current)] = after
+        rules[sourceRules.items.indexOf(current)] = after
         changes.push({ id, before, after })
       }
     }
@@ -205,7 +217,7 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
     const previousSeed = RULE_BASELINES[id]!.includes(revisionOf(currentBehavior))
     if (!previousSeed && behavior(knownShape(before, oldValue) as Rule) !== behavior(oldValue)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
     const after = mergeValue(before, previousSeed ? freshValue : oldValue, freshValue) as Rule
-    ;(expected.rules as Rule[])[sourceRules.items.indexOf(node)] = after
+    rules[sourceRules.items.indexOf(node)] = after
     patchNode(document!, node, after)
     changes.push({ id, before, after })
   }
