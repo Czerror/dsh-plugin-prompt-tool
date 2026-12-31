@@ -127,7 +127,7 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
     observers: [],
   }
   try {
-    const rule = input.conditionPlan && !Object.hasOwn(input, 'when') ? instantiateCompiledRules([input])[0]! : input
+    const rule = input.conditionPlan && !Object.hasOwn(input, 'when') ? instantiateCompiledRules([input], undefined, undefined, 'mount')[0]! : input
     options.owners.set(rule, moduleId)
     if (rule.conditionPlan?.dependencies.length) {
       const subscribe = options.promotionPool && rule.conditionPlan.dependencies.includes('promotionPool')

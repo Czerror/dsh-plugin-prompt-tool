@@ -122,7 +122,7 @@ export function compileRulePlan(specs: readonly unknown[], options: CompileRules
 
 const programs = new WeakMap<CompiledRule, CompiledRule>()
 
-export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: PromptConfigCompileOptions, previousInstances?: RulePlan): CompiledRule[] {
+export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: PromptConfigCompileOptions, previousInstances?: RulePlan, binding: 'immediate' | 'mount' = 'immediate'): CompiledRule[] {
   const previous = previousInstances && new Map(previousInstances.map(instance => [programs.get(instance)?.actions, instance]))
   return rules.map(rule => {
     const program = programs.get(rule) ?? rule
@@ -143,7 +143,8 @@ export function instantiateCompiledRules(rules: RulePlan, promptConfigOptions?: 
         action.compiledConfig = config
       }
     }
-    bindRule(instance)
+    if (binding === 'mount' && program.conditionPlan.dependencies.length) instance.when = undefined
+    else bindRule(instance)
     programs.set(instance, program)
     return instance
   })

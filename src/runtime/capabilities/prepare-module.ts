@@ -108,7 +108,7 @@ export function forAudience(definition: PreparedAssembly, audience: RuleAudience
   const modules = capabilitiesForAudience(definition.modules, audience)
   const selected = definition.ruleAudiences.has(audience) ? definition.plan : []
   const policy = disabledToolPolicy(definition.moduleId, modules)
-  const rules = instantiateCompiledRules([...selected, ...policy], undefined, previous?.rules)
+  const rules = instantiateCompiledRules([...selected, ...policy], undefined, previous?.rules, 'mount')
   return { ...definition, modules, rules, services: requiredServices(modules, rules) }
 }
 
