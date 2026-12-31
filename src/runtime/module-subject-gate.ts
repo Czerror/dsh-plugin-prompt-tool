@@ -9,7 +9,7 @@ import {
 import type { BridgeTransaction } from './bridge-transaction.ts'
 import { ModuleLayerSettingsError } from '../host/module-layer-settings.ts'
 import { isEditableModuleDir } from '../host/module-dirs.ts'
-import { assertModuleDefinitionFormat, readModuleDeclaredKeys } from '../host/module-slices.ts'
+import { readNamedModuleMeta } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 
 type GateWrite = (status: number, body: unknown) => void
@@ -39,20 +39,20 @@ function guardEditableModuleDir(dir: string, write: GateWrite): boolean {
   return false
 }
 
-function guardModuleDefinition(dir: string, sections: readonly string[] | undefined, write: GateWrite): boolean {
+function guardModuleDefinition(dir: string, declaration: BridgeEndpointKey | undefined, write: GateWrite): boolean {
   try {
-    if (!sections) {
-      assertModuleDefinitionFormat(dir)
-      return true
-    }
-    const declared = readModuleDeclaredKeys(dir)
-    if (sections.some(section => declared.has(section))) return true
+    const { declaredKeys, settings } = readNamedModuleMeta(dir)
+    const sections = declaration && DECLARED_SECTIONS[declaration]
+    if (!sections || sections.some(section => declaredKeys.includes(section))) return true
+    write(400, {
+      ok: false, code: MODULE_NOT_DECLARED, message: `该模块未声明 ${sections.join(' 或 ')}，请先在模块定义里声明`,
+      settingsRevision: declaration === 'moduleVariables' ? settings?.revision : undefined,
+    })
+    return false
   } catch (error) {
     if (writeLayerSettingsError(write, error)) return false
     throw error
   }
-  write(400, { ok: false, code: MODULE_NOT_DECLARED, message: `该模块未声明 ${sections.join(' 或 ')}，请先在模块定义里声明` })
-  return false
 }
 
 function guardModuleIdentity(tx: BridgeTransaction, dir: string, declared: string | undefined): boolean {
@@ -91,8 +91,7 @@ export function gateFor(tx: BridgeTransaction, key: BridgeEndpointKey, declared?
     if (write && !guardEditableModuleDir(dir, tx.write)) return undefined
     const checkDeclaration = key === 'paramOverrides' ? tx.record.overrides === undefined
       : !write && !(key === 'moduleVariables' && tx.record.scope === 'global')
-    const sections = checkDeclaration ? DECLARED_SECTIONS[key] : undefined
-    if (dir && key !== 'moduleDelete' && !guardModuleDefinition(dir, sections, tx.write)) return undefined
+    if (dir && key !== 'moduleDelete' && !guardModuleDefinition(dir, checkDeclaration ? key : undefined, tx.write)) return undefined
     if (!guardModuleIdentity(tx, dir, declared)) return undefined
     return dir
   }

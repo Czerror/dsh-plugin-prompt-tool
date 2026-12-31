@@ -614,7 +614,7 @@ test('模块文件工具：大小、编码与目录边界', async t => {
   mkdirSync(join(f.dir, 'data', 'nested'), { recursive: true })
   await assert.rejects(read.execute({ moduleId: 'alice', path: 'data/nested' }, {}), /不是普通文件/)
 
-  await assert.rejects(append.execute({ moduleId: 'alice', path: 'data/x.jsonl', content: 'a'.repeat(1024 * 1024 + 1) }, {}), /1 MiB/)
+  await assert.rejects(append.execute({ moduleId: 'alice', path: 'data/x.jsonl', content: 'a'.repeat(1024 * 1024) }, {}), /1 MiB/, '自动补齐的换行计入单次上限')
   writeFileSync(join(f.dir, 'memory.md'), 'a'.repeat(1024 * 1024 - 2))
   await append.execute({ moduleId: 'alice', path: 'memory.md', content: 'x\n' }, {})
   assert.equal((await read.execute({ moduleId: 'alice', path: 'memory.md' }, {})).bytes, 1024 * 1024)

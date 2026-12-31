@@ -43,7 +43,7 @@ export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft
   return { scope, rows: [], variableGroup: '', savedRows: new Map(), enabled: true, loading: false, saving: 0, conflict: false, error: '', latest: 0 }
 }
 
-export const emptyModuleVariables = (): VariablesBaseline => ({ scope: 'module', variables: {}, enabled: true, revisions: {} })
+export const emptyModuleVariables = (settings?: string): VariablesBaseline => ({ scope: 'module', variables: {}, enabled: true, revisions: { settings } })
 
 export function variableValues(draft: VariablesDraft, rows = draft.rows) {
   const valid: VariableRow[] = []
@@ -119,7 +119,7 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
     if (discard && (draft.rows !== rows || draft.enabled !== enabled || draft.variableGroup !== variableGroup)) return
     const previous = discard ? undefined : draft.baseline
     if (!result.ok && result.code === MODULE_NOT_DECLARED && draft.scope === 'module' && !previous) {
-      Object.assign(draft, createVariablesDraft('module'), { latest: sequence, baseline: emptyModuleVariables(), inherited: undefined })
+      Object.assign(draft, createVariablesDraft('module'), { latest: sequence, baseline: emptyModuleVariables(result.settingsRevision), inherited: undefined })
       return
     }
     if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))

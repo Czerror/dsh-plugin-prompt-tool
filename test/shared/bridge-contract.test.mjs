@@ -722,7 +722,7 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
 async function variableEditors(id) {
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { readModuleRules } = await import('../../src/host/module-rules.ts')
-  const { createVariablesDraft, emptyModuleVariables, saveVariableRows, variableRow } = await import('../../src/client/data/module-variables.ts')
+  const { createVariablesDraft, emptyModuleVariables, readVariablesDraft, saveVariableRows, variableRow } = await import('../../src/client/data/module-variables.ts')
   const dir = join(userModulesDir(), id)
   mkdirSync(dir, { recursive: true })
   const rule = { id: 'alpha', then: [{ id: 'text', kind: 'inject-text', config: { text: 'test' } }] }
@@ -740,7 +740,7 @@ async function variableEditors(id) {
     draft.baseline = emptyModuleVariables()
     const save = (values, enabled) => saveVariableRows(id, draft, Object.entries(values).map(([key, value]) => variableRow(key, value)),
       enabled, request, key => key, rules)
-    return { save, rules }
+    return { save, rules, reload: () => readVariablesDraft(id, draft, request, key => key, true) }
   }
   return { dir, rule, open, read: async () => (await request({ scope: 'module', expectedModuleId: id })).value.module }
 }
@@ -752,6 +752,19 @@ test('未声明变量的旧草稿不能凭规则版本覆盖另一窗口新增�
   await assert.rejects(stale.save({}, false), { code: 'module-variables-conflict' })
   await assert.rejects(stale.save({ Y: 'local' }, false), { code: 'module-variables-conflict' })
   assert.deepEqual(await read(), { X: 'other' })
+})
+
+test('规则开关被外部修改后，重读未声明的变量仍可首次保存', async () => {
+  const { editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
+  const { open, dir, rule, read } = await variableEditors('variables-reload')
+  const { save, rules, reload } = open()
+  editModuleRules(dir, { expectedRevisions: rules.revisions,
+    edits: [{ previousId: rule.id, rule: { ...rule, enabled: false }, settingsChanged: true }] })
+  await assert.rejects(save({ X: 'local' }, false), { code: 'module-variables-conflict' })
+  await reload()
+  await save({ X: 'new' }, false)
+  assert.deepEqual(await read(), { X: 'new' })
+  assert.equal(readModuleRules(dir).rules[0].enabled, false)
 })
 
 test('首次同时写入变量值和开关后可以继续更新规则', async () => {

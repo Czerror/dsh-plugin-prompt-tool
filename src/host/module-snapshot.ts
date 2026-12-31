@@ -365,10 +365,6 @@ export function loadValidatedModuleDefinition(directory: string): ModuleDefiniti
   return readNamedDefinition(readNamedModuleMeta(directory), true)
 }
 
-export function readModuleDeclaredKeys(directory: string): Set<string> {
-  return new Set(readNamedModuleMeta(directory).declaredKeys)
-}
-
 export function readModuleVariableMembers(directory: string) {
   const meta = readNamedModuleMeta(directory)
   const settings = meta.settings

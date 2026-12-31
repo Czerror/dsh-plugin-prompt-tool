@@ -31,14 +31,14 @@ export function appendModuleLine(moduleDir: string, path: string, line: string):
   if (!isMemory && !path.startsWith('data/')) {
     throw new Error(`只能追加到 memory.md 或 data/：${path}`)
   }
-  if (Buffer.byteLength(line) > MAX_FILE_BYTES) throw new Error('单次追加超过 1 MiB')
   const content = line.endsWith('\n') ? line : line + '\n'
+  const nextBytes = Buffer.byteLength(content)
+  if (nextBytes > MAX_FILE_BYTES) throw new Error('单次追加超过 1 MiB')
   withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
     const file = isMemory
       ? resolveModuleFilePath(moduleDir, path, [], { allowRootMemory: true })
       : (ensureDataDirectory(moduleDir), resolveModuleFilePath(moduleDir, path, ['data']))
     const existing = statSync(file, { throwIfNoEntry: false })?.size ?? 0
-    const nextBytes = Buffer.byteLength(content)
     if (isMemory && existing + nextBytes > MAX_FILE_BYTES) throw new Error('memory.md 超过 1 MiB')
     if (!isMemory && existing + nextBytes > MAX_DATA_FILE_BYTES) throw new Error(`data 文件超过 8 MiB：${path}`)
     if (line.length === 0) return
