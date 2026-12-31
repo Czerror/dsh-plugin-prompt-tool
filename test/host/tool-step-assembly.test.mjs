@@ -28,7 +28,7 @@ import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
 import { createDiscoveryRegistry } from '../../src/engine/discovery.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
-import { isolatedHome } from '../fixtures/host-harness.mjs'
+import { idlePublication, isolatedHome } from '../fixtures/host-harness.mjs'
 import { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } from '../../src/shared/bridge-contract.ts'
 import { registerSettingsBridge } from '../../src/runtime/settings-bridge.ts'
 
@@ -210,7 +210,7 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   await root.use(WebServer, { host: '127.0.0.1', port: 0 })
   const peerConnection = new Peer(root, { principal: { kind: 'owner' } })
   root.on('webserver/authorize', () => ({ kind: 'allow', peer: peerConnection }))
-  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }) }) } })
+  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: false, providers: [] }) }) } })
   const catalog = async sessionId => {
     const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.toolCatalog,
       { method: 'POST', body: JSON.stringify({ sessionId }) })

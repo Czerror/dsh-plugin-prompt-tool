@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { isFixedRegistration } from '../../src/engine/compile/execution-point.ts'
 
+export const idlePublication = { refresh() {}, schedulePublication() {} }
+
 /** @typedef {import('../../src/shared/rules.ts').RuleDefinition} RuleDefinition */
 
 /**

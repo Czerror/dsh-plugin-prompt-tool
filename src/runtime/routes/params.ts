@@ -15,7 +15,7 @@ import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type ParamsRuntime = Pick<BridgeRuntime,
-  'runOverridesChange' | 'schedulePublication' | 'variableView' | 'saveVariables' | 'refreshVariables'>
+  'refresh' | 'schedulePublication' | 'variableView' | 'saveVariables' | 'refreshVariables'>
 
 export function localOverrides(params: Record<string, unknown> = {}) {
   return Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key)))
@@ -33,7 +33,8 @@ export function paramsRoutes(runtime: ParamsRuntime) {
   return {
     paramOverrides: async (tx) => {
       const record = tx.record
-      const dir = tx.module.inspect(record.overrides !== undefined)
+      const writing = record.overrides !== undefined || record.refreshOnly === true
+      const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
       const global = dir.length === 0
       const moduleRoot = dirname(dir)
@@ -51,8 +52,7 @@ export function paramsRoutes(runtime: ParamsRuntime) {
           tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'refreshOnly 不能与参数写入混用' })
           return
         }
-        if (!global && tx.module.authorize() === undefined) return
-        const publication = await runtime.runOverridesChange(global ? undefined : basename(dir))
+        const publication = await runtime.refresh(global ? undefined : basename(dir))
         const { overrides } = readParameters(dir)
         tx.write(200, { ok: true, value: { overrides, ...publication } })
         return
@@ -70,7 +70,6 @@ export function paramsRoutes(runtime: ParamsRuntime) {
         tx.write(400, { ok: false, code: 'overrides-invalid-shape', message: 'overrides must be an object' })
         return
       }
-      if (!global && tx.module.authorize() === undefined) return
       const unknownKeys = Object.keys(rawOverrides).filter((key) => key === 'promptConfigs' || !PARAM_KEYS.has(key))
       if (unknownKeys.length > 0) {
         tx.write(400, {
@@ -111,10 +110,8 @@ export function paramsRoutes(runtime: ParamsRuntime) {
     },
     moduleVariables: async (tx) => {
       const record = tx.record
-      const dir = tx.module.inspect(
-        record.refreshOnly === true || record.variables !== undefined || record.enabled !== undefined || record.variableGroup !== undefined,
-        { declaration: record.scope === 'global' ? false : undefined },
-      )
+      const writing = record.refreshOnly === true || record.variables !== undefined || record.enabled !== undefined || record.variableGroup !== undefined
+      const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
       if (record.scope !== 'global' && record.scope !== 'module') {
         tx.write(400, { ok: false, code: 'module-variables-invalid', message: '变量请求必须声明 global/module 范围' })
@@ -127,7 +124,6 @@ export function paramsRoutes(runtime: ParamsRuntime) {
       }
       try {
         if (record.refreshOnly === true) {
-          if (tx.module.authorize() === undefined) return
           if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('刷新变量必须提供 expectedModuleId')
           tx.write(200, { ok: true, value: await runtime.refreshVariables(dir) })
           return
@@ -137,7 +133,6 @@ export function paramsRoutes(runtime: ParamsRuntime) {
           tx.write(200, { ok: true, value: runtime.variableView(dir) })
           return
         }
-        if (tx.module.authorize() === undefined) return
         if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('保存变量必须提供 expectedModuleId')
         const expected = record.expectedRevisions
         const creating = record.scope === 'module' && (expected === undefined || isRecord(expected) && expected.module === null)

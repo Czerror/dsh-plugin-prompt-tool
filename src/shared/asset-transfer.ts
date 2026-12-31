@@ -60,7 +60,6 @@ export interface ModuleExportRequest {
   preview?: boolean
   writeBack?: 'only' | 'export'
   expectedRevision?: string
-  memoryChoices?: Record<string, 'include' | 'exclude'>
 }
 
 export interface ModuleExportResult {
@@ -73,6 +72,4 @@ export interface ModuleExportResult {
   files?: Array<{ path: string; bytes: number }>
   warnings?: string[]
   blockers?: string[]
-  memoryConflicts?: Array<{ id: string; name: string }>
-  excludedMemoryCount?: number
 }

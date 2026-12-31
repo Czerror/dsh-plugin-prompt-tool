@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fakeReq, fakeRes, handlerTable, isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
+import { idlePublication, fakeReq, fakeRes, handlerTable, isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
 const { home } = isolatedHome('pt-contract-')
 process.env.DSH_HOME = home
 const {
@@ -44,6 +44,7 @@ function makeHarness(otherServices = {}, logger = undefined) {
 function register(bridgeDeps = {}) {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
+    ...idlePublication,
     models: () => ({ available: true, providers: ['deepseek-official'] }),
     ...bridgeDeps,
   })
@@ -117,6 +118,24 @@ test('导入上限内的模块及重名副本都能通过工作台读取规则',
   await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: id + 'a' }, id + 'a', 400)
 })
 
+test('参数请求声明的模块不存在时，拒绝读写和重试，保留全局配置', async () => {
+  const { userModulesDir } = await import('../../src/host/module-dirs.ts')
+  const { resolveRequestedModuleDir } = await import('../../src/host/config-store.ts')
+  const handler = register({ moduleDirectory: id => resolveRequestedModuleDir(userModulesDir(), id) })
+    .get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.paramOverrides)
+  const request = async (body, headers = {}) => {
+    const res = fakeRes()
+    await handler(fakeReq({ body, headers }), res)
+    return JSON.parse(res.body)
+  }
+  const before = await request({})
+  assert.equal(before.ok, true)
+  for (const body of [{}, { overrides: { gitBashEnabled: false } }, { refreshOnly: true }]) {
+    assert.equal((await request(body, { 'x-module-id': 'missing-module' })).code, 'module-dir-unavailable')
+  }
+  assert.deepEqual(await request({}), before)
+})
+
 test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', async () => {
   let handled = 0
   const oversized = Buffer.alloc(MAX_BRIDGE_BODY_BYTES + 1, 0x20)
@@ -176,7 +195,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   restoreModuleRules(subjectDir)
   const handlers = register({
     moduleDirectory: (id) => id === 'module-name-subject' ? subjectDir : '',
-    overridesChanged: async () => { throw new Error('refresh unavailable') },
+    schedulePublication: () => { throw new Error('refresh unavailable') },
   })
   const path = SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleName
   const missing = fakeRes()
@@ -233,7 +252,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
       if (failScheduling) throw new Error('rules refresh unavailable')
       publicationFailure = undefined
     },
-    rulesChanged: (id, generation) => {
+    refresh: (id, generation) => {
       assert.equal(id, 'compact-rejection')
       publications++
       effectiveGeneration = generation
@@ -363,7 +382,7 @@ test('共享记忆：启用模块即记录，暂停状态跨项目和会话保�
   const bridge = makeHarness({ agents: ctx.agents, sessions: ctx.sessions })
   let available = true
   let rejectAtCommit = false
-  registerSettingsBridge(bridge.ctx, { knowledge: () => owner, moduleDirectory: subject =>
+  registerSettingsBridge(bridge.ctx, { ...idlePublication, knowledge: () => owner, moduleDirectory: subject =>
     subject === id && available && !(rejectAtCommit && owner.bindingState(dir) === 'bound') ? dir : '' })
   const handle = bridge.handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.soulKnowledge)
   assert.ok(handle, '用户界面需要共享记忆入口')
@@ -618,7 +637,7 @@ async function startActivityWeb(t, clientHooks) {
     ctx.effect(() => current.registerProducer(producer.producer))
   } })
   const mountBridge = () => host.use({ apply(ctx) {
-    registerSettingsBridge(ctx, { clientHooks, models: () => ({ available: true, providers: [] }) })
+    registerSettingsBridge(ctx, { ...idlePublication, clientHooks, models: () => ({ available: true, providers: [] }) })
   } })
   const bridge = await mountBridge()
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
@@ -627,7 +646,7 @@ async function startActivityWeb(t, clientHooks) {
 test('注册冲突撤回本次已挂载的路由，保留原入口并可重新挂载', async t => {
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
-  const runtime = createBridgeRuntime({})
+  const runtime = createBridgeRuntime(idlePublication)
   const path = SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.templates
   const release = host.webServer.register({ kind: 'exact', path, handler: (_req, res) => res.end('owner') })
   assert.throws(() => mountSettingsRoutes(host, runtime), /duplicate/)
@@ -646,7 +665,7 @@ test('模块目录扫描失败时刷新返回错误，只有空目录返回空�
   const { host, baseUrl } = await startActivityWeb(t)
   const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
-  const runtime = createBridgeRuntime({})
+  const runtime = createBridgeRuntime(idlePublication)
   t.after(mountSettingsRoutes(host, runtime))
   const refresh = () => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.meta, { method: 'POST' })
   const root = userModulesDir()
@@ -676,7 +695,7 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   const before = readModuleRules(dir)
   const assembly = createAgentAssembly(host, { moduleRoot: root, enabledModules: source => enabledModuleIds(root, source) })
   const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(root, subject),
-    moduleGenerations: assembly.moduleGenerations, scheduleRuleAdoption: assembly.adoptAtNextRequest, rulesChanged: assembly.refresh })
+    moduleGenerations: assembly.moduleGenerations, scheduleRuleAdoption: assembly.adoptAtNextRequest, refresh: assembly.refresh, schedulePublication: assembly.schedule })
   t.after(mountSettingsRoutes(host, runtime))
   const request = body => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules, {
     method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
@@ -784,7 +803,7 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: [] }))
   restoreModuleRules(dir)
-  const runtime = createBridgeRuntime({ moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
+  const runtime = createBridgeRuntime({ ...idlePublication, moduleDirectory: subject => resolveRequestedModuleDir(userModulesDir(), subject) })
   t.after(mountSettingsRoutes(host, runtime))
   const request = async (body, status = 200, endpoint = BRIDGE_ENDPOINTS.moduleCapability) => {
     const result = await fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + endpoint, {

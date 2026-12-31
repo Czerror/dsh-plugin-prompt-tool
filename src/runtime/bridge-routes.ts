@@ -31,7 +31,8 @@ export function mountBridgeRoutes(
     const handler = bridgeTransaction({
       body: key === 'sessionActivityStream' ? 'event-stream' : requestBodyMode(key),
       handle(tx) {
-        if (readSubjectHeader(tx.req.headers[EDIT_TARGET_HEADER]).state === 'invalid') {
+        const subject = readSubjectHeader(tx.req.headers[EDIT_TARGET_HEADER])
+        if (subject.state === 'invalid') {
           tx.write(400, {
             ok: false,
             code: MODULE_IDENTITY_INVALID,
@@ -46,7 +47,7 @@ export function mountBridgeRoutes(
           tx.write(400, { ok: false, code: 'bridge-request-invalid', message: failureReason(error) })
           return
         }
-        return handle({ ...tx, module: gateFor(tx, key) })
+        return handle({ ...tx, module: gateFor(tx, key, subject.state === 'ok' ? subject.id : undefined) })
       },
     }, {
       editDir(req) {

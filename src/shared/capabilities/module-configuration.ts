@@ -37,18 +37,16 @@ export interface ModuleFacts {
 
 interface ModuleCapability {
   id: string
-  moduleKeys: readonly string[]
-  rowIds: readonly string[]
   displayLayer: InjectionPoint
 }
 
 export const MODULE_CAPABILITIES: readonly ModuleCapability[] = [
-  { id: 'instruction-hint', moduleKeys: ['instruction-hint'], rowIds: ['instruction-hint'], displayLayer: 'pre-step' },
-  { id: 'present-as', moduleKeys: ['present-as'], rowIds: ['present-as'], displayLayer: 'tool-pipeline' },
-  ...[...new Set(Object.values(MODULE_TOOL_CAPABILITIES))].map(id => ({ id, moduleKeys: [id], rowIds: [id], displayLayer: 'tool-pipeline' as const })),
-  { id: 'tool-config-engine', moduleKeys: ['tool-config-engine'], rowIds: ['tool-config-engine'], displayLayer: 'tool-pipeline' },
-  { id: 'tool-git-bash', moduleKeys: ['tool-git-bash'], rowIds: ['tool-git-bash'], displayLayer: 'tool-pipeline' },
-] as const
+  { id: 'instruction-hint', displayLayer: 'pre-step' },
+  { id: 'present-as', displayLayer: 'tool-pipeline' },
+  ...[...new Set(Object.values(MODULE_TOOL_CAPABILITIES))].map(id => ({ id, displayLayer: 'tool-pipeline' as const })),
+  { id: 'tool-config-engine', displayLayer: 'tool-pipeline' },
+  { id: 'tool-git-bash', displayLayer: 'tool-pipeline' },
+]
 
 export interface EngineEditorGroup {
   id: string
@@ -80,27 +78,16 @@ export function impliedModulesForParams(
   moduleConfigs: Readonly<Record<string, unknown>> | undefined | null,
 ): string[] {
   const implied = new Set<string>()
-  const add = (capability: ModuleCapability | undefined): void => {
-    if (capability === undefined) return
-    for (const module of capability.moduleKeys) implied.add(module)
-  }
-  const addRow = (rowId: string): void => {
-    const capability = MODULE_CAPABILITIES.find((item) => item.rowIds.includes(rowId) || item.moduleKeys.includes(rowId))
-    if (capability !== undefined) add(capability)
-    else if (ENGINE_PARAM_KEYS.some((key) => ENGINE_PARAM_DEFINITIONS[key].module?.row === rowId)) implied.add(rowId)
-  }
-  if (params !== undefined && params !== null) {
+  if (params) {
     for (const key of ENGINE_PARAM_KEYS) {
-      if (!Object.prototype.hasOwnProperty.call(params, key)) continue
-      const definition = ENGINE_PARAM_DEFINITIONS[key]
-      if (definition.module !== undefined) addRow(definition.module.row)
-      else add(moduleCapability(definition.card))
+      if (!Object.hasOwn(params, key)) continue
+      const { module, card } = ENGINE_PARAM_DEFINITIONS[key]
+      if (module) implied.add(module.row)
+      else if (moduleCapability(card)) implied.add(card)
     }
   }
-  if (moduleConfigs !== undefined && moduleConfigs !== null) {
-    for (const rowId of Object.keys(moduleConfigs)) {
-      addRow(rowId)
-    }
+  for (const id of Object.keys(moduleConfigs ?? {})) {
+    if (moduleCapability(id) || ENGINE_PARAM_KEYS.some(key => ENGINE_PARAM_DEFINITIONS[key].module?.row === id)) implied.add(id)
   }
   return [...implied]
 }
@@ -111,10 +98,8 @@ export function enabledRowIds(facts: ModuleFacts): string[] {
 }
 
 export function isModuleCapabilityDeclared(id: string, facts: ModuleFacts | undefined): boolean {
-  if (facts === undefined || facts.sourceMode !== 'explicit') return false
-  const capability = moduleCapability(id)
-  if (capability === undefined) return false
-  return capability.moduleKeys.some(key => facts.declaredModules?.includes(key) || facts.declaredCapabilities?.includes(key))
+  return facts?.sourceMode === 'explicit'
+    && (facts.declaredModules?.includes(id) === true || facts.declaredCapabilities?.includes(id) === true)
 }
 
 export function validateCustomToolIdentities(tools: readonly unknown[]): string[] {

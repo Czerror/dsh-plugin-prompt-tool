@@ -6,7 +6,7 @@ import { assertModuleDirectory, modulePathExists } from './module-install.ts'
 import { packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
-import { expandModuleSource, exportModulePackage } from './module-package.ts'
+import { readModuleUpgradeFiles } from './module-package.ts'
 import { SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { expandActionsLenient } from '../engine/branch.ts'
 import type { AssetFile } from '../shared/asset-transfer.ts'
@@ -83,7 +83,7 @@ const BASELINE = `rules:
             只往后加，不改旧行；收口后把 ledger_open 减到 0。
 `
 
-export async function readSoulUpgradePreview(moduleDir: string) {
+export function readSoulUpgradePreview(moduleDir: string) {
   const directory = assertModuleDirectory(userModulesDir(), basename(moduleDir))
   if (directory !== moduleDir && directory.replaceAll('\\', '/') !== moduleDir.replaceAll('\\', '/')) throw new Error('Soul升级目标不在当前用户模块根')
   const { text: source, revision } = readModuleDefinitionExport(directory)
@@ -97,12 +97,8 @@ export async function readSoulUpgradePreview(moduleDir: string) {
   const result = { ...preview, expectedRevision: revision, files: [] as AssetFile[],
     apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；切换新版前须停写、备份并自行迁移，升级不导入旧记忆，不自动更新用户副本。' }
   if (!preview.candidate) return result
-  const exported = await exportModulePackage(userModulesDir(), { id: basename(moduleDir), mode: 'zip' })
-  const files = await expandModuleSource([{ path: 'soul.zip', content: exported.content, encoding: 'base64' }])
-  const current = await exportModulePackage(userModulesDir(), { id: basename(moduleDir), mode: 'zip', preview: true })
-  if (current.revision !== exported.revision) throw new Error('Soul升级资产已变化，请重新预览')
+  result.files = readModuleUpgradeFiles(directory, preview.candidate)
   if (readModuleDefinitionExport(directory).revision !== revision) throw new Error('Soul升级定义已变化，请重新预览')
-  result.files = files.map(file => file.path === 'module.yml' ? { path: file.path, content: preview.candidate! } : file)
   for (const path of ['assets/retrieval-synonyms.json', ...Object.keys(ASSET_BASELINES)]) {
     const content = readFileSync(join(packageModulesDir(), 'soul', path), 'utf8')
     const index = result.files.findIndex(file => file.path === path)

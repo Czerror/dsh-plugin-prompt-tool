@@ -25,7 +25,7 @@ const BRIDGE_REQUEST_FIELDS = {
   importModulePackage: { fields: [...ASSET_IMPORT_FIELD_KEYS, 'refreshOnly'] },
   assetUpload: { body: 'none' },
   assetRelease: { fields: ['sourceId'] },
-  exportModule: { fields: ['id', 'mode', 'preview', 'writeBack', 'expectedRevision', 'memoryChoices'] },
+  exportModule: { fields: ['id', 'mode', 'preview', 'writeBack', 'expectedRevision'] },
   moduleDelete: { fields: ['id', 'refreshOnly'] },
   moduleClone: { fields: ['id', 'autoSuffix', 'refreshOnly'] },
   moduleDuplicate: { fields: ['id', 'refreshOnly'] },

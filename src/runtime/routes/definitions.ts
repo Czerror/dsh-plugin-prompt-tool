@@ -23,21 +23,20 @@ function declaredCapabilityIds(dir: string): string[] {
 }
 
 type DefinitionsRuntime = Pick<BridgeRuntime,
-  'deps' | 'capabilityQueue' | 'finishModuleChange' | 'runOverridesChange' | 'schedulePublication'>
+  'deps' | 'capabilityQueue' | 'refresh' | 'schedulePublication'>
 
 export function definitionsRoutes(runtime: DefinitionsRuntime) {
   return {
     customTools: async (tx) => {
       const record = tx.record
       const writing = record.customTools !== undefined || record.refreshOnly === true
-      const dir = tx.module.inspect(writing)
+      const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
       if (record.refreshOnly === true) {
         if (record.customTools !== undefined) {
           tx.write(400, { ok: false, code: 'custom-tools-invalid', message: 'refreshOnly 不能与 customTools 写入混用' })
           return
         }
-        if (tx.module.authorize() === undefined) return
         let snapshot: ReturnType<typeof toolsSnapshot>
         try {
           snapshot = toolsSnapshot(loadModuleSpec(dir).customTools)
@@ -46,7 +45,7 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
           tx.write(409, { ok: false, code: 'custom-tools-unavailable', message: '自定义工具读取失败，未触发运行发布' })
           return
         }
-        const publication = await runtime.runOverridesChange(basename(dir))
+        const publication = await runtime.refresh(basename(dir))
         tx.write(200, { ok: true, value: { ...snapshot, ...publication } })
         return
       }
@@ -70,7 +69,6 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
           tx.write(400, { ok: false, code: 'custom-tools-invalid', message: errors.join('; ') })
           return
         }
-        if (tx.module.authorize() === undefined) return
         withModuleDefinition(dir, (doc, source) => {
           if (record.expectedRevision === undefined ? source.customTools !== undefined
             : record.expectedRevision !== ruleValueRevision(source.customTools ?? [])) {
@@ -101,7 +99,7 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
       const action = body.action
       const gate = tx.module
       const writing = action !== undefined || body.refreshOnly === true
-      const dir = gate.inspect(writing)
+      const dir = writing ? gate.authorize() : gate.inspect()
       if (dir === undefined) return
       if (action === undefined || action === 'replace') {
         const moduleId = basename(dir)
@@ -114,7 +112,7 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
               : readModuleCapabilities(dir, expected)
             const changed = action === 'replace' && declaration.revision !== expected
             const publication = changed || body.refreshOnly === true
-              ? await runtime.finishModuleChange(() => runtime.deps.capabilityChanged?.(moduleId, declaration.revision))
+              ? await runtime.refresh(moduleId, declaration.revision)
               : {}
             const snapshot = { ...declaration, status: runtime.deps.capabilityStatus?.(moduleId) ?? [] }
             const capabilityIds = declaration.modules.filter(id => moduleCapability(id) !== undefined)
@@ -142,11 +140,10 @@ export function definitionsRoutes(runtime: DefinitionsRuntime) {
             ? removeModuleCapability(dir, id.trim())
             : createModuleCapability(dir, { action, capabilityId: id.trim() })
           const moduleId = basename(dir)
-          const publish = runtime.deps.capabilityChanged
           const publication = !result.changed ? published()
-            : action === 'remove' && publish
-              ? await runtime.finishModuleChange(() => publish(moduleId))
-              : await runtime.schedulePublication(moduleId, 'capability')
+            : action === 'remove'
+              ? await runtime.refresh(moduleId)
+              : await runtime.schedulePublication(moduleId)
           tx.write(200, { ok: true, value: { ...result, ...publication } })
         } catch (error) {
           if (error instanceof ModuleWriteError && error.persisted) {

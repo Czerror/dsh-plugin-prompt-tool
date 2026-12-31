@@ -22,15 +22,11 @@ export interface BridgeDeps {
   models: () => ModelDetection
   defaultModel?: () => ReturnType<Context['agentDefaultModel']['currentSelection']> | undefined
   moduleDirectory?: (moduleId?: string) => string
-  overridesChanged?: (moduleId?: string) => void | Promise<void>
-  rulesChanged?: (moduleId: string, expectedGeneration: string) => void | Promise<void>
+  refresh: (moduleId?: string, generation?: string) => void | Promise<void>
   scheduleRuleAdoption?: (moduleId: string, generation: string) => boolean
   moduleGenerations?: (moduleId: string) => Array<{ agentId: string; generation?: string }>
-  moduleInstalled?: (id: string) => void | Promise<void>
-  capabilityChanged?: (moduleId?: string, expectedRevision?: string) => void | Promise<void>
   capabilityStatus?: (moduleId: string) => readonly CapabilityStatus[]
-  moduleListChanged?: () => void | Promise<void>
-  schedulePublication?: (moduleId?: string, reason?: 'installed' | 'capability' | 'list') => void
+  schedulePublication: (moduleId?: string) => void
   publicationFailures?: (moduleId?: string) => readonly PublicationFailure[]
   ruleDiagnostics?: () => RuleDiagnosticsSnapshot
   warn?: (message: string) => void
@@ -64,17 +60,11 @@ export function createBridgeRuntime(deps: BridgeDeps) {
       return published(`更改已保存，但模块未生效；请重试：${String(error)}`)
     }
   }
-  const runOverridesChange = (moduleId?: string): Promise<PublicationState> => finishModuleChange(() => deps.overridesChanged?.(moduleId))
-  const refreshModuleList = (): Promise<PublicationState> => finishModuleChange(() => deps.moduleListChanged?.())
-  const schedulePublication = async (moduleId?: string, reason?: 'installed' | 'capability' | 'list'): Promise<PublicationFields> => {
-    const schedule = deps.schedulePublication
-    if (schedule !== undefined) {
-      const result = await finishModuleChange(() => schedule(moduleId, reason))
-      return result.publicationPending ? result : { persisted: true }
-    }
-    return reason === 'installed' ? finishModuleChange(() => deps.moduleInstalled?.(moduleId!))
-      : reason === 'capability' ? finishModuleChange(() => deps.capabilityChanged?.(moduleId))
-        : reason === 'list' ? refreshModuleList() : runOverridesChange(moduleId)
+  const refresh = (moduleId?: string, generation?: string): Promise<PublicationState> =>
+    finishModuleChange(() => deps.refresh(moduleId, generation))
+  const schedulePublication = async (moduleId?: string): Promise<PublicationFields> => {
+    const result = await finishModuleChange(() => deps.schedulePublication(moduleId))
+    return result.publicationPending ? result : { persisted: true }
   }
   const writeModuleOrderError = (write: BridgeWrite, error: unknown): void => {
     const known = error instanceof ModuleConfigOrderError || error instanceof ModuleWriteError
@@ -89,11 +79,6 @@ export function createBridgeRuntime(deps: BridgeDeps) {
     ...(pendingVariableSettings.has(dir) ? { publicationError: pendingVariableSettings.get(dir)! } : {}),
   })
 
-  const refreshVariableSettings = async (dir: string): Promise<void> => {
-    if (!pendingVariableSettings.has(dir) && deps.schedulePublication === undefined) return
-    try { await deps.overridesChanged?.(basename(dir)); pendingVariableSettings.delete(dir) }
-    catch (error) { pendingVariableSettings.set(dir, `变量设置已保存，但运行发布失败：${String(error)}`) }
-  }
   const saveVariables = async (dir: string, request: ModuleVariablesEdit): Promise<ModuleVariablesResult> => {
     const settingsChanged = request.variableGroup !== undefined || request.enabled !== undefined && request.enabled !== loadModuleDefinition(dir).variablesEnabled
     const committed = editModuleVariables(dir, request)
@@ -101,17 +86,17 @@ export function createBridgeRuntime(deps: BridgeDeps) {
     if (committed.publicationPending) {
       return { ...committed, ...published(committed.publicationError ?? '变量已保存，等待运行发布') }
     }
-    if (settingsChanged && deps.schedulePublication !== undefined) {
+    if (settingsChanged) {
       const publication = await schedulePublication(basename(dir))
       if (publication.publicationPending) pendingVariableSettings.set(dir, publication.publicationError ?? '变量设置已保存，等待运行发布')
       else pendingVariableSettings.delete(dir)
       return { ...committed, ...publication }
     }
-    if (settingsChanged) await refreshVariableSettings(dir)
     return { ...committed, ...published(pendingVariableSettings.get(dir)) }
   }
   const refreshVariables = async (dir: string): Promise<ModuleVariablesResult> => {
-    await refreshVariableSettings(dir)
+    try { await deps.refresh(basename(dir)); pendingVariableSettings.delete(dir) }
+    catch (error) { pendingVariableSettings.set(dir, `变量设置已保存，但运行发布失败：${String(error)}`) }
     return { ...variableView(dir), ...published(pendingVariableSettings.get(dir)) }
   }
 
@@ -119,9 +104,7 @@ export function createBridgeRuntime(deps: BridgeDeps) {
     deps,
     capabilityQueue: createSerialQueue(),
     moduleOrderQueue: createSerialQueue(),
-    finishModuleChange,
-    runOverridesChange,
-    refreshModuleList,
+    refresh,
     schedulePublication,
     writeModuleOrderError,
     variableView,

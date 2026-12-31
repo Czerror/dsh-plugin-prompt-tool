@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
+import { idlePublication, fakeReq, fakeRes, isolatedHome, makeHostContext } from '../fixtures/host-harness.mjs'
 import { bridgeCall } from '../../src/client/data/bridge-client.ts'
 import { createModuleConfigOrderSession } from '../../src/client/data/use-module-config-order.ts'
 import { createPromptToolStore } from '../../src/client/data/use-prompt-tool-store.ts'
@@ -21,7 +21,7 @@ import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.
 
 const t = key => PROMPT_TOOL_DICTS.en[key]
 
-async function editorBridge(context, { ids = ['example'], capabilityChanged, schedulePublication, definition } = {}) {
+async function editorBridge(context, { ids = ['example'], refresh = idlePublication.refresh, schedulePublication = idlePublication.schedulePublication, definition, get } = {}) {
   const { moduleRoot } = isolatedHome('pt-editor-')
   const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
   const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
@@ -31,8 +31,8 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, sch
     writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['tool-git-bash'], ...definition }))
     restoreModuleRules(dir)
   }
-  const { ctx, handlers } = makeHostContext({ effect: run => context.after(run()) })
-  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), capabilityChanged, schedulePublication,
+  const { ctx, handlers } = makeHostContext({ get, effect: run => context.after(run()) })
+  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), refresh, schedulePublication,
     moduleDirectory: subject => ids.includes(subject) ? join(moduleRoot, subject) : '' })
   context.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
     const res = fakeRes()
@@ -41,6 +41,19 @@ async function editorBridge(context, { ids = ['example'], capabilityChanged, sch
   })
   return ids[0]
 }
+
+test('冷态会话元数据读取失败时保留模块列表，不加载其他工作区指令', async context => {
+  const id = await editorBridge(context, {
+    get: key => key === 'sessionPersistence' ? { async stat() { throw new Error('session unavailable') } } : undefined,
+  })
+  const owner = createPromptToolStore({ isConnected: () => false }, t)
+  context.after(owner.dispose)
+  await owner.getSnapshot().openWorkspace('cold')
+  const store = owner.getSnapshot()
+  assert.ok(store.meta.modules.some(module => module.id === id))
+  assert.equal(store.instructionsFor('cold').editor.getPool().contextId, null)
+  assert.equal(store.noticeKind, 'error')
+})
 
 async function registerClientModules() {
   const { registerHooks } = await import('node:module')
@@ -341,7 +354,7 @@ test('已删除能力的发布失败可从共享工作台重试，无需再次�
   context.after(queue.dispose)
   const id = await editorBridge(context, {
     schedulePublication: queue.schedule,
-    capabilityChanged: (moduleId, revision) => revision ? queue.flushVersion(moduleId, revision) : queue.flush(moduleId),
+    refresh: (moduleId, revision) => revision ? queue.flushVersion(moduleId, revision) : queue.flush(moduleId),
   })
   const owner = createPromptToolStore({ isConnected: () => false }, t)
   context.after(owner.dispose)

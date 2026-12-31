@@ -24,7 +24,7 @@ import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capab
 import { appendSoulLedger, readSoulLedger } from '../../src/host/soul-ledger.ts'
 import { registerSoulLedgerTools } from '../../src/runtime/soul-ledger-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
-import { fakeReq, fakeRes, isolatedHome, makeHostContext, tempDir } from '../fixtures/host-harness.mjs'
+import { idlePublication, fakeReq, fakeRes, isolatedHome, makeHostContext, tempDir } from '../fixtures/host-harness.mjs'
 
 const resolvePeer = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(resolvePeer.resolve('@deepseek-ai/dsh-' + name)).href)
@@ -288,7 +288,7 @@ test('同名适配器替换后重新打开工作台模型菜单，旧推理档�
   }
   const adapter = root.llm.registerAdapter(['sample'], new Local())
   const { ctx, handlers } = makeHostContext({ get: name => root.get(name), effect: run => t.after(run()) })
-  registerSettingsBridge(ctx, { models: () => ({ available: true, providers: ['sample'] }) })
+  registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: true, providers: ['sample'] }) })
   const release = Promise.withResolvers()
   let holdCatalog = false
   t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
@@ -339,7 +339,7 @@ test('三个工作台入口同时恢复时，自动请求只保留最后一批�
     },
   }
   const { ctx, handlers } = makeHostContext({ get: name => name === 'llm' ? llm : undefined, effect: run => t.after(run()) })
-  registerSettingsBridge(ctx, { models: () => ({ available: true, providers: ['sample'] }) })
+  registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: true, providers: ['sample'] }) })
   globalThis.document = { visibilityState: 'visible' }
   t.after(() => { delete globalThis.document })
   t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
