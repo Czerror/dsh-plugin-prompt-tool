@@ -370,7 +370,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       const target = workspace.current?.querySelector<HTMLElement>(selector)
       ;(target?.getClientRects().length ? target : detailHeading.current).focus({ preventScroll: true })
       focus.current = undefined
-    } else if (focus.current === 'list' || focus.current === 'row') {
+    } else if (!discard && (focus.current === 'list' || focus.current === 'row')) {
       const row = focus.current === 'row' && selectedButton.current
       if (row) row.scrollIntoView({ block: 'nearest' })
       ;(row || workspaceHeading.current)?.focus({ preventScroll: true })
@@ -779,6 +779,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       onCancel={() => setDiscard(undefined)} onConfirm={() => {
         const owner = feedbackOwners.find(owner => owner.moduleId === discard)
         const creating = owner?.draft.pending?.request.createRule
+        focus.current = 'list'
         owner?.editor.discard()
         if (creating) void store.moduleActions.refresh(discard)
       }} />}
