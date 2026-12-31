@@ -242,14 +242,8 @@ export async function writeAgentsFileChecked(options: {
       replaceVersionedText({
         file: file.realPath,
         expectedRevision,
-        read: () => {
-          const current = readAgentsFileSnapshot(file)
-          if (current.status !== 'ready' || current.revision === null) {
-            throw new AgentsFileRecheckError('agents-file-conflict', '文件已被外部修改，保存被拒绝；请重新读取后再保存')
-          }
-          return { revision: current.revision, value: current }
-        },
-        prepare: () => content,
+        read: () => readAgentsFileSnapshot(file),
+        text: content,
         recheck: () => {
           if (realPathOf(file.path) !== file.realPath) {
             throw new AgentsFileRecheckError('agents-file-identity-changed', '目标文件身份已变化，未写盘')

@@ -12,6 +12,8 @@ test('retired protocol controls and transient maxTokens reject rather than falli
   }
   assert.throws(() => prepareAction({ kind: 'request-params', maxTokens: 512 }), /maxTokens was retired/)
   assert.equal(typeof prepareAction({ kind: 'request-params', patch: { maxTokens: 512 } }), 'function')
+  assert.throws(() => prepareAction({ kind: 'request-params', patch: { maxTokens: 'ten' } }), TypeError)
+  assert.throws(() => prepareAction({ kind: 'request-params', unset: { temperture: 0.5 } }), TypeError)
   const persona = compileRules([{ id: 'mixed', then: [{
     id: 'persona', kind: 'persona', prefix: 'ordinary persona text', instructionsMaxBytes: 512,
   }] }])

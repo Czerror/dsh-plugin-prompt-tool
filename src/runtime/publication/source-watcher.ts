@@ -27,8 +27,9 @@ export function createSourceWatcher({ moduleRoot, enabledModules }: AgentAssembl
   }
   function readDeployment() {
     const { source } = readStorageConfig(moduleRoot)
-    readLayerSettings(source.layerSettings)
-    return { source, ids: [...enabledModules(source)] }
+    const params = readLayerSettings(source.layerSettings)
+    const deployment = moduleRoot === userModulesDir() ? { source, params } : undefined
+    return { source, ids: [...enabledModules(source)], deployment }
   }
   return {
     readDeployment,
@@ -39,7 +40,7 @@ export function createSourceWatcher({ moduleRoot, enabledModules }: AgentAssembl
       const covers = (file: string) => files.has(file) ? fileStamp(file) === files.get(file)
         : observed.has(file) && dependencyStamp(file) === observed.get(file)
       inFlight = covers
-      const { source, ids } = readDeployment()
+      const { source, ids, deployment } = readDeployment()
       const batchCurrent = () => {
         if (inFlight !== covers) return false
         assertNoModuleLinks(moduleRoot)
@@ -48,7 +49,7 @@ export function createSourceWatcher({ moduleRoot, enabledModules }: AgentAssembl
         const current = enabledModules(source)
         return current.length === ids.length && current.every((id, index) => id === ids[index])
       }
-      return { ids, files, observed, batchCurrent }
+      return { ids, files, observed, batchCurrent, deployment }
     },
     endBatch() { inFlight = undefined },
     start() { replace(configFiles) },

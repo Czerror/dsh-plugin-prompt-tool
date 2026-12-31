@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { Document, isMap, isScalar, parseDocument, visit } from 'yaml'
+import { isMap, isNode, isScalar, parseDocument } from 'yaml'
 import { dshHome, storageRootOf } from './paths.ts'
 import { instructionFileIdFromDisplayPath } from './agents-cards.ts'
 import { replaceVersionedText } from './versioned-text.ts'
-import { failureReason, record as isRecord, revisionOf as sha256, ModuleWriteError, withModuleLock } from './module-write.ts'
+import { failureReason, record as isRecord, revisionOf as sha256, ModuleWriteError, serializeWithoutSharedAlias, withModuleLock } from './module-write.ts'
 import type {
   InstructionPolicy,
   InstructionPolicyFileOverride,
@@ -113,6 +113,11 @@ function validateInstructionPolicyPatch(
 }
 
 export function readInstructionPolicy(file: string = instructionPolicyPath()): InstructionPolicyRead {
+  const { doc: _doc, ...snapshot } = readPolicyFile(file)
+  return snapshot
+}
+
+function readPolicyFile(file: string): InstructionPolicyRead & { doc?: ReturnType<typeof parseDocument> } {
   const empty: InstructionPolicyRead = { policy: defaultInstructionPolicy(), revision: null, exists: false, path: file }
   if (!existsSync(file)) return empty
   let bytes: Buffer
@@ -128,9 +133,9 @@ export function readInstructionPolicy(file: string = instructionPolicyPath()): I
   } catch {
     return { ...empty, exists: true, revision, error: '指令策略不是合法 UTF-8，已拒绝覆盖' }
   }
-  let data: unknown
+  let data: unknown, doc: ReturnType<typeof parseDocument>
   try {
-    const doc = parseDocument(raw)
+    doc = parseDocument(raw)
     if (doc.errors.length > 0) throw doc.errors[0]
     data = doc.toJS()
   } catch (error) {
@@ -151,7 +156,7 @@ export function readInstructionPolicy(file: string = instructionPolicyPath()): I
   const policy: InstructionPolicy = {
     files: Object.fromEntries(Object.entries(patch.files ?? {}).flatMap(([fileId, override]) => (override === null ? [] : [[fileId, override]]))),
   }
-  return { policy, revision, exists: true, path: file }
+  return { policy, revision, exists: true, path: file, doc }
 }
 
 export function resolveInstructionPolicy(
@@ -165,24 +170,12 @@ export function resolveInstructionPolicy(
   }
 }
 
-function documentFor(file: string): { doc: Document } | { error: string } {
-  if (!existsSync(file)) {
-    const doc = new Document({})
-    doc.commentBefore = ' prompt-tool 指令文件卡策略（独立于预设与 settings）\n'
-      + ' files: 按 fileId 保存开关和显示名；enabled:false 只拦截后续官方注入\n'
-      + ' 这里不放正文：正文始终在用户自己的 AGENTS.md/CLAUDE.md 里'
-    doc.set('schemaVersion', INSTRUCTIONS_POLICY_VERSION)
-    return { doc }
-  }
-  try {
-    const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file))
-    const doc = parseDocument(raw)
-    if (doc.errors.length > 0) throw doc.errors[0]
-    doc.toJS()
-    return { doc }
-  } catch (error) {
-    return { error: `读取或解析指令策略失败，已拒绝覆盖：${failureReason(error)}` }
-  }
+function newPolicyDocument() {
+  const doc = parseDocument(`schemaVersion: ${INSTRUCTIONS_POLICY_VERSION}\n`)
+  doc.commentBefore = ' prompt-tool 指令文件卡策略（独立于预设与 settings）\n'
+    + ' files: 按 fileId 保存开关和显示名；enabled:false 只拦截后续官方注入\n'
+    + ' 这里不放正文：正文始终在用户自己的 AGENTS.md/CLAUDE.md 里'
+  return doc
 }
 
 export function writeInstructionPolicy(options: {
@@ -206,7 +199,7 @@ function writeInstructionPolicyLocked(file: string, options: {
   patch: unknown
   expectedRevision: string | null
 }): InstructionPolicyWriteOutcome {
-  const current = readInstructionPolicy(file)
+  const current = readPolicyFile(file)
   if (current.error !== undefined) {
     return { ok: false, status: 409, code: 'instructions-policy-unreadable', message: current.error }
   }
@@ -220,93 +213,75 @@ function writeInstructionPolicyLocked(file: string, options: {
   }
   const validated = validateInstructionPolicyPatch(options.patch)
   if (!validated.ok) return { ok: false, status: 400, code: 'instructions-policy-invalid', message: validated.message }
-  const prepared = documentFor(file)
-  if ('error' in prepared) return { ok: false, status: 409, code: 'instructions-policy-unreadable', message: prepared.error }
-  const { doc } = prepared
-  const patch = validated.patch
-
+  const doc = current.doc ?? newPolicyDocument()
+  const expected = doc.toJS() as Record<string, unknown>
+  const files = { ...expected.files as InstructionPolicyPatch['files'], ...current.policy.files }
   const existingFiles = doc.get('files')
-  const retiredMaps = new Set<unknown>(isMap(existingFiles) ? existingFiles.items.flatMap(item => {
-    const value = item.value
-    return isMap(value) && RETIRED_FILE_KEYS.some(key => value.has(key)) ? [value] : []
-  }) : [])
-  let sharedRetired = false
-  visit(doc, { Alias(_key, alias) {
-    const target = alias.resolve(doc)
-    if (target === undefined || !retiredMaps.has(target)) return
-    sharedRetired = true
-    return visit.BREAK
-  } })
-  if (sharedRetired) return { ok: false, status: 400, code: 'instructions-policy-invalid', message: '退役指令字段被 YAML alias 共享，无法安全清理；请先解除引用' }
-  doc.delete('enabled')
-  doc.delete('defaults')
+  for (const key of ['enabled', 'defaults']) {
+    delete expected[key]
+    doc.delete(key)
+  }
   if (isMap(existingFiles)) {
     for (const item of existingFiles.items) {
       if (isMap(item.value)) for (const key of RETIRED_FILE_KEYS) item.value.delete(key)
     }
   }
-  if (patch.files !== undefined) {
+  if (existingFiles !== undefined || validated.patch.files !== undefined) expected.files = files
+  if (validated.patch.files !== undefined) {
     // deleteIn 只沿已存在的集合遍历，会抛 Expected YAML collection at files
     // （setIn 会自建中间节点，deleteIn 不会）。
-    if (!isMap(doc.get('files'))) doc.setIn(['files'], doc.createNode({}))
-    for (const [fileId, override] of Object.entries(patch.files)) {
-      if (override === null) {
+    if (!isMap(existingFiles)) doc.set('files', doc.createNode({}))
+    for (const [fileId, override] of Object.entries(validated.patch.files)) {
+      const next = { ...files[fileId], ...override }
+      if (override?.enabled === true) delete next.enabled
+      if (override === null || !Object.keys(next).length) {
+        delete files[fileId]
         doc.deleteIn(['files', fileId])
         continue
       }
+      files[fileId] = next
       const previous = doc.getIn(['files', fileId], true)
-      if (previous === undefined) {
-        const created = doc.createNode({})
-        doc.setIn(['files', fileId], created)
-      } else if (isScalar(previous) && previous.value === null) {
-        let referenced = false
-        if (previous.anchor !== undefined) {
-          visit(doc, { Alias(_key, alias) {
-            if (alias.resolve(doc) !== previous) return
-            referenced = true
-            return visit.BREAK
-          } })
+      if (isMap(previous)) {
+        for (const [key, value] of Object.entries(override)) {
+          if (Object.hasOwn(next, key)) previous.set(key, value)
+          else previous.delete(key)
         }
-        if (referenced) {
-          return { ok: false, status: 400, code: 'instructions-policy-invalid', message: `文件 ${fileId} 的空覆盖被 YAML alias 引用，无法安全修改；请先在策略文件中解除该引用` }
+      } else {
+        const map = doc.createNode(next)
+        if (isNode(previous)) {
+          map.comment = previous.comment
+          map.commentBefore = previous.commentBefore
+          map.spaceBefore = previous.spaceBefore
+          if (isScalar(previous)) map.anchor = previous.anchor
         }
-        const map = doc.createNode({})
-        map.comment = previous.comment
-        map.commentBefore = previous.commentBefore
-        map.spaceBefore = previous.spaceBefore
-        map.anchor = previous.anchor
         doc.setIn(['files', fileId], map)
       }
-      for (const [key, value] of Object.entries(override)) {
-        if (value === undefined) continue
-        if (key === 'enabled' && value === true) doc.deleteIn(['files', fileId, 'enabled'])
-        else doc.setIn(['files', fileId, key], value)
-      }
-      const overrideNode = doc.getIn(['files', fileId])
-      if (isMap(overrideNode) && overrideNode.items.length === 0) {
-        doc.deleteIn(['files', fileId])
-      }
     }
-    const files = doc.get('files')
-    if (isMap(files) && files.items.length === 0) doc.delete('files')
+    if (!Object.keys(files).length) {
+      delete expected.files
+      doc.delete('files')
+    }
   }
 
   let content: string
   try {
-    content = doc.toString()
+    content = serializeWithoutSharedAlias(doc, expected, 'YAML 共享引用会改变其他指令策略，请先解除引用')
     replaceVersionedText({
       file,
       expectedRevision: current.revision,
       read: () => {
         const next = readInstructionPolicy(file)
         if (next.error !== undefined) throw new InstructionPolicyReadError(next.error)
-        return { revision: next.revision, value: next.policy }
+        return next
       },
-      prepare: () => content,
+      text: content,
       conflict: () => new InstructionPolicyConflict(),
       mkdir: true,
     })
   } catch (error) {
+    if (error instanceof ModuleWriteError && error.code === 'shared-alias') {
+      return { ok: false, status: 400, code: 'instructions-policy-invalid', message: error.message }
+    }
     if (error instanceof InstructionPolicyConflict) {
       return {
         ok: false,

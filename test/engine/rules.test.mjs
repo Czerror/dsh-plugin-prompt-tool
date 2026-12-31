@@ -523,6 +523,17 @@ test('统一规则：真实 SystemPrompt 的条件段共享判定，主子受众
   assert.deepEqual(owned(released.sections), [])
   assert.deepEqual(owned(released.contexts), [])
   assert.equal(reads, 3)
+
+  const dynamic = compileRules([{ id: 'dynamic', then: [
+    textAction('vars', 'owner={{owner}}', { layer: 'runtime-context', strategy: 'placeholder', fill: 'env-facts' }),
+  ] }], { variables: { owner: 'COMPILED' } })
+  let effective = { owner: 'LIVE' }
+  const release = mountRuleSources(root, [{ moduleId: 'module', rules: dynamic }], { variableStore: { read: () => ({ effective }) } })
+  const render = async () => owned((await root.systemPrompt.assemble(context)).contexts).map(entry => entry.text)
+  assert.deepEqual(await render(), ['owner=LIVE'])
+  effective = {}
+  assert.deepEqual(await render(), ['owner='], '删除变量后不能回退到编译时副本')
+  release()
 })
 
 test('章节按画布跨档排序，同名贡献独立投递且规则按原名匹配', async t => {

@@ -331,7 +331,7 @@ test('共享记忆：旧文件隔离、主会话逐项授权、证据复核与�
   const { registerSoulLedgerTools } = await import('../../src/runtime/soul-ledger-tools.ts')
   registerSoulLedgerTools(agent.ctx, host, () => owner)
   const retrieval = createSourceRetrievalProvider(host, async id => { await onLoad(id); return { id, snapshotEvents: () => events } }, () => owner)
-  writeFileSync(join(f.dir, 'data', 'current.md'), 'CURRENT DOCUMENT')
+  writeFileSync(join(f.dir, 'data', 'current.md'), 'CURRENT ＤＯＣＵＭＥＮＴ\nCURRENT DOCUMENT')
   const offRetrieval = retrieval.mount(agent.ctx, { paths: ['data/02-soul.jsonl', 'data/'], sessions: ['old'] }, { agent, sourceModuleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
   const child = {}
@@ -385,8 +385,9 @@ test('共享记忆：旧文件隔离、主会话逐项授权、证据复核与�
   assert.equal((await call('manage_soul', { action: 'check', includeUpgrade: true })).isError, true, '模型升级预览不能泄露受控记忆正文')
   assert.equal(upgradeRead, false, '必须在生成含正文升级候选之前拒绝')
   assert.deepEqual((await ok('search_sources', { query: 'OLD LEDGER' })).hits, [])
-  const document = (await ok('search_sources', { query: 'CURRENT DOCUMENT' })).hits[0]
-  assert.equal((await ok('open_reference', { reference: document.reference })).content, 'CURRENT DOCUMENT')
+  const { hits } = await ok('search_sources', { query: 'CURRENT DOCUMENT', limit: 1 })
+  assert.deepEqual(hits.map(hit => hit.match), ['exact'], '优先返回精确命中，归一化命中不能提前占满名额')
+  assert.equal((await ok('open_reference', { reference: hits[0].reference })).content, 'CURRENT DOCUMENT')
   const unknown = await call('search_sources', { moduleId: 'missing', query: 'CHANGED' })
   assert.equal(unknown.isError, true)
   assert.match(unknown.content[0].text, /alice/)

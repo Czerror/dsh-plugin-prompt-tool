@@ -125,14 +125,15 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const watcher = createSourceWatcher(options, file => {
     try {
       if (watcher.covers(file)) return
-      const ids = options.enabledModules(), stamp = assemblyStamp(ids)
+      const { ids, deployment } = watcher.readDeployment()
+      const stamp = assemblyStamp(ids)
       let changed = processStamp !== stamp || !dependenciesCurrent(publicationDependencies)
       let definitions: ReturnType<typeof readDefinitions> | undefined
       for (const agent of activeAgents()) {
         const current = mounts.currentFor(agent)
         if (current && mountedDependenciesCurrent(current)) {
           if (current.stamp === stamp) continue
-          if (unchanged(definitions ??= readDefinitions(ids), current.content)) {
+          if (unchanged(definitions ??= readDefinitions(ids, deployment), current.content)) {
             current.stamp = stamp
             continue
           }
@@ -145,16 +146,16 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   type Retry = readonly string[] | boolean
   type Expected = { id: string; generation: string }
   function beginReplacement(targets: readonly Agent[], expected?: Expected, moduleIds?: readonly string[]) {
-    const { ids, files, observed, batchCurrent } = watcher.beginBatch()
+    const { ids, deployment, files, observed, batchCurrent } = watcher.beginBatch()
     const stamp = assemblyStamp(ids)
     const scopedIds = stamp === processStamp ? moduleIds : undefined
     const live = targets.filter(agent => active && !disposed.has(agent))
     const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
       ids.includes(id) || mounts.currentFor(agent)?.moduleIds.includes(id)))
     const failures: PublicationIssue[] = []
-    const definitions = readDefinitions(ids, files, scopedIds, expected === undefined)
+    const definitions = readDefinitions(ids, deployment, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
-      const source = definitions.get(expected.id) ?? readDefinitions([expected.id], files).get(expected.id)!
+      const source = definitions.get(expected.id) ?? readDefinitions([expected.id], deployment, files).get(expected.id)!
       if ('error' in source) throw source.error
       if (source.generation !== expected.generation) throw rulesConflict('模块定义已更新，请重新读取')
     }
@@ -503,12 +504,12 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
       await publication.flush(undefined, false)
       await pending
       if (!active || disposed.has(agent)) return
-      const { ids } = watcher.readDeployment()
+      const { ids, deployment } = watcher.readDeployment()
       const stamp = assemblyStamp(ids)
       const current = mounts.currentFor(agent)
       const dependenciesUnchanged = current !== undefined && mountedDependenciesCurrent(current)
       if (current?.stamp !== stamp || !dependenciesUnchanged) {
-        const definitions = dependenciesUnchanged ? readDefinitions(ids) : undefined
+        const definitions = dependenciesUnchanged ? readDefinitions(ids, deployment) : undefined
         if (current !== undefined && definitions !== undefined && unchanged(definitions, current.content)) {
           current.stamp = stamp
           acceptGenerations(current.prepared, definitions)

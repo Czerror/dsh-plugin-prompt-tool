@@ -259,8 +259,8 @@ async function resolvedContextText(ctx: Context, config: PromptConfig, context: 
   if (context.signal?.aborted || resolved == null) return ''
   if (config.fill === 'soul-self') return resolved.text ?? ''
   const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.sourceModuleId!, context)
-  const declared = config[SESSION_VARIABLES_DISABLED] === true ? {} : config.variables ?? {}
-  const variables = { ...declared, ...snapshot?.effective, ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}) }
+  const declared = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
+  const variables = { ...declared, ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}) }
   const literalKeys = new Set(Object.keys(snapshot?.session ?? {}).filter(key => !Object.hasOwn(resolved.variables ?? {}, key)))
   if (config.params?.templateEvaluation === true) {
     const texts = config.texts.length ? config.texts : [resolved.text ?? '']

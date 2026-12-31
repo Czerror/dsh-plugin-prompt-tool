@@ -18,7 +18,7 @@ export interface ParamEditorDependencies {
   changed: () => void
   edited: () => void
   showNotice: (kind: 'ok' | 'error', message: string) => void
-  prepareRefresh: (scope: 'module' | 'global') => () => Promise<void>
+  refresh: (moduleId?: string) => Promise<void>
 }
 
 interface ParamEditor extends ParamsPort {
@@ -75,7 +75,6 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     if (target.scope === 'module' && !deps.canEdit(target.moduleId)) { deps.showNotice('error', t('store.noSubject')); return }
     const entry = target.scope === 'global' ? global : entryOf(target.moduleId)
     if (!entry.loaded) { deps.showNotice('error', t('store.modulePending')); return }
-    const refresh = deps.prepareRefresh(target.scope)
     const submitted = entry.values
     entry.pending++
     await deps.enqueue(async () => {
@@ -94,7 +93,14 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
         acceptPublication(entry, result.value)
         deps.changed()
       } finally { entry.pending-- }
-      if (entry.values === submitted && !entry.pending) await refresh()
+      if (target.scope === 'global') {
+        if (entry.values === submitted && !entry.pending) await deps.refresh()
+      } else {
+        await deps.refresh(target.moduleId)
+        if (entry.pending) return
+        reading.delete(entry)
+        void read(target.moduleId)
+      }
     })
   }
 

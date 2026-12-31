@@ -54,20 +54,20 @@ function moduleSpec(dir: string, source: Record<string, unknown>): ModuleSpec {
   return spec
 }
 
-function definitionSpec(dir: string, inputs: Record<string, unknown>, snapshot: ReturnType<typeof loadModuleDefinition>): ModuleSpec {
+function definitionSpec(dir: string, inputs: Record<string, unknown>, snapshot: ReturnType<typeof loadModuleDefinition>, deployment = readGlobalLayerSettingsSafe(userModulesDir())): ModuleSpec {
   const local = moduleSpec(dir, inputs)
   local.rules = snapshot.rules
   local.ruleRevisions = Object.fromEntries(Object.entries(snapshot.revisions.rules).map(([id, revision]) => [id, `${revision}:${snapshot.revisions.settings}`]))
   local.configOrder = snapshot.configOrder
   local.variables = snapshot.variables
   local.variablesEnabled = snapshot.variablesEnabled
-  return withGlobalParams(local, dir, readGlobalLayerSettingsSafe(userModulesDir()))
+  return withGlobalParams(local, dir, deployment)
 }
 
-export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof loadModuleDefinition>) {
+export function readRuntimeModuleSpec(dir: string, previous?: ReturnType<typeof loadModuleDefinition>, deployment?: ModuleDeployment) {
   const snapshot = loadModuleDefinition(dir, previous)
   const { rules: _rules, variables: _variables, ...inputs } = snapshot.source
-  const spec = freezeDefinition(definitionSpec(dir, inputs, snapshot))
+  const spec = freezeDefinition(definitionSpec(dir, inputs, snapshot, deployment))
   const signature = revisionOf(JSON.stringify([dir, inputs, snapshot.revisions.settings, Object.values(snapshot.revisions.rules)]))
   return { spec, snapshot, generation: snapshot.revision, signature: revisionOf(signature + JSON.stringify(spec.globalParams ?? {})) }
 }

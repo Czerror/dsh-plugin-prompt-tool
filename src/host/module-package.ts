@@ -80,7 +80,7 @@ function validatePackageSpec(spec: ModuleSpec): void {
   }
 }
 
-function packageContents<T extends PackageFile>(files: T[]): T[] {
+function packageContents<T extends PackageFile>(files: T[]) {
   const first = files[0]?.path.split('/')[0]
   if (first !== undefined && files.every((file) => file.path.startsWith(first + '/'))) {
     files = files.map((file) => ({ ...file, path: file.path.slice(first.length + 1) }))
@@ -96,9 +96,11 @@ function packageContents<T extends PackageFile>(files: T[]): T[] {
     const entries = files.filter((file) => file !== manifest)
     if (Object.keys(value.files).length !== entries.length) throw new Error('包清单与文件集合不一致')
     for (const file of entries) if (value.files[file.path] !== sha(file.bytes)) throw new Error(`包文件摘要不符：${file.path}`)
-    files = entries
+    const definition = entries.find(file => file.path === value.definition)
+    if (!definition) throw new Error(`包中缺失清单声明的定义：${value.definition}`)
+    return { files: entries, definition }
   }
-  return files
+  return { files }
 }
 
 function isArchive(input: AssetFile[]): boolean {
@@ -106,20 +108,20 @@ function isArchive(input: AssetFile[]): boolean {
 }
 
 async function openModuleSource(input: AssetFile[] | PackageFile): Promise<PackageFile[]> {
-  if (Array.isArray(input) && !isArchive(input)) return packageContents(decodeAssetFiles(input))
+  if (Array.isArray(input) && !isArchive(input)) return decodeAssetFiles(input)
   const upload = Array.isArray(input) ? { path: input[0]!.path, bytes: decodeAssetFile(input[0]!) } : input
   const files = /\.zip$/i.test(upload.path) ? await unpackZip(upload.bytes) : [upload]
   assertAssetFiles(files, file => file.bytes.length)
-  return packageContents(files)
+  return files
 }
 
 export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
   if (isArchive(input)) {
-    const files = await openModuleSource(input)
+    const { files } = packageContents(await openModuleSource(input))
     return files.map(({ path, bytes }) => ({ path, encoding: 'base64', content: bytes.toString('base64') }))
   }
   const files = decodeAssetFiles(input).map((file, index) => ({ ...file, original: input[index]! }))
-  return packageContents(files).map(({ path, original: { content, encoding } }) =>
+  return packageContents(files).files.map(({ path, original: { content, encoding } }) =>
     ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
 }
 
@@ -159,8 +161,9 @@ export function moduleImportPreview(root: string, files: AssetFile[], request: A
   return previewPackage(root, decodeAssetFiles(files), request)
 }
 
-function previewPackage(root: string, files: PackageFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<PreparedImport, { state: 'ready' }> {
-  const prepared = prepareImport(files.filter(file => !isModuleRuntimeArtifact(file.path)), request)
+function previewPackage(root: string, input: PackageFile[], request: AssetImportRequest): ReadyModuleImport | Exclude<PreparedImport, { state: 'ready' }> {
+  const { files, definition } = packageContents(input)
+  const prepared = prepareImport(files.filter(file => !isModuleRuntimeArtifact(file.path)), request, definition)
   if (prepared.state !== 'ready') return prepared
   const builtinFiles = builtinAssets(prepared.spec.id)
   const provided = prepared.files

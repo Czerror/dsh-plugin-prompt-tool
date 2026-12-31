@@ -190,7 +190,7 @@ export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession
     refresh: (signal?: AbortSignal) => withEvidence(verify => createRetrievalOperation(scopeOf, loadSession, verify, project, signal).refresh(), signal, []),
   }
 }
-function selectHits(hits: RetrievalHit[], offset = 0, limit = hits.length) {
+function selectHits(hits: RetrievalHit[], offset: number, limit: number) {
   const selected: RetrievalHit[] = []
   let bytes = 0
   for (let index = offset; index < hits.length && index < offset + limit; index++) {
@@ -270,11 +270,6 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       else verifyFile(reference.path, reference.revision)
     }
     return { current, verifyFile }
-  }
-  const resultOf = async (scope: RetrievalScope, hits: RetrievalHit[]) => {
-    await verifyEvidence?.()
-    verifyHits(scope, hits)
-    return { hits: selectHits(hits) }
   }
   const timeline = async (input: RetrievalQuery, limit: number) => {
     const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = []
@@ -356,72 +351,63 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (input.cursor !== undefined && (typeof input.cursor !== 'string' || input.cursor.length > 2048)) throw new Error('时间线游标无效')
       if (input.mode === 'timeline') return timeline(input, limit)
       if (input.since !== undefined || input.until !== undefined || input.cursor !== undefined) throw new Error('时间过滤和游标只用于时间线')
-      const scope = scopeOf(), query = input.query!, candidates: RetrievalHit[] = []
+      const scope = scopeOf(), query = input.query!
       const synonyms = synonymTerms(scope, query)
       const chunk = chunkReader([query, ...synonyms.terms])
+      const exact: RetrievalHit[] = [], normalized: RetrievalHit[] = [], candidates: RetrievalHit[] = []
       let candidateBytes = 0
-      const candidateFor = (content: string) => {
-        const match = matchKind(content, query)
-        if (!match && !scope.synonymsFile) return
-        candidateBytes += Buffer.byteLength(content)
-        if (candidateBytes > MAX_ASSET_BYTES) throw new Error('检索候选超过64 MiB')
-        return { content, match }
-      }
-      for (const document of scope.knowledge ?? []) {
-        const { content, ...reference } = document
-        for (let start = 0; start < content.length;) {
-          const piece = chunk(content, start), end = start + piece.length
-          const candidate = candidateFor(piece)
-          if (candidate) candidates.push({ reference: { ...reference, start, end }, ...candidate })
+      const scan = (text: string, reference: (start: number, end: number) => SearchReference) => {
+        for (let start = 0; start < text.length;) {
+          const content = chunk(text, start), end = start + content.length
+          const match = matchKind(content, query)
+          if (match || synonyms.terms.length) {
+            candidateBytes += Buffer.byteLength(content)
+            if (candidateBytes > MAX_ASSET_BYTES) throw new Error('检索候选超过64 MiB')
+            const hit = { reference: reference(start, end), content, match }
+            if (match === 'exact') {
+              exact.push(hit)
+              if (exact.length === limit) return true
+            } else if (match === 'normalized') normalized.push(hit)
+            else candidates.push(hit)
+          }
           start = end
         }
+        return false
+      }
+      const result = async () => {
+        const hits = exact.concat(normalized)
+        if (hits.length < 3) for (const candidate of candidates) {
+          if (hits.length >= limit) break
+          if (synonyms.terms.some(term => matchKind(candidate.content, term))) hits.push({ ...candidate, match: 'synonym' })
+        }
+        const current = scopeOf()
+        if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
+        const selected = selectHits(hits, 0, limit)
+        await verifyEvidence?.()
+        verifyHits(scope, selected)
+        return { hits: selected }
+      }
+      for (const { content, ...reference } of scope.knowledge ?? []) {
+        if (scan(content, (start, end) => ({ ...reference, start, end }))) return result()
       }
       for (const path of filePaths(scope)) {
         const content = fileContent(scope, path), revision = digest(content)
         let offset = 0
         for (const line of content.split('\n')) {
-          for (let part = 0; part < line.length;) {
-            const piece = chunk(line, part)
-            const candidate = candidateFor(piece)
-            if (candidate) candidates.push({ reference: { kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + candidate.content.length }, ...candidate })
-            part += piece.length
-            if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
-          }
+          if (scan(line, (start, end) => ({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + start, end: offset + end }))) return result()
           offset += line.length + 1
         }
       }
       const ids = [...sessionIds(scope)]
       const preferred = await scope.indexedSessions?.(query, ids, signal)
       signal?.throwIfAborted()
-      let exact = preferred ? candidates.filter(candidate => candidate.match === 'exact').length : 0
       for (const id of preferred ?? ids) {
-        if (preferred && exact >= limit) break
         const { rows } = await indexSession(scope, id)
         for (const { event, content } of rows) {
-          for (let start = 0; start < content.length;) {
-            const piece = chunk(content, start), end = start + piece.length
-            const candidate = candidateFor(piece)
-            if (candidate) {
-              const reference = referenceOf(scope, id, event, content, start, end)
-              candidates.push({ reference, ...candidate })
-              if (candidate.match === 'exact') exact++
-            }
-            start = end
-            if (!scope.synonymsFile && candidates.length === limit) return resultOf(scope, candidates)
-          }
+          if (scan(content, (start, end) => referenceOf(scope, id, event, content, start, end))) return result()
         }
       }
-      const hits = candidates.filter(candidate => candidate.match)
-      hits.sort((a, b) => Number(a.match === 'normalized') - Number(b.match === 'normalized'))
-      if (hits.length < 3 && synonyms.terms.length) for (const candidate of candidates) {
-        if (!candidate.match && synonyms.terms.some(term => matchKind(candidate.content, term))) hits.push({ ...candidate, match: 'synonym' })
-      }
-      const current = scopeOf()
-      if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
-      const selected = selectHits(hits, 0, limit)
-      await verifyEvidence?.()
-      verifyHits(scope, selected)
-      return { hits: selected }
+      return result()
     },
     async open(reference: RetrievalReference) {
       const scope = scopeOf()

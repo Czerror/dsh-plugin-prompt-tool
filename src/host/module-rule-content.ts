@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { compileRules, ruleCrossValidation, type CompiledRule } from '../engine/rule-spec.ts'
+import { compileRulePlan, ruleCrossValidation, type RulePlan } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
 import { assertRuleFileId, rulePromptConfigOptions, ruleValueRevision, ruleWithSettings, withoutRuleSettings } from './module-projection.ts'
 import { ruleOrderFields } from '../shared/module-config-order.ts'
@@ -11,7 +11,7 @@ import { rulesConflict, canonicalDirectory, ModuleWriteError, namedRulesDirector
 
 const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
 const conflict = (id: string): ModuleWriteError => rulesConflict('规则 ' + id + ' 正文已变化，请重新读取')
-const preStepOnly = (rules: CompiledRule[]): boolean => rules.every(rule => rule.executionScope === 'agent' && rule.actions.every(action => {
+const preStepOnly = (rules: RulePlan): boolean => rules.every(rule => rule.executionScope === 'agent' && rule.actions.every(action => {
   const execution = action.execution
   return action.kind === 'inject-text' && record(execution)
     && execution.channel === 'agent/pre-step' && execution.phase === 'after-next' && execution.lifecycle === 'event'
@@ -50,9 +50,9 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
     }
     let deferUntilRequest: boolean
     try {
-      const candidate = compileRules([rule], options)
+      const candidate = compileRulePlan([rule], options)
       let previous
-      try { previous = compileRules([ruleWithSettings(before.content, state)], options) }
+      try { previous = compileRulePlan([ruleWithSettings(before.content, state)], options) }
       catch { return undefined }
       const beforeCross = ruleCrossValidation(previous, basename(dir))
       const afterCross = ruleCrossValidation(candidate, basename(dir))

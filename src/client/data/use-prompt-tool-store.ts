@@ -4,7 +4,7 @@ import type { PromptToolHostApi } from './host-api.ts'
 import { bridgeCall, errorMessage } from './bridge-client.ts'
 import { readPublication } from '../../shared/publication.ts'
 import { EMPTY_META, type HostDefaultModel } from './prompt-tool-fields.ts'
-import { deepEqual, shouldReloadAfterModuleSave } from './dirty-state.ts'
+import { deepEqual } from './dirty-state.ts'
 import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditorDependencies } from './param-editor.ts'
@@ -12,7 +12,7 @@ import { createSerialTaskQueue } from './save-queue.ts'
 import { invalidateRules, rulesDirty } from './rule-drafts.ts'
 import { createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
-import { createModuleActions, type ModuleNameRefresh } from './module-actions.ts'
+import { createModuleActions } from './module-actions.ts'
 import { refreshOnly, type Publication } from './resource-track.ts'
 import { createWorkspaceModels } from './workspace-models.ts'
 import { createWorkspaceVariables } from './workspace-variables.ts'
@@ -299,13 +299,9 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     changed: invalidate,
     edited,
     showNotice,
-    prepareRefresh: scope => {
-      if (scope === 'global') return async () => { await load({ silent: true }) }
-      const previousDraftVersion = draftVersion
-      const noUnsavedDrafts = ![...contexts.values()].some(context => context.hasDraft())
-      return async () => {
-        if (shouldReloadAfterModuleSave(previousDraftVersion, draftVersion, noUnsavedDrafts)) await load({ silent: true })
-      }
+    refresh: async moduleId => {
+      if (moduleId === undefined) await load({ silent: true })
+      else await moduleActions.refresh(moduleId)
     },
   }
   const paramEditor = createParamEditor(paramDeps)
@@ -339,10 +335,10 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
   const removeModuleCapability = (moduleId: string, id: string) => commitCapability(moduleId, { action: 'remove', capabilityId: id })
   const retryModuleCapability = (moduleId: string) => commitCapability(moduleId)
 
-  const refreshModules = async (nameChange?: ModuleNameRefresh, resuming?: () => boolean): Promise<boolean> => {
-    if (nameChange !== undefined) {
-      const draft = editorDrafts.rules.get(nameChange.moduleId)
-      if (draft !== undefined) { invalidateRules(draft, 'settings'); publishDrafts(nameChange.moduleId) }
+  const refreshModules = async (moduleId?: string, resuming?: () => boolean): Promise<boolean> => {
+    if (moduleId !== undefined) {
+      const draft = editorDrafts.rules.get(moduleId)
+      if (draft && draft.busy !== 'save' && !draft.pending) { invalidateRules(draft, 'settings'); publishDrafts(moduleId) }
     }
     const seq = ++metaSeq
     const result = await bridgeCall(t, 'meta')
@@ -364,7 +360,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       }
       return true
     }
-    if (nameChange !== undefined) {
+    if (moduleId !== undefined) {
       publishMeta({ ...meta, modules: result.value.meta.modules }, false)
       return true
     }

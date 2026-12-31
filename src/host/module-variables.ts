@@ -176,11 +176,8 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
       replaceVersionedText({
         file: globalVariablesFile(),
         expectedRevision: global.revision,
-        read: () => {
-          const current = readGlobal()
-          return { revision: current.revision, value: current, mode: current.mode }
-        },
-        prepare: () => text,
+        read: readGlobal,
+        text,
         recheck: current => { checkRevisions(request, readModuleVariableMembers(initial.dir), current); options.checkSession?.() },
         conflict,
       })

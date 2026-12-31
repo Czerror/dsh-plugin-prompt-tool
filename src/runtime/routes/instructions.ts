@@ -5,9 +5,8 @@ import {
   detectAgentsFiles,
   readAgentsFileSnapshot,
   writeAgentsFileChecked,
-  type AgentsFileCard,
 } from '../../host/agents-cards.ts'
-import type { InstructionContextView, InstructionFileSnapshot } from '../../shared/instructions.ts'
+import type { InstructionContextView } from '../../shared/instructions.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
@@ -30,19 +29,7 @@ function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
   return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
 }
 
-export async function readInstructions(ctx: Context, sessionId: string | undefined): Promise<BridgeValueMap['instructions']> {
-  const { context, files } = await resolveInstructionScope(ctx, sessionId)
-  const promptConfigs = agentsFileCardSpecs(files)
-  return { promptConfigs, instructions: { context, files, owner: { officialInstructions: null } } }
-}
-
-interface ResolvedInstructionScope {
-  context: InstructionContextView
-  cards: AgentsFileCard[]
-  files: InstructionFileSnapshot[]
-}
-
-async function resolveInstructionScope(ctx: Context, sessionId: string | undefined): Promise<ResolvedInstructionScope> {
+async function resolveInstructionScope(ctx: Context, sessionId: string | undefined) {
   let sessionCwd = sessionId === undefined ? undefined : localAgentCwd(ctx, sessionId)
   if (sessionCwd === undefined && sessionId !== undefined) {
     const persistence = ctx.get?.('sessionPersistence') as {
@@ -54,6 +41,12 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
   const cwd = sessionCwd ?? process.cwd()
   const cards = detectAgentsFiles({ cwd })
   const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)
+  const context: InstructionContextView = { contextId, cwd, source: sessionCwd === undefined ? 'deploy-cwd' : 'session' }
+  return { context, cards }
+}
+
+export async function readInstructions(ctx: Context, sessionId: string | undefined): Promise<BridgeValueMap['instructions']> {
+  const { context, cards } = await resolveInstructionScope(ctx, sessionId)
   let agent: { ctx?: Context; session?: { deriveMessages?: () => unknown } } | undefined
   try {
     agent = sessionId === undefined ? undefined : (ctx.get?.('agents') as { get?: (id: string) => unknown } | undefined)?.get?.(sessionId) as typeof agent
@@ -72,18 +65,15 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
     if (visibleMessages !== undefined) localPolicy = coordinator?.instructionPolicyOf?.(agent, visibleMessages)
   } catch {}
   const controlledFiles = new Set(Object.keys(localPolicy ?? {}))
-  const scopedFiles = cards.map(readAgentsFileSnapshot).map(file => {
+  const files = cards.map(readAgentsFileSnapshot).map(file => {
     if (localPolicy === undefined) return file
     const controlRules = localPolicy[file.fileId] ?? []
     return controlledFiles.has(file.fileId)
       ? { ...file, agentControl: { enabled: false, controlRules } }
       : { ...file, agentControl: { enabled: true, controlRules: [] } }
   })
-  return {
-    context: { contextId, cwd, source: sessionCwd === undefined ? 'deploy-cwd' : 'session' },
-    cards,
-    files: scopedFiles,
-  }
+  const promptConfigs = agentsFileCardSpecs(files)
+  return { promptConfigs, instructions: { context, files, owner: { officialInstructions: null } } }
 }
 
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication' | 'ruleEdits'>

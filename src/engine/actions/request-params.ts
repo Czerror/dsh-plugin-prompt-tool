@@ -1,7 +1,7 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, labelOf } from './shared.ts'
 import { matchesAgentScope } from '../layers.ts'
-import { assertReplacePatch } from '../schema.ts'
+import { assertLlmCallPatch, assertReplacePatch } from '../schema.ts'
 
 const selectedFields = ['provider', 'model', 'reasoningEffort']
 
@@ -26,14 +26,9 @@ function applyAgentRequestParams(params: Pick<Action, 'patch' | 'unset' | 'repla
 export function prepareRequestParams(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
   if (Object.hasOwn(action, 'maxTokens')) throw new TypeError(`${plugin}: ${label}.maxTokens was retired; patch.maxTokens is a persistent request control`)
-  const patch = action.patch
-  if (patch !== undefined && (patch === null || typeof patch !== 'object' || Array.isArray(patch))) {
-    throw new TypeError(`${plugin}: ${label}.patch must be an object`)
-  }
-  const unset = action.unset
-  if (unset !== undefined && (unset === null || typeof unset !== 'object' || Array.isArray(unset))) {
-    throw new TypeError(`${plugin}: ${label}.unset must be an object of { key: expectedValue }`)
-  }
+  const { patch, unset } = action
+  if (patch !== undefined) assertLlmCallPatch(patch, `action ${label}.patch`)
+  if (unset !== undefined) assertLlmCallPatch(unset, `action ${label}.unset`)
   if (action.replace !== undefined && typeof action.replace !== 'boolean') {
     throw new TypeError(`${plugin}: ${label}.replace must be a boolean (省略 = false) — got ${JSON.stringify(action.replace)}`)
   }
@@ -41,7 +36,7 @@ export function prepareRequestParams(action: Action, plugin: string): BindAction
     throw new TypeError(`${plugin}: ${label} cannot combine replace with unset — 整体替换没有可比较的下游值`)
   }
   assertReplacePatch(patch, action.replace, `${plugin}: ${label}.patch`)
-  const params = { ...(patch !== undefined ? { patch } : {}), ...(unset !== undefined ? { unset } : {}), ...(action.replace === true ? { replace: true } : {}) }
+  const params = { patch, unset, replace: action.replace }
   return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/request', async (payload, next, _frame, _replacements, observe) => {
     const base = await next()
     try {

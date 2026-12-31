@@ -15,9 +15,3 @@ export const deepEqual = (a: unknown, b: unknown): boolean => {
   }
   return false
 }
-
-export const shouldReloadAfterModuleSave = (
-  savedDraftVersion: number,
-  currentDraftVersion: number,
-  otherDraftsClean: boolean,
-): boolean => savedDraftVersion === currentDraftVersion && otherDraftsClean

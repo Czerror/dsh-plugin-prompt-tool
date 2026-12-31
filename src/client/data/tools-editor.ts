@@ -135,6 +135,21 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     draft.tools = next
     changed()
   }
+  const add = (copyFrom?: number): void => {
+    const tools = draft.tools
+    const source = copyFrom === undefined ? {
+      description: '',
+      output: { schema: { type: 'object', additionalProperties: true } },
+      execute: { kind: 'shell', command: '' },
+    } : structuredClone(tools[copyFrom]!)
+    const index = copyFrom === undefined ? tools.length : copyFrom + 1
+    for (let suffix = 1; ; suffix++) {
+      const id = `tool-${suffix}`, name = suffix === 1 ? 'my_tool' : `my_tool_${suffix}`
+      if (tools.some(tool => String(tool.id).trim() === id || (String(tool.name ?? '').trim() || String(tool.id).trim()) === name)) continue
+      mutate(tools.toSpliced(index, 0, { ...source, id, name }))
+      return
+    }
+  }
   const applyPatch = (index: number, patch: Partial<ToolDraft>): void => {
     if (draft.saving) return
     const tool = draft.tools[index]
@@ -206,7 +221,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     changed()
     return 'inserted'
   }
-  return { load, useRemote, fieldsFor, mutate, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
+  return { load, useRemote, fieldsFor, mutate, add, applyPatch, save: () => write(false), retryPublication: () => write(true), insertTemplate }
 }
 
 export async function insertToolTemplateIntoDraft(

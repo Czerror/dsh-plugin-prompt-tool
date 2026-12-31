@@ -615,7 +615,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
             <p className={css.error}>{draft.error}</p>}
           <RuleRetryActions t={t} draft={draft} editor={editor} feedback={feedback}
             onRetry={target => retryRules({ moduleId: id, draft, editor }, target)} />
-          {(rulesDirty(draft) || draft.remote) && <Button icon data-danger disabled={draft.busy !== undefined}
+          {(draft.pending || draft.remote || rulesDirty(draft)) && <Button icon data-danger disabled={draft.busy !== undefined}
             aria-label={t('triggers.discard')} data-action-hint="" onClick={() => setDiscard(id)}><IconUndoOutlineRegular /></Button>}
         </div>}
         {invalid && !editingId && <p role="alert" className={css.error}>{t('rules.source', { module: id })} · {t('rules.fieldsPending')}</p>}
@@ -775,6 +775,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </aside>}
     </div></HintTooltip>
     {create.dialogs}
-    {discard && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('triggers.discard')} cancelLabel={t('triggers.cancel')} onCancel={() => setDiscard(undefined)} onConfirm={() => { owners.find(owner => owner.moduleId === discard)?.editor.discard(); setDiscard(undefined) }} />}
+    {discard && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('triggers.discard')} cancelLabel={t('triggers.cancel')}
+      onCancel={() => setDiscard(undefined)} onConfirm={() => {
+        const owner = feedbackOwners.find(owner => owner.moduleId === discard)
+        const creating = owner?.draft.pending?.request.createRule
+        owner?.editor.discard()
+        if (creating) void store.moduleActions.refresh(discard)
+      }} />}
   </section></CanvasChoiceContext.Provider>
 }

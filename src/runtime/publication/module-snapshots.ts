@@ -1,7 +1,8 @@
 import { lstatSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RulePlan } from '../../engine/rule-spec.ts'
-import { resolveModuleDir } from '../../host/module-dirs.ts'
+import { resolveModuleDir, userModulesDir } from '../../host/module-dirs.ts'
+import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
 import { assertModuleId } from '../../host/module-install.ts'
 import { readRuntimeModuleSpec } from '../../host/module-spec.ts'
 import { restoreModuleRules } from '../../host/module-slices.ts'
@@ -33,7 +34,8 @@ export function createModuleSnapshots(moduleRoot: string, warnOnce: (message: st
   const plans = new Map<string, RulePlan>()
   type DefinitionSource = Definition | { error: unknown; stamp?: string; dependencies?: ReadonlyMap<string, string> }
   const readSources = new Map<string, DefinitionSource>()
-  const readDefinitions = (ids: readonly string[], files = new Map<string, string>(), targets?: readonly string[], restoreRules = false) => new Map<string, DefinitionSource>(ids.map(id => {
+  const readDefinitions = (ids: readonly string[], deployment = readGlobalLayerSettingsSafe(userModulesDir()),
+    files = new Map<string, string>(), targets?: readonly string[], restoreRules = false) => new Map<string, DefinitionSource>(ids.map(id => {
     let stamp: string | undefined
     try {
       assertModuleId(id)
@@ -49,7 +51,7 @@ export function createModuleSnapshots(moduleRoot: string, warnOnce: (message: st
       const previous = readSources.get(id)
       if (targets && !targets.includes(id) && previous?.stamp === stamp
         && (!('error' in previous) || previous.dependencies === undefined || dependenciesCurrent(previous.dependencies))) return [id, previous]
-      return [id, { dir, stamp, ...readRuntimeModuleSpec(dir, previous && 'snapshot' in previous ? previous.snapshot : undefined) }]
+      return [id, { dir, stamp, ...readRuntimeModuleSpec(dir, previous && 'snapshot' in previous ? previous.snapshot : undefined, deployment) }]
     } catch (error) {
       warnOnce(`模块 ${id} 读取失败：${failureReason(error)}`)
       return [id, { error, stamp }]

@@ -1,41 +1,23 @@
 import { atomicWriteTextFile } from './text-file.ts'
 
-interface VersionedTextSnapshot<T> {
-  revision: string | null
-  value: T
-  text?: string
-  mode?: number
-}
-
-interface VersionedTextOptions<T> {
+export function replaceVersionedText<T extends { revision: string | null; mode?: number }>(options: {
   file: string
+  text: string
   expectedRevision: string | null
-  read: () => VersionedTextSnapshot<T>
-  prepare: (value: T) => string | undefined
+  read: () => T
   recheck?: (value: T) => void
   conflict: () => Error
   mkdir?: boolean
-}
-
-interface VersionedTextResult {
-  changed: boolean
-  text?: string
-}
-
-export function replaceVersionedText<T>(options: VersionedTextOptions<T>): VersionedTextResult {
+}): void {
   const current = options.read()
   if (options.expectedRevision !== current.revision) throw options.conflict()
-  const text = options.prepare(current.value)
-  if (text === undefined) return { changed: false }
-  if (current.text !== undefined && text === current.text) return { changed: false }
-  atomicWriteTextFile(options.file, text, {
-    ...(options.mkdir === true ? { mkdir: true } : {}),
-    ...(current.mode === undefined ? {} : { mode: current.mode }),
+  atomicWriteTextFile(options.file, options.text, {
+    mkdir: options.mkdir,
+    mode: current.mode,
     beforeReplace: () => {
       const again = options.read()
       if (again.revision !== current.revision) throw options.conflict()
-      options.recheck?.(again.value)
+      options.recheck?.(again)
     },
   })
-  return { changed: true, text }
 }

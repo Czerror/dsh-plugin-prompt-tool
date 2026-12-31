@@ -99,10 +99,15 @@ test('接纳条件随当前请求变化，最近审查缺失或投影停止时�
   runtime.replace([source('views', [
     control('claim', { admitting: { present: true } }, { maxTokens: 128 }),
     control('review', { not: { autoReview: { kind: 'reviewed' } } }, { temperature: 0.25 }),
+    { id: 'persona', then: [{ if: { autoReview: { kind: 'reviewed' } }, then: [
+      { id: 'identity', kind: 'persona', stripDefaultIdentity: 'harness' },
+    ] }] },
     fallback,
   ])])
   assert.deepEqual(await request(), {})
   assert.ok(reports.some(item => item.ruleId === 'review' && item.outcome === 'unavailable'))
+  runtime.prepareAssembly({ agent })
+  assert.equal(reports.find(item => item.actionId === 'identity')?.identityOutcome, 'condition-unavailable')
   const schema = z.object({ responses: z.array(z.object({ kind: z.string() })) })
   await ctx.sessionProjections.register({
     key: 'autoReview', stateVersion: 1, stateSchema: schema,
