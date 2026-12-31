@@ -10,6 +10,7 @@ import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
 import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.ts'
 import { createRetrievalEventProjection, retrievalEventRevision } from './soul-events.ts'
+import type { ProjectedEvent } from './soul-events.ts'
 export { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRevision } from './soul-events.ts'
 
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; path: string; scope: string; sourceId: string; revision: string; content: string }
@@ -205,9 +206,9 @@ function selectHits(hits: RetrievalHit[], offset: number, limit: number) {
 function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: LoadRetrievalSession | undefined, verifyEvidence: (() => Promise<void>) | undefined,
   project: (id: string, events: readonly RetrievalEvent[]) => ReturnType<ReturnType<typeof createRetrievalEventProjection>>, signal?: AbortSignal) {
   const projections = new Map<string, ReturnType<typeof project>>()
-  const referenceOf = (scope: RetrievalScope, id: string, event: RetrievalEvent, content: string, start: number, end: number): SessionReference => ({
-    kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [event.seq], start, end,
-    revision: 'public1:' + digest(JSON.stringify([retrievalEventRevision(event), content])),
+  const publicRevision = (row: ProjectedEvent) => row.revision ??= 'public1:' + digest(JSON.stringify([retrievalEventRevision(row.event), row.content]))
+  const referenceOf = (scope: RetrievalScope, id: string, row: ProjectedEvent, start: number, end: number): SessionReference => ({
+    kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [row.event.seq], start, end, revision: publicRevision(row),
   })
   const assertSessionAuthorized = (scope: RetrievalScope, id: string, current = scopeOf()): void => {
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir || (current.session?.id !== id && !current.sessions?.includes(id))) throw new Error('检索会话未授权')
@@ -234,8 +235,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     const rows = []
     for (const event of events) {
       if (!Number.isSafeInteger(event.seq) || event.seq < 0) throw new Error('授权会话事件身份无效')
-      const content = projection.contents.get(event.seq)
-      if (content) rows.push({ event, content })
+      const row = projection.bySeq.get(event.seq)
+      if (row) rows.push(row)
     }
     if (new Set(rows.map(row => row.event.seq)).size !== rows.length) throw new Error('授权会话事件身份重复')
     if (rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.content), 0) > MAX_ASSET_BYTES) throw new Error('授权会话检索超过64 MiB上限')
@@ -260,10 +261,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (reference.kind === 'session') {
         if (!authorized.has(reference.sessionId)) throw new Error('检索会话未授权')
         if (current.eventAllowed) {
-          const projection = projections.get(reference.sessionId)
-          const event = projection?.bySeq.get(reference.seqs[0]!), content = projection?.contents.get(reference.seqs[0]!)
-          if (!event || !current.eventAllowed(reference.sessionId, event) || !content
-            || referenceOf(current, reference.sessionId, event, content, reference.start, reference.end).revision !== reference.revision) throw new Error('历史来源已撤权或失效')
+          const row = projections.get(reference.sessionId)?.bySeq.get(reference.seqs[0]!)
+          if (!row || !current.eventAllowed(reference.sessionId, row.event) || publicRevision(row) !== reference.revision) throw new Error('历史来源已撤权或失效')
         }
       }
       else if (reference.kind === 'knowledge') knowledgeContent(current, reference)
@@ -279,13 +278,13 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     const since = input.since === undefined ? undefined : timeOf(input.since), until = input.until === undefined ? undefined : timeOf(input.until)
     if ((input.since !== undefined && since === undefined) || (input.until !== undefined && until === undefined) || (since !== undefined && until !== undefined && since > until)) throw new Error('时间线需要明确有效的since/until时间')
     let bytes = 0
-    const add = (reference: SearchReference, content: string, value: unknown): void => {
+    const add = (reference: () => SearchReference, content: string, value: unknown): void => {
       bytes += Buffer.byteLength(content)
       if (bytes > MAX_ASSET_BYTES) throw new Error('时间线来源超过64 MiB')
       const time = timeOf(value)
       if ((since !== undefined || until !== undefined) && (time === undefined || (since !== undefined && time < since) || (until !== undefined && time > until))) return
       if (input.query !== undefined && !matchKind(content, input.query)) return
-      hits.push({ reference, content, time: time === undefined ? null : new Date(time).toISOString(), timeState: time === undefined ? 'unknown' : 'known' })
+      hits.push({ reference: reference(), content, time: time === undefined ? null : new Date(time).toISOString(), timeState: time === undefined ? 'unknown' : 'known' })
     }
     for (const path of filePaths(scope)) {
       if (!isTimelineSource(path)) continue
@@ -300,7 +299,7 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('时间线账本含无效记录')
           for (let part = 0; part < line.length;) {
             const piece = chunk(line, part)
-            add({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + piece.length }, piece, row.t)
+            add(() => ({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + piece.length }), piece, row.t)
             part += piece.length
           }
         }
@@ -309,15 +308,15 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     }
     for (const id of sessionIds(scope)) {
       const { events, rows, session } = await indexSession(scope, id)
-      const revision = digest(JSON.stringify(events))
-      versions.push(['session', id, revision])
-      sessions.set(id, { session, revision })
-      for (const { event, content } of rows) {
-        for (let start = 0; start < content.length;) {
-          const piece = chunk(content, start)
-          add(referenceOf(scope, id, event, content, start, start + piece.length), piece, event.time)
+      sessions.set(id, { session, revision: digest(JSON.stringify(events)) })
+      for (const row of rows) {
+        const before = hits.length
+        for (let start = 0; start < row.content.length;) {
+          const piece = chunk(row.content, start)
+          add(() => referenceOf(scope, id, row, start, start + piece.length), piece, row.event.time)
           start += piece.length
         }
+        if (hits.length > before) versions.push(['session', id, publicRevision(row)])
       }
     }
     await verifyEvidence?.()
@@ -328,8 +327,10 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       const latest = session.snapshotEvents().filter(event => !current.eventAllowed || current.eventAllowed(id, event))
       if (digest(JSON.stringify(latest)) !== revision) throw new Error('时间线来源已变化，请重新查询')
     }
-    const sourceKey = (hit: RetrievalHit): string => hit.reference.kind !== 'session' ? '0:' + hit.reference.path + ':' + String(hit.reference.start).padStart(12, '0') : '1:' + hit.reference.sessionId + ':' + String(hit.reference.seqs[0]).padStart(16, '0') + ':' + hit.reference.start
-    hits.sort((a, b) => (a.time === b.time ? 0 : a.time === null ? 1 : b.time === null ? -1 : a.time!.localeCompare(b.time!)) || sourceKey(a).localeCompare(sourceKey(b)))
+    const sourceKey = ({ reference }: RetrievalHit) => reference.kind === 'session'
+      ? '1:' + reference.sessionId + ':' + String(reference.seqs[0]).padStart(16, '0') : '0:' + reference.path
+    hits.sort((a, b) => (a.time === b.time ? 0 : a.time === null ? 1 : b.time === null ? -1 : a.time!.localeCompare(b.time!))
+      || sourceKey(a).localeCompare(sourceKey(b)) || a.reference.start - b.reference.start)
     const version = digest(JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)], versions, input.query ?? null, since ?? null, until ?? null, limit]))
     let offset = 0
     if (input.cursor !== undefined) {
@@ -402,8 +403,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       signal?.throwIfAborted()
       for (const id of preferred ?? ids) {
         const { rows } = await indexSession(scope, id)
-        for (const { event, content } of rows) {
-          if (scan(content, (start, end) => referenceOf(scope, id, event, content, start, end))) return result()
+        for (const row of rows) {
+          if (scan(row.content, (start, end) => referenceOf(scope, id, row, start, end))) return result()
         }
       }
       return result()
@@ -417,13 +418,14 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         if (!record || record.sessionId !== reference.sessionId) throw new Error('账本来源已撤权或失效')
         const session = await authorizedSession(scope, record.sessionId)
         const projection = project(record.sessionId, session.snapshotEvents())
-        const event = projection.bySeq.get(record.seq), content = projection.contents.get(record.seq)
+        const row = projection.bySeq.get(record.seq)
         await verifyEvidence?.()
         const current = scopeOf(), latest = current.record?.(reference.targetId)
-        if (!event || !content || latest?.sessionId !== record.sessionId || latest.seq !== record.seq || latest.version !== record.version
-          || retrievalEventRevision(event) !== record.version || !current.eventAllowed?.(record.sessionId, event)) throw new Error('账本来源已撤权或失效')
+        if (!row || latest?.sessionId !== record.sessionId || latest.seq !== record.seq || latest.version !== record.version
+          || retrievalEventRevision(row.event) !== record.version || !current.eventAllowed?.(record.sessionId, row.event)) throw new Error('账本来源已撤权或失效')
+        const { content } = row
         const end = Math.min(content.length, MAX_CHUNK)
-        const nextReference = end < content.length ? referenceOf(scope, session.id, event, content, end, Math.min(content.length, end + MAX_CHUNK)) : undefined
+        const nextReference = end < content.length ? referenceOf(scope, session.id, row, end, Math.min(content.length, end + MAX_CHUNK)) : undefined
         return { reference, content: content.slice(0, end), totalChars: content.length, ...(nextReference ? { nextReference } : {}) }
       }
       if (Object.keys(reference).some(key => !['kind', 'moduleId', 'path', 'revision', 'start', 'end', 'sessionId', 'seqs', 'root', 'scope', 'sourceId'].includes(key))) throw new Error('检索引用含未知字段')
@@ -434,16 +436,17 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       }
       if (reference.kind === 'session') {
         const session = await authorizedSession(scope, reference.sessionId), rawEvents = session.snapshotEvents()
-        const projection = project(reference.sessionId, rawEvents), events = rawEvents.filter(event => !scope.eventAllowed || scope.eventAllowed(reference.sessionId, event))
         assertSessionAuthorized(scope, reference.sessionId)
         if (reference.revision.startsWith('public1:')) {
           if (reference.seqs.length !== 1) throw new Error('检索引用事件身份无效')
-          const event = events.find(event => event.seq === reference.seqs[0]), content = event && projection.contents.get(event.seq)
-          if (!event || !content || referenceOf(scope, session.id, event, content, reference.start, reference.end).revision !== reference.revision) throw new Error('检索引用已失效，请重新搜索')
+          const row = project(reference.sessionId, rawEvents).bySeq.get(reference.seqs[0]!)
+          if (!row || (scope.eventAllowed && !scope.eventAllowed(reference.sessionId, row.event)) || publicRevision(row) !== reference.revision) throw new Error('检索引用已失效，请重新搜索')
+          const { content } = row
           if (!Number.isSafeInteger(reference.start) || !Number.isSafeInteger(reference.end) || reference.start < 0 || reference.end <= reference.start || reference.end > content.length || reference.end - reference.start > MAX_CHUNK) throw new Error('检索引用范围无效')
-          const nextReference = reference.end < content.length ? referenceOf(scope, session.id, event, content, reference.end, Math.min(content.length, reference.end + MAX_CHUNK)) : undefined
+          const nextReference = reference.end < content.length ? referenceOf(scope, session.id, row, reference.end, Math.min(content.length, reference.end + MAX_CHUNK)) : undefined
           return { reference, content: content.slice(reference.start, reference.end), totalChars: content.length, ...(nextReference ? { nextReference } : {}) }
         }
+        const events = rawEvents.filter(event => !scope.eventAllowed || scope.eventAllowed(reference.sessionId, event))
         const content = sessionReferenceText(events, reference.seqs)
         if (digest(content) !== reference.revision) throw new Error('检索引用已失效，请重新搜索')
         const expected = makeSessionReference(scope.moduleId, session.id, events, reference.seqs, reference)

@@ -63,16 +63,17 @@ export function publicEventSequences(events: readonly RetrievalEvent[], start = 
   return visible
 }
 
+export interface ProjectedEvent { event: RetrievalEvent; content: string; revision?: string }
+
 export function createRetrievalEventProjection(legacyUserText = false) {
   let previous: readonly RetrievalEvent[] = [], contentBytes = 0
-  let bySeq = new Map<number, RetrievalEvent>(), contents = new Map<number, string>(), calls = new Map<string, string>()
+  let bySeq = new Map<number, ProjectedEvent>(), calls = new Map<string, string>()
   return (events: readonly RetrievalEvent[]) => {
     if (events !== previous) {
       const append = events.length >= previous.length && previous.every((event, index) => events[index] === event)
-      if (!append) { bySeq = new Map(); contents = new Map(); calls = new Map(); contentBytes = 0 }
+      if (!append) { bySeq = new Map(); calls = new Map(); contentBytes = 0 }
       for (let i = append ? previous.length : 0; i < events.length; i++) {
         const event = events[i]!
-        bySeq.set(event.seq, event)
         const message = visibleMessage(event, calls, legacyUserText)
         if (!message) continue
         const content = message.content?.filter(textBlock).map(block => ({ type: 'text', text: block.text! }))
@@ -81,11 +82,11 @@ export function createRetrievalEventProjection(legacyUserText = false) {
           ? { kind: 'tool', callId: callIdOf(message), name: calls.get(callIdOf(message) ?? '') }
           : { kind: message.source?.kind ?? (event.type === 'assistant/message' ? 'model' : 'unknown') }
         const projected = JSON.stringify({ seq: event.seq, type: event.type, ...(event.time === undefined ? {} : { time: event.time }), source, content })
-        contents.set(event.seq, projected)
+        bySeq.set(event.seq, { event, content: projected })
         contentBytes += Buffer.byteLength(projected)
       }
       previous = events
     }
-    return { bySeq, contents, contentBytes }
+    return { bySeq, contentBytes }
   }
 }

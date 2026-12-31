@@ -228,6 +228,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         const boot = await bridgeCall(t, 'bootstrap', sessionId === undefined ? {} : { sessionId })
         if (seq !== loadSeq) return
         if (!boot.ok) {
+          if (boot.code === 'instructions-unavailable' && !hasLoaded) hasLoaded = await refreshModules()
           showNotice('error', t('store.bootFailed', { reason: boot.message ?? t('store.bridgeUnavailable') }))
           return
         }
@@ -243,7 +244,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
         hostDefaultModel = boot.hostDefaultModel
         if (hasLoaded) requestModels(boot.modelCatalog)
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
-        paramEditor.reloadModules()
+        paramEditor.refreshModules(openEditors)
         const pendingPublication = variables.reconcile(assembledModule)
         for (const rulesDraft of editorDrafts.rules.values()) {
           if (rulesDraft.busy === undefined && !rulesDraft.pending) invalidateRules(rulesDraft, 'all')
@@ -273,7 +274,8 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       requestModels()
       if (commandPending) refreshAfterCommand()
     }
-    if (!hasLoaded) await load({ sessionId })
+    if (!hasLoaded && !loadInFlight) return load({ sessionId })
+    if (!hasLoaded) await loadInFlight
     if (consumers.has(sessionId) && contexts.get(sessionId) === context) await context.ensure()
   }
 
@@ -365,7 +367,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       return true
     }
     publishMeta(result.value.meta)
-    paramEditor.refreshModules()
+    paramEditor.refreshModules(openEditors)
     for (const draft of editorDrafts.rules.values()) if (draft.busy === undefined) invalidateRules(draft, 'all')
     publishDrafts()
     return true

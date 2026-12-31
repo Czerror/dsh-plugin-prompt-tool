@@ -75,8 +75,14 @@ export function metaRoutes(runtime: MetaRuntime) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
         return
       }
+      let snapshot
       try {
-        const { promptConfigs, instructions } = await readInstructions(runtime.scope, session.sessionId)
+        snapshot = await readInstructions(runtime.scope, session.sessionId)
+      } catch (error) {
+        tx.write(500, { ok: false, code: 'instructions-unavailable', message: failureReason(error) })
+        return
+      }
+      try {
         const { meta, active, globalParams } = readWorkbench(runtime.deps, builtinTemplates, dir)
         const extras = sessionExtras(runtime, active)
         const variables = active && ['variables', 'variablesEnabled', 'variableGroup'].some(key => active.declaredKeys.includes(key))
@@ -89,8 +95,8 @@ export function metaRoutes(runtime: MetaRuntime) {
           overrides: { overrides: localOverrides(active?.spec.params) },
           globalParams,
           ...(variables === undefined ? {} : { variables }),
-          promptConfigs: { promptConfigs },
-          instructions,
+          promptConfigs: { promptConfigs: snapshot.promptConfigs },
+          instructions: snapshot.instructions,
           ...extras,
         } satisfies { ok: true; value: unknown } & BridgeBootstrapExtras & BridgeSessionExtras)
       } catch (error) {
