@@ -363,12 +363,11 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           if (match || synonyms.terms.length) {
             candidateBytes += Buffer.byteLength(content)
             if (candidateBytes > MAX_ASSET_BYTES) throw new Error('检索候选超过64 MiB')
-            const hit = { reference: reference(start, end), content, match }
-            if (match === 'exact') {
-              exact.push(hit)
+            if (match === 'exact' || exact.length + normalized.length < limit) {
+              const hits = match === 'exact' ? exact : match === 'normalized' ? normalized : candidates
+              hits.push({ reference: reference(start, end), content, match })
               if (exact.length === limit) return true
-            } else if (match === 'normalized') normalized.push(hit)
-            else candidates.push(hit)
+            }
           }
           start = end
         }
