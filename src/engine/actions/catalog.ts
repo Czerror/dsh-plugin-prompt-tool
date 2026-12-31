@@ -31,9 +31,9 @@ export const ACTION_DEGRADE = Object.freeze({
 })
 
 const noticeEvent = {
-  example: { action: 'inject', text: '事件通知' },
+  example: { text: '事件通知' },
   prepare: prepareRuntimeEvent,
-  fields: ['action', 'text'], services: [], degrade: ACTION_DEGRADE.keep,
+  fields: ['text'], services: [], degrade: ACTION_DEGRADE.keep,
   phase: 'before-next',
 }
 
@@ -116,24 +116,24 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     timing: 'post 相在结果结算之后返回 accept|replace|block。',
     note: '异常一律 `next()`（接受）；`text` 仅 replace / block 使用，accept 时被忽略。',
   },
-  'request-finish': {
-    ...noticeEvent, title: '模型请求结束', events: ['agent/request-finish'], phase: 'after-next',
+  'request-finish-inject': {
+    ...noticeEvent, title: '请求结束后注入', events: ['agent/request-finish'], phase: 'after-next',
     timing: '每次请求结束后保留下游重试裁决；names 匹配结束原因。',
     note: '向下一步追加通知，默认每轮一次。跳过 error、aborted 和 retry。',
   },
-  'tool-settled': {
-    ...noticeEvent, title: '工具最终结果', events: ['tools/result'],
+  'tool-settled-inject': {
+    ...noticeEvent, title: '工具结算后注入', events: ['tools/result'],
     timing: '工具结果冻结后触发，不改写结果。',
     note: '向调用 Agent 追加下一步通知，默认每轮一次。',
   },
-  'ptc-dispatch-log': {
-    ...noticeEvent, title: 'PTC 子调用日志', events: ['tools/ptc-dispatch-log'], phase: 'after-next',
-    example: { action: 'replace-log', text: '替换后的日志' },
+  'ptc-dispatch-log-replace': {
+    ...noticeEvent, title: '替换 PTC 分派日志', events: ['tools/ptc-dispatch-log'], phase: 'after-next',
+    example: { text: '替换后的日志' },
     timing: '子调用结算后、日志写入前，names 匹配子工具名。',
     note: '仅替换下游未改动的持久副本，不改变程序收到的值。',
   },
-  'ptc-state-lost': {
-    ...noticeEvent, title: 'PTC 状态丢失', events: ['ptc-runtime/state-lost'],
+  'ptc-state-lost-inject': {
+    ...noticeEvent, title: 'PTC 状态丢失后注入', events: ['ptc-runtime/state-lost'],
     timing: '仅接收当前 Agent 自己的运行环境丢失事件。',
     note: '向所属 Agent 追加下一步通知，默认每轮一次。',
   },

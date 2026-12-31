@@ -13,7 +13,7 @@ import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
 import { WATERFALL_POSITIONS } from '../trigger.ts'
 import { permissionFields } from '../soul-permissions.ts'
-import { soulPermissionValue } from '../../shared/rules.ts'
+import { isEventInjection, soulPermissionValue } from '../../shared/rules.ts'
 import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '../compile/execution-point.ts'
 import { conjunction, expandActions } from '../branch.ts'
 import { record } from '../registry/definitions.ts'
@@ -135,7 +135,8 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (source.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${source.id}: ${PREPEND_RETIRED}`)
     rejectMatch(spec, source)
     const action: Action = { ...source, id: source.id, kind: source.kind }
-    if (action.action === 'inject') action.maxPerTurn = eventLimit(action)
+    const injectEvent = isEventInjection(action.kind)
+    if (injectEvent) action.maxPerTurn = eventLimit(action)
     if (action.kind === 'soul-permissions') {
       for (const field of ['memory', 'evidence']) {
         if (action[field] !== undefined) action[field] = soulPermissionValue(action, field)
@@ -154,7 +155,7 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (action.kind === 'inject-text') {
       action.config = injectionConfigSpec(spec, action, options) as PromptConfig
     }
-    const untrackedDelivery = action.action === 'inject' || action.kind === 'inject-text' && !['pre-step', 'runtime-context'].includes(action.config!.layer)
+    const untrackedDelivery = injectEvent || action.kind === 'inject-text' && !['pre-step', 'runtime-context'].includes(action.config!.layer)
     if (untrackedDelivery && (hasSoulCondition(ruleIf) || conditions.some(hasSoulCondition))) {
       throw new TypeError('soul reminder conditions support only pre-step or runtime-context delivery')
     }

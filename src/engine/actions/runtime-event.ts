@@ -1,19 +1,18 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Action, BindAction } from './shared.ts'
+import { isEventInjection } from '../../shared/rules.ts'
 import { pluginMessage } from '../layers.ts'
 import { actionFailure, labelOf, requireString } from './shared.ts'
 
 export function eventLimit(action: Action) {
   // 下一步通知会继续当前轮；没有显式限额时也不能无限触发自身。
-  if (action.action === 'inject' && action.maxPerTurn === undefined) return 1
+  if (action.maxPerTurn === undefined && isEventInjection(action.kind)) return 1
   return action.maxPerTurn
 }
 
 export function prepareRuntimeEvent(action: Action, plugin: string): BindAction {
   const label = labelOf(action)
-  const effect = action.kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject'
-  // 旧版省略 action 等同仅观察，不能把已有文本自动用于执行。
-  if (action.action !== effect) throw new TypeError(`${plugin}: ${label}.action must be ${effect}`)
+  if (Object.hasOwn(action, 'action')) throw new TypeError(`${plugin}: ${label} does not support action`)
   const text = requireString(action.text, `${label}.text`, plugin)
   if (!text.trim()) throw new TypeError(`${plugin}: ${label}.text must be non-empty`)
 
@@ -29,20 +28,20 @@ export function prepareRuntimeEvent(action: Action, plugin: string): BindAction 
       }
     }
     switch (action.kind) {
-      case 'request-finish':
+      case 'request-finish-inject':
         return collect(on('agent/request-finish', async (payload, next) => {
           const decision = await next()
           // 失败后待处理消息会启动新轮，绕过每轮限次。
           if (!decision && !payload.signal.aborted && payload.reason.kind !== 'error' && payload.reason.kind !== 'aborted') inject(payload.agent)
           return decision
         }))
-      case 'tool-settled':
+      case 'tool-settled-inject':
         return collect(on('tools/result', exec => { if (!exec.signal.aborted) inject(exec.agent) }))
-      case 'ptc-state-lost':
+      case 'ptc-state-lost-inject':
         return collect(on('ptc-runtime/state-lost', ({ owner }) => {
           inject(agent ?? ctx.get('agents')?.list().find(item => item === owner))
         }))
-      case 'ptc-dispatch-log':
+      case 'ptc-dispatch-log-replace':
         return collect(on('tools/ptc-dispatch-log', async (dispatch, next) => {
           const content = await next()
           if (!active || content !== dispatch.content || !take(dispatch)) return content

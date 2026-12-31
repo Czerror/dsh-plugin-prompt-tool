@@ -330,19 +330,26 @@ test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩�
 })
 
 test('运行事件：请求结束沿用重试裁决，通知按真实轮次限次并随规则撤回', async t => {
-  for (const kind of ['request-finish', 'tool-settled', 'ptc-state-lost']) {
-    assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
-      then: [{ id: 'notice', kind, action: 'inject', text: 'notice' }] }]), /soul reminder/)
-  }
-  for (const kind of ['request-finish', 'tool-settled', 'ptc-state-lost', 'ptc-dispatch-log']) {
-    for (const action of [undefined, 'observe']) {
-      assert.throws(() => compileRules([{ id: 'old', then: [{ id: 'notice', kind, action, text: 'notice' }] }]), /action/)
-    }
-  }
   const { ctx, agent, runtime, reports, run } = await startRuleAgent(t)
+  for (const [oldKind, kind] of [
+    ['request-finish', 'request-finish-inject'],
+    ['tool-settled', 'tool-settled-inject'],
+    ['ptc-state-lost', 'ptc-state-lost-inject'],
+    ['ptc-dispatch-log', 'ptc-dispatch-log-replace'],
+  ]) {
+    const action = kind === 'ptc-dispatch-log-replace' ? 'replace-log' : 'inject'
+    for (const name of [oldKind, kind]) {
+      const item = { id: 'event', kind: name, action, text: 'notice' }
+      const error = name === oldKind ? /unknown action/ : /action/
+      assert.throws(() => compileRules([{ id: 'old', then: [item] }]), error)
+      assert.throws(() => registerAction(agent.ctx, item), error)
+    }
+    if (action === 'inject') assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
+      then: [{ id: 'notice', kind, text: 'notice' }] }]), /soul reminder/)
+  }
   const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
   const finish = { id: 'finish', if: { all: [{ names: { allow: ['stop'] } }, { scope: { modelScope: 'flash' } }] },
-    then: [{ id: 'finish', kind: 'request-finish', action: 'inject', text: 'notice' }] }
+    then: [{ id: 'finish', kind: 'request-finish-inject', text: 'notice' }] }
   const publish = rules => runtime.replace([{ moduleId: 'events', rules: compileRules(rules) }])
   publish([reply])
   assert.deepEqual(await run(), ['local'])
@@ -362,7 +369,7 @@ for (const standalone of [false, true]) {
   test(`运行事件：流式中途首次${standalone ? '独立注册' : '发布'}请求结束通知，按当前轮次限次`, async t => {
     const { agent, runtime, run } = await startRuleAgent(t)
     const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
-    const finish = { id: 'finish', kind: 'request-finish', action: 'inject', text: 'notice' }
+    const finish = { id: 'finish', kind: 'request-finish-inject', text: 'notice' }
     const publish = rules => runtime.replace([{ moduleId: 'events', rules: compileRules(rules) }])
     let revoke = () => publish([reply])
     publish([reply])
@@ -380,7 +387,6 @@ for (const standalone of [false, true]) {
 
 test('运行事件：最终结果只读，PTC 只替换未被下游改写的日志，状态丢失核对所属对象', async t => {
   const { ctx, agent, runtime, reports } = await startRuleAgent(t)
-  const inject = { action: 'inject', text: 'notice' }
   const when = { all: [
     { names: { allow: ['probe'] } }, { text: { subject: 'toolResult', keys: ['settled'] } }, { scope: { modelScope: 'pro' } },
   ] }
@@ -389,9 +395,9 @@ test('运行事件：最终结果只读，PTC 只替换未被下游改写的日�
     output: { schema: { type: 'number' }, render: () => [{ type: 'text', text: 'settled' }] }, execute: () => 1,
   })
   runtime.replace([{ moduleId: 'events', rules: compileRules([
-    { id: 'result', if: when, then: [{ id: 'result', kind: 'tool-settled', ...inject }] },
-    { id: 'log', if: when, then: [{ id: 'log', kind: 'ptc-dispatch-log', action: 'replace-log', text: 'copy' }] },
-    { id: 'loss', then: [{ id: 'loss', kind: 'ptc-state-lost', ...inject }] },
+    { id: 'result', if: when, then: [{ id: 'result', kind: 'tool-settled-inject', text: 'notice' }] },
+    { id: 'log', if: when, then: [{ id: 'log', kind: 'ptc-dispatch-log-replace', text: 'copy' }] },
+    { id: 'loss', then: [{ id: 'loss', kind: 'ptc-state-lost-inject', text: 'notice' }] },
   ]) }])
   const toolStep = ToolStep.capture(agent.ctx.tools, agent)
   await agent.ctx.systemPrompt.assemble({ agent, scope: agent, toolStep, modelSelection: { provider: 'local', model: 'pro' } })
@@ -409,7 +415,7 @@ test('运行事件：最终结果只读，PTC 只替换未被下游改写的日�
   const prior = []
   assert.equal(await log('probe', prior), prior)
   let checked = 0
-  const off = registerAction(agent.ctx, { kind: 'ptc-state-lost', id: 'direct', ...inject }, { when: () => { checked++; return true } })
+  const off = registerAction(agent.ctx, { kind: 'ptc-state-lost-inject', id: 'direct', text: 'notice' }, { when: () => { checked++; return true } })
   const lost = owner => ctx.emit('ptc-runtime/state-lost', { owner })
   lost({ id: agent.id })
   assert.equal(checked, 0)
@@ -419,7 +425,7 @@ test('运行事件：最终结果只读，PTC 只替换未被下游改写的日�
   assert.equal(agent.inbox.nextStep.length, 3)
   const held = Promise.withResolvers()
   const pending = log('probe', held.promise)
-  const unregister = registerAction(agent.ctx, { kind: 'ptc-dispatch-log', id: 'standalone', action: 'replace-log', text: 'direct' })
+  const unregister = registerAction(agent.ctx, { kind: 'ptc-dispatch-log-replace', id: 'standalone', text: 'direct' })
   const direct = log('other', held.promise)
   unregister()
   off()
