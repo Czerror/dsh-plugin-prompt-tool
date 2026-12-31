@@ -51,9 +51,10 @@ export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, bud
   }
   if (Buffer.byteLength(text) > budget) throw new Error('SELF 动态上下文超预算')
   const omitted = '- 未注入其余状态。'
-  for (const row of facts) {
+  for (const [index, row] of facts.entries()) {
     const sealed = contribution(row)
-    if (Buffer.byteLength(text + '\n' + sealed + '\n' + omitted) > budget) {
+    const reserve = index + 1 < facts.length ? '\n' + omitted : ''
+    if (Buffer.byteLength(text + '\n' + sealed + reserve) > budget) {
       if (Buffer.byteLength(text + '\n' + omitted) > budget) throw new Error('SELF 省略说明超预算')
       parts.facts.push({ id: 'omission:budget', text: omitted })
       break

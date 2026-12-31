@@ -50,11 +50,10 @@ export function useTemplateCreate(props: {
     setPicker(undefined)
     const request = generation.current
     const finish = (result: TemplateWriteResult): void => {
-      if (generation.current !== request) return
+      if (generation.current !== request || result.unconfirmed) return
       if (!result.ok) {
         const reason = result.message ?? result.code
-        store.showNotice('error', result.unconfirmed ? t('rules.savePending')
-          : [t('rules.create.writeFailed', { id: moduleId }), reason].filter(Boolean).join(' · '))
+        store.showNotice('error', [t('rules.create.writeFailed', { id: moduleId }), reason].filter(Boolean).join(' · '))
         return
       }
       const publication = readPublication(result.value)

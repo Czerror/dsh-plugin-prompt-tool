@@ -43,6 +43,6 @@ export function createTemplateRuleWriter(deps: {
       },
     })
     const result = await editor.create(rule, declared)
-    return result.ok ? finish(result.value) : draft.pending ? { ...result, unconfirmed: true } : result
+    return result.ok ? finish(result.value) : draft.pending?.retryCreate ? { ...result, unconfirmed: true } : result
   }
 }

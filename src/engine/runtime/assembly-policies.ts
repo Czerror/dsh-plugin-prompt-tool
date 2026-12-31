@@ -94,8 +94,8 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
       return actionMatches(entry, frame)
     })
     if (!preview) for (const entry of entries) {
-      if (entry.action.stripDefaultIdentity === undefined || selected.includes(entry)) continue
-      const outcome = frame.decisions.get(entry.rule)?.outcome ?? 'miss'
+      const outcome = frame.actionOutcomes.get(entry) ?? 'miss'
+      if (entry.action.stripDefaultIdentity === undefined || outcome === 'hit') continue
       try { options.onOutcome?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${entry.action.stripDefaultIdentity}`, outcome,
         identityOutcome: outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
         definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id }) } catch {}

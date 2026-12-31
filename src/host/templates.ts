@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RuleDefinition } from '../shared/rules.ts'
-import { compileRules } from '../engine/rule-spec.ts'
+import { compileRulePlan } from '../engine/rule-spec.ts'
 import { packageDirectory } from './paths.ts'
 import { record } from './module-write.ts'
 
@@ -36,7 +36,7 @@ function loadTemplates<T>(dir: string, read: (spec: Record<string, unknown>, fil
 }
 
 function validatePromptTemplate(spec: unknown): asserts spec is RuleDefinition {
-  compileRules([spec])
+  compileRulePlan([spec])
 }
 
 export function loadPromptTemplates(): PromptConfigTemplate[] {

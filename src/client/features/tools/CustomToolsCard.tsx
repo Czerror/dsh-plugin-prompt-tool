@@ -98,16 +98,7 @@ function useCustomToolsEditor(props: {
       props.onNotice('error', t(props.disabled ? 'customTools.readonly' : editor.error ? 'customTools.loadFailed' : 'customTools.loading'))
       return
     }
-    const tools = editor.tools
-    let suffix = 1
-    while (tools.some((tool) => tool.id === `tool-${suffix}` || (tool.name ?? tool.id) === (suffix === 1 ? 'my_tool' : `my_tool_${suffix}`))) suffix += 1
-    updateTools([...tools, {
-      id: `tool-${suffix}`,
-      name: suffix === 1 ? 'my_tool' : `my_tool_${suffix}`,
-      description: '',
-      output: { schema: { type: 'object', additionalProperties: true } },
-      execute: { kind: 'shell', command: '' },
-    }])
+    owner.add()
     select(tools.length)
     focusSelection()
   }
@@ -195,10 +186,7 @@ function useCustomToolsEditor(props: {
           }}
           onMoveUp={() => moveTool(selectedIndex, selectedIndex - 1)}
           onMoveDown={() => moveTool(selectedIndex, selectedIndex + 1)}
-          onDuplicate={() => updateTools([...tools.slice(0, selectedIndex + 1), {
-            ...JSON.parse(JSON.stringify(tool)) as ToolDraft,
-            id: `${String(tool.id ?? 'tool')}-copy`,
-          }, ...tools.slice(selectedIndex + 1)])}
+          onDuplicate={() => { if (!disabled) owner.add(selectedIndex) }}
           onRemove={() => {
             updateTools(tools.filter((_, at) => at !== selectedIndex))
             select(tools.length === 1 ? undefined : Math.min(selectedIndex, tools.length - 2))

@@ -9,7 +9,7 @@ import { parse } from 'yaml'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
-const { moduleImportPreview, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
+const { moduleImportPreview, previewModuleSource, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
 const { restoreModuleRules, assertModuleDefinitionFormat, loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
@@ -270,6 +270,14 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
     assert.equal(existsSync(join(copied, 'agent.cordis.yml')), false)
     assert.match((await exportModulePackage(moduleRoot, { id, mode: 'definition' })).content, /owner comment/)
   }
+  const attachments = ['preset.yml', 'converted.yml']
+  for (const path of attachments) writeFileSync(join(dir, path), 'ATTACHMENT')
+  const zip = await exportModulePackage(moduleRoot, { id, mode: 'zip' })
+  const archive = [{ path: zip.filename, content: zip.content, encoding: zip.encoding }]
+  await assert.rejects(previewModuleSource(moduleRoot, await expandModuleSource(archive), {}), '无清单时不能代选根定义')
+  const incoming = await previewModuleSource(moduleRoot, archive, { targetId: 'with-attachments' })
+  const installed = await installModulePackage(moduleRoot, incoming, credentials(incoming))
+  for (const path of attachments) assert.equal(readFileSync(join(moduleRoot, installed.id, path), 'utf8'), 'ATTACHMENT')
   const manifest = { version: 1, definition: 'module.yml', files: Object.fromEntries(files.map(file => [file.path, createHash('sha256').update(decodeAssetFile(file)).digest('hex')])) }
   const withManifest = [...files, { path: 'prompt-tool-package.json', content: JSON.stringify(manifest) }]
   await assert.rejects(expandModuleSource([...withManifest, { path: 'extra.txt', content: 'undeclared' }]), /集合/)

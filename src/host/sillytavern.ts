@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ModuleSpec } from './module-spec.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import type { PromptConfigSpec } from './prompt-configs.ts'
-import { compileRules } from '../engine/rule-spec.ts'
+import { compileRulePlan } from '../engine/rule-spec.ts'
 import { mapRuleInjections, ruleInjections } from './rule-content.ts'
 import { record as isRecord } from './module-write.ts'
 import type {
@@ -741,7 +741,7 @@ export function convertStToModuleWithReport(
     for (let suffix = 2; rules.some(rule => rule.id === id); suffix++) id = `st-persona-${suffix}`
     rules.push({ id, then: [{ id: 'persona', kind: 'persona', prefix: '', complete: false }] })
   }
-  compileRules(rules, { contextActivationRecursive: recursive === true })
+  compileRulePlan(rules, { contextActivationRecursive: recursive === true })
   const stWarnings = [...warnings]
   const spec: ModuleSpec = {
     id: stModuleId(baseName),

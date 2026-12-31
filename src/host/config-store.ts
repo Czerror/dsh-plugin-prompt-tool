@@ -60,11 +60,8 @@ function updateStorageConfig(moduleRoot: string,
     replaceVersionedText({
       file,
       expectedRevision: current.revision,
-      read: () => {
-        const next = readStorageConfig(moduleRoot)
-        return { revision: next.revision, value: next, text: next.text ?? undefined, mode: next.mode }
-      },
-      prepare: () => text,
+      read: () => readStorageConfig(moduleRoot),
+      text,
       conflict: () => new ModuleWriteError('存储配置已变化，请重新读取', 409, 'storage-config-conflict'),
     })
     return { ...current, source: expected, text, revision: revisionOf(text) }

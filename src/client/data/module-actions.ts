@@ -11,10 +11,6 @@ export type ModuleActionResult<T> = BridgeResult<T> & {
   publication?: Publication
 }
 
-export interface ModuleNameRefresh {
-  moduleId: string
-}
-
 interface ModuleEnableState {
   busy: boolean
   publication?: ModuleActionResult<unknown>['publication']
@@ -26,14 +22,14 @@ export function createModuleActions(deps: {
   t: PromptToolTranslate
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   changed: () => void
-  refresh: (nameChange?: ModuleNameRefresh) => Promise<boolean>
+  refresh: (moduleId?: string) => Promise<boolean>
 }) {
   const { t } = deps
   let refreshSequence = 0
-  const refresh = async (nameChange?: ModuleNameRefresh): Promise<boolean> => {
+  const refresh = async (moduleId?: string): Promise<boolean> => {
     const sequence = ++refreshSequence
     let refreshed = false
-    try { refreshed = await deps.refresh(nameChange) } catch {}
+    try { refreshed = await deps.refresh(moduleId) } catch {}
     // 只有模块操作会更新开关状态，页面恢复时的后台读取不参与回执排序。
     if (sequence === refreshSequence) publishEnable({ ...enableState, refreshFailed: !refreshed })
     return refreshed
@@ -113,14 +109,14 @@ export function createModuleActions(deps: {
       () => bridgeCall(t, 'moduleCapability', refreshOnly(id, { expectedRevision }), id)),
     rename: (id: string, name: string, expectedRevision: string) => write(
       () => bridgeCall(t, 'moduleName', { name, expectedRevision, expectedModuleId: id }, id),
-      () => refresh({ moduleId: id })),
+      () => refresh(id)),
     open: (id: string) => bridgeCall(t, 'moduleOpen', { id }),
     retryName: (id: string) => write(() => bridgeCall(t, 'moduleName', { refreshOnly: true }, id),
-      () => refresh({ moduleId: id })),
+      () => refresh(id)),
     retryClone: (id: string) => write(() => bridgeCall(t, 'moduleClone', { id, refreshOnly: true })),
     retryDuplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id, refreshOnly: true })),
     retryDelete: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id, refreshOnly: true })),
-    refresh: () => refresh(),
+    refresh,
   }
 }
 export type ModuleActions = ReturnType<typeof createModuleActions>

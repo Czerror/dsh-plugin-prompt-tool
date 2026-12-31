@@ -7,7 +7,7 @@ import { parseCapabilities } from '../shared/capabilities/catalog.ts'
 import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { failureReason, ModuleWriteError, record, revisionOf } from './module-write.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
-import { assertRuleId, compileRules } from '../engine/rule-spec.ts'
+import { assertRuleId, compileRulePlan } from '../engine/rule-spec.ts'
 import { isReservedInterpolationName } from '../engine/interpolate.ts'
 import { loadTemplate } from '../engine/schema.ts'
 import { assertModuleAssetReference, resolveModuleReadPath } from './module-file-path.ts'
@@ -142,7 +142,7 @@ export function projection(source: Record<string, unknown>, directory: string, v
   const variablesEnabled = source.variablesEnabled !== false
   const variableGroup = normalizeVariableGroup(source.variableGroup, basename(directory))
   if (validateRules) try {
-    compileRules(rules, { moduleId: basename(directory), configOrder: order, variables, variablesEnabled,
+    compileRulePlan(rules, { moduleId: basename(directory), configOrder: order, variables, variablesEnabled,
       promptConfigOptions: rulePromptConfigOptions(directory, dependOn, validation.loadTemplate) })
   } catch (error) { throw new ModuleWriteError(String((error as Error).message ?? error)) }
   const contents: RuleContent[] = []

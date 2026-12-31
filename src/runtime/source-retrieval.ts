@@ -115,13 +115,14 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
       retrieval = createModuleRetrieval(() => {
         const current = declarationOf(state.modules, moduleId)
         if (!current) throw new Error('检索模块未授权')
-        if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
-        const owner = knowledge?.(), bound = owner !== undefined && owner.bindingState(current.dir) !== 'unbound'
-        const projection = bound ? owner.sources(current.dir, agent.session.id) : undefined
-        const currentTurn = projection?.histories.some(item => item.automatic && item.sessionId === agent.session.id)
+        const owner = knowledge?.()
+        if (knowledge && !owner) throw new Error('知识来源授权持久状态不可用')
+        const bound = owner !== undefined && owner.bindingState(current.dir) !== 'unbound'
+        const histories = bound ? owner.histories(current.dir, agent.session.id) : []
+        const currentTurn = histories.some(item => item.automatic && item.sessionId === agent.session.id)
           ? latestUserSeq(agent) : -1
         const allowedEvents = new Map<string, Map<number, { versions: Set<string>; automatic: boolean }>>()
-        for (const item of projection?.histories ?? []) {
+        for (const item of histories) {
           let selected = allowedEvents.get(item.sessionId)
           if (!selected) { selected = new Map(); allowedEvents.set(item.sessionId, selected) }
           for (const [index, seq] of item.seqs.entries()) {
@@ -131,11 +132,12 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
             allowed.versions.add(item.versions[index]!)
           }
         }
-        return { moduleId, dir: current.dir, paths: current.config.paths, sessions: projection ? [...new Set(projection.histories.map(item => item.sessionId))] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
-          knowledge: projection?.documents ?? [],
-          indexedSessions: (query, ids, signal) => indexedSessions(agent, query, ids, projection ? allowedEvents : undefined, signal),
+        let documents: ReturnType<SoulKnowledgeOwner['publications']> | undefined
+        return { moduleId, dir: current.dir, paths: current.config.paths, sessions: bound ? [...allowedEvents.keys()] : current.config.sessions, synonymsFile: current.config.synonymsFile, session: bound ? undefined : agent.session,
+          get knowledge() { return documents ??= bound ? owner.publications(current.dir, agent.session.id) : [] },
+          indexedSessions: (query, ids, signal) => indexedSessions(agent, query, ids, bound ? allowedEvents : undefined, signal),
           record: bound ? (id: string) => owner.evidenceRecord(current.dir, agent.session.id, id) : undefined,
-          eventAllowed: projection ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
+          eventAllowed: bound ? (id: string, event: import('../engine/retrieval-reference.ts').RetrievalEvent) => {
             const allowed = allowedEvents.get(id)?.get(event.seq)
             return !!allowed && !(allowed.automatic && id === agent.session.id && event.seq > currentTurn && ['assistant/message', 'tool/result'].includes(event.type)) && allowed.versions.has(retrievalEventRevision(event))
           } : undefined,

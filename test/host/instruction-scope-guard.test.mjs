@@ -93,6 +93,22 @@ test('指令文件端点与非预设写端点同防护：非 loopback 403、非 
   }
 })
 
+test('启用一个指令文件不得连带启用共享 YAML 引用的其他文件', async t => {
+  const { instructionPolicyPath } = await import('../../src/host/instructions-policy.ts')
+  const { call } = makeHarness({})
+  const file = instructionPolicyPath()
+  const source = 'files: { a: &shared { name: Demo, enabled: false }, b: *shared }'
+  writeFileSync(file, source)
+  t.after(() => rmSync(file, { force: true }))
+  const { body } = await call(BRIDGE_ENDPOINTS.instructionsPolicy, {})
+  const result = await call(BRIDGE_ENDPOINTS.instructionsPolicy, {
+    policy: { files: { a: { enabled: true } } }, expectedRevision: body.value.revision,
+  })
+  assert.equal(result.status, 400)
+  assert.equal(result.body.code, 'instructions-policy-invalid')
+  assert.equal(readFileSync(file, 'utf8'), source)
+})
+
 test('目录候选与越界符号链接都不进入白名单，也不能被写（T13）', async () => {
   const dirWorkspace = mkdtempSync(join(tmpdir(), 'pt-guard-dir-'))
   mkdirSync(join(dirWorkspace, '.git'), { recursive: true })

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Document, parseDocument, YAMLMap } from 'yaml'
-import { compileRules } from '../engine/rule-spec.ts'
+import { compileRulePlan } from '../engine/rule-spec.ts'
 import { assertCanonicalRuleSource } from './module-slices.ts'
 import { ruleInjections } from './rule-content.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
@@ -85,7 +85,7 @@ function validateCharacterRules(spec: ModuleSpec): void {
     if (isRecord(config.params) && config.params.file !== undefined) throw new Error(`角色配置 ${String(config.id)} 的 params.file 外部文件不受支持`)
     if (config.text !== undefined && typeof config.text !== 'string') throw new Error(`角色配置 ${String(config.id)} 的 text 必须是字符串`)
   }
-  compileRules(spec.rules ?? [])
+  compileRulePlan(spec.rules ?? [])
 }
 
 function validateCharacterSpec(spec: ModuleSpec): void {
@@ -129,9 +129,9 @@ function classify(raw: unknown): ImportKind {
   return 'st-character'
 }
 
-export function prepareImport(files: PackageFile[], choices: Pick<ImportChoices, 'sourceKind' | 'promptOrderCharacterId'>): PreparedImport {
+export function prepareImport(files: PackageFile[], choices: Pick<ImportChoices, 'sourceKind' | 'promptOrderCharacterId'>, definition?: PackageFile): PreparedImport {
   if (files.length === 0) throw new Error('导入文件数量为空或超限')
-  const named = files.filter(file => /^(?:module|preset|converted)\.ya?ml$/i.test(file.path))
+  const named = definition ? [definition] : files.filter(file => /^(?:module|preset|converted)\.ya?ml$/i.test(file.path))
   if (named.length > 1) throw new Error(`存在多个定义候选：${named.map(file => file.path).join('、')}`)
   const topFiles = files.filter(file => !file.path.includes('/'))
   const structured = topFiles.filter(file => /\.(json|ya?ml)$/i.test(file.path))

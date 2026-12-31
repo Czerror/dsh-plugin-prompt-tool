@@ -8,7 +8,7 @@ import { eventLimit } from '../actions/runtime-event.ts'
 import { ACTION_KINDS, actionExecutionPoint, prepareAction, validateActionOptions } from '../actions/index.ts'
 import { ACTION_FIELDS } from '../actions/catalog.ts'
 import { FACT_PREDICATE_SUBJECTS, channelFactSubjects, channelTextSubjects } from '../conditions/index.ts'
-import { INJECT_CONFIG_FIELDS, INJECTION_CHANNELS, assertLlmCallPatch } from '../schema.ts'
+import { INJECT_CONFIG_FIELDS, INJECTION_CHANNELS } from '../schema.ts'
 import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
 import { WATERFALL_POSITIONS } from '../trigger.ts'
@@ -163,11 +163,6 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     normalizeActionGates(action, execution)
     validateConfig(`rule ${spec.id}: action ${action.id}`, action, ACTION_FIELDS[action.kind]!)
     if (retiredPersonaInstructions) Object.defineProperty(action, 'retiredFields', { value: ['instructionsMaxBytes'], enumerable: true })
-    if (action.kind === 'request-params') {
-      for (const field of ['patch', 'unset']) {
-        if (record(action[field])) assertLlmCallPatch(action[field], `action ${action.id}.${field}`)
-      }
-    }
     if (action.kind === 'inject-text') {
       if (action.config!.prepend !== undefined) throw new TypeError(`rule ${spec.id}: action ${action.id}: ${PREPEND_RETIRED}`)
       validateConfig(`rule ${spec.id}: action ${action.id} config`, action.config, INJECT_CONFIG_FIELDS)

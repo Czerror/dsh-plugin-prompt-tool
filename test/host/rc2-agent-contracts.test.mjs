@@ -686,6 +686,8 @@ test('连续记录沿真实消息和工具执行，重放不增原文，旧历�
       assert.match(body, /模块全量快照[\s\S]*moduleId.*alice/, '放不下逐项撤销时标明本模块全量状态')
       assert.ok(Buffer.byteLength(body) <= 4096)
       assert.doesNotMatch(body, /OVER BUDGET MARK|PREVIOUS MARK/)
+      writeFileSync(skeleton, 'B'.repeat(4096 - fixedBytes - 120))
+      assert.match((await deliveryService.renderChanges('alice', fresh.agent, signal)).text, /OVER BUDGET MARK/, '最后一项能放下时不为省略说明留位')
     } finally {
       writeFileSync(join(dir, 'data', 'SELF.src.md'), skeletonBeforeBudget)
       await variables.edit(dir, fresh.agent.session.id, { changes: { 'soul.mark': null }, expectedRevision: variables.read(dir, fresh.agent.session.id).revision }, { signal })

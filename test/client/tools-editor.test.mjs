@@ -361,12 +361,13 @@ test('已删除能力的发布失败可从共享工作台重试，无需再次�
 })
 
 test('排队的参数只提交已确认字段，覆盖导入识别排队写入和后续草稿', async context => {
-  const id = await editorBridge(context)
+  const id = await editorBridge(context, { ids: ['example', 'other'] })
   const owner = createPromptToolStore({ isConnected: () => false }, t)
   context.after(owner.dispose)
   await owner.getSnapshot().openWorkspace()
   const store = owner.getSnapshot()
   context.after(store.openParams(id))
+  context.after(store.openParams('other'))
   await new Promise(resolve => setImmediate(resolve))
   const gate = Promise.withResolvers()
   void store.enqueueRuleTask(() => gate.promise)
@@ -386,6 +387,10 @@ test('排队的参数只提交已确认字段，覆盖导入识别排队写入�
   store.setModuleParam(id, 'gitBashExecutable', 'complete')
   await store.persistParamOverrides(id, 'gitBashExecutable')
   assert.equal(poolDirty(store.editorDrafts, id), false)
+  assert.ok(owner.getSnapshot().meta.modules.find(module => module.id === id).declares.includes('layerSettings'))
+  store.setModuleParam('other', 'gitBashEnabled', false)
+  await store.persistParamOverrides('other', 'gitBashEnabled')
+  assert.deepEqual((await bridgeCall(t, 'paramOverrides', {}, 'other')).value.overrides, { gitBashEnabled: false })
 })
 
 test('移除保留限制须解除依赖，空保留名单仍限权，移除后继续执行排除名单', () => {
@@ -653,6 +658,10 @@ test('工具保存冲突先重读并保留本地，确认采用磁盘版本后�
   editor.applyPatch(0, { description: 'updated' })
   assert.equal((await editor.save()).ok, true)
   assert.deepEqual((await request()).value.customTools, [{ ...other, description: 'updated' }])
+  editor.add(0)
+  editor.add(0)
+  assert.ok((await editor.save()).ok, draft.saveError)
+  assert.equal((await request()).value.customTools.length, 3)
 })
 
 test('tools owner：保存与发布重试跨视图完成，读取与模板不抢提交序号', async () => {

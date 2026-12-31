@@ -9,10 +9,7 @@ import { pnpmInvocation } from './pnpm.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const runDir = mkdtempSync(join(tmpdir(), 'pt-test-run-'))
-const forward = process.argv.slice(2)
-  .filter((arg) => arg !== '--')
-  .flatMap((arg) => arg.split(/[,\s]+/))
-  .filter((arg) => arg.length > 0)
+const forward = process.argv.slice(2).filter(arg => arg !== '--')
 const VALUE_FLAGS = new Set([
   '--test-name-pattern', '--test-skip-pattern', '--test-reporter', '--test-reporter-destination',
   '--test-concurrency', '--test-timeout', '--test-shard', '--import', '--loader', '--require',
