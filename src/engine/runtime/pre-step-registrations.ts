@@ -34,30 +34,20 @@ export function preStepRegistrations(ctx: Context, options: MountRuleSourcesOpti
   let active = true
   const memo = new Map<string, Set<string>>()
   let releaseMemo: (() => void) | undefined, releaseFallback: (() => void) | undefined
+  let stopWatching: (() => void) | undefined
   const register = (coordinator: Coordinator, source: PreStepSource) => {
     if (coordinator.promotion === undefined) throw new TypeError('prompt-tool: pre-step coordinator v2 must expose a promotion owner')
     return coordinator.registerPreset(source.sourceId, { ...source, promotion: coordinator.promotion }) ?? (() => {})
   }
-  const stopMemo = () => {
+  const stopFallback = () => {
     releaseMemo?.()
-    releaseMemo = undefined
+    releaseFallback?.()
+    releaseMemo = releaseFallback = undefined
     memo.clear()
-  }
-  const syncCoordinator = () => {
-    const coordinator = coordinatorOf()
-    if (coordinator === registeredCoordinator) return coordinator
-    for (const release of registrations.values()) release()
-    registrations.clear()
-    if (coordinator) {
-      stopMemo()
-      for (const source of standalone.values()) registrations.set(source.sourceId, register(coordinator, source))
-    }
-    registeredCoordinator = coordinator
-    return coordinator
   }
   const ensureFallback = () => {
     releaseFallback ??= ctx.on('agent/pre-step', async (payload, next) => {
-      if (!standalone.size || syncCoordinator()) return next()
+      if (!standalone.size) return next()
       releaseMemo ??= ctx.on('session/event', (session, event) => confirmDelivered(memo, session, event))
       const sources = [...standalone.values()]
       const decision = await next()
@@ -65,21 +55,37 @@ export function preStepRegistrations(ctx: Context, options: MountRuleSourcesOpti
       return runPreStepBatch({ sources, ctx, payload, agent: payload?.agent, decision, memo, warnOnce })
     }, { prepend: true })
   }
+  const syncCoordinator = () => {
+    const coordinator = coordinatorOf()
+    if (coordinator !== registeredCoordinator) {
+      for (const release of registrations.values()) release()
+      registrations.clear()
+      if (coordinator) {
+        stopFallback()
+        for (const source of standalone.values()) registrations.set(source.sourceId, register(coordinator, source))
+      }
+      registeredCoordinator = coordinator
+    }
+    if (!coordinator) ensureFallback()
+    return coordinator
+  }
   const releaseUnused = () => {
     if (standalone.size > 0) return
-    stopMemo()
-    releaseFallback?.()
-    releaseFallback = undefined
+    stopWatching?.()
+    stopWatching = undefined
+    stopFallback()
   }
 
   return {
     pool,
     registerPreStep(moduleId: string, configs: PreStepConfigLike[], ruleActions: PreStepAction[]) {
-      ensureFallback()
       const sourceId = moduleSourceId(moduleId)
       const source = createPreStepSource({
         sourceId, ctx, configs, ruleActions, promotion,
         onOutcome: options.onOutcome && (event => options.onOutcome!({ moduleId, ...event })),
+      })
+      stopWatching ??= ctx.on('internal/service', name => {
+        if (name === PRE_STEP_COORDINATOR_SERVICE) syncCoordinator()
       })
       const coordinator = syncCoordinator()
       if (coordinator !== undefined) {

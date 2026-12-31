@@ -77,6 +77,27 @@ test('统一规则：条件注入复用批处理，未命中不占去重，多�
   dispose()
 })
 
+test('协调器迟到时首步仍投递一次，步内替换从下一步生效', async t => {
+  const { ctx, agent, runtime } = await startRuleAgent(t)
+  const publish = text => runtime.replace([{ moduleId: 'example', rules: compileRules([
+    { id: 'hi', then: [textAction('hello', text, { position: 'after-all', dedupe: 'batch' })] },
+  ]) }])
+  const run = async change => {
+    const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [] }, () => {
+      change?.()
+      return { kind: 'enter', messages: [] }
+    })
+    return result.messages.flatMap(message => message.content.map(block => block.text))
+  }
+  publish('first')
+  assert.deepEqual(await run(), ['first'])
+  installPreStepCoordinator(ctx)
+  assert.deepEqual(await run(() => publish('second')), ['first'])
+  assert.deepEqual(await run(), ['second'])
+  runtime.replace([])
+  assert.deepEqual(await run(), [])
+})
+
 test('协调器接收最外层指令策略和自定义 ID，独立动作释放后停止判定', async t => {
   const { ctx, agent } = await startRuleAgent(t)
   const coordinator = installPreStepCoordinator(ctx)
