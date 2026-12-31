@@ -214,7 +214,7 @@ function ActionFields(props: {
       ? <><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...context} label={t('rules.rawAction')} shape="object" value={action} fieldKey={fieldKey}
         onChange={next => props.onChange(asTriggerRecord(next) as unknown as RuleAction)} /></>
       : <>
-        {(action.kind === 'request-finish' || action.kind === 'tool-settled' || action.kind === 'ptc-dispatch-log') && <p role="note">{t(`triggers.hint.${action.kind}`)}</p>}
+        {(action.kind === 'request-finish-inject' || action.kind === 'tool-settled-inject' || action.kind === 'ptc-dispatch-log-replace') && <p role="note">{t(`triggers.hint.${action.kind}`)}</p>}
         {continuous && action.maxPerTurn !== undefined && <p role="note">{t('rules.continuousPolicy')}</p>}
         {host && <FormField label={t('triggers.label.capability')}><MenuSelect compact ariaLabel={t('triggers.label.capability')}
           value={typeof action.capability === 'string' ? action.capability : JSON.stringify(action.capability) ?? ''}

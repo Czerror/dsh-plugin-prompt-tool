@@ -1,8 +1,8 @@
 import { Children, useState, type ReactNode } from 'react'
-import { MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
+import { isEventInjection, isRuntimeEvent, MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import { ActivityConditionFields } from './ActivityFields.tsx'
-import { conditionFields, injectionStrategies, isRuntimeEvent } from '../../data/rule-execution-point.ts'
+import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
 import { cleared, type FieldDraft } from '../../data/workspace-drafts.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import type { EngineMeta } from '../../prompt-tool-types.ts'
@@ -68,7 +68,6 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
   const event = isRuntimeEvent(props.value.kind)
   const fields = { ...(event ? { text: '', maxPerTurn: undefined } : props.defaults), ...props.value }
-  if (event) delete fields.action
   if (endActions) fields.params ??= {}
   const values = Object.entries(fields).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
@@ -174,7 +173,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
       const targetHint = inputTarget ? t('triggers.hint.assistedInputTarget', { max: MAX_ASSISTED_INPUT_TARGET }) : undefined
-      const hint = turnLimit && props.value.action === 'inject' ? t('triggers.hint.injectLimit')
+      const hint = turnLimit && isEventInjection(props.value.kind) ? t('triggers.hint.injectLimit')
         : readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : targetHint
       return <FormField key={key} className={row} label={label} hint={inputTarget && draft?.error ? undefined : hint} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}>
         <TextInput aria-label={label} inputMode="decimal" readOnly={props.disabled} value={draft?.text ?? String(value ?? '')} onChange={event => {

@@ -141,12 +141,12 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
     assert.deepEqual(action, { id: `hook-${index}`, kind: 'host-control', capability, value })
     return action
   })
-  const events = ['request-finish', 'tool-settled', 'ptc-dispatch-log', 'ptc-state-lost'].map(kind => {
+  const events = ['request-finish-inject', 'tool-settled-inject', 'ptc-dispatch-log-replace', 'ptc-state-lost-inject'].map(kind => {
     const entry = agent.actions.find(item => item.kind === kind)
     const action = actionDraft(entry, kind, {}, agent)
     assert.equal(entry.options.action, undefined)
-    assert.equal(action.action, kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject')
-    assert.equal(action.text, '')
+    assert.ok(!entry.fields.includes('action'))
+    assert.deepEqual(action, { id: kind, kind, text: '' })
     return { ...action, text: kind, maxPerTurn: 2 }
   })
   const all = ['admitting', 'autoReview'].map(kind => agent.predicates.find(item => item.kind === kind).example)

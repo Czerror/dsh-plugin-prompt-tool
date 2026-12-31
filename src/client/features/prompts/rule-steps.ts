@@ -1,4 +1,4 @@
-import { soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
+import { isRuntimeEvent, soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
 import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { hostCapabilityLabel, permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
@@ -113,7 +113,7 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
   if (action.kind === 'host-control') return hostCapabilityLabel(t, action.capability)
-  if (action.action === 'inject' || action.action === 'replace-log') return triggerOptionLabel(t, action.action)
+  if (isRuntimeEvent(action.kind) && typeof action.text === 'string') return textLead(action.text)
   if ((action.kind === 'auxiliary-dispatch' || action.kind === 'auxiliary-prompt') && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')

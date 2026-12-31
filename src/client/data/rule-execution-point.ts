@@ -1,16 +1,12 @@
 import type { EngineMeta } from '../prompt-tool-types.ts'
 import { eventExecution, injectionExecution, type RuleExecutionPoint } from '../../engine/compile/execution-point.ts'
-import type { RuleAction, RuleDefinition, RuleEditorMeta } from '../../shared/rules.ts'
+import { isRuntimeEvent, type RuleAction, type RuleDefinition, type RuleEditorMeta } from '../../shared/rules.ts'
 
 export function ruleExecutionPoint(action: RuleAction, rule: RuleDefinition, meta: RuleEditorMeta): RuleExecutionPoint | undefined {
   const entry = meta.actions.find(candidate => candidate.kind === action.kind)
   if (!entry) return undefined
   if (action.kind !== 'inject-text') return eventExecution(entry, entry.possibleStages ?? entry.stages ?? ['event'], action)
   return injectionExecution(action.config, rule.layer, meta.injectionPoints ?? {})
-}
-
-export function isRuntimeEvent(kind: unknown) {
-  return kind === 'request-finish' || kind === 'tool-settled' || kind === 'ptc-state-lost' || kind === 'ptc-dispatch-log'
 }
 
 export function actionDraft(entry: RuleEditorMeta['actions'][number], id: string, rule: RuleDefinition, meta: RuleEditorMeta): RuleAction {

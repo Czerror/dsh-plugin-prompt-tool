@@ -7,6 +7,14 @@ export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } 
 export const MAX_ASSISTED_INPUT_TARGET = 32768
 export const SOUL_READ_LEVELS = ['none', 'global'] as const
 
+export function isEventInjection(kind: unknown) {
+  return kind === 'request-finish-inject' || kind === 'tool-settled-inject' || kind === 'ptc-state-lost-inject'
+}
+
+export function isRuntimeEvent(kind: unknown) {
+  return isEventInjection(kind) || kind === 'ptc-dispatch-log-replace'
+}
+
 export function soulPermissionValue(action: Record<string, unknown>, field: string) {
   const value = action[field]
   if ((field === 'memory' || field === 'evidence') && value === 'delegated') return 'none'

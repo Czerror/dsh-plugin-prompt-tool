@@ -103,7 +103,16 @@ Soul 在 SELF 规则中提供默认人设。初始化只补齐 `data/AGENTS.md`�
 
 日常编辑只更新 [具名规则](adr/architecture.md#具名规则文件与恢复)。升级插件不会覆盖已有用户副本。旧格式被拒时，重新导入原始来源或按报错转换旧字段，手工重建人设规则。遇到旧记忆或角色来源标记，先备份并将私有记忆拆入 `memory.md`，不要只删标记就分享。
 
-**运行事件不再支持仅观察。** 升级前请移除 `request-finish`、`tool-settled`、`ptc-state-lost`、`ptc-dispatch-log` 中设置了 `action: observe` 或省略 `action` 的动作，停用的规则也会校验。若移除后顶层 `then` 为空，请删除不再使用的规则，或改写规则以保留仍需执行的分支。原有显式注入和日志替换配置无需改动。
+**四种运行事件已改名，不再接受 `action` 字段。** 原来明确执行注入或替换的动作，升级前按下表修改 `kind` 并删除 `action`。
+
+| 旧 `kind` | 新 `kind` |
+|---|---|
+| `request-finish` | `request-finish-inject` |
+| `tool-settled` | `tool-settled-inject` |
+| `ptc-state-lost` | `ptc-state-lost-inject` |
+| `ptc-dispatch-log` | `ptc-dispatch-log-replace` |
+
+旧版 `action: observe` 或省略 `action` 表示仅观察，请移除这些动作，不要改成会执行的新动作。停用规则仍会校验。若顶层 `then` 变空，请删除无用规则或改写仍需保留的分支。
 
 **旧版 Soul 升级前先检查模板。** 如果以下规则仍依赖插件包内的模板，更新后会因文件缺失而加载失败。先备份模块，再对照[新版定义](../modules/soul/module.yml)，把 `soul-core`、`soul-core-sub`、`soul-layers`、`soul-echo`、`soul-vital` 和 `soul-ledger` 各自的 `config.templateFile` 换成对应的 `config.text`。合并自定义正文，保留触发条件，核对后同步更新恢复用的 `module.yml`。
 
