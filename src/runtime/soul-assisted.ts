@@ -395,14 +395,14 @@ export function createSoulAssisted(ctx: Context, knowledge: () => SoulKnowledgeO
           if (selected.some(row => !available.has(row.source) || !remaining.has(row.ref))) throw new Error(failure)
         })
         valid()
+        setState('generating')
+        valid()
         failure = '辅助模型提示词规则已变化，未发送本批材料。'
         if (auxiliaryPrompt(agent, id, SOUL_ORGANIZE_TASK).signal !== prompt.signal) { abort(failure); return }
         const timer = setTimeout(() => { fault = '辅助整理达到单次时限'; abort(fault) }, jobLimits.timeoutMs)
         timer.unref(); releases.push(() => clearTimeout(timer))
         failure = '辅助模型调用未完成，原因未知。'
         started = performance.now()
-        setState('generating')
-        valid()
         let candidate = '', finish: FinishReason | undefined
         for await (const chunk of call.stream({ ...call.config, sessionId: agent.session.id, purpose: SOUL_ORGANIZE_TASK, system: prompt.text, messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], signal })) {
           signal.throwIfAborted()

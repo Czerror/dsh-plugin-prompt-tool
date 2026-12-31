@@ -18,6 +18,7 @@ type SoulSelfTemplate = (source: string) => string
 
 export interface SoulSelfParts {
   identity: string
+  baselineIdentity: string
   learning: Array<{ id: string; text: string }>
   facts: Array<{ id: string; text: string }>
 }
@@ -28,7 +29,9 @@ function selfIdentity(moduleDir: string, agent: SoulSelfAgent, template?: SoulSe
   const identity = template?.(source) ?? source
   if (!identity.trim()) throw new Error('SELF 缺少固定人设：请填写规则的注入内容或补全 data/SELF.src.md')
   const audience = (agent.session.header?.delegationDepth ?? 0) > 0 ? '子代理' : '主会话'
-  return seal(identity) + seal(`\n## 当前运行身份\n- 来源模块 moduleId：${basename(moduleDir)}\n- 受众：${audience}\n`)
+  const body = seal(identity)
+  const scope = seal(`\n- 来源模块 moduleId：${basename(moduleDir)}\n- 受众：${audience}\n`)
+  return { identity: `${body}\n## 当前运行身份${scope}`, baselineIdentity: `${body}\n## 模块全量快照${scope}` }
 }
 
 export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, budgetBytes: number, learning: SoulSelfParts['learning'], facts: SoulSelfParts['facts'], template?: SoulSelfTemplate): SoulSelfParts {
@@ -38,10 +41,9 @@ export function deriveSoulSelfParts(moduleDir: string, agent: SoulSelfAgent, bud
     ids.add(row.id)
   }
   const contribution = (row: { id: string; text: string }) => `[贡献 ${soulContributionTag(row.id)}] ${seal(row.text)}`
-  const identity = selfIdentity(moduleDir, agent, template)
-  const parts: SoulSelfParts = { identity, learning: [], facts: [] }
+  const parts: SoulSelfParts = { ...selfIdentity(moduleDir, agent, template), learning: [], facts: [] }
   const budget = validateSelfBudget(budgetBytes)
-  let text = identity
+  let text = parts.baselineIdentity
   for (const row of learning) {
     const sealed = contribution(row)
     parts.learning.push({ id: row.id, text: sealed })
@@ -148,7 +150,7 @@ export function refreshSoulSelf(moduleDir: string, index: SoulIndexStatus, optio
 
 export function renderSoulSelf(moduleDir: string, agent: SoulSelfAgent, signal?: AbortSignal, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, _index?: SoulIndexStatus, runtimeLines: readonly string[] = [], template?: SoulSelfTemplate, learning: readonly { text: string; protected: boolean }[] = []): string {
   signal?.throwIfAborted()
-  let text = selfIdentity(moduleDir, agent, template)
+  let text = selfIdentity(moduleDir, agent, template).identity
   const core = learning.filter(row => row.protected)
   if (core.length) text += '\n## 已确认核心与锁定偏好\n' + core.map(row => seal(row.text)).join('\n') + '\n'
   if (Buffer.byteLength(text) > validateSelfBudget(budgetBytes)) throw new Error('SELF 动态上下文超预算')

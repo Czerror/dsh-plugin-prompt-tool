@@ -74,20 +74,23 @@ export function createSoulDelivery() {
 }
 
 export function proposeSoulDelivery(parts: SoulSelfParts, previous: Delivery | undefined, audience: string, budget: number) {
-  const entries = [['identity', parts.identity], ...parts.learning.map(row => [row.id, row.text]), ...parts.facts.map(row => [row.id, row.text])] as Array<[string, string]>
-  const current = Object.fromEntries(entries.map(([key, text]) => [key, digest(text)]))
+  const contributions = [...parts.learning, ...parts.facts]
+  const entries = [{ id: 'identity', text: parts.identity }, ...contributions]
+  const current = Object.fromEntries(entries.map(({ id, text }) => [id, digest(text)]))
   const summary = summarize(current)
   if (previous?.digest === summary) return null
-  let form: 'baseline' | 'update' = previous ? 'update' : 'baseline'
-  const changes = entries.filter(([key]) => previous?.parts[key] !== current[key]).map(([, text]) => text)
-  for (const key of Object.keys(previous?.parts ?? {})) {
-    if (key !== 'pressure:warning' && !(key in current)) changes.push(`[贡献 ${soulContributionTag(key)}] 已失效。`)
+  const changes = entries.filter(({ id }) => previous?.parts[id] !== current[id]).map(row => row.text)
+  const removed = Object.keys(previous?.parts ?? {}).filter(id => id !== 'pressure:warning' && !(id in current))
+  if (!changes.length && !removed.length) return null
+  const expired = removed.filter(id => id !== 'omission:budget').map(id => `[贡献 ${soulContributionTag(id)}] 已失效。`)
+  const delta = previous ? [...changes, ...expired].join('\n') : ''
+  const update = previous && !('omission:budget' in previous.parts) && !('omission:budget' in current) && Buffer.byteLength(delta) <= budget
+  let text = delta
+  if (!update) {
+    const snapshot = [parts.baselineIdentity, ...contributions.map(row => row.text)].join('\n')
+    text = [snapshot, ...expired].join('\n')
+    if (Buffer.byteLength(text) > budget) text = snapshot
   }
-  if (!changes.length) return null
-  let text = changes.join('\n')
-  if (previous && ('omission:budget' in previous.parts || 'omission:budget' in current || Buffer.byteLength(text) > budget)) {
-    form = 'baseline'
-    text = entries.map(([, text]) => text).join('\n')
-  }
-  return { text, source: { soulDelivery: { version: 1 as const, audience, form, digest: summary, parts: current, textDigest: digest(text), ...(form === 'update' ? { previous: previous!.digest } : {}) } } }
+  const chain = update ? { form: 'update' as const, previous: previous.digest } : { form: 'baseline' as const }
+  return { text, source: { soulDelivery: { version: 1 as const, audience, ...chain, digest: summary, parts: current, textDigest: digest(text) } } }
 }
