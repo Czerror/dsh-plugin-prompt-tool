@@ -11,7 +11,7 @@ interface Material {
   secondaryKeys: string[]
   match?: ReturnType<ReturnType<typeof createAnchorMatcher>['scan']>
 }
-interface EntryState { generation: string; roll: number; last?: number }
+interface EntryState { generation: string; roll: number; groupRoll?: number; last?: number }
 type Selection = Set<PromptConfig> & {
   commit?(config: PromptConfig): void
   reserve?(config: PromptConfig, text: string): boolean
@@ -26,16 +26,26 @@ import { isConversationMessage } from './condition-facts.ts'
 import { isSuccessfulCompactionEnd } from './compaction-epoch.ts'
 
 export function conversationMessages(session: unknown, pending: readonly PromptMessage[] = []) {
-  return collectMessages(currentEvents(session), pending)
+  return collectMessages(currentEvents(session), pending).map(describeMessage)
+}
+
+interface ConversationEntry { message: PromptMessage; role: string; text?: string }
+
+function textOf(entry: ConversationEntry) {
+  return entry.text ??= conversationText(entry.message.content)
+}
+
+function describeMessage(entry: ConversationEntry): { id: unknown; role: string; text: string } {
+  return { id: entry.message.id, role: entry.role, text: textOf(entry) }
 }
 
 function collectMessages(events: ReturnType<typeof currentEvents>, pending: readonly PromptMessage[]) {
-  const result: {id: unknown; role: string; text: string}[] = [], ids = new Set<unknown>()
+  const result: ConversationEntry[] = [], ids = new Set<string>()
   const add = (message: PromptMessage, role: string) => {
     if (!message || !['user', 'assistant'].includes(role) || !isConversationMessage(message, role)) return
     if (message.id && ids.has(message.id)) return
     if (message.id) ids.add(message.id)
-    result.push({ id: message.id, role, text: conversationText(message.content) })
+    result.push({ message, role })
   }
   const seenSeq = new Set<number>()
   for (const event of events) {
@@ -53,7 +63,6 @@ const sessions = new WeakMap<object, WeakMap<PromptConfig, EntryState>>()
 const boundaries = new WeakMap<object, number>()
 const matchers = new WeakMap<PromptParams, {signature: string; matcher: ReturnType<typeof createAnchorMatcher>}>()
 const lastRuns = new WeakMap<object, ContextActivationDiagnosticsSnapshot>()
-const count = (value: unknown, fallback = 0) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? Math.min(value, 1000) : fallback
 
 export const DIAGNOSTIC_LIMIT = 200
 
@@ -97,7 +106,8 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
     sessions.set(session, state)
     boundaries.set(session, boundary)
   }
-  const generation = JSON.stringify([chat.length, chat.at(-1)])
+  const latest = chat.at(-1)
+  const generation = JSON.stringify([chat.length, latest && describeMessage(latest)])
   const selected: Selection = new Set(), failed = new Set<Entry>(), occupied = new Set<string>()
   const stickyEntries = new Set<Entry>(), candidates: Entry[] = []
   const updates = new Map<PromptConfig, EntryState>()
@@ -165,8 +175,8 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       let material = scanCache.get(config)
       if (material !== undefined) return material
       const history = activation.scan === 'history'
-      const depth = count(activation.scanDepth, history ? 2 : batch.length)
-      const parts = depth === 0 ? [] : (history ? chat : batch).slice(-depth).reverse().map(message => message.text)
+      const depth = activation.scanDepth ?? (history ? 2 : batch.length)
+      const parts = depth === 0 ? [] : (history ? chat : batch).slice(-depth).reverse().map(textOf)
       const render = (text: string, source: string) => !text.includes('{{') ? text : evaluateTemplate(text, { ...variablesOf(config), session, sourceId: `${config.sourceModuleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
       for (const key of activation.scanVariables ?? []) {
         const variables = variablesOf(config)
@@ -197,11 +207,12 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       if (selected.has(config) || failed.has(config)) continue
       const p = config.params, activation = p.activation
       const previous = state.get(config)
-      const sticky = previous?.last !== undefined && count(activation.sticky) > 0 && chat.length < previous.last + count(activation.sticky)
+      const { sticky: duration = 0, delay = 0, cooldown = 0 } = activation
+      const sticky = previous?.last !== undefined && duration > 0 && chat.length < previous.last + duration
       if (sticky) { stickyEntries.add(config); note(config, 'candidate', 'sticky') }
-      if (chat.length < count(activation.delay)) { note(config, 'excluded', 'delay', { delay: count(activation.delay), messages: chat.length }); continue }
-      if (!sticky && previous?.last !== undefined && count(activation.cooldown) > 0 && chat.length > previous.last
-        && chat.length < previous.last + count(activation.sticky) + count(activation.cooldown)) { note(config, 'excluded', 'cooldown'); continue }
+      if (chat.length < delay) { note(config, 'excluded', 'delay', { delay, messages: chat.length }); continue }
+      if (!sticky && previous?.last !== undefined && cooldown > 0 && chat.length > previous.last
+        && chat.length < previous.last + duration + cooldown) { note(config, 'excluded', 'cooldown'); continue }
       const delayUntil = activation.delayUntilRecursion
       if (!sticky && delayUntil && (pass === 0 || Number(delayUntil) > delayLevel)) {
         note(config, 'excluded', 'delay-until-recursion', { delayUntilRecursion: delayUntil, level: delayLevel, pass })
@@ -234,8 +245,9 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       }
       if (!active) continue
       const probability = typeof activation.probability === 'number' && Number.isFinite(activation.probability) ? Math.max(0, Math.min(100, activation.probability)) : 100
-      const roll = previous?.generation === generation ? previous.roll : Math.random() * 100
-      state.set(config, { ...previous, generation, roll })
+      const current = previous?.generation === generation ? previous : { generation, roll: Math.random() * 100, last: previous?.last }
+      state.set(config, current)
+      const { roll } = current
       if (!sticky && activation.useProbability !== false && (probability <= 0 || roll >= probability)) {
         note(config, 'rejected', 'probability', { probability, roll })
         failed.add(config)
@@ -283,8 +295,9 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       const available = overriding.length ? overriding : remaining
       const weight = (config: Entry) => typeof config.params.activation.groupWeight === 'number' ? Math.max(0, config.params.activation.groupWeight) : 100
       let choice = available[0]!
-      if (!overriding.length) {
-        let roll = (state.get(choice)!.roll / 100) * available.reduce((sum, config) => sum + weight(config), 0)
+      if (!overriding.length && available.length > 1) {
+        const groupRoll = state.get(choice)!.groupRoll ??= Math.random()
+        let roll = groupRoll * available.reduce((sum, config) => sum + weight(config), 0)
         for (const config of available) { roll -= weight(config); if (roll < 0) { choice = config; break } }
       }
       selected.add(choice)
@@ -320,7 +333,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
         }
       }
       const previous = state.get(config)!
-      if (previous.last === undefined || chat.length >= previous.last + count(config.params.activation.sticky)) updates.set(config, { ...previous, last: chat.length })
+      if (previous.last === undefined || chat.length >= previous.last + (config.params.activation.sticky ?? 0)) updates.set(config, { ...previous, last: chat.length })
     }
     if (recursiveText.length > previousLength) continue
     if (!delayLevels.length) break

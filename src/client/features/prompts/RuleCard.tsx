@@ -376,7 +376,7 @@ export function RuleCard(props: {
           <div className={css.headerFields}>
             <div className={css.exclusiveRow}>
               <span>{t('rules.exclusive')}</span>
-              <Switch label={t('rules.exclusive')} checked={rule.exclusive === true} disabled={disabled} onChange={exclusive => { patch({ exclusive }); save() }} />
+              <Switch label={t('rules.exclusive')} checked={rule.exclusive === true} disabled={disabled} onChange={exclusive => patch({ exclusive })} />
             </div>
             <FormField label={t('rules.group')} hint={t('rules.scopeHint')} hintMode="tooltip"><TextInput readOnly={disabled} value={rule.group ?? ''} onChange={event => patch({ group: event.target.value || undefined })} /></FormField>
             <FormField label={t('form.groupScope.label')}><MenuSelect compact ariaLabel={t('form.groupScope.label')} value={rule.groupScope ?? 'module'} disabled={disabled}
@@ -396,7 +396,8 @@ export function RuleCard(props: {
         invalidMessage={t('rules.definitionJson')} shape="object" value={rule} onChange={value => {
         const candidate = asTriggerRecord(value)
         const error = (typeof candidate.id === 'string' ? idIssue(candidate.id) : t('rules.definitionId'))
-          ?? (!Array.isArray(candidate.then) ? t('rules.definitionThen')
+          ?? (candidate.name !== undefined && typeof candidate.name !== 'string' ? t('rules.definitionName')
+          : !Array.isArray(candidate.then) ? t('rules.definitionThen')
           : !candidate.then.every(isValidNode) ? t('rules.definitionNode', { branch: 'then' })
           : !nodeList(candidate.else).every(isValidNode) ? t('rules.definitionNode', { branch: 'else' }) : undefined)
         if (error) {

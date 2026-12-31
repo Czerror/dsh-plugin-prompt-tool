@@ -7,7 +7,6 @@ import { retryTextOf } from '../actions/request-retry.ts'
 import { eventLimit } from '../actions/runtime-event.ts'
 import { ACTION_KINDS, actionExecutionPoint, prepareAction, validateActionOptions } from '../actions/index.ts'
 import { ACTION_FIELDS } from '../actions/catalog.ts'
-import { FACT_PREDICATE_SUBJECTS, channelFactSubjects, channelTextSubjects } from '../conditions/index.ts'
 import { INJECT_CONFIG_FIELDS, INJECTION_CHANNELS } from '../schema.ts'
 import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
@@ -24,31 +23,6 @@ const hasSoulCondition = (node: unknown): boolean => node !== null && typeof nod
   && (Object.hasOwn(node, 'soul') || Object.values(node).some(hasSoulCondition))
 
 const PREPEND_RETIRED = '`prepend` 已取消 — 它是未文档化的注册后门（executor 直读 config.prepend），作用只有「注册到最外层」一档：非 inject-text 动作改用 `waterfallPosition: outermost`；`inject-text` 不接受该字段，没有等价写法'
-
-function conditionSubjects(node: unknown, out: {predicate: string; subject: unknown}[] = []) {
-  if (!record(node)) return out
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'text' && record(value)) out.push({ predicate: 'text', subject: value.subject })
-    else if (Object.hasOwn(FACT_PREDICATE_SUBJECTS, key)) out.push({ predicate: key, subject: FACT_PREDICATE_SUBJECTS[key as keyof typeof FACT_PREDICATE_SUBJECTS] })
-    else if (key === 'not') conditionSubjects(value, out)
-    else if ((key === 'all' || key === 'any' || key === 'notAny') && Array.isArray(value)) {
-      for (const child of value) conditionSubjects(child, out)
-    }
-  }
-  return out
-}
-
-function assertSubject(predicate: string, subject: unknown, allowed: readonly string[], label: string) {
-  if (subject === undefined) {
-    throw new TypeError(`${label}: ${predicate} needs an explicit subject — 省略时判定恒为「缺事实」，规则永不命中`)
-  }
-  if (typeof subject !== 'string' || !allowed.includes(subject)) {
-    throw new TypeError(
-      `${label}: ${predicate} subject ${JSON.stringify(subject)} is unavailable at this execution point`
-      + ` — 本执行点可用 ${allowed.length > 0 ? allowed.join(', ') : '（无）'}；写死条件不会命中`,
-    )
-  }
-}
 
 export function injectionConfigSpec(rule: {id: string; layer?: string}, action: {id: string; kind?: string; config?: unknown}, options: CompileRulesOptions = {}) {
   if (action?.kind !== 'inject-text' || !record(action.config)) throw new TypeError('inject-text config must be an object')
@@ -192,12 +166,6 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
       prepareAction(action.kind === 'request-retry' ? { ...action, templateFile: undefined } : action)
     }
     const actionConditions = conjunction(conditions)
-    const ownConditions = conjunction(conditions.filter(node => node !== ruleNegation))
-    for (const { predicate, subject } of conditionSubjects(ownConditions)) {
-      assertSubject(predicate, subject,
-        predicate === 'text' ? channelTextSubjects(execution.channel) : channelFactSubjects(execution.channel),
-        `rule ${spec.id}: action ${action.id}`)
-    }
     if (actionConditions !== undefined && execution.lifecycle === 'registration') {
       throw new TypeError(`action ${action.id}: registration effects do not support conditional branches`)
     }

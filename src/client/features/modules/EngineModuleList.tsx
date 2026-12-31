@@ -48,7 +48,6 @@ export function ModuleCapabilityCreateMenu(props: {
   t: PromptToolTranslate
   moduleId: string
   layer: string
-  onCreated?: (capabilityId: string) => void
   excludeCapabilities?: readonly string[]
 }): ReactNode {
   const { store, t, moduleId, layer } = props
@@ -68,10 +67,15 @@ export function ModuleCapabilityCreateMenu(props: {
     {hasCommands && <CreateCommands key={moduleId} label={t('modules.addCapability')} trigger={fallbackAnchor}
       items={() => capabilities.map(({ id }) => ({ id, label: capabilityLabel(id, t) }))}
       onSelect={(id) => {
+        const trigger = fallbackAnchor.current
+        const panel = trigger?.closest('[data-layer-settings-content]')
         void store.createModuleCapability(moduleId, id).then((result) => {
           if (!result.ok) return
           setReceipt({ moduleId, publication: result.publication })
-          props.onCreated?.(id)
+          requestAnimationFrame(() => {
+            if (document.activeElement !== document.body && document.activeElement !== trigger) return
+            panel?.querySelector<HTMLElement>(`[data-layer-capability="${id}"], [data-layer-param-group="${id}"]`)?.focus()
+          })
         })
       }} />}
     <PublicationNotice publication={publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}

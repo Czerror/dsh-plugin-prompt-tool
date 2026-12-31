@@ -34,12 +34,13 @@ export interface VariablesDraft {
   inherited?: ModuleVariablesSnapshot['global']
   loading: boolean
   saving: number
+  conflict: boolean
   error: string
   latest: number
 }
 
 export function createVariablesDraft(scope: ModuleVariableScope): VariablesDraft {
-  return { scope, rows: [], variableGroup: '', savedRows: new Map(), enabled: true, loading: false, saving: 0, error: '', latest: 0 }
+  return { scope, rows: [], variableGroup: '', savedRows: new Map(), enabled: true, loading: false, saving: 0, conflict: false, error: '', latest: 0 }
 }
 
 export const emptyModuleVariables = (): VariablesBaseline => ({ scope: 'module', variables: {}, enabled: true, revisions: {} })
@@ -80,6 +81,7 @@ export interface ModuleVariablesView {
   issues: ReturnType<typeof variableValues>['issues']
   values: Record<string, string>
   saving: boolean
+  conflict: boolean
   changed: boolean
   inherited: Record<string, string>
   enabled: boolean
@@ -107,19 +109,21 @@ const indexRows = (rows: VariableRow[]) => new Map(rows.map(row => [row.id, row]
 
 type Request = (body: BridgeRequestMap['moduleVariables']) => Promise<BridgeResult<BridgeValueMap['moduleVariables']>>
 
-export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request, t: PromptToolTranslate): Promise<void> {
+export async function readVariablesDraft(moduleId: string, draft: VariablesDraft, request: Request, t: PromptToolTranslate, discard = false): Promise<void> {
   const sequence = beginLatest(draft)
+  const { rows, enabled, variableGroup } = draft
   draft.loading = true
   try {
     const result = await request({ scope: draft.scope, expectedModuleId: moduleId })
     if (!isLatest(draft, sequence)) return
-    if (!result.ok && result.code === MODULE_NOT_DECLARED && draft.scope === 'module' && !draft.baseline) {
-      draft.baseline = emptyModuleVariables()
-      draft.error = ''
+    if (discard && (draft.rows !== rows || draft.enabled !== enabled || draft.variableGroup !== variableGroup)) return
+    const previous = discard ? undefined : draft.baseline
+    if (!result.ok && result.code === MODULE_NOT_DECLARED && draft.scope === 'module' && !previous) {
+      Object.assign(draft, createVariablesDraft('module'), { latest: sequence, baseline: emptyModuleVariables(), inherited: undefined })
       return
     }
     if (!result.ok) throw new Error(result.message ?? result.code ?? t('variables.readFailed'))
-    const previous = draft.baseline, next = result.value
+    const next = result.value
     const retainValues = previous !== undefined && rowsDirty(draft, draft.rows)
     const retainEnabled = previous !== undefined && draft.enabled !== previous.enabled && draft.enabled !== next.enabled
     const retainGroup = previous !== undefined && draft.variableGroup !== (previous.variableGroup ?? '')
@@ -137,9 +141,10 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
       revisions: { ...next.revisions,
         [draft.scope]: retainValues ? previous.revisions[draft.scope] : next.revisions[draft.scope],
         settings: retainEnabled || retainGroup ? previous.revisions.settings ?? next.revisions.settings : next.revisions.settings },
-      ...(previous?.publicationPending ? { publicationPending: true, publicationError: previous.publicationError } : {}),
+      ...(draft.baseline?.publicationPending ? { publicationPending: true, publicationError: draft.baseline.publicationError } : {}),
     }
     draft.inherited = next.global
+    draft.conflict = false
     draft.error = ''
   } catch (error) {
     if (isLatest(draft, sequence)) draft.error = error instanceof Error ? error.message : String(error)

@@ -18,6 +18,7 @@ import { createToolPredicate } from './tool.ts'
 import { withAvailableInput } from './availability.ts'
 import { composite } from './composite.ts'
 import { COMPOSITE_OPERATORS } from '../anchor-match.ts'
+import { SUBJECT_FIELDS } from '../condition-facts.ts'
 export * from './text.ts'
 export * from './phase.ts'
 export * from './source.ts'
@@ -86,7 +87,12 @@ function createPredicate(kind: string, options: Fields, context: ConditionContex
 }
 
 export function compileConditionTree(trees: Parameters<typeof conditionTree>[0]) {
-  return conditionTree(trees, CONDITIONS, COMPOSITE_OPERATORS, (kind, options) => createPredicate(kind, options, {}))
+  return conditionTree(trees, CONDITIONS, COMPOSITE_OPERATORS, (kind, options, action) => {
+    if (action && kind === 'text' && (typeof options.subject !== 'string' || !Object.hasOwn(SUBJECT_FIELDS, options.subject))) {
+      throw new TypeError(`text.subject must be one of ${Object.keys(SUBJECT_FIELDS).join(', ')}`)
+    }
+    createPredicate(kind, options, {})
+  })
 }
 
 export function bindConditions(tree: ConditionPlan, context: ConditionContext = {}) {

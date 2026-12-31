@@ -55,25 +55,28 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
   }
 
   const outdated = new WeakSet<VariablesDraft>()
-  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope, verify = false): Promise<void> => {
+  const refreshVariables = async (moduleId: string, scope: ModuleVariableScope, mode?: 'verify' | 'discard'): Promise<void> => {
     const draft = variablesDraftFor(moduleId, scope)
-    if (!verify && scope === 'module' && !sectionDeclared(moduleId, ...VARIABLE_SECTIONS)) {
+    const discard = mode === 'discard'
+    if (draft.conflict !== discard) return
+    if (!mode && scope === 'module' && !sectionDeclared(moduleId, ...VARIABLE_SECTIONS)) {
       draft.baseline ??= emptyModuleVariables()
       invalidate()
       return
     }
     outdated.delete(draft)
-    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
+    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall(t, 'moduleVariables', body, moduleId), t, discard)
     invalidate()
     await pending
     invalidate()
-    if (scopeOf(moduleId) === scope && draft.error) showNotice('error', draft.error)
+    if (scopeOf(moduleId) === scope && draft.error) showNotice('error', draft.error, draft)
+    else if (discard && !draft.conflict && wasFailed(draft)) showNotice('ok', '')
   }
   const reloadModuleVariables = async (moduleId: string): Promise<void> => {
     const draft = editorDrafts.variables.get(`${moduleId}:module`)
     if (!draft || draft.baseline?.publicationPending || variablesDirty(draft)) return
     Object.assign(draft, createVariablesDraft('module'), { latest: draft.latest, baseline: undefined, inherited: undefined })
-    await refreshVariables(moduleId, 'module', true)
+    await refreshVariables(moduleId, 'module', 'verify')
   }
   const openModuleVariables: VariablesPort['openModuleVariables'] = (moduleId, scope) => {
     const draft = variablesDraftFor(moduleId, scope)
@@ -118,7 +121,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
     invalidate()
     return enqueue(async () => {
       try {
-        if (latest !== draft.latest) return false
+        if (latest !== draft.latest || draft.conflict) return false
         const baseline = draft.baseline
         await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled,
           body => bridgeCall(t, 'moduleVariables', body, moduleId), t, editorDrafts.rules.get(moduleId), variableGroup)
@@ -129,7 +132,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
         }
         return action === 'clear' || !draft.baseline?.publicationPending
       } catch (error) {
-        if (isVersionConflict(error)) await refreshVariables(moduleId, scope, true)
+        draft.conflict = isVersionConflict(error)
         draft.error = errorMessage(error)
         if (scopeOf(moduleId) === scope) showNotice('error', draft.error, draft)
         return false
@@ -169,6 +172,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
       issues,
       values: variables,
       saving: draft.saving > 0,
+      conflict: draft.conflict,
       changed: variablesChanged(draft, valid),
       inherited: draft.inherited ?? {},
       enabled: draft.enabled,
@@ -182,6 +186,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
   return {
     port: {
       moduleVariables, openModuleVariables, setModuleVariablesScope, setModuleVariables, setModuleVariableSettings,
+      discardModuleVariables: (moduleId: string, scope: ModuleVariableScope) => refreshVariables(moduleId, scope, 'discard'),
       saveModuleVariables, retryModuleVariablesPublication, reloadModuleVariables,
     },
     reconcile(isPresent: (moduleId: string) => boolean) {

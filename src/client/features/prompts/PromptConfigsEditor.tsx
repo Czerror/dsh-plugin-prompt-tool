@@ -18,6 +18,7 @@ import styles from '../../ui/controls.module.css'
 export function TemplateVariablesModuleCard(props: {
   t: PromptToolTranslate
   variables: ModuleVariablesView
+  discardVariables: () => Promise<void>
   onScopeChange: (scope: ModuleVariableScope) => void
   setTemplateVariables: (rows: VariableRow[]) => void
   setVariableSettings: (patch: ModuleVariableSettingsPatch) => void
@@ -28,12 +29,14 @@ export function TemplateVariablesModuleCard(props: {
   const { t, variables } = props
   const { scope, rows, savedRows, issues, enabled, loading, saving, changed, publicationPending, error } = variables
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [reloadScope, setReloadScope] = useState<ModuleVariableScope>()
   const editorId = useId()
   const cardRef = useRef<HTMLElement>(null)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
   const count = rows.length
-  const disabled = props.disabled || loading
+  const disabled = props.disabled || loading || variables.conflict
+  const title = t(scope === 'global' ? 'variables.globalTitle' : 'variables.title')
   const autosave = useAutosave(scope, () => {
     if (!disabled && !confirmingDelete && !publicationPending && (changed || saving)) void props.saveTemplateVariables()
   })
@@ -63,7 +66,7 @@ export function TemplateVariablesModuleCard(props: {
       onFocus={autosave.onFocus} onBlur={autosave.onBlur}
       onCompositionStart={autosave.onCompositionStart} onCompositionEnd={autosave.onCompositionEnd}>
       <header className={styles.moduleEmbeddedHeader}>
-        <h4 className={styles.moduleEmbeddedTitle}>{t(scope === 'global' ? 'variables.globalTitle' : 'variables.title')}</h4>
+        <h4 className={styles.moduleEmbeddedTitle}>{title}</h4>
         <span className={styles.configMeta}>{t('variables.cardMeta', { count })}</span>
         <span className={styles.configMeta} role="status">{status}</span>
         <span className={css.variableHeader}>
@@ -87,6 +90,9 @@ export function TemplateVariablesModuleCard(props: {
         </span>
       </header>
       {error && !publicationPending && <p role="alert" className={styles.configFieldError}>{error}</p>}
+      {variables.conflict && <Button variant="outline" disabled={loading || saving} onClick={() => setReloadScope(scope)}>
+        {t('variables.discardAndReload')}
+      </Button>}
       <PublicationNotice publication={{ pending: publicationPending, error: publicationPending ? error : undefined }}
         pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')} disabled={props.disabled}
         onRetry={() => { void props.retryPublication() }} />
@@ -125,6 +131,9 @@ export function TemplateVariablesModuleCard(props: {
               })}
             </div>}
       </div>
+      {reloadScope === scope && variables.conflict && <ConfirmDialog title={t('card.reloadTitle', { name: title })} description={t('card.reloadDescription')}
+        confirmLabel={t('variables.discardAndReload')} cancelLabel={t('card.cancel')}
+        onConfirm={async () => { await props.discardVariables(); focusRow() }} onCancel={() => setReloadScope(undefined)} />}
       {confirmingDelete && <ConfirmDialog title={t(scope === 'global' ? 'variables.globalDeleteTitle' : 'variables.deleteTitle')} description={scope === 'global' ? t('variables.globalDeleteDescription') : t('variables.deleteDescription')}
         confirmLabel={t('variables.confirmClear')} cancelLabel={t('variables.cancel')} failureMessage={t('variables.deleteFailed')}
         returnFocusRef={deleteRef} onConfirm={clearAll} onCancel={() => setConfirmingDelete(false)} />}
