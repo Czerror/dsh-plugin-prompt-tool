@@ -334,23 +334,27 @@ test('运行事件：请求结束沿用重试裁决，通知按真实轮次限�
     assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
       then: [{ id: 'notice', kind, action: 'inject', text: 'notice' }] }]), /soul reminder/)
   }
+  for (const kind of ['request-finish', 'tool-settled', 'ptc-state-lost', 'ptc-dispatch-log']) {
+    for (const action of [undefined, 'observe']) {
+      assert.throws(() => compileRules([{ id: 'old', then: [{ id: 'notice', kind, action, text: 'notice' }] }]), /action/)
+    }
+  }
   const { ctx, agent, runtime, reports, run } = await startRuleAgent(t)
-  const publish = action => runtime.replace([{ moduleId: 'events', rules: compileRules([
-    { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] },
-    { id: 'finish', if: { all: [{ names: { allow: ['stop'] } }, { scope: { modelScope: 'flash' } }] },
-      then: [{ id: 'finish', kind: 'request-finish', action, text: 'notice' }] },
-  ]) }])
-  publish()
+  const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
+  const finish = { id: 'finish', if: { all: [{ names: { allow: ['stop'] } }, { scope: { modelScope: 'flash' } }] },
+    then: [{ id: 'finish', kind: 'request-finish', action: 'inject', text: 'notice' }] }
+  const publish = rules => runtime.replace([{ moduleId: 'events', rules: compileRules(rules) }])
+  publish([reply])
   assert.deepEqual(await run(), ['local'])
-  assert.ok(reports.some(item => item.channel === 'agent/request-finish' && item.outcome === 'hit'))
-  publish('inject')
+  publish([reply, finish])
   const retry = { kind: 'retry' }
   const payload = { agent, config: { model: 'attempt-flash' }, reason: { kind: 'stop' }, signal: new AbortController().signal }
   assert.equal(await ctx.waterfall(scopeTarget(agent, agent), 'agent/request-finish', payload, async () => retry), retry)
   assert.equal(agent.inbox.nextStep.length, 0)
   assert.equal((await run()).length, 3)
+  assert.ok(reports.some(item => item.channel === 'agent/request-finish' && item.outcome === 'hit'))
   assert.equal((await run()).length, 5)
-  publish('observe')
+  publish([reply])
   assert.equal((await run()).length, 6)
 })
 
@@ -405,14 +409,14 @@ test('运行事件：最终结果只读，PTC 只替换未被下游改写的日�
   const prior = []
   assert.equal(await log('probe', prior), prior)
   let checked = 0
-  const off = registerAction(agent.ctx, { kind: 'ptc-state-lost', id: 'direct' }, { when: () => { checked++; return true } })
+  const off = registerAction(agent.ctx, { kind: 'ptc-state-lost', id: 'direct', ...inject }, { when: () => { checked++; return true } })
   const lost = owner => ctx.emit('ptc-runtime/state-lost', { owner })
   lost({ id: agent.id })
   assert.equal(checked, 0)
   assert.ok(!reports.some(item => item.ruleId === 'loss'))
   lost(agent)
   assert.equal(checked, 1)
-  assert.equal(agent.inbox.nextStep.length, 2)
+  assert.equal(agent.inbox.nextStep.length, 3)
   const held = Promise.withResolvers()
   const pending = log('probe', held.promise)
   const unregister = registerAction(agent.ctx, { kind: 'ptc-dispatch-log', id: 'standalone', action: 'replace-log', text: 'direct' })

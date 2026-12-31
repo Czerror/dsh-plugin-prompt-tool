@@ -12,16 +12,16 @@ export function eventLimit(action: Action) {
 export function prepareRuntimeEvent(action: Action, plugin: string): BindAction {
   const label = labelOf(action)
   const effect = action.kind === 'ptc-dispatch-log' ? 'replace-log' : 'inject'
-  const mode = action.action === undefined ? 'observe' : action.action
-  if (mode !== 'observe' && mode !== effect) throw new TypeError(`${plugin}: ${label}.action must be observe or ${effect}`)
-  const text = action.text === undefined ? '' : requireString(action.text, `${label}.text`, plugin)
-  if (mode !== 'observe' && !text.trim()) throw new TypeError(`${plugin}: ${label}.text must be non-empty for ${mode}`)
+  // 旧版省略 action 等同仅观察，不能把已有文本自动用于执行。
+  if (action.action !== effect) throw new TypeError(`${plugin}: ${label}.action must be ${effect}`)
+  const text = requireString(action.text, `${label}.text`, plugin)
+  if (!text.trim()) throw new TypeError(`${plugin}: ${label}.text must be non-empty`)
 
   return (ctx, { on, collect, agent, take, warnOnce }) => {
     let active = true
     collect(() => { active = false })
     const inject = (target?: Agent) => {
-      if (!active || mode !== 'inject' || !target || (agent && agent !== target)) return
+      if (!active || !target || (agent && agent !== target)) return
       try {
         if (take(target)) target.inject(pluginMessage(label, text, `${action.kind} ${label}`))
       } catch (error) {
@@ -40,12 +40,12 @@ export function prepareRuntimeEvent(action: Action, plugin: string): BindAction 
         return collect(on('tools/result', exec => { if (!exec.signal.aborted) inject(exec.agent) }))
       case 'ptc-state-lost':
         return collect(on('ptc-runtime/state-lost', ({ owner }) => {
-          if (mode === 'inject') inject(agent ?? ctx.get('agents')?.list().find(item => item === owner))
+          inject(agent ?? ctx.get('agents')?.list().find(item => item === owner))
         }))
       case 'ptc-dispatch-log':
         return collect(on('tools/ptc-dispatch-log', async (dispatch, next) => {
           const content = await next()
-          if (!active || mode !== 'replace-log' || content !== dispatch.content || !take(dispatch)) return content
+          if (!active || content !== dispatch.content || !take(dispatch)) return content
           return [{ type: 'text', text }]
         }))
     }
