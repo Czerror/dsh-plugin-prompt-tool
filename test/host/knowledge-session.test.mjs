@@ -38,6 +38,27 @@ async function knowledgeFixture(t) {
   return { root, owner, open, current, dir, home, sessions, signal }
 }
 
+test('时间线跨检索回执连续读取同一事件，命中内容变更后拒绝旧游标', async () => {
+  const { createModuleRetrieval } = await import('../../src/host/module-retrieval.ts')
+  const message = text => ({ seq: 0, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } })
+  const text = 'PAGE'.repeat(6400)
+  let events = [message(text)]
+  const session = { id: 'current', snapshotEvents: () => events }
+  const retrieval = createModuleRetrieval(() => ({ moduleId: 'alice', dir: tmpdir(), paths: [], session }))
+  const query = { mode: 'timeline', query: 'PAGE', limit: 1 }
+  const { hits, nextCursor: cursor } = await retrieval.search(query)
+  assert.ok(cursor)
+  events = [...events,
+    { seq: 1, type: 'tool/call', data: { callId: 'first', name: 'search_sources' } },
+    { seq: 2, type: 'tool/result', data: { message: { toolCallId: 'first', content: [{ type: 'text', text: hits[0].content }] } } },
+    { seq: 3, type: 'tool/call', data: { callId: 'next', name: 'search_sources' } },
+  ]
+  const next = await retrieval.search({ ...query, cursor })
+  assert.equal(next.hits[0].reference.start, hits[0].reference.end)
+  events = [message(text + '!'), ...events.slice(1)]
+  await assert.rejects(retrieval.search({ ...query, cursor }), /游标/)
+})
+
 test('已登记的历史会话缺失时只跳过对应引用，保留其他证据并复核', async t => {
   const { root, owner, current, dir, home, sessions, signal } = await knowledgeFixture(t)
   t.after(() => owner.dispose())

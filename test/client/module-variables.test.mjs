@@ -151,6 +151,18 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   assert.equal(readModuleVariables(dir).enabled, true)
   editModuleVariables(dir, { scope: 'module', expectedRevisions: readModuleVariables(dir).revisions, enabled: false })
   await assert.rejects(toggle(false), { code: 'module-variables-conflict' })
+  variables.variableGroup = 'pending'
+  const pending = Promise.withResolvers()
+  const reload = readVariablesDraft(id, variables, () => pending.promise, t, true)
+  variables.variableGroup = 'newer'
+  pending.resolve(await request({}))
+  await reload
+  assert.equal(variables.variableGroup, 'newer')
+  await readVariablesDraft(id, variables, request, t, true)
+  assert.equal(variables.variableGroup, '')
+  assert.equal(variables.enabled, false)
+  await toggle(true)
+  assert.equal(readModuleVariables(dir).enabled, true)
 })
 
 test('不同变量草稿读取互不覆盖，迟到响应保留新读取和未保存空行', async () => {

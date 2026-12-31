@@ -13,7 +13,6 @@ import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModu
 import { CurrentSessionModel } from '../../../features/models/CurrentSessionModel.tsx'
 import { TemplateVariablesModuleCard } from '../../../features/prompts/PromptConfigsEditor.tsx'
 import { CustomToolsCard } from '../../../features/tools/CustomToolsCard.tsx'
-import { cssEscapeId, scrollToCreatedCard } from '../../../ui/reveal-card.ts'
 import css from './layer-settings.module.css'
 
 const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
@@ -80,7 +79,6 @@ function LayerSettingsContent(props: {
   excludeCapabilities?: readonly string[]
   toolEditor?: ReactNode
   onChooseToolTemplate?: (moduleId: string, anchor: HTMLButtonElement) => void
-  onCreated?: (capabilityId: string) => void
   keyword?: string
   creatingSections?: readonly string[]
   audience?: 'main' | 'subagent'
@@ -143,7 +141,7 @@ function LayerSettingsContent(props: {
   return (
     <div className={css.settings} data-layer-settings-content={layer}>
       {moduleSettings === undefined && <div className={css.actions}>
-        <ModuleCapabilityCreateMenu store={store} t={t} layer={layer} moduleId={moduleId} excludeCapabilities={excluded} onCreated={props.onCreated} />
+        <ModuleCapabilityCreateMenu store={store} t={t} layer={layer} moduleId={moduleId} excludeCapabilities={excluded} />
       </div>}
       {pendingAdds.map(id => {
         const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
@@ -164,7 +162,7 @@ function LayerSettingsContent(props: {
       {toolPipeline && capabilityList}
       {wantsParams && !toolPipeline && <h3 className={css.paramsTitle}>{t('modules.params')}</h3>}
       {params.map((card) => (
-        <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card}
+        <section key={card} hidden={!matches(card)} className={css.group} data-layer-param-group={card} tabIndex={-1}
           aria-label={t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}>
           {!toolPipeline &&
             <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}</h4>}
@@ -181,6 +179,7 @@ function LayerSettingsContent(props: {
               key={moduleId}
               t={t}
               variables={variables}
+              discardVariables={() => store.discardModuleVariables(moduleId, variables.scope)}
               onScopeChange={scope => store.setModuleVariablesScope(moduleId, scope)}
               setTemplateVariables={value => store.setModuleVariables(moduleId, value)}
               setVariableSettings={patch => store.setModuleVariableSettings(moduleId, patch)}
@@ -208,17 +207,7 @@ function LayerSettingsContent(props: {
   )
 }
 
-function LayerSettingsFocus(props: { layer?: string; token: number }): ReactNode {
-  const { layer, token } = props
-  useEffect(() => {
-    if (layer === undefined) return
-    return scrollToCreatedCard(`[data-layer-settings="${cssEscapeId(layer)}"]`)
-  }, [layer, token])
-  return null
-}
-
 interface InjectionPointSlots {
-  beforeCards: ReactNode
   renderLayerSettings: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
   hasLayerSettings: (layer: string, moduleId: string) => boolean
   renderInstructionSettings?: (config: PromptConfigDraft) => ReactNode
@@ -231,21 +220,13 @@ interface InjectionPointSlotsInput {
   t: PromptToolTranslate
   keyword?: string
   audience?: 'main' | 'subagent'
-  focusCapability?: { id: string; token: number; layer?: string }
-  onCreated?: (capabilityId: string) => void
   excludeCapabilities?: readonly string[]
 }
 
 export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionPointSlots {
   const { store, t, audience } = input
   const excluded = input.excludeCapabilities ?? []
-  const beforeCards = (
-    <>
-      <LayerSettingsFocus layer={input.focusCapability?.layer} token={input.focusCapability?.token ?? 0} />
-    </>
-  )
   return {
-    beforeCards,
     renderLayerSettings: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => (
       <LayerSettingsContent
         key={`${moduleId}:${config.id}`}
@@ -256,7 +237,6 @@ export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionP
         configId={config?.id}
         excludeCapabilities={input.excludeCapabilities}
         onChooseToolTemplate={onChooseToolTemplate}
-        onCreated={input.onCreated}
         keyword={input.keyword}
         audience={audience}
       />

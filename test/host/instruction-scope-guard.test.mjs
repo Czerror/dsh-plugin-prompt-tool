@@ -5,6 +5,7 @@ import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFil
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { idlePublication } from '../fixtures/host-harness.mjs'
 
 const home = mkdtempSync(join(tmpdir(), 'pt-guard-home-'))
 process.env.DSH_HOME = home
@@ -71,6 +72,7 @@ function makeHarness(cwdBySession, stat = async () => undefined) {
   }
   const ctx = { inject: (_deps, cb) => cb(sctx) }
   registerSettingsBridge(ctx, {
+    ...idlePublication,
     models: () => ({ available: true, providers: [] }),
   })
   const call = async (endpoint, body, overrides) => {

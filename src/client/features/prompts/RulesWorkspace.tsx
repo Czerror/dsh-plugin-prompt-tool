@@ -76,8 +76,6 @@ interface RulesWorkspaceProps {
   diagnostics: RuleDiagnosticsSession
   sessionId?: string
   onReturnToDiagnostics?: () => void
-  createdHidden?: boolean; onShowCreated?: () => void
-  beforeCards?: ReactNode
   onViewFilterChange: (value: string) => void
   renderLayerSettings?: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => ReactNode
   renderInstructionSettings?: (config: PromptConfigDraft) => ReactNode
@@ -624,7 +622,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     <div role="status" className={ui.visuallyHidden}>{orderFeedback}</div>
     <PublicationNotice publication={order.publication} pendingLabel={t('publication.pending')} retryLabel={t('publication.retry')}
       disabled={order.busy} onRetry={() => { void order.retryPublication() }} />
-    {props.createdHidden && <Button icon aria-label={t('rules.showCreated')} data-action-hint="" onClick={props.onShowCreated}><IconLocateOutlineRegular /></Button>}
     {showList && <RuleList entries={entries} selected={selected?.key} list={list} scrollTop={browse.rulesScroll ?? 0}
       onScroll={top => { browse.rulesScroll = top }} renderRow={(row, index) => {
         const { entry, moduleId: id, key, draft, editor } = row
@@ -694,7 +691,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         : filtered ? <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>
           : create.toolbar}
     </div>}
-    {props.beforeCards}
     {moduleSettings.length > 0 && <details className={`${css.settingsGroup} ${ui.foldCard}`} open={settingsOpen}>
       <summary aria-disabled={!!activeSettings} onClick={event => {
         event.preventDefault()
@@ -753,7 +749,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       {fileInspector}
     </div>}
     {activeSettings && settingsModule && <aside key={configIdentityKey({ moduleId: activeSettings.moduleId, configId: activeSettings.layer })}
-      className={css.moduleSettingsInspector} data-canvas-obstacle="right" data-module-settings-inspector={settingsModule.id} data-layer-settings={activeSettings.layer}
+      className={css.moduleSettingsInspector} data-canvas-obstacle="right" data-module-settings-inspector={settingsModule.id}
       aria-labelledby={settingsTitleId} onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
           || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return

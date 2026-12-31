@@ -80,7 +80,7 @@ function validatePackageSpec(spec: ModuleSpec): void {
   }
 }
 
-function packageContents<T extends PackageFile>(files: T[]) {
+function packageContents(files: PackageFile[]) {
   const first = files[0]?.path.split('/')[0]
   if (first !== undefined && files.every((file) => file.path.startsWith(first + '/'))) {
     files = files.map((file) => ({ ...file, path: file.path.slice(first.length + 1) }))
@@ -113,16 +113,6 @@ async function openModuleSource(input: AssetFile[] | PackageFile): Promise<Packa
   const files = /\.zip$/i.test(upload.path) ? await unpackZip(upload.bytes) : [upload]
   assertAssetFiles(files, file => file.bytes.length)
   return files
-}
-
-export async function expandModuleSource(input: AssetFile[]): Promise<AssetFile[]> {
-  if (isArchive(input)) {
-    const { files } = packageContents(await openModuleSource(input))
-    return files.map(({ path, bytes }) => ({ path, encoding: 'base64', content: bytes.toString('base64') }))
-  }
-  const files = decodeAssetFiles(input).map((file, index) => ({ ...file, original: input[index]! }))
-  return packageContents(files).files.map(({ path, original: { content, encoding } }) =>
-    ({ path, content, ...(encoding === undefined ? {} : { encoding }) }))
 }
 
 function targetId(root: string, wanted: string, request: AssetImportRequest): string {
@@ -308,6 +298,27 @@ function sharingSnapshot(dir: string, id: string, root: string, mode: 'definitio
   return { files, digests, text, spec, revision, rootDigest }
 }
 
+function packageManifest(files: PackageFile[], digests: Record<string, string>) {
+  const plugin = JSON.parse(readFileSync(new URL(import.meta.resolve('dsh-plugin-prompt-tool/package.json')), 'utf8')) as { version: string }
+  const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: digests }, null, 2))
+  if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
+  if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')
+  return manifest
+}
+
+export function readModuleUpgradeFiles(dir: string, definition: string): AssetFile[] {
+  const id = basename(dir)
+  assertTransferId(id)
+  const read = () => sharingSnapshot(dir, id, dirname(dir), 'zip')
+  const { files, digests, revision } = read()
+  packageManifest(files, digests)
+  const result: AssetFile[] = files.map(({ path, bytes }) => path === MODULE_DEFINITION_FILE
+    ? { path, content: definition }
+    : { path, encoding: 'base64', content: bytes.toString('base64') })
+  if (read().revision !== revision) stale()
+  return result
+}
+
 export async function exportModulePackage(root: string, request: ModuleExportRequest): Promise<ModuleExportResult> {
   assertTransferId(request.id)
   const dir = assertModuleDirectory(root, request.id)
@@ -323,14 +334,13 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     }
   }
   const { files, digests, text, spec, rootDigest, revision: before } = read()
-  const revision = sha(JSON.stringify([before, mode, request.memoryChoices ?? {}]))
+  const revision = sha(JSON.stringify([before, mode]))
   const result: ModuleExportResult = {
     id: request.id, name: spec.name || request.id, content: '', revision,
     filename: `${request.id}.${mode === 'zip' ? 'zip' : MODULE_DEFINITION_FILE}`,
     files: files.map((file) => ({ path: file.path, bytes: file.bytes.length })),
     warnings: ['不包含工作区指令、角色记忆文件、技能库；需要兼容的 Prompt Tool 与宿主。'],
     blockers: [],
-    memoryConflicts: [], excludedMemoryCount: 0,
   }
   if (request.preview) return result
   if (request.expectedRevision !== undefined && request.expectedRevision !== revision) stale()
@@ -345,10 +355,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     finish()
     return request.writeBack === 'only' ? result : { ...result, encoding: 'utf8', content: text }
   }
-  const plugin = JSON.parse(readFileSync(new URL(import.meta.resolve('dsh-plugin-prompt-tool/package.json')), 'utf8')) as { version: string }
-  const manifest = Buffer.from(JSON.stringify({ version: PACKAGE_VERSION, definition: MODULE_DEFINITION_FILE, requires: { promptTool: plugin.version, renderVersion: STORAGE_VERSION }, files: digests }, null, 2))
-  if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
-  if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')
+  const manifest = packageManifest(files, digests)
   const archive = await packZip([...files, { path: MANIFEST, bytes: manifest }].map((file) => ({ ...file, path: `${request.id}/${file.path}` })))
   if (archive.length > MAX_ASSET_BYTES) throw new Error('ZIP 超过 64 MiB，无法通过导入上限')
   finish()

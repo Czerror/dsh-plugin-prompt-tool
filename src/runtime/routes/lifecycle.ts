@@ -17,7 +17,7 @@ import { SHA256_HEX_RE } from '../bridge-request-shape.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
-  'deps' | 'scope' | 'moduleOrderQueue' | 'ruleEdits' | 'runOverridesChange' | 'refreshModuleList' | 'schedulePublication' | 'writeModuleOrderError'>
+  'deps' | 'scope' | 'moduleOrderQueue' | 'ruleEdits' | 'refresh' | 'schedulePublication' | 'writeModuleOrderError'>
 
 export function lifecycleRoutes(runtime: LifecycleRuntime) {
   return {
@@ -31,7 +31,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
       const activeDir = tx.module.inspect()
       if (activeDir === undefined) return
       if (record.refreshOnly === true) {
-        const publication = await runtime.refreshModuleList()
+        const publication = await runtime.refresh()
         tx.write(200, { ok: true, value: { id, ...publication } })
         return
       }
@@ -44,7 +44,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         tx.write(400, { ok: false, code: 'module-delete-rejected', message: result.message })
         return
       }
-      const publication = await runtime.schedulePublication(undefined, 'list')
+      const publication = await runtime.schedulePublication()
       if (publication.publicationPending) runtime.deps.warn?.(`删除模块 ${id} 后刷新运行实例失败：${publication.publicationError}`)
       tx.write(200, {
         ok: true,
@@ -67,7 +67,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
           tx.write(400, { ok: false, code: 'module-clone-rejected', message: 'refreshOnly 不能与 autoSuffix 混用' })
           return
         }
-        const publication = await runtime.refreshModuleList()
+        const publication = await runtime.refresh()
         tx.write(200, { ok: true, value: { id, ...publication } })
         return
       }
@@ -76,7 +76,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         tx.write(400, { ok: false, code: 'module-clone-rejected', message: result.message })
         return
       }
-      const publication = await runtime.schedulePublication(undefined, 'list')
+      const publication = await runtime.schedulePublication()
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
     },
     moduleDuplicate: async (tx) => {
@@ -87,7 +87,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         return
       }
       if (record.refreshOnly === true) {
-        const publication = await runtime.refreshModuleList()
+        const publication = await runtime.refresh()
         tx.write(200, { ok: true, value: { id, ...publication } })
         return
       }
@@ -96,7 +96,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         tx.write(400, { ok: false, code: 'module-duplicate-rejected', message: result.message })
         return
       }
-      const publication = await runtime.schedulePublication(undefined, 'list')
+      const publication = await runtime.schedulePublication()
       tx.write(200, { ok: true, value: { id: result.id, ...publication } })
     },
     moduleOpen: async (tx) => {
@@ -114,7 +114,8 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
       tx.write(200, { ok: true, value: { path: result.path } })
     },
     moduleName: async (tx) => {
-      const dir = tx.module.inspect(tx.record.name !== undefined)
+      const writing = tx.record.name !== undefined || tx.record.refreshOnly === true
+      const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
       try {
         const record = tx.record
@@ -122,8 +123,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         if (record.refreshOnly === true) {
           if (record.name !== undefined) throw new ModuleNameError('refreshOnly 不能与改名混用')
           if (record.expectedRevision !== undefined || record.expectedModuleId !== undefined) throw new ModuleNameError('refreshOnly 不接受写入版本')
-          if (tx.module.authorize() === undefined) return
-          const publication = await runtime.runOverridesChange(basename(dir))
+          const publication = await runtime.refresh(basename(dir))
           tx.write(200, { ok: true, value: { ...readModuleName(dir), ...publication } })
           return
         }
@@ -153,7 +153,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
           return
         }
         const run = runtime.moduleOrderQueue.run(async () => {
-          const publication = await runtime.runOverridesChange()
+          const publication = await runtime.refresh()
           tx.write(200, { ok: true, value: { enabled: enabledModuleIds(userModulesDir()), ...publication } })
         })
         await run
@@ -203,7 +203,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         }
         const moduleId = typeof body.moduleId === 'string' ? body.moduleId : undefined
         const run = runtime.moduleOrderQueue.run(async () => {
-          const publication = await runtime.runOverridesChange()
+          const publication = await runtime.refresh()
           tx.write(200, { ok: true, value: { ...readModuleConfigOrder(userModulesDir(), moduleId, runtime.ruleEdits), ...publication } })
         })
         await run

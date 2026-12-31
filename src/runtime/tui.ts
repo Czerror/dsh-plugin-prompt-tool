@@ -108,7 +108,7 @@ export function registerTuiCommand(
           const directory = getModuleDirectory?.(request.moduleId)
           if (!directory || !refreshModule) throw new Error('升级模块或重建入口不可用')
           invocation.signal.throwIfAborted()
-          const candidate = await readSoulUpgradePreview(directory)
+          const candidate = readSoulUpgradePreview(directory)
           if (candidate.status !== 'ready' || !candidate.files.length) return { kind: 'error', text: JSON.stringify(candidate) }
           const choices = { targetId: request.moduleId, overwrite: true }
           const owner = knowledge?.(), previewKey = JSON.stringify([invocation.agent.id, request.moduleId])

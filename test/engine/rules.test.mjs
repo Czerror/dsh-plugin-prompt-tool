@@ -14,6 +14,7 @@ import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { installPreStepCoordinator } from '../../src/runtime/pre-step-coordinator.ts'
 import { compileRulePlan, compileRules, getRuleEditorMeta, instantiateCompiledRules } from '../../src/engine/rule-spec.ts'
 import { compileWhen } from '../../src/engine/conditions/index.ts'
+import { selectContextActivation } from '../../src/engine/context-activation.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
@@ -74,6 +75,27 @@ test('统一规则：条件注入复用批处理，未命中不占去重，多�
   assert.equal(reads, 2)
   assert.equal((await run(included.messages)).messages.length, 2)
   dispose()
+})
+
+test('协调器迟到时首步仍投递一次，步内替换从下一步生效', async t => {
+  const { ctx, agent, runtime } = await startRuleAgent(t)
+  const publish = text => runtime.replace([{ moduleId: 'example', rules: compileRules([
+    { id: 'hi', then: [textAction('hello', text, { position: 'after-all', dedupe: 'batch' })] },
+  ]) }])
+  const run = async change => {
+    const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [] }, () => {
+      change?.()
+      return { kind: 'enter', messages: [] }
+    })
+    return result.messages.flatMap(message => message.content.map(block => block.text))
+  }
+  publish('first')
+  assert.deepEqual(await run(), ['first'])
+  installPreStepCoordinator(ctx)
+  assert.deepEqual(await run(() => publish('second')), ['first'])
+  assert.deepEqual(await run(), ['second'])
+  runtime.replace([])
+  assert.deepEqual(await run(), [])
 })
 
 test('协调器接收最外层指令策略和自定义 ID，独立动作释放后停止判定', async t => {
@@ -301,6 +323,29 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
   const matches = key => compileWhen({ text: { subject: 'assistantText', keys: [key] } })(stop.subject)
   assert.equal(matches('continue'), false)
   assert.equal(matches('answer'), true)
+})
+
+test('世界书按配置深度和延迟激活，组内抽选独立于准入概率且同代稳定', t => {
+  const messages = Array.from({ length: 1001 }, (_, index) => ({
+    role: 'user', content: [{ type: 'text', text: index ? 'recent' : 'first' }],
+  }))
+  const entry = (id, key, activation) => textAction(id, id, {
+    strategy: 'context-activation', params: { keys: [key], activation: { scan: 'history', ...activation } },
+  })
+  const session = {}
+  const select = (...then) => {
+    const configs = compileRules([{ id: 'book', then }])[0].actions.map(action => action.compiledConfig)
+    return () => [...selectContextActivation(configs, session, messages)].flatMap(config => config.texts)
+  }
+  assert.deepEqual(select(entry('deep', 'first', { scanDepth: 1001 }), entry('later', 'recent', { delay: 1002 }))(), ['deep'])
+  const group = select(entry('a', 'recent', { selectionGroup: 'g', probability: 50 }), entry('b', 'recent', { selectionGroup: 'g' }))
+  const random = t.mock.method(Math, 'random', () => 0.75)
+  random.mock.mockImplementationOnce(() => 0.25)
+  assert.deepEqual(group(), ['b'])
+  random.mock.mockImplementation(() => 0.25)
+  assert.deepEqual(group(), ['b'])
+  messages.push(messages.at(-1))
+  assert.deepEqual(group(), ['a'])
 })
 
 test('同名技能按 Agent 和当前可见内容去重，清空队列或压缩后可重试', async t => {
@@ -729,11 +774,16 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
   ]
   for (const when of [...missingFacts, { any: [missingFacts[1], { scope: { modelScope: 'all' } }] }]) {
     const h = harness()
-    const rule = compileRules([{ id: 'missing-facts', if: when, then: [{ id: 'request', kind: 'request-params', modelScope: 'all', patch: { maxTokens: 123 } }] }])[0]
+    const action = { id: 'request', kind: 'request-params', modelScope: 'all', patch: { maxTokens: 123 } }
+    const rule = compileRules([{ id: 'missing-facts', if: when, then: [action] }])[0]
     const dispose = mountRuleSources(h.ctx, [{ moduleId: 'facts', rules: [rule] }])
     const result = await h.run('agent/request', [{ agent: actor() }], () => ({ maxTokens: 77 }))
     assert.deepEqual(result, { maxTokens: Object.hasOwn(when, 'any') ? 123 : 77 }, '请求执行点缺name/text/source事实时不能经正向或not执行动作')
     dispose()
+    const nested = compileRules([{ id: 'nested', then: [{ if: when, then: [action], else: [{ ...action, id: 'other', patch: { maxTokens: 456 } }] }] }])
+    const release = mountRuleSources(h.ctx, [{ moduleId: 'facts', rules: nested }])
+    assert.deepEqual(await h.run('agent/request', [{ agent: actor() }], () => ({ maxTokens: 77 })), result)
+    release()
   }
   const matchingRule = when => compileRules([{ id: 'known-facts', if: when, then: [{ id: 'request', kind: 'request-params', patch: {} }] }])[0]
   const unrelated = ruleFrame('agent/request', [{ name: 'bash', source: { kind: 'user' }, resultText: 'text' }, {}])

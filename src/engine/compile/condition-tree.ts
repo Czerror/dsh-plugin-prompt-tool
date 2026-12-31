@@ -46,14 +46,14 @@ export function conditionTree(
   input: { when?: unknown; actions: Fields },
   definitions: Record<string, Definition>,
   operators: readonly string[],
-  validate?: (kind: string, fields: Fields) => void,
+  validate?: (kind: string, fields: Fields, action: boolean) => void,
 ): ConditionPlan {
   const indexed = new Map<object, Node>()
   const shared = new Set<Node>()
   const dependencies = new Set<string>()
   const visiting = new Set<object>()
 
-  function parse(value: unknown): Node {
+  function parse(value: unknown, action: boolean): Node {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('rule.if: when must be an object (a composite node or a predicate node)')
     const known = indexed.get(value)
     if (known) {
@@ -71,7 +71,7 @@ export function conditionTree(
     if (operators.includes(kind)) {
       const children = kind === 'not' ? [fields] : fields
       if (!Array.isArray(children) || !children.length) throw new TypeError(`rule.if: when.${kind} must be a non-empty array of nodes`)
-      node = { operator: kind, children: children.map(parse) }
+      node = { operator: kind, children: children.map(child => parse(child, action)) }
     } else {
       if (!Object.hasOwn(definitions, kind)) throw new TypeError(`rule.if: unknown predicate ${JSON.stringify(kind)} — known predicates: ${Object.keys(definitions).join(', ')}`)
       if (fields != null && (typeof fields !== 'object' || Array.isArray(fields))) throw new TypeError(`rule.if: when.${kind} must be an object`)
@@ -80,7 +80,7 @@ export function conditionTree(
       for (const field of Object.keys(options)) {
         if (!definition.fields.includes(field)) throw new TypeError(`rule.if: unknown field ${kind}.${field}`)
       }
-      validate?.(kind, options)
+      validate?.(kind, options, action)
       for (const dependency of definition.dependencies ?? []) dependencies.add(dependency)
       node = { predicate: kind, options }
     }
@@ -89,8 +89,8 @@ export function conditionTree(
     return node
   }
 
-  const when = input.when == null ? undefined : parse(input.when)
-  const actions = Object.fromEntries(Object.entries(input.actions).map(([id, tree]) => [id, parse(tree)]))
+  const when = input.when == null ? undefined : parse(input.when, false)
+  const actions = Object.fromEntries(Object.entries(input.actions).map(([id, tree]) => [id, parse(tree, true)]))
   return { when, actions, dependencies: [...dependencies], shared: [...shared] }
 }
 

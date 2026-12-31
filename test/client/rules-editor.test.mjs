@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fakeReq, fakeRes, handlerTable, isolatedHome } from '../fixtures/host-harness.mjs'
+import { idlePublication, fakeReq, fakeRes, handlerTable, isolatedHome } from '../fixtures/host-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkspaceDrafts } from '../../src/client/data/workspace-drafts.ts'
@@ -98,7 +98,7 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id: 'module-a', modules: [], rules }))
   restoreModuleRules(dir)
   const { handlers, register } = handlerTable()
-  const state = createBridgeRuntime({ moduleDirectory: () => dir })
+  const state = createBridgeRuntime({ ...idlePublication, moduleDirectory: () => dir })
   const mount = () => mountSettingsRoutes({ webServer: { register } }, state)
   let unmount = mount()
   t.after(() => unmount())

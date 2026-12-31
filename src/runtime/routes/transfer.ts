@@ -85,7 +85,7 @@ function uploadFileName(req: IncomingMessage): string {
 }
 
 type TransferRuntime = Pick<BridgeRuntime,
-  'deps' | 'assetSources' | 'finishModuleChange' | 'schedulePublication'>
+  'assetSources' | 'refresh' | 'schedulePublication'>
 
 export function transferRoutes(runtime: TransferRuntime) {
   return {
@@ -119,7 +119,7 @@ export function transferRoutes(runtime: TransferRuntime) {
           tx.write(400, { ok: false, code: 'module-package-invalid', message: failureReason(error) })
           return
         }
-        const publication = await runtime.finishModuleChange(() => runtime.deps.moduleInstalled?.(targetId))
+        const publication = await runtime.refresh(targetId)
         tx.write(200, { ok: true, value: { id: targetId, ...publication } })
         return
       }
@@ -142,7 +142,7 @@ export function transferRoutes(runtime: TransferRuntime) {
           return
         }
         const installed = await installModulePackage(userModulesDir(), preview, request.params)
-        const publication = await runtime.schedulePublication(installed.id, 'installed')
+        const publication = await runtime.schedulePublication(installed.id)
         tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })
       } catch (error) {
         const code = typeof (error as { code?: unknown }).code === 'string' ? String((error as { code: string }).code) : 'module-package-invalid'
@@ -157,8 +157,6 @@ export function transferRoutes(runtime: TransferRuntime) {
         if (record.mode !== undefined && record.mode !== 'definition' && record.mode !== 'zip') throw new Error('mode 必须是 definition 或 zip')
         if (record.preview !== undefined && typeof record.preview !== 'boolean') throw new Error('preview 必须是布尔值')
         if (record.expectedRevision !== undefined && (typeof record.expectedRevision !== 'string' || !SHA256_HEX_RE.test(record.expectedRevision))) throw new Error('expectedRevision 必须是 SHA-256 摘要')
-        if (record.memoryChoices !== undefined && (!isRecord(record.memoryChoices) || Object.keys(record.memoryChoices).length > 2048
-          || Object.entries(record.memoryChoices).some(([key, value]) => key.length === 0 || key.length > 256 || (value !== 'include' && value !== 'exclude')))) throw new Error('memoryChoices 必须包含合法条目 ID 和 include/exclude 选择')
         const value = await exportModulePackage(userModulesDir(), record as unknown as ModuleExportRequest)
         tx.write(200, { ok: true, value })
       } catch (error) {

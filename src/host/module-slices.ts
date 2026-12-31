@@ -19,7 +19,7 @@ import { mergeModuleDocuments, namedModuleFiles, planNamedUpdates } from './modu
 export {
   assertModuleDefinitionCurrent, loadModuleDefinition, loadValidatedModuleDefinition, validateModuleDefinitionDocument, type ModuleDefinitionSnapshot,
 }
-export { assertModuleDefinitionFormat, readModuleDeclaredKeys, readModuleVariableMembers, readNamedModuleMeta } from './module-snapshot.ts'
+export { assertModuleDefinitionFormat, readModuleVariableMembers, readNamedModuleMeta } from './module-snapshot.ts'
 export { assertCanonicalRuleSource, assertVariableValues, normalizeVariableGroup, rulePromptConfigOptions, ruleValueRevision } from './module-projection.ts'
 
 export function restoreModuleRules(directory: string): void {

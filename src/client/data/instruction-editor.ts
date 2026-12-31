@@ -212,7 +212,8 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
         return false
       }
       const res = await deps.request(t, 'instructionsPolicy', { policy: patch, expectedRevision: current.revision })
-      if (policy.get() !== current) return false
+      const latest = policy.get()
+      if (latest.revision !== current.revision || latest.error !== undefined) return false
       if (!res.ok || res.value.policy === undefined || res.value.error !== undefined) {
         deps.notify('error', 'instructions.policySaveFailed', { reason: res.ok ? res.value.error ?? t('instructions.policyMissing') : res.message ?? t('store.bridgeUnavailable') })
         return false

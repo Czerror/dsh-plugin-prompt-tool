@@ -141,3 +141,16 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
   assert.equal(requests()[0].body.expectedRevision, 'policy-1')
   assert.equal(harness.editor.getPolicy().revision, 'policy-2', '成功后才更新版本')
 })
+
+test('策略写入期间重读同一版本仍确认回执，重读新版本则保留新快照', async () => {
+  for (const revision of ['policy-1', 'policy-3']) {
+    const { editor } = ready({
+      instructionsPolicy: () => {
+        editor.ingestSnapshot({ expectPolicy: editor.getPolicy(), policyResult: policyOk(revision) })
+        return policyOk('policy-2')
+      },
+    })
+    assert.equal(await editor.updatePolicy('a', { enabled: false }), revision === 'policy-1')
+    assert.equal(editor.getPolicy().revision, revision === 'policy-1' ? 'policy-2' : revision)
+  }
+})

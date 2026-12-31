@@ -2,19 +2,29 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { createHash } from 'node:crypto'
+import { unpackZip } from '../../src/host/asset-archive.ts'
 import { dirname, join, resolve, sep } from 'node:path'
 import { packageModulesDir } from '../../src/host/module-dirs.ts'
 import { parse } from 'yaml'
 import { isolatedHome } from '../fixtures/host-harness.mjs'
 
 const { home, moduleRoot } = isolatedHome('pt-package-roundtrip-')
-const { moduleImportPreview, previewModuleSource, installModulePackage, exportModulePackage, expandModuleSource } = await import('../../src/host/module-package.ts')
+const { moduleImportPreview, previewModuleSource, installModulePackage, exportModulePackage } = await import('../../src/host/module-package.ts')
 const { restoreModuleRules, assertModuleDefinitionFormat, loadValidatedModuleDefinition } = await import('../../src/host/module-slices.ts')
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
+async function unpackExport({ id, content }) {
+  const entries = await unpackZip(Buffer.from(content, 'base64'))
+  const all = entries.map(({ path, bytes }) => {
+    assert.ok(path.startsWith(id + '/'))
+    return { path: path.slice(id.length + 1), encoding: 'base64', content: bytes.toString('base64') }
+  })
+  const files = all.filter(file => file.path !== 'prompt-tool-package.json')
+  assert.equal(all.length, files.length + 1)
+  return { all, files }
+}
 const rule = (id, text, extra = {}) => ({ id, enabled: false, then: [{ id: 'inject', kind: 'inject-text', config: { text, ...extra } }] })
 const source = (id, extra = {}) => ({ id, name: id, modules: [], rules: [rule('hello', 'SOURCE')], variables: { owner: 'Mia' }, variablesEnabled: false, configOrder: { hello: 40 }, ...extra })
 function fixture(id, value = source(id)) {
@@ -227,10 +237,10 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.deepEqual(parse(backup.content).rules[0].else, spec.rules[0].else)
   assert.deepEqual(backup.files.map(file => file.path), ['module.yml'])
   const partialZip = await exportModulePackage(moduleRoot, { id, mode: 'zip' })
-  const partialFiles = await expandModuleSource([{ path: 'module.zip', content: partialZip.content, encoding: 'base64' }])
+  const { files: partialFiles, all: partialPackage } = await unpackExport(partialZip)
   assert.deepEqual(partialFiles.map(file => file.path), ['module.yml'])
   assert.equal(decodeAssetFile(partialFiles[0]).toString('utf8'), backup.content)
-  assert.throws(() => moduleImportPreview(moduleRoot, partialFiles, { targetId: 'incomplete' }), /缺失模板资源/)
+  assert.throws(() => moduleImportPreview(moduleRoot, partialPackage, { targetId: 'incomplete' }), /缺失模板资源/)
   assert.equal(readFileSync(join(dir, 'module.yml'), 'utf8'), rootDefinition)
   writeFileSync(join(dir, 'assets', 'notice.txt'), 'NEW TEMPLATE')
   const written = await exportModulePackage(moduleRoot, { id, mode: 'definition', expectedRevision: backup.revision, writeBack: 'only' })
@@ -243,10 +253,10 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   assert.match(definition.content, /EXTERNAL/)
   assert.doesNotMatch(definition.content, /FORGED SLICE/)
   const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision, writeBack: 'export' })
-  const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
+  const { files, all: withManifest } = await unpackExport(exported)
   assert.equal(decodeAssetFile(files.find(file => file.path === 'module.yml')).toString('utf8'), readFileSync(join(dir, 'module.yml'), 'utf8'))
   assert.deepEqual(files.map(file => file.path).sort(), ['assets/notice.txt', 'module.yml'])
-  const plain = await install(files, 'plain-copy')
+  const plain = await install(withManifest, 'plain-copy')
   const drifted = [...files, { path: 'rules/hello.yml', content: 'id: forged\ndo: []\n' }, { path: 'rules/_settings.yml', content: 'rules: {}\n' }, { path: 'rules/variables.yml', content: 'owner: INJECTED\n' }]
   const beforeInput = JSON.stringify(drifted)
   const attached = await install(drifted, 'slice-copy')
@@ -274,14 +284,12 @@ test('模块包往返导出具名规则的手改，导入沿用完整定义并�
   for (const path of attachments) writeFileSync(join(dir, path), 'ATTACHMENT')
   const zip = await exportModulePackage(moduleRoot, { id, mode: 'zip' })
   const archive = [{ path: zip.filename, content: zip.content, encoding: zip.encoding }]
-  await assert.rejects(previewModuleSource(moduleRoot, await expandModuleSource(archive), {}), '无清单时不能代选根定义')
+  await assert.rejects(previewModuleSource(moduleRoot, (await unpackExport(zip)).files, {}), '无清单时不能代选根定义')
   const incoming = await previewModuleSource(moduleRoot, archive, { targetId: 'with-attachments' })
   const installed = await installModulePackage(moduleRoot, incoming, credentials(incoming))
   for (const path of attachments) assert.equal(readFileSync(join(moduleRoot, installed.id, path), 'utf8'), 'ATTACHMENT')
-  const manifest = { version: 1, definition: 'module.yml', files: Object.fromEntries(files.map(file => [file.path, createHash('sha256').update(decodeAssetFile(file)).digest('hex')])) }
-  const withManifest = [...files, { path: 'prompt-tool-package.json', content: JSON.stringify(manifest) }]
-  await assert.rejects(expandModuleSource([...withManifest, { path: 'extra.txt', content: 'undeclared' }]), /集合/)
-  await assert.rejects(expandModuleSource(withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file)), /摘要/)
+  await assert.rejects(previewModuleSource(moduleRoot, [...withManifest, { path: 'extra.txt', content: 'undeclared' }], {}), /集合/)
+  await assert.rejects(previewModuleSource(moduleRoot, withManifest.map(file => file.path === 'assets/notice.txt' ? { ...file, content: 'TAMPERED', encoding: 'utf8' } : file), {}), /摘要/)
 })
 
 test('中断交换先恢复原规则，保留已提交目录，备份有歧义或越界时拒绝回退旧根', () => {
@@ -524,7 +532,7 @@ test('模块私有 data/ 不随包导出；覆盖安装旧数据优先，包内�
 
   const preview = await exportModulePackage(moduleRoot, { id, mode: 'zip', preview: true })
   const exported = await exportModulePackage(moduleRoot, { id, mode: 'zip', expectedRevision: preview.revision })
-  const files = await expandModuleSource([{ path: 'module.zip', content: exported.content, encoding: 'base64' }])
+  const { files } = await unpackExport(exported)
   assert.deepEqual(files.map(file => file.path).sort(), ['module.yml'], 'data/ 不随包分享')
 
   const packaged = [

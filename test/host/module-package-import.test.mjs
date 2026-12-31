@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { makeHostContext } from '../fixtures/host-harness.mjs'
+import { idlePublication, makeHostContext } from '../fixtures/host-harness.mjs'
 
 const home = mkdtempSync(join(tmpdir(), 'pt-package-import-'))
 process.env.DSH_HOME = home
@@ -24,6 +24,7 @@ function makeHarness() {
 function register() {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
+    ...idlePublication,
     models: () => ({ available: true, providers: [] }),
   })
   return handlers

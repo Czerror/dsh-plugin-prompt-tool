@@ -182,8 +182,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         || record.expectedRulesAbsent === true
         || record.createRule !== undefined
         || ((record.edits !== undefined || record.activateRuleId !== undefined) && record.validateOnly !== true)
-      const gate = tx.module
-      const dir = gate.inspect(writing)
+      const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
       if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
         || (base !== undefined && (record.compactEdit !== true || typeof base !== 'string' || !SHA256_HEX_RE.test(base)))
@@ -231,8 +230,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         try {
           let publication: RulePublicationFields
           if (mode === 'retry') {
-            if (runtime.deps.rulesChanged) await runtime.deps.rulesChanged(moduleId, generation)
-            else await runtime.deps.overridesChanged?.(moduleId)
+            await runtime.deps.refresh(moduleId, generation)
             publication = published()
           } else if (mode === 'defer' && runtime.deps.scheduleRuleAdoption?.(moduleId, generation)) {
             publication = { persisted: true }
@@ -251,7 +249,6 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
       }
       const meta = getRuleEditorMeta()
       try {
-        if (writing && gate.authorize() === undefined) return
         if (record.refreshOnly === true) {
           const committed = readModuleRules(dir, ruleEdits)
           if (record.expectedDefinitionRevision !== undefined && record.expectedDefinitionRevision !== committed.definitionRevision) {

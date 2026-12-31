@@ -99,7 +99,8 @@ const work = mkdtempSync(join(tmpdir(), 'dsh-verify-pack-'))
 try {
   const packDir = join(work, 'pack')
   mkdirSync(packDir)
-  run(`npm pack --pack-destination ${quote(packDir)}`, { cwd: root })
+  const pack = process.argv.includes('--reuse-build') ? 'npm pack --ignore-scripts' : 'npm pack'
+  run(`${pack} --pack-destination ${quote(packDir)}`, { cwd: root })
   const tarball = readdirSync(packDir).find((name) => name.endsWith('.tgz'))
   if (tarball === undefined) throw new Error('npm pack 没有产出 tarball')
 

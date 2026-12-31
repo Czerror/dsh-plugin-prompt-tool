@@ -24,8 +24,7 @@ export interface ParamEditorDependencies {
 interface ParamEditor extends ParamsPort {
   applyGlobal: (patch: Record<string, unknown>) => void
   invalidateModules: (mounted: ReadonlyMap<object, unknown>) => void
-  reloadModules: () => void
-  refreshModules: () => void
+  refreshModules: (mounted: ReadonlyMap<object, unknown>) => void
 }
 
 function acceptParams(entry: ParamEntry, incoming: ParamSnapshot) {
@@ -132,7 +131,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     moduleParamsOf: moduleId => entryOf(moduleId).values,
     openParams: moduleId => {
       const entry = moduleId === undefined ? global : entryOf(moduleId)
-      if (!entry.loaded && moduleId !== undefined) void read(moduleId)
+      if (!entry.loaded) void read(moduleId)
       return deps.mountEditor(entry, () => {
         if (canRefresh(entry, moduleId ?? 'global')) void read(moduleId)
       })
@@ -163,24 +162,17 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
         if (!mounted.has(entry)) entry.loaded = false
       }
     },
-    reloadModules: () => {
+    refreshModules: mounted => {
       for (const [moduleId, entry] of entries) {
         if (!deps.isPresent(moduleId)) { entries.delete(moduleId); continue }
-        if (entry.pending) continue
-        entry.loaded = false
-        void read(moduleId)
-      }
-    },
-    refreshModules: () => {
-      for (const [moduleId, entry] of entries) {
-        if (!deps.isPresent(moduleId)) { entries.delete(moduleId); continue }
-        if (deps.hasRawDraft(moduleId) || paramsDirty(entry)) continue
+        if (!canRefresh(entry, moduleId)) continue
+        reading.delete(entry)
         if (!deps.declares(moduleId)) {
           entry.values = { ...EMPTY_PARAMS }; entry.baseline = { ...EMPTY_PARAMS }; entry.loaded = true
           continue
         }
         entry.loaded = false
-        void read(moduleId)
+        if (mounted.has(entry)) void read(moduleId)
       }
     },
   }

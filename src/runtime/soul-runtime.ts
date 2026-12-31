@@ -496,7 +496,7 @@ export function installSoulRuntime(ctx: Context, host: ModuleToolHost, moduleIds
       selfRenderedAt: rendered.get(key)?.at, selfDeliveredAt: delivered.get(key),
       maintenance: maintenance.status(id, localLedgerAllowed(dir) ? undefined : agent), recovery: recoveryObservationOf(agent) })
     const sessionId = agent.session.id
-    const upgrade = includeUpgrade ? await readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
+    const upgrade = includeUpgrade ? readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
     if (includeUpgrade && !localLedgerAllowed(dir)) throw new Error('知识来源授权已变化，不能返回升级正文')
     if (source(id, agent, exec.signal) !== dir || agent.session.id !== sessionId) throw new Error('Soul诊断来源或会话已变化')
     return { ...diagnostics, checks: diagnostics.checks.map(check => ({ ...check })),

@@ -3,7 +3,7 @@ import { existsSync, globSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { run } from 'node:test'
 import { spec } from 'node:test/reporters'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pnpmInvocation } from './pnpm.mjs'
 
@@ -19,7 +19,7 @@ const patterns = []
 for (let index = 0; index < forward.length; index += 1) {
   const arg = forward[index]
   if (!arg.startsWith('-')) {
-    patterns.push(/^[A-Za-z]:/.test(arg) || arg.startsWith('.') ? arg : join(root, arg))
+    patterns.push(resolve(root, arg).replaceAll(sep, '/'))
     continue
   }
   nodeFlags.push(arg)

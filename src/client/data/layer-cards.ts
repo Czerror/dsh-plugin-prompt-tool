@@ -81,10 +81,10 @@ export function layerCards(
     cards.push({ id: group.id, kind: 'param' })
   }
   const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
-  for (const { id, displayLayer, moduleKeys } of MODULE_CAPABILITIES) {
+  for (const { id, displayLayer } of MODULE_CAPABILITIES) {
     if (displayLayer !== layer || excluded.has(id)) continue
     if (isModuleCapabilityDeclared(id, facts)) {
-      const catalog = moduleKeys.some(key => facts?.declaredCapabilities?.includes(key))
+      const catalog = facts?.declaredCapabilities?.includes(id)
       cards.push({ id, kind: catalog ? 'catalogCapability' : 'capability' })
     } else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }

@@ -119,9 +119,8 @@ export function removeModuleCapability(
 ) {
   const snapshot = editableSnapshot(moduleDir)
   const { doc, source } = snapshot
-  const capability = moduleCapability(capabilityId)
   const entry = byLegacy.get(capabilityId)
-  if (!capability || !entry) throw new Error(`未知引擎能力：${capabilityId}`)
+  if (!moduleCapability(capabilityId) || !entry) throw new Error(`未知引擎能力：${capabilityId}`)
   const modules = Array.isArray(source.modules) ? source.modules : []
   const removedModules = modules.filter(id => id === capabilityId)
   const remainingModules = removedModules.length ? modules.filter(id => id !== capabilityId) : undefined
@@ -137,14 +136,13 @@ export function removeModuleCapability(
   const paramKeys = ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === capabilityId
     && Object.prototype.hasOwnProperty.call(params, key))
   const configs = (source.moduleConfigs ?? {}) as Record<string, unknown>
-  const configRows = [...new Set([...capability.rowIds, ...capability.moduleKeys])]
-    .filter((rowId) => Object.prototype.hasOwnProperty.call(configs, rowId))
-  if (removedModules.length === 0 && paramKeys.length === 0 && configRows.length === 0) {
+  const hasConfig = Object.hasOwn(configs, capabilityId)
+  if (removedModules.length === 0 && paramKeys.length === 0 && !hasConfig) {
     return { changed: false, removedModules, capabilityIds: [capabilityId] }
   }
   if (remainingModules) doc.set('modules', remainingModules)
   for (const key of paramKeys) doc.deleteIn(engineParamPath(key, source.layerSettings))
-  for (const rowId of configRows) doc.deleteIn(['moduleConfigs', rowId])
+  if (hasConfig) doc.deleteIn(['moduleConfigs', capabilityId])
   assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', 'moduleConfigs'], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
   commitModuleDefinition(snapshot, doc)
   return { changed: true, removedModules, capabilityIds: [capabilityId] }

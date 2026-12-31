@@ -49,6 +49,7 @@ export interface VariablesPort {
   setModuleVariables: (moduleId: string, rows: VariableRow[]) => void
   setModuleVariableSettings: (moduleId: string, patch: ModuleVariableSettingsPatch) => void
   saveModuleVariables: (moduleId: string, action?: 'clear') => Promise<boolean>
+  discardModuleVariables: (moduleId: string, scope: ModuleVariableScope) => Promise<void>
   retryModuleVariablesPublication: (moduleId: string) => Promise<boolean>
 }
 
