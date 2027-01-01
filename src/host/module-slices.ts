@@ -6,7 +6,7 @@ import { assertModuleId, assertModuleDefinitionSource, createModuleStage, module
 import { recoverMissingRules, swapModuleRules } from './module-install-transaction.ts'
 import {
   assertUnownedUnchanged, canonicalDirectory, initializeNamedModuleFiles, ModuleWriteError,
-  removeNamedRuleFile, revisionOf, rulesConflict, withModuleLock, writeNamedRuleFile,
+  removeNamedRuleFile, rulesConflict, withModuleLock, writeNamedRuleFile,
 } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import {
