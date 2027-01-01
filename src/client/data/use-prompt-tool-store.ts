@@ -237,7 +237,7 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
           const policyRes = await readPolicy()
           if (seq !== loadSeq) return
           if (instructionEditor.getPool() === instructionSnapshot && contexts.get(sessionId)?.editor === instructionEditor) {
-            contexts.get(sessionId)!.ingest({ instructions: boot.instructions, promptConfigs: boot.promptConfigs, policyResult: policyRes, expectPolicy: policySnapshot })
+            contexts.get(sessionId)!.ingest({ instructions: boot.instructions, policyResult: policyRes, expectPolicy: policySnapshot })
           }
         }
         if (previousDraftVersion !== draftVersion) return
@@ -314,8 +314,8 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       return Promise.resolve({ ok: false })
     }
     return moduleSaveQueue.enqueue(async () => {
-      const body = change ? { ...change, expectedModuleId: moduleId } : refreshOnly(moduleId)
-      const result = await bridgeCall(t, 'moduleCapability', body, moduleId)
+      const body = change ? { ...change, moduleId } : refreshOnly(moduleId)
+      const result = await bridgeCall(t, 'moduleCapability', body)
       if (!result.ok) {
         showNotice('error', t(change ? 'store.capabilityChangeFailed' : 'store.capabilityPublishFailed',
           { reason: result.message ?? t('store.bridgeUnavailable') }))

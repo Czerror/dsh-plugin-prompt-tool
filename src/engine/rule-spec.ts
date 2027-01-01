@@ -16,7 +16,7 @@ import { WATERFALL_POSITIONS } from './trigger.ts'
 import { expandActionsLenient } from './branch.ts'
 import { record } from './registry/definitions.ts'
 import { hostControlEditorMeta } from './host-control-catalog.ts'
-import { completeRuleSections, validateActionLinks, validateDeliverySources } from './rules/link-deliveries.ts'
+import { completeRuleSections, hasDeliveryContent, validateActionLinks, validateDeliverySources } from './rules/link-deliveries.ts'
 import { compileActions, rejectMatch, ruleActionExecution } from './rules/compile-actions.ts'
 export { actionAudiences, completeRuleSections, hasSectionAppend, ruleCrossValidation, validateDeliverySources } from './rules/link-deliveries.ts'
 export { injectionConfigSpec, ruleActionExecution } from './rules/compile-actions.ts'
@@ -58,7 +58,7 @@ export function compileRulePlan(specs: readonly unknown[], options: CompileRules
   const variables = structuredClone(options.variables)
   const ids = new Set<string>()
   const pendingConfigs: PendingConfig[] = []
-  const moduleId = options.moduleId ?? options.sourceModuleId
+  const moduleId = options.moduleId
   const declarations: readonly unknown[] = previous ? specs : copyDeclarations(specs)
   const rules = declarations.map((spec, index): CompiledRule => {
     if (!record(spec)) throw new TypeError(`rules[${index}] must be an object`)
@@ -106,7 +106,7 @@ export function compileRulePlan(specs: readonly unknown[], options: CompileRules
     }
   }
   if (pendingConfigs.length) {
-    const compiled = planPromptConfigs(pendingConfigs.map(item => item.source), { ...options.promptConfigOptions, ...(moduleId === undefined ? {} : { sourceModuleId: moduleId }) })
+    const compiled = planPromptConfigs(pendingConfigs.map(item => item.source), { ...options.promptConfigOptions, ...(moduleId === undefined ? {} : { moduleId }) })
     for (const [index, item] of pendingConfigs.entries()) {
       const config = compiled[index]!
       Object.assign(config, { sequence: item.sequence, ruleId: item.ruleId, ruleActionId: item.action.id, ruleActionIndex: item.actionIndex })
@@ -167,8 +167,8 @@ export function rebindConditions<T extends readonly {moduleId?: string; rules: R
         bindRule(rule, { ...context, moduleId: source.moduleId })
         continue
       }
-      const targets = new Map(rule.actions.filter(action => action.compiledConfig !== undefined)
-        .map(action => [action.id, { ...action.compiledConfig, sourceModuleId: source.moduleId }]))
+      const targets = new Map(rule.actions.filter(action => action.compiledConfig && hasDeliveryContent(action.compiledConfig))
+        .map(action => [action.id, { ...action.compiledConfig, moduleId: source.moduleId }]))
       bindRule(rule, { ...context, moduleId: source.moduleId, resolveAction: id => targets.get(id) })
     }
   }

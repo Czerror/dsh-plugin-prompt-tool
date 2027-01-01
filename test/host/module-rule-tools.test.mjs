@@ -40,7 +40,7 @@ async function setup(t, id, { late = false, rebuild = async () => {} } = {}) {
   restoreModuleRules(dir)
   const { registerModuleRuleTools } = await import('../../src/runtime/module-rule-tools.ts')
   const spec = { id, capabilities: [{ use: 'plugin.module-rules' }] }
-  const [driver] = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), moduleRoot)
+  const [driver] = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []))
   const root = new Context()
   await root.use(MemorySessionDataService)
   await root.use(SessionProjections)
@@ -86,7 +86,7 @@ test('具名规则从磁盘直接读写，装配校验使用同一正文', async
   writeFileSync(file, new Document(body).toString() + '# 保留作者注释\n')
   const before = readModuleRules(dir)
   const { writeModuleName } = await import('../../src/host/module-name.ts')
-  assert.throws(() => writeModuleName(dir, { name: 'New', expectedModuleId: id, expectedRevision: before.definitionRevision }), { code: 'shared-alias' })
+  assert.throws(() => writeModuleName(dir, { name: 'New', expectedRevision: before.definitionRevision }), { code: 'shared-alias' })
   assert.equal(readModuleRules(dir).definitionRevision, before.definitionRevision)
   assert.equal(before.rules[0].name, '外部修改')
   editModuleRuleContent(dir, { previousId: 'mixed', rule: { ...before.rules[0], name: '工作台修改' } }, before.revisions)

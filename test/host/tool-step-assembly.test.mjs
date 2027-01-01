@@ -23,7 +23,7 @@ import { installRegistryRoots } from '../../src/engine/tool-registry-root.ts'
 import { ptcDisableNodeApiState } from '../../src/engine/ptc-disable-node-api.ts'
 import { apply as mountCustomTools } from '../../src/engine/tool-config-engine.ts'
 import { executableToolDefinition } from '../../src/engine/tool-scope.ts'
-import Tools from '@deepseek-ai/dsh-tools'
+import Tools, { JsonSchemaError } from '@deepseek-ai/dsh-tools'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
 import { createDiscoveryRegistry } from '../../src/engine/discovery.ts'
@@ -121,6 +121,24 @@ test('Native 已捕获步骤不接受模块刷新期间新增的工具，下一�
   assert.equal(h.count(), 1)
 })
 
+test('自定义委派按当前注册解析同名目标，参数遵守宿主对象契约', async t => {
+  const h = await harness(t, [])
+  const alias = { id: 'lookup', name: 'lookup', description: 'Lookup',
+    output: { schema: { type: 'object', additionalProperties: true } },
+    execute: { kind: 'delegate', tool: 'session_var' } }
+  assert.throws(() => mountCustomTools(h.root, { tools: [{ ...alias,
+    parameters: { type: 'object', required: ['missing'], properties: {} },
+  }] }), JsonSchemaError)
+  h.root.tools.register({ name: 'session_var', description: 'Registered target',
+    parameters: { type: 'object' }, output: { schema: { type: 'string' }, render: () => [] },
+    execute: () => 'current',
+  })
+  mountCustomTools(h.root, { tools: [alias] })
+  const step = ToolStep.capture(h.rawTools, h.agent)
+  await h.services.prompt.assemble({ ...h.context, toolStep: step })
+  assert.deepEqual((await h.execute(step, 'lookup')).results[0].result.value, { ok: true, value: 'current' })
+})
+
 test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
   const h = await harness(t, [])
   const service = h.root.get('systemPrompt')
@@ -210,7 +228,7 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   await root.use(WebServer, { host: '127.0.0.1', port: 0 })
   const peerConnection = new Peer(root, { principal: { kind: 'owner' } })
   root.on('webserver/authorize', () => ({ kind: 'allow', peer: peerConnection }))
-  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: false, providers: [] }) }) } })
+  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { ...idlePublication }) } })
   const catalog = async sessionId => {
     const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.toolCatalog,
       { method: 'POST', body: JSON.stringify({ sessionId }) })

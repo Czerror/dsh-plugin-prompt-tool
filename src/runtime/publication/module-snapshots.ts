@@ -75,7 +75,7 @@ export function createModuleSnapshots(moduleRoot: string, warnOnce: (message: st
       if (result === undefined) {
         const dependencies = new Map<string, string>()
         try {
-          const item = await prepareDefinition(moduleRoot, id, source.dir, source.spec, file => {
+          const item = await prepareDefinition(source.dir, source.spec, file => {
             if (!dependencies.has(file)) dependencies.set(file, dependencyStamp(file))
             if (!observed.has(file)) observed.set(file, dependencies.get(file)!)
           }, plans.get(id))

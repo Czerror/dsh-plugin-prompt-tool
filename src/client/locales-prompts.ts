@@ -1,5 +1,4 @@
 export const PROMPTS_ZH = {
-  'instructions.noContent': '未读取到该文件正文，已禁用保存',
   'instructions.missing': '文件不在当前工作区范围或已不存在',
   'instructions.stranded': '{count} 个指令文件已超出授权范围，未保存草稿仍保留。',
   'instructions.readFailed': '读取指令文件失败',
@@ -196,7 +195,6 @@ export const PROMPTS_ZH = {
 } as const
 
 export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
-  'instructions.noContent': 'Saving is disabled because the file contents could not be read.',
   'instructions.missing': 'The file is outside this workspace or no longer exists.',
   'instructions.stranded': '{count} instruction files left the authorized scope. Unsaved drafts are kept.',
   'instructions.readFailed': 'Failed to read instruction files',

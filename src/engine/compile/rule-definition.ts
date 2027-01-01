@@ -55,7 +55,7 @@ export interface CompiledRuleAction {
   branchPath: Array<string | number>
   allow?: string[]
   deny?: string[]
-  discovery?: { kind: string; tool?: string; key?: string; releaseIdle?: boolean }
+  discovery?: { kind: string; releaseIdle?: boolean }
   [key: string]: unknown
 }
 
@@ -92,7 +92,6 @@ export interface CompileRulesOptions {
   moduleId?: string
   moduleName?: string
   ruleRevisions?: Record<string, string>
-  sourceModuleId?: string
   configOrder?: Record<string, number>
   variables?: Record<string, string>
   variablesEnabled?: boolean

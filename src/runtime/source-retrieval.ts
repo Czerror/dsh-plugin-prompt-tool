@@ -14,7 +14,7 @@ import { importHostPackage } from '../engine/host-package.ts'
 const { AgentToolRegistry } = await importHostPackage('@deepseek-ai/dsh-tools/pipeline')
 
 interface RetrievalConfig { paths: readonly string[]; sessions: readonly string[]; synonymsFile?: string }
-interface RetrievalMount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
+interface RetrievalMount { agent: Agent; moduleId: string; sourceModuleDir: string }
 interface RetrievalStatus {
   state: 'disabled' | 'unbuilt' | 'refreshing' | 'ready' | 'stale' | 'failed'
   observedAt?: string
@@ -162,8 +162,8 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
       }
     },
     mount(_ctx: Context, config: RetrievalConfig, options: RetrievalMount): () => void {
-      const { agent, sourceModuleId, sourceModuleDir } = options
-      if (!agent?.ctx || !sourceModuleId || !sourceModuleDir) throw new Error('检索缺少宿主来源模块身份')
+      const { agent, moduleId, sourceModuleDir } = options
+      if (!agent?.ctx || !moduleId || !sourceModuleDir) throw new Error('检索缺少宿主来源模块身份')
       if (!Array.isArray(config.paths) || config.paths.length > 2048 || config.paths.some(path => typeof path !== 'string')
         || !Array.isArray(config.sessions) || config.sessions.length > 128 || config.sessions.some(id => typeof id !== 'string' || !id || id.length > 256)) throw new Error('检索范围无效或超限')
       if (config.synonymsFile !== undefined && (typeof config.synonymsFile !== 'string' || !config.synonymsFile || config.synonymsFile.length > 1024)) throw new Error('检索近义表路径无效')
@@ -185,27 +185,27 @@ export function createSourceRetrievalProvider(host: Pick<ModuleToolHost, 'target
         state = { modules, indexes, observations, dispose }
         agents.set(agent, state)
       }
-      let declarations = state.modules.get(sourceModuleId)
+      let declarations = state.modules.get(moduleId)
       if (declarations === undefined) {
-        declarations = new Map(); state.modules.set(sourceModuleId, declarations)
-        let members = moduleStates.get(sourceModuleId)
-        if (!members) { members = new Set(); moduleStates.set(sourceModuleId, members) }
+        declarations = new Map(); state.modules.set(moduleId, declarations)
+        let members = moduleStates.get(moduleId)
+        if (!members) { members = new Set(); moduleStates.set(moduleId, members) }
         members.add(state)
       }
-      const token = Symbol(sourceModuleId)
+      const token = Symbol(moduleId)
       declarations.set(token, { config, dir: sourceModuleDir })
-      invalidate(state, sourceModuleId)
+      invalidate(state, moduleId)
       const owner = state
       return () => {
         const wasCurrent = [...declarations.keys()].at(-1) === token
         if (!declarations.delete(token)) return
         if (declarations.size === 0) {
-          owner.modules.delete(sourceModuleId); owner.indexes.delete(sourceModuleId); owner.observations.delete(sourceModuleId)
-          const members = moduleStates.get(sourceModuleId)
+          owner.modules.delete(moduleId); owner.indexes.delete(moduleId); owner.observations.delete(moduleId)
+          const members = moduleStates.get(moduleId)
           members?.delete(owner)
-          if (!members?.size) moduleStates.delete(sourceModuleId)
+          if (!members?.size) moduleStates.delete(moduleId)
         }
-        else if (wasCurrent) invalidate(owner, sourceModuleId)
+        else if (wasCurrent) invalidate(owner, moduleId)
         if (owner.modules.size === 0) { owner.dispose(); agents.delete(agent) }
       }
     },

@@ -100,7 +100,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     assertCurrent?.()
     const { prepared } = plan
     for (const item of prepared) for (const name of item.services) {
-      if (agent.ctx.get(name) === undefined) throw Object.assign(new Error(`模块 ${item.moduleId} 挂载所需宿主能力不可用：${name}`), { sourceModuleId: item.moduleId })
+      if (agent.ctx.get(name) === undefined) throw Object.assign(new Error(`模块 ${item.moduleId} 挂载所需宿主能力不可用：${name}`), { moduleId: item.moduleId })
     }
     let current = mounts.get(agent.id)
     if (current && current.agent !== agent) {

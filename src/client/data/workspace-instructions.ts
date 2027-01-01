@@ -32,7 +32,7 @@ export function createWorkspaceInstructions(sessionId: string | undefined, notif
       reading = Promise.all([bridgeCall(t, 'instructions', { sessionId }), readPolicy()])
         .then(([result, policyResult]) => {
           if (!result.ok) { notify('error', result.message ?? t('instructions.readFailed')); return }
-          if (editor.getPool() === pool) ingest({ instructions: result.value.instructions, promptConfigs: result.value, policyResult, expectPolicy })
+          if (editor.getPool() === pool) ingest({ instructions: result.value.instructions, policyResult, expectPolicy })
         }).finally(() => { reading = undefined })
       return reading
     },

@@ -1,39 +1,23 @@
 import { isAbsolute } from 'node:path'
 import { capabilityDefinition, moduleDefaults, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
-import { impliedModulesForParams, type ModuleFacts, type ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
-import { buildEngineModuleParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
+import { impliedModulesForParams, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
+import { buildEngineModuleParams, ENGINE_PARAM_DEFINITIONS, parameterName, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
 import { isEditableModuleDir, resolveModuleDir } from './module-dirs.ts'
 import { loadModuleMetadataSpec } from './module-spec.ts'
 import type { ModuleSpec } from './module-spec.ts'
-import { validateModuleSource, type CompositionReader } from './module-composition.ts'
+import { validateModuleSource } from './module-composition.ts'
 import { userDeclarations } from './module-capability-compat.ts'
 
-function normalizeParam(value: unknown): unknown {
-  if (value === 'on') return true
-  if (value === 'off') return false
-  return value
-}
 export function resolveModuleParams(spec: ModuleSpec): Record<string, unknown> {
-  const params: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(spec.globalParams ?? {})) {
-    params[key] = normalizeParam(value)
+  const params = { ...spec.globalParams, ...readModuleLayerSettings(spec) }
+  for (const [key, value] of Object.entries(params)) {
+    const name = parameterName(key)
+    if (name && ENGINE_PARAM_DEFINITIONS[name].kind === 'boolean' && (value === 'on' || value === 'off')) {
+      params[key] = value === 'on'
+    }
   }
-  for (const [key, value] of Object.entries(readModuleLayerSettings(spec))) {
-    params[key] = normalizeParam(value)
-  }
-  if (typeof params.promptText !== 'string') params.promptText = ''
   return params
-}
-
-function rowDisabled(value: unknown): boolean {
-  if (value === undefined || value === null || value === false) return false
-  if (value === true) return true
-  if (typeof value !== 'string') throw new TypeError(`组合行 disabled 必须是布尔或 process.platform 比较，收到 ${typeof value}`)
-  const text = value.trim()
-  const match = /^process\.platform\s*(===|!==)\s*['"]([^'"]+)['"]$/.exec(text)
-  if (match === null) throw new TypeError(`组合行 disabled 表达式不受支持：${JSON.stringify(text)}；只支持 true/false 与 process.platform ===/!==`)
-  return match[1] === '===' ? process.platform === match[2] : process.platform !== match[2]
 }
 
 function declaredConfig(base: Record<string, unknown>, declaration?: CapabilityDeclaration) {
@@ -48,81 +32,37 @@ function declaredConfig(base: Record<string, unknown>, declaration?: CapabilityD
 export function resolveModuleFacts(
   spec: ModuleSpec,
   params: Record<string, unknown>,
-  templateDir?: string,
   editable = false,
-  readComposition?: CompositionReader,
 ): ModuleFacts {
+  const declaredModules = validateModuleSource(spec)
+  if (declaredModules === null) {
+    return { declaredModules: null, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode: 'unknown', editable: false }
+  }
   const declarations = userDeclarations(spec)
-  const declaredModules = spec.modules ?? (spec.capabilities === undefined ? null : [])
-  const sourceMode: ModuleSourceMode = declaredModules !== null
-    ? 'explicit'
-    : typeof spec.composition === 'string' && spec.composition.trim().length > 0
-      ? 'composition'
-      : 'unknown'
-  let effectiveModules: string[] | null = null
-  if (sourceMode === 'unknown') {
-    return { declaredModules, effectiveModules: null, rowIds: [], disabledRows: [], sourceMode, editable: false }
+  const ids = new Set(declaredModules)
+  const enabled = new Set(declaredModules)
+  for (const declaration of declarations) {
+    if (declaration.mode === 'disable') continue
+    const id = capabilityDefinition(declaration.use).legacy
+    if (id) ids.add(id)
+    enabled.add(id ?? declaration.use)
   }
-
-  const composition = validateModuleSource(spec, templateDir, readComposition)
-  const rowIds: string[] = []
+  if (spec.capabilities === undefined) {
+    for (const id of impliedModulesForParams(params, spec.moduleConfigs)) ids.add(id)
+    if (spec.rules?.length) ids.add('rule-engine')
+  }
+  const rowIds = [...ids]
   const disabledRows: string[] = []
-  const disabledSet = new Set<string>()
-  const seenRows = new Set<string>()
-  const defaults = new Map<string, Record<string, unknown>>()
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item)
-      return
-    }
-    if (value === null || typeof value !== 'object') return
-    const record = value as Record<string, unknown>
-    if (typeof record.id === 'string' && record.id.length > 0) {
-      const id = record.id
-      if (!seenRows.has(id)) {
-        seenRows.add(id)
-        rowIds.push(id)
-      }
-      if (rowDisabled(record.disabled) && !disabledSet.has(id)) {
-        disabledSet.add(id)
-        disabledRows.push(id)
-      }
-      if (record.config !== null && typeof record.config === 'object' && !Array.isArray(record.config)) {
-        defaults.set(id, { ...(record.config as Record<string, unknown>) })
-      }
-    }
-    for (const child of Object.values(record)) visit(child)
+  const effectiveConfigs: Record<string, Record<string, unknown>> = {}
+  const windows = process.platform === 'win32'
+  for (const id of rowIds) {
+    enabled.add(id)
+    if (id === 'tool-git-bash' && !windows || id === 'persistent-shell-posix' && windows || id === 'tool-bash-disabled') disabledRows.push(id)
+    const config = moduleDefaults(id)
+    if (config) effectiveConfigs[id] = config
   }
-  if ('rows' in composition) {
-    visit(composition.rows)
-  } else {
-    const ids = new Set(composition.modules)
-    if (declaredModules !== null) {
-      const enabled = new Set(declaredModules)
-      for (const declaration of declarations) {
-        if (declaration.mode === 'disable') continue
-        const id = capabilityDefinition(declaration.use).legacy
-        if (id) ids.add(id)
-        enabled.add(id ?? declaration.use)
-      }
-      if (spec.capabilities === undefined) {
-        for (const id of impliedModulesForParams(params, spec.moduleConfigs)) ids.add(id)
-        if (spec.rules?.length) ids.add('rule-engine')
-      }
-      for (const id of ids) enabled.add(id)
-      if (spec.capabilities === undefined && spec.customTools?.length) enabled.add('tool-config-engine')
-      effectiveModules = [...enabled]
-    }
-    const windows = process.platform === 'win32'
-    for (const id of ids) {
-      rowIds.push(id)
-      if (id === 'tool-git-bash' && !windows || id === 'persistent-shell-posix' && windows || id === 'tool-bash-disabled') disabledRows.push(id)
-      const config = moduleDefaults(id)
-      if (config) defaults.set(id, config)
-    }
-    if (effectiveModules) effectiveModules = effectiveModules.filter(id => !disabledRows.includes(id))
-  }
-  const effectiveConfigs: Record<string, Record<string, unknown>> = Object.fromEntries(defaults)
+  if (spec.capabilities === undefined && spec.customTools?.length) enabled.add('tool-config-engine')
+  const effectiveModules = [...enabled].filter(id => !disabledRows.includes(id))
   const byModule = new Map<string, CapabilityDeclaration[]>()
   for (const declaration of declarations) {
     const id = capabilityDefinition(declaration.use).legacy
@@ -149,7 +89,7 @@ export function resolveModuleFacts(
     }
   }
   return { declarations, declaredModules, declaredCapabilities: [...byModule.keys()], effectiveModules, rowIds, disabledRows,
-    sourceMode, editable: editable && sourceMode === 'explicit', effectiveConfigs, subagentConfigs }
+    sourceMode: 'explicit', editable, effectiveConfigs, subagentConfigs }
 }
 
 export function effectiveModuleParams(params: Record<string, unknown>, facts: ModuleFacts): Record<string, unknown> {
@@ -168,5 +108,5 @@ export const moduleFactsView = (facts: ModuleFacts): ModuleFacts => ({
 export function readModuleFacts(target: string, moduleRoot?: string): ModuleFacts {
   const dir = isAbsolute(target) ? target : resolveModuleDir(target, moduleRoot)
   const spec = loadModuleMetadataSpec(dir)
-  return resolveModuleFacts(spec, resolveModuleParams(spec), dir, isEditableModuleDir(dir))
+  return resolveModuleFacts(spec, resolveModuleParams(spec), isEditableModuleDir(dir))
 }

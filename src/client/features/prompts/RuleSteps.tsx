@@ -203,7 +203,7 @@ function ActionFields(props: {
   const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
   const policy = context.engineMeta.layerFieldPolicies[layer]
   const staticAudience = ruleExecutionPoint(action, context.rule, context.meta)?.lifecycle === 'registration'
-  const defaults = action.kind === 'request-params' ? { patch: { provider: '', model: '', reasoningEffort: '', temperature: undefined, maxTokens: undefined } }
+  const defaults = action.kind === 'request-params' ? { patch: { temperature: undefined, maxTokens: undefined } }
     : action.kind === 'auxiliary-prompt' ? { task: '', text: '' }
     : action.kind === 'auxiliary-dispatch' ? {
       task: '',
@@ -236,7 +236,7 @@ function ActionFields(props: {
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
-          : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} requestPatch={action.kind === 'request-params'} defaults={defaults} fieldOptions={entry.options}
+          : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} defaults={defaults} fieldOptions={entry.options}
           omit={['id', 'kind', ...(continuous ? ['maxPerTurn'] : []), ...(host ? ['capability'] : []), ...(control?.fixed && action.value === control.value ? ['value'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
           configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', ...staticAudience ? [] : ['audience']] : undefined}
           onChange={next => props.onChange({ ...next, id: action.id, kind: String(next.kind ?? action.kind) } as unknown as RuleAction)} /></div>}

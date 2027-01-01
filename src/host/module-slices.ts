@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { lstatSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { packageModulesDir } from './module-dirs.ts'
@@ -47,23 +47,19 @@ export function restoreModuleRules(directory: string): void {
   })
 }
 
-export function materializeModuleDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void, builtinSource?: string): void {
+export function materializeModuleDocument(directory: string, doc: ModuleDefinitionSnapshot['doc'], validate?: (snapshot: ModuleDefinitionSnapshot) => void, builtinSource?: string): void {
   const dir = canonicalDirectory(directory)
   assertModuleId(basename(dir))
   const snapshot = validateModuleDefinitionDocument(dir, doc, doc.toString())
   initializeNamedModuleFiles(dir, moduleFiles(snapshot, validate, builtinSource))
 }
 
-function moduleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapshot: ModuleDefinitionSnapshot, read: (file: string, encoding: 'utf8') => string) => void,
+function moduleFiles(snapshot: ModuleDefinitionSnapshot, validate?: (snapshot: ModuleDefinitionSnapshot) => void,
   builtinSource?: string): Record<string, string> {
   const { dir } = snapshot
   const info = snapshotInfo(snapshot)
   const { dependencies } = info
-  validate?.(snapshot, (file, encoding) => {
-    const bytes = readFileSync(file)
-    recordDependency(dependencies, file, revisionOf(bytes))
-    return bytes.toString(encoding)
-  })
+  validate?.(snapshot)
   const packageRoot = canonicalDirectory(packageModulesDir())
   const fallback = join(packageRoot, basename(dir))
   if (builtinSource !== fallback && [...dependencies.keys()].some(file => file.startsWith(fallback + sep))) {

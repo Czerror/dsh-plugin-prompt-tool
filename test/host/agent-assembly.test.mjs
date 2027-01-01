@@ -539,7 +539,7 @@ test('真实注入：启用配置进入主/子会话正确位置，关闭项不�
   next.then[0].config.text = 'NEXT REQUEST'
   const edited = editModuleRuleContent(installed, { previousId: next.id, rule: next }, before.revisions)
   assert.equal(edited.deferUntilRequest, true)
-  assert.equal(h.runtime.adoptAtNextRequest('live-injection', edited.definitionRevision), true)
+  assert.equal(h.runtime.adoptAtNextRequest('live-injection'), true)
   await h.runtime.settled()
   assert.equal(h.runtime.moduleGenerations('live-injection').find(item => item.agentId === main.id)?.generation, before.definitionRevision)
   assert.deepEqual(texts(await h.inject(main)), ['NEXT REQUEST', 'USER'])
@@ -750,8 +750,8 @@ test('首次装配跳过坏模块，健康模块在主子会话继续注入，�
   const rule = structuredClone(beforeSave.rules[0])
   rule.then[0].config.text = 'HEALTHY-SAVED'
   delete rule.then[0].config.templateFile
-  const saved = editModuleRuleContent(healthy, { previousId: rule.id, rule }, beforeSave.revisions)
-  assert.equal(h.runtime.adoptAtNextRequest('isolated-healthy', saved.definitionRevision), true)
+  editModuleRuleContent(healthy, { previousId: rule.id, rule }, beforeSave.revisions)
+  assert.equal(h.runtime.adoptAtNextRequest('isolated-healthy'), true)
   assert.deepEqual(await texts(newcomer), ['USER', 'HEALTHY-SAVED'], '定向保存健康模块不会挂回已跳过的坏模块')
   writeFileSync(named, recovered)
   await h.runtime.refresh('isolated-broken')

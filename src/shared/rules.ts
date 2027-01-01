@@ -37,7 +37,7 @@ export type RuleContent = Omit<RuleDefinition, RuleSettingKey>
 export interface RuleSettings extends Pick<RuleDefinition, RuleSettingKey> { order: number }
 
 export interface RulesRequest {
-  expectedModuleId?: string
+  moduleId: string
   expectedRevisions?: Partial<RuleRevisions>
   expectedRulesAbsent?: true
   createRule?: RuleDefinition

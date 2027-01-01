@@ -141,14 +141,14 @@ export interface BridgeRequestMap {
     content: string
   }
   instructionsPolicy: { policy?: InstructionPolicyPatch; expectedRevision?: string | null } | undefined
-  paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; expectedModuleId?: string; refreshOnly?: boolean }
+  paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; moduleId?: string; refreshOnly?: boolean }
   rules: RulesRequest
   moduleVariables: ModuleVariablesRequest
   memoryKnowledge: (
     | { action: 'status' }
     | { action: 'enable' | 'disable'; expectedRevision: string }
-  ) & { expectedModuleId: string }
-  customTools: { customTools?: unknown[]; expectedModuleId?: string; expectedRevision?: string; refreshOnly?: boolean } | undefined
+  ) & { moduleId: string }
+  customTools: { customTools?: unknown[]; moduleId: string; expectedRevision?: string; refreshOnly?: boolean }
   importModulePackage: BridgeAssetImportRequest
   assetUpload: undefined
   assetRelease: { sourceId: string }
@@ -157,7 +157,7 @@ export interface BridgeRequestMap {
   moduleClone: { id: string; autoSuffix?: boolean; refreshOnly?: boolean }
   moduleDuplicate: { id: string; refreshOnly?: boolean }
   moduleOpen: { id: string }
-  moduleName: { name?: string; expectedRevision?: string; expectedModuleId?: string; refreshOnly?: boolean }
+  moduleName: { name?: string; expectedRevision?: string; moduleId: string; refreshOnly?: boolean }
   moduleEnable: { id: string; enabled: boolean; refreshOnly?: false } | { refreshOnly: true; id?: never; enabled?: never }
   moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never; move?: never }
     | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false; move?: never }
@@ -166,7 +166,7 @@ export interface BridgeRequestMap {
     | { action: 'create' | 'remove'; capabilityId: string }
     | { action: 'replace'; capabilities: CapabilityDeclaration[]; expectedRevision: string }
     | { action?: undefined; expectedRevision?: string }
-  ) & { expectedModuleId?: string; refreshOnly?: boolean }
+  ) & { moduleId: string; refreshOnly?: boolean }
   toolCatalog: { sessionId: string }
   contextActivationDiagnostics: { sessionId?: string } | undefined
   ruleDiagnostics: undefined
@@ -325,10 +325,7 @@ export interface BridgeSessionExtras {
   moduleParams?: Record<string, unknown>
   moduleFacts?: ModuleFacts
   hostDefaultModel?: { provider?: string; model?: string; reasoningEffort?: string }
-  modelsAvailable: boolean
-  providers: string[]
   modelCatalog: Record<string, string[]>
-  modelsError?: string
 }
 
 export interface BridgeBootstrapExtras {
@@ -336,7 +333,6 @@ export interface BridgeBootstrapExtras {
   overrides: { overrides: Record<string, unknown> }
   globalParams: Record<string, unknown>
   variables?: ModuleVariablesSnapshot
-  promptConfigs: Pick<BridgeValueMap['instructions'], 'promptConfigs'>
   instructions: InstructionsSnapshot
 }
 
@@ -357,7 +353,7 @@ export interface BridgeValueMap {
   models: { modelCatalog: Record<string, string[]>; catalogGeneration?: string }
   modelReasoning: { reasoning: ModelReasoningView }
   templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }
-  instructions: { promptConfigs: Array<Record<string, unknown> & PromptConfigSourceView>; instructions: InstructionsSnapshot }
+  instructions: { instructions: InstructionsSnapshot }
   agentsFile: InstructionFileWriteResult
   instructionsPolicy: { policy: InstructionPolicy; revision: string | null; exists: boolean; error?: string }
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields

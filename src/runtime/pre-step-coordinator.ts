@@ -25,7 +25,6 @@ interface PreStepCoordinatorService {
   readonly promotionPool: PromotionPool
   readonly promotion: PreStepPromotion
   registerPreset(sourceId: string, source: PreStepSource): () => void
-  officialOwnerOf(sessionId: string): boolean | undefined
   filterInstructions(agent: unknown, messages: unknown[], payload?: unknown): unknown[]
   withPreStep<T>(payload: unknown, run: () => Promise<T>): Promise<T>
   instructionPolicyOf(agent: unknown, messages?: unknown[]): Record<string, string[]> | undefined
@@ -84,7 +83,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     main: promotionPool.tracker(PROMOTE_EVENTS.either, { includeSubagents: false }),
     withSubagents: promotionPool.tracker(PROMOTE_EVENTS.either, { includeSubagents: true }),
   }
-  const memo = new Map<string, Set<string>>()
   const instructionCalls = new WeakMap<object, PreStepCall>()
   const withPreStep = async <T>(payload: unknown, run: () => Promise<T>): Promise<T> => {
     if (!isRecord(payload)) return run()
@@ -128,10 +126,11 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         if (typeof entry.action.intro === 'string') intros.push(entry.action.intro.trim())
         if (!Array.isArray(entry.action.fileIds)) continue
         const ruleId = typeof entry.rule?.id === 'string' ? entry.rule.id : String(entry.id ?? '')
+        const source = entry.moduleId ? `${entry.moduleId}/${ruleId}` : ruleId
         for (const fileId of entry.action.fileIds) {
           if (typeof fileId !== 'string' || fileId.length === 0) continue
           const rules = result.get(fileId) ?? new Set<string>()
-          rules.add(ruleId)
+          rules.add(source)
           result.set(fileId, rules)
         }
       }
@@ -197,9 +196,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     return adapted
   }
 
-  ctx.on('session/event', (session, event) => {
-    confirmDelivered(memo, session, event)
-  })
+  ctx.on('session/event', confirmDelivered)
 
   ctx.on('agent/pre-step', (payload, next) => withPreStep(payload, async () => {
     const agent = payload.agent
@@ -224,7 +221,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       const batch = { sources, composed: call?.composed, frozenActionMatches: instructionSnapshot?.matches }
       return await runPreStepBatch({
         ...batch,
-        ctx, agent, payload, decision: filteredDecision, memo, warnOnce,
+        ctx, agent, payload, decision: filteredDecision, warnOnce,
       })
     } catch (error) {
       warnOnce(`${WARN_LABEL}: coordination failed, keeping decision: ${String((error as Error | undefined)?.message ?? error)}`)
@@ -234,7 +231,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
 
   ctx.effect(() => () => {
     active = false
-    memo.clear()
     promotionPool.dispose()
   })
   const service: PreStepCoordinatorService = {
@@ -278,7 +274,6 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         }
       }, { label: `prompt-tool: pre-step source ${sourceId}` })
     },
-    officialOwnerOf: () => undefined,
   }
   ctx.provide(PRE_STEP_COORDINATOR_SERVICE, service)
   return service

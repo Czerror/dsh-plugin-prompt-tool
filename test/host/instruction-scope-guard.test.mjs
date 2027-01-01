@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { idlePublication } from '../fixtures/host-harness.mjs'
+import { createInstructionEditor } from '../../src/client/data/instruction-editor.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'pt-guard-home-'))
 process.env.DSH_HOME = home
@@ -71,10 +72,7 @@ function makeHarness(cwdBySession, stat = async () => undefined) {
     effect: (fn) => fn(),
   }
   const ctx = { inject: (_deps, cb) => cb(sctx) }
-  registerSettingsBridge(ctx, {
-    ...idlePublication,
-    models: () => ({ available: true, providers: [] }),
-  })
+  registerSettingsBridge(ctx, idlePublication)
   const call = async (endpoint, body, overrides) => {
     const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)
     assert.ok(handler, `${endpoint} 未注册`)
@@ -128,9 +126,9 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
     assert.equal(boot.status, 200)
     const files = boot.body.instructions.files
     assert.deepEqual(files.map((file) => file.scope), ['global'], '两个候选都不是可写普通文件')
-    const projectCards = boot.body.promptConfigs.promptConfigs
-      .filter((card) => card.sourceKind === 'instruction-file' && card.params?.scope === 'project')
-    assert.deepEqual(projectCards, [], '目录与越界链接都不生成文件卡')
+    const editor = createInstructionEditor({ t: key => key, onChange() {} })
+    editor.ingestSnapshot({ instructions: boot.body.instructions, expectPolicy: editor.getPolicy(), policyResult: { ok: true, value: editor.getPolicy() } })
+    assert.deepEqual(editor.projectCards().map(card => card.params.scope), ['global'], '目录与越界链接都不生成文件卡')
 
     const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
       sessionId: 'session-dir',

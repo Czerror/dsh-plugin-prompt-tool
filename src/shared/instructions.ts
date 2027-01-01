@@ -28,11 +28,6 @@ export interface InstructionContextView {
 export interface InstructionsSnapshot {
   context: InstructionContextView
   files: InstructionFileSnapshot[]
-  owner: InstructionsOwnerView
-}
-
-interface InstructionsOwnerView {
-  officialInstructions: boolean | null
 }
 
 export interface InstructionFileWriteResult {

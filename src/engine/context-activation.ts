@@ -124,7 +124,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
   selected.reserve = (config, text) => {
     const { tokenBudget, budgetGroup, ignoreBudget } = config.params?.activation ?? {}
     if (tokenBudget === undefined) return true
-    const key = JSON.stringify([config.sourceModuleId, budgetGroup])
+    const key = JSON.stringify([config.moduleId, budgetGroup])
     const cost = options.estimateTokens?.(text)
     const total = (used.get(key) ?? 0) - (costs.get(config) ?? 0) + (cost ?? 0)
     if (!ignoreBudget && (cost === undefined || total >= tokenBudget)) {
@@ -147,7 +147,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
     if (config.params.templateEvaluation === true && options.preview) return options.preview(config)
     const variables = variablesOf(config)
     if (config.params.templateEvaluation === true) {
-      const result = evaluateTemplate(text, { ...variables, session, sourceId: (config.sourceModuleId ?? '') + ':' + config.id })
+      const result = evaluateTemplate(text, { ...variables, session, sourceId: (config.moduleId ?? '') + ':' + config.id })
       return stripUnresolvedRefs(result.text).text
     }
     return interpolateVariables(text, { ...variables.global, ...variables.module, ...variables.sessionVariables }, session, undefined, config.id, new Set(Object.keys(variables.sessionVariables ?? {})))
@@ -177,7 +177,7 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       const history = activation.scan === 'history'
       const depth = activation.scanDepth ?? (history ? 2 : batch.length)
       const parts = depth === 0 ? [] : (history ? chat : batch).slice(-depth).reverse().map(textOf)
-      const render = (text: string, source: string) => !text.includes('{{') ? text : evaluateTemplate(text, { ...variablesOf(config), session, sourceId: `${config.sourceModuleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
+      const render = (text: string, source: string) => !text.includes('{{') ? text : evaluateTemplate(text, { ...variablesOf(config), session, sourceId: `${config.moduleId ?? ''}:${config.id}:${source}`, readOnly: true }).text
       for (const key of activation.scanVariables ?? []) {
         const variables = variablesOf(config)
         const literal = Object.hasOwn(variables.sessionVariables ?? {}, key)

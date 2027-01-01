@@ -17,7 +17,7 @@ import { compileWhen } from '../../src/engine/conditions/index.ts'
 import { selectContextActivation } from '../../src/engine/context-activation.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
-import { auxiliaryPrompt, customDispatches } from '../../src/engine/auxiliary-dispatch.ts'
+import { auxiliaryPrompt, auxiliaryDispatches } from '../../src/engine/auxiliary-dispatch.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -120,7 +120,7 @@ test('协调器接收最外层指令策略和自定义 ID，独立动作释放�
   off()
   await run()
   assert.equal(checks, 1)
-  assert.deepEqual(coordinator.instructionPolicyOf(agent, []), { 'README.md': ['local'], 'DEFAULT.md': ['local'] })
+  assert.deepEqual(coordinator.instructionPolicyOf(agent, []), { 'README.md': ['policy/local'], 'DEFAULT.md': ['policy/local'] })
   assert.deepEqual(first.messages.map(message => message.content.map(block => block.text)), [['CUSTOM', 'TAIL']])
   assert.ok(warnings.some(message => message.includes('maxPerTurn')))
 })
@@ -152,10 +152,14 @@ test('指令策略按本步已封存的工具选择分支，无法核实时保�
   assert.deepEqual([await run([]), await run(['sample']), await run()], ['VISIBLE', 'HIDDEN', 'ORIGINAL'])
 
   const policy = (moduleId, channelOrder, intro) => ({ moduleId, rules: compileRules([
-    { id: 'message', then: [{ id: 'intro', kind: 'instruction-policy', channelOrder, intro }] },
+    { id: 'message', then: [
+      { id: 'intro', kind: 'instruction-policy', channelOrder, intro, fileIds: ['README.md'] },
+      { id: 'same', kind: 'instruction-policy', channelOrder, fileIds: ['README.md'] },
+    ] },
   ]) })
   const last = policy('a', 20, 'LAST')
   runtime.replace([last, policy('b', 10, 'FIRST\n\nMORE')])
+  assert.deepEqual(coordinator.instructionPolicyOf(agent, []), { 'README.md': ['b/message', 'a/message'] })
   const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages }, () => ({ kind: 'enter', messages }))
   const expected = instructions('FIRST\n\nMORE\nLAST')
   assert.deepEqual(result.messages, expected)
@@ -209,6 +213,7 @@ test('统一规则：编译拒绝多启用互斥组、重复身份与动态 regi
   }
   assert.doesNotThrow(() => compileRules([{ id: '合法.rule-id', then: [{ id: 'action/path:encoded', kind: 'request-params', patch: {} }] }]))
   assert.throws(() => compileRules([{ id: 'duplicate-actions', then: [textAction('x', 'A'), textAction('x', 'B')] }]), /duplicate/)
+  assert.throws(() => compileRules([{ id: 'fake', then: [textAction('x', 'A', { form: 'snapshot' })] }]), /snapshot/)
   assert.throws(() => compileRules([{ id: 'invalid-budget', then: [{ ...textAction('x', 'A'), maxPerTurn: 1 }] }]), /maxPerTurn/)
   assert.throws(() => compileRules([{ id: 'conflicting-order', then: [
     { id: 'first', kind: 'request-params', patch: { maxTokens: 10 }, channelOrder: 20 },
@@ -338,6 +343,17 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
   const matches = key => compileWhen({ text: { subject: 'assistantText', keys: [key] } })(stop.subject)
   assert.equal(matches('continue'), false)
   assert.equal(matches('answer'), true)
+
+  runtime.replace([{ moduleId: 'book', rules: compileRules([{ id: 'empty', then: [
+    textAction('seed', ''), textAction('sibling', 'real', { position: 'after-all' }),
+    { if: { anchor: { subject: 'userMessage', keys: ['go'], after: { action: 'seed' } } },
+      then: [{ id: 'filter', kind: 'pre-step-filter', blockKinds: ['prompt-tool'] }] },
+  ] }]) }])
+  const { messages } = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [] },
+    () => ({ kind: 'enter', messages: [] }))
+  session.append('user/message', messages[0], { surfaceOp: 'append' })
+  session.append('user/message', user('go'), { surfaceOp: 'append' })
+  assert.deepEqual(await run(), ['real'], '空锚点不能借同级投递激活过滤器')
 })
 
 test('世界书按配置深度和延迟激活，组内抽选独立于准入概率且同代稳定', t => {
@@ -918,7 +934,7 @@ test('规则来源挂载失败携带模块身份，并撤回此前的段、变�
     { id: `${moduleId}-rule`, then: [textAction(`${moduleId}-text`, 'BODY', { layer: 'system-section' })] },
   ], { moduleId }) }))
   assert.throws(() => mountRuleSources(h.ctx, sources), error => {
-    assert.equal(error.sourceModuleId, 'z-broken')
+    assert.equal(error.moduleId, 'z-broken')
     assert.equal(error.message, rejection.message)
     assert.equal(error.cause, rejection)
     return true
@@ -936,7 +952,7 @@ test('规则来源挂载失败携带模块身份，并撤回此前的段、变�
   const observed = compileRules([{ id: 'count', if: { count: { of: 'tool-call', min: 1 } }, then: [textAction('count-text', 'BODY')] }])
   assert.throws(() => mountRuleSources(shared.ctx, [{ moduleId: 'observed', rules: observed }]), error => {
     assert.equal(error, rejection, '公共观察订阅失败保留原错误，不猜测某个模块')
-    assert.equal(error.sourceModuleId, undefined)
+    assert.equal(error.moduleId, undefined)
     return true
   })
   assert.ok([...shared.events.values()].every(list => list.length === 0), '观察订阅失败也撤回此前自建池的订阅')
@@ -971,14 +987,23 @@ test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派�
   t.after(() => runtime.dispose())
   const action = { id: 'send', kind: 'auxiliary-dispatch', task: 'review', inputVariable: 'brief', outputVariable: 'result' }
   const compile = (...then) => compileRules([{ id: 'task', then }])
-  for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }]) {
+  const organize = { id: 'organize', kind: 'auxiliary-dispatch', task: 'memory-organize' }
+  runtime.replace([{ moduleId: 'a', rules: compileRules([
+    { id: 'late', then: [{ ...action, task: 'last', channelOrder: 30 }, { ...organize, channelOrder: 30, assistedInputTarget: 300 }] },
+    { id: 'early', then: [{ ...action, task: 'first', channelOrder: 10 }] },
+    { id: 'middle', then: [{ ...organize, channelOrder: 20, assistedInputTarget: 200 }] },
+  ]) }])
+  const ordered = auxiliaryDispatches(agent, 'a', 'turn-end')
+  assert.deepEqual(ordered.map(item => item.task), ['first', 'memory-organize', 'last'])
+  assert.equal(ordered[1].inputTarget, 200)
+  for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }, { waterfallPosition: 'outermost' }]) {
     assert.throws(() => compile({ ...action, ...invalid }))
   }
   const prompt = { id: 'body', kind: 'auxiliary-prompt', task: 'review', text: 'check' }
   runtime.replace([{ moduleId: 'a', rules: compile(action, prompt, { ...action, id: 'timer', task: 'translate', trigger: 'interval' }) }])
-  const tasks = customDispatches(agent, 'a', 'turn-end')
+  const tasks = auxiliaryDispatches(agent, 'a', 'turn-end')
   assert.deepEqual(tasks.map(item => item.task), ['review'])
-  assert.deepEqual(customDispatches(agent, 'a', 'interval').map(item => item.task), ['translate'])
+  assert.deepEqual(auxiliaryDispatches(agent, 'a', 'interval').map(item => item.task), ['translate'])
   const body = auxiliaryPrompt(agent, 'a', 'review')
   assert.equal(body.text, prompt.text)
   runtime.replace([{ moduleId: 'a', rules: compile(prompt, { ...prompt, id: 'duplicate' }) }])
@@ -986,7 +1011,7 @@ test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派�
   assert.throws(() => auxiliaryPrompt(agent, 'a', 'review'))
 })
 
-test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
+test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', async () => {
   assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown' }] }]))
   const dispatch = assistedInputTarget => compileRules([{ id: 'send', then: [
     { id: 'task', kind: 'auxiliary-dispatch', task: 'memory-organize', assistedInputTarget },
@@ -1011,11 +1036,14 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
   assert.throws(() => compileRules([{ id: 'req', then: [
     { id: 'v', kind: 'request-params', patch: { maxTokens: 'ten' } },
   ] }]), /action v\.patch\.maxTokens has an invalid value/)
-  for (const patch of [{}, { model: 'deepseek-pro' }, { provider: 'deepseek' }]) {
-    assert.throws(() => compileRules([{ id: 'req', then: [
-      { id: 'r', kind: 'request-params', replace: true, patch },
-    ] }]), /r\.patch requires provider and model when replace=true/)
-  }
+  const h = harness()
+  const selected = { provider: 'local', model: 'selected-flash', reasoningEffort: 'high' }
+  const release = mountRuleSources(h.ctx, [{ moduleId: 'request', rules: compileRules([{ id: 'req', then: [
+    { id: 'r', kind: 'request-params', replace: true, patch: { temperature: 0.3 } },
+  ] }]) }])
+  assert.deepEqual(await h.run('agent/request', [{ agent: actor() }], () => ({ ...selected, maxTokens: 1, stop: ['END'] })),
+    { ...selected, temperature: 0.3 })
+  release()
   assert.equal(compileRules([{ id: 'req', then: [
     { id: 'r', kind: 'request-params', replace: true, patch: { provider: 'deepseek', model: 'deepseek-pro' } },
   ] }]).length, 1)

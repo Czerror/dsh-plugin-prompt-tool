@@ -102,10 +102,10 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   const mount = () => mountSettingsRoutes({ webServer: { register } }, state)
   let unmount = mount()
   t.after(() => unmount())
-  const send = async body => {
+  const send = async ({ moduleId, ...body }) => {
     const response = fakeRes()
     await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules)(
-      fakeReq({ headers: { 'x-module-id': 'module-a' }, body }), response)
+      fakeReq({ headers: { 'x-module-id': moduleId }, body }), response)
     return JSON.parse(response.body)
   }
   const { draft, editor } = harness(send)
@@ -120,7 +120,7 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
   writeFileSync(join(dir, 'rules', 'beta.yml'), JSON.stringify({ ...rules[1], name: 'external' }))
   await save(0, 'third')
-  const retry = await send({ expectedModuleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: draft.definitionRevision })
+  const retry = await send({ moduleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: draft.definitionRevision })
   assert.equal(retry.code, 'rules-conflict')
   assert.ok(await editor.load(true))
   assert.deepEqual(draft.saved.map(rule => rule.name), ['third', 'external'])
@@ -193,7 +193,7 @@ test('rules bridge: moving commits the module once, rejects incomplete input and
   await Promise.resolve()
   assert.equal(h.calls.length, 2)
   const sent = h.calls[1]
-  assert.equal(sent.expectedModuleId, 'module-a')
+  assert.equal(sent.moduleId, 'module-a')
   assert.deepEqual(sent.expectedRevisions.rules, { alpha: 'baseline', beta: 'baseline' })
   assert.deepEqual(sent.edits[0].rule.then, [beta.then[0], branch])
   assert.equal(sent.edits[0].rule.id, original.id, '主子分支仍属于同一条规则')
@@ -222,7 +222,7 @@ test('rules bridge: moving commits the module once, rejects incomplete input and
   h.editor.patch(entry.key, unsaved)
   assert.equal(await h.editor.submitRule(entry.key), false)
   assert.equal(await h.editor.retryPublication(), true)
-  assert.deepEqual(h.calls[4], { expectedModuleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: definitionRevision })
+  assert.deepEqual(h.calls[4], { moduleId: 'module-a', refreshOnly: true, expectedDefinitionRevision: definitionRevision })
   assert.equal(h.draft.error, 'new write rejected', 'publishing the older version does not clear the newer save error')
   assert.equal(h.editor.retryKind, 'save')
   assert.equal(h.draft.entries[0].value.name, 'typed while saving')
@@ -238,12 +238,12 @@ test('rules bridge: rename/delete use previous identity and CAS; unknown payload
   const h = harness(async body => ({ ok: true, value: body.edits ? snapshot([next], 'saved') : snapshot() }))
   await h.editor.load()
   await h.editor.load()
-  assert.deepEqual(h.calls, [{ expectedModuleId: 'module-a' }], 'same loaded draft does not read twice')
+  assert.deepEqual(h.calls, [{ moduleId: 'module-a' }], 'same loaded draft does not read twice')
   const key = h.draft.entries[0].key
   h.editor.patch(key, next)
   h.editor.remove(h.draft.entries[1].key)
   assert.equal(await h.editor.submit(), true)
-  assert.deepEqual(h.calls[1], { expectedModuleId: 'module-a', expectedRevisions: { rules: { alpha: 'baseline', beta: 'baseline' }, settings: 'baseline' }, edits: [
+  assert.deepEqual(h.calls[1], { moduleId: 'module-a', expectedRevisions: { rules: { alpha: 'baseline', beta: 'baseline' }, settings: 'baseline' }, edits: [
     { previousId: 'alpha', rule: next, settingsChanged: false }, { previousId: 'beta', rule: null },
   ] })
   assert.equal(h.draft.entries[0].key, key)
@@ -282,7 +282,7 @@ test('撤回被拒的启用不重试发布，已启用赢家的选择仍可重�
   h.editor.patch(winner.key, { ...winner.value, name: 'hidden' })
   invalidateRules(h.draft, 'settings')
   assert.equal(await h.editor.load(), true)
-  assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a' })
+  assert.deepEqual(h.calls.at(-1), { moduleId: 'module-a' })
   await h.editor.retry()
   assert.deepEqual(h.calls.at(-1).edits.map(edit => edit.previousId), [beta.id])
 })
@@ -317,7 +317,7 @@ test('列表选择停用的互斥赢家被拒后，重试不提交其他规则�
     assert.equal(await h.editor.submitRule(h.draft.entries[0].key, { activateRuleId: winner.id }), false)
     assert.deepEqual(h.calls[1].edits, [])
     assert.ok(await h.editor.retry())
-    assert.deepEqual(h.calls.slice(2), [{ expectedModuleId: 'module-a' }])
+    assert.deepEqual(h.calls.slice(2), [{ moduleId: 'module-a' }])
     assert.equal(h.draft.error, undefined, '重读确认赢家停用或删除后不再提示重试')
     assert.equal(h.draft.retrySave, undefined)
   }
@@ -353,7 +353,7 @@ test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选�
   editor.setComposing(other.key, true)
   assert.equal(await editor.submit({ target: new Set([target.key]) }), false, '批量提交仍须通过字段校验')
   assert.ok(await editor.retry())
-  assert.deepEqual(calls[3], { expectedModuleId: 'module-a', expectedRevisions: { settings: revision, rules: {} }, edits: [], activateRuleId: winner.id })
+  assert.deepEqual(calls[3], { moduleId: 'module-a', expectedRevisions: { settings: revision, rules: {} }, edits: [], activateRuleId: winner.id })
   assert.equal(draft.activationPending, undefined)
   assert.equal(draft.fields.get(other.key + ':id').text, '')
   assert.equal(draft.entries[1].value.name, 'local')
@@ -381,7 +381,7 @@ test('lost save receipt is reconciled by reading the original module and preserv
   assert.equal(h.editor.retryKind, 'read')
   assert.equal(await h.editor.submit(), false)
   await h.editor.retry()
-  assert.deepEqual(h.calls[2], { expectedModuleId: 'module-a' })
+  assert.deepEqual(h.calls[2], { moduleId: 'module-a' })
   assert.equal(h.draft.saved[0].name, 'sent')
   assert.equal(h.draft.entries[0].value.name, 'later')
   assert.equal(h.calls.filter(body => body.edits).length, 1)
@@ -404,7 +404,7 @@ test('rules bridge: shared-alias rejection requires reading and preserves local 
   assert.equal(h.calls.length, 2)
   assert.equal(h.editor.retryKind, 'read')
   assert.equal(await h.editor.retry(), true, '重试只读新版本，不重放写入')
-  assert.deepEqual(h.calls[2], { expectedModuleId: 'module-a' })
+  assert.deepEqual(h.calls[2], { moduleId: 'module-a' })
   assert.equal(h.draft.errorCode, undefined)
   assert.deepEqual(h.draft.entries[0].value, changed)
   h.switchModule()
@@ -466,7 +466,7 @@ test('rules bridge: first creation stores the complete result without an active 
   } }))
   const result = await h.editor.create(created, false)
   assert.equal(result.ok, true)
-  assert.deepEqual(h.calls[0], { expectedModuleId: 'module-a', expectedRulesAbsent: true, createRule: created })
+  assert.deepEqual(h.calls[0], { moduleId: 'module-a', expectedRulesAbsent: true, createRule: created })
   assert.equal(h.draft.loaded, true)
   assert.equal(h.draft.entries[0].value.id, 'first')
   assert.equal(h.draft.entries[0].value.enabled, false)
@@ -477,7 +477,7 @@ test('rules bridge: first creation stores the complete result without an active 
   pending = false
   h.editor.patch(h.draft.entries[0].key, { ...created, name: 'unsaved' })
   assert.equal(await h.editor.retry(), true)
-  assert.deepEqual(h.calls.slice(1), Array(2).fill({ expectedModuleId: 'module-a', refreshOnly: true }))
+  assert.deepEqual(h.calls.slice(1), Array(2).fill({ moduleId: 'module-a', refreshOnly: true }))
   assert.equal(h.calls.filter(call => call.createRule).length, 1)
   assert.equal(h.draft.publicationPending, false)
   assert.equal(h.draft.revisions.rules.first, 'published')

@@ -1,8 +1,6 @@
 import { renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { moduleCapability } from '../shared/capabilities/module-configuration.ts'
-import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../shared/capabilities/setting-definitions.ts'
-import { engineParamPath, readModuleLayerSettings } from './module-layer-settings.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
 import { failureReason, assertUnownedUnchanged, ModuleWriteError, withModuleLock } from './module-write.ts'
 import { byLegacy, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
@@ -17,7 +15,7 @@ import { editableDeclarations, usesSkillFallback } from './module-capability-com
 function declarations(snapshot: ModuleDefinitionSnapshot) {
   const spec = moduleSpecFromSnapshot(snapshot)
   const params = resolveModuleParams(spec)
-  const facts = resolveModuleFacts(spec, params, snapshot.dir)
+  const facts = resolveModuleFacts(spec, params)
   return { revision: snapshot.revision, ...editableDeclarations(spec, facts, params) }
 }
 
@@ -118,32 +116,13 @@ export function removeModuleCapability(
   capabilityId: string,
 ) {
   const snapshot = editableSnapshot(moduleDir)
-  const { doc, source } = snapshot
   const entry = byLegacy.get(capabilityId)
   if (!moduleCapability(capabilityId) || !entry) throw new Error(`未知引擎能力：${capabilityId}`)
-  const modules = Array.isArray(source.modules) ? source.modules : []
+  const { modules, capabilities } = declarations(snapshot)
   const removedModules = modules.filter(id => id === capabilityId)
   const remainingModules = removedModules.length ? modules.filter(id => id !== capabilityId) : undefined
-  // 旧模块保留工具定义和审批配置时，须同时转为显式清单，避免再次推导出工具能力。
-  if (capabilityId === 'tool-config-engine' || (source.capabilities !== undefined && !removedModules.length)) {
-    const capabilities = source.capabilities === undefined ? declarations(snapshot).capabilities : parseCapabilities(source.capabilities, modules)
-    const next = capabilities.filter(row => row.use !== entry.use)
-    const changed = remainingModules !== undefined || next.length !== capabilities.length
-    if (changed) writeCapabilities(snapshot, next, capabilities, remainingModules)
-    return { changed, removedModules, capabilityIds: [capabilityId] }
-  }
-  const params = readModuleLayerSettings(source)
-  const paramKeys = ENGINE_PARAM_KEYS.filter((key) => ENGINE_PARAM_DEFINITIONS[key].card === capabilityId
-    && Object.prototype.hasOwnProperty.call(params, key))
-  const configs = (source.moduleConfigs ?? {}) as Record<string, unknown>
-  const hasConfig = Object.hasOwn(configs, capabilityId)
-  if (removedModules.length === 0 && paramKeys.length === 0 && !hasConfig) {
-    return { changed: false, removedModules, capabilityIds: [capabilityId] }
-  }
-  if (remainingModules) doc.set('modules', remainingModules)
-  for (const key of paramKeys) doc.deleteIn(engineParamPath(key, source.layerSettings))
-  if (hasConfig) doc.deleteIn(['moduleConfigs', capabilityId])
-  assertUnownedUnchanged(source, doc, ['modules', 'layerSettings', 'moduleConfigs'], 'YAML 共享引用会改变其他定义；请先解除相关引用后再编辑')
-  commitModuleDefinition(snapshot, doc)
-  return { changed: true, removedModules, capabilityIds: [capabilityId] }
+  const next = capabilities.filter(row => row.use !== entry.use)
+  const changed = remainingModules !== undefined || next.length !== capabilities.length
+  if (changed) writeCapabilities(snapshot, next, capabilities, remainingModules)
+  return { changed, removedModules, capabilityIds: [capabilityId] }
 }

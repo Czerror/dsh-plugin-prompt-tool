@@ -40,7 +40,7 @@ export interface BoundEntry {
   kind: string
   ruleId: string
   sequence: number
-  sourceModuleId: string
+  moduleId: string
   ruleIndex: number
   ruleActionIndex: number
   actionWhen?: CompiledRuleAction['actionWhen']
@@ -63,7 +63,7 @@ export interface BoundHandler extends BoundEntry, Pick<Entry, 'takeAssembly'> {
 
 export interface BoundText extends PromptConfig {
   runtimePoint: BoundEntry['point']
-  sourceModuleId: string
+  moduleId: string
   runtimeOrder: number
   runtimeRuleIndex: number
 }
@@ -86,8 +86,8 @@ export interface RuleBinding extends RuleContributions {
   dispose?(): void
 }
 
-export const sourceError = (error: unknown, sourceModuleId?: string) =>
-  Object.assign(new Error(actionFailure(error), { cause: error }), { sourceModuleId })
+export const sourceError = (error: unknown, moduleId?: string) =>
+  Object.assign(new Error(actionFailure(error), { cause: error }), { moduleId })
 
 function bindDelegation(rule: CompiledRule & Rule, ctx: Context, agent: AssembleContext['agent']) {
   const requirements = rule.actions.filter((action): action is CompiledRuleAction & SubagentParams =>
@@ -104,7 +104,7 @@ function observation(options: BindingOptions, entry: BoundEntry, channel: string
   return (outcome: string, reason?: string, agentId: string | undefined = options.agent?.id) => {
     try {
       options.onOutcome!({
-        moduleId: entry.sourceModuleId, ruleId: entry.rule.id, actionId: entry.id,
+        moduleId: entry.moduleId, ruleId: entry.rule.id, actionId: entry.id,
         channel, definitionRevision: entry.rule.definitionRevision, agentId, outcome,
         identityOutcome: outcome === 'hit' ? 'matched' : outcome === 'error' ? 'error' : 'target-mismatch',
         ...(reason === undefined ? {} : { reason }),
@@ -141,7 +141,7 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
       const point = { ...action.execution, waterfallPosition: action.waterfallPosition }
       const { stages } = point
       if (action.compiledConfig !== undefined) {
-        const config = { ...action.compiledConfig, rule, sourceModuleId: moduleId, variableStore,
+        const config = { ...action.compiledConfig, rule, moduleId, variableStore,
           group: undefined, exclusive: false, enabled: true, actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen,
           runtimePoint: point, runtimeOrder: action.channelOrder, runtimeRuleIndex: ruleIndex }
         if (stages.includes('pre-step')) binding.configs.push(config)
@@ -149,7 +149,7 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         continue
       }
       const entry = { action, rule, point, id: action.id, kind: action.kind, ruleId: rule.id, sequence: action.channelOrder,
-        sourceModuleId: moduleId, ruleIndex, ruleActionIndex: action.actionIndex,
+        moduleId, ruleIndex, ruleActionIndex: action.actionIndex,
         actionWhen: action.actionWhen, bypassRuleWhen: action.bypassRuleWhen }
       if (stages.includes('host-control')) { hostControls.collect(binding, entry); continue }
       if (stages.includes('auxiliary-dispatch')) {

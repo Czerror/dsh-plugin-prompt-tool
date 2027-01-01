@@ -22,7 +22,7 @@ export interface ModuleVariablesRequest {
   scope: ModuleVariableScope
   variables?: Record<string, string>
   enabled?: boolean
-  expectedModuleId?: string
+  moduleId: string
   expectedRevisions?: Partial<ModuleVariableRevisions> | { module: null; settings?: string }
   refreshOnly?: boolean
 }

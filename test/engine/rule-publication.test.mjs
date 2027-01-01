@@ -138,6 +138,35 @@ test('请求只改有效控制项，保留已选模型和推理强度并报告�
   assert.ok(reports.some(item => item.actionId === 'change' && item.outcome === 'unavailable'))
 })
 
+for (const [layer, collection, field] of [
+  ['system-section', 'sections', 'sectionName'],
+  ['runtime-context', 'contexts', 'contextName'],
+]) {
+  test(`${layer} 按配置顺序合并相邻文本，同名来源可独立撤回`, async t => {
+    const { agent, runtime } = await startRuleAgent(t)
+    const entries = async () => (await agent.ctx.systemPrompt.assemble({ agent, scope: agent }))[collection]
+    const initial = new Set((await entries()).map(entry => entry.name))
+    const contributions = async () => (await entries()).filter(entry => !initial.has(entry.name))
+    const texts = async () => (await contributions()).map(entry => entry.text)
+    const insert = (id, order, name) => ({ id, then: [{ id: 'insert', kind: 'inject-text',
+      config: { layer, order, text: id, mergeMode: 'merged', params: name ? { [field]: name } : {} } }] })
+    const publish = (moduleId, ...rules) => ({ moduleId, rules: compileRules(rules, { moduleId, configOrder: { A: 10, B: 20, C: 30 } }) })
+    runtime.replace([publish('b', insert('B', 25)), publish('a', insert('A', 15), insert('C', 15))])
+    assert.deepEqual(await texts(), ['A', 'B', 'C'])
+    const a = publish('a', insert('A', 15, 'shared'))
+    const b = publish('b', insert('B', 15, 'shared'))
+    runtime.replace([b, a])
+    assert.deepEqual(await texts(), ['A\n\nB'])
+    runtime.replace([b])
+    assert.deepEqual(await texts(), ['B'])
+    const c = publish('c', insert('C', 15, 'shared'))
+    runtime.replace([c, publish('b', insert('B', 15)), a])
+    assert.deepEqual(await texts(), ['A', 'B', 'C'])
+    runtime.replace([c])
+    assert.deepEqual((await contributions()).map(({ name, text }) => [name, text]), [['shared', 'C']])
+  })
+}
+
 test('切换同模块的其他规则保留系统段的注册顺位，诊断仍使用装配时的设置版本', async t => {
   const { moduleRoot } = isolatedHome('rule-order-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')

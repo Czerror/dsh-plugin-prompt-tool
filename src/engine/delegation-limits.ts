@@ -107,7 +107,7 @@ export function prepareDelegationLimits(entries: DelegationEntry[], frame: Deleg
     const hit = actionMatches(entry, frame)
     const blocked = fields.filter(field => entry.action.value[field] !== undefined && (plan.conflicts.has(field) || !statuses[field]!.available))
     const outcome = hit && blocked.length > 0 ? 'unavailable' : hit ? 'hit' : frame.actionOutcomes.get(entry) ?? 'miss'
-    return { moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: 'host:delegation-limits', outcome,
+    return { moduleId: entry.moduleId, ruleId: entry.rule.id, channel: 'host:delegation-limits', outcome,
       identityOutcome: outcome === 'hit' ? 'matched' : outcome === 'unavailable' ? 'condition-unavailable' : outcome === 'error' ? 'error' : 'condition-miss',
       definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: agent?.id,
       ...(outcome === 'unavailable' ? { reason: blocked.map(field => plan.conflicts.has(field) ? `delegation-limits ${field} conflict` : statuses[field]!.reason).join('; ') } : {}) }

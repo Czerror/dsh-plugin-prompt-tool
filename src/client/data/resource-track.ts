@@ -10,9 +10,9 @@ export function isVersionConflict(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' && conflicts.has(error.code)
 }
 
-export function refreshOnly(expectedModuleId: string, revision?: { expectedRevision?: string; expectedDefinitionRevision?: string }) {
+export function refreshOnly(moduleId: string, revision?: { expectedRevision?: string; expectedDefinitionRevision?: string }) {
   return {
-    expectedModuleId, refreshOnly: true as const,
+    moduleId, refreshOnly: true as const,
     ...(revision?.expectedRevision === undefined ? {} : { expectedRevision: revision.expectedRevision }),
     ...(revision?.expectedDefinitionRevision === undefined ? {} : { expectedDefinitionRevision: revision.expectedDefinitionRevision }),
   }

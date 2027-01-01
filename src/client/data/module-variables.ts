@@ -114,7 +114,7 @@ export async function readVariablesDraft(moduleId: string, draft: VariablesDraft
   const { rows, enabled, variableGroup } = draft
   draft.loading = true
   try {
-    const result = await request({ scope: draft.scope, expectedModuleId: moduleId })
+    const result = await request({ scope: draft.scope, moduleId })
     if (!isLatest(draft, sequence)) return
     if (discard && (draft.rows !== rows || draft.enabled !== enabled || draft.variableGroup !== variableGroup)) return
     const previous = discard ? undefined : draft.baseline
@@ -191,7 +191,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   }
   const result = await request({
     scope: baseline.scope,
-    expectedModuleId: moduleId,
+    moduleId,
     expectedRevisions,
     ...(valuesChanged ? { variables } : {}), ...(enabledChanged ? { enabled } : {}),
     ...(groupChanged ? { variableGroup: group || null } : {}),

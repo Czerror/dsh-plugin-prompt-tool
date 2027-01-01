@@ -27,7 +27,7 @@ import {
   type InstructionSaveRequest,
 } from './instruction-drafts.ts'
 import { EMPTY_INSTRUCTION_POLICY_SNAPSHOT, instructionPolicyPatchForFile } from './instruction-policy.ts'
-import { instructionShellsFrom, projectInstructionCards } from './instruction-cards.ts'
+import { projectInstructionCards } from './instruction-cards.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 
 type BridgeCall = typeof import('./bridge-client.ts').bridgeCall
@@ -43,7 +43,6 @@ interface InstructionEditorDependencies {
 
 export interface InstructionIngestInput {
   instructions?: InstructionsSnapshot
-  promptConfigs?: { promptConfigs?: unknown[] }
   policyResult: BridgeResponse<'instructionsPolicy'>
   expectPolicy: InstructionPolicySnapshot
 }
@@ -90,7 +89,6 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
   const { t } = deps
   let pool: InstructionDraftPool = EMPTY_INSTRUCTION_POOL
   const policy = deps.policyState ?? createInstructionPolicyState(deps.onChange)
-  let shells: PromptConfigDraft[] = []
   let seq = 0
   let session: string | undefined
   const activeSaves = new Map<string, { request: InstructionSaveRequest; completion: PromiseWithResolvers<string | undefined> }>()
@@ -100,25 +98,19 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
   const editor: InstructionEditor = {
     getPool: () => pool,
     getPolicy: policy.get,
-    projectCards: () => projectInstructionCards(shells, pool, policy.get(), t),
+    projectCards: () => projectInstructionCards(pool, policy.get()),
     switchSession: (sessionId) => {
       if (sessionId === session) return
       session = sessionId
-      shells = []
       setPool(switchInstructionContext(pool, ++seq))
     },
     ingestSnapshot: (input) => {
       let stranded: InstructionDraft[] = []
       if (input.instructions !== undefined) {
         setPool(poolFromSnapshot(input.instructions, ++seq, t, pool))
-        const visible = new Set(input.instructions.files.map((file) => file.fileId))
-        stranded = unsavedInstructionDrafts(pool).filter((draft) => !visible.has(draft.fileId))
+        stranded = unsavedInstructionDrafts(pool).filter(draft => draft.contextId === null)
       }
       if (policy.get() === input.expectPolicy) policy.set(parsePolicy(input.policyResult, t))
-      if (input.promptConfigs !== undefined) {
-        shells = instructionShellsFrom(input.promptConfigs.promptConfigs)
-        deps.onChange()
-      }
       return { stranded }
     },
     patchText: (fileId, text) => {

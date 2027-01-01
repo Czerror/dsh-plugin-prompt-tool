@@ -4,7 +4,6 @@ import { dshHome, storageRoot } from './paths.ts'
 import { failureReason, ModuleWriteError, revisionOf, withModuleLock } from './module-write.ts'
 import { replaceVersionedText } from './versioned-text.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
-import type { PromptConfigSpec } from './prompt-configs.ts'
 import {
   MAX_INSTRUCTION_FILE_BYTES,
   type InstructionFileSnapshot,
@@ -113,27 +112,6 @@ export function detectAgentsFiles(options: { cwd?: string; home?: string; projec
     for (const candidate of PROJECT_INSTRUCTION_CANDIDATES) push(join(dir, candidate), 'project')
   }
   return found
-}
-
-export function agentsFileCardSpecs(files: readonly InstructionFileSnapshot[]) {
-  return files.map((file, index) => ({
-    id: `agents-file-${file.fileId}`,
-    ...(file.agentControl === undefined ? {} : { agentControl: file.agentControl }),
-    name: `AGENTS：${file.displayPath}`,
-    enabled: true,
-    strategy: 'placeholder',
-    layer: 'pre-step',
-    configKind: 'ordered' as const,
-    order: 30 + index,
-    role: 'user' as const,
-    position: 'after-user' as const,
-    dedupe: 'session' as const,
-    promotion: 'include-subagents' as const,
-    sourceKind: 'instruction-file',
-    form: 'instructions',
-    fill: 'instruction-hint',
-    params: { scope: file.scope, file: file.path, displayPath: file.displayPath, fileId: file.fileId },
-  } satisfies PromptConfigSpec))
 }
 
 export function readAgentsFileSnapshot(file: AgentsFileCard): InstructionFileSnapshot {

@@ -142,7 +142,7 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
   const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})
   assert.deepEqual(facts.effectiveModules, ['unlock-tools'])
   const spec = { id: 'fixture', capabilities: [{ use: 'plugin.memory-maintenance', with: { assistedTimeoutMs: 500 } }] }
-  const prepared = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), tmpdir())
+  const prepared = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []))
   assert.equal(prepared.find(row => row.id === 'memory-maintenance').config.assistedTimeoutMs, 500)
   for (const entry of [
     { use: '../external' },
@@ -178,7 +178,7 @@ test('显式能力遵守模块参数与共享层参数，按受众使用各自�
   }
   const params = resolveModuleParams(spec)
   const facts = resolveModuleFacts(spec, params)
-  const providers = await prepareCapabilities(selectCapabilities(spec, facts, []), tmpdir())
+  const providers = await prepareCapabilities(selectCapabilities(spec, facts, []))
   assert.deepEqual(providers.map(row => row.config.enabled), [false, false, false])
   assert.deepEqual(providers.slice(1).map(row => row.config.mode), ['native', 'ptc'])
   assert.equal(facts.effectiveConfigs['present-as'].mode, 'native')
@@ -207,7 +207,7 @@ test('工作台只保存用户修改的参数，清空值时保留其他字段�
 
 async function prepare(declaration) {
   const spec = { id: 'fixture', capabilities: [declaration] }
-  return prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), tmpdir())
+  return prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []))
 }
 
 test('官方工具在缺失的作用域补齐，释放后还原，继承时保持定义身份且不绕过限制', async t => {
@@ -293,7 +293,7 @@ test('同名适配器替换后重新打开工作台模型菜单，旧推理档�
   }
   const adapter = root.llm.registerAdapter(['sample'], new Local())
   const { ctx, handlers } = makeHostContext({ get: name => root.get(name), effect: run => t.after(run()) })
-  registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: true, providers: ['sample'] }) })
+  registerSettingsBridge(ctx, { ...idlePublication })
   const release = Promise.withResolvers()
   let holdCatalog = false
   t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
@@ -344,7 +344,7 @@ test('三个工作台入口同时恢复时，自动请求只保留最后一批�
     },
   }
   const { ctx, handlers } = makeHostContext({ get: name => name === 'llm' ? llm : undefined, effect: run => t.after(run()) })
-  registerSettingsBridge(ctx, { ...idlePublication, models: () => ({ available: true, providers: ['sample'] }) })
+  registerSettingsBridge(ctx, { ...idlePublication })
   globalThis.document = { visibilityState: 'visible' }
   t.after(() => { delete globalThis.document })
   t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {

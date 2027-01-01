@@ -15,7 +15,7 @@ import { RuleParameterFields, cleared, removeConditionDraft, type FieldContext }
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { RemoveButton } from './RuleStepCard.tsx'
 import { ToolCatalog } from './ToolCatalog.tsx'
-import { toolAllowRemoval, toolDiscovery } from './tool-visibility.ts'
+import { toolAllowRemoval } from './tool-visibility.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
@@ -156,7 +156,6 @@ function ToolNames(props: VisibilityProps & { list: 'allow' | 'deny' }): ReactNo
 
 function validDiscovery(value: unknown): boolean {
   return record(value) && value.kind === 'tools'
-    && [value.tool, value.key].every(name => name === undefined || typeof name === 'string' && name.length > 0)
     && (value.releaseIdle === undefined || typeof value.releaseIdle === 'boolean')
 }
 
@@ -174,7 +173,7 @@ function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode
   return <>
     <div className={css.surfaceSwitchRow}><span>{t('rules.surface.dynamic')}</span><Switch label={t('rules.surface.dynamic')} checked={enabled}
       disabled={disabled || (!hasAllow && !enabled)} onChange={on => {
-        if (on) { update(restore ?? toolDiscovery()); setPrevious(undefined) }
+        if (on) { update(restore ?? { kind: 'tools' }); setPrevious(undefined) }
         else if (invalid || discovery && Object.keys(discovery).length > 1) setConfirm(true)
         else update(undefined)
       }} /></div>
@@ -184,11 +183,6 @@ function DiscoveryFields(props: SurfaceProps & { hasAllow: boolean }): ReactNode
       <div className={css.error} role="alert">{t('rules.surface.invalidDiscovery')}</div>
       <TriggerJsonField {...props} fieldKey={fieldKey} label={t('rules.surface.dynamic')} shape="object" value={value.discovery} onChange={update} />
     </> : discovery && <>
-      <div className={css.surfaceColumns}>{(['tool', 'key'] as const).map(key => <FormField key={key} label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')}>
-        <TextInput aria-label={t(key === 'tool' ? 'rules.surface.discoveryTool' : 'rules.surface.argumentKey')} readOnly={disabled}
-          placeholder={key === 'tool' ? 'unlock_tools' : 'toolNames'} value={String(discovery[key] ?? '')}
-          onChange={event => update(toolDiscovery({ ...discovery, [key]: event.target.value }))} />
-      </FormField>)}</div>
       <HintTooltip label={t('rules.surface.releaseIdleHint')}>
         <div className={css.surfaceSwitchRow} data-hint-side>
           <span>{t('rules.surface.releaseIdle')}</span>

@@ -51,7 +51,7 @@ export async function manageRecords(
     access.verify()
     if (exec.agent?.session !== session) throw new Error('记录会话已变化')
     const state = owner?.status(target.dir)
-    const { binding: _binding, ...summary } = state ?? { state: 'unavailable', reason: '模块记忆持久状态不可用' }
+    const summary = state ?? { state: 'unavailable', reason: '模块记忆持久状态不可用' }
     const recording = owner && state?.state !== 'unavailable' ? owner.recording(target.dir) : { persisted: 0, pending: 0 }
     const assistedConsolidation = agent && session?.id ? assisted?.assistedStatus?.(target.id, agent) as Observation : undefined
     return { ...(session?.id ? { sessionId: session.id } : {}), knowledge: summary, recording,

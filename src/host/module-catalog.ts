@@ -39,7 +39,7 @@ function blankModuleDefinition(targetId: string): Document<YAMLMap> {
 export function readModuleView(directory: string, deployment: ModuleDeployment) {
   const { spec, declaredKeys, hasRule } = readModuleMetadata(directory, deployment)
   const params = resolveModuleParams(spec)
-  const facts = resolveModuleFacts(spec, params, directory, isEditableModuleDir(directory))
+  const facts = resolveModuleFacts(spec, params, isEditableModuleDir(directory))
   return { spec, declaredKeys, hasRule, params, facts }
 }
 
@@ -57,7 +57,7 @@ export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployme
       return {
         ...base,
         name: spec.name,
-        renderable: Array.isArray(spec.modules) || Array.isArray(spec.capabilities) || (typeof spec.composition === 'string' && spec.composition.length > 0),
+        renderable: facts.effectiveModules !== null,
         ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
         ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
         facts: moduleFactsView(facts),

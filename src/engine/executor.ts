@@ -6,7 +6,6 @@ import type { PreStepDiagnostics } from './context-activation.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
 import type { WarnOnce } from './shared.ts'
 import {
-  MAX_TRACKED_SESSIONS,
   PROMOTE_EVENTS,
   createWarnOnce,
   getService,
@@ -31,7 +30,6 @@ import { SESSION_VARIABLES_DISABLED } from './schema.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
 import { frameHistory } from '../internal/history-view.ts'
 
-type Memo = Map<string, Set<string>>
 type Session = Agent['session']
 interface Coordinator {
   promotion: PreStepPromotion
@@ -43,7 +41,6 @@ export interface PreStepBatchOptions<T> {
   agent?: Agent
   payload?: { turn?: number; step?: number; signal?: AbortSignal }
   decision: T
-  memo?: Memo
   warnOnce?: WarnOnce
   ruleFrame?: RuleFrame
 }
@@ -54,7 +51,6 @@ interface Batch extends PreStepBatchOptions<PromptDecision> {
   ruleActions: PreStepAction[]
   promotion: PreStepPromotion
   warnOnce: WarnOnce
-  memo: Memo
   ruleFrame: RuleFrame
 }
 
@@ -85,42 +81,46 @@ function hasInBatch(config: PromptConfig, messages: PromptMessage[]) {
   return messages.some(message => identityHit(message.source, config))
 }
 
-function memoKey({ moduleId, ruleId, actionId }: Partial<RuleDelivery>, stamp: string) {
-  return JSON.stringify([moduleId, ruleId, actionId, stamp])
+// 仅缓存已出现在当前可见历史中的投递。宿主替换或投影会推进 contentGeneration。
+const deliveries = new WeakMap<Session, { generation: number; entries: Map<string, number> }>()
+
+function deliveryKey({ moduleId, ruleId, actionId }: Partial<RuleDelivery>) {
+  return JSON.stringify([moduleId, ruleId, actionId])
 }
 
-function contextStamp(session: Session) {
-  const generation = session?.surface?.replaceGeneration
-  if (typeof generation === 'number') return `${generation}:${session.surface.contentGeneration ?? 0}`
-  return Array.isArray(session?.surface?.nodes) ? null : '-'
-}
-
-function deliveredSessions(memo: Memo, key: string) {
-  let set = memo.get(key)
-  if (set === undefined) {
-    if (memo.size >= MAX_MEMO_CONFIGS) memo.clear()
-    set = new Set<string>()
-    memo.set(key, set)
+function deliveryIndex(session: Session) {
+  const generation = session.surface?.contentGeneration
+  if (generation === undefined) return
+  let index = deliveries.get(session)
+  if (index?.generation !== generation) {
+    index = { generation, entries: new Map() }
+    deliveries.set(session, index)
   }
-  if (set.size >= MAX_TRACKED_SESSIONS) set.clear()
-  return set
+  return index.entries
 }
 
-export function confirmDelivered(memo: Memo | null | undefined, session: Session | undefined | null, event: unknown) {
-  if (memo === null || memo === undefined || session === null || session === undefined) return
+function remember(entries: Map<string, number>, key: string, seq: number) {
+  if (entries.size >= MAX_MEMO_CONFIGS) entries.clear()
+  entries.set(key, seq)
+}
+
+export function confirmDelivered(session: Session, event: { type: string; seq: number }) {
+  if (event.type !== 'user/message') return
   const source = eventMessage(event)?.source
-  if (typeof source?.ruleId !== 'string') return
-  const stamp = contextStamp(session)
-  if (stamp !== null) deliveredSessions(memo, memoKey(source, stamp)).add(session.id)
+  // 批量提交时观察者看到最终表面，非末条由冷查确认是否仍可见。
+  if (!source?.ruleId || session.surface?.nodes.at(-1) !== event.seq) return
+  const entries = deliveryIndex(session)
+  if (entries) remember(entries, deliveryKey(source), event.seq)
 }
 
-function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo, frame: RuleFrame) {
-  if (config.linkedDelivery) return injectedMessage(config, session, frameHistory(session, frame.subject).messages) !== undefined
-  const stamp = contextStamp(session)
-  if (stamp !== null && memo.get(memoKey(deliveryOf(config), stamp))?.has(session.id)) return true
-  const message = injectedMessage(config, session, frameHistory(session, frame.subject).messages)
-  if (message === undefined) return false
-  if (session.id !== undefined) confirmDelivered(memo, session, { data: { message } })
+function alreadyDelivered(config: PromptConfig, session: Session, frame: RuleFrame) {
+  const entries = deliveryIndex(session)
+  const key = deliveryKey(deliveryOf(config))
+  const seq = entries?.get(key)
+  if (seq !== undefined && (!config.linkedDelivery || seq >= session.inheritedEventCount)) return true
+  const found = injectedMessage(config, session, frameHistory(session, frame.subject).messages)
+  if (!found) return false
+  if (entries) remember(entries, key, found.seq)
   return true
 }
 
@@ -214,8 +214,8 @@ function batchScope(options: Batch, frame: RuleFrame) {
   }
   const contextActivation = selectContextActivation(qualified, session, messages, warnOnce, config => {
     if (config[SESSION_VARIABLES_DISABLED] === true) return { module: {}, global: {} }
-    const snapshot = config.variableStore?.read(config.sourceModuleId!, context) ?? { module: config.variables, global: {}, session: undefined }
-    return { ...snapshot, sessionVariables: snapshot.session, readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.sourceModuleId!, key, context) }
+    const snapshot = config.variableStore?.read(config.moduleId!, context) ?? { module: config.variables, global: {}, session: undefined }
+    return { ...snapshot, sessionVariables: snapshot.session, readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.moduleId!, key, context) }
   }, { preview: config => preview(config).text, estimateTokens, subject: frame.subject })
   const outer = options.payload !== undefined && outerFilters.has(options.payload)
   return {
@@ -302,7 +302,7 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   const ctx = options.ctx ?? sources[0]!.ctx
   const initialFrame = options.ruleFrame ?? ruleFrame('agent/pre-step', [{ ...options.payload, agent: options.agent, messages: options.decision?.messages ?? [] }], options.warnOnce, ctx, composed.report)
   if (options.frozenActionMatches?.size) initialFrame.frozenActionMatches = options.frozenActionMatches
-  const batchOptions: Batch = { ...options, ...composed, ctx, promotion: composed.promotion!, memo: options.memo ?? new Map(), warnOnce: initialFrame.warnOnce, ruleFrame: initialFrame }
+  const batchOptions: Batch = { ...options, ...composed, ctx, promotion: composed.promotion!, warnOnce: initialFrame.warnOnce, ruleFrame: initialFrame }
   let scope: ReturnType<typeof batchScope>
   try {
     scope = batchScope(batchOptions, initialFrame)
@@ -338,7 +338,7 @@ export async function runPreStepBatch(options: PreStepBatchOptions<PromptDecisio
   return finish(decision)
 }
 
-function observeText(preStep: PreStepDiagnostics, { sourceModuleId: moduleId, ruleId, ruleActionId: actionId }: PromptConfig) {
+function observeText(preStep: PreStepDiagnostics, { moduleId, ruleId, ruleActionId: actionId }: PromptConfig) {
   if (!moduleId || !ruleId || !actionId) return
   if (preStep.records.length >= DIAGNOSTIC_LIMIT) {
     preStep.truncated = true
@@ -350,7 +350,7 @@ function observeText(preStep: PreStepDiagnostics, { sourceModuleId: moduleId, ru
 }
 
 async function runPromptConfigBatch(options: Batch & { placement?: Placement; scope: ReturnType<typeof batchScope> }) {
-  const { ctx, agent, decision, configs, memo, warnOnce, scope } = options
+  const { ctx, agent, decision, configs, warnOnce, scope } = options
   if (decision === null || typeof decision !== 'object') return decision
   if (decision.kind === 'reject') return decision
   if (agent === undefined) return decision
@@ -372,7 +372,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           continue
         }
 
-        if (config.dedupe === 'session' && alreadyDelivered(config, session, memo, options.ruleFrame)) {
+        if (config.dedupe === 'session' && alreadyDelivered(config, session, options.ruleFrame)) {
           if (record) record.result = 'session-duplicate'
           continue
         }
@@ -396,7 +396,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
         if (reminder !== undefined) patched.source = { ...patched.source, memoryReminder: { pendingVersion: reminder.pendingVersion, epoch: reminder.epoch } }
         const snapshot = config[SESSION_VARIABLES_DISABLED] !== true && config.fill !== 'memory-context' && config.fill !== 'memory-context-changes' && config.params?.templateEvaluation !== true
           && [patched.text, ...config.texts].some(text => typeof text === 'string' && text.includes('{{'))
-          ? config.variableStore?.read(config.sourceModuleId!, { agent, signal }) : undefined
+          ? config.variableStore?.read(config.moduleId!, { agent, signal }) : undefined
         const mergedVars = {
           ...(config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables),
           ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}),
@@ -459,7 +459,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
       // 增量回执校验单个动作的正文摘要，合并会丢失其他动作的来源。
       if (entry.config.fill !== 'memory-context-changes' && base?.fill !== 'memory-context-changes'
         && entry.config.mergeMode === 'merged' && base?.mergeMode === 'merged'
-        && entry.config.sourceModuleId === base.sourceModuleId && entry.config.ruleId === base.ruleId
+        && entry.config.moduleId === base.moduleId && entry.config.ruleId === base.ruleId
         && entry.config.deliveryActionId === base.deliveryActionId) previous!.push(entry)
       else {
         const group = [entry]
@@ -561,13 +561,12 @@ export function applyPromptConfigSources(sources: readonly PreStepSource[], opti
   let feedsPromotion = fallbackBacked && activePromotion === fallbackPromotion
   const releaseLayers = options.layers === false ? () => {} : wireLayers(ctx, selected.flatMap(source => source.configs)
     .filter(config => config.layer !== 'pre-step'), warnOnce, { agent: options.agent })
-  const injectedMemo: Memo = new Map()
   const observerDisposer = ctx.on('session/event', (session, event) => {
     if (feedsPromotion) {
       activePromotion.main.observe(session, event)
       activePromotion.withSubagents.observe(session, event)
     }
-    confirmDelivered(injectedMemo, session, event)
+    confirmDelivered(session, event)
   })
   const prepend = options.prepend === true || prepared.some(source => source.configs.some(config => config.prepend === true))
   const registrations = new Map<string, () => void>()
@@ -634,14 +633,12 @@ export function applyPromptConfigSources(sources: readonly PreStepSource[], opti
       payload,
       agent: payload?.agent,
       decision,
-      memo: injectedMemo,
       warnOnce,
     })
   }, { prepend })
   const release = () => {
     active = false
     releaseRegistrations()
-    injectedMemo.clear()
   }
   keepDisposer(ctx, release)
   return () => {

@@ -1,12 +1,11 @@
 import { boundContextSummary } from '@deepseek-ai/dsh-llm'
-import { visibleMessages, type DeliverySource, type Message, type EventRecord } from '../internal/history-view.ts'
+import { visibleMessages, type DeliverySource } from '../internal/history-view.ts'
 export { visibleMessages, eventMessage } from '../internal/history-view.ts'
 import type { PromptConfig } from './compile/prompt-config.ts'
 import { record } from './registry/definitions.ts'
 
 interface Session {
   inheritedEventCount?: number
-  surface?: { nodes: readonly number[]; deriveEventMessage?(event: EventRecord): Message | undefined }
 }
 type Config = Record<string, unknown>
 
@@ -22,7 +21,7 @@ export interface RuleNotice { summary: string; source: RuleDelivery }
 
 export function deliveryOf(config: PromptConfig): RuleDelivery {
   return {
-    ...(config.sourceModuleId && { moduleId: config.sourceModuleId }),
+    ...(config.moduleId && { moduleId: config.moduleId }),
     ruleId: config.ruleId ?? config.id,
     ...(config.deliveryActionId && { actionId: config.deliveryActionId }),
   }
@@ -44,7 +43,7 @@ export function ruleLabel(moduleName: string | undefined, ruleName: string) {
 
 export function ruleSummary(config: PromptConfig) {
   const label = config.rule?.name?.trim() || (config.name !== config.id && config.name.trim()) || config.ruleId || '规则提示'
-  return config.summary.trim() || ruleLabel(config.rule?.moduleName || config.sourceModuleId, label)
+  return config.summary.trim() || ruleLabel(config.rule?.moduleName || config.moduleId, label)
 }
 
 export function identityStampOf(config: PromptConfig, kind = config.sourceKind ?? PROMPT_SOURCE) {
@@ -53,21 +52,21 @@ export function identityStampOf(config: PromptConfig, kind = config.sourceKind ?
 }
 
 export function identityHit(source: DeliverySource | undefined, config: Config) {
-  return source?.ruleId === (config.ruleId ?? config.id) && source?.moduleId === config.sourceModuleId
+  return source?.ruleId === (config.ruleId ?? config.id) && source?.moduleId === config.moduleId
     && source?.actionId === config.deliveryActionId
 }
 
 export function injectedMessage(config: Config, session: Session, messages = visibleMessages(session)) {
-  return messages.find(({ message, seq }) => identityHit(message.source, config)
-    && (!config.linkedDelivery || seq >= (session.inheritedEventCount ?? 0)))?.message
+  return messages.findLast(({ message, seq }) => identityHit(message.source, config)
+    && (!config.linkedDelivery || seq >= (session.inheritedEventCount ?? 0)))
 }
 
 export function textRegistrationName(config: Config, field: string) {
   const explicit = record(config.params) ? config.params[field] : undefined
   if (typeof explicit === 'string' && explicit.length > 0) return explicit
-  if (config.sourceModuleId === undefined) return config.id as string
-  if (field === 'sectionName') return `prompt-tool:section:${config.sourceModuleId}:${config.id}`
-  return `prompt-tool:${String(config.sequence).padStart(16, '0')}:${config.sourceModuleId}:${config.id}`
+  if (config.moduleId === undefined) return config.id as string
+  if (field === 'sectionName') return `prompt-tool:section:${config.moduleId}:${config.id}`
+  return `prompt-tool:${String(config.sequence).padStart(16, '0')}:${config.moduleId}:${config.id}`
 }
 
 export function findActionDelivery(messages: ReturnType<typeof visibleMessages>, config: Config, inheritedEventCount = 0) {

@@ -187,10 +187,10 @@ function createMemoryContextResolver(config: PromptConfig): PromptResolver {
     const service = getService<MemoryService>(ctx, MEMORY_CONTEXT_SERVICE)
     if (config.fill === 'memory-context-changes') {
       if (typeof service?.renderChanges !== 'function') throw new Error('memory context dependency missing')
-      return service.renderChanges(config.sourceModuleId!, agent, signal, body, options)
+      return service.renderChanges(config.moduleId!, agent, signal, body, options)
     }
     if (typeof service?.render !== 'function') throw new Error('memory context dependency missing')
-    const text = service.render(config.sourceModuleId!, agent, signal, body, options)
+    const text = service.render(config.moduleId!, agent, signal, body, options)
     return typeof text === 'string' ? { text } : text.then(value => ({ text: value }))
   }
 }

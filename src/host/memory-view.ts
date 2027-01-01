@@ -54,7 +54,7 @@ export function memoryView(directory: string, value?: Binding) {
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) return
       const content = readFileSync(absolute, 'utf8')
       if (revisionOf(content) !== row.version) return
-      const document: KnowledgeDocument = { kind: 'knowledge', moduleId: basename(directory), root: value.identity, path, scope: 'general', sourceId: row.id, revision: row.version, content }
+      const document: KnowledgeDocument = { kind: 'knowledge', moduleId: basename(directory), root: value.identity, sourceId: row.id, revision: row.version, content }
       loaded.set(row.id, document)
       return document
     } catch { return undefined }

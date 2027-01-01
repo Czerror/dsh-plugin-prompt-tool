@@ -3,14 +3,14 @@ import type { Entry } from '../conditions/evaluation.ts'
 import type { createLayerRuntime } from '../layers.ts'
 import type { BoundEntry, BoundHandler, BoundText, RuleContributions } from '../runtime/bind-rule.ts'
 
-type Order = Pick<BoundEntry, 'sequence' | 'sourceModuleId' | 'ruleIndex' | 'ruleActionIndex'>
+type Order = Pick<BoundEntry, 'sequence' | 'moduleId' | 'ruleIndex' | 'ruleActionIndex'>
 
 export type DispatchEntry = Entry & Order & Pick<BoundHandler, 'point' | 'handler' | 'miss' | 'observe'>
 type Contributions = Pick<RuleContributions, 'handlers' | 'personas' | 'subagentParams'>
 type TextHandlers = ReturnType<ReturnType<typeof createLayerRuntime>['entries']>
 
 export const compareEntries = (a: Order, b: Order) =>
-  a.sequence - b.sequence || a.sourceModuleId.localeCompare(b.sourceModuleId)
+  a.sequence - b.sequence || a.moduleId.localeCompare(b.moduleId)
   || a.ruleIndex - b.ruleIndex || a.ruleActionIndex - b.ruleActionIndex
 
 export function scheduleActions(records: Iterable<Contributions>, layers: TextHandlers) {
@@ -41,7 +41,7 @@ export function scheduleActions(records: Iterable<Contributions>, layers: TextHa
     const config = source as BoundText
     add({
       point: { ...config.runtimePoint, channel }, handler: handler as DispatchEntry['handler'],
-      sequence: config.runtimeOrder, sourceModuleId: config.sourceModuleId,
+      sequence: config.runtimeOrder, moduleId: config.moduleId,
       ruleIndex: config.runtimeRuleIndex, ruleActionIndex: config.ruleActionIndex ?? 0,
     })
   }

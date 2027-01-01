@@ -132,7 +132,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       }
       props.onChange(updated)
     }
-    const requestField = props.requestPatch && props.fieldKey.endsWith(':patch')
+    if (props.requestPatch && ['provider', 'model', 'reasoningEffort'].includes(key)) return null
     const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key, props.fieldOptions)
     if (choices !== undefined && typeof value === 'string') return <FormField key={key} label={label}><MenuSelect compact ariaLabel={label} value={value} disabled={props.disabled}
       options={choices.some(option => option.value === value) ? choices : [...choices, { value, label: value }]} onChange={patch} /></FormField>
@@ -163,6 +163,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       return <div key={key} className={css.parameterGroup} role={params ? 'group' : undefined} aria-label={params ? label : undefined}>
         {key !== 'config' && !params && <h5>{label}</h5>}
         <div className={css.fields}><RuleParameterFields {...props}
+          requestPatch={props.value.kind === 'request-params' && (key === 'patch' || key === 'unset')}
           injectionGroup={params ? 'params' : props.value.kind === 'inject-text' && key === 'config' ? 'config' : undefined}
           hostCapability={props.value.kind === 'host-control' && key === 'value' ? props.value.capability : undefined}
           depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey}
@@ -186,10 +187,10 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const textLength = ['minChars', 'maxChars'].includes(key) && props.fieldKey.endsWith(':text')
     const inputTarget = props.value.kind === 'auxiliary-dispatch' && key === 'assistedInputTarget'
     const turnLimit = event && key === 'maxPerTurn'
-    const positiveInteger = turnLimit || inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens' && !requestField
+    const positiveInteger = turnLimit || inputTarget || readLimitField || key === 'maxPromoteSteps' || key === 'maxTokens'
     const delegationDepth = key === 'maxDepth'
     const countBound = props.fieldKey.endsWith(':count') && ['min', 'max', 'every'].includes(key)
-    const optionalNumber = turnLimit || inputTarget || countBound || readLimitField || delegationLimitField || requestField && ['temperature', 'maxTokens'].includes(key)
+    const optionalNumber = turnLimit || inputTarget || countBound || readLimitField || delegationLimitField || props.requestPatch && ['temperature', 'maxTokens'].includes(key)
     if (typeof value === 'number' || optionalNumber) {
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
@@ -215,15 +216,14 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     }
     const multiline = ['text', 'prompt', 'prefix', 'suffix', 'template', 'description', 'instructionHint'].includes(key)
     const text = String(value ?? '')
-    const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
-    if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
+    if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={patch} />
     const taskField = auxiliary && (key === 'task' || key === 'inputVariable' || key === 'outputVariable')
     return <FormField key={key} className={multiline ? css.full : row} label={label}
       error={taskField || auxiliary && key === 'text' ? auxiliaryError(props.value, key)
         : key === 'text' && event && !text.trim() ? t('triggers.hint.requiredText') : undefined}
       hint={taskField ? t(`triggers.hint.${key}`) : key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
-      {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
-        : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}
+      {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => patch(event.target.value)} />
+        : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => patch(event.target.value)} />}
     </FormField>
   }
   if (!injectionConfig) return values.map(renderField)

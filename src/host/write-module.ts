@@ -33,10 +33,9 @@ interface WriteModuleOptions {
   warn?: (message: string) => void
 }
 
-function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void, read?: (file: string, encoding: 'utf8') => string): void {
-  const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir),
-    rules: snapshot.rules, configOrder: snapshot.configOrder, variables: snapshot.variables, variablesEnabled: snapshot.variablesEnabled } as unknown as ModuleSpec
-  validateModuleSource(spec, snapshot.dir, read)
+export function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void): void {
+  const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir) } as ModuleSpec
+  if (validateModuleSource(spec) === null) throw new Error(`模块 ${spec.id} 必须声明 modules 或 capabilities，不能只使用 composition`)
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)
@@ -120,8 +119,7 @@ export function finalizeModuleCandidate(
 ): void {
   setModuleDefinitionId(doc, targetId)
   writeContentAssets(candidate, agentsText)
-  materializeModuleDocument(candidate, doc, options.validate === false ? undefined
-    : (snapshot, read) => validateModule(snapshot, undefined, read), options.builtinSource)
+  materializeModuleDocument(candidate, doc, options.validate === false ? undefined : validateModule, options.builtinSource)
   atomicWriteTextFile(join(candidate, MODULE_DEFINITION_FILE), doc.toString())
 }
 

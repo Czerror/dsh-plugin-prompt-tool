@@ -18,17 +18,15 @@ const KNOWLEDGE_PAGE_SIZE = 1000
 type OpenSessionId = Parameters<SessionDataService['open']>[0]
 type LogOffset = NonNullable<Parameters<ReadonlySessionData['readEvents']>[0]>
 
-export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal, userSeqs?: ReadonlySet<number>): Promise<RetrievalSession | undefined> {
+export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal, seq?: number): Promise<RetrievalSession | undefined> {
   signal?.throwIfAborted()
-  if (userSeqs?.size === 0) return { id, snapshotEvents: () => [] }
-  const live = (ctx.get('sessions') as { get(id: string): RetrievalSession | undefined } | undefined)?.get(id)
-  if (live) return live
+  const sessionId = id as OpenSessionId
+  const live = ctx.get('sessions')?.get(sessionId)
+  if (live && seq === undefined) return live
   const sessionData = ctx.get('sessionData')
-  if (!sessionData) throw new Error('历史会话持久服务不可用')
-  if (userSeqs && userSeqs.size > MAX_KNOWLEDGE_EVENTS) throw new Error('历史会话超出检索预算')
-  const seqs = userSeqs && [...userSeqs].sort((a, b) => a - b)
-  const data = await sessionData.open(
-    id as OpenSessionId,
+  if (!live && !sessionData) throw new Error('历史会话持久服务不可用')
+  const data = live ?? await sessionData!.open(
+    sessionId,
     signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
   ).catch((error: unknown) => {
     signal?.throwIfAborted()
@@ -37,35 +35,25 @@ export async function loadKnowledgeSession(ctx: Context, id: string, signal?: Ab
     throw error
   })
   if (!data) return undefined
-  try {
-    const count = seqs?.length ?? data.seq
-    if (count > MAX_KNOWLEDGE_EVENTS) throw new Error('历史会话超出检索预算')
-    if (seqs?.some(seq => !Number.isSafeInteger(seq) || seq < 0 || seq >= data.seq)) throw new Error('原始事件缺失')
-    const events: RetrievalEvent[] = []
-    let bytes = 2
-    while (events.length < count) {
-      signal?.throwIfAborted()
-      const offset = seqs?.[events.length] ?? events.length
-      let size = Math.min(KNOWLEDGE_PAGE_SIZE, count - events.length)
-      if (seqs) {
-        size = 1
-        while (size < KNOWLEDGE_PAGE_SIZE && seqs[events.length + size] === offset + size) size++
-      }
-      const page = await data.readEvents(offset as LogOffset, (offset + size) as LogOffset)
-      signal?.throwIfAborted()
-      if (seqs && page.length !== size) throw new Error('原始事件缺失')
-      if (page.length === 0) break
-      for (const event of page) {
-        if (seqs && (event.seq !== seqs[events.length] || event.type !== 'user/message')) throw new Error('原始事件已变化')
-        if (events.length >= MAX_KNOWLEDGE_EVENTS) throw new Error('历史会话超出检索预算')
-        bytes += Buffer.byteLength(JSON.stringify(event)) + (events.length > 0 ? 1 : 0)
-        if (bytes > MAX_KNOWLEDGE_BYTES) throw new Error('历史会话超出检索预算')
-        events.push(event as unknown as RetrievalEvent)
-      }
+  const offset = seq ?? 0
+  const count = seq === undefined ? data.seq : 1
+  if (count > MAX_KNOWLEDGE_EVENTS) throw new Error('历史会话超出检索预算')
+  if (seq !== undefined && (!Number.isSafeInteger(seq) || seq < 0 || seq >= data.seq)) throw new Error('原始事件缺失')
+  const events: RetrievalEvent[] = []
+  let bytes = 2
+  while (events.length < count) {
+    signal?.throwIfAborted()
+    const from = offset + events.length
+    const size = Math.min(KNOWLEDGE_PAGE_SIZE, count - events.length)
+    const page = await data.readEvents(from as LogOffset, (from + size) as LogOffset)
+    signal?.throwIfAborted()
+    if (page.length !== size) throw new Error('原始事件缺失')
+    for (const event of page) {
+      if (seq !== undefined && (event.seq !== seq || event.type !== 'user/message')) throw new Error('原始事件已变化')
+      bytes += Buffer.byteLength(JSON.stringify(event)) + (events.length > 0 ? 1 : 0)
+      if (bytes > MAX_KNOWLEDGE_BYTES) throw new Error('历史会话超出检索预算')
+      events.push(event)
     }
-    return { id, header: data.header, snapshotEvents: () => events }
-  } finally {
-    const closable = data as ReadonlySessionData & { close?: () => Promise<void> }
-    if (typeof closable.close === 'function') await closable.close()
   }
+  return { id, header: data.header, snapshotEvents: () => events }
 }

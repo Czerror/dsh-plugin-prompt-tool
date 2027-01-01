@@ -15,7 +15,7 @@ import { isModuleSettingsCard, layerCards, moduleSettingsLayers, toolSettingsDec
 import { engineGroupParamKeys } from '../../src/shared/capabilities/module-configuration.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from '../../src/host/module-params.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
-import { toolAllowRemoval, toolDiscovery } from '../../src/client/features/prompts/tool-visibility.ts'
+import { toolAllowRemoval } from '../../src/client/features/prompts/tool-visibility.ts'
 import { createMask } from '../../src/engine/actions/shared.ts'
 import { prepareToolVisibility } from '../../src/engine/actions/tool-visibility.ts'
 
@@ -32,7 +32,7 @@ async function editorBridge(context, { ids = ['example'], refresh = idlePublicat
     restoreModuleRules(dir)
   }
   const { ctx, handlers } = makeHostContext({ get, effect: run => context.after(run()) })
-  registerSettingsBridge(ctx, { models: () => ({ available: false, providers: [] }), refresh, schedulePublication,
+  registerSettingsBridge(ctx, { refresh, schedulePublication,
     moduleDirectory: subject => ids.includes(subject) ? join(moduleRoot, subject) : '' })
   context.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
     const res = fakeRes()
@@ -154,7 +154,7 @@ for (const retry of [false, true]) test(`客户端规则只在本地命令成功
   const tick = () => new Promise(resolve => setImmediate(resolve))
   const close = store.openParams('clean')
   await tick()
-  assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'clean', overrides: { gitBashEnabled: false } }, 'clean')).ok)
+  assert.ok((await bridgeCall(t, 'paramOverrides', { moduleId: 'clean', overrides: { gitBashEnabled: false } })).ok)
   store.setModuleParam(id, 'gitBashExecutable', 'draft')
   const enabled = () => owner.getSnapshot().meta.modules.find(item => item.id === id).enabled === true
   const initial = enabled()
@@ -182,7 +182,7 @@ for (const retry of [false, true]) test(`客户端规则只在本地命令成功
   const draft = getRulesDraft(store.editorDrafts, 'reading')
   const editor = createRuleEditor('reading', draft, {
     t, isCurrent: () => true, changed: () => store.publishDrafts('reading'),
-    request: body => bridgeCall(t, 'rules', body, 'reading'),
+    request: body => bridgeCall(t, 'rules', body),
   })
   if (retry) {
     request.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }))
@@ -192,8 +192,8 @@ for (const retry of [false, true]) test(`客户端规则只在本地命令成功
   const stale = retry ? editor.retry() : editor.load()
   await rulesRead
   const createRule = { id: 'added', then: [{ id: 'text', kind: 'inject-text', config: { text: 'added' } }] }
-  assert.ok((await bridgeCall(t, 'rules', { expectedModuleId: 'reading', createRule }, 'reading')).ok)
-  assert.ok((await bridgeCall(t, 'paramOverrides', { expectedModuleId: 'reading', overrides: { gitBashEnabled: false } }, 'reading')).ok)
+  assert.ok((await bridgeCall(t, 'rules', { moduleId: 'reading', createRule })).ok)
+  assert.ok((await bridgeCall(t, 'paramOverrides', { moduleId: 'reading', overrides: { gitBashEnabled: false } })).ok)
   update([{ capability: 'command/executed', value: true }])
   emit('other')
   emit('prompt-tool', 'error')
@@ -280,11 +280,11 @@ test('改名后可直接移动规则，插入点变化仍拒绝旧排序', async
   const id = await editorBridge(context, { definition: { modules: ['rule-engine'], rules } })
   assert.ok((await bridgeCall(t, 'moduleEnable', { id, enabled: true })).ok)
   const edit = async rule => {
-    const { definitionRevision, revisions } = (await bridgeCall(t, 'rules', { expectedModuleId: id }, id)).value
+    const { definitionRevision, revisions } = (await bridgeCall(t, 'rules', { moduleId: id })).value
     const result = await bridgeCall(t, 'rules', {
-      expectedModuleId: id, compactEdit: true, baseDefinitionRevision: definitionRevision,
+      moduleId: id, compactEdit: true, baseDefinitionRevision: definitionRevision,
       expectedRevisions: { rules: { [rule.id]: revisions.rules[rule.id] } }, edits: [{ previousId: rule.id, rule }],
-    }, id)
+    })
     assert.ok(result.ok, result.message)
   }
   const reverse = ({ revision, entries }) => bridgeCall(t, 'moduleConfigOrder', {
@@ -342,7 +342,7 @@ test('全局变量提交使其他模块的干净副本更新，保留未提交�
   assert.deepEqual(store.moduleVariables('left').values, { shared: 'sent' })
   assert.equal(await store.saveModuleVariables('dirty'), false)
   assert.deepEqual(store.moduleVariables('dirty').values, { shared: 'local' })
-  assert.deepEqual((await bridgeCall(t, 'moduleVariables', { scope: 'global' }, 'left')).value.global, { shared: 'sent' })
+  assert.deepEqual((await bridgeCall(t, 'moduleVariables', { scope: 'global', moduleId: 'left' })).value.global, { shared: 'sent' })
 })
 
 test('已删除能力的发布失败可从共享工作台重试，无需再次删除', async context => {
@@ -393,7 +393,7 @@ test('排队的参数只提交已确认字段，覆盖导入识别排队写入�
   store.setModuleParam(id, 'gitBashExecutable', 'partial')
   gate.resolve()
   await pending
-  const result = await bridgeCall(t, 'paramOverrides', {}, id)
+  const result = await bridgeCall(t, 'paramOverrides', { moduleId: id })
   assert.deepEqual(result.value.overrides, { gitBashEnabled: false })
   assert.equal(store.moduleParamsOf(id).gitBashExecutable, 'partial')
   assert.equal(poolDirty(store.editorDrafts, id), true)
@@ -404,7 +404,7 @@ test('排队的参数只提交已确认字段，覆盖导入识别排队写入�
   assert.ok(owner.getSnapshot().meta.modules.find(module => module.id === id).declares.includes('layerSettings'))
   store.setModuleParam('other', 'gitBashEnabled', false)
   await store.persistParamOverrides('other', 'gitBashEnabled')
-  assert.deepEqual((await bridgeCall(t, 'paramOverrides', {}, 'other')).value.overrides, { gitBashEnabled: false })
+  assert.deepEqual((await bridgeCall(t, 'paramOverrides', { moduleId: 'other' })).value.overrides, { gitBashEnabled: false })
 })
 
 test('移除保留限制须解除依赖，空保留名单仍限权，移除后继续执行排除名单', () => {
@@ -419,22 +419,16 @@ test('移除保留限制须解除依赖，空保留名单仍限权，移除后�
   assert.doesNotThrow(() => prepareToolVisibility(toolAllowRemoval(rule, { ...action, deny: undefined }), 'test'))
   assert.equal(toolAllowRemoval(rule, { ...action, requireMatch: true }), 'options')
   assert.equal(toolAllowRemoval(rule, { ...action, discovery: { kind: 'tools' } }), 'options')
+  assert.doesNotThrow(() => prepareToolVisibility({ ...action, discovery: { kind: 'tools' } }, 'test'))
+  assert.throws(() => prepareToolVisibility({ ...action, discovery: { kind: 'tools', releaseIdle: 'false' } }, 'test'), TypeError)
   const catalog = { kind: 'inject-text', id: 'notice', config: { fill: 'tool-catalog', params: { action: 'gate' } } }
   assert.equal(toolAllowRemoval({ ...rule, else: [{ if: {}, then: [catalog] }] }, action), 'catalog')
-})
-
-test('重新开启按需解锁可通过引擎校验，留空可选项不覆盖默认值或其他字段', () => {
-  const action = { kind: 'tool-visibility', id: 'gate', allow: [] }
-  assert.doesNotThrow(() => prepareToolVisibility({ ...action, discovery: toolDiscovery() }, 'test'))
-  const discovery = toolDiscovery({ tool: 'custom', key: 'names', future: true })
-  assert.deepEqual(toolDiscovery({ ...discovery, key: '' }), { kind: 'tools', tool: 'custom', future: true })
-  assert.deepEqual(toolDiscovery({ ...discovery, tool: ' ' }), { kind: 'tools', key: 'names', future: true })
 })
 
 test('显式能力保留模块参数入口，只有旧声明允许从原入口移除', () => {
   const inspect = definition => {
     const spec = { id: 'sample', ...definition }
-    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec), undefined, true))
+    const facts = moduleFactsView(resolveModuleFacts(spec, resolveModuleParams(spec), true))
     const module = { id: spec.id, declares: Object.keys(spec), facts }
     const cards = layerCards([module], 'tool-pipeline', spec.id)
     const parameters = cards.filter(card => card.kind === 'param').flatMap(card => engineGroupParamKeys(card.id))
@@ -550,7 +544,7 @@ function harness(request) {
   const calls = []
   let declarations = 0
   const editor = createToolsEditor('module-a', draft, {
-    reader: { load: () => request({ expectedModuleId: 'module-a' }) },
+    reader: { load: () => request({ moduleId: 'module-a' }) },
     request: async body => { calls.push(structuredClone(body)); return request(body) },
     isCurrent: () => true,
     changed: () => {},
@@ -647,13 +641,13 @@ test('tools owner：发布重试只发 refreshOnly，不重写工具定义', asy
   h.draft.publicationPending = true
   const result = await h.editor.retryPublication()
   assert.equal(result.ok, true)
-  assert.deepEqual(h.calls.at(-1), { expectedModuleId: 'module-a', refreshOnly: true })
+  assert.deepEqual(h.calls.at(-1), { moduleId: 'module-a', refreshOnly: true })
   assert.equal(h.draft.publicationPending, false)
 })
 
 test('工具保存冲突先重读并保留本地，确认采用磁盘版本后才允许新写入', async context => {
   const id = await editorBridge(context)
-  const request = body => bridgeCall(t, 'customTools', { ...body, expectedModuleId: id }, id)
+  const request = body => bridgeCall(t, 'customTools', { ...body, moduleId: id })
   const original = tool('original', { description: 'sample', output: { schema: { type: 'object', additionalProperties: true } }, execute: { kind: 'shell', command: 'echo example' } })
   const initial = await request({ customTools: [original] })
   assert.ok(initial.ok, initial.message)

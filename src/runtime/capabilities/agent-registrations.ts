@@ -87,7 +87,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       async apply(child) {
         let observesVisibility = false
         const disposer = await capability.apply(child, structuredClone(capability.config), {
-          agent, sourceModuleId: source.moduleId, sourceModuleDir: source.directory, recoveryState, report,
+          agent, moduleId: source.moduleId, sourceModuleDir: source.directory, recoveryState, report,
           observeVisibility(refresh) {
             observesVisibility = true
             child.effect(() => {
@@ -137,9 +137,9 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if ('failed' in current) throw current.failed
     } catch (error) {
       await release(key, current)
-      const sourceModuleIds = owners.map(item => item.moduleId)
+      const moduleIds = owners.map(item => item.moduleId)
       const reason = failureReason(error)
-      throw Object.assign(new Error(`模块 ${sourceModuleIds.join('、')} 的 ${capability.use} 挂载失败：${reason}`, { cause: error }), { sourceModuleIds })
+      throw Object.assign(new Error(`模块 ${moduleIds.join('、')} 的 ${capability.use} 挂载失败：${reason}`, { cause: error }), { moduleIds })
     }
   }
   return {

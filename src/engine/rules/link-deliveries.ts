@@ -18,6 +18,10 @@ function referencedActions(node: unknown, out = new Set<string>()) {
   return out
 }
 
+export function hasDeliveryContent(config: PromptConfig) {
+  return config.strategy !== 'static' || config.texts.length > 0
+}
+
 // 合并组使用声明中的首个动作定位，避免条件变化时去重身份随首个命中项变化。
 function assignDeliveryIds(rule: CompiledRule) {
   const merged = new Map<string, string>()
@@ -31,7 +35,7 @@ function assignDeliveryIds(rule: CompiledRule) {
         || (action.kind === 'pre-step-filter' && action.instructionHint)) deliveries.set(action, action.id)
       continue
     }
-    if (config.strategy === 'static' && !config.texts.length) continue
+    if (!hasDeliveryContent(config)) continue
     if (config.layer === 'pre-step') {
       if (config.mergeMode === 'merged' && config.fill !== 'memory-context-changes') {
         if (!merged.has(config.position)) merged.set(config.position, action.id)
@@ -87,7 +91,7 @@ export function validateActionLinks(rule: CompiledRule) {
 }
 
 function deliveryIdentity(config: PromptConfig, moduleId?: string) {
-  return textRegistrationName({ ...config, sourceModuleId: moduleId }, 'contextName')
+  return textRegistrationName({ ...config, moduleId }, 'contextName')
 }
 
 export function validateDeliverySources(sources: readonly {moduleId?: string; rules: RulePlan}[]) {

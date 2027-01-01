@@ -4,13 +4,22 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { tryRunMaintenance, waitForAgentIdle } from './agent-idle.ts'
 import { pluginMessage } from '../engine/layers.ts'
+import { isDelegated } from '../engine/shared.ts'
+import { configContract, name } from '../engine/memory-maintenance.ts'
+import type { ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { readMemoryContextSnapshot, refreshMemoryContext } from '../host/memory-context.ts'
 import type { MemoryIndexStatus } from '../host/memory-context.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
 import type { SessionActivityProducerItem } from './session-activities.ts'
 
-interface MemoryMaintenanceConfig { enabled: boolean; intervalMs: number; wake: boolean; audience: 'all' | 'main' | 'subagent'; budgetBytes: number; pressureThresholds?: readonly number[] }
-interface Mount { agent: Agent; sourceModuleId: string; sourceModuleDir: string }
+type MemoryMaintenanceConfig = ReturnType<typeof configContract.parse>
+
+export function maintenanceConfig(facts: ModuleFacts, agent: Agent) {
+  const config = isDelegated(agent.session) ? facts.subagentConfigs?.[name] : undefined
+  return configContract.parse(config ?? facts.effectiveConfigs?.[name] ?? {}, name)
+}
+
+interface Mount { agent: Agent; moduleId: string; sourceModuleDir: string }
 type MaintenanceState = 'idle' | 'waiting' | 'running' | 'ready' | 'cancelled' | 'failed'
 interface Cycle {
   readonly id: string
@@ -227,10 +236,9 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
     return work
   }
   const mount = (_ctx: Context, config: MemoryMaintenanceConfig, source: Mount): (() => void) => {
-    const audience = (source.agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
+    const audience = isDelegated(source.agent.session) ? 'subagent' : 'main'
     if (disposed || !config.enabled || config.audience !== 'all' && config.audience !== audience) return () => {}
-    if (!Number.isSafeInteger(config.intervalMs) || config.intervalMs < 1000 || config.intervalMs > 2147483647) throw new Error('心跳间隔必须为 1000–2147483647ms')
-    const id = source.sourceModuleId
+    const id = source.moduleId
     let state = states.get(id)
     if (!state) { state = { members: new Set() }; states.set(id, state) }
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')

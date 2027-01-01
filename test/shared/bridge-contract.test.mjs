@@ -45,7 +45,6 @@ function register(bridgeDeps = {}) {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
     ...idlePublication,
-    models: () => ({ available: true, providers: ['deepseek-official'] }),
     ...bridgeDeps,
   })
   return handlers
@@ -67,10 +66,6 @@ function txRes() {
     writeHead(status) { state.status = status; state.writes += 1 },
     end(payload) { if (payload !== undefined) state.body += payload },
   }
-}
-
-function txDeps(overrides = {}) {
-  return { editDir: () => 'module-dir', ...overrides }
 }
 
 const txJson = (res) => JSON.parse(res.state.body)
@@ -111,11 +106,11 @@ test('导入上限内的模块及重名副本都能通过工作台读取规则',
   for (let i = 0; i < 2; i++) ids.add((await call(BRIDGE_ENDPOINTS.moduleDuplicate, { id })).id)
   assert.equal(ids.size, 3)
   for (const subject of ids) {
-    const rules = await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: subject }, subject)
+    const rules = await call(BRIDGE_ENDPOINTS.rules, {}, subject)
     assert.deepEqual(rules.rules, [])
   }
   await call(BRIDGE_ENDPOINTS.importModulePackage, { files, targetId: id + 'a', preview: true }, undefined, 400)
-  await call(BRIDGE_ENDPOINTS.rules, { expectedModuleId: id + 'a' }, id + 'a', 400)
+  await call(BRIDGE_ENDPOINTS.rules, {}, id + 'a', 400)
 })
 
 test('参数请求声明的模块不存在时，拒绝读写和重试，保留全局配置', async () => {
@@ -140,7 +135,7 @@ test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', asy
   let handled = 0
   const oversized = Buffer.alloc(MAX_BRIDGE_BODY_BYTES + 1, 0x20)
   const res = txRes()
-  await bridgeTransaction({ handle: () => { handled += 1 } }, txDeps())(txReq({ chunks: [oversized] }), res)
+  await bridgeTransaction({ handle: () => { handled += 1 } })(txReq({ chunks: [oversized] }), res)
   assert.equal(res.state.status, 413)
   assert.equal(txJson(res).code, 'bridge-body-too-large')
   assert.equal(handled, 0)
@@ -149,13 +144,13 @@ test('契约：桥事务超过 32 MiB 上限回 413，且不进入 handler', asy
 test('契约：桥事务的 body 两态——json 解析空体、none 不消费请求流', async () => {
   let jsonRecord
   const json = txRes()
-  await bridgeTransaction({ body: 'json', handle: (tx) => { jsonRecord = tx.record; tx.write(400, { ok: false, code: 'field-missing' }) } }, txDeps())(txReq(), json)
+  await bridgeTransaction({ body: 'json', handle: (tx) => { jsonRecord = tx.record; tx.write(400, { ok: false, code: 'field-missing' }) } })(txReq(), json)
   assert.deepEqual(jsonRecord, {})
   assert.equal(json.state.status, 400)
 
   let defaultRecord
   const fallback = txRes()
-  await bridgeTransaction({ handle: (tx) => { defaultRecord = tx.record; tx.write(200, { ok: true, value: {} }) } }, txDeps())(txReq(), fallback)
+  await bridgeTransaction({ handle: (tx) => { defaultRecord = tx.record; tx.write(200, { ok: true, value: {} }) } })(txReq(), fallback)
   assert.deepEqual(defaultRecord, {})
   assert.equal(fallback.state.status, 200)
 
@@ -164,7 +159,7 @@ test('契约：桥事务的 body 两态——json 解析空体、none 不消费�
   const req = txReq({ chunks: ['not json at all'] })
   const originalIterator = req[Symbol.asyncIterator].bind(req)
   req[Symbol.asyncIterator] = () => { readByTransaction = true; return originalIterator() }
-  await bridgeTransaction({ body: 'none', handle: (tx) => { noneRecord = tx.record; tx.write(200, { ok: true, value: {} }) } }, txDeps())(req, none)
+  await bridgeTransaction({ body: 'none', handle: (tx) => { noneRecord = tx.record; tx.write(200, { ok: true, value: {} }) } })(req, none)
   assert.deepEqual(noneRecord, {})
   assert.equal(none.state.status, 200)
   assert.equal(readByTransaction, false, 'body:none 不得消费请求流')
@@ -172,17 +167,17 @@ test('契约：桥事务的 body 两态——json 解析空体、none 不消费�
 
 test('契约：桥事务不为 handler 兜底成功——静默 500、抛错 500、已写过则不再补写', async () => {
   const silent = txRes()
-  await bridgeTransaction({ handle: () => {} }, txDeps())(txReq({ chunks: ['{}'] }), silent)
+  await bridgeTransaction({ handle: () => {} })(txReq({ chunks: ['{}'] }), silent)
   assert.equal(silent.state.status, 500)
   assert.equal(txJson(silent).code, 'bridge-handler-silent')
 
   const failed = txRes()
-  await bridgeTransaction({ handle: () => { throw new Error('boom') } }, txDeps())(txReq({ chunks: ['{}'] }), failed)
+  await bridgeTransaction({ handle: () => { throw new Error('boom') } })(txReq({ chunks: ['{}'] }), failed)
   assert.equal(failed.state.status, 500)
   assert.equal(txJson(failed).code, 'bridge-handler-failed')
 
   const wroteThenThrew = txRes()
-  await bridgeTransaction({ handle: (tx) => { tx.write(409, { ok: false, code: 'x' }); throw new Error('after write') } }, txDeps())(txReq({ chunks: ['{}'] }), wroteThenThrew)
+  await bridgeTransaction({ handle: (tx) => { tx.write(409, { ok: false, code: 'x' }); throw new Error('after write') } })(txReq({ chunks: ['{}'] }), wroteThenThrew)
   assert.equal(wroteThenThrew.state.status, 409)
   assert.equal(wroteThenThrew.state.writes, 1)
 })
@@ -194,7 +189,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   writeFileSync(join(subjectDir, 'module.yml'), 'id: module-name-subject\nname: 原名\nmodules: []\nrules: []\n', 'utf8')
   restoreModuleRules(subjectDir)
   const handlers = register({
-    moduleDirectory: (id) => id === 'module-name-subject' ? subjectDir : '',
+    moduleDirectory: (id) => id ? subjectDir : '',
     schedulePublication: () => { throw new Error('refresh unavailable') },
   })
   const path = SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleName
@@ -203,12 +198,12 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(missing.status, 400)
   assert.equal(JSON.parse(missing.body).code, 'module-dir-unavailable')
   const conflict = fakeRes()
-  await handlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: '0'.repeat(64), expectedModuleId: 'other' }, headers: { 'x-module-id': 'module-name-subject' } }), conflict)
+  await handlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: '0'.repeat(64) }, headers: { 'x-module-id': 'other' } }), conflict)
   assert.equal(conflict.status, 400)
   assert.equal(JSON.parse(conflict.body).code, 'module-subject-conflict')
   const readonly = fakeRes()
   const readonlyHandlers = register({ moduleDirectory: () => join(tmpdir(), 'pt-module-name-readonly') })
-  await readonlyHandlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: '0'.repeat(64), expectedModuleId: 'module-name-subject' }, headers: { 'x-module-id': 'module-name-subject' } }), readonly)
+  await readonlyHandlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: '0'.repeat(64) }, headers: { 'x-module-id': 'module-name-subject' } }), readonly)
   assert.equal(readonly.status, 403)
   assert.equal(JSON.parse(readonly.body).code, 'module-readonly')
   const read = fakeRes()
@@ -217,7 +212,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const initial = JSON.parse(read.body).value
   assert.equal(initial.name, '原名')
   const saved = fakeRes()
-  await handlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: initial.revision, expectedModuleId: 'module-name-subject' }, headers: { 'x-module-id': 'module-name-subject' } }), saved)
+  await handlers.get(path)(fakeReq({ body: { name: '新名', expectedRevision: initial.revision }, headers: { 'x-module-id': 'module-name-subject' } }), saved)
   assert.equal(saved.status, 200, '运行刷新失败不能伪报名称未保存')
   assert.equal(JSON.parse(saved.body).value.persisted, true)
   assert.match(JSON.parse(saved.body).value.publicationError, /refresh unavailable/)
@@ -225,7 +220,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   await handlers.get(path)(fakeReq({ body: {}, headers: { 'x-module-id': 'module-name-subject' } }), again)
   assert.equal(JSON.parse(again.body).value.name, '新名')
   const stale = fakeRes()
-  await handlers.get(path)(fakeReq({ body: { name: '过期写入', expectedRevision: initial.revision, expectedModuleId: 'module-name-subject' }, headers: { 'x-module-id': 'module-name-subject' } }), stale)
+  await handlers.get(path)(fakeReq({ body: { name: '过期写入', expectedRevision: initial.revision }, headers: { 'x-module-id': 'module-name-subject' } }), stale)
   assert.equal(stale.status, 409)
   assert.equal(JSON.parse(stale.body).code, 'module-name-conflict')
   const definitionFile = join(subjectDir, 'module.yml')
@@ -263,7 +258,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules)
   const headers = { 'x-module-id': 'compact-rejection' }
   const rulesRead = fakeRes()
-  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), rulesRead)
+  await rulesHandler(fakeReq({ body: {}, headers }), rulesRead)
   assert.equal(rulesRead.status, 200)
   const initialRules = JSON.parse(rulesRead.body).value
   effectiveGeneration = initialRules.definitionRevision
@@ -272,7 +267,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   const rulesBytes = readFileSync(namedRule)
   const rejected = fakeRes()
   await rulesHandler(fakeReq({ body: {
-    expectedModuleId: 'compact-rejection', compactEdit: true,
+    compactEdit: true,
     expectedRevisions: initialRules.revisions,
     edits: [{ previousId: 'keep', rule: null }],
   }, headers }), rejected)
@@ -285,7 +280,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   writeFileSync(otherRule, JSON.stringify({ ...rules[1], name: '保存前手改其他规则' }))
   const edited = fakeRes()
   await rulesHandler(fakeReq({ body: {
-    expectedModuleId: 'compact-rejection', compactEdit: true,
+    compactEdit: true,
     expectedRevisions: initialRules.revisions,
     edits: [{ previousId: 'keep', rule: { ...initialRules.rules[0], name: 'NEW' } }],
   }, headers }), edited)
@@ -294,7 +289,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(receipt.persisted, true)
   assert.equal(receipt.rule.name, 'NEW')
   const reopened = fakeRes()
-  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), reopened)
+  await rulesHandler(fakeReq({ body: {}, headers }), reopened)
   const afterSave = JSON.parse(reopened.body).value
   assert.equal(afterSave.rules[1].name, '保存前手改其他规则')
   assert.equal(afterSave.definitionRevision, receipt.definitionRevision)
@@ -303,7 +298,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.deepEqual(receipt.effectiveGenerations, [{ agentId: 'agent-a', generation: initialRules.definitionRevision }])
   const retry = async expectedDefinitionRevision => {
     const response = fakeRes()
-    await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection', refreshOnly: true, expectedDefinitionRevision }, headers }), response)
+    await rulesHandler(fakeReq({ body: { refreshOnly: true, expectedDefinitionRevision }, headers }), response)
     return response
   }
   assert.equal((await retry(initialRules.definitionRevision)).status, 409)
@@ -319,7 +314,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   failScheduling = false
   const queued = fakeRes()
   await rulesHandler(fakeReq({ body: {
-    expectedModuleId: 'compact-rejection', compactEdit: true,
+    compactEdit: true,
     expectedRevisions: resumed.revisions,
     edits: [{ previousId: 'keep', rule: { ...resumed.rules[0], name: 'QUEUED' } }],
   }, headers }), queued)
@@ -330,7 +325,7 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.deepEqual(queuedReceipt.effectiveGenerations, resumed.effectiveGenerations, '回执先于 Agent 配装')
   publicationFailure = '后台配装失败'
   const failedRead = fakeRes()
-  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), failedRead)
+  await rulesHandler(fakeReq({ body: {}, headers }), failedRead)
   const failed = JSON.parse(failedRead.body).value
   assert.equal(failed.rules[0].name, queuedReceipt.rule.name)
   assert.equal(failed.definitionRevision, queuedReceipt.definitionRevision)
@@ -350,11 +345,11 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.match(readFileSync(settingsFile, 'utf8'), /Updated module metadata/)
   writeFileSync(settingsFile, 'module: [')
   const invalid = fakeRes()
-  await rulesHandler(fakeReq({ body: { expectedModuleId: 'compact-rejection' }, headers }), invalid)
+  await rulesHandler(fakeReq({ body: {}, headers }), invalid)
   assert.equal(invalid.status, 400, invalid.body)
   const writeThroughFallback = fakeRes()
   await rulesHandler(fakeReq({ body: {
-    expectedModuleId: 'compact-rejection', compactEdit: true, expectedRevisions: failed.revisions,
+    compactEdit: true, expectedRevisions: failed.revisions,
     edits: [{ previousId: 'keep', rule: { ...failed.rules[0], name: 'SHOULD NOT SAVE' } }],
   }, headers }), writeThroughFallback)
   assert.equal(writeThroughFallback.status, 400, writeThroughFallback.body)
@@ -383,7 +378,7 @@ test('模块记忆：无会话时独立启用和暂停，覆盖安装、重启�
   const handle = handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.memoryKnowledge)
   const request = async body => {
     const res = fakeRes()
-    await handle(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    await handle(fakeReq({ body, headers: { 'x-module-id': id } }), res)
     return JSON.parse(res.body)
   }
   const toggle = async enabled => {
@@ -404,7 +399,7 @@ test('模块记忆：无会话时独立启用和暂停，覆盖安装、重启�
   for (const change of [{ action: 'sources' }, { sessionId: 'old' }, { root: dir }, { expectedRevision: 'invalid' }]) {
     assert.equal((await request({ ...pause, ...change })).code, 'bridge-request-invalid')
   }
-  assert.equal((await request({ ...pause, expectedModuleId: 'other' })).ok, false)
+  assert.equal((await request({ ...pause, moduleId: 'other' })).ok, false)
   const paused = await request(pause)
   assert.equal(paused.ok, true, paused.message)
   assert.equal(paused.value.enabled, false)
@@ -585,7 +580,7 @@ async function startActivityWeb(t, clientHooks) {
     ctx.effect(() => current.registerProducer(producer.producer))
   } })
   const mountBridge = () => host.use({ apply(ctx) {
-    registerSettingsBridge(ctx, { ...idlePublication, clientHooks, models: () => ({ available: true, providers: [] }) })
+    registerSettingsBridge(ctx, { ...idlePublication, clientHooks })
   } })
   const bridge = mountBridge()
   await bridge
@@ -648,7 +643,7 @@ test('启用表不可读时，紧凑保存仍确认写盘，旧版发布重试�
   t.after(mountSettingsRoutes(host, runtime))
   const request = body => fetch(baseUrl + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.rules, {
     method: 'POST', headers: { 'x-module-id': id, 'content-type': 'application/json' },
-    body: JSON.stringify({ expectedModuleId: id, ...body }), signal: AbortSignal.timeout(3000),
+    body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
   })
   writeFileSync(enableTablePath(root), 'schemaVersion: 3\nenabled: [')
   const saved = await request({ compactEdit: true, expectedRevisions: before.revisions,
@@ -678,9 +673,9 @@ async function variableEditors(id) {
   writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['rule-engine'], rules: [rule] }))
   restoreModuleRules(dir)
   const handler = register({ moduleDirectory: () => dir }).get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.moduleVariables)
-  const request = async body => {
+  const request = async ({ moduleId, ...body }) => {
     const res = fakeRes()
-    await handler(fakeReq({ body, headers: { 'x-module-id': id } }), res)
+    await handler(fakeReq({ body, headers: { 'x-module-id': moduleId } }), res)
     return JSON.parse(res.body)
   }
   const open = () => {
@@ -691,7 +686,7 @@ async function variableEditors(id) {
       enabled, request, key => key, rules)
     return { save, rules, reload: () => readVariablesDraft(id, draft, request, key => key, true) }
   }
-  return { dir, rule, open, read: async () => (await request({ scope: 'module', expectedModuleId: id })).value.module }
+  return { dir, rule, open, read: async () => (await request({ moduleId: id, scope: 'module' })).value.module }
 }
 
 test('未声明变量的旧草稿不能凭规则版本覆盖另一窗口新增的值', async () => {
@@ -736,7 +731,7 @@ test('旧模块只为启用的委派补齐目标，移除工具配置后再保�
   const handlers = register({ moduleDirectory: () => dir })
   const request = async (endpoint, body) => {
     const res = fakeRes()
-    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body: { expectedModuleId: id, ...body }, headers: { 'x-module-id': id } }), res)
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)(fakeReq({ body, headers: { 'x-module-id': id } }), res)
     assert.equal(res.status, 200, res.body)
     return JSON.parse(res.body).value
   }
@@ -781,7 +776,7 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   await request({ action: 'create-recipe', refreshOnly: true }, 400)
   const capabilities = [{ use: 'official.filesystem', tools: ['read'], audience: 'main' }]
   const update = { action: 'replace', capabilities, expectedRevision: initial.revision }
-  for (const invalid of [{ expectedModuleId: 'other' }, { expectedRevision: undefined }, { capabilities: null },
+  for (const invalid of [{ moduleId: 'other' }, { expectedRevision: undefined }, { capabilities: null },
     { capabilityId: 'other' }, { action: 'create' }, { refreshOnly: true }, { capabilities: [{ use: './invalid' }] }]) {
     await request({ ...update, ...invalid }, 400)
   }
@@ -794,7 +789,7 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   const restricted = { use: 'plugin.custom-tools', audience: 'main', with: { requireApproval: ['fs'] } }
   const tools = [{ id: 'local_read', description: 'read', parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
     execute: { kind: 'fs', action: 'read', path: 'fixture.md' } }]
-  const editTools = (customTools, expectedRevision, status) => request({ expectedModuleId: id, customTools, expectedRevision }, status, BRIDGE_ENDPOINTS.customTools)
+  const editTools = (customTools, expectedRevision, status) => request({ customTools, expectedRevision }, status, BRIDGE_ENDPOINTS.customTools)
   const scoped = [...capabilities, restricted]
   await request({ ...update, capabilities: scoped, expectedRevision: saved.revision })
   await editTools(tools)
@@ -809,9 +804,9 @@ test('能力和工具替换校验各自版本，发布重试不重复写入', as
   await request({ ...update, expectedRevision: declared.revision })
   await editTools([], second.revision)
   const empty = await request({})
-  await request({ expectedModuleId: id }, 400, BRIDGE_ENDPOINTS.customTools)
-  await request({ expectedModuleId: 'other', refreshOnly: true }, 400, BRIDGE_ENDPOINTS.customTools)
-  await request({ expectedModuleId: id, refreshOnly: true }, 200, BRIDGE_ENDPOINTS.customTools)
+  await request({}, 400, BRIDGE_ENDPOINTS.customTools)
+  await request({ moduleId: 'other', refreshOnly: true }, 400, BRIDGE_ENDPOINTS.customTools)
+  await request({ refreshOnly: true }, 200, BRIDGE_ENDPOINTS.customTools)
   assert.deepEqual(await request({}), empty)
   await editTools(tools)
   assert.deepEqual((await request({})).capabilities, capabilities)

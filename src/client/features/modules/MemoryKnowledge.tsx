@@ -16,12 +16,11 @@ export function MemoryKnowledge({ moduleId, t, disabled }: {
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
   const active = useRef(false)
-  const subject = { expectedModuleId: moduleId }
-  const status: Request = { ...subject, action: 'status' }
+  const status: Request = { moduleId, action: 'status' }
 
   async function run(body: Request): Promise<void> {
     setPending(true)
-    const result = await bridgeCall(t, 'memoryKnowledge', body, moduleId)
+    const result = await bridgeCall(t, 'memoryKnowledge', body)
     if (!active.current) return
     setPending(false)
     if (result.ok) {
@@ -44,7 +43,7 @@ export function MemoryKnowledge({ moduleId, t, disabled }: {
     {(state || error) && <Button variant="outline" aria-disabled={disabled || pending} onClick={() => {
       if (disabled || pending) return
       if (!state) void run(status)
-      else void run({ ...subject, action: state.enabled ? 'disable' : 'enable', expectedRevision: state.revision })
+      else void run({ moduleId, action: state.enabled ? 'disable' : 'enable', expectedRevision: state.revision })
     }}>
       {t(!state ? 'moduleSwitcher.name.reload' : state.enabled ? 'knowledge.pause' : 'knowledge.resume')}
     </Button>}

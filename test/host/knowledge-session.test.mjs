@@ -41,6 +41,12 @@ test('时间线跨检索回执连续读取同一事件，命中内容变更后�
   let events = [message(text)]
   const session = { id: 'current', snapshotEvents: () => events }
   const retrieval = createModuleRetrieval(() => ({ moduleId: 'alice', dir: tmpdir(), paths: [], session }))
+  const { makeSessionReference } = await import('../../src/engine/retrieval-reference.ts')
+  const reference = makeSessionReference('alice', session.id, events, [0])
+  const first = await retrieval.open({ ...reference, end: undefined })
+  assert.equal(first.content.length, reference.end)
+  assert.equal(first.nextReference.start, reference.end)
+  assert.equal((await retrieval.open(first.nextReference)).content, JSON.stringify(events[0]).slice(reference.end, first.nextReference.end))
   const query = { mode: 'timeline', query: 'PAGE', limit: 1 }
   const { hits, nextCursor: cursor } = await retrieval.search(query)
   assert.ok(cursor)
@@ -70,12 +76,11 @@ test('首次写账无需登记，原文缺失仍可整理与学习，暂停跨�
   assert.equal(owner.status(dir).revision, revision)
   assert.equal(changes, 1)
   assert.equal(owner.records(dir)[0].entryId, reference.entryId)
-  const { consolidationRevision } = owner.status(dir)
-  const result = await owner.consolidate(dir, 'other', { expectedRevision: consolidationRevision, text: '摘要', refs: [reference.entryId] }, signal)
+  const result = await owner.consolidate(dir, 'other', { expectedRevision: revision, text: '摘要', refs: [reference.entryId] }, signal)
   assert.equal(result.processed, 1)
   assert.equal(owner.pendingCount(dir), 0)
   await owner.learn(dir, {
-    layer: '自定义', text: '学习', assessment: { decision: 'adopt' }, ref: reference.entryId, expectedRevision: owner.status(dir).learningRevision,
+    layer: '自定义', text: '学习', assessment: { decision: 'adopt' }, ref: reference.entryId, expectedRevision: owner.status(dir).revision,
   }, signal)
   await owner.manage(dir, { moduleId: 'alice', action: 'disable', expectedRevision: owner.status(dir).revision }, '', signal)
   await owner.dispose()
@@ -94,7 +99,7 @@ test('候选确认复核前项，替换依据失效后可重新纠正', async t 
     appendMemoryLedger(dir, { type: 'fact', text, targetId, invalidate: !!targetId }, { sessionId: current.id, origin }), signal)).reference.entryId
   const first = await record('原依据'), second = await record('替换依据')
   const learn = (text, ref, previous, decision = 'adopt') => owner.learn(dir, {
-    layer: '自定义', text, ref, previous, assessment: { decision }, expectedRevision: owner.status(dir).learningRevision,
+    layer: '自定义', text, ref, previous, assessment: { decision }, expectedRevision: owner.status(dir).revision,
   }, signal)
   const original = await learn('原项', first)
   const candidate = await learn('候选', first, original.id, 'candidate')
@@ -200,15 +205,10 @@ test('loadKnowledgeSession 使用 PersistedSessionDataService mode:read 分页�
   await bytesData.close()
   assert.equal(root.sessions.get('offline-over-bytes'), undefined)
   await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes'), /超出检索预算/)
-  const selected = await loadKnowledgeSession(root, 'offline-over-bytes', undefined, new Set([34, 1, 2]))
-  assert.deepEqual(selected.snapshotEvents().map(event => [event.seq, event.data.id, event.data.content[0].text.length]), [
-    [1, 'u-1', chunk.length], [2, 'u-2', chunk.length], [34, 'u-34', chunk.length],
-  ])
-  await assert.rejects(() => loadKnowledgeSession(root, 'offline-over-bytes', undefined,
-    new Set(Array.from({ length: 34 }, (_, index) => index + 1))), /超出检索预算/)
-  assert.deepEqual((await loadKnowledgeSession(bare, 'missing', undefined, new Set())).snapshotEvents(), [])
+  const selected = await loadKnowledgeSession(root, 'offline-over-bytes', undefined, 34)
+  assert.deepEqual(selected.snapshotEvents().map(event => [event.seq, event.data.id, event.data.content[0].text.length]), [[34, 'u-34', chunk.length]])
   for (const seq of [0, 2050]) {
-    await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', undefined, new Set([seq])), /原始事件/)
+    await assert.rejects(() => loadKnowledgeSession(root, 'offline-paged', undefined, seq), /原始事件/)
   }
 
   await writeOffline('offline-over-count', () => {
