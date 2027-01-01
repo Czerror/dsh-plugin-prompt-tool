@@ -225,8 +225,6 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
     }
   }
   for (const [id, fingerprints] of Object.entries(RULE_BASELINES)) {
-    // 旧占位符还会读取私有骨架，换成通用占位符会停止投递它。
-    if (id === 'soul-self' && hasSkeleton) continue
     const current = sourceRules.items.filter(rule => isMap(rule) && rule.get('id') === id)
     const old = baseRules.items.find(rule => isMap(rule) && rule.get('id') === id)
     const fresh = seedRules.items.find(rule => isMap(rule) && rule.get('id') === id)
@@ -235,6 +233,12 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
       continue
     }
     const node = current[0], before = node.toJSON() as Rule
+    // 旧填充器负责拼接私有骨架。只更新原版正文，不给仅用骨架的用户补第二份人设。
+    if (id === 'soul-self' && hasSkeleton) {
+      const config = ['then', 0, 'config']
+      if (!node.hasIn([...config, 'text'])) continue
+      fresh.setIn([...config, 'fill'], node.getIn([...config, 'fill']))
+    }
     const freshValue = fresh.toJSON() as Rule
     if (behavior(knownShape(before, freshValue) as Rule) === behavior(freshValue)) continue
     // 旧规则的条件键可能已更名。仅替换行为与已发布种子相同的可选规则。
