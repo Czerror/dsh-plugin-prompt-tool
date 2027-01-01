@@ -153,7 +153,7 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
     { use: 'plugin.git-bash', with: { bashPath: 'custom' } },
     { use: 'plugin.instruction-hint', with: { includeSubagents: 'false' } },
     { use: 'plugin.instruction-hint', with: { promoteOn: 'invalid' } },
-    { use: 'plugin.retrieval', with: { sessions: [false] } },
+    { use: 'plugin.retrieval', with: { sessions: ['history'] } },
     { use: 'plugin.generation-recovery', with: { mainRecoveryLimit: 1001 } },
     { use: 'plugin.memory-maintenance', with: { pressureThresholds: [0.4, 0.2, 0.7] } },
     { use: 'plugin.memory-maintenance', with: { assistedTimeoutMs: 20001 } },

@@ -9,6 +9,7 @@ import { isolatedHome, tempDir } from '../fixtures/host-harness.mjs'
 import { startRuleAgent } from '../fixtures/live-rule-agent.mjs'
 import { registerModuleFileTools } from '../../src/runtime/module-file-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
+import { readEvidenceEvent } from '../../src/runtime/memory-knowledge.ts'
 
 test('资料导入：预览校验、私有资产和共享记忆保留、失败回滚', { timeout: 30000 }, async t => {
   const { Context } = await import('@deepseek-ai/cordis')
@@ -46,7 +47,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const other = await createLiveSession(ctx, { id: 'other-session' })
   const signal = new AbortController().signal
   const send = (session, text) => session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
-  const openOwner = () => openMemoryKnowledge(facility, async id => ctx.sessions.get(id))
+  const openOwner = () => openMemoryKnowledge(facility)
   let owner = await openOwner()
   await ctx.use(commands.default); ctx.provide('settings', {})
   const { saveModuleParams } = await import('../../src/host/write-module.ts')
@@ -208,25 +209,31 @@ test('模块检索按声明选材，缺少记忆存储时仍可读写普通文�
   writeFileSync(join(beta, 'module.yml'), 'id: beta\nmodules: []\nrules: []\n')
   const { readMemoryLedger, appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   assert.equal(readMemoryLedger(f.dir).total, 0)
-  const event = text => ({ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } })
-  let history = event('HISTORY ONE')
-  let owner
+  agent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'CURRENT MESSAGE' }] }), { surfaceOp: 'append' })
+  const session = await createLiveSession(ctx, { id: 'other', meta: { cwd: beta } })
+  const source = session.append('user/message', createUserMessage({
+    source: { kind: 'agent-message', form: 'relay', senderSessionId: agent.session.id },
+    content: [{ type: 'text', text: 'ORIGINAL MARKER' + 'x'.repeat(9000) + 'END' }],
+  }), { surfaceOp: 'append' })
+  let owner, loads = 0
   const host = { target: (exec, id) => resolveModuleToolTarget(exec, join(f.root, 'modules'), () => ['alice', 'beta'], id) }
   t.after(registerModuleFileTools(agent.ctx, host))
-  const retrieval = createSourceRetrievalProvider(host, async id => {
-    assert.equal(id, 'old')
-    return { id, snapshotEvents: () => [history] }
+  const retrieval = createSourceRetrievalProvider(host, (id, seq, signal) => {
+    loads++
+    assert.equal(id, session.id)
+    assert.equal(seq, source.seq)
+    return readEvidenceEvent(ctx, id, seq, signal)
   }, () => owner)
   mkdirSync(join(f.dir, 'data'))
   writeFileSync(join(f.dir, 'data', 'current.md'), 'CURRENT ＤＯＣＵＭＥＮＴ\nCURRENT DOCUMENT')
-  const offRetrieval = retrieval.mount(agent.ctx, { paths: ['data/'], sessions: ['old'] }, { agent, moduleId: 'alice', sourceModuleDir: f.dir })
+  const offRetrieval = retrieval.mount(agent.ctx, { paths: ['data/'] }, { agent, moduleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
   const child = {}
   createScope(ctx, child, { parent: agent })
   assert.equal(ctx.tools.get('search_sources', child), undefined, '子代理不继承父代理的检索来源')
   const searchDescription = () => ctx.tools.get('search_sources', agent).description
   assert.match(searchDescription(), /alice/, '记忆未初始化时也能确认检索模块 ID')
-  const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, moduleId: 'beta', sourceModuleDir: beta })
+  const removeBeta = retrieval.mount(agent.ctx, { paths: [] }, { agent, moduleId: 'beta', sourceModuleDir: beta })
   assert.match(searchDescription(), /beta/)
   removeBeta()
   assert.doesNotMatch(searchDescription(), /beta/)
@@ -258,23 +265,13 @@ test('模块检索按声明选材，缺少记忆存储时仍可读写普通文�
   assert.equal(unknown.isError, true)
   assert.match(unknown.content[0].text, /alice/)
   assert.doesNotMatch(unknown.content[0].text, /beta/, '未提供检索的模块不进入候选')
-  const [hit] = (await ok('search_sources', { query: 'HISTORY ONE' })).hits
+  const [hit] = (await ok('search_sources', { query: 'CURRENT MESSAGE' })).hits
   assert.equal((await ok('open_reference', { reference: hit.reference })).content, hit.content)
-  history = event('CHANGED')
-  assert.equal((await call('open_reference', { reference: hit.reference })).isError, true)
+  assert.equal((await call('open_reference', { reference: { ...hit.reference, revision: hit.reference.revision + '-stale' } })).isError, true)
   await ctx.use((await import('@deepseek-ai/dsh-storage')).default)
   await ctx.use(await import('@deepseek-ai/dsh-storage-json'), { root: join(f.root, 'storage') })
   await ctx.use(await import('@deepseek-ai/dsh-storage-domain'), { backend: 'json' })
-  let source = event('ORIGINAL MARKER' + 'x'.repeat(9000) + 'END')
-  source.data.source.kind = 'agent-message'
-  const session = { id: 'unlisted', snapshotEvents: () => [source] }
-  let loads = 0
-  owner = await openMemoryKnowledge(ctx.storageDomain, async (id, _signal, seq) => {
-    loads++
-    assert.equal(id, session.id)
-    assert.equal(seq, source.seq)
-    return session
-  })
+  owner = await openMemoryKnowledge(ctx.storageDomain)
   const opened = owner
   t.after(() => opened.dispose())
   const signal = new AbortController().signal
@@ -286,11 +283,10 @@ test('模块检索按声明选材，缺少记忆存储时仍可读写普通文�
   const page = await ok('open_reference', { reference })
   assert.match(page.content, /ORIGINAL MARKER/)
   assert.match((await ok('open_reference', { reference: page.nextReference })).content, /END/)
-  source = event('CHANGED')
-  assert.equal((await call('open_reference', { reference })).isError, true)
+  assert.equal((await call('open_reference', { reference: { ...page.nextReference, revision: 'stale' } })).isError, true)
   owner = undefined
   assert.equal((await call('open_reference', { reference })).isError, true)
-  assert.equal(loads, 3)
+  assert.equal(loads, 2, '失效续页和缺少账本来源时不读取原文')
 })
 
 function fixture(t) {
@@ -316,17 +312,15 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
   const { moduleRoot } = isolatedHome('retrieval-scope-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
-  const { loadKnowledgeSession } = await import('../../src/runtime/memory-knowledge.ts')
   const { toolServiceName } = await import('../../src/engine/service-names.ts')
   const { restoreModuleRules, commitModuleDefinition, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
   const { ctx, agent } = await startRuleAgent(t)
-  const history = (await ctx.agents.create({ sessionId: 'history', agentOptions: { provider: 'local', model: 'fixture' } })).agent
-  history.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'marker' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'marker' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   const ids = ['lookup', 'other']
   const host = { target: (exec, id) => resolveModuleToolTarget(exec, moduleRoot, () => ids, id) }
-  const provider = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal))
+  const provider = createSourceRetrievalProvider(host, (id, seq, signal) => readEvidenceEvent(ctx, id, seq, signal))
   ctx.provide(toolServiceName('retrieval'), provider)
-  const scope = { paths: ['assets/note.md'], sessions: ['history'], synonymsFile: 'assets/terms.json' }
+  const scope = { paths: ['assets/note.md'], synonymsFile: 'assets/terms.json' }
   const definition = (id, options, mode) => JSON.stringify({ id, capabilities: [
     { use: 'plugin.retrieval', with: options },
     { use: 'plugin.presentation', with: { mode } },
@@ -354,13 +348,13 @@ test('收窄检索来源时，发布冲突和重试都不能恢复旧权限', as
     const primary = (await execute('lookup', { query })).value.hits
     assert.ok(primary.some(hit => hit.reference.kind === 'file' && hit.match === 'exact' && hit.content.includes(query)))
   }
-  for (const reduced of [{ paths: ['assets/other.md'] }, { sessions: [] }, { synonymsFile: undefined }]) {
+  for (const reduced of [{ paths: ['assets/other.md'] }, { synonymsFile: undefined }]) {
     const hits = (await execute('lookup', { query: 'alias' })).value.hits
     assert.deepEqual(new Set(hits.map(hit => hit.reference.kind)), new Set(['file', 'session']))
     const next = { ...scope, ...reduced }
     await assert.rejects(publish(next, 'ptc'), /plugin.presentation/)
     for (const { reference } of hits) {
-      const revoked = reference.kind === 'file' ? 'paths' in reduced : 'sessions' in reduced
+      const revoked = reference.kind === 'file' && 'paths' in reduced
       assert.equal((await execute('lookup', { reference })).isError, revoked, reference.kind)
     }
     await assert.rejects(assembly.refresh(), /plugin.presentation/)

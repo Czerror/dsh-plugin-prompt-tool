@@ -31,7 +31,7 @@ import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import type { MemoryContextOptions } from '../engine/compile/prompt-config.ts'
 import { auxiliaryDispatches } from '../engine/auxiliary-dispatch.ts'
-import { loadKnowledgeSession } from './memory-knowledge.ts'
+import { readEvidenceEvent } from './memory-knowledge.ts'
 import { createMemoryMaintenanceProvider, maintenanceConfig } from './memory-maintenance.ts'
 import { createMemoryAssisted } from './memory-assisted.ts'
 import type { SessionActivitiesService, SessionActivityProducerItem } from './session-activities.ts'
@@ -141,7 +141,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     budgets.set(key, { stamp, checkedAt: performance.now(), value })
     return value
   }
-  const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
+  const retrieval = createSourceRetrievalProvider(host, (id, seq, signal) => readEvidenceEvent(ctx, id, seq, signal), knowledge,
     agent => sessionActivityOf(agent.session)?.latestUserSeq)
   const dispatchTasks = async (members: ReadonlyMap<Agent, AbortSignal>, modules: readonly string[], messageId?: string) => {
     for (const task of auxiliaryDispatches([...members.keys()], modules, messageId ? 'turn-end' : 'interval')) {

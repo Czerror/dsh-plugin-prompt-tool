@@ -5,7 +5,7 @@ import type { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { canonicalDirectory, directoryKey, revisionOf } from './module-write.ts'
-import type { KnowledgeDocument, LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
+import type { KnowledgeDocument, RetrievalSession } from './module-retrieval.ts'
 import { invalidateMemoryEntries, ledgerVersion } from './memory-ledger.ts'
 import { pendingPage, recallMemory, type RecallRequest } from './memory-recall.ts'
 import { openAssistedBudget } from './memory-assisted-budget.ts'
@@ -40,7 +40,6 @@ export interface MemoryKnowledgeOwner {
   status(directory: string, detail?: 'binding' | 'assisted'): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; assistedIdentity?: string; publicationCount?: number; revision?: string; continuity?: ReturnType<typeof continuityStatus>; reason?: string; entry: string }
   settings(directory: string): { view: BridgeValueMap['memoryKnowledge']; bindingRevision: string }
   importData(directory: string, request: ModuleDataImportRequest, signal: AbortSignal): ReturnType<typeof runModuleDataImport>
-  readEvidence: LoadRetrievalSession
   learn(directory: string, request: { text: string; layer: string; ref: string; refs?: string[]; assessment?: z.infer<typeof assessment>; expectedRevision: string; previous?: string }, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
   learning(directory: string): z.infer<typeof learning>[]
   manage(directory: string, request: MemoryKnowledgeRequest, sessionId: string, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
@@ -59,7 +58,7 @@ export interface MemoryKnowledgeOwner {
 }
 export type ContinuitySource = Omit<z.infer<typeof recorded>, 'entryId' | 'pending'>
 
-export async function openMemoryKnowledge(facility: DomainFacility, loadSession?: LoadRetrievalSession): Promise<MemoryKnowledgeOwner> {
+export async function openMemoryKnowledge(facility: DomainFacility): Promise<MemoryKnowledgeOwner> {
   const assisted = await openAssistedBudget(facility)
   const changeListeners = new Set<() => void>()
   const overviewListeners = new Set<() => void>()
@@ -160,7 +159,6 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       const value = readBinding(directory, 'publications')
       return value ? memoryView(directory, value).documents() : []
     },
-    readEvidence: loadSession ?? (async () => undefined),
     assisted,
     onChange(listener) { changeListeners.add(listener); return () => { changeListeners.delete(listener) } },
     status,

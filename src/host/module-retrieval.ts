@@ -11,22 +11,19 @@ import { sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-r
 import type { RetrievalEvent, SessionReference } from '../engine/retrieval-reference.ts'
 import { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRevision } from './retrieval-events.ts'
 import type { ProjectedEvent } from './retrieval-events.ts'
-export { createRetrievalEventProjection, isRetrievalUserEvent, retrievalEventRevision } from './retrieval-events.ts'
 
 export interface KnowledgeDocument { kind: 'knowledge'; moduleId: string; root: string; sourceId: string; revision: string; content: string }
-export interface RetrievalSession { id: string; header?: { origin?: string; delegationDepth?: number; createdAt?: number }; snapshotEvents: () => readonly RetrievalEvent[] }
-export type LoadRetrievalSession = (id: string, signal?: AbortSignal, seq?: number) => Promise<RetrievalSession | undefined>
+export interface RetrievalSession { readonly id: string; snapshotEvents: () => readonly RetrievalEvent[] }
+export type ReadEvidence = (id: string, seq: number, signal?: AbortSignal) => Promise<RetrievalEvent | undefined>
 interface RetrievalScope {
   moduleId: string
   dir: string
   paths: readonly string[]
-  sessions?: readonly string[]
-  session?: RetrievalSession
+  session: RetrievalSession
   latestUserSeq?: number
   synonymsFile?: string
   knowledge?: readonly KnowledgeDocument[]
-  indexedSessions?: (query: string, ids: string[], signal?: AbortSignal) => Promise<string[] | undefined>
-  readEvidence?: LoadRetrievalSession
+  readEvidence: ReadEvidence
   record?: (id: string) => { sessionId: string; seq: number; version: string } | undefined
 }
 type FileReference = { kind: 'file'; moduleId: string; path: string; revision: string; start: number; end: number }
@@ -163,34 +160,6 @@ function filePaths(scope: RetrievalScope): string[] {
   return [...paths]
 }
 
-export function createModuleRetrieval(scopeOf: () => RetrievalScope, loadSession?: LoadRetrievalSession) {
-  const projectors = new Map<string, { project: ReturnType<typeof createRetrievalEventProjection>; weight: number }>()
-  let projectionCacheBytes = 0
-  const project = (id: string, events: readonly RetrievalEvent[]) => {
-    let entry = projectors.get(id)
-    if (entry) projectors.delete(id)
-    else entry = { project: createRetrievalEventProjection(true), weight: 0 }
-    projectors.set(id, entry)
-    const projection = entry.project(events)
-    // shortcut: 缓存按内容估算权重；调整每事件开销前应测量实际堆占用。
-    const weight = projection.contentBytes + events.length * 64
-    projectionCacheBytes += weight - entry.weight
-    entry.weight = weight
-    while (projectionCacheBytes > MAX_RETRIEVAL_PROJECTION_CACHE_BYTES && projectors.size > 0) {
-      const oldestId = projectors.keys().next().value!
-      const oldest = projectors.get(oldestId)!
-      projectors.delete(oldestId)
-      projectionCacheBytes -= oldest.weight
-    }
-    return projection
-  }
-  const operation = (signal?: AbortSignal) => createRetrievalOperation(scopeOf, loadSession, project, signal)
-  return {
-    search: (input: RetrievalQuery, signal?: AbortSignal) => operation(signal).search(input),
-    open: (reference: RetrievalReference, signal?: AbortSignal) => operation(signal).open(reference),
-    refresh: (signal?: AbortSignal) => operation(signal).refresh(),
-  }
-}
 function selectHits(hits: RetrievalHit[], offset: number, limit: number) {
   const selected: RetrievalHit[] = []
   let bytes = 0
@@ -203,51 +172,36 @@ function selectHits(hits: RetrievalHit[], offset: number, limit: number) {
   return selected
 }
 
-function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: LoadRetrievalSession | undefined,
-  project: (id: string, events: readonly RetrievalEvent[]) => ReturnType<ReturnType<typeof createRetrievalEventProjection>>, signal?: AbortSignal) {
-  const latestUser = (scope: RetrievalScope, id: string, events: readonly RetrievalEvent[]) =>
-    id === scope.session?.id ? scope.latestUserSeq ?? events.findLast(isRetrievalUserEvent)?.seq ?? -1 : Infinity
+export function createModuleRetrieval(scopeOf: () => RetrievalScope) {
+  let project = createRetrievalEventProjection(true)
+  const sessionView = (scope: RetrievalScope) => {
+    const events = scope.session.snapshotEvents()
+    const { bySeq, contentBytes } = project(events)
+    if (contentBytes + events.length * 64 > MAX_RETRIEVAL_PROJECTION_CACHE_BYTES) project = createRetrievalEventProjection(true)
+    const turn = scope.latestUserSeq ?? events.findLast(isRetrievalUserEvent)?.seq ?? -1
+    return { events, bySeq, turn }
+  }
   const visible = (event: RetrievalEvent, turn: number) => event.seq <= turn || (event.type !== 'assistant/message' && event.type !== 'tool/result')
   const publicRevision = (row: ProjectedEvent) => row.revision ??= 'public1:' + digest(JSON.stringify([retrievalEventRevision(row.event), row.content]))
-  const referenceOf = (scope: RetrievalScope, id: string, row: ProjectedEvent, start: number, end: number): SessionReference => ({
-    kind: 'session', moduleId: scope.moduleId, sessionId: id, seqs: [row.event.seq], start, end, revision: publicRevision(row),
+  const referenceOf = (scope: RetrievalScope, row: ProjectedEvent, start: number, end: number): SessionReference => ({
+    kind: 'session', moduleId: scope.moduleId, sessionId: scope.session.id, seqs: [row.event.seq], start, end, revision: publicRevision(row),
   })
-  const assertSessionAuthorized = (scope: RetrievalScope, id: string, current = scopeOf()): void => {
-    if (current.moduleId !== scope.moduleId || current.dir !== scope.dir || (current.session?.id !== id && !current.sessions?.includes(id))) throw new Error('会话超出检索范围')
-  }
-  async function authorizedSession(scope: RetrievalScope, id: string): Promise<RetrievalSession> {
-    signal?.throwIfAborted()
-    assertSessionAuthorized(scope, id)
-    if (scope.session?.id === id) return scope.session
-    if (!scope.sessions?.includes(id)) throw new Error('会话超出检索范围')
-    let session: RetrievalSession | undefined
-    try { session = await loadSession?.(id, signal) } catch {
-      signal?.throwIfAborted()
-      throw new Error('历史会话不可读取')
+  function sessionRows(scope: RetrievalScope) {
+    const { bySeq, turn } = sessionView(scope)
+    const rows: ProjectedEvent[] = []
+    let bytes = 0
+    for (const row of bySeq.values()) {
+      if (!visible(row.event, turn)) continue
+      bytes += Buffer.byteLength(row.content)
+      if (bytes > MAX_ASSET_BYTES) throw new Error('会话检索超过64 MiB上限')
+      rows.push(row)
     }
-    signal?.throwIfAborted()
-    assertSessionAuthorized(scope, id)
-    if (!session || session.id !== id) throw new Error('历史会话不可读取')
-    return session
+    return rows
   }
-  async function indexSession(scope: RetrievalScope, id: string) {
-    const session = await authorizedSession(scope, id), events = session.snapshotEvents(), projection = project(id, events)
-    const turn = latestUser(scope, id, events)
-    assertSessionAuthorized(scope, id)
-    const rows = []
-    for (const event of events) {
-      if (!Number.isSafeInteger(event.seq) || event.seq < 0) throw new Error('历史会话事件身份无效')
-      const row = projection.bySeq.get(event.seq)
-      if (row && visible(event, turn)) rows.push(row)
-    }
-    if (new Set(rows.map(row => row.event.seq)).size !== rows.length) throw new Error('历史会话事件身份重复')
-    if (rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.content), 0) > MAX_ASSET_BYTES) throw new Error('历史会话检索超过64 MiB上限')
-    return { events, rows, session }
-  }
-  const sessionIds = (scope: RetrievalScope) => new Set([...(scope.session ? [scope.session.id] : []), ...(scope.sessions ?? [])])
   const verifyHits = (scope: RetrievalScope, hits: RetrievalHit[]) => {
     const current = scopeOf()
     if (current.moduleId !== scope.moduleId || current.dir !== scope.dir) throw new Error('模块未挂载检索能力')
+    if (current.session.id !== scope.session.id) throw new Error('会话超出检索范围')
     const files = new Map<string, string>()
     const verifyFile = (path: string, revision: string) => {
       let actual = files.get(path)
@@ -257,20 +211,15 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       }
       if (actual !== revision) throw new Error('检索引用已失效，请重新搜索')
     }
-    const authorized = sessionIds(current)
     for (const { reference } of hits) {
-      if (reference.kind === 'session') {
-        if (!authorized.has(reference.sessionId)) throw new Error('会话超出检索范围')
-      }
+      if (reference.kind === 'file') verifyFile(reference.path, reference.revision)
       else if (reference.kind === 'knowledge') knowledgeContent(current, reference)
-      else verifyFile(reference.path, reference.revision)
     }
     return { current, verifyFile }
   }
-  const timeline = async (input: RetrievalQuery, limit: number) => {
+  const timeline = (input: RetrievalQuery, limit: number) => {
     const scope = scopeOf(), hits: RetrievalHit[] = [], versions: unknown[] = []
     const files = new Map<string, string>()
-    const sessions: Array<{ session: RetrievalSession; revision: string }> = []
     const chunk = chunkReader(input.query === undefined ? [] : [input.query])
     const since = input.since === undefined ? undefined : timeOf(input.since), until = input.until === undefined ? undefined : timeOf(input.until)
     if ((input.since !== undefined && since === undefined) || (input.until !== undefined && until === undefined) || (since !== undefined && until !== undefined && since > until)) throw new Error('时间线需要明确有效的since/until时间')
@@ -304,31 +253,23 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         }
       }
     }
-    for (const id of sessionIds(scope)) {
-      const { events, rows, session } = await indexSession(scope, id)
-      sessions.push({ session, revision: digest(JSON.stringify(events)) })
-      for (const row of rows) {
-        const before = hits.length
-        for (let start = 0; start < row.content.length;) {
-          const piece = chunk(row.content, start)
-          add(() => referenceOf(scope, id, row, start, start + piece.length), piece, row.event.time)
-          start += piece.length
-        }
-        if (hits.length > before) versions.push(['session', id, publicRevision(row)])
+    for (const row of sessionRows(scope)) {
+      const before = hits.length
+      for (let start = 0; start < row.content.length;) {
+        const piece = chunk(row.content, start)
+        add(() => referenceOf(scope, row, start, start + piece.length), piece, row.event.time)
+        start += piece.length
       }
+      if (hits.length > before) versions.push(['session', scope.session.id, publicRevision(row)])
     }
     const { current, verifyFile } = verifyHits(scope, hits)
-    if (JSON.stringify([current.moduleId, current.dir, current.paths, [...sessionIds(current)]]) !== JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)]])) throw new Error('时间线来源声明已变化')
+    if (JSON.stringify(current.paths) !== JSON.stringify(scope.paths)) throw new Error('时间线来源声明已变化')
     for (const [path, revision] of files) verifyFile(path, revision)
-    for (const { session, revision } of sessions) {
-      const latest = session.snapshotEvents()
-      if (digest(JSON.stringify(latest)) !== revision) throw new Error('时间线来源已变化，请重新查询')
-    }
     const sourceKey = ({ reference }: RetrievalHit) => reference.kind === 'session'
       ? '1:' + reference.sessionId + ':' + String(reference.seqs[0]).padStart(16, '0') : '0:' + (reference.kind === 'file' ? reference.path : reference.sourceId)
     hits.sort((a, b) => (a.time === b.time ? 0 : a.time === null ? 1 : b.time === null ? -1 : a.time!.localeCompare(b.time!))
       || sourceKey(a).localeCompare(sourceKey(b)) || a.reference.start - b.reference.start)
-    const version = digest(JSON.stringify([scope.moduleId, scope.dir, scope.paths, [...sessionIds(scope)], versions, input.query ?? null, since ?? null, until ?? null, limit]))
+    const version = digest(JSON.stringify([scope.moduleId, scope.dir, scope.paths, [scope.session.id], versions, input.query ?? null, since ?? null, until ?? null, limit]))
     let offset = 0
     if (input.cursor !== undefined) {
       let cursor: { version: string; offset: number }
@@ -341,7 +282,8 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
     return { hits: selected, ...(next < hits.length ? { nextCursor: Buffer.from(JSON.stringify({ version, offset: next })).toString('base64url') } : {}) }
   }
   return {
-    async search(input: RetrievalQuery) {
+    async search(input: RetrievalQuery, signal?: AbortSignal) {
+      signal?.throwIfAborted()
       if (input.mode !== undefined && input.mode !== 'search' && input.mode !== 'timeline') throw new Error('检索模式无效')
       if ((input.query !== undefined || input.mode !== 'timeline') && (typeof input.query !== 'string' || input.query.trim().length === 0 || input.query.length > 1024)) throw new Error('检索 query 必须为1–1024字符')
       const limit = input.limit ?? 20
@@ -377,10 +319,9 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           if (hits.length >= limit) break
           if (synonyms.terms.some(term => matchKind(candidate.content, term))) hits.push({ ...candidate, match: 'synonym' })
         }
-        const current = scopeOf()
-        if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
         const selected = selectHits(hits, 0, limit)
-        verifyHits(scope, selected)
+        const { current } = verifyHits(scope, selected)
+        if (current.synonymsFile !== scope.synonymsFile || (scope.synonymsFile && readModuleFile(current.dir, scope.synonymsFile).content !== synonyms.content)) throw new Error('检索近义表已变化，请重新搜索')
         return { hits: selected }
       }
       for (const { content, ...reference } of scope.knowledge ?? []) {
@@ -394,37 +335,31 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
           offset += line.length + 1
         }
       }
-      const ids = [...sessionIds(scope)]
-      const preferred = await scope.indexedSessions?.(query, ids, signal)
-      signal?.throwIfAborted()
-      for (const id of preferred ?? ids) {
-        const { rows } = await indexSession(scope, id)
-        for (const row of rows) {
-          if (scan(row.content, (start, end) => referenceOf(scope, id, row, start, end))) return result()
-        }
+      for (const row of sessionRows(scope)) {
+        if (scan(row.content, (start, end) => referenceOf(scope, row, start, end))) return result()
       }
       return result()
     },
-    async open(reference: RetrievalReference) {
+    async open(reference: RetrievalReference, signal?: AbortSignal) {
+      signal?.throwIfAborted()
       const scope = scopeOf()
       if (!reference || reference.moduleId !== scope.moduleId) throw new Error('检索引用无效')
       if (reference.kind === 'ledger') {
         if (Object.keys(reference).some(key => !['kind', 'moduleId', 'targetId', 'sessionId', 'start', 'revision'].includes(key))) throw new Error('账本引用含未知字段')
         const record = scope.record?.(reference.targetId)
-        if (!record || record.seq < 0 || record.sessionId !== reference.sessionId) throw new Error('账本出处缺失或已变化')
-        const session = await scope.readEvidence?.(record.sessionId, signal, record.seq)
+        if (!record || !Number.isSafeInteger(record.seq) || record.seq < 0 || record.sessionId !== reference.sessionId) throw new Error('账本出处缺失或已变化')
+        const start = reference.start ?? 0
+        if (!Number.isSafeInteger(start) || start < 0 || ((start !== 0 || reference.revision !== undefined) && reference.revision !== record.version)) throw new Error('账本引用范围或版本无效')
+        const event = await scope.readEvidence(record.sessionId, record.seq, signal)
         signal?.throwIfAborted()
         const current = scopeOf(), latest = current.record?.(reference.targetId)
-        if (current.dir !== scope.dir || !session || session.id !== record.sessionId || latest?.sessionId !== record.sessionId
+        if (current.moduleId !== scope.moduleId || current.dir !== scope.dir || latest?.sessionId !== record.sessionId
           || latest.seq !== record.seq || latest.version !== record.version) throw new Error('账本出处缺失或已变化')
-        const events = session.snapshotEvents()
-        const event = events[record.seq]?.seq === record.seq ? events[record.seq] : events.find(item => item.seq === record.seq)
-        if (event?.type !== 'user/message' || retrievalEventRevision(event) !== record.version) throw new Error('账本原文已失效')
+        if (event?.seq !== record.seq || event.type !== 'user/message' || retrievalEventRevision(event) !== record.version) throw new Error('账本原文已失效')
         const row = createRetrievalEventProjection()([event]).bySeq.get(record.seq)
         if (!row) throw new Error('账本原文不可见')
         const { content } = row
-        const start = reference.start ?? 0
-        if (!Number.isSafeInteger(start) || start < 0 || start >= content.length || ((start !== 0 || reference.revision !== undefined) && reference.revision !== record.version)) throw new Error('账本引用范围或版本无效')
+        if (start >= content.length) throw new Error('账本引用范围或版本无效')
         const end = Math.min(content.length, start + MAX_CHUNK)
         const nextReference = end < content.length ? { ...reference, start: end, revision: record.version } : undefined
         return { reference, content: content.slice(start, end), totalChars: content.length, ...(nextReference ? { nextReference } : {}) }
@@ -442,11 +377,9 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         return { reference, content: content.slice(reference.start, reference.end) }
       }
       if (reference.kind === 'session') {
-        const session = await authorizedSession(scope, reference.sessionId), rawEvents = session.snapshotEvents()
-        assertSessionAuthorized(scope, reference.sessionId)
-        const turn = latestUser(scope, session.id, rawEvents)
+        if (reference.sessionId !== scope.session.id) throw new Error('会话超出检索范围')
+        const { events: rawEvents, bySeq: projected, turn } = sessionView(scope)
         let content: string
-        const projected = project(reference.sessionId, rawEvents).bySeq
         const publicText = reference.revision.startsWith('public1:')
         if (publicText) {
           if (reference.seqs.length !== 1) throw new Error('检索引用事件身份无效')
@@ -470,15 +403,11 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       if (!Number.isSafeInteger(reference.start) || !Number.isSafeInteger(reference.end) || reference.start < 0 || reference.end <= reference.start || reference.end > content.length || reference.end - reference.start > MAX_CHUNK) throw new Error('检索引用范围无效')
       return { reference, content: content.slice(reference.start, reference.end) }
     },
-    async refresh() {
+    async refresh(signal?: AbortSignal) {
       signal?.throwIfAborted()
       const scope = scopeOf(), files = filePaths(scope)
       for (const path of files) fileContent(scope, path)
-      let events = 0
-      const ids = sessionIds(scope)
-      for (const id of ids) events += (await indexSession(scope, id)).rows.length
-      signal?.throwIfAborted()
-      return { state: 'ready' as const, files: files.length, sessions: ids.size, events }
+      return { state: 'ready' as const, files: files.length, events: sessionRows(scope).length }
     },
   }
 }

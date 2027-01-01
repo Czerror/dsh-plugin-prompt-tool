@@ -123,14 +123,14 @@ function restrictCustomTools(previous: PreparedCapability, next: CapabilityReque
 function restrictRetrieval(previous: PreparedCapability, next: CapabilityRequest): PreparedCapability {
   const config = { ...previous.config }
   let changed = false
-  for (const key of ['paths', 'sessions']) {
-    const current = config[key], requested = next.config[key]
-    if (!Array.isArray(current) || !current.length) continue
-    const allowed = new Set(Array.isArray(requested) ? requested : [])
-    const retained = current.filter(value => allowed.has(value))
-    if (retained.length === current.length) continue
-    config[key] = retained
-    changed = true
+  const paths = config.paths
+  if (Array.isArray(paths) && paths.length) {
+    const allowed = new Set(Array.isArray(next.config.paths) ? next.config.paths : [])
+    const retained = paths.filter(path => allowed.has(path))
+    if (retained.length !== paths.length) {
+      config.paths = retained
+      changed = true
+    }
   }
   if (config.synonymsFile !== undefined && config.synonymsFile !== next.config.synonymsFile) {
     delete config.synonymsFile
