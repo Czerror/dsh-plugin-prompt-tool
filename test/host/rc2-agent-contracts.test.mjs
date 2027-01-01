@@ -325,6 +325,13 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   owner = await openMemoryKnowledge(facility, loadKnowledgeSession)
   assert.equal(evidenceLoads, beforeRecovery, '首笔状态写入失败后冷启动不加载历史正文')
   const [entry] = (await lookup({ action: 'list' })).entries
+  const { duplicateUserModule } = await import('../../src/host/module-catalog.ts')
+  const copy = duplicateUserModule('alice', host.root)
+  assert.equal(copy.ok, true)
+  mounted.push(copy.id)
+  const copyPending = activities.snapshot(agent.session.id).items.find(item => item.producerId === 'memory-overview' && item.navigate?.moduleId === copy.id)
+  assert.equal(copyPending?.value, '1', '副本首次写入前就显示已有记录积压')
+  mounted.pop()
   const first = await call()
   assert.equal(first.isError, false, JSON.stringify(first))
   assert.equal(first.value.reference.entryId, entry.id)
@@ -1351,6 +1358,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const task = 'review-note', inputVariable = 'review.source', outputVariable = 'review.result'
   const taskText = 'Check this note only.'
   const configureTask = trigger => setPrompts(
+    { id: 'missing-prompt', then: [{ id: 'skip', kind: 'auxiliary-dispatch', trigger, task: 'missing', inputVariable, outputVariable }] },
     { id: 'note-prompt', then: [{ id: 'prompt', kind: 'auxiliary-prompt', task, text: taskText }] },
     { id: 'note-run', then: [{ id: 'process', kind: 'auxiliary-dispatch', trigger, task, inputVariable, outputVariable }] },
   )
@@ -1369,9 +1377,11 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(await output(), 'unchanged')
   const input = 'review material\n{{literal}}'
   await setVariable(inputVariable, input)
+  await manage({ action: 'disable' })
   await send('run review')
   await waitFor(async () => assert.equal(await output(), 'fixture response'))
-  assert.equal(taskRequests().length, 1)
+  assert.equal(taskRequests().length, 1, '记录暂停和另一个任务缺失提示词不影响独立变量任务')
+  await manage({ action: 'enable' })
   const [review] = taskRequests()
   assert.equal(review.system, taskText)
   assert.deepEqual(review.tools, [])
@@ -1402,7 +1412,13 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await maintenance.tick('alice', agent)
     await send('interval only')
     assert.equal(taskRequests().length, 3, '挂载、按需刷新与回合结束不触发定时任务')
-    await maintenance.tick('alice')
+    taskGate = Promise.withResolvers()
+    const cycle = maintenance.tick('alice')
+    try {
+      await waitFor(() => assert.equal(taskRequests().length, 4))
+      assert.equal(maintenanceOf(agent).status, 'done')
+    } finally { taskGate.resolve(); taskGate = undefined }
+    await cycle
     await waitFor(async () => assert.equal(await output(), 'fixture response'))
     assert.equal(taskRequests().length, 4)
     assert.equal((await moduleVars()).variables.unrelated, 'EXCLUDED')

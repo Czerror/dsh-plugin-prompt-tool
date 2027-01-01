@@ -187,11 +187,11 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
         }
         if (owner.state !== 'ready') return
         owner.observedAt = new Date().toISOString()
-        if (!agent && interval) await options.onInterval?.(owner.agent, id, cycle.signal)
         if (!valid()) return
         stage = 'wake'
         if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('memory-maintenance', '记忆索引与快照已更新。', '记忆维护心跳'))
         publish(id, cycle, 'done', 'done', '维护完成')
+        if (!agent && interval && valid()) await options.onInterval?.(owner.agent, id, cycle.signal)
       } catch (error) {
         if (valid()) {
           owner.state = 'failed'

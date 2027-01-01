@@ -247,8 +247,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
   const requestTask = async (id: string, agent: Agent, dispatch: CustomDispatch, boundary?: AbortSignal): Promise<void> => {
     const { task, inputVariable, outputVariable } = dispatch
     if (!active || running.has(id) || dispatch.signal.aborted || boundary?.aborted || ctx.fiber.signal.aborted) return
-    const directory = source(id, agent), owner = knowledge()
-    if (owner?.continuityEnabled(directory) === false) return
+    const directory = source(id, agent)
     const snapshot = readModuleVariableMembers(directory)
     if (!snapshot.variablesEnabled || !Object.hasOwn(snapshot.variables, inputVariable)) return
     const text = snapshot.variables[inputVariable]
@@ -267,16 +266,12 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const valid = () => {
       signal.throwIfAborted()
       if (!active || source(id, agent) !== directory || moduleIdentity(directory) !== identity
-        || knowledge()?.continuityEnabled(directory) === false
         || !customDispatches(agent, id, dispatch.trigger).some(item => item.signal === dispatch.signal)
         || auxiliaryPrompt(agent, id, task).signal !== prompt.signal) throw new Error('辅助任务条件已变化')
     }
     await start(agent, job, async () => {
       const started = performance.now()
       let failure = '辅助任务条件已变化。', timedOut = false
-      const off = owner?.onChange(() => {
-        if (!owner.continuityEnabled(directory)) controller.abort(new Error('模块已暂停'))
-      })
       try {
         valid()
         if (inputTokens > limits.inputTarget) {
@@ -316,7 +311,6 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         job.observation.state = signal.aborted && !timedOut ? 'cancelled' : 'failed'
         job.description = timedOut ? '辅助任务超时。' : signal.aborted ? '辅助任务已取消。' : failure
       } finally {
-        off?.()
         job.durationMs = Math.ceil(performance.now() - started)
       }
     })

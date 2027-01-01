@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { LEDGER_PATH } from '../host/capability-resources.ts'
 import { basename, join } from 'node:path'
 import { createMemoryDelivery, proposeMemoryDelivery, deliverySource, messageText } from './memory-delivery.ts'
 import { revisionOf as digest, namedRuleFileStamp } from '../host/module-write.ts'
@@ -139,7 +141,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const dispatchTasks = async (id: string, agent: Agent, trigger: 'turn-end' | 'interval', signal: AbortSignal) => {
     for (const task of customDispatches(agent, id, trigger)) {
       if (signal.aborted) return
-      await assisted.requestTask(id, agent, task, signal)
+      try { await assisted.requestTask(id, agent, task, signal) }
+      catch (error) {
+        if (!signal.aborted && !task.signal.aborted) ctx.logger?.warn?.(`模块 ${id} 的辅助任务 ${task.task} 未执行：${String(error)}`)
+      }
     }
   }
   const maintenance = createMemoryMaintenanceProvider(ctx, {
@@ -161,9 +166,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         const items: SessionActivityProducerItem[] = []
         if (!agent || !owner) return items
         for (const id of moduleIds(agent.id)) {
-          if (!owner.hasOverview(id)) continue
           try {
-            const dir = join(host.root, id), pending = owner.pendingCount(dir)
+            const dir = join(host.root, id)
+            if (!owner.hasOverview(id) && !existsSync(join(dir, LEDGER_PATH))) continue
+            const pending = owner.pendingCount(dir)
             if (pending !== undefined) items.push({
               id, state: 'pending', value: String(pending), exposeValue: true, status: 'inactive',
               text: `待整理 ${pending} 条 · ${id}`,
