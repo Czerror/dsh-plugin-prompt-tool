@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Document, parseDocument } from 'yaml'
+import { legacyModelKeys } from '../src/host/prompt-configs.ts'
 import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/capabilities/setting-definitions.ts'
 import { PARAM_LABELS_ZH } from '../src/shared/capabilities/param-labels.ts'
@@ -78,7 +79,9 @@ const notes = {
   subagentMaxTokens: '正整数；空继承宿主',
 }
 for (const layer of LAYER_ORDER) reference.getIn(['layerSettings', layer], true).commentBefore = ` ${RULE_LAYERS[layer].title}：共享参数，不属于该层某一条提示词规则。`
-for (const key of ENGINE_PARAM_KEYS) {
+const retired = new Set(Object.values(legacyModelKeys).flat())
+const templateKeys = ENGINE_PARAM_KEYS.filter(key => !retired.has(key))
+for (const key of templateKeys) {
   const rule = ENGINE_PARAM_DEFINITIONS[key]
   const path = ['layerSettings', rule.storageLayer, key]
   reference.setIn(path, reference.createNode(rule.defaultValue ?? false))
@@ -90,7 +93,7 @@ const assets = new Document({
   moduleConfigs: { 'instruction-hint': { messageTemplate: 'Instructions from: {{FILES}}' } },
 })
 const commented = value => value.toString().trimEnd().split('\n').map(line => `# ${line}`).join('\n')
-const text = doc.toString() + `\n# BEGIN SHARED PARAMETER REFERENCE\n# 以下穷举全部登记键；值是编辑器示例，不承诺等于模块运行时默认值。\n# '' / [] 保存时删键；false / 0 保留。按需合并到上方 layerSettings，勿保留重复顶层键。\n${commented(reference)}\n# END SHARED PARAMETER REFERENCE\n\n# 其他领域资产参考（按需合并；moduleConfigs 低于已声明共享参数，不能绕过权限）\n# persona 动作字段全省略才继承；显式空串阻止继承，但不清除其他规则正文。\n# complete/includeRuntimeContext 显式布尔冲突拒绝候选并保留旧贡献。\n${commented(assets)}\n`
+const text = doc.toString() + `\n# BEGIN SHARED PARAMETER REFERENCE\n# 模型和推理强度由宿主选择；值是编辑器示例，不承诺等于模块运行时默认值。\n# '' / [] 保存时删键；false / 0 保留。按需合并到上方 layerSettings，勿保留重复顶层键。\n${commented(reference)}\n# END SHARED PARAMETER REFERENCE\n\n# 其他领域资产参考（按需合并；moduleConfigs 低于已声明共享参数，不能绕过权限）\n# persona 动作字段全省略才继承；显式空串阻止继承，但不清除其他规则正文。\n# complete/includeRuntimeContext 显式布尔冲突拒绝候选并保留旧贡献。\n${commented(assets)}\n`
 const definition = parseDocument(text).toJS()
 parseCapabilities(definition.capabilities)
 compileRules(definition.rules)
@@ -105,4 +108,4 @@ if (process.argv.includes('--check')) {
   }
   finally { rmSync(temporary, { force: true }) }
 }
-console.log(`module.yml: ${ENGINE_PARAM_KEYS.length} 个共享参数，${LAYER_ORDER.length} 层，${specs.length} 条默认关闭的规则示例`)
+console.log(`module.yml: ${templateKeys.length} 个共享参数，${LAYER_ORDER.length} 层，${specs.length} 条默认关闭的规则示例`)

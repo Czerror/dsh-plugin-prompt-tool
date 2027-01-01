@@ -36,7 +36,7 @@ interface InstructionEditorDependencies {
   t: PromptToolTranslate
   policyState?: ReturnType<typeof createInstructionPolicyState>
   request: BridgeCall
-  sessionId: () => string | undefined
+  sessionId?: string
   notify: (kind: 'ok' | 'error', ...message: Parameters<PromptToolTranslate>) => void
   onChange: () => void
 }
@@ -51,7 +51,7 @@ interface InstructionEditor {
   getPool: () => InstructionDraftPool
   getPolicy: () => InstructionPolicySnapshot
   projectCards: () => PromptConfigDraft[]
-  switchSession: (sessionId: string | undefined) => void
+  invalidateContext: () => void
   ingestSnapshot: (input: InstructionIngestInput) => { stranded: InstructionDraft[] }
   patchText: (fileId: string, text: string) => boolean
   saveFiles: (fileIds?: readonly string[]) => Promise<boolean>
@@ -81,11 +81,10 @@ export function createInstructionPolicyState(changed: () => void) {
 }
 
 export function createInstructionEditor(deps: InstructionEditorDependencies): InstructionEditor {
-  const { t } = deps
+  const { t, sessionId } = deps
   let pool: InstructionDraftPool = EMPTY_INSTRUCTION_POOL
   const policy = deps.policyState ?? createInstructionPolicyState(deps.onChange)
   let seq = 0
-  let session: string | undefined
   const activeSaves = new Map<string, { request: InstructionSaveRequest; completion: PromiseWithResolvers<string | undefined> }>()
 
   const setPool = (next: InstructionDraftPool): void => { pool = next; deps.onChange() }
@@ -94,11 +93,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
     getPool: () => pool,
     getPolicy: policy.get,
     projectCards: () => projectInstructionCards(pool, policy.get().policy),
-    switchSession: (sessionId) => {
-      if (sessionId === session) return
-      session = sessionId
-      setPool(switchInstructionContext(pool, ++seq))
-    },
+    invalidateContext: () => setPool(switchInstructionContext(pool, ++seq)),
     ingestSnapshot: (input) => {
       let stranded: InstructionDraft[] = []
       if (input.instructions !== undefined) {
@@ -116,10 +111,8 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
     },
     saveFiles: async (fileIds) => {
       const snapshot = pool
-      const sessionId = deps.sessionId()
       const isCurrent = (): boolean => isCurrentInstructionSeq(pool, snapshot.latest)
         && pool.contextId === snapshot.contextId
-        && sessionId === deps.sessionId() && sessionId === session
       const fileId = fileIds?.length === 1 ? fileIds[0] : undefined
       if (fileId !== undefined) {
         const active = activeSaves.get(fileId)
@@ -211,12 +204,11 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
     }),
     updatePolicy: (fileId, override) => editor.savePolicy(instructionPolicyPatchForFile(fileId, override)),
     reloadFile: async (fileId) => {
-      const sessionId = deps.sessionId()
       const snapshot = pool
       const draft = snapshot.drafts.find((entry) => entry.fileId === fileId)
-      if (snapshot.contextId === null || draft?.contextId !== snapshot.contextId || sessionId !== session) return
+      if (snapshot.contextId === null || draft?.contextId !== snapshot.contextId) return
       const res = await deps.request(t, 'instructions', sessionId === undefined ? {} : { sessionId })
-      if (sessionId !== deps.sessionId() || !isCurrentInstructionSeq(pool, snapshot.latest)
+      if (!isCurrentInstructionSeq(pool, snapshot.latest)
         || pool.contextId !== snapshot.contextId) return
       if (pool.drafts.find((entry) => entry.fileId === fileId) !== draft) {
         deps.notify('error', 'instructions.draftChanged')
@@ -226,7 +218,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
         deps.notify('error', 'instructions.reloadFailed', { reason: res.ok ? t('instructions.noSnapshot') : res.message ?? t('store.bridgeUnavailable') })
         return
       }
-      if (res.value.instructions.context.contextId !== snapshot.contextId) {
+      if (res.value.instructions.contextId !== snapshot.contextId) {
         deps.notify('error', 'instructions.contextChanged')
         return
       }

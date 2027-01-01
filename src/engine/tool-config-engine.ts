@@ -13,6 +13,7 @@ import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver
 import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
+import { currentWorkingDirectory } from './working-directory.ts'
 
 const { ToolArgsError, validateJsonSchemaValue } = await importHostPackage('@deepseek-ai/dsh-tools')
 const { ToolExecutionPipeline } = await importHostPackage('@deepseek-ai/dsh-tools/pipeline')
@@ -23,7 +24,7 @@ export const inject = ['tools']
 
 const ENV_ALLOWLIST = [
   'PATH', 'PATHEXT', 'SystemRoot', 'COMSPEC', 'TEMP', 'TMP',
-  'USERPROFILE', 'HOME', 'DSH_HOME', 'DSH_WORKSPACE', 'DSH_SESSION_ID',
+  'USERPROFILE', 'HOME', 'DSH_HOME',
 ]
 
 const SHELL_MAX_OUTPUT_BYTES = 1024 * 1024
@@ -76,11 +77,6 @@ function interpolateValues(template: unknown, args: unknown, kind: 'http' | 'del
   return mapValue(template)
 }
 
-function sessionCwdOf(run: ToolRunContext) {
-  const cwd = run?.agent?.session?.header?.cwd
-  return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
-}
-
 function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval: readonly string[]): ToolDefinition['execute'] {
   const exec = def.execute
   const pipeline = exec.kind === 'delegate' ? new ToolExecutionPipeline(ctx, {
@@ -110,7 +106,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
     }
     if (exec.kind === 'shell') {
       const command = interpolateArgs(exec.command, args)
-      const cwd = sessionCwdOf(run)
+      const cwd = currentWorkingDirectory(ctx, run.agent?.session)
       if (cwd === undefined) {
         return { exitCode: 1, stdout: '', stderr: '', error: 'no session cwd; custom tool refuses to guess the host process directory' }
       }
@@ -190,7 +186,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
       return { ok: true, value: result.value }
     }
     if (exec.kind === 'fs') {
-      const cwd = sessionCwdOf(run)
+      const cwd = currentWorkingDirectory(ctx, run.agent?.session)
       if (cwd === undefined) {
         return { ok: false, error: 'no session cwd; custom tool refuses to guess the host process directory' }
       }

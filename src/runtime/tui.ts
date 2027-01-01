@@ -16,7 +16,6 @@ const TUI_PARAM_SWITCHES = Object.entries(ENGINE_PARAM_DEFINITIONS)
   .filter(([, definition]) => definition.kind === 'boolean').map(([key]) => key)
 
 function readModuleState(moduleDir: string): { params: Record<string, unknown>; hasData: boolean } {
-  if (!moduleDir) return { params: {}, hasData: false }
   try {
     const spec = loadModuleMetadataSpec(moduleDir)
     const params = resolveModuleParams(spec)
@@ -27,19 +26,25 @@ function readModuleState(moduleDir: string): { params: Record<string, unknown>; 
   }
 }
 
-function renderTuiStatus(enabledModules: readonly string[], modelsAvailable: boolean, params: Record<string, unknown>, rules: RuleDefinition[], moduleId: string | undefined): string {
-  const onOff = (value: boolean): string => value ? '开' : '关'
-  const paramBoolean = (key: string): boolean => (params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue) === true
+function renderTuiStatus(enabledModules: readonly string[], modelsAvailable: boolean, target?: {
+  id: string; params: Record<string, unknown>; rules: RuleDefinition[]
+}): string {
   const lines = [
     '提示词工具状态',
-    `module                  ${moduleId ?? '（用 module <ID> 选择模块）'}`,
     `enabledModules          ${enabledModules.length ? enabledModules.join('、') : '（无）'}`,
+    `modelsAvailable         ${modelsAvailable ? '是' : '否（未检测到模型服务商）'}`,
+  ]
+  if (!target) return lines.join('\n')
+  const { id, params, rules } = target
+  const onOff = (value: boolean): string => value ? '开' : '关'
+  const paramBoolean = (key: string): boolean => (params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue) === true
+  lines.push(
+    `module                  ${id}`,
     ...TUI_PARAM_SWITCHES.map(key => {
       return `${key.padEnd(22)}${onOff(paramBoolean(key))}  ${key}（模块）`
     }),
-    `  modelsAvailable         ${modelsAvailable ? '是' : '否（未检测到模型服务商）'}`,
     '规则（条件 → 动作）',
-  ]
+  )
   for (const rule of rules) {
     lines.push(`${('config ' + rule.id).padEnd(22)}${onOff(rule.enabled !== false)}  ${rule.then.map(action => action.kind).join(' → ')}`)
   }
@@ -90,11 +95,10 @@ export function registerTuiCommand(
   refreshModule?: (id: string) => Promise<void>,
   knowledge?: () => MemoryKnowledgeOwner | undefined,
 ): void {
-  const sessionSubjects = new Map<string, string>()
   ctx.commands.register({
     name: 'prompt-tool',
     description: '查看状态，管理模块、规则和模块记忆',
-    input: { hint: 'status | module [ID] | knowledge <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <ID>] config <ID> [on/off/toggle]' },
+    input: { hint: 'status | module <ID> [status] | module <ID> on/off/toggle <模块参数> | module <ID> config <规则ID> [on/off/toggle] | knowledge <JSON> | data-import <JSON>' },
     handler: async (invocation): Promise<CommandResult> => {
       const knowledgeInput = /^knowledge\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
       if (knowledgeInput) {
@@ -139,56 +143,17 @@ export function registerTuiCommand(
       const usage = (): CommandResult => ({
         kind: 'error',
         text: '用法 /prompt-tool <命令>\n' +
-          '  status 查看状态\n' +
-          '  module [ID] 查看或选择模块。参数和规则命令也可加 module <ID> 切换目标。\n' +
-          `  on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
-          '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
+          '  status 查看全局状态\n' +
+          '  module <ID> [status] 查看模块状态\n' +
+          `  module <ID> on|off|toggle <${TUI_PARAM_SWITCHES.join('|')}>\n` +
+          '  module <ID> config <规则ID> [on|off|toggle]（规则 ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
           '  knowledge 的 action=status 查状态，enable 恢复记录，disable 暂停记录但保留查询。后两者用最新 status 的 revision 作为 expectedRevision。\n' +
           '  knowledge 的 action=learning-list 查学习项，learning-confirm 确认，learning-withdraw 撤回。后两者须传 learningId 和 expectedRevision。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
-      const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)
-      const sessionKey = invocation.agent?.id ?? ''
-      const declares = raw[0] === 'module'
-      const inlineId = declares ? raw[1] : undefined
-      if (declares && inlineId === undefined) {
-        const current = sessionSubjects.get(sessionKey)
-        return { kind: 'success', text: current === undefined
-          ? '请用 /prompt-tool module <ID> 选择模块'
-          : `目标模块：${current}` }
-      }
-      const tokens = declares ? raw.slice(2) : raw
-      const declared = declares ? inlineId : sessionSubjects.get(sessionKey)
-      const moduleDir = declared === undefined ? '' : (getModuleDirectory?.(declared) ?? '')
-      const noTarget = (): CommandResult => ({ kind: 'error', text: declared === undefined
-        ? '请先用 /prompt-tool module <ID> 选择模块，或在命令前加 module <ID>'
-        : `未找到模块 ${declared}：模块目录不存在或不可用` })
-      if (declares && (declared === undefined || moduleDir.length === 0)) return noTarget()
-      const commitSubject = (): void => { if (declares && declared !== undefined) sessionSubjects.set(sessionKey, declared) }
-      const persistModuleParam = async (key: string, value: unknown): Promise<CommandResult | undefined> => {
-        if (declared === undefined || moduleDir.length === 0) return noTarget()
-        if (saveModuleParam === undefined) {
-          return { kind: 'error', text: `无法保存 ${key}：模块参数保存回调不可用` }
-        }
-        try {
-          await saveModuleParam(declared, key, value)
-          return undefined
-        } catch (error) {
-          return { kind: 'error', text: `保存 ${key} 失败：${failureReason(error)}` }
-        }
-      }
-      let snapshot: ReturnType<typeof readModuleRules> | undefined
-      try {
-        if (moduleDir) snapshot = readModuleRules(moduleDir)
-      } catch (error) {
-        return { kind: 'error', text: `读取规则失败：${failureReason(error)}` }
-      }
-      const rules = snapshot?.rules ?? []
-      if (tokens.length === 0 || tokens[0] === 'status') {
-        commitSubject()
+      const status = async (target?: { id: string; dir: string; rules: RuleDefinition[] } & ReturnType<typeof readModuleState>): Promise<CommandResult> => {
         const enabledModules = getEnabledModules()
-        const { params, hasData } = readModuleState(moduleDir)
         const detection = getModelsState()
         const catalog = await getModelCatalog()
         const providersLine = detection.available
@@ -198,11 +163,26 @@ export function registerTuiCommand(
         const modelsLine = catalogEntries.length > 0
           ? `模型：${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('，')}`
           : '无模型名称（未提供或查询失败）'
-        const text = renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine
-        if (!hasData) return { kind: 'success', text }
-        const { state, continuity, entry } = knowledge?.()?.status(moduleDir)
+        const text = renderTuiStatus(enabledModules, detection.available, target) + '\n' + providersLine + '\n' + modelsLine
+        if (!target?.hasData) return { kind: 'success', text }
+        const { state, continuity, entry } = knowledge?.()?.status(target.dir)
           ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }
         return { kind: 'success', text: text + '\n模块记忆\n' + JSON.stringify({ state, continuity, entry }) }
+      }
+      const [command, moduleId, ...tokens] = invocation.rawInput.trim().split(/\s+/)
+      if (!command || (command === 'status' && !moduleId)) return status()
+      if (command !== 'module' || !moduleId) return usage()
+      const moduleDir = getModuleDirectory?.(moduleId)
+      if (!moduleDir) return { kind: 'error', text: `未找到模块 ${moduleId}：模块目录不存在或不可用` }
+      let snapshot: ReturnType<typeof readModuleRules>
+      try {
+        snapshot = readModuleRules(moduleDir)
+      } catch (error) {
+        return { kind: 'error', text: `读取规则失败：${failureReason(error)}` }
+      }
+      const { rules } = snapshot
+      if (!tokens.length || (tokens.length === 1 && tokens[0] === 'status')) {
+        return status({ id: moduleId, dir: moduleDir, rules, ...readModuleState(moduleDir) })
       }
       if (tokens[0] === 'config') {
         const { id, action } = parseIdentifierAndAction(
@@ -210,16 +190,14 @@ export function registerTuiCommand(
           (candidate) => rules.some(rule => rule.id === candidate),
         )
         if (id.length === 0) return usage()
-        if (declared === undefined || moduleDir.length === 0) return noTarget()
-        commitSubject()
         const current = rules.find(rule => rule.id === id)
         if (current === undefined) {
-          return { kind: 'error', text: `未找到规则 ${id}，用 /prompt-tool module ${declared} status 查看 ID` }
+          return { kind: 'error', text: `未找到规则 ${id}，用 /prompt-tool module ${moduleId} status 查看 ID` }
         }
         if (action === undefined) return { kind: 'success', text: renderConfigDetail(id, rules) }
         const next = parseTuiBoolean(action, current.enabled !== false)
         if (next === undefined) return usage()
-        if (!snapshot || !refreshModule) return { kind: 'error', text: '规则保存通道不可用' }
+        if (!refreshModule) return { kind: 'error', text: '规则保存通道不可用' }
         try {
           editModuleRules(moduleDir, {
             expectedRevisions: snapshot.revisions,
@@ -229,7 +207,7 @@ export function registerTuiCommand(
           if (error instanceof ModuleWriteError && error.persisted) return { kind: 'error', text: error.message }
           return { kind: 'error', text: `保存规则失败：${failureReason(error)}` }
         }
-        try { await refreshModule(declared) } catch (error) {
+        try { await refreshModule(moduleId) } catch (error) {
           return { kind: 'error', text: `规则已保存，但重新装配失败：${failureReason(error)}` }
         }
         return { kind: 'success', text: `已把规则 ${id} 设为 ${next ? '开' : '关'}\n\n${renderConfigDetail(id, readModuleRules(moduleDir).rules)}` }
@@ -237,17 +215,19 @@ export function registerTuiCommand(
       const action = tokens[0]
       const key = tokens[1] && (parameterName(tokens[1]) ?? tokens[1])
       if (action !== 'on' && action !== 'off' && action !== 'toggle') return usage()
-      if (key === undefined || !TUI_PARAM_SWITCHES.includes(key)) return usage()
-      if (declared === undefined || moduleDir.length === 0) return noTarget()
-      commitSubject()
+      if (tokens.length !== 2 || key === undefined || !TUI_PARAM_SWITCHES.includes(key)) return usage()
       const currentValue = readModuleState(moduleDir).params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
       if (typeof currentValue !== 'boolean') {
         return { kind: 'error', text: `${key} 不是布尔开关，不能这样切换` }
       }
       const next = parseTuiBoolean(action, currentValue)
       if (next === undefined) return usage()
-      const failure = await persistModuleParam(key, next)
-      if (failure !== undefined) return failure
+      if (!saveModuleParam) return { kind: 'error', text: `无法保存 ${key}：模块参数保存回调不可用` }
+      try {
+        await saveModuleParam(moduleId, key, next)
+      } catch (error) {
+        return { kind: 'error', text: `保存 ${key} 失败：${failureReason(error)}` }
+      }
       const params = readModuleState(moduleDir).params
       if (params[key] !== next) {
         const actual = typeof params[key] === 'boolean' ? `当前有效值仍为${params[key] ? '开' : '关'}，请检查能力声明和受众范围` : '未能确认当前有效值'
@@ -255,7 +235,7 @@ export function registerTuiCommand(
       }
       return { kind: 'success', text: `已把 ${key} 设为 ${next ? '开' : '关'}
 
-${renderTuiStatus(getEnabledModules(), getModelsState().available, params, readModuleRules(moduleDir).rules, declared)}` }
+${renderTuiStatus(getEnabledModules(), getModelsState().available, { id: moduleId, params, rules: readModuleRules(moduleDir).rules })}` }
     },
   })
 }

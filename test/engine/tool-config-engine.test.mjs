@@ -1,5 +1,7 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -14,6 +16,7 @@ import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { apply } from '../../src/engine/tool-config-engine.ts'
+import { apply as mountGitBash } from '../../src/engine/tool-git-bash.ts'
 
 function tempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'pt-custom-tools-'))
@@ -148,6 +151,41 @@ function mountTools(scope, callback) {
     })
   })
 }
+
+test('切换工作目录后文件与 Bash 跟随宿主，指定目录失败不改址重试', async t => {
+  const { root, agent, scope } = await realHarness(t)
+  const original = tempRoot(t), current = tempRoot(t)
+  writeFileSync(join(original, 'marker'), 'old')
+  writeFileSync(join(current, 'marker'), 'new')
+  const calls = []
+  root.provide('fs', {})
+  root.provide('subprocess', {
+    resolveExecutable: async path => path,
+    spawn({ cwd }) {
+      calls.push(cwd)
+      if (!existsSync(cwd)) throw new Error('ENOENT')
+      const stream = { readFrom: () => ({ text: '' }) }
+      return { done: Promise.resolve({ exitCode: 0 }), collected: { stdout: stream, stderr: stream } }
+    },
+  })
+  await root.use(SessionStore)
+  await root.use(WorkingDirectory, { defaultDirectory: current })
+  agent.session = await createLiveSession(root, { id: 'moving', meta: { cwd: original } })
+  await mountTools(scope, ctx => {
+    apply(ctx, { tools: [toolOf({ kind: 'fs', action: 'read', path: 'marker' })] })
+    mountGitBash(ctx, { enabled: true, bashPath: 'bash', timeoutMs: 1000, maxOutputBytes: 4096 })
+  })
+  const run = { agent, signal: new AbortController().signal }
+  const read = () => root.tools.get('probe', agent).execute({}, run)
+  const bash = workdir => root.tools.get('bash', agent).execute({ command: 'pwd', workdir }, run)
+  assert.equal((await read()).content, 'old')
+  agent.session.append('workspace-root/change', { cwd: current })
+  assert.equal((await read()).content, 'new')
+  assert.equal((await bash()).cwd, current)
+  assert.equal((await bash(original)).cwd, original)
+  await assert.rejects(bash('missing'), /ENOENT/)
+  assert.deepEqual(calls, [current, original, join(current, 'missing')])
+})
 
 test('HTTP执行器在真实请求中保留caller取消，不等待工具超时', async t => {
   const entered = Promise.withResolvers(), server = createServer(req => {

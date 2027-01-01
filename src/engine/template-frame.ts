@@ -57,7 +57,7 @@ function* templateExecution(
   const { variableStore = config.variableStore, enabled = true, warn = () => {}, preview = false, samples: initialSamples, checkDelivery } = options
   const text = config.texts.join('\n\n'), agent = context.agent, signal = context.signal
   signal?.throwIfAborted()
-  const disabledText = () => stripUnresolvedRefs(interpolateVariables(text, {}, agent?.session, undefined, config.id)).text
+  const disabledText = () => stripUnresolvedRefs(interpolateVariables(text, {}, agent?.session, { ctx: agent?.ctx, sourceId: config.id })).text
   if (!enabled) return disabledText()
   const previous = frame?.cards.get(identity)
   const publish = (entry: Entry) => {
@@ -84,7 +84,7 @@ function* templateExecution(
     const snapshot: VariableSnapshot = variableStore?.read(config.moduleId!, context) ?? { module: config.variables ?? {}, global: {}, revisions: {} }
     if (snapshot.enabled === false) return disabledText()
     const result = evaluateTemplate(text, { module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
-      readRuntime: key => variableStore?.readRuntime?.(config.moduleId!, key, context), session: agent?.session,
+      readRuntime: key => variableStore?.readRuntime?.(config.moduleId!, key, context), ctx: agent?.ctx, session: agent?.session,
       sourceId: `${config.moduleId ?? ''}:${config.id}`, readOnly: !frame && !preview, samples })
     const entry = { text: stripUnresolvedRefs(result.text).text, pending: false, assertCurrent: snapshot.assertCurrent }
     if (typeof preview === 'function') {

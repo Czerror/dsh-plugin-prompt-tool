@@ -521,7 +521,7 @@ rules:
         complete: false
 
 # BEGIN SHARED PARAMETER REFERENCE
-# 以下穷举全部登记键；值是编辑器示例，不承诺等于模块运行时默认值。
+# 模型和推理强度由宿主选择；值是编辑器示例，不承诺等于模块运行时默认值。
 # '' / [] 保存时删键；false / 0 保留。按需合并到上方 layerSettings，勿保留重复顶层键。
 # layerSettings:
 #   pre-step:
@@ -541,9 +541,6 @@ rules:
 #     {}
 #   agent-request:
 #     # 调用配置层：共享参数，不属于该层某一条提示词规则。
-#     modelProvider: "" # 模型服务商；string
-#     modelName: "" # 模型；string
-#     modelReasoningEffort: "" # 推理强度；string
 #     modelTemperature: "" # 采样温度；number；有限数；空继承宿主，不写入请求 patch
 #     modelMaxTokens: "" # 输出上限；number；正整数；空继承宿主
 #   llm-stream:
@@ -564,9 +561,6 @@ rules:
 #     {}
 #   subagent-start:
 #     # 子代理启动层：共享参数，不属于该层某一条提示词规则。
-#     subagentModelProvider: "" # 本地子代理请求服务商；string
-#     subagentModelName: "" # 本地子代理请求模型；string
-#     subagentReasoningEffort: "" # 子代理推理强度；string
 #     subagentTemperature: "" # 子代理采样温度；number；子代理采样最终通过 agent-request 生效
 #     subagentMaxTokens: "" # 子代理输出上限；number；正整数；空继承宿主
 #   subagent-end:

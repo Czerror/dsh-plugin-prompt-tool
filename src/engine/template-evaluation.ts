@@ -1,3 +1,5 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Buffer } from 'node:buffer'
 import { interpolateVariables, isReservedInterpolationName, normalizeMacroSyntax } from './interpolate.ts'
 
@@ -7,7 +9,8 @@ export interface TemplateSnapshot {
   sessionVariables?: Readonly<Record<string, string>>
   runtime?: Readonly<Record<string, string | undefined>>
   readRuntime?: (key: string) => string | undefined
-  session?: unknown
+  ctx?: Context
+  session?: Agent['session']
   sourceId?: string
   readOnly?: boolean
   samples?: Map<string, string>
@@ -116,7 +119,7 @@ function addValue(value: string, increment: string) {
   return String(result)
 }
 
-export function evaluateTemplate(text: string, { module = {}, global = {}, sessionVariables, runtime, readRuntime = key => runtime?.[key], session, sourceId = '', readOnly = false, samples = new Map<string, string>() }: TemplateSnapshot = {}): TemplateResult {
+export function evaluateTemplate(text: string, { module = {}, global = {}, sessionVariables, runtime, readRuntime = key => runtime?.[key], ctx, session, sourceId = '', readOnly = false, samples = new Map<string, string>() }: TemplateSnapshot = {}): TemplateResult {
   const tables = { module: { ...module }, global: { ...global }, session: { ...sessionVariables } }
   const reads = new Set<VariableDomain>(), resolving = new Set<string>(), values: Record<string, string> = {}
   let scope: VariableDomain | undefined, pick = 0
@@ -198,7 +201,7 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
     if (whole.slice(2, -2).includes('{{')) return whole
     const identity = key.toLowerCase() === 'pick' ? `pick:${pick++}` : String(occurrence)
     const sample = `${identity}:${whole}`
-    if (!samples.has(sample)) samples.set(sample, interpolateVariables(whole, {}, session, undefined, `${sourceId}:${identity}`))
+    if (!samples.has(sample)) samples.set(sample, interpolateVariables(whole, {}, session, { ctx, sourceId: `${sourceId}:${identity}` }))
     return samples.get(sample)!
   })
   return { text: output, reads: [...reads], ...(scope === undefined ? {} : { changes: { scope, values } }) }

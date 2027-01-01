@@ -19,14 +19,8 @@ export interface InstructionFileSnapshot {
   }
 }
 
-export interface InstructionContextView {
-  contextId: string | null
-  cwd: string | null
-  source: 'session' | 'deploy-cwd' | 'global-only'
-}
-
 export interface InstructionsSnapshot {
-  context: InstructionContextView
+  contextId: string
   files: InstructionFileSnapshot[]
 }
 

@@ -3,8 +3,6 @@ import assert from 'node:assert/strict'
 import { createInstructionEditor } from '../../src/client/data/instruction-editor.ts'
 import { PROMPT_TOOL_DICTS } from '../../src/client/locales.ts'
 
-const context = (contextId) => ({ contextId, cwd: '/work', source: 'session' })
-
 const file = (fileId, text, revision = `rev-${fileId}`) => ({
   fileId,
   path: `/work/${fileId}`,
@@ -15,14 +13,13 @@ const file = (fileId, text, revision = `rev-${fileId}`) => ({
   revision,
 })
 
-const instructionsSnapshot = (contextId, files) => ({ context: context(contextId), files })
+const instructionsSnapshot = (contextId, files) => ({ contextId, files })
 
 const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision } })
 
 function makeEditor(responses = {}) {
   const calls = []
   const notices = []
-  let session = 'session-a'
   const editor = createInstructionEditor({
     t: key => PROMPT_TOOL_DICTS.en[key],
     request: async (_t, endpoint, body) => {
@@ -31,16 +28,15 @@ function makeEditor(responses = {}) {
       if (handler === undefined) return { ok: false, message: `unexpected ${endpoint}` }
       return typeof handler === 'function' ? handler(body) : handler
     },
-    sessionId: () => session,
+    sessionId: 'session-a',
     notify: (kind, key, params) => { notices.push({ kind, key, params }) },
     onChange: () => {},
   })
-  return { editor, calls, notices, setSession: (next) => { session = next } }
+  return { editor, calls, notices }
 }
 
 function ready(responses) {
   const harness = makeEditor(responses)
-  harness.editor.switchSession('session-a')
   harness.editor.ingestSnapshot({
     instructions: instructionsSnapshot('ctx-a', [file('a', 'A'), file('b', 'B')]),
     policyResult: policyOk('policy-1'),
@@ -86,20 +82,20 @@ test('逐文件结果：一个成功一个冲突，成功文件立即确认基�
   assert.equal(harness.notices.at(-1).kind, 'ok')
 })
 
-test('在途会话变化：不再发第二个请求，迟到响应不写回草稿', async () => {
+test('在途切换工作区时停止批次，迟到响应不写回草稿', async () => {
   const first = Promise.withResolvers()
   const harness = ready({ agentsFile: () => first.promise })
   const saving = harness.editor.saveFiles()
   harness.editor.patchText('a', 'A2')
   const closing = harness.editor.saveFiles(['a'])
-  harness.setSession('session-b')
+  harness.editor.invalidateContext()
   first.resolve({ ok: true, value: { fileId: 'a', revision: 'rev-a2' } })
 
   assert.deepEqual(await Promise.all([saving, closing]), [false, false])
 
   assert.equal(harness.calls.filter((call) => call.endpoint === 'agentsFile').length, 1, '切换后不继续提交批次')
   assert.equal(harness.editor.getPool().drafts.find((draft) => draft.fileId === 'a').revision, 'rev-a', '迟到成功不写入')
-  assert.equal(harness.editor.getPool().drafts.find((draft) => draft.fileId === 'b').saving, true, '未发出的请求不会被误清忙碌态')
+  assert.equal(harness.editor.getPool().drafts.find((draft) => draft.fileId === 'b').saving, false, '未发出的请求不再占用旧工作区草稿')
 })
 
 test('关闭编辑栏后只续写选中文件在途期间的新正文，采用确认后的文件版本', async () => {
@@ -131,7 +127,6 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
         : { ok: true, value: { policy: { files: { a: { enabled: false } } }, revision: 'policy-2' } }
     },
   })
-  harness.editor.switchSession('session-a')
   harness.editor.ingestSnapshot({
     instructions: instructionsSnapshot('ctx-a', [file('a', 'A')]),
     policyResult: policyOk('policy-1'),

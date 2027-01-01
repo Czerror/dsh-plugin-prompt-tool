@@ -213,9 +213,10 @@ function batchScope(options: Batch, frame: RuleFrame) {
     return result
   }
   const contextActivation = selectContextActivation(qualified, session, messages, warnOnce, config => {
-    if (config[SESSION_VARIABLES_DISABLED] === true) return { module: {}, global: {} }
+    if (config[SESSION_VARIABLES_DISABLED] === true) return { ctx: options.ctx, module: {}, global: {} }
     const snapshot = config.variableStore?.read(config.moduleId!, context) ?? { module: config.variables, global: {}, session: undefined }
-    return { ...snapshot, sessionVariables: snapshot.session, readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.moduleId!, key, context) }
+    return { ctx: options.ctx, module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
+      readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.moduleId!, key, context) }
   }, { preview: config => preview(config).text, estimateTokens, subject: frame.subject })
   const outer = options.payload !== undefined && outerFilters.has(options.payload)
   return {
@@ -429,11 +430,11 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           }
           if (signal?.aborted || !recheckMemoryReminder(config, options.ruleFrame, reminder)) continue
         } else if (typeof patched.text === 'string') {
-          patched.text = interpolateVariables(patched.text, mergedVars, session, undefined, config.id, literalKeys)
+          patched.text = interpolateVariables(patched.text, mergedVars, session, { ctx, sourceId: config.id, literalKeys })
         }
         if (config.texts.length > 0 && config.params?.templateEvaluation !== true && config.fill !== 'memory-context' && config.fill !== 'memory-context-changes') {
           const blocks = config.texts
-            .map((item, index) => interpolateVariables(item, mergedVars, session, undefined, `${config.id}#${index}`, literalKeys))
+            .map((item, index) => interpolateVariables(item, mergedVars, session, { ctx, sourceId: `${config.id}#${index}`, literalKeys }))
             .filter((item) => item.length > 0)
             .map((item) => ({ type: 'text', text: item }))
           patched.content = blocks

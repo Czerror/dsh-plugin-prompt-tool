@@ -32,6 +32,8 @@ interface Cycle {
 }
 interface Member extends Mount {
   config: MemoryMaintenanceConfig
+  nextAt: number
+  lifetime: AbortController
   state: MaintenanceState
   error?: string
   observedAt?: string
@@ -39,6 +41,7 @@ interface Member extends Mount {
 }
 interface State {
   scheduled?: Member
+  dispatch?: Promise<void>
   publishedRevision?: string
   members: Set<Member>
   timer?: ReturnType<typeof setTimeout>
@@ -61,7 +64,7 @@ function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): st
 }
 
 export function createMemoryMaintenanceProvider(ctx: Context, options: {
-  onInterval?: (agent: Agent, id: string, signal: AbortSignal) => Promise<void>
+  onInterval: (members: ReadonlyMap<Agent, AbortSignal>, id: string) => Promise<void>
   refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<MemoryIndexStatus>
 }) {
   const states = new Map<string, State>()
@@ -113,10 +116,12 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
 
   const remove = (id: string, state: State, member: Member): void => {
     if (!state.members.delete(member)) return
-    member.cycle?.controller.abort()
-    if (!state.members.size && states.get(id) === state) {
+    member.lifetime.abort()
+    if (!state.members.size) {
       if (state.timer) clearTimeout(state.timer)
-      states.delete(id)
+      if (states.get(id) === state) states.delete(id)
+    } else if (![...state.members].some(current => current.config.intervalMs === member.config.intervalMs)) {
+      schedule(id, state)
     }
     const sessionId = member.agent.session.id
     if (!member.cycle && [...state.members].some(current => current.agent.session.id === sessionId)) return
@@ -134,24 +139,15 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
     }
   }, { global: true })
 
-  const status = (id: string, agent?: Agent) => {
+  const status = (id: string, agent: Agent) => {
     const group = states.get(id)
-    const state = agent ? group && [...group.members].findLast(member => member.agent === agent)
-      : group?.scheduled ?? (group && [...group.members].at(-1))
+    const state = group && [...group.members].findLast(member => member.agent === agent)
     return state ? { state: state.state, observedAt: state.observedAt, ...(state.error ? { error: state.error } : {}) } : { state: 'disabled' }
   }
-  const tick = (id: string, agent?: Agent, interval = true): Promise<void> => {
-    const group = states.get(id)
+  const refresh = (id: string, group: State, owner: Member, scheduled: boolean): Promise<void> => {
     const lifetime = ctx.fiber.signal
-    if (!group || lifetime.aborted) return Promise.resolve()
-    const owner = [...group.members].findLast(member => !agent || member.agent === agent)
-    if (!owner) return Promise.resolve()
-    if (!agent && group.scheduled?.cycle) return group.scheduled.cycle.work
-    if (!agent) {
-      if (group.timer) clearTimeout(group.timer)
-      group.timer = undefined
-      group.scheduled = owner
-    }
+    if (scheduled && group.scheduled?.cycle) return group.scheduled.cycle.work
+    if (scheduled) group.scheduled = owner
     if (owner.cycle) return owner.cycle.work
     const controller = new AbortController()
     const ownsCycle = (): boolean => states.get(id) === group && group.members.has(owner)
@@ -187,7 +183,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
             }).revision
             owner.state = 'ready'
           })
-        } while (agent && owner.state === 'waiting' && valid())
+        } while (!scheduled && owner.state === 'waiting' && valid())
         if (!ownsCycle()) return
         if (owner.state === 'waiting' && valid()) {
           owner.state = 'idle'
@@ -198,9 +194,8 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
         owner.observedAt = new Date().toISOString()
         if (!valid()) return
         stage = 'wake'
-        if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('memory-maintenance', '记忆索引与快照已更新。', '记忆维护心跳'))
+        if (scheduled && owner.config.wake && group.members.size === 1) owner.agent.followup(pluginMessage('memory-maintenance', '记忆索引与快照已更新。', '记忆维护心跳'))
         publish(id, cycle, 'done', 'done', '维护完成')
-        if (!agent && interval && valid()) await options.onInterval?.(owner.agent, id, cycle.signal)
       } catch (error) {
         if (valid()) {
           owner.state = 'failed'
@@ -215,25 +210,59 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
         owner.cycle = undefined
         if (group.scheduled === owner && !lifetime.aborted && states.get(id) === group && group.members.size) {
           group.scheduled = undefined
-          const current = [...group.members].at(-1)!
-          if (current !== owner && !group.members.has(owner)) void tick(id, undefined, false)
-          else {
-            group.timer = setTimeout(() => {
-              group.timer = undefined
-              if (!lifetime.aborted) void tick(id)
-            }, current.config.intervalMs)
-            group.timer.unref()
-          }
+          if (!group.members.has(owner)) void refresh(id, group, group.members.values().next().value!, true)
         }
       }
     })
-    const cycle: Cycle = { id: randomUUID(), owner, startedAt: Date.now(), startedMs: performance.now(), controller, signal: AbortSignal.any([controller.signal, lifetime]), work }
+    const cycle: Cycle = { id: randomUUID(), owner, startedAt: Date.now(), startedMs: performance.now(), controller,
+      signal: AbortSignal.any([controller.signal, owner.lifetime.signal, lifetime]), work }
     owner.cycle = cycle
     owner.state = 'waiting'
     delete owner.error
     delete owner.observedAt
     publish(id, cycle, 'waiting', 'waiting', '等待会话空闲')
     return work
+  }
+  const schedule = (id: string, group: State) => {
+    if (group.dispatch) return
+    clearTimeout(group.timer)
+    const next = Math.min(...Array.from(group.members, member => member.nextAt))
+    group.timer = setTimeout(() => {
+      if (!ctx.fiber.signal.aborted) interval(id, group, Math.max(next, performance.now()))
+    }, Math.max(1, Math.ceil(next - performance.now())))
+    group.timer.unref()
+  }
+  const interval = (id: string, group: State, due = Infinity) => {
+    const members = [...group.members].filter(member => member.nextAt <= due).sort((a, b) => a.agent.id.localeCompare(b.agent.id))
+    const indexing = refresh(id, group, members[0]!, true)
+    if (!group.dispatch) {
+      clearTimeout(group.timer)
+      group.timer = undefined
+      // 索引依赖宿主空闲，变量任务只受模块周期和各自执行成员的生命周期约束。
+      const targets = new Map(members.map(member => [member.agent, member.lifetime.signal]))
+      group.dispatch = options.onInterval(targets, id).catch(error => {
+        if (!ctx.fiber.signal.aborted) ctx.logger?.warn?.('定时辅助任务失败：' + String(error))
+      }).finally(() => {
+        group.dispatch = undefined
+        if (states.get(id) !== group || ctx.fiber.signal.aborted) return
+        const now = performance.now()
+        for (const member of group.members) {
+          if (member.nextAt <= due) member.nextAt = now + member.config.intervalMs
+        }
+        schedule(id, group)
+      })
+    }
+    return [indexing, group.dispatch]
+  }
+  const tick = async (id: string, agent?: Agent): Promise<void> => {
+    const group = states.get(id)
+    if (!group || ctx.fiber.signal.aborted) return
+    if (!agent) {
+      await Promise.all(interval(id, group))
+      return
+    }
+    const owner = [...group.members].findLast(member => member.agent === agent)
+    if (owner) await refresh(id, group, owner, false)
   }
   const mount = (_ctx: Context, config: MemoryMaintenanceConfig, source: Mount): (() => void) => {
     const audience = isDelegated(source.agent.session) ? 'subagent' : 'main'
@@ -242,10 +271,14 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
     let state = states.get(id)
     if (!state) { state = { members: new Set() }; states.set(id, state) }
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
-    const member: Member = { ...source, config, state: 'idle' }
+    const peer = [...state.members].find(current => current.config.intervalMs === config.intervalMs)
+    const nextAt = peer?.nextAt ?? performance.now() + config.intervalMs
+    const member: Member = { ...source, config, nextAt, lifetime: new AbortController(), state: 'idle' }
     state.members.add(member)
-    if (!state.scheduled && !state.timer) void tick(id, undefined, false)
-    else {
+    if (!peer) schedule(id, state)
+    if (state.members.size === 1) {
+      void refresh(id, state, member, true)
+    } else {
       const sessionId = member.agent.session.id
       const items = activities.producer.list(sessionId)
       if (!items.some(item => item.navigate?.moduleId === id)) {
@@ -267,7 +300,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
     for (const state of states.values()) {
       if (state.timer) clearTimeout(state.timer)
       for (const member of state.members) {
-        member.cycle?.controller.abort()
+        member.lifetime.abort()
         sessions.add(member.agent.session.id)
       }
       state.members.clear()

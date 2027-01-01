@@ -11,17 +11,15 @@ export interface NativeWorkspaceOwner {
   store: ReturnType<typeof createPromptToolStore>
   diagnostics: RuleDiagnosticsSession
   t: PromptToolTranslate
-  mainSession(): string | undefined
-  subscribeMainSession(listener: () => void): () => void
 }
 
-export function NativeWorkspace(props: NativeWorkbenchRenderProps & { owner: NativeWorkspaceOwner }): ReactNode {
-  return props.visible ? <VisibleWorkspace owner={props.owner} sessionId={props.sessionId} /> : null
+type WorkspaceProps = NativeWorkbenchRenderProps & { owner: NativeWorkspaceOwner }
+
+export function NativeWorkspace(props: WorkspaceProps): ReactNode {
+  return props.visible ? <VisibleWorkspace {...props} /> : null
 }
 
-function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: NativeWorkspaceOwner; sessionId?: string }): ReactNode {
-  const selectedSession = useSyncExternalStore(owner.subscribeMainSession, owner.mainSession, owner.mainSession)
-  const sessionId = explicitSession || selectedSession
+function VisibleWorkspace({ owner, sessionId, directory }: WorkspaceProps): ReactNode {
   const global = useSyncExternalStore(owner.store.subscribe, owner.store.getSnapshot, owner.store.getSnapshot)
   const context = global.instructionsFor(sessionId)
   const revision = useSyncExternalStore(global.subscribe, context.snapshot, context.snapshot)
@@ -30,9 +28,9 @@ function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: Native
   const { openWorkspace, releaseInstructions, load } = global
   const reload = useCallback((options?: { silent?: boolean }) => load({ ...options, sessionId }), [load, sessionId])
   useEffect(() => {
-    void openWorkspace(sessionId)
+    void openWorkspace(sessionId, directory)
     return () => releaseInstructions(sessionId)
-  }, [openWorkspace, releaseInstructions, sessionId])
+  }, [openWorkspace, releaseInstructions, sessionId, directory])
   const store = useMemo<PromptToolStore>(() => ({
     ...global, instructionCards, load: reload,
     getInstructionPool: editor.getPool, patchInstructionText: editor.patchText,

@@ -993,7 +993,7 @@ test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派�
     { id: 'early', then: [{ ...action, task: 'first', channelOrder: 10 }] },
     { id: 'middle', then: [{ ...organize, channelOrder: 20, assistedInputTarget: 200 }] },
   ]) }])
-  const ordered = auxiliaryDispatches(agent, ['a'], 'turn-end')
+  const ordered = auxiliaryDispatches([agent], ['a'], 'turn-end')
   assert.deepEqual(ordered.map(item => item.task), ['first', 'memory-organize', 'last'])
   assert.equal(ordered[1].inputTarget, 200)
   for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }, { waterfallPosition: 'outermost' }]) {
@@ -1001,9 +1001,9 @@ test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派�
   }
   const prompt = { id: 'body', kind: 'auxiliary-prompt', task: 'review', text: 'check' }
   runtime.replace([{ moduleId: 'a', rules: compile(action, prompt, { ...action, id: 'timer', task: 'translate', trigger: 'interval' }) }])
-  const tasks = auxiliaryDispatches(agent, ['a'], 'turn-end')
+  const tasks = auxiliaryDispatches([agent], ['a'], 'turn-end')
   assert.deepEqual(tasks.map(item => item.task), ['review'])
-  assert.deepEqual(auxiliaryDispatches(agent, ['a'], 'interval').map(item => item.task), ['translate'])
+  assert.deepEqual(auxiliaryDispatches([agent], ['a'], 'interval').map(item => item.task), ['translate'])
   const body = auxiliaryPrompt(agent, 'a', 'review')
   assert.equal(body.text, prompt.text)
   runtime.replace([{ moduleId: 'a', rules: compile(prompt, { ...prompt, id: 'duplicate' }) }])

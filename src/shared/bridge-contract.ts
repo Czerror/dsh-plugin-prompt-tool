@@ -64,7 +64,7 @@ export const BRIDGE_SUBJECT_POLICY = {
   meta: 'none',
   bootstrap: 'none',
   templates: 'none',
-  instructions: 'optional',
+  instructions: 'none',
   agentsFile: 'none',
   instructionsPolicy: 'none',
   paramOverrides: 'optional',

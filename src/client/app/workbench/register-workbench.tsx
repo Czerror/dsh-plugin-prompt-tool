@@ -5,6 +5,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PromptToolIcon } from '../PromptToolIcon.tsx'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -12,15 +14,14 @@ import { PROMPT_TOOL_NS } from '../../locales.ts'
 
 export const WORKBENCH_ENTRY_ID = PROMPT_TOOL_NS
 const WORKBENCH_VIEW_ID = 'prompt-tool-workbench'
-export interface NativeWorkbenchRenderProps { sessionId?: string; visible: boolean }
+export interface NativeWorkbenchRenderProps { sessionId?: string; directory?: string | null; visible: boolean }
 interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props: NativeWorkbenchRenderProps) => ReactNode }
 
 export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbenchFace): () => void {
   const disposers: Array<() => void> = []
-  const renderView = ({ sessionId }: { sessionId?: string }) => face.renderWorkspace({ sessionId, visible: true })
   disposers.push(ctx.slots.inject('main', () => ctx.slots.register(
     { name: 'main', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
-    renderView,
+    () => face.renderWorkspace({ visible: true }),
   )))
   disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
     { name: 'sidebar.panellist', id: WORKBENCH_ENTRY_ID, order: 60, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
@@ -28,7 +29,8 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
   )))
   disposers.push(ctx.slots.inject('conversation.view', () => ctx.slots.register(
     { name: 'conversation.view', id: WORKBENCH_VIEW_ID, order: 20, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
-    renderView,
+    ({ sessionId, useProjection }: PropsRuntime<'conversation.view'>) =>
+      face.renderWorkspace({ sessionId, directory: useProjection('workingDirectory'), visible: true }),
   )))
   const fiber = ctx.inject(['sidebarRightTabs'], (injected) => {
     const tabs = injected.sidebarRightTabs
@@ -38,7 +40,7 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
       { name: 'sidebar.right.pane.tab', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
       (props: PropsRuntime<'sidebar.right.pane.tab'>) => {
         const info = props.useTabInfo()
-        return face.renderWorkspace({ sessionId: props.sessionId, visible: info.tab.visible })
+        return face.renderWorkspace({ sessionId: props.sessionId, directory: props.useProjection('workingDirectory'), visible: info.tab.visible })
       },
     )))
     local.push(injected.slots.inject('sidebar.right.pane.tab.title', () => injected.slots.register(

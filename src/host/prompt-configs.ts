@@ -51,10 +51,15 @@ export function assertSafeConfigId(id: string): void {
 
 const MODEL_RULE_IDS = { main: 'param-model-params', subagent: 'param-subagent-model-params' } as const
 
+export const legacyModelKeys = {
+  main: ['modelProvider', 'modelName', 'modelReasoningEffort'],
+  subagent: ['subagentModelProvider', 'subagentModelName', 'subagentReasoningEffort'],
+}
+
 export function modelRequestRules(params: Record<string, unknown>, warnings?: string[]): RuleDefinition[] {
   const configured = (keys: string[]) => keys.filter(key => typeof params[key] === 'string' && params[key].trim().length > 0)
-  const main = configured(['modelProvider', 'modelName', 'modelReasoningEffort'])
-  const subagent = configured(['subagentModelProvider', 'subagentModelName', 'subagentReasoningEffort'])
+  const main = configured(legacyModelKeys.main)
+  const subagent = configured(legacyModelKeys.subagent)
   if (main.length >= 2 || main.includes('modelReasoningEffort')) warnings?.push(main.join('、') + ' 未生效，请在宿主会话中选择模型和推理强度。')
   if (subagent.length) warnings?.push(subagent.join('、') + ' 未生效，请在宿主授权子代理模型，并通过 official.subagent 的 modelSelection 在委派时选择。')
   const patchOf = (prefix: 'model' | 'subagent'): Record<string, unknown> => {

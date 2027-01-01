@@ -92,7 +92,9 @@ function configText(config: PromptConfig, registries: Registries, warnOnce: Warn
   const variables = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
   const literalKeys = new Set(Object.keys(snapshot?.session ?? {}))
   const text = config.texts
-    .map((item, index) => interpolateVariables(item, variables, context?.agent?.session, registry?.protect, `${config.id}#${index}`, literalKeys))
+    .map((item, index) => interpolateVariables(item, variables, context?.agent?.session, {
+      ctx: context?.agent?.ctx, keep: registry?.protect, sourceId: `${config.id}#${index}`, literalKeys,
+    }))
     .filter((item) => item.length > 0)
     .join('\n\n')
   return officialChannelText(text, `${config.layer} ${config.id}`, registry, warnOnce)
@@ -160,7 +162,9 @@ function registerOfficialVariables(ctx: Context, configs: PromptConfig[], warnOn
             const variables = variablesDisabled ? {} : snapshot?.effective ?? config.variables
             const value = Object.hasOwn(variables, source) ? String(variables[source]) : runtimeFactValue(source, session) ?? ''
             const expanded = Object.hasOwn(snapshot?.session ?? {}, source) ? value
-              : interpolateVariables(value, variables, session, undefined, `variable:${config.moduleId}:${config.id}:${name}`, new Set(Object.keys(snapshot?.session ?? {})))
+              : interpolateVariables(value, variables, session, {
+                  ctx, sourceId: `variable:${config.moduleId}:${config.id}:${name}`, literalKeys: new Set(Object.keys(snapshot?.session ?? {})),
+                })
             return officialChannelText(expanded, `variable ${official}`, { alias: new Map(), registered: new Set() }, warnOnce)
           })
           binding = { name: official, release, refs: 0 }
@@ -260,6 +264,13 @@ function registrationGroups(configs: PromptConfig[]) {
   })
 }
 
+function dynamicText(config: PromptConfig) {
+  return config.audience != null || config.modelScope != null && config.modelScope !== 'all'
+    || config.params?.templateEvaluation === true || config.variableStore !== undefined
+    || config.texts.some(text => /\{\{\s*(?:random|pick|roll|chance)(?=\s|:|\})/i.test(text)
+      || /\{\{\s*(?:CWD|WORKSPACE)(?=\s|:|\})/.test(text))
+}
+
 function wireSystemSections(ctx: Context, configs: PromptConfig[], registry: Registries, warnOnce: WarnOnce, keep: Keep, ordered: Order, sourceError?: SourceError) {
   const systemPrompt = getService<Context['systemPrompt']>(ctx, 'systemPrompt')
   if (systemPrompt === undefined || typeof systemPrompt.section !== 'function') {
@@ -269,8 +280,7 @@ function wireSystemSections(ctx: Context, configs: PromptConfig[], registry: Reg
   for (const group of textLayerGroups(configs)) {
     const base = group[0]!
     try {
-      const dynamic = group.some((config) => config.audience != null || config.modelScope != null && config.modelScope !== 'all' || config.params?.templateEvaluation === true || config.variableStore !== undefined
-        || config.texts.some(text => /\{\{\s*(?:random|pick|roll|chance)(?=\s|:|\})/i.test(text)))
+      const dynamic = group.some(dynamicText)
       const groupText = dynamic ? '' : group.map((config) => configText(config, registry, warnOnce)).filter((item) => item.length > 0).join('\n\n')
       if (!dynamic && groupText.length === 0) continue
       const text = dynamic
@@ -312,8 +322,8 @@ async function resolvedContextText(ctx: Context, config: PromptConfig, context: 
     const texts = config.texts.length ? config.texts : [resolved.text ?? '']
     return officialChannelText(await renderTemplateAsync({ ...config, texts }, context, { enabled: config[SESSION_VARIABLES_DISABLED] !== true, warn: warnOnce }), `runtime-context ${config.id}`, registry, warnOnce)
   }
-  const rendered = config.texts.length > 0 ? interpolateVariables(config.texts.join('\n\n'), variables, session, undefined, config.id, literalKeys)
-    : typeof resolved.text === 'string' ? interpolateVariables(resolved.text, variables, session, undefined, config.id, literalKeys) : ''
+  const text = config.texts.length > 0 ? config.texts.join('\n\n') : resolved.text
+  const rendered = typeof text === 'string' ? interpolateVariables(text, variables, session, { ctx, sourceId: config.id, literalKeys }) : ''
   return officialChannelText(rendered, `runtime-context ${config.id}`, registry, warnOnce)
 }
 
@@ -415,8 +425,7 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
   for (const group of textLayerGroups(staticConfigs)) {
     const base = group[0]!
     try {
-      const dynamic = group.some(config => config.audience != null || config.modelScope != null && config.modelScope !== 'all' || config.params?.templateEvaluation === true || config.variableStore !== undefined
-        || config.texts.some(text => /\{\{\s*(?:random|pick|roll|chance)(?=\s|:|\})/i.test(text)))
+      const dynamic = group.some(dynamicText)
       const render = (context?: AssembleContext) => group.filter(config => matchesAgentScope(config, context?.agent, context))
         .map(config => configText(config, registry, warnOnce, context)).filter(item => item.length > 0).join('\n\n')
       const text = dynamic ? render : render()
@@ -497,7 +506,9 @@ function layerText(config: PromptConfig, agent: Agent, warnOnce: WarnOnce) {
     const variables = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
     const literalKeys = new Set(Object.keys(snapshot?.session ?? {}))
     return config.texts
-      .map((item, index) => interpolateVariables(item, variables, agent?.session, undefined, `${config.moduleId}:${config.id}#${index}`, literalKeys))
+      .map((item, index) => interpolateVariables(item, variables, agent?.session, {
+        ctx: agent?.ctx, sourceId: `${config.moduleId}:${config.id}#${index}`, literalKeys,
+      }))
       .filter((item) => item.length > 0)
       .join('\n\n')
   } catch (error) {

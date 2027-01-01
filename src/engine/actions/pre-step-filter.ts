@@ -2,6 +2,7 @@ import type { Action, BindAction } from './shared.ts'
 import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
 import { isPluginKind, pluginIdentityOf } from '../delivery.ts'
 import { instructionHintMessages } from '../instruction-hint.ts'
+import { currentWorkingDirectory } from '../working-directory.ts'
 
 export function hasPreStepFilter(action: Action) {
   return action.sources !== undefined || action.keepKinds !== undefined || action.instructionHint !== undefined
@@ -29,7 +30,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
   }
   const excludeKinds = blockKinds !== undefined && blockKinds.size > 0
   if (!hasPreStepFilter(action)) return
-  return (_ctx, { warnOnce, on, collect, take, ruleNotice }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
+  return (ctx, { warnOnce, on, collect, take, ruleNotice }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
     const decision = await next()
     try {
       if (decision?.kind === 'reject') return decision
@@ -58,7 +59,8 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
       }
       if (action.instructionHint !== undefined) {
         const instructionHinted = agent?.session?.deriveMessages?.().some(message => (message?.source?.kind as string) === 'instruction-hint') === true
-        messages = instructionHintMessages(messages, { instructionHinted }, { messageTemplate: action.instructionHint }, ruleNotice)
+        const cwd = currentWorkingDirectory(ctx, agent?.session)
+        messages = instructionHintMessages(messages, { instructionHinted, cwd }, { messageTemplate: action.instructionHint }, ruleNotice)
       }
       const changed = messages.length !== decision.messages.length || messages.some((message, index) => message !== decision.messages[index])
       return changed && take({ agent }) ? { ...decision, messages } : decision

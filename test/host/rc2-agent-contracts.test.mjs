@@ -645,7 +645,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal((await pending()).total, 3)
   assert.equal((await lookup({ action: 'recall', query: oldPublication.text })).total, 1)
   evidenceObservation = () => { throw new Error('fixture unavailable history') }
-  assert.equal((await consolidate(publication)).state, 'published')
+  const retried = (await lookup({ action: 'consolidate', ...publication }, 'write_data', fresh.agent)).publication
+  assert.equal(retried.state, 'published')
+  assert.equal(retried.candidateId, failedPublication.candidateId, '跨会话重试复用原候选')
   const adopted = await learn({
     text: '构建时保留日志', layer: 'build.policy', ref: planning.reference.entryId, refs,
     assessment: { decision: 'adopt', reason: '保留复现路径', unresolved: false, counterRefs: [] },
@@ -665,7 +667,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.ok((await self()).includes(adopted.text))
   assert.equal((await lookup({ action: 'recall', query: publication.text }, 'read_data', fresh.agent)).entries[0].id, publicationHit.id)
   await manage({ action: 'enable' })
-  assert.equal((await consolidate(publication)).processed, 0)
+  const replayed = await consolidate(publication)
+  assert.equal(replayed.candidateId, retried.candidateId)
+  assert.equal(replayed.processed, 0)
   const path = 'data/.memory/publication-' + publicationDetail.reference.sourceId + '.md'
   assert.equal((await runLookup({ resource: 'file', path }, 'read_data')).isError, true)
   const revision = { layer: adopted.layer, ref: planning.reference.entryId, previous: adopted.id, text: '构建时归档日志', assessment: { decision: 'adopt' } }
@@ -1497,16 +1501,49 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await send('interval only')
     assert.equal(taskRequests().length, 3, '挂载、按需刷新与回合结束不触发定时任务')
     taskGate = Promise.withResolvers()
+    const busy = agent.runMaintenance(() => taskGate.promise)
     const cycle = maintenance.tick('alice')
     try {
-      await waitFor(() => assert.equal(taskRequests().length, 4))
-      assert.equal(maintenanceOf(agent).status, 'done')
-    } finally { taskGate.resolve(); taskGate = undefined }
+      await waitFor(() => assert.equal(taskRequests().length, 4, '独立变量任务不等待宿主索引维护空闲'))
+    } finally { taskGate.resolve(); taskGate = undefined; await busy }
     await cycle
+    assert.equal(maintenanceOf(agent).status, 'done')
     await waitFor(async () => assert.equal(await output(), 'fixture response'))
     assert.equal(taskRequests().length, 4)
     assert.equal((await moduleVars()).variables.unrelated, 'EXCLUDED')
+    const missing = deliveryRetrieval.mount(agent.ctx, { paths: [], sessions: ['missing-session'] }, writer)
+    try {
+      await maintenance.tick('alice')
+      assert.equal(maintenanceOf(agent).status, 'failed')
+      assert.equal(taskRequests().length, 5, '历史检索失败不阻断独立变量任务')
+    } finally { missing() }
   } finally { releasePeriodic() }
+
+  const other = otherProject.agent
+  other.model.select({ provider: 'fixture', model: 'flash' })
+  const periodic = { id: 'run', kind: 'auxiliary-dispatch', trigger: 'interval', task, inputVariable, outputVariable }
+  const periodicRules = [
+    { id: 'prompt', then: [{ id: 'body', kind: 'auxiliary-prompt', task, text: taskText }] },
+    { id: 'pro', if: { scope: { modelScope: 'pro' } }, then: [{ ...periodic, channelOrder: 20 }] },
+    { id: 'flash', if: { scope: { modelScope: 'flash' } }, then: [{ ...periodic, channelOrder: 10 }] },
+    { id: 'both', then: [{ ...periodic, channelOrder: 30 }] },
+  ]
+  setPrompts(...periodicRules)
+  otherRules.replace([{ moduleId: 'alice', rules: compileRules(periodicRules) }])
+  const wake = { ...maintenanceConfig, wake: true }
+  const beforeWake = primaryRequests.length
+  const releaseFirst = maintenance.mount(agent.ctx, wake, writer)
+  const releaseSecond = maintenance.mount(other.ctx, wake, { ...writer, agent: other })
+  try {
+    await maintenance.tick('alice', agent)
+    const start = taskRequests().length
+    await maintenance.tick('alice')
+    await Promise.all([agent.whenIdle(), other.whenIdle()])
+    const runs = taskRequests().slice(start)
+    assert.equal(runs.length, 3, '同名任务按独立动作各执行一次，跨会话命中不重复')
+    assert.deepEqual(runs.slice(0, 2).map(row => row.sessionId), [other.session.id, agent.session.id])
+    assert.equal(primaryRequests.length, beforeWake, '多会话下不向任意成员发送心跳')
+  } finally { releaseSecond(); releaseFirst(); otherRules.replace([]) }
 
   const mixedStart = auxiliary.length
   await setVariable(outputVariable, 'before mixed dispatch')

@@ -143,13 +143,14 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent.session)?.latestUserSeq)
-  const dispatchTasks = async (agent: Agent, modules: readonly string[], signal: AbortSignal, messageId?: string) => {
-    for (const task of auxiliaryDispatches(agent, modules, messageId ? 'turn-end' : 'interval')) {
-      if (signal.aborted) return
-      const id = task.moduleId
+  const dispatchTasks = async (members: ReadonlyMap<Agent, AbortSignal>, modules: readonly string[], messageId?: string) => {
+    for (const task of auxiliaryDispatches([...members.keys()], modules, messageId ? 'turn-end' : 'interval')) {
+      const { agent, moduleId: id } = task
+      const signal = members.get(agent)!
+      if (signal.aborted) continue
       try {
         if ('inputVariable' in task) {
-          await assisted.requestTask(agent, task, signal)
+          await assisted.requestTask(task, signal)
         } else if (messageId && !task.signal.aborted && task.matches()) {
           const dir = source(id, agent)
           if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
@@ -163,7 +164,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     }
   }
   const maintenance = createMemoryMaintenanceProvider(ctx, {
-    onInterval: (agent, id, signal) => dispatchTasks(agent, [id], signal),
+    onInterval: (members, id) => dispatchTasks(members, [id]),
     refreshRetrieval: async (agent, id, signal) => retrieval.status(agent, id).state === 'disabled'
       ? { state: 'disabled' } : retrieval.refresh(agent, id, signal),
   })
@@ -255,10 +256,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const renderSkeleton = (sourceText: string, dir: string, id: string, agent: Agent, signal?: AbortSignal) => {
     if (!sourceText.includes('{{')) return sourceText
     const snapshot = readModuleVariables(dir)
-    if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session)).text
+    if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session, { ctx })).text
     const session = sessionOwner().read(dir, agent.session.id)
     return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
-      session: agent.session, readOnly: true, sourceId: `${id}:context`, readRuntime: key => readValue(id, key, agent, signal) }).text
+      ctx, session: agent.session, readOnly: true, sourceId: `${id}:context`, readRuntime: key => readValue(id, key, agent, signal) }).text
   }
   const contextParts = (dir: string, id: string, agent: Agent, signal: AbortSignal | undefined, body: string, options: MemoryContextOptions) => {
     const learning = options.includeLearning
@@ -354,7 +355,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!agent) return
       const idleTurn = assisted.untilNextInput(agent)
       if (!idleTurn) return
-      void dispatchTasks(agent, moduleIds(agent.id), idleTurn, turn.messageId).catch(error => {
+      void dispatchTasks(new Map([[agent, idleTurn]]), moduleIds(agent.id), turn.messageId).catch(error => {
         if (!idleTurn.aborted) ctx.logger?.warn?.('辅助任务失败：' + String(error))
       })
     }

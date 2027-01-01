@@ -54,8 +54,9 @@ function fakeRes() {
   }
 }
 
-function makeHarness(cwdBySession, stat = async () => undefined) {
+function makeHarness(cwdBySession, observeSession) {
   const handlers = new Map()
+  const agents = new Map(Object.entries(cwdBySession).map(([id, cwd]) => [id, { session: { id, header: { cwd } } }]))
   const sctx = {
     on: () => () => {},
     agents: { list: () => [] },
@@ -64,11 +65,11 @@ function makeHarness(cwdBySession, stat = async () => undefined) {
       get: () => undefined,
     },
     webServer: { register: ({ path, handler }) => { handlers.set(path, handler); return () => {} } },
-    get: (name) => name === 'agents'
-      ? { get: (id) => (cwdBySession[id] === undefined ? undefined : { session: { header: { cwd: cwdBySession[id] } } }) }
-      : name === 'sessionPersistence'
-        ? { stat }
-        : undefined,
+    get: name => ({
+      agents,
+      workingDirectory: { get: session => cwdBySession[session.id] },
+      sessionQuery: { observeSession },
+    })[name],
     effect: (fn) => fn(),
   }
   const ctx = { inject: (_deps, cb) => cb(sctx) }
@@ -132,7 +133,7 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
 
     const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
       sessionId: 'session-dir',
-      contextId: boot.body.value.instructions.context.contextId,
+      contextId: boot.body.value.instructions.contextId,
       fileId: 'ffffffffffffffff',
       expectedRevision: null,
       content: 'PWNED\n',
@@ -148,15 +149,30 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
   }
 })
 
+test('同一会话切换工作区后拒绝旧指令草稿，重读使用当前目录', async () => {
+  const cwd = { moving: rootA }
+  const { call } = makeHarness(cwd)
+  const { instructions } = (await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'moving' })).body.value
+  const file = instructions.files.find(item => item.scope === 'project')
+  cwd.moving = rootB
+  const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
+    sessionId: 'moving', contextId: instructions.contextId,
+    fileId: file.fileId, expectedRevision: file.revision, content: 'STALE DRAFT\n',
+  })
+  assert.equal(write.status, 409)
+  assert.equal(write.body.code, 'agents-file-context-stale')
+  assert.equal(readFileSync(join(rootA, 'AGENTS.md'), 'utf8'), 'WORKSPACE A\n')
+  const fresh = await call(BRIDGE_ENDPOINTS.instructions, { sessionId: 'moving' })
+  assert.deepEqual(fresh.body.value.instructions.files.map(item => item.text), ['GLOBAL RULES\n', 'WORKSPACE B\n'])
+})
+
 test('存活与冷态本地会话各自解析工作区：文件集不串，旧上下文写请求 409（T11/T12）', async () => {
-  const { call } = makeHarness({ 'session-a': rootA }, async id =>
-    ['session-a', 'session-b'].includes(id) ? { header: { cwd: rootB } } : undefined)
+  const { call } = makeHarness({ 'session-a': rootA }, async () => ({
+    header: { cwd: rootA }, projections: { values: { workingDirectory: rootB } }, [Symbol.dispose]() {},
+  }))
   const a = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-a' })
   const b = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
-  assert.equal(a.body.value.instructions.context.cwd, rootA)
-  assert.equal(b.body.value.instructions.context.cwd, rootB)
-  assert.equal(b.body.value.instructions.context.source, 'session', '冷态会话从官方持久化元数据恢复工作区')
-  assert.notEqual(a.body.value.instructions.context.contextId, b.body.value.instructions.context.contextId)
+  assert.notEqual(a.body.value.instructions.contextId, b.body.value.instructions.contextId)
   assert.deepEqual(
     a.body.value.instructions.files.map((file) => file.text),
     ['GLOBAL RULES\n', 'WORKSPACE A\n'],
@@ -171,7 +187,7 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
   const aFile = a.body.value.instructions.files.find((file) => file.scope === 'project')
   const crossWrite = await call(BRIDGE_ENDPOINTS.agentsFile, {
     sessionId: 'session-b',
-    contextId: a.body.value.instructions.context.contextId,
+    contextId: a.body.value.instructions.contextId,
     fileId: aFile.fileId,
     expectedRevision: aFile.revision,
     content: 'CROSS WRITE\n',
@@ -183,19 +199,34 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
 
   const bFile = b.body.value.instructions.files.find((file) => file.scope === 'project')
   const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
-    sessionId: 'session-b', contextId: b.body.value.instructions.context.contextId,
+    sessionId: 'session-b', contextId: b.body.value.instructions.contextId,
     fileId: bFile.fileId, expectedRevision: bFile.revision, content: 'WORKSPACE B UPDATED\n',
   })
   assert.equal(write.status, 200, '冷态会话只允许写入其已探测的工作区文件')
   assert.equal(readFileSync(join(rootB, 'CLAUDE.md'), 'utf8'), 'WORKSPACE B UPDATED\n')
 
-  const cold = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-gone' })
-  assert.equal(cold.body.value.instructions.context.source, 'deploy-cwd')
-  assert.deepEqual(cold.body.value.instructions.files.map((file) => file.scope), ['global'])
-
   const failed = makeHarness({}, async () => { throw new Error('session metadata unreadable') })
   const rejected = await failed.call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
   assert.equal(rejected.status, 500, '元数据读取失败应拒绝，不能把部署目录冒充该会话工作区')
+})
+
+test('无会话或会话已失效时只列全局指令，拒绝写入部署目录', async t => {
+  t.mock.method(process, 'cwd', () => rootA)
+  const { call } = makeHarness({ live: rootA }, async () => {
+    throw Object.assign(new Error('session gone'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
+  })
+  const current = await call(BRIDGE_ENDPOINTS.instructions, { sessionId: 'live' })
+  const file = current.body.value.instructions.files.find(item => item.scope === 'project')
+  for (const sessionId of [undefined, 'session-gone']) {
+    const read = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId })
+    const { contextId, files } = read.body.value.instructions
+    assert.deepEqual(files.map(item => item.scope), ['global'])
+    const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
+      sessionId, contextId, fileId: file.fileId, expectedRevision: file.revision, content: 'STALE\n',
+    })
+    assert.equal(write.status, 400)
+  }
+  assert.equal(readFileSync(join(rootA, 'AGENTS.md'), 'utf8'), 'WORKSPACE A\n')
 })
 
 test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内容不被覆盖（T10）', async (t) => {
@@ -216,7 +247,7 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
     syncBuiltinESMExports()
     const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
       sessionId: 'session-r',
-      contextId: boot.body.value.instructions.context.contextId,
+      contextId: boot.body.value.instructions.contextId,
       fileId: file.fileId,
       expectedRevision: file.revision,
       content: 'SAVED\n',
@@ -229,7 +260,7 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
     syncBuiltinESMExports()
     const fresh = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-r' })
     const retry = await call(BRIDGE_ENDPOINTS.agentsFile, {
-      sessionId: 'session-r', contextId: fresh.body.value.instructions.context.contextId,
+      sessionId: 'session-r', contextId: fresh.body.value.instructions.contextId,
       fileId: file.fileId, expectedRevision: fresh.body.value.instructions.files.find((item) => item.fileId === file.fileId).revision,
       content: 'RETRY SAVED\n',
     })

@@ -74,17 +74,11 @@ function displayPathOf(path: string, home: string, projectRoot: string): string 
   return resolve(path)
 }
 
-export function detectAgentsFiles(options: { cwd?: string; home?: string; projects?: boolean } = {}): AgentsFileCard[] {
+export function detectAgentsFiles(options: { cwd?: string; home?: string }): AgentsFileCard[] {
   const home = resolve(options.home ?? dshHome())
-  const cwd = resolve(options.cwd ?? process.cwd())
-  const markers = new Set(ancestorDirs(cwd).filter(dir => existsSync(join(dir, '.git'))))
-  const plan = instructionPlan(cwd, markers)
-  const root = plan.root
-  const realHome = realPathOf(home)
-  const realRoot = realPathOf(root)
   const found: AgentsFileCard[] = []
   const seen = new Set<string>()
-  const push = (path: string, scope: 'global' | 'project'): void => {
+  const push = (path: string, scope: 'global' | 'project', root: string, allowedRoot: string | undefined): void => {
     if (!existsSync(path)) return
     const realPath = realPathOf(path)
     if (realPath === undefined) return
@@ -93,7 +87,6 @@ export function detectAgentsFiles(options: { cwd?: string; home?: string; projec
     } catch {
       return
     }
-    const allowedRoot = scope === 'global' ? realHome : realRoot
     if (allowedRoot === undefined || !within(allowedRoot, realPath)) return
     const identity = CASE_INSENSITIVE_PLATFORM ? realPath.toLowerCase() : realPath
     if (seen.has(identity)) return
@@ -106,10 +99,14 @@ export function detectAgentsFiles(options: { cwd?: string; home?: string; projec
       scope,
     })
   }
-  push(join(home, USER_GLOBAL_INSTRUCTION_FILE), 'global')
-  if (options.projects === false) return found
+  push(join(home, USER_GLOBAL_INSTRUCTION_FILE), 'global', home, realPathOf(home))
+  if (!options.cwd) return found
+  const cwd = resolve(options.cwd)
+  const markers = new Set(ancestorDirs(cwd).filter(dir => existsSync(join(dir, '.git'))))
+  const plan = instructionPlan(cwd, markers)
+  const realRoot = realPathOf(plan.root)
   for (const dir of plan.dirs) {
-    for (const candidate of PROJECT_INSTRUCTION_CANDIDATES) push(join(dir, candidate), 'project')
+    for (const candidate of PROJECT_INSTRUCTION_CANDIDATES) push(join(dir, candidate), 'project', plan.root, realRoot)
   }
   return found
 }

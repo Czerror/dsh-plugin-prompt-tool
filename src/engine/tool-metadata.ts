@@ -8,6 +8,7 @@ import { applyToolDescriptions } from './actions/assembly.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { toolStepFor, toolStepForAssembly } from './tool-scope.ts'
 import { descriptionPlans } from '../internal/tool-admission.ts'
+import { currentWorkingDirectory } from './working-directory.ts'
 
 const validationLookups = new WeakSet<SkillViewOptions>()
 
@@ -46,7 +47,7 @@ export async function settleSkillDescriptions(ctx: Context, context: AssembleCon
   if (skills === undefined) { unavailable('assembly.skillDescriptions requires skills service; skipped'); return }
   let snapshot
   try {
-    const lookup = { scope: context.agent, cwd: context.agent?.session?.header?.cwd, signal: context.signal }
+    const lookup = { scope: context.agent, cwd: currentWorkingDirectory(ctx, context.agent?.session), signal: context.signal }
     validationLookups.add(lookup)
     snapshot = await skills.snapshot(lookup)
     context.signal?.throwIfAborted()

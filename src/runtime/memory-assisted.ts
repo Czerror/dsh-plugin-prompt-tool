@@ -258,8 +258,8 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       return { candidate, tokens: usageTokens(usage), failure }
     } finally { clearTimeout(timer) }
   }
-  const requestTask = async (agent: Agent, dispatch: CustomDispatch, boundary: AbortSignal): Promise<void> => {
-    const { moduleId: id, task, inputVariable, outputVariable } = dispatch
+  const requestTask = async (dispatch: CustomDispatch, boundary: AbortSignal): Promise<void> => {
+    const { agent, moduleId: id, task, inputVariable, outputVariable } = dispatch
     if (!active || running.has(id) || dispatch.signal.aborted || boundary.aborted || ctx.fiber.signal.aborted) return
     const directory = source(id, agent)
     const snapshot = readModuleVariableMembers(directory)

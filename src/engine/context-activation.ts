@@ -1,3 +1,4 @@
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ActivationSettings, PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'
 import type { TemplateSnapshot } from './template-evaluation.ts'
 import type { ContextActivationDiagnosticsSnapshot } from './compile/diagnostics.ts'
@@ -80,7 +81,7 @@ interface ActivationOptions {
   estimateTokens?: (text: string) => number | undefined
 }
 
-export function selectContextActivation(configs: readonly PromptConfig[], session: object, messages: readonly PromptMessage[], warn: (message: string) => void = () => {}, readVariables: (config: PromptConfig) => Variables = () => ({ module: {}, global: {} }), options: ActivationOptions = {}) {
+export function selectContextActivation(configs: readonly PromptConfig[], session: Agent['session'], messages: readonly PromptMessage[], warn: (message: string) => void = () => {}, readVariables: (config: PromptConfig) => Variables = () => ({ module: {}, global: {} }), options: ActivationOptions = {}) {
   const entries = configs.filter((config): config is Entry => config.enabled !== false && config.strategy === 'context-activation')
   const snapshot: ContextActivationDiagnosticsSnapshot = { records: [], truncated: false, step: 0, evaluated: true }
   const note = (config: PromptConfig, stage: string, reason: string, extra?: Record<string, unknown>) => {
@@ -150,7 +151,9 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       const result = evaluateTemplate(text, { ...variables, session, sourceId: (config.moduleId ?? '') + ':' + config.id })
       return stripUnresolvedRefs(result.text).text
     }
-    return interpolateVariables(text, { ...variables.global, ...variables.module, ...variables.sessionVariables }, session, undefined, config.id, new Set(Object.keys(variables.sessionVariables ?? {})))
+    return interpolateVariables(text, { ...variables.global, ...variables.module, ...variables.sessionVariables }, session, {
+      ctx: variables.ctx, sourceId: config.id, literalKeys: new Set(Object.keys(variables.sessionVariables ?? {})),
+    })
   }
   const delayLevels = [...new Set(entries
     .map(config => config.params.activation.delayUntilRecursion)
