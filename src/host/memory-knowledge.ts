@@ -273,12 +273,12 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
           if (!row) throw error
           return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' }
         }
-        // 先发布保留内容。失效写入失败时，未移除的记录仍待整理。
+        // 先发布保留内容，避免摘要保存失败时丢失原记录。
         try {
           if (forget?.size) invalidateMemoryEntries(directory, forget, { sessionId, signal })
         } catch (error) {
           if (!row || signal.aborted) throw error
-          return { state: 'failed', reason: '摘要已发布，未能移除的记录仍在待整理列表中。', ...progress(row.refs.length, next.revision) }
+          return { state: 'failed', reason: '摘要已发布，未能移除的记录仍然有效。', ...progress(row.refs.length, next.revision) }
         } finally { notifySaved(next) }
         return { state: 'published', ...(row && { candidateId: id, reference: row }), revision: next.revision, ...progress(processed, next.revision) }
       }))
