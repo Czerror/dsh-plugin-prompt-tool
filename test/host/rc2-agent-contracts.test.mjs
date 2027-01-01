@@ -121,6 +121,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await root.use(Loop)
   let modelCalls = 0
   const auxiliary = []
+  const organizerReplies = []
   let taskGate
   const failedFinishes = new Map([
     ['truncated', { kind: 'max-tokens' }],
@@ -156,7 +157,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
       })
       yield { type: 'block-start', index: 0, blockType: 'text' }
       if (request.model === 'held') await new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }))
-      yield { type: 'block-end', index: 0, block: { type: 'text', text: request.model === 'empty-output' ? '' : 'fixture response' } }
+      const reply = request.purpose === 'memory-organize' ? organizerReplies.shift() : undefined
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: request.model === 'empty-output' ? '' : reply ?? 'fixture response' } }
       if (request.purpose && !omitUsage) yield { type: 'usage', usage: { inputTokens: 13, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 2, totalTokens: 23 } }
       yield { type: 'finish', reason: failedFinishes.get(request.model) ?? { kind: 'stop' } }
     }
@@ -1271,12 +1273,29 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual(assisted.budget.attempts.slice(-3).map(row => row.state), ['published', 'published', 'published'])
   assert.equal(backlogItem(), undefined)
 
+  assert.equal(owner.publications(dir).at(-1).content, 'fixture response')
   await send('manual batch')
   const beforeManual = auxiliary.length, manual = []
-  for (const id of ['manual-a', 'manual-b', 'manual-c']) manual.push((await call(id)).value.reference.entryId)
+  for (const row of [{ text: '保留构建方案' }, { text: '过期临时核对', pending: true }, { text: '过期临时交接', handoff: true }]) {
+    manual.push((await lookup({ action: 'append', type: 'fact', ...row }, 'write_data')).reference.entryId)
+  }
+  const resumable = async () => (await lookup({ action: 'resume' })).entries.map(row => row.id).filter(id => manual.includes(id))
+  assert.deepEqual(await resumable(), [manual[2], manual[1]])
+  organizerReplies.push('FORGET [2,3]\n保留方案摘要')
   assert.equal((await assistTool('assist')).isError, false)
   await waitForAssist('published')
   assert.deepEqual(batchRefs(beforeManual), [manual], '手动整理仍按模块输入目标一次处理三条')
+  const materials = JSON.parse(auxiliary[beforeManual].messages[0].content[0].text).materials
+  assert.deepEqual(materials.map(row => row.number), [1, 2, 3])
+  assert.deepEqual(assisted.reference.refs, [manual[0]])
+  assert.deepEqual((await lookup({ action: 'recall', query: '保留构建方案' })).entries.map(row => row.id), [manual[0]])
+  assert.equal(owner.publications(dir).at(-1).content, '保留方案摘要')
+  assert.equal((await lookup({ action: 'recall', query: '过期临时' })).total, 0, '被遗忘的记录退出检索')
+  assert.deepEqual(await resumable(), [])
+  assert.equal((await lookup({ action: 'list', view: 'pending', targetId: manual[1] })).total, 0)
+  const history = await lookup({ action: 'list', query: '过期临时' })
+  assert.deepEqual(history.entries.map(row => row.id), manual.slice(1))
+  assert.equal((await pending()).total, 0)
 
   dispatch.replace(dispatchRule())
   const beforeInherited = auxiliary.length
@@ -1320,6 +1339,24 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     assert.equal(assisted.budget.notified, true)
     await publish(retryBatch, '手动清理中断和失败的批次')
   } finally { failRoute(); dispatch.dispose() }
+  await send('invalid batch number')
+  for (const text of ['短暂材料一', '短暂材料二']) await lookup({ action: 'append', type: 'fact', text }, 'write_data')
+  const beforeInvalid = await pending()
+  assert.equal(beforeInvalid.total, 2)
+  const summaryCount = owner.publications(dir).length
+  organizerReplies.push('FORGET [1,3]\n不应发布')
+  assert.equal((await assistTool('assist')).isError, false)
+  await waitForAssist('failed')
+  assert.deepEqual(await pending(), beforeInvalid, '越界编号不能使同批有效编号生效或改变整理版本')
+  assert.equal(owner.publications(dir).length, summaryCount)
+
+  await send('forget entire batch')
+  organizerReplies.push('FORGET [1,2]')
+  assert.equal((await assistTool('assist')).isError, false)
+  await waitForAssist('published')
+  assert.deepEqual([assisted.processed, assisted.remaining], [2, 0])
+  assert.equal((await lookup({ action: 'recall', query: '短暂材料' })).total, 0)
+  assert.equal(owner.publications(dir).length, summaryCount, '整批遗忘不生成摘要')
   const afterAutomatic = auxiliary.length
   await send('unload assisted job')
   assert.equal((await call('unload-pending')).isError, false)

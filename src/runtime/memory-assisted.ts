@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
@@ -55,6 +56,15 @@ function incompleteReason(finish: FinishReason | undefined): string {
     case undefined: return '辅助模型未返回结束事件，中断原因未知。'
     default: return '辅助模型结束原因未知，任务未完成。'
   }
+}
+
+function organizationResult(candidate: string, refs: string[]) {
+  const prefix = 'FORGET '
+  const trimmed = candidate.trimStart()
+  if (!trimmed.startsWith(prefix)) return { text: candidate, refs }
+  const [header = '', ...body] = trimmed.slice(prefix.length).split('\n')
+  const numbers = z.array(z.number().int().min(1).max(refs.length)).parse(JSON.parse(header))
+  return { text: body.join('\n').trim(), refs, forget: new Set(numbers.map(n => refs[n - 1]!)) }
 }
 
 interface AssistedJob {
@@ -428,14 +438,14 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         }
         if (records.length >= previousCount) { block('failed', '待整理记录没有减少，已停止续批。'); return }
         const entries = readLedgerIndex(directory)
-        const selected: Array<{ ref: string; record: unknown }> = [], omitted: string[] = []
+        const selected: Array<{ number: number; ref: string; record: unknown }> = [], omitted: string[] = []
         let bytes = Buffer.byteLength(prompt.text) + 2
         for (const { entryId } of records) {
           const entry = entries.entry(entryId)
           if (!entry) throw new Error('待整理账本条目已变化')
           const record = { ...entry }
           delete record.origin
-          const fragment = { ref: entryId, record }
+          const fragment = { number: selected.length + 1, ref: entryId, record }
           const size = Buffer.byteLength(JSON.stringify(fragment)) + (selected.length ? 1 : 0)
           if (selected.length >= 200 || (selected.length && bytes + size > jobLimits.inputTarget * 2)) omitted.push(entryId)
           else { selected.push(fragment); bytes += size }
@@ -482,6 +492,8 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         job.estimated = estimated
         measureActivity()
         if (generated.failure) { block('failed', generated.failure); return }
+        failure = '整理结果的删除编号无效，本批未提交。'
+        const resultData = organizationResult(generated.candidate, selected.map(row => row.ref))
         failure = '整理候选提交失败。'
         setState('candidate')
         valid()
@@ -491,7 +503,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           verifyRevision()
           publication = tryRunMaintenance(agent, activitySignal => {
             committing = true
-            return owner.consolidate(directory, agent.session.id, { text: generated.candidate, refs: selected.map(row => row.ref), expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
+            return owner.consolidate(directory, agent.session.id, { ...resultData, expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
           })
         } while (!publication)
         const result = await publication

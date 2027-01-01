@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { canonicalDirectory, directoryKey, revisionOf } from './module-write.ts'
 import type { KnowledgeDocument, LoadRetrievalSession, RetrievalSession } from './module-retrieval.ts'
-import { ledgerVersion } from './memory-ledger.ts'
+import { invalidateMemoryEntries, ledgerVersion } from './memory-ledger.ts'
 import { pendingPage, recallMemory, type RecallRequest } from './memory-recall.ts'
 import { openAssistedBudget } from './memory-assisted-budget.ts'
 import { runModuleDataImport, type ModuleDataImportRequest } from './module-data-import.ts'
@@ -51,7 +51,7 @@ export interface MemoryKnowledgeOwner {
   pendingPage(directory: string, options: { limit?: number; cursor?: string }, signal: AbortSignal, verify: () => void): Promise<ReturnType<typeof pendingPage>>
   pendingEntryIds(directory: string, sessionId: string, ids: ReadonlySet<string>): string[]
   recording(directory: string): { persisted: number; pending: number }
-  consolidate(directory: string, sessionId: string, request: { expectedRevision: string; text: string; refs: string[] }, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
+  consolidate(directory: string, sessionId: string, request: { expectedRevision: string; text: string; refs: string[]; forget?: ReadonlySet<string> }, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
   dispose(): Promise<void>
 }
 export type ContinuitySource = Omit<z.infer<typeof recorded>, 'entryId' | 'pending'>
@@ -93,12 +93,14 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       directory: canonicalDirectory(directory), moduleIdentity: identity(directory), identity: identity(ensureMemoryRoot(directory)), revision,
     }
   }
-  const saveBinding = async (id: string, value: Binding) => {
-    await table.put(id, value)
+  const notifySaved = (value: Binding) => {
     boundModuleIds.add(directoryKey(basename(value.directory)))
     notifyOverview()
     for (const listener of changeListeners) { try { listener() } catch {} }
-    return value.revision
+  }
+  const saveBinding = async (id: string, value: Binding) => {
+    await table.put(id, value)
+    notifySaved(value)
   }
   const viewOf = (directory: string) => memoryView(directory, readBinding(directory))
   const status = (directory: string): ReturnType<MemoryKnowledgeOwner['status']> => {
@@ -219,12 +221,15 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       return memoryView(directory, value).visible().filter(row => row.pending && row.sessionId === sessionId && ids.has(row.entryId)).map(row => row.entryId)
     },
     async consolidate(directory, sessionId, request, signal, verify) {
-      if (typeof request.text !== 'string' || !request.text.trim() || Buffer.byteLength(request.text) > 1024 * 1024 || !Array.isArray(request.refs) || !request.refs.length || request.refs.length > 200 || request.refs.some(ref => typeof ref !== 'string' || ref.length > 256) || typeof request.expectedRevision !== 'string') throw new Error('整理正文或引用非法、缺失或超限')
+      const { forget, text } = request
+      if (!Array.isArray(request.refs) || !request.refs.length || request.refs.length > 200 || request.refs.some(ref => typeof ref !== 'string' || ref.length > 256) || typeof request.expectedRevision !== 'string') throw new Error('整理引用非法、缺失或超限')
+      const refs = request.refs.filter(ref => !forget?.has(ref))
+      if (typeof text !== 'string' || Boolean(text.trim()) !== Boolean(refs.length) || Buffer.byteLength(text) > 1024 * 1024) throw new Error('整理正文非法、缺失或超限')
       return tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted(); verify?.()
         const value = readBinding(directory), view = memoryView(directory, value)
         const revision = value?.revision ?? initialRevision(directory)
-        const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, request.text, request.refs]))
+        const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, text, refs]))
         const pending = view.currentRecords().filter(row => row.pending)
         const progress = (processed: number, version = revision) => ({ processed, remaining: pending.length - processed, consolidationRevision: version })
         if (value?.publications?.some(row => row.id === id)) {
@@ -232,24 +237,33 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         }
         if (!continuityStatus(value).enabled || revision !== request.expectedRevision) throw new Error('整理版本冲突或记录已暂停')
         if (!request.refs.every(view.validRef)) throw new Error('整理引用不存在或已失效')
-        const refs = new Set(request.refs)
-        const processed = pending.filter(row => refs.has(row.entryId)).map(row => row.entryId)
-        if (!processed.length) return { state: 'no-work', ...progress(0) }
+        const batch = new Set(request.refs)
+        const processed = pending.filter(row => batch.has(row.entryId)).length
+        if (forget?.size && (processed !== batch.size || [...forget].some(ref => !batch.has(ref)))) throw new Error('删除目标不在本批待整理记录中')
+        if (!processed) return { state: 'no-work', ...progress(0) }
         const next = updated(directory, value)
-        const path = 'publication-' + id + '.md', root = memoryRoot(directory)
-        const absolute = join(root, path)
-        try { writeFileSync(absolute, request.text, { flag: 'wx', encoding: 'utf8' }) }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-          const stat = lstatSync(absolute)
-          if (!stat.isFile() || stat.isSymbolicLink() || readFileSync(absolute, 'utf8') !== request.text) throw new Error('候选版本已被替换，不能覆盖')
-        }
-        try {
-          const row = { id, version: revisionOf(request.text), refs: [...refs] }
+        const path = 'publication-' + id + '.md'
+        const row = refs.length ? { id, version: revisionOf(text), refs: [...new Set(refs)] } : undefined
+        if (row) {
+          const absolute = join(memoryRoot(directory), path)
+          try { writeFileSync(absolute, text, { flag: 'wx', encoding: 'utf8' }) }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+            const stat = lstatSync(absolute)
+            if (!stat.isFile() || stat.isSymbolicLink() || readFileSync(absolute, 'utf8') !== text) throw new Error('候选版本已被替换，不能覆盖')
+          }
           next.publications = [...(next.publications ?? []), row]
-          const newRevision = await saveBinding(revisionOf(key(directory)), next)
-          return { state: 'published', candidateId: id, revision: next.revision, reference: row, ...progress(processed.length, newRevision) }
-        } catch (error) { return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' } }
+        }
+        try { await table.put(revisionOf(key(directory)), next) }
+        catch (error) {
+          if (!row) throw error
+          return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' }
+        }
+        // 先发布保留内容。失效写入失败时，未移除的记录仍待整理。
+        try {
+          if (forget?.size) invalidateMemoryEntries(directory, forget, { sessionId, signal })
+        } finally { notifySaved(next) }
+        return { state: 'published', ...(row && { candidateId: id, reference: row }), revision: next.revision, ...progress(processed, next.revision) }
       }))
     },
     recording(directory) {
