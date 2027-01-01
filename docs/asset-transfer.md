@@ -64,6 +64,9 @@
 #### 合并旧版辅助模型规则
 
 1. 备份 `rules/` 和 `module.yml`。将旧 `auxiliary-prompt` 的 `text` 移入同一模块对应的 [`auxiliary-dispatch`](../skills/dsh-module/reference.md#辅助模型派遣)，保留派遣条件。提示词另有条件时，按两者同时生效的条件拆分派遣分支。
+
+   同名定时任务按动作分别执行。拆分后，多个会话可能在同一周期触发不同动作。请核对调用次数、费用和输出变量，避免重复调用或覆盖结果。
+
 2. 手动和自动整理共用一条无条件提示词时，保留唯一的自动整理动作即可。只需手动整理、手动请求有独立条件或存在多个自动整理动作时，配置 `trigger: manual` 分支。此后手动请求只在这些分支中选择，须恰好命中一个。
 3. 删除旧提示词动作。规则已空时，移除对应的具名文件和 `rules/_settings.yml` 中的条目，同步更新 `module.yml`。例如，旧版 `soul-organize-prompt` 的正文并入 [`soul-auto-organize`](../modules/soul/module.yml#L53-L70)。
 
