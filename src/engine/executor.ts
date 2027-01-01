@@ -163,12 +163,14 @@ function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
     if (entry.config.linkedDelivery) tracked = entry.config
     if (entry.resolved.source?.memoryReminder) extra.memoryReminder = entry.resolved.source.memoryReminder
   }
-  const presentation = form === 'notice' ? notice(summary?.trim() || ruleSummary(config)) : { form, ...(summary && { summary }) }
+  const presentation = form === 'notice'
+    ? notice(typeof summary === 'string' && summary.trim() || ruleSummary(config))
+    : { form, ...(summary && { summary }) }
   return {
     id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
-    source: { ...extra, ...identityStampOf(config, resolved.source), ...presentation, ...actionStamp(tracked, session, extra) },
+    source: { ...extra, ...identityStampOf(config, resolved.source, group.length > 1), ...presentation, ...actionStamp(tracked, session, extra) },
   }
 }
 

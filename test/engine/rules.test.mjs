@@ -856,7 +856,7 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   }
   const first = await step()
   assert.deepEqual(first.texts, ['SIBLING', 'USER'], '整表命中已投递的那条 → 不注入；同位置兄弟照常')
-  assert.deepEqual(first.source, { kind: 'plugin:sibling', moduleId: 'module', form: 'notice', summary: '同级提示' })
+  assert.deepEqual(first.source, { kind: 'prompt-tool', plugin: 'sibling', moduleId: 'module', form: 'notice', summary: '同级提示' })
   const second = await step()
   assert.deepEqual(second.texts, first.texts, '第二步的注入层、次数与同位置兄弟都不变')
   dispose()

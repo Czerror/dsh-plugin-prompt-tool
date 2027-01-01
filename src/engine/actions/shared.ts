@@ -37,6 +37,7 @@ export type Handler<K extends Channel> = (...args: [...Parameters<Events[K]>, ..
 export type BindChannel = <K extends Channel>(event: K, callback: Handler<K>, options?: { prepend?: boolean }) => () => void
 export interface Miss { args: readonly unknown[]; subject?: { agent?: Agent } }
 export type BindAction = (ctx: Context, options: {
+  ruleName?: string
   warnOnce: WarnOnce
   on: BindChannel
   collect(dispose: unknown): void

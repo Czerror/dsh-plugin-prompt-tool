@@ -11,6 +11,7 @@ import { actionSupportsWhen, actionExecutionPoint, withWhen, channelBinder, supp
 
 interface ActionOptions {
   plugin?: string
+  ruleName?: string
   agent?: Agent
   on?: BindChannel
   when?: Parameters<typeof withWhen>[1]
@@ -76,7 +77,7 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
       }
     }
     try {
-      bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent })
+      bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent, ruleName: options.ruleName })
       if (options.on === undefined) keepDisposer(ctx, dispose, `${plugin}: action ${labelOf(action)}`)
     } catch (error) { dispose(); throw error }
     dispose.miss = missHandlers.length === 0 ? undefined : missAll

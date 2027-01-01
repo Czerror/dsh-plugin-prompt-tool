@@ -24,7 +24,7 @@ import { evaluateTemplate } from '../engine/template-evaluation.ts'
 import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate.ts'
 import { readMemoryPressure } from './memory-pressure.ts'
 import type { MemoryPressure } from './memory-pressure.ts'
-import { createMemoryReminder, advanceReminders, emptyReminders, noticeKind } from './memory-reminder.ts'
+import { createMemoryReminder, advanceReminders, emptyReminders, noticePlugin } from './memory-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
@@ -53,7 +53,6 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const acceptedDelivery = createMemoryDelivery()
   const turns = new WeakMap<Agent['session'], { messageId?: string }>()
   const queued = new WeakMap<Agent['session'], Array<{ id: string; entryId: string; programCallId: string; missing?: boolean }>>()
-  const noticePlugin = 'memory-ledger-receipt'
   const delivered = new Map<string, string>()
   const recordDelivery = (key: string, time: number) => {
     delivered.set(key, new Date(time).toISOString())
@@ -313,9 +312,8 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         const ids = owner.pendingEntryIds(source(id, agent), session.id, new Set(rows.map(row => row.entryId)))
         if (!ids.length) continue
         const refs = ids.slice(0, 2).map(entryId => id + ' / ' + entryId)
-        const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录')
-        const receipt = { ...notice.source, kind: noticeKind, moduleId: id } as const
-        messages.push({ ...notice, source: receipt })
+        const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录', noticePlugin)
+        messages.push({ ...notice, source: { ...notice.source, moduleId: id } })
       }
       return { ...decision, messages }
     } catch {

@@ -15,7 +15,7 @@ import { compareConfigSequence, compareTextPlacement } from './order.ts'
 import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
-import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery, notice, ruleSummary } from './delivery.ts'
+import { PROMPT_SOURCE, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery, notice, ruleSummary } from './delivery.ts'
 import { createSectionPresentation } from './sections.ts'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 
@@ -27,13 +27,16 @@ import type { PromptConfig } from './compile/prompt-config.ts'
 import type { WarnOnce } from './shared.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
 
+type NoticeFields = ReturnType<typeof notice> & { moduleId?: string }
+
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    [key: `plugin:${string}`]: { kind: `plugin:${string}`; plugin?: string; form: 'notice'; summary: string }
+    [PROMPT_SOURCE]: NoticeFields & { kind: typeof PROMPT_SOURCE; plugin: string }
+    [key: `plugin:${string}`]: NoticeFields & { kind: `plugin:${string}`; plugin?: string }
   }
 }
 
-type PluginNotice = Extract<UserMessage['source'], { kind: `plugin:${string}` }>
+type PluginNotice = Extract<UserMessage['source'], { kind: typeof PROMPT_SOURCE | `plugin:${string}` }>
 
 type Release = () => void
 type Keep = (release: Release, label: string) => Release
@@ -447,7 +450,7 @@ export function pluginMessage(prefix: string, text: string, summary: string, pro
     id: newMessageId(prefix) as UserMessage['id'],
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: pluginKind(producer), ...notice(summary) },
+    source: { kind: PROMPT_SOURCE, plugin: producer, ...notice(summary) },
   }
 }
 
@@ -522,9 +525,10 @@ function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turn
         const text = layerText(config, agent, warnOnce)
         if (text.length === 0) return
         budget.claim(entry, turn)
-        const message = pluginMessage(`turn-stop-${config.id}`, text, ruleSummary(config))
-        const identity = identityStampOf(config)
-        agent.steer({ ...message, source: { ...message.source, ...identity, kind: identity.kind as PluginNotice['kind'], ...actionStamp(config, session) } })
+        agent.steer({
+          id: newMessageId(`turn-stop-${config.id}`) as UserMessage['id'], role: 'user', content: [{ type: 'text', text }],
+          source: { ...identityStampOf(config), ...notice(ruleSummary(config)), ...actionStamp(config, session) } as PluginNotice,
+        })
       } catch (error) {
         warnOnce(`${name}: turn-stop config ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`)
       }

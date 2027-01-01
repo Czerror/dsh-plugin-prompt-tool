@@ -31,6 +31,8 @@
 
 过滤消息只需排除指定来源时使用 `blockKinds: [skill-catalog]`。`sources` 仅保留名单内消息，`keepKinds` 还保留原批次。三者互斥。`blockPlugins` 可独立按插件身份屏蔽。
 
+默认注入的 `source.kind` 为 `prompt-tool`，显式 `sourceKind` 和模板来源仍生效。若原先按 `plugin:rule:规则ID:动作ID` 过滤默认注入，改用 `blockPlugins: ["rule:规则ID:动作ID"]` 或条件 `source.plugin`。指定过 `identity` 时按其值匹配。
+
 收窄工具用 `tool-visibility`，显式拒绝优先。按需发现还要声明相应搜索能力。命中搜索结果不等于已经解锁，下一次请求核对实际声明。MCP 工具依照宿主授权和对应服务器的加载方式提供。
 
 ## 注入层

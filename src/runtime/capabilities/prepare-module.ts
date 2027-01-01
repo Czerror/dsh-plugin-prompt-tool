@@ -70,7 +70,7 @@ export async function prepareDefinition(
     return false
   })
   const ruleAudiences = enabledRuleAudiences(spec)
-  const definitions = [...declaredRules, ...generated]
+  const definitions = [...declaredRules, ...generated].map(rule => rule.name || !spec.name ? rule : { ...rule, name: spec.name })
   const ruleStates = new Map(definitions.map(rule => [rule.id, rule.enabled !== false]))
   let selection
   try {

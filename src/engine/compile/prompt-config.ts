@@ -114,7 +114,7 @@ export interface PromptConfig extends Record<string, unknown> {
   promotion: string
   audience?: string | null
   modelScope: string
-  sourceKind: string
+  sourceKind?: string
   form: string
   summary: string
   identity: { field: 'plugin'; value: string }

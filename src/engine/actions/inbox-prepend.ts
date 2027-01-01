@@ -11,14 +11,14 @@ export function prepareInboxPrepend(action: Action, plugin: string): BindAction 
   }
   const text = requireString(action.text, `${label}.text`, plugin)
   if (text.length === 0) return
-  return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/inbox/inserted', ({ agent, message } = {}) => {
+  return (_ctx, { warnOnce, on, collect, take, ruleName }) => collect(on('agent/inbox/inserted', ({ agent, message } = {}) => {
     try {
       if (agent?.session === undefined) return
       if (typeof agent?.inbox?.prepend !== 'function') return
       if (isPluginKind(message?.source?.kind)) return
       if (typeof action.match === 'function' && action.match(agent, message) !== true) return
       if (!take({ agent })) return
-      agent.inbox.prepend(target, pluginMessage(`action-${label}`, text, `${label} ${target}`, label))
+      agent.inbox.prepend(target, pluginMessage(`action-${label}`, text, ruleName || '上下文提示', label))
     } catch (error) {
       warnOnce(`${plugin}: inbox-prepend action ${label} failed: ${actionFailure(error)}`)
     }

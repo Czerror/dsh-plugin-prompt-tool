@@ -182,7 +182,7 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         installed.push(bound)
         return () => {}
       }
-      const release = prepareAction(action, { plugin, warnOnce, budget, on, sectionOwner: identity, agent: options.agent, promptConfigOptions: rule.promptConfigOptions })(ctx)
+      const release = prepareAction(action, { plugin, ruleName: rule.name?.trim() || moduleId, warnOnce, budget, on, sectionOwner: identity, agent: options.agent, promptConfigOptions: rule.promptConfigOptions })(ctx)
       if (release?.miss) for (const installedEntry of installed) installedEntry.miss = release.miss
       releases.push(release)
     }

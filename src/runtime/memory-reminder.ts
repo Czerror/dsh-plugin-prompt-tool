@@ -1,9 +1,9 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { eventMessage } from '../engine/delivery.ts'
+import { eventMessage, isPluginKind, PROMPT_SOURCE } from '../engine/delivery.ts'
 import { isSuccessfulCompactionEnd } from '../engine/compaction-epoch.ts'
 import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 
-export const noticeKind = 'plugin:memory-ledger-receipt'
+export const noticePlugin = 'memory-ledger-receipt'
 
 export function emptyReminders(sessionId: string) {
   return { sessionId, epoch: -1, versions: {} as Record<string, string>, notices: [] as string[] }
@@ -15,7 +15,7 @@ export function advanceReminders(state: Reminders, event: { seq: number; type: s
   if (event.type !== 'user/message') return state
   const source = eventMessage(event)?.source
   if (!source) return state
-  if (source.kind === noticeKind && typeof source.moduleId === 'string') {
+  if (source.kind === PROMPT_SOURCE && source.plugin === noticePlugin && typeof source.moduleId === 'string') {
     return { ...state, notices: [...state.notices, source.moduleId] }
   }
   const accept = (moduleId: unknown, sessionId: unknown, mark: unknown) => {
@@ -24,7 +24,7 @@ export function advanceReminders(state: Reminders, event: { seq: number; type: s
       state = { ...state, versions: { ...state.versions, [moduleId]: mark.pendingVersion } }
     }
   }
-  if (String(source.kind).startsWith('plugin:')) accept(source.moduleId, source.sessionId, source.memoryReminder)
+  if (isPluginKind(source.kind)) accept(source.moduleId, source.sessionId, source.memoryReminder)
   if (source.kind === 'runtime-context' && source.form === 'snapshot') {
     for (const section of source.sections ?? []) {
       for (const match of section.text?.matchAll(/<!-- memory-reminder:([A-Za-z0-9+/=]+) -->/g) ?? []) {

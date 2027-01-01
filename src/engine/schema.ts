@@ -400,10 +400,9 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       promotion: fields.promotion,
       audience: fields.audience,
       modelScope: fields.modelScope,
-      sourceKind: (() => {
-        const declared = typeof spec.sourceKind === 'string' && spec.sourceKind.length > 0 ? spec.sourceKind : spec.id
-        return pluginOwner(declared) !== undefined ? declared : pluginKind(declared)
-      })(),
+      sourceKind: typeof spec.sourceKind === 'string' && spec.sourceKind
+        ? pluginOwner(spec.sourceKind) !== undefined ? spec.sourceKind : pluginKind(spec.sourceKind)
+        : undefined,
       form: typeof spec.form === 'string' ? spec.form : 'notice',
       summary: typeof spec.summary === 'string' ? spec.summary : '',
       identity: fields.identity,

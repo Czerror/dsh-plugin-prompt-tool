@@ -461,7 +461,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const deliveryRetrieval = root.get(toolServiceName('retrieval'))
   const retrievalStatus = deliveryRetrieval.status.bind(deliveryRetrieval)
   t.after(() => { deliveryRetrieval.status = retrievalStatus })
-  const isDeliverySource = source => source?.kind?.startsWith('plugin:') && source.moduleId === 'alice' && source.actionId === 'self-changes' && source.ruleId === 'self-changes'
+  const isDeliverySource = source => source?.kind === 'prompt-tool' && source.moduleId === 'alice' && source.actionId === 'self-changes' && source.ruleId === 'self-changes'
   const deliveryEvents = () => fresh.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && isDeliverySource(event.data.source))
   const { MEMORY_CONTEXT_SERVICE } = await import('../../src/engine/service-names.ts')
   const deliveryService = root.get(MEMORY_CONTEXT_SERVICE)
@@ -1139,7 +1139,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     .filter(row => row.rootMessageId === recordTurn.id && row.pending).map(row => row.entryId)
   assert.equal(ids.length, 5)
   const requests = primaryRequests.slice(start)
-  const notices = messages => messages.filter(row => row.source?.kind === 'plugin:memory-ledger-receipt')
+  const notices = messages => messages.filter(row => row.source?.kind === 'prompt-tool' && row.source.plugin === 'memory-ledger-receipt')
   assert.deepEqual(requests.map(messages => notices(messages).length), [0, 0, 2, 2])
   const receipts = notices(requests.at(-1))
   assert.deepEqual(receipts.map(row => row.source.moduleId), ['alice', 'bob'])
@@ -1148,7 +1148,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(receipts[1].content[0].text, secondIds.slice(0, 2).map(id => 'bob / ' + id).join('\n'))
   mounted.pop()
   const notice = notices(requests[2])[0]
-  assert.equal(requests[2].at(-3).source.kind, 'plugin:memory-ledger')
+  assert.equal(requests[2].at(-3).source.kind, 'prompt-tool')
+  assert.equal(requests[2].at(-3).source.plugin, 'memory-ledger')
   assert.deepEqual(requests[2].slice(-2), receipts)
   assert.equal(notice.content[0].text, `alice / ${ids[1]}\nalice / ${ids[2]}`, '回执只列出待整理引用')
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
@@ -1667,7 +1668,7 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   const [remote] = ends
   assert.equal(remote.local, false)
   assert.equal(remote.parentSessionId, child.id)
-  const messages = agent => agent.inbox.nextStep.filter(message => message.source?.kind.startsWith('plugin:'))
+  const messages = agent => agent.inbox.nextStep.filter(message => message.source?.kind === 'prompt-tool')
     .map(message => message.content[0].text)
   assert.deepEqual(messages(parent), ['external'])
   assert.deepEqual(messages(child), [])

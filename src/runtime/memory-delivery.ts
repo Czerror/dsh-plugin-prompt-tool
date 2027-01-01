@@ -1,5 +1,5 @@
 import { revisionOf as digest } from '../host/module-write.ts'
-import { pluginIdentityOf } from '../engine/delivery.ts'
+import { isPluginKind } from '../engine/delivery.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MemoryContextParts } from '../host/memory-context.ts'
 import { renderMemoryContext, memoryContributionTag } from '../host/memory-context.ts'
@@ -17,7 +17,7 @@ export function deliverySource(value: unknown): MemoryDeliverySource | undefined
   const source = value as Record<string, unknown>, delivery = source.memoryDelivery
   if (!delivery || typeof delivery !== 'object') return
   const stamp = delivery as Record<string, unknown>
-  if (typeof source.kind === 'string' && source.kind === `plugin:${pluginIdentityOf(source)}` && typeof source.moduleId === 'string'
+  if (typeof source.kind === 'string' && isPluginKind(source.kind) && typeof source.moduleId === 'string'
     && typeof source.ruleId === 'string'
     && typeof source.sessionId === 'string' && typeof source.actionId === 'string' && stamp.version === 1
     && typeof stamp.audience === 'string'

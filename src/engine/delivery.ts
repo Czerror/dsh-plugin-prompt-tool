@@ -30,13 +30,14 @@ export function notice(summary: string) {
 }
 
 export function ruleSummary(config: PromptConfig) {
-  return config.summary.trim() || (config.name !== config.id && config.name.trim()) || config.rule?.name?.trim() || '规则提示'
+  return config.summary.trim() || config.rule?.name?.trim() || (config.name !== config.id && config.name.trim()) || config.sourceModuleId || '规则提示'
 }
 
-export function identityStampOf(config: PromptConfig, source?: PromptMessage['source']) {
-  const identity = identityOf(config)
-  const plugin = config.mergeMode === 'merged' ? identity : source?.plugin || identity
-  const kind = source?.kind ?? (source ? pluginKind(identity) : config.sourceKind)
+export const PROMPT_SOURCE = 'prompt-tool'
+
+export function identityStampOf(config: PromptConfig, source?: PromptMessage['source'], merged = false) {
+  const plugin = !merged && source?.plugin || identityOf(config)
+  const kind = source?.kind ?? config.sourceKind ?? PROMPT_SOURCE
   const moduleId = moduleIdOf(config, 'sourceModuleId')
   return {
     kind,
@@ -46,7 +47,7 @@ export function identityStampOf(config: PromptConfig, source?: PromptMessage['so
 }
 
 export function identityHit(source: DeliverySource | undefined, config: Config, value: string) {
-  if (source?.kind !== config.sourceKind && pluginIdentityOf(source) !== value) return false
+  if ((!config.sourceKind || source?.kind !== config.sourceKind) && pluginIdentityOf(source) !== value) return false
   const moduleId = moduleOf(source)
   return moduleId === undefined || moduleId === moduleIdOf(config, 'sourceModuleId')
 }
@@ -96,5 +97,5 @@ export const pluginOwner = (kind: unknown) => typeof kind === 'string' && kind.s
   ? kind.slice(PLUGIN_KIND_PREFIX.length)
   : undefined
 
-export const isPluginKind = (kind: unknown) => kind === 'plugin'
+export const isPluginKind = (kind: unknown) => kind === PROMPT_SOURCE || kind === 'plugin'
   || (typeof kind === 'string' && kind.startsWith(PLUGIN_KIND_PREFIX))
