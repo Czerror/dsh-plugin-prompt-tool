@@ -32,7 +32,7 @@ export function recordAuthor(access: ReturnType<typeof recordAccess>) {
 }
 
 const fields = {
-  status: [], check: [], assist: [],
+  status: [], check: [], assist: ['full'],
   consolidate: ['text', 'refs', 'expectedRevision'],
   learn: ['text', 'layer', 'ref', 'refs', 'previous', 'assessment', 'expectedRevision'],
 }
@@ -44,7 +44,7 @@ export async function manageRecords(
   const allowed: string[] = fields[action]
   if (Object.keys(request).some(key => !allowed.includes(key))) throw new Error('记录操作参数无效')
   const { exec, owner, target } = access
-  const assisted = ctx.get(MEMORY_CONTEXT_SERVICE) as { requestAssisted?: (id: string, agent: Agent) => Promise<Record<string, unknown>>; assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined
+  const assisted = ctx.get(MEMORY_CONTEXT_SERVICE) as { requestAssisted?: (id: string, agent: Agent, mode?: 'full') => Promise<Record<string, unknown>>; assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined
   if (action === 'status' || action === 'check') {
     const agent = exec.agent, session = agent?.session
     const observation = session?.id ? await observe?.[action](exec, target.id) : undefined
@@ -68,5 +68,7 @@ export async function manageRecords(
     return { sessionId, publication: publication as Observation }
   }
   if (!assisted?.requestAssisted) throw new Error('辅助整理不可用')
-  return { sessionId, assistedConsolidation: await assisted.requestAssisted(target.id, agent) as Observation }
+  const full = 'full' in request ? request.full : undefined
+  if (full !== undefined && typeof full !== 'boolean') throw new Error('full 必须是布尔值')
+  return { sessionId, assistedConsolidation: await assisted.requestAssisted(target.id, agent, full ? 'full' : undefined) as Observation }
 }

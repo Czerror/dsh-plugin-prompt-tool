@@ -270,7 +270,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     ...hooks,
     status,
     assistedStatus: assisted.status,
-    requestAssisted: (id: string, agent: Agent) => assisted.request(id, agent),
+    requestAssisted: assisted.request,
     recorded(id: string, agent: Agent, entryId: string, programCallId?: string) {
       retrieval.invalidate(agent, id)
       void maintenance.tick(id, agent)

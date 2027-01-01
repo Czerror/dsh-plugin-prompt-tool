@@ -57,7 +57,8 @@ dsh --profile web
 在同一模块中添加「辅助模型提示词」和「辅助模型派遣」动作，填写相同任务名。每次执行须恰好命中一条同名提示词。默认使用「设置 → 模型」中的辅助模型和推理等级。原先单独指定的偏好须在「模块辅助模型」重新设置。
 
 - **自定义任务**　开启规则和变量，指定输入、输出模块变量。默认在主会话用户回合正常结束时检查条件。要定时运行，选择「定时检查」并启用「记忆维护」。模型只收到任务提示词和输入变量文本，结果写入同一模块的输出变量。输入为空时跳过。见[派遣示例](skills/dsh-module/reference.md#辅助模型派遣)。
-- **整理记忆**　启用「模块数据」，用 `memory-organize` 配置提示词。手动调用 `write_data` 的 `assist` 整理一批。自动整理另需派遣动作，按规则条件启动并分批处理。模型收到提示词和选中的记录，不附带关联会话原文。新输入会打断整理，已发布的结果保留。随包 Soul 让模型合并重复内容，移除多余、失效或无保留价值的记录。移除后不再召回，仍可查阅账本历史。
+- **整理记忆**　启用「模块数据」，用 `memory-organize` 配置提示词。`write_data` 的 `assist` 默认整理一批待处理记录。手动加 `full: true` 可分批重审所有有效记录，即使待处理数为零。自动整理另需派遣动作，始终按增量处理。模型不接收关联会话原文。新输入会打断整理，已发布的批次保留。
+- **全量整理**　可以对启用的 Soul 说「全量整理记忆」。模型合并重复内容，移除多余、失效或无保留价值的记录。移除后不再召回，账本历史仍可查。其他模块可用[同一调用方式](skills/dsh-module/reference.md#辅助模型派遣)并自定取舍标准。
 
 **自动任务可能多次调用所选模型并产生费用。** 辅助模型提供方可能与主会话不同。启用前核对触发条件和发送内容。输出变量可随模块导出，分享前请检查其值。
 
@@ -78,7 +79,7 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - [Back up before upgrading](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级). Update older modules manually. Previous ledgers, pauses, withdrawals, summaries and learning items do not carry over.
 - Pair **Auxiliary model prompt** and **Dispatch auxiliary model** under the same task name in one module. Exactly one matching prompt must be active. The model and reasoning effort default to **Settings → Models**. Reapply any overrides under **Module auxiliary model**.
 - For [custom tasks](skills/dsh-module/reference.md#辅助模型派遣), enable rules and variables. The model receives the prompt and one input module variable. Its reply goes to the output module variable. Tasks run after a normal main user turn by default. For scheduled runs, choose **Periodic check** and enable **Memory maintenance**. Empty inputs are skipped.
-- For `memory-organize`, enable **Module data** and configure the prompt. Use `write_data` with `assist` for one batch or add a dispatch action for automatic batches. The model receives the prompt and selected records without linked conversation text. New input interrupts consolidation and preserves published batches. The bundled Soul prompt asks the model to merge duplicates and remove redundant, obsolete or unneeded records from recall. Ledger history remains available.
+- For `memory-organize`, enable **Module data** and configure the prompt. Use `write_data` with `assist` for one pending batch. Set `full: true` manually to review all active records in batches. Automatic dispatch stays incremental. The model receives no linked conversation text. New input interrupts consolidation and preserves published batches. The bundled Soul prompt asks the model to merge duplicates and remove redundant, obsolete or unneeded records from recall. Ledger history remains available.
 - Automatic tasks can incur charges for repeated calls. Check the provider, triggers and input before enabling a task. Review output variables before sharing exports.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 

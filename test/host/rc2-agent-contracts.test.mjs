@@ -1358,6 +1358,28 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual([assisted.processed, assisted.remaining], [2, 0])
   assert.equal((await lookup({ action: 'recall', query: '短暂材料' })).total, 0)
   assert.equal(owner.publications(dir).length, summaryCount, '整批遗忘不生成摘要')
+  const reviewAll = async text => {
+    await send('review full ledger')
+    assert.equal((await pending()).total, 0)
+    const history = await lookup({ action: 'list', limit: 100 })
+    assert.equal(history.entries.length, history.total)
+    const active = history.entries.filter(row => row.event !== 'invalidate' && !row.supersededBy && !row.closedBy && !row.invalidatedBy)
+    const start = auxiliary.length
+    organizerReplies.push(text)
+    const review = await runLookup({ action: 'assist', full: true }, 'write_data')
+    assert.equal(review.isError, false, JSON.stringify(review.error))
+    await waitForAssist('published')
+    const batches = batchRefs(start)
+    assert.ok(batches.length > 1, '全量复核按输入预算续批')
+    assert.deepEqual(batches.flat().sort(), active.map(row => row.id).sort())
+    assert.deepEqual([assisted.full, assisted.processed, assisted.remaining], [true, active.length, 0])
+    const summaries = await lookup({ action: 'recall', query: '全量复核摘要' })
+    assert.deepEqual(summaries.entries.map(row => row.text), [text])
+  }
+  await reviewAll('全量复核摘要初版')
+  assert.equal((await lookup({ action: 'recall', query: '保留方案摘要' })).total, 0)
+  await reviewAll('全量复核摘要新版')
+  assert.equal((await pending()).total, 0)
   const afterAutomatic = auxiliary.length
   await send('unload assisted job')
   assert.equal((await call('unload-pending')).isError, false)

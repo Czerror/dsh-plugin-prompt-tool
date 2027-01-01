@@ -7,6 +7,7 @@ export const recorded = z.object({
 }).strict()
 const publication = z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/), version: z.string(), refs: z.array(z.string()),
+  archived: z.literal(true).optional(),
 }).strict()
 export const assessment = z.object({
   decision: z.enum(['adopt', 'candidate']), reason: z.string().trim().min(1).max(2048).optional(),
