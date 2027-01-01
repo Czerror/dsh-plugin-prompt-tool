@@ -125,17 +125,18 @@ test('协调器接收最外层指令策略和自定义 ID，独立动作释放�
   assert.ok(warnings.some(message => message.includes('maxPerTurn')))
 })
 
-test('指令策略按本步已封存的工具选择分支，无法核实时保留原导语', async t => {
+test('指令策略按本步已封存的工具选择分支，无法核实时保留原导语，跨模块按序拼接', async t => {
   const { ctx, agent, runtime } = await startRuleAgent(t)
-  installPreStepCoordinator(ctx)
+  const coordinator = installPreStepCoordinator(ctx)
   ctx.tools.register({
     name: 'sample', description: 'sample', parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'number' }, render: () => [] }, execute: async () => 1,
   })
-  const messages = [{
+  const instructions = intro => [{
     role: 'user', source: { kind: 'agent-instructions', changes: [{ action: 'set', path: 'AGENTS.md' }] },
-    content: [{ type: 'text', text: '<system-reminder>\nORIGINAL\n\nInstructions from: AGENTS.md\n\nBODY\n</system-reminder>' }],
+    content: [{ type: 'text', text: `<system-reminder>\n${intro}\n\nInstructions from: AGENTS.md\n\nBODY\n</system-reminder>` }],
   }]
+  const messages = instructions('ORIGINAL')
   const run = async deny => {
     const modelSelection = { model: 'selected-flash', provider: 'local' }
     runtime.replace([{ moduleId: 'policy', rules: compileRules([
@@ -149,6 +150,18 @@ test('指令策略按本步已封存的工具选择分支，无法核实时保�
     return result.messages[0].content[0].text.split('\n')[1]
   }
   assert.deepEqual([await run([]), await run(['sample']), await run()], ['VISIBLE', 'HIDDEN', 'ORIGINAL'])
+
+  const policy = (moduleId, channelOrder, intro) => ({ moduleId, rules: compileRules([
+    { id: 'message', then: [{ id: 'intro', kind: 'instruction-policy', channelOrder, intro }] },
+  ]) })
+  const last = policy('a', 20, 'LAST')
+  runtime.replace([last, policy('b', 10, 'FIRST\n\nMORE')])
+  const result = await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages }, () => ({ kind: 'enter', messages }))
+  const expected = instructions('FIRST\n\nMORE\nLAST')
+  assert.deepEqual(result.messages, expected)
+  assert.deepEqual(coordinator.filterInstructions(agent, result.messages), expected)
+  runtime.replace([last])
+  assert.deepEqual(coordinator.filterInstructions(agent, messages), instructions('LAST'))
 })
 
 test('装配动作每轮共享一次工具描述与章节修改额度，旧工具限制持续生效', async t => {

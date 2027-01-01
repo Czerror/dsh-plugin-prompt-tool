@@ -6,6 +6,7 @@ import { PROMOTE_EVENTS, createWarnOnce } from '../engine/shared.ts'
 import { runPreStepBatch, confirmDelivered } from '../engine/executor.ts'
 import type { ComposedPreStepSources, PreStepPromotion, PreStepSource } from '../engine/pre-step-source.ts'
 import { composePreStepSources } from '../engine/pre-step-source.ts'
+import { compareConfigSequence } from '../engine/order.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../engine/service-names.ts'
 import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy, resolveInstructionPolicy } from '../host/instructions-policy.ts'
 import { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } from './official-instruction-filter.ts'
@@ -110,9 +111,10 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       const matches = new Map<object, boolean>()
       let frame: ReturnType<typeof ruleFrame> | undefined
       const result = new Map<string, Set<string>>()
-      let intro: string | undefined
-      for (const entry of composed.ruleActions) {
-        if (entry.kind !== 'instruction-policy' || !isRecord(entry.action)) continue
+      const intros: string[] = []
+      const policies = composed.ruleActions.filter(entry => entry.kind === 'instruction-policy')
+      for (const entry of policies.sort(compareConfigSequence)) {
+        if (!isRecord(entry.action)) continue
         frame ??= ruleFrame('agent/pre-step', [{ ...payload, agent, messages }], warnOnce, ctx, report)
         let matched = false
         try { matched = actionMatches(entry, frame) }
@@ -123,7 +125,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
         }
         matches.set(entry, matched)
         if (!matched) continue
-        if (intro === undefined && typeof entry.action.intro === 'string') intro = entry.action.intro
+        if (typeof entry.action.intro === 'string') intros.push(entry.action.intro.trim())
         if (!Array.isArray(entry.action.fileIds)) continue
         const ruleId = typeof entry.rule?.id === 'string' ? entry.rule.id : String(entry.id ?? '')
         for (const fileId of entry.action.fileIds) {
@@ -136,7 +138,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       return {
         matches,
         policy: Object.fromEntries([...result.entries()].map(([fileId, rules]) => [fileId, [...rules]])),
-        ...(intro === undefined ? {} : { intro }),
+        ...(intros.length > 0 && { intro: intros.join('\n') }),
       }
     } catch (error) {
       warnOnce(`${WARN_LABEL}: 当前 Agent 指令策略判定失败，已放行：${String((error as Error)?.message ?? error)}`)

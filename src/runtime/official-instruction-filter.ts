@@ -106,13 +106,13 @@ export function adaptOfficialInstructionIntros(
       return message
     }
     let messageChanged = false
+    const header = `${prefix}${intro.trim()}\n\n`
     const content = parsed.map(item => {
       const { block, text, introEnd } = item!
-      const next = `${prefix}${intro.trim()}\n\n${text.slice(introEnd + 2)}`
-      if (next === text) return block
+      if (text.startsWith(header)) return block
       changed = true
       messageChanged = true
-      return { ...block, text: next }
+      return { ...block, text: header + text.slice(introEnd + 2) }
     })
     return messageChanged ? { ...message, content } : message
   })
