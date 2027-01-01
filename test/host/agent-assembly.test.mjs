@@ -264,6 +264,45 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   assert.deepEqual(states(), ['inherited', 'conflict'])
 })
 
+test('多个模块只装配停用来源中引用的规则和工具，来源更新后同步，最后一处撤回后释放', async t => {
+  const moduleId = 'library'
+  const publish = text => installFixture(moduleId, {
+    id: moduleId, variables: { label: 'source' },
+    capabilities: [{ use: 'plugin.rules' }, { use: 'plugin.unlock-tools' }, { use: 'plugin.custom-tools' }],
+    customTools: [' selected ', 'unselected'].map(id => ({
+      id, description: id, parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
+      execute: { kind: 'fs', action: 'read', path: 'note.md' },
+    })),
+    rules: [fixtureRule({ id: 'note', enabled: false, text, position: 'after-user' }),
+      fixtureRule({ id: 'private', text: 'PRIVATE', position: 'after-user' })],
+  })
+  publish('{{label}}')
+  const enabled = ['consumer-a', 'consumer-b']
+  for (const id of enabled) installFixture(id, { id, resourceRefs: [
+    { kind: 'rule', moduleId, ruleId: 'note' },
+    { kind: 'capability', moduleId, use: 'plugin.unlock-tools' },
+    { kind: 'tool', moduleId, toolId: 'selected' },
+  ] })
+  const { root, runtime, makeAgent, inject } = await liveAssembly(t, () => enabled)
+  const agent = await makeAgent('consumer')
+  const check = async (...texts) => {
+    const { messages } = await inject(agent)
+    assert.deepEqual(messages.flatMap(message => message.content.map(block => block.text)), ['USER', ...texts])
+    for (const name of ['unlock_tools', 'selected']) assert.equal(!!root.tools.get(name, agent), texts.length > 0, name)
+    assert.equal(root.tools.get('unselected', agent), undefined)
+  }
+  await check('source')
+  enabled.pop()
+  await runtime.refresh()
+  await check('source')
+  publish('updated')
+  await runtime.refresh(moduleId)
+  await check('updated')
+  enabled.pop()
+  await runtime.refresh()
+  await check()
+})
+
 test('工具根撤回时普通自定义工具与插件工具暂停生效，重选后恢复', async t => {
   const id = 'tool-root-availability'
   installFixture(id, { id, capabilities: [{ use: 'plugin.unlock-tools' }, { use: 'plugin.custom-tools' }], customTools: [{

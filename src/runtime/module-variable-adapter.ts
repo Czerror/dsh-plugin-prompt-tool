@@ -1,4 +1,4 @@
-import { readModuleVariables, editModuleVariables } from '../host/module-variables.ts'
+import { readModuleVariables, readLocalModuleVariables, editModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariablesEdit } from '../host/module-variables.ts'
 import type { ModuleVariableRevisions } from '../shared/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
@@ -43,6 +43,13 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
         const dir = assertModuleSnapshotSource(moduleRoot, id)
         const currentState = readModuleVariables(dir)
         if (!currentState.enabled || state.variableGroup !== currentState.variableGroup) throw new ModuleWriteError('变量求值已关闭或共享组已变化')
+        if (state.moduleRefs?.size !== currentState.moduleRefs?.size) throw new ModuleWriteError('变量引用已变化')
+        if (state.moduleRefs) for (const [name, ref] of state.moduleRefs) {
+          const active = currentState.moduleRefs?.get(name)
+          if (active?.moduleId !== ref.moduleId || active.key !== ref.key || !!active.revision !== !!ref.revision) {
+            throw new ModuleWriteError(`变量引用已变化：${name}`)
+          }
+        }
         if (owner && sessionId !== undefined && (options.sessionVariables?.() !== owner || sessionOf(current) !== sessionId)) throw new ModuleWriteError('会话变量来源或身份已变化')
       }
       if (!state.enabled || !owner || sessionId === undefined) return { ...state, assertCurrent }
@@ -52,7 +59,7 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
     },
     readRuntime: (id: string, key: string, context: VariableEvaluationContext = {}) => {
       sessionOf(context)
-      if (!readModuleVariables(join(moduleRoot, id)).enabled) return undefined
+      if (!readLocalModuleVariables(join(moduleRoot, id)).enabled) return undefined
       return options.runtimeValue?.(id, key, context.agent as Agent, context.signal)
     },
     commit: (id: string, request: VariableEdit, context: VariableEvaluationContext = {}) => {
@@ -68,7 +75,7 @@ export function createModuleVariableAdapter(moduleRoot: string, options: Variabl
           signal: context.signal,
           assertAuthorized: () => {
             if (ownerOf() !== owner || sessionOf(context) !== sessionId || directory(id) !== dir) throw new ModuleWriteError('会话变量来源或身份已变化')
-            if (!readModuleVariables(dir).enabled) throw new ModuleWriteError('变量求值已关闭')
+            if (!readLocalModuleVariables(dir).enabled) throw new ModuleWriteError('变量求值已关闭')
           },
         }).then(({ persisted }) => ({ persisted }))
       }

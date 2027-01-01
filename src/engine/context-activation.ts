@@ -184,7 +184,8 @@ export function selectContextActivation(configs: readonly PromptConfig[], sessio
       for (const key of activation.scanVariables ?? []) {
         const variables = variablesOf(config)
         const literal = Object.hasOwn(variables.sessionVariables ?? {}, key)
-        const value = literal ? variables.sessionVariables![key] : Object.hasOwn(variables.module, key) ? variables.module[key] : Object.hasOwn(variables.global, key) ? variables.global[key] : undefined
+          const value = literal ? variables.sessionVariables![key] : Object.hasOwn(variables.module, key) || variables.moduleRefs?.has(key)
+            ? variables.module[key] : Object.hasOwn(variables.global, key) ? variables.global[key] : undefined
         if (depth > 0 && typeof value === 'string') parts.push(literal ? value : render(value, `scan:${key}`))
       }
       if (pass > 0 && depth > 0 && config.contextActivationRecursive === true) parts.push(...recursiveText)

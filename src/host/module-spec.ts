@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
 import { freezeDefinition } from '../engine/registry/definitions.ts'
 import type { CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import type { ResourceRef } from '../shared/resource-refs.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { enableTablePath, enabledModuleIds, readGlobalLayerSettingsSafe } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
@@ -21,6 +22,7 @@ export interface ModuleSpec {
   content?: { presetText?: string; agentsText?: string }
   modules?: string[]
   capabilities?: CapabilityDeclaration[]
+  resourceRefs?: ResourceRef[]
   ruleRevisions?: Record<string, string>
   composition?: string
   params?: Record<string, unknown>
@@ -50,6 +52,7 @@ function withGlobalParams(spec: ModuleSpec, dir: string, { source, params }: Mod
 
 function moduleSpec(dir: string, source: Record<string, unknown>): ModuleSpec {
   const spec = { ...structuredClone(source), id: source.id ?? basename(dir) } as ModuleSpec
+  if (spec.resourceRefs !== undefined && !spec.modules && !spec.capabilities) spec.capabilities = []
   if (spec.layerSettings !== undefined || spec.params !== undefined) spec.params = readModuleLayerSettings(spec)
   return spec
 }

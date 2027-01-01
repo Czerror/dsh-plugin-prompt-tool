@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { join, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import type { YAMLMap } from 'yaml'
-import { isModuleId, suffixedModuleId } from '../shared/module-ids.ts'
+import { CUSTOM_MODULE_TEMPLATE_ID, isModuleId, PERSONAL_MODULE_ID, suffixedModuleId } from '../shared/module-ids.ts'
+import type { ResourceRef } from '../shared/resource-refs.ts'
 import { assertModuleDirectory, assertModuleId, createModuleStage, listModuleDirectoryPaths, moduleDirectoryIdentity, modulePathExists } from './module-install.ts'
 import { buildModuleCandidate, finalizeModuleCandidate } from './write-module.ts'
 import { installModuleDirectory, leftoverStageWarning, recoverModuleInstallations, type ModuleInstallOutcome } from './module-install-transaction.ts'
@@ -13,27 +14,18 @@ import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
+import { enabledRuleAudiences } from './module-capability-compat.ts'
 import { assertModuleDefinitionCurrent, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
 import { parseDefinition, projectSource, readDefinitionText } from './module-snapshot.ts'
-import { failureReason, revisionOf, withModuleLock } from './module-write.ts'
+import { failureReason, revisionOf, rulesConflict, withModuleLock } from './module-write.ts'
 import { MODULE_DEFINITION_FILE, RULES_DIR } from './paths.ts'
 import type { ModuleSummary } from '../shared/bridge-contract.ts'
 
-const BLANK_MODULE_TEMPLATE: Record<string, unknown> = {
-  id: 'blank',
-  name: '默认模块',
-  version: '1.0.0',
-  engineCompat: '>=0.4.2',
-  description: '空白模块，可添加规则和能力。',
-  meta: { source: 'manual' },
-  capabilities: [{ use: 'plugin.rules' }],
-  order: 9,
-}
-
-function blankModuleDefinition(targetId: string): Document<YAMLMap> {
-  const doc = new Document<YAMLMap>(structuredClone(BLANK_MODULE_TEMPLATE))
-  doc.set('id', targetId)
-  return doc
+function customModuleDefinition(id: string, name = '自定义模块'): Document<YAMLMap> {
+  return new Document<YAMLMap>({
+    id, name, version: '1.0.0', engineCompat: '>=0.4.2',
+    meta: { source: 'manual' }, capabilities: [{ use: 'plugin.rules' }], order: 9,
+  })
 }
 
 export function readModuleView(directory: string, deployment: ModuleDeployment) {
@@ -60,6 +52,8 @@ export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployme
         ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
         ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
         facts: moduleFactsView(facts),
+        ...(!enabledRuleAudiences(spec).size ? { ruleEngineDisabled: true } : {}),
+        ...(spec.resourceRefs?.length ? { resourceRefCount: spec.resourceRefs.length } : {}),
         ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
         declares: declaredKeys,
       }
@@ -179,19 +173,35 @@ function nextModuleDirId(id: string, root: string, autoSuffix: boolean): { ok: t
 }
 
 function requireInstalled(result: ModuleInstallOutcome, conflictMessage: string, warn?: (message: string) => void): void {
-  if (result.state === 'conflict') throw new Error(conflictMessage)
+  if (result.state === 'conflict') throw rulesConflict(conflictMessage)
   if (result.state === 'recovery-required') throw new Error(`模块安装失败且恢复失败；原目录保留在 ${result.backupPath}`)
   if (result.leftoverStage !== undefined) warn?.(leftoverStageWarning(result.leftoverStage))
 }
 
-function writeBlankModule(root: string, targetId: string, warn?: (message: string) => void): void {
+function installDefinition(root: string, targetId: string, doc: Document<YAMLMap>, warn?: (message: string) => void): void {
   const result = installModuleDirectory({
     root,
     id: targetId,
     expectedVersion: null,
-    build: (candidate) => finalizeModuleCandidate(candidate, targetId, blankModuleDefinition(targetId), undefined, { validate: false }),
+    build: (candidate) => finalizeModuleCandidate(candidate, targetId, doc),
   })
   requireInstalled(result, `目标模块已存在：${targetId}`, warn)
+}
+
+export function installPersonalRule(rule: unknown, warn?: (message: string) => void): void {
+  const doc = customModuleDefinition(PERSONAL_MODULE_ID, '我的规则')
+  doc.set('rules', [rule])
+  installDefinition(userModulesDir(), PERSONAL_MODULE_ID, doc, warn)
+}
+
+export function installComposedModule(name: string, refs: ResourceRef[], warn?: (message: string) => void): string {
+  const root = userModulesDir()
+  const allocated = nextModuleDirId('collection', root, true)
+  if (!allocated.ok) throw rulesConflict(allocated.message)
+  const doc = customModuleDefinition(allocated.id, name)
+  doc.set('resourceRefs', refs)
+  installDefinition(root, allocated.id, doc, warn)
+  return allocated.id
 }
 function copyModuleDirectory(source: string, root: string, targetId: string, warn?: (message: string) => void): void {
   const result = installModuleDirectory({
@@ -206,15 +216,15 @@ function copyModuleDirectory(source: string, root: string, targetId: string, war
 export function cloneBuiltinModule(id: string, autoSuffix = false, moduleRoot = userModulesDir(), warn?: (message: string) => void): { ok: true; id: string } | { ok: false; message: string } {
   try {
     assertModuleId(id)
-    const blank = id === BLANK_MODULE_TEMPLATE.id
-    const builtin = blank ? undefined : findModuleDir(packageModulesDir(), id)
-    if (!blank && builtin === undefined) {
+    const custom = id === CUSTOM_MODULE_TEMPLATE_ID
+    const builtin = custom ? undefined : findModuleDir(packageModulesDir(), id)
+    if (!custom && builtin === undefined) {
       return { ok: false, message: `预设 ${id} 不是包内置预设` }
     }
     const allocated = nextModuleDirId(id, moduleRoot, autoSuffix)
     if (!allocated.ok) return allocated
     assertModuleId(allocated.id)
-    if (blank) writeBlankModule(moduleRoot, allocated.id, warn)
+    if (custom) installDefinition(moduleRoot, allocated.id, customModuleDefinition(allocated.id), warn)
     else copyModuleDirectory(builtin!, moduleRoot, allocated.id, warn)
     return { ok: true, id: allocated.id }
   } catch (error) {

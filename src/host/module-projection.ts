@@ -4,6 +4,7 @@ import type { RuleContent, RuleDefinition, RuleRevisions, RuleSettings } from '.
 import { isReservedRuleFileName, RULE_SETTING_KEYS } from '../shared/rules.ts'
 import { nextConfigSequence } from '../shared/module-config-order.ts'
 import { parseCapabilities } from '../shared/capabilities/catalog.ts'
+import { parseResourceRefs } from '../shared/resource-refs.ts'
 import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { failureReason, ModuleWriteError, record, revisionOf } from './module-write.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
@@ -134,6 +135,7 @@ export function projection(source: Record<string, unknown>, directory: string, v
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new ModuleWriteError(`规则 ${id} 的顺序必须是非负安全整数`)
   }
   if (source.variables !== undefined) assertVariableValues(source.variables)
+  if (source.resourceRefs !== undefined) validateResourceRefs(source, basename(directory))
   if (source.variablesEnabled !== undefined && typeof source.variablesEnabled !== 'boolean') throw new ModuleWriteError('variablesEnabled 必须是布尔值')
   if (source.stWorldBookRecursive !== undefined) throw new ModuleWriteError('stWorldBookRecursive 已退役；请重新导入或显式转换为 contextActivationRecursive')
   if (source.contextActivationRecursive !== undefined && typeof source.contextActivationRecursive !== 'boolean') throw new ModuleWriteError('contextActivationRecursive 必须是布尔值')
@@ -162,6 +164,23 @@ export function projection(source: Record<string, unknown>, directory: string, v
     settings[rule.id] = state
   }
   return { contents, settings, variables, variablesEnabled, variableGroup }
+}
+
+export function validateResourceRefs(source: Record<string, unknown>, id: string) {
+  const names = new Set(Object.keys(source.variables ?? {}))
+  try {
+    const refs = parseResourceRefs(source.resourceRefs)
+    for (const ref of refs) {
+      if (ref.moduleId === id) throw new TypeError('模块不能引用自身，请直接使用本模块的资源')
+      if (ref.kind !== 'variable') continue
+      const name = ref.as ?? ref.key
+      if (!isModuleVariableName(name) || !isModuleVariableName(ref.key)) throw new TypeError('变量引用名称无效')
+      if (ref.enabled === false) continue
+      if (names.has(name)) throw new TypeError(`变量 ${name} 重名，请设置引用别名`)
+      names.add(name)
+    }
+    return refs
+  } catch (error) { throw new ModuleWriteError(failureReason(error)) }
 }
 
 export function projectionRevisions({ contents, settings, variables, variablesEnabled, variableGroup }: Projection): RuleRevisions {

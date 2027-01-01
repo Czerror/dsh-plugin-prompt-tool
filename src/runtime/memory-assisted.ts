@@ -7,8 +7,7 @@ import type Llm from '@deepseek-ai/dsh-llm'
 import type { FinishReason, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import type { AssistedLimits } from '../host/memory-assisted-budget.ts'
-import { readModuleVariableMembers } from '../host/module-slices.ts'
-import { editModuleVariables } from '../host/module-variables.ts'
+import { editModuleVariables, resolveModuleVariables } from '../host/module-variables.ts'
 import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readLedgerIndex } from '../host/memory-ledger.ts'
@@ -262,7 +261,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const { agent, moduleId: id, task, inputVariable, outputVariable } = dispatch
     if (!active || running.has(id) || dispatch.signal.aborted || boundary.aborted || ctx.fiber.signal.aborted) return
     const directory = source(id, agent)
-    const snapshot = readModuleVariableMembers(directory)
+    const snapshot = resolveModuleVariables(directory)
     if (!snapshot.variablesEnabled || !Object.hasOwn(snapshot.variables, inputVariable)) return
     const text = snapshot.variables[inputVariable]
     if (!text?.trim()) return
@@ -297,7 +296,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         job.observation.state = 'generating'
         publish(job)
         valid()
-        const current = readModuleVariableMembers(directory).revisions
+        const current = resolveModuleVariables(directory).revisions
         const { variables: module, settings } = snapshot.revisions
         if (current.variables !== module || current.settings !== settings) {
           job.description = '模块变量或设置已变化，未发送。'

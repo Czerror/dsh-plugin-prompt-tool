@@ -32,5 +32,3 @@ export const writableModuleTargets = (modules: readonly ModuleSummary[] | undefi
 
 export const isWritableTarget = (modules: readonly ModuleSummary[] | undefined, moduleId: string): boolean =>
   (modules ?? []).some((module) => module.id === moduleId && isWritableTargetModule(module))
-
-export const BLANK_MODULE_TEMPLATE = 'blank'

@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
-import { editModuleVariables, readModuleVariables } from '../host/module-variables.ts'
+import { editModuleVariables, readLocalModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { ModuleVariableRevisions, ModuleVariablesResult } from '../host/module-variables.ts'
 import { assertVariableValues } from '../host/module-slices.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
@@ -91,7 +91,7 @@ export async function runVariables(
     const assertAuthorized = () => {
       exec.signal.throwIfAborted()
       if (sessions?.() !== owner || exec.agent?.session.id !== sessionId || host.target(exec, args.moduleId).dir !== target.dir) throw new ModuleWriteError('会话变量来源或身份已变化')
-      if (!readModuleVariables(target.dir).enabled) throw new ModuleWriteError('变量求值已关闭')
+      if (!readLocalModuleVariables(target.dir).enabled) throw new ModuleWriteError('变量求值已关闭')
     }
     session = writing ? await owner.edit(target.dir, sessionId, {
       changes: changes(), expectedRevision: expectedRevision!, expectedDependencies,
@@ -108,7 +108,7 @@ export async function runVariables(
   const source = (key: string): 'session' | 'module' | 'global' | null =>
     session && Object.hasOwn(session.variables, key) ? 'session'
       : args.scope !== 'global' && Object.hasOwn(state.module, key) ? 'module'
-        : Object.hasOwn(state.global, key) ? 'global' : null
+        : Object.hasOwn(effective, key) && Object.hasOwn(state.global, key) ? 'global' : null
   return {
     moduleId: target.id, scope: args.scope, enabled: state.enabled,
     revisions: session ? { ...state.revisions, session: session.revision } : state.revisions,

@@ -1,4 +1,5 @@
 import { basename, dirname } from 'node:path'
+import { assertEditableComposition } from './module-composition.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { compileRulePlan, ruleCrossValidation, type RulePlan } from '../engine/rule-spec.ts'
 import type { RuleEdit, RuleRevisions } from '../shared/rules.ts'
@@ -31,7 +32,7 @@ export function tryEditModuleRuleContent(directory: string, edit: RuleEdit, expe
   const dir = canonicalDirectory(directory)
   return withModuleLock(dirname(dir), basename(dir), () => {
     const { source, settings } = readNamedModuleMeta(dir, true)
-    if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+    assertEditableComposition(source)
     if (!settings) return undefined
     const state = settings.rules.get(id)
     if (!state) throw conflict(id)

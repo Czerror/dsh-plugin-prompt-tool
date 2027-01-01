@@ -89,7 +89,7 @@ function validateCharacterRules(spec: ModuleSpec): void {
 }
 
 function validateCharacterSpec(spec: ModuleSpec): void {
-  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities'] as const) {
+  for (const field of ['composition', 'customTools', 'content', 'moduleConfigs', 'capabilities', 'resourceRefs'] as const) {
     const value = spec[field]
     if (value !== undefined && !(Array.isArray(value) && value.length === 0) && !(isRecord(value) && Object.keys(value).length === 0)) {
       throw new Error(`角色片段不支持 ${field}；请从预设页导入完整预设`)
@@ -106,7 +106,7 @@ type PreparedImport = {
 
 function classify(raw: unknown): ImportKind {
   if (!isRecord(raw)) throw new Error('内容必须是已知格式的对象，不能是 null 或数组')
-  const native = ['modules', 'capabilities', 'rules', 'promptConfigs', 'layerSettings', 'params', 'engineCompat', 'composition', 'content'].some(key => key in raw)
+  const native = ['modules', 'capabilities', 'resourceRefs', 'rules', 'promptConfigs', 'layerSettings', 'params', 'engineCompat', 'composition', 'content'].some(key => key in raw)
     || (typeof raw.id === 'string' && typeof raw.name === 'string')
   const prompts = 'prompts' in raw
   const data = isRecord(raw.data) ? raw.data : raw
@@ -158,7 +158,7 @@ export function prepareImport(files: PackageFile[], choices: Pick<ImportChoices,
       const raw: unknown = doc.toJS({ maxAliasCount: 100 })
       let kind = classify(raw)
       if (kind === 'native-preset' && isRecord(raw)) {
-        const fragment = Array.isArray(raw.rules) && !['version', 'engineCompat', 'modules', 'capabilities', 'composition', 'customTools', 'content'].some(key => key in raw)
+        const fragment = Array.isArray(raw.rules) && !['version', 'engineCompat', 'modules', 'capabilities', 'resourceRefs', 'composition', 'customTools', 'content'].some(key => key in raw)
         if (fragment && named.length === 0 && choices.sourceKind === undefined) {
           let selfContained = false
           try { validateCharacterSpec(raw as unknown as ModuleSpec); selfContained = true } catch {}

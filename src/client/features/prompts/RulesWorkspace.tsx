@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import type { RuleDefinition } from '../../../shared/rules.ts'
 import type { InjectionPoint } from '../../../shared/capabilities/module-configuration.ts'
 import { configIdentityKey } from '../../../shared/module-config-order.ts'
+import { PERSONAL_MODULE_ID } from '../../../shared/module-ids.ts'
 import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import { filterRuleRows, orderRuleRows, ruleModuleSettings, ruleModules, ruleRows } from '../../data/rule-list.ts'
@@ -20,6 +21,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.tsx'
 import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { ModulePickerCards } from '../modules/ModuleSwitcher.tsx'
+import { ResourceDialog } from '../modules/ResourceDialog.tsx'
 import type { ConfigPageBrowse, WorkspaceSidebar } from '../../app/workspace/workspace-browse-state.ts'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconClearFilterOutlineRegular, IconCloseFillRegular,
@@ -33,7 +35,7 @@ import { RuleCard, RuleRetryActions } from './RuleCard.tsx'
 import { RuleBatchMenu } from './RuleBatchMenu.tsx'
 import { RuleList } from './RuleList.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
-import { useTemplateCreate } from './useTemplatePicker.tsx'
+import { useRuleCreate } from './useTemplatePicker.tsx'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
@@ -48,14 +50,15 @@ function selectedRuleIdentity(expanded: string | undefined): [string, string] | 
   }
 }
 
-function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
+function ModuleBrowser({ store, t, open, scope, onBrowse, onManageRefs, feedback }: {
   store: RulesWorkspaceProps['store']; t: PromptToolTranslate; open: boolean; scope: string
   onBrowse: (id: string, ruleKey?: string) => void; feedback: ReactNode
+  onManageRefs: (moduleId: string) => void
 }): ReactNode {
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
-  return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse}
+  return <ModulePickerCards store={store} t={t} open={open} query={query} scope={scope} onBrowse={onBrowse} onManageRefs={onManageRefs}
     feedback={feedback} search={<div>
       <SearchInput inline ref={search} aria-label={t('rules.moduleSearch')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
@@ -113,6 +116,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   const modules = useMemo(() => ruleModules(store.meta.modules), [store.meta.modules])
   const { moduleNames, enabledIds, enabledModules, enabledModuleKey, writableIds } = modules
   const moduleFilter = requestedModule !== undefined && moduleNames.has(requestedModule) ? requestedModule : undefined
+  const refCount = moduleFilter && store.meta.modules?.find(module => module.id === moduleFilter)?.resourceRefCount
+  const [refsTarget, setRefsTarget] = useState<string>()
   const selection = useMemo(() => selectedRuleIdentity(expanded), [expanded])
   const editingModule = !moduleFilter && !allModules ? selection?.[0] : undefined
   const pinnedModule = editingModule !== undefined && !enabledIds.has(editingModule) && editingModule !== diagnosticTarget?.moduleId ? editingModule : undefined
@@ -239,10 +244,32 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const id = availableRuleId(rule.id + '-copy', draft.entries.filter(entry => !entry.deleted).map(entry => entry.value.id))
     select(configIdentityKey({ moduleId, configId: editor.add(copyDisabledRule(rule, id)) }))
   }
-  const create = useTemplateCreate({
+  const defaultTarget = moduleFilter && writableIds.has(moduleFilter) ? moduleFilter : PERSONAL_MODULE_ID
+  const targets = useMemo(() => {
+    const choices = modules.targets.map(({ id, enabled, ruleEngineDisabled }) =>
+      ({ id, name: moduleNames.get(id), enabled: enabled === true, ruleEngineDisabled }))
+    return [
+      ...choices.filter(item => item.id === defaultTarget),
+      ...moduleNames.has(PERSONAL_MODULE_ID) ? [] : [{ id: PERSONAL_MODULE_ID, name: t('rules.create.personal') }],
+      ...choices.filter(item => item.id !== defaultTarget),
+    ]
+  }, [modules, moduleNames, defaultTarget, t])
+  const create = useRuleCreate({
     store,
     t,
-    targets: modules.targets,
+    targets, defaultTarget,
+    onStart: () => {
+      saveSelected.current?.()
+      closeRightEditor()
+      browse.diagnosticTarget = undefined
+      browse.diagnosticReturn = undefined
+      setSidebar('hidden')
+      focus.current = 'detail'
+    },
+    onCancel: () => {
+      focus.current = 'create'
+      setSidebar('rules')
+    },
     onCreated: (moduleId, configKey) => {
       if (browse.moduleFilter || !enabledIds.has(moduleId)) browse.moduleFilter = moduleId
       browse.diagnosticTarget = undefined
@@ -288,16 +315,17 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const fileInspector = activeFile && <InstructionFileInspector key={activeFileId} store={store} t={t} config={activeFile}
     leaveSave={saveInstruction} renderInstructionSettings={props.renderInstructionSettings} onClose={closeInstruction} />
-  const selected = expanded === undefined ? undefined : rows.get(expanded)
+  const selected = create.pending ? { ...create.pending, key: 'new-rule', entry: create.pending.draft.entries[0]! }
+    : expanded === undefined ? undefined : rows.get(expanded)
   const selectedSources = selected && ruleNames.get(selected.entry.value.name || selected.entry.value.id)
   useEffect(() => {
-    if (moduleNavigation === undefined && expanded === undefined && entries[0] && (order.snapshot || order.error)) select(entries[0].key)
+    if (!create.pending && moduleNavigation === undefined && expanded === undefined && entries[0] && (order.snapshot || order.error)) select(entries[0].key)
   })
   const list = useRef<HTMLUListElement>(null)
   const selectedButton = useRef<HTMLButtonElement>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
-  const focus = useRef<'list' | 'detail' | 'action' | 'row'>(undefined)
+  const focus = useRef<'list' | 'detail' | 'action' | 'row' | 'create'>(undefined)
   const saveSelected = useRef<() => void>(undefined)
   const scrollRestored = useRef(false)
   const openRule = (key: string): void => {
@@ -318,12 +346,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     browse.publish()
   }
   const filtered = !!query || view !== 'all'
-  const outOfScope = selected && !visibleRows.includes(selected)
+  const outOfScope = selected && !create.pending && !visibleRows.some(row => row.key === selected.key)
   const loaded = owners.every(owner => owner.draft.loaded)
   const empty = loaded && !entries.length && !moduleSettings.length
   const noActive = !allModules && !moduleFilter && !enabledModules.length
   const showReturn = outOfScope && (!empty || created.current === selected.key)
-  const offerTemplate = empty && !filtered && !noActive && !showReturn
   const enteringModule = useRef<string>(undefined)
   useLayoutEffect(() => {
     if (!loaded || !moduleFilter || enteringModule.current !== moduleFilter) return
@@ -364,9 +391,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         return
       }
       selectedButton.current?.scrollIntoView({ block: 'nearest' })
-      const selector = focus.current === 'action' ? '[data-node-inspector] [role=heading]' : '[data-rule-id] [data-rule-drawer-trigger]'
+      const selector = create.pending ? '[data-new-rule-name]' : focus.current === 'action' ? '[data-node-inspector] [role=heading]' : '[data-rule-id] [data-rule-drawer-trigger]'
       const target = workspace.current?.querySelector<HTMLElement>(selector)
       ;(target?.getClientRects().length ? target : detailHeading.current).focus({ preventScroll: true })
+      focus.current = undefined
+    } else if (focus.current === 'create') {
+      workspace.current?.querySelector<HTMLElement>('[data-create-rule] button')?.focus({ preventScroll: true })
       focus.current = undefined
     } else if (!discard && (focus.current === 'list' || focus.current === 'row')) {
       const row = focus.current === 'row' && selectedButton.current
@@ -505,13 +535,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
       }}>
     <div ref={nav} className={css.moduleScope} data-canvas-obstacle="top" data-hint-below role="group" aria-label={t('rules.sidebar')}>
       <HintTooltip label={enableFeedback ? `${t('rules.sidebarModules')} · ${t('rules.moduleFeedback')}` : t('rules.sidebarModules')}>
-        <button type="button" aria-label={t('rules.sidebarModules')} aria-description={enableFeedback ? t('rules.moduleFeedback') : undefined}
+        <button type="button" disabled={!!create.pending} aria-label={t('rules.sidebarModules')} aria-description={enableFeedback ? t('rules.moduleFeedback') : undefined}
           aria-pressed={sidebar === 'modules'} aria-controls={modulePaneId} onClick={() => setSidebar(sidebar === 'modules' ? 'hidden' : 'modules')}>
           <BlocksIcon />{enableFeedback && <span className={css.modulePickerIndicator} aria-hidden="true">!</span>}
         </button>
       </HintTooltip>
       <HintTooltip label={t('rules.sidebarRules')}>
-        <button type="button" aria-label={t('rules.sidebarRules')} aria-pressed={showList} aria-controls={listPaneId}
+        <button type="button" disabled={!!create.pending} aria-label={t('rules.sidebarRules')} aria-pressed={showList} aria-controls={listPaneId}
           onClick={event => {
             if (showList) { event.stopPropagation(); closeList(false) }
             else openList()
@@ -527,7 +557,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           onClick={event => { event.stopPropagation(); setSidebar('hidden') }}><PanelLeftCloseIcon /></button>
       </HintTooltip>
       <HintTooltip label={diagnosticsLabel}>
-        <button type="button" aria-label={diagnosticsLabel} aria-pressed={sidebar === 'diagnostics'} aria-controls={diagnosticPaneId} onClick={() => {
+        <button type="button" disabled={!!create.pending} aria-label={diagnosticsLabel} aria-pressed={sidebar === 'diagnostics'} aria-controls={diagnosticPaneId} onClick={() => {
           if (diagnosticTarget && props.onReturnToDiagnostics) {
             saveSelected.current?.()
             closeRightEditor()
@@ -538,7 +568,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>
     <aside id={modulePaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={sidebar !== 'modules'} aria-label={t('rules.sidebarModules')}>
       <ModuleBrowser store={store} t={t} open={sidebar === 'modules'} scope={moduleFilter ? `module:${moduleFilter}` : allModules ? 'all' : 'active'}
-        onBrowse={(id, key) => changeModuleScope(`module:${id}`, key)} feedback={enableFeedback} />
+        onBrowse={(id, key) => changeModuleScope(`module:${id}`, key)} onManageRefs={setRefsTarget} feedback={enableFeedback} />
     </aside>
     <aside id={diagnosticPaneId} className={css.ruleListPane} data-canvas-obstacle="left" hidden={sidebar !== 'diagnostics'} aria-label={t('rules.sidebarDiagnostics')}>
       {sidebar === 'diagnostics' && props.renderDiagnostics?.()}
@@ -562,10 +592,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         </div>}
       </div>
       {!empty && !showReturn && view !== 'all' && <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>}
-      {!offerTemplate && create.toolbar}
       <Button icon aria-label={t('rules.closePanel', { name: t('rules.list') })}
         onClick={event => { event.stopPropagation(); closeList(true) }}><IconCloseFillRegular /></Button>
     </div>
+    <div className={css.ruleCreateActions} data-create-rule>{create.toolbar}</div>
     <div className={css.ruleFilters}>
       <SearchInput aria-label={t('rules.search')} value={browse.filter}
         onChange={event => changeFilter(event.target.value)} onKeyDown={event => {
@@ -586,6 +616,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         <button type="button" aria-label={t('rules.allModules')} aria-pressed={!moduleFilter && allModules} onClick={() => changeModuleScope('all')}>{t('configs.view.all')}</button>
       </div>
     </div>
+    {moduleFilter && !!refCount && <Button variant="outline" aria-haspopup="dialog" disabled={readOnly(moduleFilter)}
+      onClick={() => setRefsTarget(moduleFilter)}>{t('refs.manage')} · {t('refs.count', { count: refCount })}</Button>}
     {showReturn && <div className={css.scopeFeedback}>
       <span>{t('rules.outsideFilter')}</span>
       <Button icon data-action-hint="" aria-label={t(created.current === selected.key ? 'rules.showCreated' : 'rules.returnCurrent')} onClick={() => {
@@ -682,14 +714,14 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           </div>
         </li>
       }} />}
-    {empty && !showReturn && <div className={css.scopeFeedback} data-inactive={noActive || undefined}>
+    {empty && !showReturn && (filtered || !refCount) && <div className={css.scopeFeedback} data-inactive={noActive || undefined}>
       <span>{t(noActive ? 'rules.noActive' : filtered ? 'rules.noMatch' : 'rules.noRules')}</span>
-      {noActive ? <Button variant="primary" onClick={() => {
+      {noActive ? <Button variant="outline" onClick={() => {
         clearFilters()
         changeModuleScope('all')
       }}>{t('rules.viewAll')}</Button>
         : filtered ? <Button icon aria-label={t('rules.clearFilters')} data-action-hint="" onClick={resetFilters}><IconClearFilterOutlineRegular /></Button>
-          : create.toolbar}
+          : null}
     </div>}
     {moduleSettings.length > 0 && <details className={`${css.settingsGroup} ${ui.foldCard}`} open={settingsOpen}>
       <summary aria-disabled={!!activeSettings} onClick={event => {
@@ -726,10 +758,11 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>}
     {selected && <div className={css.ruleDetail}>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>
-      <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
+      <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} moduleId={selected.moduleId}
+        creation={create.creation} disabled={create.creation ? create.creation.saving : readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
-        moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId}
+        moduleName={moduleNames.get(selected.moduleId) ?? (create.pending ? t('rules.create.personal') : selected.moduleId)}
         sameNameInModule={(selectedSources?.get(selected.moduleId) ?? 0) > 1}
         sameNameAcrossModules={(selectedSources?.size ?? 0) > 1}
         moduleEnabled={enabledIds.has(selected.moduleId)}
@@ -744,7 +777,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         diagnostics={props.diagnostics} sessionId={props.sessionId}
         onActivate={() => refreshExclusivePeers(selected.moduleId, selected.entry.value)}
         onRetry={activationTarget => retryRules(selected, activationTarget)}
-        renderSettings={selected.entry.value.layer !== undefined && props.hasLayerSettings?.(selected.entry.value.layer, selected.moduleId) && props.renderLayerSettings ? (rule, module) => props.renderLayerSettings!(rule.layer!, { id: rule.id, layer: rule.layer }, module, create.openToolsForModule) : undefined} />
+        renderSettings={!create.pending && selected.entry.value.layer !== undefined && props.hasLayerSettings?.(selected.entry.value.layer, selected.moduleId) && props.renderLayerSettings ? (rule, module) => props.renderLayerSettings!(rule.layer!, { id: rule.id, layer: rule.layer }, module, create.openToolsForModule) : undefined} />
       {fileInspector}
     </div>}
     {activeSettings && settingsModule && <aside key={configIdentityKey({ moduleId: activeSettings.moduleId, configId: activeSettings.layer })}
@@ -770,6 +803,13 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </aside>}
     </div></HintTooltip>
     {create.dialogs}
+    {refsTarget && <ResourceDialog key={refsTarget} moduleId={refsTarget} t={t} store={store}
+      onSaved={props.diagnostics.invalidate} onClose={() => {
+        setRefsTarget(undefined)
+        if (showList) requestAnimationFrame(() => {
+          if (document.activeElement === document.body) workspaceHeading.current?.focus({ preventScroll: true })
+        })
+      }} />}
     {discard && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('triggers.discard')} cancelLabel={t('triggers.cancel')}
       onCancel={() => setDiscard(undefined)} onConfirm={() => {
         const owner = feedbackOwners.find(owner => owner.moduleId === discard)

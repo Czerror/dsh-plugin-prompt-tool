@@ -10,6 +10,7 @@ import { readConfigOrder } from '../../host/module-config-order.ts'
 import { capabilitiesForAudience, disabledCapability, isCapabilityDisabled, prepareCapabilities, selectCapabilities, type CapabilityRequest, type PreparedCapability } from './prepare-providers.ts'
 
 export interface ModuleSelection {
+  referenceOnly: boolean
   modules: CapabilityRequest[]
   ruleAudiences: Set<RuleAudience>
   ruleStates: ReadonlyMap<string, boolean>
@@ -51,7 +52,7 @@ function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
 
 export async function prepareDefinition(
   moduleDir: string, spec: ModuleSpec,
-  dependOn?: (file: string) => void, previousPlan?: RulePlan,
+  dependOn?: (file: string) => void, previousPlan?: RulePlan, referenceOnly = false,
 ): Promise<PreparedAssembly> {
   const { id: moduleId } = spec
   const params = resolveModuleParams(spec)
@@ -59,7 +60,8 @@ export async function prepareDefinition(
   if (facts.effectiveModules === null) throw new Error(`模块 ${moduleId} 的模块声明无效，无法配装`)
   const declaredRules = spec.rules ?? []
   const warnings: string[] = []
-  const generated = modelRequestRules(params, warnings).filter(rule => {
+  const declarations = referenceOnly ? spec.capabilities : undefined
+  const generated = referenceOnly ? [] : modelRequestRules(params, warnings).filter(rule => {
     const override = declaredRules.find(declared => declared.id === rule.id)
     if (!override) return true
     const state = override.enabled === false ? '已停用' : '已启用'
@@ -80,15 +82,15 @@ export async function prepareDefinition(
       promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
-    selection = selectCapabilities(spec, facts, warnings)
+    selection = selectCapabilities(spec, facts, warnings, declarations)
     const modules = await prepareCapabilities(selection)
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
-    return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
+    return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled, referenceOnly,
       declaresRules: spec.capabilities?.some(row => row.use === 'plugin.rules') === true,
       plan, rules, ruleAudiences, ruleStates, modules, services: requiredServices(modules, rules), warnings }
   } catch (error) {
-    selection ??= selectCapabilities(spec, facts, warnings)
-    throw new ModulePreparationError(error, { modules: selection.requests, ruleAudiences, ruleStates })
+    selection ??= selectCapabilities(spec, facts, warnings, declarations)
+    throw new ModulePreparationError(error, { modules: selection.requests, ruleAudiences, ruleStates, referenceOnly })
   }
 }
 
@@ -173,7 +175,8 @@ export function restrictRecovery(previous: PreparedAssembly, requested: ModuleSe
   const ruleAudiences = new Set(previous.ruleAudiences)
   if (!requested.ruleAudiences.has(audience) && ruleAudiences.delete(audience)) changed = true
   const { ruleStates } = requested
-  const replacingAll = ruleStates.size > 0 && previous.plan.every(rule => !ruleStates.has(rule.id))
+  const replacingAll = !previous.referenceOnly && !requested.referenceOnly && ruleStates.size > 0
+    && previous.plan.every(rule => !ruleStates.has(rule.id))
   const withdrawn = (rule: RulePlan[number]) => rule.id !== DISABLED_TOOLS_RULE && rule.enabled && !replacingAll && !ruleStates.get(rule.id)
   if (!changed && !previous.rules.some(withdrawn)) return previous
   const existing = ruleAudiences.has(audience) ? previous.rules.filter(rule => rule.id !== DISABLED_TOOLS_RULE && !withdrawn(rule)) : []

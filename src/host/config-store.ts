@@ -103,8 +103,7 @@ export async function enableModuleWithOrder(moduleRoot: string, id: string, appe
   assertCrossModuleParticipantPaths(moduleRoot, ids)
   const snapshots = await readWorkbenchDefinitions(ids.map(key => assertModuleDirectory(moduleRoot, key)))
   if (!initial.includes(id)) {
-    const rules = new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot.rules]))
-    assertCrossModuleGroups(moduleRoot, ids, rules)
+    assertCrossModuleGroups(moduleRoot, ids, new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot])))
   }
   if (!isDeepStrictEqual(initial, enabledModuleIds(moduleRoot))) throw rulesConflict('启用模块已变化，请重新读取后启用')
   appendOrder(moduleRoot, id, new Map(snapshots.map((snapshot, index) => [ids[index]!, snapshot])))
