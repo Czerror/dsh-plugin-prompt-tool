@@ -51,7 +51,10 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
 
   const read = async (moduleId?: string): Promise<void> => {
     const entry = moduleId === undefined ? global : entryOf(moduleId)
-    if (moduleId !== undefined && !deps.declares(moduleId)) { entry.loaded = true; return }
+    if (moduleId !== undefined && !deps.declares(moduleId)) {
+      if (!entry.loaded) { entry.loaded = true; deps.changed() }
+      return
+    }
     if (reading.has(entry)) return
     const token = Symbol()
     reading.set(entry, token)

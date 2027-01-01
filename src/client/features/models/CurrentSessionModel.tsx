@@ -1,36 +1,70 @@
 import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { HostApiPort, ModelsPort, NoticePort } from '../../data/store-ports.ts'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { HostApiPort, NoticePort, SessionModels } from '../../data/store-ports.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
-import { buildEffortOptions, buildModelOptions, modelChoiceValue, parseModelChoice } from './model-options.ts'
 import styles from '../../ui/controls.module.css'
 
-export function CurrentSessionModel(props: { store: HostApiPort & ModelsPort & NoticePort; t: PromptToolTranslate }): ReactNode {
-  const { store, t } = props, face = store.api.sessionModel
-  const view = useSyncExternalStore(face.subscribe, face.snapshot)
+interface ModelProps {
+  store: HostApiPort & NoticePort
+  t: PromptToolTranslate
+}
+
+export function CurrentSessionModel({ store, t }: ModelProps): ReactNode {
+  const { sessionId, watchModelDirectory } = store
   const titleId = useId()
-  const [busy, setBusy] = useState(false)
-  const { provider = '', model = '', reasoningEffort = '' } = view.selection ?? store.hostDefaultModel ?? {}
-  useEffect(() => store.ensureModelReasoning(provider, model), [provider, model, store.ensureModelReasoning, store.modelCatalog])
-  const options = buildModelOptions(store.modelCatalog, provider && model ? [{ provider, model }] : [])
-  const efforts = buildEffortOptions(store.modelReasoning[modelChoiceValue(provider, model)], reasoningEffort, t)
-  const select = (selection: Parameters<typeof face.select>[0]): void => {
-    if (!view.selectable || busy || !selection.provider || !selection.model) return
-    setBusy(true)
-    void face.select(selection).then(() => { store.showNotice('ok', t('rules.sessionModelSaved')); void store.load() })
-      .catch((error: unknown) => store.showNotice('error', String(error))).finally(() => setBusy(false))
-  }
+  const [models, setModels] = useState<SessionModels & { sessionId: string }>()
+  useEffect(() => {
+    if (sessionId) return watchModelDirectory(sessionId, value => setModels(value && { sessionId, ...value }))
+  }, [sessionId, watchModelDirectory])
+
   return <section className={styles.moduleEmbedded} aria-labelledby={titleId}>
     <header className={styles.moduleEmbeddedHeader}>
-      <h4 id={titleId} className={styles.moduleEmbeddedTitle}>{[t('rules.sessionModel'), view.sessionId].filter(Boolean).join(' · ')}</h4>
+      <h4 id={titleId} className={styles.moduleEmbeddedTitle}>{[t('rules.sessionModel'), sessionId].filter(Boolean).join(' · ')}</h4>
     </header>
     <div className={styles.moduleEmbeddedBody}>
-      <div className={styles.sessionModelRow}>
-        <MenuSelect compact ariaLabel={t('rules.sessionModel')} placeholder={t('field.default')} value={provider && model ? modelChoiceValue(provider, model) : ''} options={options} disabled={!view.selectable || busy}
-          onOpen={store.loadModels} onChange={value => { const next = parseModelChoice(value); if (next) select(next) }} />
-        <MenuSelect compact ariaLabel={t('rules.reasoningEffort')} placeholder={t('field.default')} value={reasoningEffort} options={efforts} disabled={!view.selectable || busy || !efforts.length}
-          onChange={value => select({ provider, model, ...(value ? { reasoningEffort: value } : {}) })} />
-      </div>
+      {!sessionId ? t('store.noSession') : models?.sessionId === sessionId
+        ? <ModelControls key={sessionId} {...models} store={store} t={t} />
+        : t('app.loading')}
     </div>
   </section>
+}
+
+function ModelControls({ directory, selectable, store, t }: SessionModels & ModelProps): ReactNode {
+  const view = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot)
+  const { provider, model, reasoningEffort = '' } = view.current ?? {}
+  const selected = view.groups.find(group => group.id === provider)?.models.find(item => item.id === model)
+  const options = view.groups.flatMap(group => group.models.map(item => ({
+    value: JSON.stringify([group.id, item.id]), label: item.name, group: group.id,
+    selection: { provider: group.id, model: item.id },
+  })))
+  const route = view.current ? JSON.stringify([provider, model]) : ''
+  if (view.current && !selected) options.push({ value: route, label: view.current.model, group: view.current.provider, selection: view.current })
+  const efforts = selected?.reasoning?.efforts.map(level => ({ value: level.id, label: level.name })) ?? []
+  if (reasoningEffort && !efforts.some(option => option.value === reasoningEffort)) {
+    efforts.push({ value: reasoningEffort, label: t('model.undeclaredEffort', { current: reasoningEffort }) })
+  }
+  if (efforts.length) efforts.unshift({ value: '', label: t('model.defaultEffort') })
+
+  const disabled = !selectable || view.pending !== null || view.status === 'loading'
+  const select = (selection: ModelSelection) => {
+    void directory.select(selection).then(result => {
+      if (result.ok) store.showNotice('ok', t('rules.sessionModelSaved'))
+      else store.showNotice('error', result.error.message)
+    }).catch((error: unknown) => store.showNotice('error', String(error)))
+  }
+  return <div className={styles.sessionModelRow}>
+    <MenuSelect compact ariaLabel={t('rules.sessionModel')} placeholder={t('field.default')} value={route} options={options} disabled={disabled}
+      onOpen={() => {
+        if (view.status === 'error') void directory.load().catch((error: unknown) => store.showNotice('error', String(error)))
+      }}
+      onChange={value => {
+        const option = options.find(item => item.value === value)
+        if (option) select(option.selection)
+      }} />
+    <MenuSelect compact ariaLabel={t('rules.reasoningEffort')} placeholder={t('field.default')} value={reasoningEffort} options={efforts}
+      disabled={disabled || !efforts.length || !view.routable}
+      onChange={value => { if (provider && model) select({ provider, model, ...(value ? { reasoningEffort: value } : {}) }) }} />
+    {view.error && <small role="alert">{view.error}</small>}
+  </div>
 }

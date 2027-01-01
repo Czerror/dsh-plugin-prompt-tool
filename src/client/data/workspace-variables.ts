@@ -96,7 +96,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
     for (const draft of editorDrafts.variables.values()) {
       if (draft === saved || draft.scope === 'global' && variablesDirty(draft)) continue
       if (draft.scope === 'module' && !draft.loading) {
-        if (draft.inherited && saved.baseline) draft.inherited = saved.baseline.variables
+        if (saved.baseline) draft.inherited = saved.baseline.variables
         continue
       }
       if (draft.loading) { draft.latest++; draft.loading = false }
@@ -188,6 +188,13 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
       moduleVariables, openModuleVariables, setModuleVariablesScope, setModuleVariables, setModuleVariableSettings,
       discardModuleVariables: (moduleId: string, scope: ModuleVariableScope) => refreshVariables(moduleId, scope, 'discard'),
       saveModuleVariables, retryModuleVariablesPublication, reloadModuleVariables,
+    },
+    forgetModule(moduleId: string) {
+      variablesScopes.delete(moduleId)
+      const key = `${moduleId}:module`
+      const draft = editorDrafts.variables.get(key)
+      if (draft) draft.latest++
+      editorDrafts.variables.delete(key)
     },
     reconcile(isPresent: (moduleId: string) => boolean) {
       let error: string | undefined

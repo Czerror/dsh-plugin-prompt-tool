@@ -56,11 +56,10 @@ export const isModuleSettingsCard = (card: LayerCard, toolsDeclared: boolean): b
   || card.id === 'variables' && (card.kind === 'asset' || card.kind === 'add')
   || toolsDeclared && card.kind === 'asset' && card.id === 'custom-tools'
 
-function assetCandidates(layer: string, exclude: readonly string[]): string[] {
+function assetCandidates(layer: string): string[] {
   return ENGINE_EDITOR_GROUP_MAP
     .filter((group) => group.displayLayer === layer
       && group.id !== 'subagent-model'
-      && !exclude.includes(group.id)
       && isLayerAsset(group.id))
     .map((group) => group.id)
 }
@@ -69,26 +68,24 @@ export function layerCards(
   modules: readonly ModuleSummary[] | undefined,
   layer: string,
   moduleId: string,
-  exclude: readonly string[] = [],
 ): LayerCard[] {
   const facts = moduleFactsOf(modules, moduleId)
-  const excluded = new Set(exclude)
   const cards: LayerCard[] = []
   for (const group of ENGINE_EDITOR_GROUP_MAP) {
-    if (group.displayLayer !== layer || excluded.has(group.id) || isLayerAsset(group.id)) continue
+    if (group.displayLayer !== layer || isLayerAsset(group.id)) continue
     if (engineGroupParamKeys(group.id).length === 0) continue
     if (moduleCapability(group.id) !== undefined && !isModuleCapabilityDeclared(group.id, facts)) continue
     cards.push({ id: group.id, kind: 'param' })
   }
   const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
   for (const { id, displayLayer } of MODULE_CAPABILITIES) {
-    if (displayLayer !== layer || excluded.has(id)) continue
+    if (displayLayer !== layer) continue
     if (isModuleCapabilityDeclared(id, facts)) {
       const catalog = facts?.declaredCapabilities?.includes(id)
       cards.push({ id, kind: catalog ? 'catalogCapability' : 'capability' })
     } else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }
-  for (const id of assetCandidates(layer, exclude)) {
+  for (const id of assetCandidates(layer)) {
     const sections = LAYER_ASSET_SECTIONS[id]
     const undeclared = sections !== undefined && moduleDeclares(modules, moduleId, ...sections) === false
       && !(id === 'custom-tools' && customToolsSelected(facts))

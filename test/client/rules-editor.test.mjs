@@ -42,10 +42,9 @@ test('编辑已有规则使用运行时默认值，保留未设的计数下限�
 })
 
 const translate = key => PROMPT_TOOL_DICTS.en[key]
-const meta = { predicates: [], composites: ['all', 'any', 'not', 'notAny'], actions: [], waterfallPositions: ['default'] }
 const alpha = { id: 'alpha', enabled: true, group: 'mode', exclusive: true, then: [{ id: 'alpha-text', kind: 'inject-text', config: { id: 'text', text: 'Alpha', layer: 'pre-step', future: { keep: 42 } } }] }
 const beta = { id: 'beta', enabled: false, group: 'mode', then: [{ id: 'beta-text', kind: 'inject-text', config: { id: 'other', text: 'Beta', layer: 'pre-step' } }] }
-const snapshot = (rules = [alpha, beta], revision = 'baseline') => ({ rules: structuredClone(rules), revisions: { rules: Object.fromEntries(rules.map(rule => [rule.id, revision])), settings: revision, variables: revision }, meta })
+const snapshot = (rules = [alpha, beta], revision = 'baseline') => ({ rules: structuredClone(rules), revisions: { rules: Object.fromEntries(rules.map(rule => [rule.id, revision])), settings: revision, variables: revision } })
 function harness(request, enqueue = async (_moduleId, task) => task()) {
   const draft = getRulesDraft(createWorkspaceDrafts(), 'module-a'), calls = []
   let current = true
@@ -131,8 +130,11 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   await save(0, 'after remount')
   assert.equal(draft.definitionRevision, loadModuleDefinition(dir).revision)
 
-  const agent = scopedRuleMeta(draft.meta, 'agent')
-  const processMeta = scopedRuleMeta(draft.meta, 'process')
+  const response = fakeRes()
+  await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.meta)(fakeReq(), response)
+  const { ruleEditor } = JSON.parse(response.body).value.meta
+  const agent = scopedRuleMeta(ruleEditor, 'agent')
+  const processMeta = scopedRuleMeta(ruleEditor, 'process')
   const controls = ['llm/models-updated', 'command/executed', 'tool.call.annotation', 'permission.confirmation.content'].map((capability, index) => {
     assert.ok(!agent.hostControls.some(item => item.capability === capability))
     const { value } = processMeta.hostControls.find(item => item.capability === capability)
@@ -168,7 +170,8 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
 
 test('rules bridge: moving commits the module once, rejects incomplete input and preserves in-flight edits', async () => {
   const branch = { if: { scope: { audience: 'main' } }, then: [alpha.then[0]], else: [beta.then[0]] }
-  const original = { ...alpha, then: [branch, beta.then[0]], else: [alpha.then[0], beta.then[0]] }
+  const middle = { id: 'middle', kind: 'stream-output' }
+  const original = { ...alpha, then: [branch, middle, beta.then[0]], else: [alpha.then[0], beta.then[0]] }
   let finish
   let nextSave
   const definitionRevision = 'd'.repeat(64)
@@ -189,15 +192,15 @@ test('rules bridge: moving commits the module once, rejects incomplete input and
   assert.equal(h.calls.length, 1, 'composition end does not replay movement')
   h.draft.fields.set(path + ':0:then:0:alpha-text:n', { source: '01', text: '01' })
   h.draft.fields.set(entry.key + ':else:0:alpha-text:n', { source: '02', text: '02' })
-  const saving = h.editor.move(entry.key, path, 0, 1)
+  const saving = h.editor.move(entry.key, path, 0, 2)
   await Promise.resolve()
   assert.equal(h.calls.length, 2)
   const sent = h.calls[1]
   assert.equal(sent.moduleId, 'module-a')
   assert.deepEqual(sent.expectedRevisions.rules, { alpha: 'baseline', beta: 'baseline' })
-  assert.deepEqual(sent.edits[0].rule.then, [beta.then[0], branch])
+  assert.deepEqual(sent.edits[0].rule.then, [beta.then[0], middle, branch])
   assert.equal(sent.edits[0].rule.id, original.id, '主子分支仍属于同一条规则')
-  assert.deepEqual(sent.edits[0].rule.then[1].if, { scope: { audience: 'main' } }, '分支受众条件原样保存')
+  assert.deepEqual(sent.edits[0].rule.then[2].if, { scope: { audience: 'main' } }, '分支受众条件原样保存')
   assert.equal(sent.edits[1].rule.name, 'same module')
   assert.equal(h.draft.fields.has(path + ':0:then:0:alpha-text:n'), false)
   assert.equal(h.draft.fields.has(entry.key + ':else:0:alpha-text:n'), true)
@@ -205,7 +208,7 @@ test('rules bridge: moving commits the module once, rejects incomplete input and
   finish({ ok: true, value: { ...snapshot(sent.edits.map(edit => edit.rule), 'saved'), definitionRevision, publicationPending: true, publicationError: 'publish failed' } })
   assert.equal(await saving, false, 'publication failure does not undo a persisted move')
   assert.equal(h.draft.entries[0].value.name, 'typed while saving')
-  assert.deepEqual(h.draft.saved[0].then, [beta.then[0], branch])
+  assert.deepEqual(h.draft.saved[0].then, [beta.then[0], middle, branch])
   assert.equal(h.calls.length, 2, 'one move performs one module write')
   nextSave = () => ({ ok: false, code: 'rules-invalid', message: 'new write rejected' })
   assert.equal(await h.editor.submitRule(entry.key), false)
@@ -330,7 +333,7 @@ test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选�
   const replies = [
     { ok: true, value: snapshot([{ ...winner, enabled: false }, beta]) },
     { ok: true, value: { ...snapshot([winner, beta], 'saved'), persisted: true, activationPending: winner.id, publicationPending: true } },
-    { ok: true, value: { rule: renamed, meta, persisted: true, ruleRevision: revision, definitionRevision: revision,
+    { ok: true, value: { rule: renamed, persisted: true, ruleRevision: revision, definitionRevision: revision,
       settingsRevision: revision, variablesRevision: revision } },
     { ok: true, value: snapshot([winner, renamed], revision) },
     { ok: false, code: 'rules-invalid' },
@@ -351,7 +354,8 @@ test('互斥选择部分落盘后，另一条规则的紧凑保存保留补选�
   editor.patch(other.key, { ...renamed, name: 'local' })
   draft.fields.set(other.key + ':id', { source: beta.id, text: '', error: 'blank' })
   editor.setComposing(other.key, true)
-  assert.equal(await editor.submit({ target: new Set([target.key]) }), false, '批量提交仍须通过字段校验')
+  assert.equal(await editor.submit({ target: new Set([target.key]) }), false, '批量提交不隐式补选赢家')
+  assert.equal(await editor.submit({ target: new Set([other.key]) }), false, '批量提交仍须通过目标字段校验')
   assert.ok(await editor.retry())
   assert.deepEqual(calls[3], { moduleId: 'module-a', expectedRevisions: { settings: revision, rules: {} }, edits: [], activateRuleId: winner.id })
   assert.equal(draft.activationPending, undefined)
@@ -569,7 +573,7 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   const request = ({ edits, expectedRevisions }) => {
     try {
       const saved = edits ? editModuleRules(dir, { edits, expectedRevisions }) : readModuleRules(dir)
-      return { ok: true, value: { ...saved, meta: getRuleEditorMeta() } }
+      return { ok: true, value: saved }
     } catch (error) {
       if (error.code !== 'rules-conflict') throw error
       return { ok: false, code: error.code, message: error.message }
@@ -580,7 +584,9 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   const [first, second, other] = draft.entries
   const owners = [{ moduleId: 'module-a', draft, editor }]
   const visible = new Map([['module-a', new Set([first.key, second.key])]])
+  draft.fields.set(other.key + ':full', { source: '{}', text: '{', error: 'unfinished' })
   const plan = planRuleBatch(owners, visible, [{ id: 'module-a', enabled: true, facts: { editable: true } }])
+  assert.deepEqual(plan.disable, visible)
   const rename = name => editModuleRules(dir, { expectedRevisions: readModuleRules(dir).revisions,
     edits: [{ previousId: original.id, rule: name ? { ...original, name } : original }] })
   rename('concurrent')
@@ -609,6 +615,7 @@ test('批量写入遇到版本冲突，重读确认后仅重试原目标，保�
   assert.equal(peer.enabled, false)
   assert.equal(untouched.name, undefined)
   assert.equal(draft.entries[2].value.name, 'unsubmitted')
+  assert.equal(draft.fields.get(other.key + ':full').text, '{')
 
   acceptPublication(draft, { persisted: true, publicationError: 'pending' })
   const pending = ruleBatchProgress(receipt, owners)
@@ -639,5 +646,11 @@ test('批量启停只提交可改且状态有变化的筛选项，互斥冲突�
   assert.equal(plan.disable.size, 0)
   assert.equal(planRuleBatch([readonly], selected, modules).disable.size, 0)
   selected.set('a', new Set(['alpha']))
+  a.draft.composing = new Set(['beta'])
   assert.deepEqual(planRuleBatch([a, b], selected, modules).disable, new Map([['a', new Set(['alpha'])]]))
+  a.draft.composing.add('alpha')
+  assert.equal(planRuleBatch([a, b], selected, modules).disable.size, 0)
+  a.draft.composing.clear()
+  a.draft.fields.set('alpha:full', { source: '{}', text: '{', error: 'unfinished' })
+  assert.equal(planRuleBatch([a, b], selected, modules).disable.size, 0)
 })

@@ -114,8 +114,8 @@ function canvasIdentities(rule: RuleDefinition, state: RuleCanvasBrowse['identit
   return { get, paths }
 }
 
-export function executionPointKey(point: RuleExecutionPoint): string {
-  return `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}`
+export function executionPointKey(point: RuleExecutionPoint, action: RuleAction): string {
+  return `${point.channel}\u0000${point.phase}\u0000${point.lifecycle}\u0000${action.waterfallPosition ?? 'default'}`
 }
 
 export function projectRuleCanvas(input: {
@@ -177,7 +177,7 @@ export function projectRuleCanvas(input: {
       if (isActionNode(item)) {
         const point = ruleExecutionPoint(item, rule, meta)
         const execution = point === undefined ? `unknown:${nodePath}`
-          : executionPointKey(point)
+          : executionPointKey(point, item)
         const id = `action:${item.id}`
         const lane = byPoint.get(execution) ?? { point, sequence: [] }
         lane.sequence.push({ id, index }); byPoint.set(execution, lane)
@@ -201,8 +201,10 @@ export function projectRuleCanvas(input: {
       const laneId = `lane:${identity.get(`${path}:${execution}`)}`
       const display = rule.executionScope === 'process' ? t('canvas.processPublication')
         : point?.channel === 'tools/result' || point?.channel === 'ptc-runtime/state-lost' ? `${triggerLabel(t, point.channel)} · ${t('canvas.notification')}` : undefined
-      const laneLabel = !point ? t('canvas.unknownExecutionPoint')
+      const position = items[sequence[0]!.index]?.waterfallPosition
+      const title = !point ? t('canvas.unknownExecutionPoint')
         : display ?? `${triggerLabel(t, point.channel)} · ${triggerLabel(t, point.lifecycle === 'registration' ? point.lifecycle : point.phase)}`
+      const laneLabel = position === 'outermost' ? `${title} · ${triggerLabel(t, position)}` : title
       const detail = point && `${branchKind.toUpperCase()} · ${display ?? execution.replaceAll('\u0000', ' · ')}`
       bottom = Math.max(bottom, startY + sequence.length * 136 + 56)
       addNode({ id: laneId, title: laneLabel, value: detail, x: x - 16, y: startY - 56, width: 248, height: 48 + sequence.length * 136, kind: 'group', region: true, members: sequence.map(entry => entry.id) },

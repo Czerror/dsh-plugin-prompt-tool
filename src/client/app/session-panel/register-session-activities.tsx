@@ -85,6 +85,10 @@ export function registerSessionActivities(
     },
   })
   const off = ctx.on('connection/reset', client.reset)
+  const resume = () => {
+    if (document.visibilityState === 'visible') client.resume()
+  }
+  globalThis.document?.addEventListener('visibilitychange', resume)
   const fiber = ctx.inject(['sessionPanelActivities'], (scope) => {
     scope.effect(() => scope.sessionPanelActivities.register({
       id: PROMPT_TOOL_NS,
@@ -131,5 +135,10 @@ export function registerSessionActivities(
     }
   })
 
-  return () => { off(); client.dispose(); return fiber.dispose() }
+  return () => {
+    globalThis.document?.removeEventListener('visibilitychange', resume)
+    off()
+    client.dispose()
+    return fiber.dispose()
+  }
 }

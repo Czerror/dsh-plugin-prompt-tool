@@ -15,8 +15,6 @@ export interface InstructionDraft extends Omit<InstructionFileSnapshot, 'text'> 
 
 export interface InstructionDraftPool {
   contextId: string | null
-  cwd: string | null
-  source: 'session' | 'deploy-cwd' | 'global-only'
   latest: number
   drafts: InstructionDraft[]
 }
@@ -39,8 +37,6 @@ export interface InstructionSaveOutcome {
 
 export const EMPTY_INSTRUCTION_POOL: InstructionDraftPool = {
   contextId: null,
-  cwd: null,
-  source: 'global-only',
   latest: 0,
   drafts: [],
 }
@@ -90,15 +86,13 @@ export function poolFromSnapshot(
   }
   return {
     contextId,
-    cwd: snapshot.context.cwd,
-    source: snapshot.context.source,
     latest: seq,
     drafts,
   }
 }
 
 export function switchInstructionContext(pool: InstructionDraftPool, seq: number): InstructionDraftPool {
-  return { ...pool, contextId: null, cwd: null, source: 'global-only', latest: seq, drafts: pool.drafts.map((draft) => ({ ...draft, saving: false })) }
+  return { contextId: null, latest: seq, drafts: pool.drafts.map((draft) => ({ ...draft, saving: false })) }
 }
 
 export { isLatest as isCurrentInstructionSeq } from './resource-track.ts'

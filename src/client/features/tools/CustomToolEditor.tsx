@@ -252,9 +252,9 @@ export function CustomToolEditor(props: {
           <>
             <FormField label={t('toolEditor.field.shell')} hintMode="tooltip" hint={t('toolEditor.field.shell.hint')}>
               <MenuSelect compact disabled={disabled} ariaLabel="shell"
-                value={typeof execute.shell === 'string' ? execute.shell : 'pwsh'}
-                options={SHELLS.map((shell) => ({ value: shell, label: shell }))}
-                onChange={(value) => patchExecute({ shell: value })} />
+                value={typeof execute.shell === 'string' ? execute.shell : ''}
+                options={[{ value: '', label: t('toolEditor.field.shell.default') }, ...SHELLS.map(shell => ({ value: shell, label: shell }))]}
+                onChange={value => patchExecute({ shell: value || undefined })} />
             </FormField>
             <FormField className={styles.fullField} label={t('toolEditor.field.command')} hintMode="tooltip" hint={t('toolEditor.field.command.hint')}>
               <textarea className={styles.configTextarea} rows={3} aria-label={t('toolEditor.field.commandAria')} spellCheck={false}

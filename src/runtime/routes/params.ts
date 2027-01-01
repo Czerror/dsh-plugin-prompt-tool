@@ -9,7 +9,7 @@ import { loadModuleDefinition } from '../../host/module-slices.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { saveModuleParams } from '../../host/write-module.ts'
 import { validateEngineParamValues } from '../../shared/capabilities/setting-definitions.ts'
-import type { ModuleVariableRevisions } from '../../shared/module-variables.ts'
+import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../../shared/module-variables.ts'
 import { published } from '../../shared/publication.ts'
 import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
@@ -17,8 +17,12 @@ import type { BridgeRuntime } from '../bridge-runtime.ts'
 type ParamsRuntime = Pick<BridgeRuntime,
   'refresh' | 'schedulePublication' | 'variableView' | 'saveVariables' | 'refreshVariables'>
 
-export function localOverrides(params: Record<string, unknown> = {}) {
+function localOverrides(params: Record<string, unknown> = {}) {
   return Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'promptConfigs' && PARAM_KEYS.has(key)))
+}
+
+function variableResponse({ effective: _, ...snapshot }: ModuleVariablesSnapshot) {
+  return { ok: true, value: snapshot }
 }
 
 function readParameters(dir: string) {
@@ -124,12 +128,12 @@ export function paramsRoutes(runtime: ParamsRuntime) {
       }
       try {
         if (record.refreshOnly === true) {
-          tx.write(200, { ok: true, value: await runtime.refreshVariables(dir) })
+          tx.write(200, variableResponse(await runtime.refreshVariables(dir)))
           return
         }
         if (record.variables === undefined && record.enabled === undefined && record.variableGroup === undefined) {
           if (record.expectedRevisions !== undefined) throw new ModuleWriteError('读取变量不接受写入版本')
-          tx.write(200, { ok: true, value: runtime.variableView(dir) })
+          tx.write(200, variableResponse(runtime.variableView(dir)))
           return
         }
         const expected = record.expectedRevisions
@@ -150,10 +154,10 @@ export function paramsRoutes(runtime: ParamsRuntime) {
           ...(record.enabled === undefined ? {} : { enabled: record.enabled as boolean }),
           ...(record.variableGroup === undefined ? {} : { variableGroup: record.variableGroup as string | null }),
         })
-        tx.write(200, { ok: true, value: committed })
+        tx.write(200, variableResponse(committed))
       } catch (error) {
         if (error instanceof ModuleWriteError && error.persisted) {
-          tx.write(200, { ok: true, value: { ...runtime.variableView(dir), ...published(error.message) } })
+          tx.write(200, variableResponse({ ...runtime.variableView(dir), ...published(error.message) }))
           return
         }
         const message = failureReason(error)

@@ -4,7 +4,6 @@ import type { BridgeResponse } from '../../shared/bridge-contract.ts'
 import type {
   InstructionPolicyFileOverride,
   InstructionPolicyPatch,
-  InstructionPolicySnapshot,
   InstructionsSnapshot,
 } from '../../shared/instructions.ts'
 import {
@@ -26,7 +25,7 @@ import {
   type InstructionSaveOutcome,
   type InstructionSaveRequest,
 } from './instruction-drafts.ts'
-import { EMPTY_INSTRUCTION_POLICY_SNAPSHOT, instructionPolicyPatchForFile } from './instruction-policy.ts'
+import { EMPTY_INSTRUCTION_POLICY_SNAPSHOT, instructionPolicyPatchForFile, type InstructionPolicyView } from './instruction-policy.ts'
 import { projectInstructionCards } from './instruction-cards.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 
@@ -44,12 +43,12 @@ interface InstructionEditorDependencies {
 export interface InstructionIngestInput {
   instructions?: InstructionsSnapshot
   policyResult: BridgeResponse<'instructionsPolicy'>
-  expectPolicy: InstructionPolicySnapshot
+  expectPolicy: InstructionPolicyView
 }
 
 interface InstructionEditor {
   getPool: () => InstructionDraftPool
-  getPolicy: () => InstructionPolicySnapshot
+  getPolicy: () => InstructionPolicyView
   projectCards: () => PromptConfigDraft[]
   switchSession: (sessionId: string | undefined) => void
   ingestSnapshot: (input: InstructionIngestInput) => { stranded: InstructionDraft[] }
@@ -60,7 +59,7 @@ interface InstructionEditor {
   reloadFile: (fileId: string) => Promise<void>
 }
 
-const parsePolicy = (res: BridgeResponse<'instructionsPolicy'>, t: PromptToolTranslate): InstructionPolicySnapshot => {
+const parsePolicy = (res: BridgeResponse<'instructionsPolicy'>, t: PromptToolTranslate): InstructionPolicyView => {
   const value = res.ok ? res.value : undefined
   if (value?.policy === undefined) {
     return {
@@ -71,7 +70,6 @@ const parsePolicy = (res: BridgeResponse<'instructionsPolicy'>, t: PromptToolTra
   return {
     policy: value.policy,
     revision: value.revision ?? null,
-    exists: value.exists === true,
     ...(value.error === undefined ? {} : { error: value.error }),
   }
 }
@@ -80,7 +78,7 @@ export function createInstructionPolicyState(changed: () => void) {
   let snapshot = EMPTY_INSTRUCTION_POLICY_SNAPSHOT
   return {
     get: () => snapshot,
-    set(next: InstructionPolicySnapshot) { snapshot = next; changed() },
+    set(next: InstructionPolicyView) { snapshot = next; changed() },
     queue: createSerialTaskQueue(),
   }
 }
@@ -98,7 +96,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
   const editor: InstructionEditor = {
     getPool: () => pool,
     getPolicy: policy.get,
-    projectCards: () => projectInstructionCards(pool, policy.get()),
+    projectCards: () => projectInstructionCards(pool, policy.get().policy),
     switchSession: (sessionId) => {
       if (sessionId === session) return
       session = sessionId
@@ -210,7 +208,7 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
         deps.notify('error', 'instructions.policySaveFailed', { reason: res.ok ? res.value.error ?? t('instructions.policyMissing') : res.message ?? t('store.bridgeUnavailable') })
         return false
       }
-      policy.set({ policy: res.value.policy, revision: res.value.revision, exists: res.value.exists })
+      policy.set(parsePolicy(res, t))
       deps.notify('ok', 'instructions.policySaved')
       return true
     }),
@@ -238,6 +236,10 @@ export function createInstructionEditor(deps: InstructionEditorDependencies): In
       const file = res.value.instructions.files.find((entry) => entry.fileId === fileId)
       if (file === undefined) {
         deps.notify('error', 'instructions.outOfScope')
+        return
+      }
+      if (file.status !== 'ready') {
+        deps.notify('error', 'instructions.reloadFailed', { reason: file.message ?? t('card.chip.fileUnavailable') })
         return
       }
       setPool(resetDraftFromSnapshot(pool, file))

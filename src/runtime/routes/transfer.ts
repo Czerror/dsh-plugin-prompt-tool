@@ -143,7 +143,7 @@ export function transferRoutes(runtime: TransferRuntime) {
         }
         const installed = await installModulePackage(userModulesDir(), preview, request.params, { knowledge: runtime.deps.knowledge })
         const publication = await runtime.schedulePublication(installed.id)
-        tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })
+        tx.write(200, { ok: true, value: { ...installed, ...publication } })
       } catch (error) {
         const code = typeof (error as { code?: unknown }).code === 'string' ? String((error as { code: string }).code) : 'module-package-invalid'
         tx.write(code === 'module-preview-stale' ? 409 : 400, { ok: false, code, message: failureReason(error) })

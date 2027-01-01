@@ -1,7 +1,6 @@
 import type { RuleDiagnosticRecord, ContextActivationDiagnosticRecord, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import { bridgeCall } from './bridge-client.ts'
 import type { PromptToolTranslate } from '../locales.ts'
-import { countEnabledConfigs } from '../../shared/module-config-order.ts'
 
 export type PreStepView = 'all' | 'included' | 'excluded'
 export interface RuleDiagnosticTarget {
@@ -19,7 +18,7 @@ export interface RuleDiagnosticsSnapshot {
   status: 'idle' | 'running' | 'ready' | 'stale' | 'error'
   unavailableCount: number
   dropped: number
-  configs: { enabled: number; total: number } | undefined
+  configs: BridgeValueMap['ruleDiagnostics']['configs']
   records: RuleDiagnosticRecord[]
   diagnosedAt?: number
   error?: string
@@ -72,9 +71,10 @@ export function createRuleDiagnosticsSession(t: PromptToolTranslate): RuleDiagno
         busy: true,
         status: 'ready',
         sessionId,
-        unavailableCount: records.filter(record => record.unavailable > 0).length,
+        unavailableCount: records.filter(record => record.identityOutcome === undefined
+          ? record.unavailable > 0 : record.identityOutcome === 'condition-unavailable').length,
         dropped: result.value.dropped ?? 0,
-        configs: result.value.configs === undefined ? undefined : countEnabledConfigs(result.value.configs.entries),
+        configs: result.value.configs,
         records,
         diagnosedAt: Date.now(),
         context: snapshot.context,

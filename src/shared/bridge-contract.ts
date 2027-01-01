@@ -1,11 +1,11 @@
 import type { PreStepDiagnostics } from '../engine/compile/diagnostics.ts'
 import type { CapabilityDeclaration } from './capabilities/catalog.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
-import type { CompactRulesSnapshot, RuleDefinition, RulesRequest, RulesSnapshot } from './rules.ts'
+import type { CompactRulesSnapshot, RuleEditorMeta, RuleDefinition, RulesRequest, RulesSnapshot } from './rules.ts'
 import type { ModuleConfigIdentity, ModuleConfigMove, ModuleConfigOrderPatch, ModuleConfigOrderSnapshot } from './module-config-order.ts'
 import type { AssetSummary, BridgeAssetImportRequest, ImportKind, ModuleExportRequest, ModuleExportResult } from './asset-transfer.ts'
 import type { PublicationFailure, PublicationFields } from './publication.ts'
-import type { EngineEditorGroup, InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
+import type { InjectionPoint, ModuleFacts } from './capabilities/module-configuration.ts'
 import { isWorkbenchModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,
@@ -25,8 +25,6 @@ type BridgePaths = {
 export const BRIDGE_ENDPOINTS = {
   meta: '/meta',
   bootstrap: '/bootstrap',
-  models: '/models',
-  modelReasoning: '/model-reasoning',
   templates: '/templates',
   instructions: '/instructions',
   agentsFile: '/agents-file',
@@ -64,9 +62,7 @@ type BridgeSubjectPolicy = 'required' | 'optional' | 'none'
 
 export const BRIDGE_SUBJECT_POLICY = {
   meta: 'none',
-  bootstrap: 'optional',
-  models: 'none',
-  modelReasoning: 'none',
+  bootstrap: 'none',
   templates: 'none',
   instructions: 'optional',
   agentsFile: 'none',
@@ -129,8 +125,6 @@ export interface ModuleSummary {
 export interface BridgeRequestMap {
   meta: undefined
   bootstrap: { sessionId?: string } | undefined
-  models: { refresh?: boolean } | undefined
-  modelReasoning: { provider: string; model: string }
   templates: undefined
   instructions: { sessionId?: string } | undefined
   agentsFile: {
@@ -187,12 +181,6 @@ export interface ModuleCapabilitySnapshot {
   capabilities: CapabilityDeclaration[]
   modules: string[]
   status: readonly CapabilityStatus[]
-}
-
-export interface ModelReasoningView {
-  known: boolean
-  efforts: Array<{ id: string; name: string; description?: string }>
-  defaultEffort?: string
 }
 
 type StConversionClass = 'equivalent' | 'degraded' | 'unsupported' | 'excluded'
@@ -289,9 +277,8 @@ type LayerFieldPolicyKey = 'position' | 'dedupe' | 'promotion' | 'audience' | 'm
 type LayerFieldPolicy = Record<LayerFieldPolicyKey, boolean>
 
 export interface EngineMeta {
-  layerOrder: readonly InjectionPoint[]
+  ruleEditor: RuleEditorMeta
   injectionLayers?: readonly InjectionPoint[]
-  editorGroups: readonly EngineEditorGroup[]
   layerContracts: Partial<Record<InjectionPoint, LayerContract>>
   modules?: ModuleSummary[]
   moduleWarnings?: string[]
@@ -309,7 +296,6 @@ export interface EngineMeta {
   fills: string[]
   subjects: string[]
   layerFieldPolicies: Record<string, LayerFieldPolicy>
-  layerLabels: Record<string, { title: string; detail: string }>
 }
 
 export interface PromptConfigSourceView {
@@ -320,44 +306,32 @@ interface BridgeMetaSection {
   meta: EngineMeta
 }
 
-export interface BridgeSessionExtras {
-  moduleParams?: Record<string, unknown>
-  moduleFacts?: ModuleFacts
-  hostDefaultModel?: { provider?: string; model?: string; reasoningEffort?: string }
-  modelCatalog: Record<string, string[]>
-}
-
 export interface BridgeBootstrapExtras {
   meta: BridgeMetaSection
-  overrides: { overrides: Record<string, unknown> }
   globalParams: Record<string, unknown>
-  variables?: ModuleVariablesSnapshot
   instructions: InstructionsSnapshot
 }
 
-export type BridgeExtrasOf<K extends BridgeEndpointKey> = K extends 'bootstrap' ? BridgeBootstrapExtras & BridgeSessionExtras : unknown
+export type BridgeExtrasOf<K extends BridgeEndpointKey> = K extends 'bootstrap' ? BridgeBootstrapExtras : unknown
 
 export type BridgeResult<T, E = unknown> = ({ ok: true; value: T } & E) | BridgeErrorPayload
 export type BridgeResponse<K extends BridgeEndpointKey> = BridgeResult<BridgeValueMap[K], BridgeExtrasOf<K>>
 
 export interface TemplateEntry<T> {
   file: string
-  content: string
   spec: T
 }
 
 export interface BridgeValueMap {
   meta: BridgeMetaSection
-  bootstrap: { moduleId?: string }
-  models: { modelCatalog: Record<string, string[]>; catalogGeneration?: string }
-  modelReasoning: { reasoning: ModelReasoningView }
+  bootstrap: Record<string, never>
   templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }
   instructions: { instructions: InstructionsSnapshot }
   agentsFile: InstructionFileWriteResult
   instructionsPolicy: { policy: InstructionPolicy; revision: string | null; exists: boolean; error?: string }
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
-  moduleVariables: ModuleVariablesSnapshot
+  moduleVariables: Omit<ModuleVariablesSnapshot, 'effective'>
   memoryKnowledge: { revision: string; enabled: boolean }
   customTools: { customTools: unknown[]; revision: string } & PublicationFields
   importModulePackage: {
@@ -386,6 +360,6 @@ export interface BridgeValueMap {
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[]; snapshot?: ModuleCapabilitySnapshot } & PublicationFields
   toolCatalog: { complete: boolean; unlockTool?: string; tools: Array<{ name: string; description?: string }> }
   contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
-  ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: ModuleConfigOrderSnapshot }
+  ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: { enabled: number; total: number } }
   sessionActivityStop: { stopped: boolean }
 }

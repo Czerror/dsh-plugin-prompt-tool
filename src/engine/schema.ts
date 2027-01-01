@@ -121,13 +121,8 @@ export const LAYER_CONTRACTS = Object.fromEntries(LAYER_ORDER.map(layer => [laye
   ...LAYER_EDITING[layer]!,
 }]))
 
-export const LAYER_LABELS = Object.fromEntries(
-  LAYER_DEFINITIONS.map((definition) => [definition.layer, definition.label]),
-)
-
 export function getEngineMeta() {
   return {
-    layerOrder: [...LAYER_ORDER],
     layers: [...KNOWN_LAYERS].sort(),
     injectionLayers: [...INJECTION_LAYERS],
     strategies: [...KNOWN_STRATEGIES].sort(),
@@ -141,7 +136,6 @@ export function getEngineMeta() {
     fills: [...KNOWN_FILLS].sort(),
     subjects: [...KNOWN_SUBJECTS].sort(),
     layerFieldPolicies: LAYER_FIELD_POLICIES,
-    layerLabels: LAYER_LABELS,
     layerContracts: structuredClone(LAYER_CONTRACTS),
   }
 }

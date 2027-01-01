@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import type { RuleDefinition } from '../../../shared/rules.ts'
 import type { InjectionPoint } from '../../../shared/capabilities/module-configuration.ts'
 import { configIdentityKey } from '../../../shared/module-config-order.ts'
-import type { DraftsPort, HostApiPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
+import type { DraftsPort, InstructionFilesPort, ModuleActionsPort, ModuleFactsPort, NoticePort, RuleEditingPort } from '../../data/store-ports.ts'
 import { useModuleRuleEditors, type ModuleRuleEditor } from '../../data/use-rule-editor.ts'
 import { filterRuleRows, orderRuleRows, ruleModuleSettings, ruleModules, ruleRows } from '../../data/rule-list.ts'
 import { useModuleConfigOrder } from '../../data/use-module-config-order.ts'
@@ -69,7 +69,7 @@ function ModuleBrowser({ store, t, open, scope, onBrowse, feedback }: {
 }
 
 interface RulesWorkspaceProps {
-  store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort & HostApiPort
+  store: ModuleFactsPort & DraftsPort & RuleEditingPort & InstructionFilesPort & NoticePort & ModuleActionsPort
   t: PromptToolTranslate
   renderDiagnostics?: () => ReactNode
   browse: ConfigPageBrowse
@@ -257,10 +257,10 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     const id = instructionFileIdOf(config)
     if (id === undefined) return []
     const path = String(config.params?.displayPath ?? config.params?.file ?? '')
-    const name = store.instructionPolicy.policy.files?.[id]?.name || path.split(/[\\/]/).pop() || config.name || id
+    const name = config.name || path.split(/[\\/]/).pop() || id
     const summary = t(config.params?.scope === 'global' ? 'rules.globalInstruction' : 'rules.workspaceInstruction')
     return [{ id, path, name, summary, enabled: config.enabled !== false && config.agentControl?.enabled !== false } satisfies CanvasInstructionFile]
-  }), [store.instructionCards, store.instructionPolicy.policy, t])
+  }), [store.instructionCards, t])
   const contextId = files.length ? store.getInstructionPool().contextId : null
   const activeFile = fileSelection?.owner === store.getInstructionPool && fileSelection.contextId === contextId
     ? store.instructionCards.find(config => instructionFileIdOf(config) === fileSelection.id) : undefined
@@ -518,9 +518,9 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
           }}><ListChecksIcon /></button>
       </HintTooltip>
       <HintTooltip label={libraryLabel}>
-        <button type="button" ref={libraryToggle} disabled={!selected?.draft.meta} aria-pressed={libraryOpen && Boolean(selected?.draft.meta)}
+        <button type="button" ref={libraryToggle} disabled={!selected} aria-pressed={libraryOpen && Boolean(selected)}
           aria-label={libraryLabel}
-          aria-controls={selected?.draft.meta ? libraryId : undefined} onClick={() => setSidebar(libraryOpen ? 'hidden' : 'library')}><LibraryBigIcon /></button>
+          aria-controls={selected ? libraryId : undefined} onClick={() => setSidebar(libraryOpen ? 'hidden' : 'library')}><LibraryBigIcon /></button>
       </HintTooltip>
       <HintTooltip label={t('rules.sidebarHide')}>
         <button type="button" aria-label={t('rules.sidebarHide')} aria-pressed={sidebar === 'hidden'}
@@ -726,7 +726,7 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div>}
     {selected && <div className={css.ruleDetail}>
       <h2 ref={detailHeading} tabIndex={-1} className={css.canvasAccessibleHeading}>{selected.moduleId} / {selected.entry.value.id}</h2>
-      <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} source={selected.moduleId} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
+      <RuleCard key={selected.key} t={t} entry={selected.entry} draft={selected.draft} editor={selected.editor} meta={store.meta} moduleId={selected.moduleId} disabled={readOnly(selected.moduleId)}
         dismissDrawer={dismissDrawer} instructionFiles={files} activeInstructionId={activeFileId} onSelectInstruction={openInstruction}
         onCloseInstruction={closeRightEditor} hideNodeInspector={activeSettings !== undefined}
         moduleName={moduleNames.get(selected.moduleId) ?? selected.moduleId}
@@ -744,7 +744,6 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
         diagnostics={props.diagnostics} sessionId={props.sessionId}
         onActivate={() => refreshExclusivePeers(selected.moduleId, selected.entry.value)}
         onRetry={activationTarget => retryRules(selected, activationTarget)}
-        expandedRows={store.editorDrafts.expanded}
         renderSettings={selected.entry.value.layer !== undefined && props.hasLayerSettings?.(selected.entry.value.layer, selected.moduleId) && props.renderLayerSettings ? (rule, module) => props.renderLayerSettings!(rule.layer!, { id: rule.id, layer: rule.layer }, module, create.openToolsForModule) : undefined} />
       {fileInspector}
     </div>}

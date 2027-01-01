@@ -58,7 +58,6 @@ export interface WorkspaceDrafts {
   readRules: <T>(read: () => T | Promise<T>) => Promise<T>
   tools: Map<string, ToolsEditorDraft>
   variables: Map<string, VariablesDraft>
-  expanded: Map<string, boolean>
   fields: Map<string, FieldDraft>
 }
 
@@ -78,7 +77,7 @@ export function createWorkspaceDrafts(): WorkspaceDrafts {
     }
   }
   return { params: new Map(), rules: new Map(), readRules, tools: new Map(), capabilities: new Map(),
-    variables: new Map(), fields: new Map(), expanded: new Map() }
+    variables: new Map(), fields: new Map() }
 }
 
 export function hasToolFields(tools: ToolsEditorDraft): boolean {

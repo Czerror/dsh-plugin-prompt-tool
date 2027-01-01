@@ -1,15 +1,15 @@
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
-import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
+import type { SharedParamKey } from './prompt-tool-fields.ts'
 import type { createModuleConfigOrderSession } from './use-module-config-order.ts'
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
-import type { PromptToolHostApi } from './host-api.ts'
+import type { ModelDirectory } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import type { createTemplateRuleWriter } from './template-rule-writer.ts'
-import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
-import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
+import type { InstructionPolicyView } from './instruction-policy.ts'
+import type { InstructionPolicyFileOverride } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
 interface StoreSubscription {
@@ -59,7 +59,7 @@ export interface InstructionFilesPort {
   patchInstructionText: (fileId: string, text: string) => void
   persistInstructionFiles: (fileIds?: readonly string[]) => Promise<boolean>
   reloadInstructionFile: (fileId: string) => Promise<void>
-  instructionPolicy: InstructionPolicySnapshot
+  instructionPolicy: InstructionPolicyView
   updateInstructionPolicy: (fileId: string, override: InstructionPolicyFileOverride | null) => Promise<boolean>
 }
 
@@ -94,14 +94,12 @@ export interface NoticePort {
   loading: boolean
 }
 
-export interface ModelsPort {
-  loadModels: () => Promise<void>
-  ensureModelReasoning: (provider: string, model: string) => void
-  modelCatalog: Record<string, string[]>
-  modelReasoning: Record<string, ModelReasoningView>
-  hostDefaultModel?: HostDefaultModel
+export interface SessionModels {
+  directory: ModelDirectory
+  selectable: boolean
 }
 
 export interface HostApiPort {
-  api: PromptToolHostApi
+  sessionId?: string
+  watchModelDirectory(sessionId: string, update: (models?: SessionModels) => void): () => void
 }

@@ -38,8 +38,12 @@ test('模块变量首次保存后，开关和值可交替写入', async () => {
   for (const first of [{ variables: {}, enabled: false }, { ...desired, enabled: true }]) {
     const calls = []
     const request = async body => { calls.push(body); return result(first.variables, { enabled: first.enabled }) }
-    const saved = await saveModuleVariables('module-a', initial, first, request, t)
-    await saveModuleVariables('module-a', saved.baseline, desired, request, t)
+    const draft = createVariablesDraft('module')
+    draft.baseline = initial
+    draft.rows = Object.entries(first.variables).map(([name, value]) => variableRow(name, value))
+    await saveVariableRows('module-a', draft, draft.rows, first.enabled, request, t)
+    assert.deepEqual(draft.inherited, { common: 'GLOBAL' })
+    await saveModuleVariables('module-a', draft.baseline, desired, request, t)
     assert.deepEqual(calls[1].expectedRevisions, first.enabled ? { settings: 'settings-2' } : { module: 'module-2' })
   }
 })
@@ -125,7 +129,7 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
     request: async ({ expectedRevisions, edits }) => {
       try {
         const snapshot = edits ? editModuleRules(dir, { edits, expectedRevisions }) : readModuleRules(dir)
-        return { ok: true, value: { ...snapshot, meta: { actions: [], predicates: [] } } }
+        return { ok: true, value: snapshot }
       } catch (error) { return { ok: false, message: error.message, code: error.code } }
     },
   })

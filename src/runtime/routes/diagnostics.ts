@@ -7,6 +7,7 @@ import { readModuleConfigOrder } from '../../host/module-config-order.ts'
 import { userModulesDir } from '../../host/module-dirs.ts'
 import { redactCredentials } from '../../host/redact-credentials.ts'
 import type { BridgeValueMap } from '../../shared/bridge-contract.ts'
+import { countEnabledConfigs } from '../../shared/module-config-order.ts'
 import { visibleTools } from '../capabilities/official-provider.ts'
 import { emptyRuleDiagnostics } from '../rule-diagnostics.ts'
 import { readSessionIdField } from '../bridge-request-shape.ts'
@@ -62,10 +63,10 @@ export function diagnosticsRoutes(runtime: DiagnosticsRuntime) {
       const agent = isSessionId(session.sessionId) ? runtime.scope.agents.get(session.sessionId) : undefined
       tx.write(200, { ok: true, value: lastContextActivationDiagnostics(agent?.session) })
     },
-    ruleDiagnostics: async (tx) => {
+    ruleDiagnostics: tx => {
       const snapshot = runtime.deps.ruleDiagnostics?.() ?? emptyRuleDiagnostics()
-      let configs: ReturnType<typeof readModuleConfigOrder> | undefined
-      try { configs = readModuleConfigOrder(userModulesDir()) } catch { configs = undefined }
+      let configs: BridgeValueMap['ruleDiagnostics']['configs']
+      try { configs = countEnabledConfigs(readModuleConfigOrder(userModulesDir()).entries) } catch {}
       tx.write(200, { ok: true, value: { records: snapshot.records, ...(snapshot.dropped > 0 ? { dropped: snapshot.dropped } : {}), ...(configs === undefined ? {} : { configs }) } })
     },
   } satisfies BridgeHandlers

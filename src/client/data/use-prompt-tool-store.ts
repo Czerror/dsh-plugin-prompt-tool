@@ -1,20 +1,18 @@
 import type { PromptToolTranslate } from '../locales.ts'
 import type { EngineMeta } from '../prompt-tool-types.ts'
-import type { PromptToolHostApi } from './host-api.ts'
 import { bridgeCall, errorMessage } from './bridge-client.ts'
 import { readPublication } from '../../shared/publication.ts'
-import { EMPTY_META, type HostDefaultModel } from './prompt-tool-fields.ts'
+import { EMPTY_META } from './prompt-tool-fields.ts'
 import { deepEqual } from './dirty-state.ts'
 import { createWorkspaceInstructions } from './workspace-instructions.ts'
 import { createInstructionPolicyState } from './instruction-editor.ts'
 import { createParamEditor, type ParamEditorDependencies } from './param-editor.ts'
 import { createSerialTaskQueue } from './save-queue.ts'
 import { invalidateRules, rulesDirty } from './rule-drafts.ts'
-import { createWorkspaceDrafts } from './workspace-drafts.ts'
+import { cleared, createWorkspaceDrafts } from './workspace-drafts.ts'
 import { createTemplateRuleWriter } from './template-rule-writer.ts'
 import { createModuleActions } from './module-actions.ts'
 import { refreshOnly, type Publication } from './resource-track.ts'
-import { createWorkspaceModels } from './workspace-models.ts'
 import { createWorkspaceVariables } from './workspace-variables.ts'
 import type { VariablesDraft } from './module-variables.ts'
 import { createModuleConfigOrderSession } from './use-module-config-order.ts'
@@ -23,7 +21,6 @@ import type {
   DraftsPort,
   HostApiPort,
   InstructionFilesPort,
-  ModelsPort,
   ModuleActionsPort,
   ModuleFactsPort,
   NoticePort,
@@ -41,11 +38,9 @@ export type PromptToolStore =
   & RuleEditingPort
   & ModuleActionsPort
   & NoticePort
-  & ModelsPort
   & HostApiPort
 
-
-type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
+type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | keyof HostApiPort | 'load'> & {
   load(options?: { silent?: boolean; sessionId?: string }): Promise<void>
   instructionsFor(sessionId?: string): ReturnType<typeof createWorkspaceInstructions>
   openWorkspace(sessionId?: string): Promise<void>
@@ -70,7 +65,7 @@ function coalesceRefresh(run: (current: () => boolean) => Promise<void>) {
   }
 }
 
-export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTranslate) {
+export function createPromptToolStore(api: { isConnected(): boolean }, t: PromptToolTranslate) {
   const consumers = new Map<string | undefined, number>()
   let disposed = false
   const listeners = new Set<() => void>()
@@ -105,18 +100,9 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       if (!views.size) openEditors.delete(resource)
     }
   }
-  const models = createWorkspaceModels(t, invalidate)
   const visible = () => consumers.size > 0 && (typeof document === 'undefined' || document.visibilityState === 'visible')
-  const refreshModels = coalesceRefresh(async () => {
-    if (visible() && models.refreshPending) await models.loadModels()
-  })
-  const requestModels = (catalog?: Record<string, string[]>) => {
-    models.request(catalog)
-    if (models.refreshPending) refreshModels()
-  }
   const moduleOrder = createModuleConfigOrderSession({ t, request: body => bridgeCall(t, 'moduleConfigOrder', body) })
   let pendingCapabilityRemovals = new Map<string, Publication>()
-  let hostDefaultModel: HostDefaultModel | undefined
   let meta = EMPTY_META
   let moduleContentRevision = 0
   const publishMeta = (next: EngineMeta, refreshContents = true) => {
@@ -241,8 +227,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
           }
         }
         if (previousDraftVersion !== draftVersion) return
-        hostDefaultModel = boot.hostDefaultModel
-        if (hasLoaded) requestModels(boot.modelCatalog)
         if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
         paramEditor.refreshModules(openEditors)
         const pendingPublication = variables.reconcile(assembledModule)
@@ -271,7 +255,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     consumers.set(sessionId, (consumers.get(sessionId) ?? 0) + 1)
     if (first) {
       reconcileRules()
-      requestModels()
       if (commandPending) refreshAfterCommand()
     }
     if (!hasLoaded && !loadInFlight) return load({ sessionId })
@@ -372,7 +355,19 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     publishDrafts()
     return true
   }
-  const moduleActions = createModuleActions({ t, enqueue: enqueueRuleTask, refresh: refreshModules, changed: notify })
+  const moduleActions = createModuleActions({
+    t, enqueue: enqueueRuleTask, refresh: refreshModules, changed: notify,
+    removed(id) {
+      variables.forgetModule(id)
+      editorDrafts.rules.delete(id)
+      editorDrafts.tools.delete(id)
+      editorDrafts.params.delete(id)
+      editorDrafts.capabilities.delete(id)
+      cleared(editorDrafts.fields, id)
+      moduleDraftRevisions.delete(id)
+      publishMeta({ ...meta, modules: meta.modules?.filter(module => module.id !== id) }, false)
+    },
+  })
   const createModule = (): Promise<string | undefined> => {
     return moduleActions.create().then(result => {
       if (!result.ok) { showNotice('error', result.message ?? t('store.createFailed')); return undefined }
@@ -414,7 +409,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
     return currentSnapshot ??= {
       editorDrafts,
       mountEditor,
-      api,
       subscribe,
       flushNotifications,
       getDraftRevision,
@@ -423,8 +417,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       sectionDeclared,
       moduleContentRevision,
       loading,
-      ...models.snapshot(),
-      hostDefaultModel,
       instructionsFor,
       openWorkspace,
       releaseInstructions,
@@ -462,16 +454,10 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       commandPending = true
       refreshAfterCommand()
     },
-    connectionReset() {
-      models.reset()
-      if (!visible()) return
-      reconcileRules()
-      refreshModels()
-    },
+    connectionReset: reconcileRules,
     visibilityChanged() {
       if (!visible() || !api.isConnected()) return
       reconcileRules()
-      if (models.refreshPending) refreshModels()
       resumeWorkspace()
     },
     dispose() {
@@ -479,7 +465,6 @@ export function createPromptToolStore(api: PromptToolHostApi, t: PromptToolTrans
       clearTimeout(noticeTimer)
       loadSeq++
       metaSeq++
-      models.dispose()
       moduleOrder.dispose()
       listeners.clear()
       openEditors.clear()

@@ -5,7 +5,8 @@ import { Document, parseDocument } from 'yaml'
 import { parseCapabilities } from '../src/shared/capabilities/catalog.ts'
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS } from '../src/shared/capabilities/setting-definitions.ts'
 import { PARAM_LABELS_ZH } from '../src/shared/capabilities/param-labels.ts'
-import { LAYER_CONTRACTS, LAYER_LABELS, LAYER_ORDER } from '../src/engine/schema.ts'
+import { RULE_LAYERS } from '../src/engine/registry/injection-layers.ts'
+import { LAYER_CONTRACTS, LAYER_ORDER } from '../src/engine/schema.ts'
 import { compileRules } from '../src/engine/rule-spec.ts'
 
 const root = new URL('../', import.meta.url)
@@ -56,7 +57,7 @@ const specs = readdirSync(new URL('templates/', root)).filter(name => name.endsW
     if (action.kind === 'request-params') action.patch = { temperature: 0.3, maxTokens: 4096, stop: ['END'] }
   }
   const node = doc.createNode(spec)
-  node.commentBefore = layer ? ` ${file} · ${LAYER_LABELS[layer]?.title ?? layer}` : ` ${file}`
+  node.commentBefore = layer ? ` ${file} · ${RULE_LAYERS[layer]?.title ?? layer}` : ` ${file}`
   return node
 })
 specs.push(doc.createNode({ id: 'example-context-activation', name: '上下文激活条目', enabled: false, layer: 'pre-step',
@@ -76,7 +77,7 @@ const notes = {
   subagentTemperature: '子代理采样最终通过 agent-request 生效',
   subagentMaxTokens: '正整数；空继承宿主',
 }
-for (const layer of LAYER_ORDER) reference.getIn(['layerSettings', layer], true).commentBefore = ` ${LAYER_LABELS[layer].title}：共享参数，不属于该层某一条提示词规则。`
+for (const layer of LAYER_ORDER) reference.getIn(['layerSettings', layer], true).commentBefore = ` ${RULE_LAYERS[layer].title}：共享参数，不属于该层某一条提示词规则。`
 for (const key of ENGINE_PARAM_KEYS) {
   const rule = ENGINE_PARAM_DEFINITIONS[key]
   const path = ['layerSettings', rule.storageLayer, key]

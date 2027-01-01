@@ -33,12 +33,12 @@ export function planRuleBatch(
     const module = modulesById.get(moduleId)
     const selected = visible.get(moduleId)
     const writable = module?.facts?.editable === true
-      && canSubmitRules(draft) && !draft.error && !draft.publicationPending && !draft.activationPending
+      && !draft.error && !draft.publicationPending && !draft.activationPending
     const entries = new Map(draft.entries.map(entry => [entry.previousId, entry]))
     let available = 0
     for (const rule of draft.saved) {
       const entry = entries.get(rule.id)
-      const candidate = writable && entry && selected?.has(entry.key) && deepEqual(entry.value, rule)
+      const candidate = writable && entry && selected?.has(entry.key) && canSubmitRules(draft, entry.key) && deepEqual(entry.value, rule)
       if (candidate) available++
       const enabled = rule.enabled !== false
       if (candidate && enabled) includeRule(disable, moduleId, entry.key)

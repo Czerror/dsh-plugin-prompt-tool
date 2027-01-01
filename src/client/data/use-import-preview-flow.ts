@@ -51,6 +51,7 @@ export interface ImportCommitResult {
   stale?: boolean
   message?: string
   label?: string
+  backupPath?: string
   publication?: { pending: boolean; error?: string }
 }
 export interface ImportFlowHandlers {
@@ -69,7 +70,8 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
   const [error, setError] = useState('')
   const [sourceName, setSourceName] = useState('')
   const [sourceImage, setSourceImage] = useState<string>()
-  const [resultLabel, setResultLabel] = useState<string>()
+  const [result, setResult] = useState<ImportCommitResult>()
+  const resultLabel = result?.label
   const [refreshError, setRefreshError] = useState('')
   const [publication, setPublication] = useState<{ pending: boolean; error?: string }>()
   const api = useRef(handlers)
@@ -157,7 +159,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
     setSourceName(first.name)
     imageUrl.current = first.type === 'image/png' || /\.png$/i.test(first.name) ? URL.createObjectURL(first) : undefined
     setSourceImage(imageUrl.current)
-    setResultLabel(undefined)
+    setResult(undefined)
     setRefreshError('')
     await inspect()
   }, [inspect])
@@ -193,7 +195,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
         setPhase(committed.stale ? 'stale' : 'error')
         return
       }
-      setResultLabel(committed.label)
+      setResult(committed)
       setPublication(committed.publication)
       await refresh()
       if (!alive.current) return
@@ -238,7 +240,7 @@ export function useImportPreviewFlow(handlers: ImportFlowHandlers) {
   }, [refresh])
   return {
     phase, preview, candidates, kinds, choices, targetErrors: targetErrors(choices), error,
-    sourceName, sourceImage, resultLabel, refreshError, publication, run, updateChoices,
+    sourceName, sourceImage, resultLabel, backupPath: result?.backupPath, refreshError, publication, run, updateChoices,
     chooseGroup: (characterId: string) => updateChoices({ promptOrderCharacterId: characterId }),
     confirm, cancel, repreview: inspect, retryRefresh, retryPublication,
   }

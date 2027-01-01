@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { byLegacy } from '../../../../shared/capabilities/catalog.ts'
 import { isModuleSettingsCard, LAYER_ASSET_SECTIONS, layerCards as cardsOfLayer, toolSettingsDeclared, type LayerCardView } from '../../../data/layer-cards.ts'
 import type { PromptConfigDraft } from '../../../prompt-tool-types.ts'
-import type { DraftsPort, HostApiPort, ModelsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
+import type { DraftsPort, HostApiPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
 import { canEditModule, moduleDeclares } from '../../../data/module-subject.ts'
 import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } from '../../../locales.ts'
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
@@ -18,10 +18,7 @@ import css from './layer-settings.module.css'
 const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'variables': 'variables.title',
   'custom-tools': 'customTools.aria',
-  'prompt-defaults': 'modules.group.prompt-defaults',
   'main-model': 'modules.group.main-model',
-  'subagent-model': 'modules.group.subagent-model',
-  'str-replace-editor': 'modules.group.str-replace-editor',
   'tool-config-engine': 'modules.group.tool-config-engine',
   'present-as': 'modules.group.present-as',
   'instruction-hint': 'modules.group.instruction-hint',
@@ -31,7 +28,7 @@ const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
 type CapabilityRowStore = ModuleFactsPort & ModuleActionsPort
 
 type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
-  & ModuleActionsPort & NoticePort & ModelsPort & HostApiPort
+  & ModuleActionsPort & NoticePort & HostApiPort
 
 
 function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
@@ -74,55 +71,40 @@ function LayerSettingsContent(props: {
   store: PanelStore
   t: PromptToolTranslate
   layer: string
-  moduleId?: string
-  configId?: string
-  excludeCapabilities?: readonly string[]
-  toolEditor?: ReactNode
-  onChooseToolTemplate?: (moduleId: string, anchor: HTMLButtonElement) => void
+  moduleId: string
+  configId: string
+  onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void
   keyword?: string
-  creatingSections?: readonly string[]
-  audience?: 'main' | 'subagent'
   moduleSettings?: { toolsDeclared: boolean }
 }): ReactNode {
-  const { store, t, layer } = props
+  const { store, t, layer, moduleId, moduleSettings } = props
   const toolPipeline = layer === 'tool-pipeline'
-  const moduleId = props.moduleId
-  const excluded = props.excludeCapabilities ?? []
-  const [creating, setCreating] = useState<readonly string[]>(() => (props.creatingSections ?? []).map(id => `${String(moduleId)}:${id}`))
-  const creatingKey = (id: string): string => `${String(moduleId)}:${id}`
-  const creatingSection = (id: string): boolean => creating.includes(creatingKey(id))
-  const sectionsOf = (id: string): readonly string[] | undefined => LAYER_ASSET_SECTIONS[id]
-  const undeclaredNow = (id: string): boolean => {
-    if (moduleId === undefined) return false
-    const sections = sectionsOf(id)
-    return sections !== undefined && moduleDeclares(store.meta.modules, moduleId, ...sections) === false
-  }
-  const inCreateMode = (id: string): boolean => creatingSection(id) && undeclaredNow(id)
-  const allCards = moduleId === undefined ? [] : cardsOfLayer(store.meta.modules, layer, moduleId, excluded)
-  const moduleSettings = props.moduleSettings
+  const [creating, setCreating] = useState<readonly string[]>([])
+  const allCards = cardsOfLayer(store.meta.modules, layer, moduleId)
   const cards = moduleSettings === undefined ? allCards : allCards.filter((card) => isModuleSettingsCard(card, moduleSettings.toolsDeclared))
+  const missing = cards.filter(card => card.kind === 'missingCapability').map(card => card.id)
   const params = cards.filter((card) => card.kind === 'param').map((card) => card.id)
   const capabilities = cards.filter(card => {
     if (card.kind !== 'catalogCapability') return card.kind === 'capability'
     return !params.includes(card.id) || (card.id !== 'tool-git-bash' && card.id !== 'present-as')
   })
-  const assets = cards.filter((card) => card.kind === 'asset' || (card.kind === 'add' && inCreateMode(card.id))).map((card) => card.id)
-  const pendingAdds = cards.filter((card) => card.kind === 'add' && !creatingSection(card.id)).map((card) => card.id)
-  const instanceId = `layer-${moduleId}-${layer}-${props.configId ?? 'standalone'}`
-  const canEdit = moduleId !== undefined && canEditModule(store.meta.modules, moduleId)
+  const assets = cards.filter(card => card.kind === 'asset' || (card.kind === 'add' && creating.includes(card.id)))
+  const pendingAdds = cards.filter(card => card.kind === 'add' && !creating.includes(card.id)).map(card => card.id)
+  const instanceId = `layer-${moduleId}-${layer}-${props.configId}`
+  const canEdit = canEditModule(store.meta.modules, moduleId)
+  const toolsUndeclared = moduleDeclares(store.meta.modules, moduleId, 'customTools') === false
   const keyword = (props.keyword ?? '').trim().toLowerCase()
   const matches = (id: string): boolean => layerCardSearchText(id, t).includes(keyword)
-  const variables = moduleId !== undefined && assets.includes('variables') ? store.moduleVariables(moduleId) : undefined
+  const variables = assets.some(card => card.id === 'variables') ? store.moduleVariables(moduleId) : undefined
   const variableScope = variables && matches('variables') ? variables.scope : undefined
   const wantsParams = params.some(matches)
   const { openParams, openModuleVariables } = store
   useEffect(() => {
-    if (moduleId !== undefined && wantsParams) return openParams(moduleId)
+    if (wantsParams) return openParams(moduleId)
   }, [openParams, moduleId, wantsParams])
   useEffect(() => {
-    if (moduleId !== undefined && variableScope) return openModuleVariables(moduleId, variableScope)
+    if (variableScope) return openModuleVariables(moduleId, variableScope)
   }, [openModuleVariables, moduleId, variableScope])
-  if (moduleId === undefined) return null
   if (params.length === 0 && capabilities.length === 0 && assets.length === 0 && pendingAdds.length === 0) return null
   const afterDeclared = (): void => { void store.load({ silent: true }) }
   const capabilityList = capabilities.some(card => matches(card.id)) && (
@@ -140,8 +122,8 @@ function LayerSettingsContent(props: {
   )
   return (
     <div className={css.settings} data-layer-settings-content={layer}>
-      {moduleSettings === undefined && <div className={css.actions}>
-        <ModuleCapabilityCreateMenu store={store} t={t} layer={layer} moduleId={moduleId} excludeCapabilities={excluded} />
+      {moduleSettings === undefined && canEdit && <div className={css.actions}>
+        <ModuleCapabilityCreateMenu store={store} t={t} layer={layer} moduleId={moduleId} capabilities={missing} />
       </div>}
       {pendingAdds.map(id => {
         const name = t(CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')
@@ -154,7 +136,7 @@ function LayerSettingsContent(props: {
           <Button icon data-action-hint={`${label}\n${hint}`} disabled={!canEdit}
             data-declare-section={LAYER_ASSET_SECTIONS[id]?.[0] ?? id}
             aria-label={`${label} · ${t('rules.source', { module: moduleId })}`}
-            onClick={() => setCreating(current => [...current, creatingKey(id)])}>
+            onClick={() => setCreating(current => [...current, id])}>
             <IconAddOutlineRegular />
           </Button>
         </section>
@@ -167,12 +149,12 @@ function LayerSettingsContent(props: {
           {!toolPipeline &&
             <h4 className={css.groupTitle}>{t(CARD_LABEL_KEYS[card] ?? 'modules.group.other')}</h4>}
           <div className={css.paramFields} data-layer-param-fields={card}>
-            <EngineParamFields store={store} moduleId={moduleId} card={card} t={t} audience={props.audience} instanceId={`${instanceId}-${props.audience ?? 'shared'}-${card}`} />
+            <EngineParamFields store={store} moduleId={moduleId} card={card} t={t} instanceId={`${instanceId}-${card}`} />
           </div>
         </section>
       ))}
       {!toolPipeline && capabilityList}
-      {assets.map((id) => (
+      {assets.map(({ id, kind }) => (
         <section key={id} hidden={!matches(id)} className={css.asset} data-layer-asset={id} aria-label={t(id === 'variables' && variableScope === 'global' ? 'variables.globalTitle' : CARD_LABEL_KEYS[id] ?? 'modules.layer.asset')}>
           {id === 'variables' && variables !== undefined && (
             <TemplateVariablesModuleCard
@@ -187,7 +169,7 @@ function LayerSettingsContent(props: {
                 const saved = await store.saveModuleVariables(moduleId, action)
                 const removedGroup = variables.scope === 'module' && !variables.variableGroup.trim()
                   && moduleDeclares(store.meta.modules, moduleId, 'variableGroup')
-                if (saved && (inCreateMode('variables') || removedGroup)) afterDeclared()
+                if (saved && (kind === 'add' || removedGroup)) afterDeclared()
                 return saved
               }}
               retryPublication={() => store.retryModuleVariablesPublication(moduleId)}
@@ -195,12 +177,12 @@ function LayerSettingsContent(props: {
             />
           )}
           {id === 'main-model' && <CurrentSessionModel store={store} t={t} />}
-          {id === 'custom-tools' && (props.toolEditor ?? (
+          {id === 'custom-tools' && (
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
               store={store} visible={matches(id)} disabled={!canEdit}
-              onChooseTemplate={props.onChooseToolTemplate === undefined ? undefined : (anchor) => props.onChooseToolTemplate!(moduleId, anchor)}
-              undeclared={undeclaredNow(id)} onDeclared={undeclaredNow(id) ? afterDeclared : undefined} />
-          ))}
+              onChooseTemplate={anchor => props.onChooseToolTemplate(moduleId, anchor)}
+              undeclared={toolsUndeclared} onDeclared={toolsUndeclared ? afterDeclared : undefined} />
+          )}
         </section>
       ))}
     </div>
@@ -219,13 +201,10 @@ interface InjectionPointSlotsInput {
   store: PanelStore
   t: PromptToolTranslate
   keyword?: string
-  audience?: 'main' | 'subagent'
-  excludeCapabilities?: readonly string[]
 }
 
 export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionPointSlots {
-  const { store, t, audience } = input
-  const excluded = input.excludeCapabilities ?? []
+  const { store, t } = input
   return {
     renderLayerSettings: (layer: string, config: PromptConfigDraft, moduleId: string, onChooseToolTemplate: (moduleId: string, anchor: HTMLButtonElement) => void) => (
       <LayerSettingsContent
@@ -234,11 +213,9 @@ export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionP
         t={t}
         layer={layer}
         moduleId={moduleId}
-        configId={config?.id}
-        excludeCapabilities={input.excludeCapabilities}
+        configId={config.id}
         onChooseToolTemplate={onChooseToolTemplate}
         keyword={input.keyword}
-        audience={audience}
       />
     ),
     renderModuleSettings: (moduleId, layer, onChooseToolTemplate) => {
@@ -246,16 +223,16 @@ export function injectionPointSlots(input: InjectionPointSlotsInput): InjectionP
       if (!module?.enabled || module.broken !== undefined || module.renderable === false) return null
       const query = (input.keyword ?? '').trim().toLowerCase()
       const matchesModule = `${module.name ?? ''} ${moduleId}`.toLowerCase().includes(query)
-      return <LayerSettingsContent store={store} t={t} layer={layer} moduleId={moduleId} configId={`module-${layer}`}
-        excludeCapabilities={excluded} keyword={matchesModule ? '' : input.keyword} audience={audience}
+      return <LayerSettingsContent key={moduleId} store={store} t={t} layer={layer} moduleId={moduleId} configId={`module-${layer}`}
+        keyword={matchesModule ? '' : input.keyword}
         moduleSettings={{ toolsDeclared: toolSettingsDeclared(module) }} onChooseToolTemplate={onChooseToolTemplate} />
     },
-    hasLayerSettings: (layer: string, moduleId: string) => cardsOfLayer(store.meta.modules, layer, moduleId, excluded)
+    hasLayerSettings: (layer: string, moduleId: string) => cardsOfLayer(store.meta.modules, layer, moduleId)
       .some((card) => card.kind !== 'missingCapability'),
     renderInstructionSettings: (config: PromptConfigDraft) => (
       <EngineParamField store={store} param="instructionHint" t={t} instanceId={`instruction-${config.id}`} global />
     ),
-    layerCards: (layer: string, moduleId: string) => cardsOfLayer(store.meta.modules, layer, moduleId, excluded)
+    layerCards: (layer: string, moduleId: string) => cardsOfLayer(store.meta.modules, layer, moduleId)
       .filter((card) => (card.kind !== 'add' || card.id === 'variables') && card.kind !== 'missingCapability')
       .map((card) => ({ ...card, searchText: layerCardSearchText(card.id, t) })),
   }

@@ -12,8 +12,6 @@ type RequestFieldRule =
 const BRIDGE_REQUEST_FIELDS = {
   meta: { body: 'none' },
   bootstrap: { fields: ['sessionId'] },
-  models: { fields: ['refresh'] },
-  modelReasoning: { fields: ['provider', 'model'] },
   templates: { body: 'none' },
   instructions: { fields: ['sessionId'] },
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },

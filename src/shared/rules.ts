@@ -70,7 +70,6 @@ export interface CompactRulesSnapshot extends RulePublicationFields {
   definitionRevision: string
   settingsRevision: string
   variablesRevision: string
-  meta: RuleEditorMeta
   createdRuleId?: string
 }
 
@@ -79,6 +78,5 @@ export interface RulesSnapshot extends RulePublicationFields {
   activationPending?: string
   rules: RuleDefinition[]
   revisions: RuleRevisions
-  meta: RuleEditorMeta
   createdRuleId?: string
 }

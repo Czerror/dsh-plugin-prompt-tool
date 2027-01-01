@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import type { createPromptToolStore, PromptToolStore } from '../../data/use-prompt-tool-store.ts'
-import type { PromptToolHostApi } from '../../data/host-api.ts'
+import type { HostApiPort } from '../../data/store-ports.ts'
 import type { RuleDiagnosticsSession } from '../../data/rule-diagnostics-session.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { PromptWorkspace } from '../workspace/PromptWorkspace.tsx'
@@ -11,7 +11,7 @@ export interface NativeWorkspaceOwner {
   browse: ConfigPageBrowse
   store: ReturnType<typeof createPromptToolStore>
   diagnostics: RuleDiagnosticsSession
-  sessionApi(sessionId?: string): PromptToolHostApi
+  watchModelDirectory: HostApiPort['watchModelDirectory']
   t: PromptToolTranslate
   mainSession(): string | undefined
   subscribeMainSession(listener: () => void): () => void
@@ -25,7 +25,6 @@ function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: Native
   const selectedSession = useSyncExternalStore(owner.subscribeMainSession, owner.mainSession, owner.mainSession)
   const sessionId = explicitSession || selectedSession
   const global = useSyncExternalStore(owner.store.subscribe, owner.store.getSnapshot, owner.store.getSnapshot)
-  const api = useMemo(() => owner.sessionApi(sessionId), [owner, sessionId])
   const context = global.instructionsFor(sessionId)
   const revision = useSyncExternalStore(global.subscribe, context.snapshot, context.snapshot)
   const editor = context.editor
@@ -37,11 +36,11 @@ function VisibleWorkspace({ owner, sessionId: explicitSession }: { owner: Native
     return () => releaseInstructions(sessionId)
   }, [openWorkspace, releaseInstructions, sessionId])
   const store = useMemo<PromptToolStore>(() => ({
-    ...global, api, instructionCards, load: reload,
+    ...global, sessionId, watchModelDirectory: owner.watchModelDirectory, instructionCards, load: reload,
     getInstructionPool: editor.getPool, patchInstructionText: editor.patchText,
     persistInstructionFiles: editor.saveFiles, reloadInstructionFile: editor.reloadFile,
     instructionPolicy: editor.getPolicy(), updateInstructionPolicy: editor.updatePolicy,
-  }), [global, api, instructionCards, reload, editor])
+  }), [global, owner, sessionId, instructionCards, reload, editor])
   return <PromptWorkspace
     store={store} sessionId={sessionId} browse={owner.browse}
     diagnostics={owner.diagnostics} t={owner.t}

@@ -55,8 +55,6 @@ export function RuleRetryActions({ t, draft, editor, feedback, onRetry }: {
 export function RuleCard(props: {
   t: PromptToolTranslate; entry: RuleEntry; draft: RulesDraft; editor: RuleEditor; meta: EngineMeta
   disabled?: boolean; onDuplicate: () => void
-  expandedRows: Map<string, boolean>
-  source?: string
   moduleId: string
   moduleName: string
   sameNameInModule: boolean
@@ -168,7 +166,7 @@ export function RuleCard(props: {
   }
   const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
-    if (!disabled && !unsupported && rulesDirty(draft, entry.key) && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
+    if (!disabled && !unsupported && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
   })
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
   const save = (): void => { if (draft.loaded) autosave.flush() }
@@ -178,6 +176,7 @@ export function RuleCard(props: {
     return () => { if (props.leaveSave) props.leaveSave.current = undefined }
   })
   const onDraft = (): void => { editor.changed(); if (hasRuleFields(draft, entry.key)) props.diagnostics.invalidate() }
+  const { ruleEditor } = props.meta
   const fieldContext = { t, fields: draft.fields, disabled, engineMeta: props.meta, onDraft }
   const targets = new Set<string>()
   let scopeMismatch = scope === 'process' && conditional
@@ -186,7 +185,7 @@ export function RuleCard(props: {
     const node = value as Record<string, unknown>
     if (node.kind === 'subagent-params') targets.add('subagent:params')
     if (node.kind === 'host-control') {
-      const control = draft.meta?.hostControls?.find(item => item.capability === node.capability)
+      const control = ruleEditor.hostControls?.find(item => item.capability === node.capability)
       if (control?.scope !== scope) scopeMismatch = true
       else targets.add(control.channel)
     } else if (scope === 'process') scopeMismatch = true
@@ -201,7 +200,7 @@ export function RuleCard(props: {
   } }
   collectTargets(nodes)
   const unsupported = scopeMismatch || conditionalActions(nodes, rule.if !== undefined)
-    .some(action => draft.meta?.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
+    .some(action => ruleEditor.actions.find(item => item.kind === action.kind)?.supportsWhen === false)
   const dirty = rulesDirty(draft, entry.key)
   const { diagnostics, sessionId } = props
   const getRecords = () => {
@@ -346,7 +345,6 @@ export function RuleCard(props: {
     </header>
     <div className={css.body} data-rule-editor>
       {targets.size > 0 && (reason ? <HintTooltip label={reason}><p role="status" className={css.status} tabIndex={0} aria-label={status + ' · ' + reason}>{status}</p></HintTooltip> : <p role="status" className={css.status}>{status}</p>)}
-      {!draft.meta && renderOverview?.(null)}
       {drawer === 'properties' && renderDrawer(<>
         <div className={css.settingsBody}>
           <div className={css.headerFields}>
@@ -409,16 +407,16 @@ export function RuleCard(props: {
         replaceRule(candidate as unknown as RuleDefinition)
       }} />)}
       {unsupported && !scopeMismatch && <p role="alert" className={css.error}>{t('rules.unsupported')}</p>}
-        <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}>{draft.meta && <RuleStepsPanel
-          t={t} rule={rule} entries={draft.entries} sessionId={sessionId} moduleId={props.moduleId} meta={draft.meta} engineMeta={props.meta} fields={draft.fields} expanded={props.expandedRows}
+        <section data-config-panel="rule" aria-label={t('rules.stepsTab')} className={css.section}><RuleStepsPanel
+          t={t} rule={rule} entries={draft.entries} sessionId={sessionId} moduleId={props.moduleId} meta={ruleEditor} engineMeta={props.meta} fields={draft.fields}
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
-          prefix={props.source ?? rule.id} fieldKey={entry.key} canvasBrowse={props.canvasBrowse}
+          fieldKey={entry.key} canvasBrowse={props.canvasBrowse}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
           onChange={replaceRule} onMove={(path, index, offset) => autosave.commit(() => {
             if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset)
-          })} />}</section>
+          })} /></section>
     </div>
     {confirming && <ConfirmDialog title={t('rules.delete')} description={t('rules.deleteHint', { id: rule.id })} confirmLabel={t('rules.deleteButton')} cancelLabel={t('triggers.cancel')}
       onCancel={() => setConfirming(false)} onConfirm={() => { editor.remove(entry.key); props.diagnostics.invalidate(); void editor.submitRule(entry.key) }} />}

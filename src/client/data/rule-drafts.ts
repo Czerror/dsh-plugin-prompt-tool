@@ -14,7 +14,6 @@ function validSnapshot(value: BridgeValueMap['rules'] | undefined): value is Rul
   return !!value && typeof value === 'object' && 'rules' in value && Array.isArray(value.rules) && value.rules.every(rule => rule && typeof rule.id === 'string' && Array.isArray(rule.then))
     && typeof value.revisions?.rules === 'object' && value.revisions.rules !== null
     && typeof value.revisions.settings === 'string' && typeof value.revisions.variables === 'string'
-    && Array.isArray(value.meta?.actions) && Array.isArray(value.meta.predicates)
 }
 
 export interface RuleEntry { key: string; previousId: string | null; value: RuleDefinition; deleted?: boolean }
@@ -30,7 +29,6 @@ export interface RulesDraft extends DraftPublication {
   settingsSaved: (previous: string, current: string) => void
   definitionRevision?: string
   orderSourceRevision?: string
-  meta?: RulesSnapshot['meta']
   remote?: RulesSnapshot
   pending?: { checked: boolean; read: () => Promise<boolean>; entries?: RuleEntry[]; request: RulesRequest; target?: RuleTarget; retryCreate?: () => Promise<boolean> }
   retryCreate?: () => Promise<boolean>
@@ -68,8 +66,13 @@ export function getRulesDraft(drafts: WorkspaceDrafts, moduleId: string): RulesD
   }
   return draft
 }
-export const hasRuleFields = (draft: RulesDraft, key?: string): boolean => [...draft.fields].some(([path, field]) =>
-  (key === undefined || path.startsWith(key + ':')) && (field.text !== field.source || !!field.error))
+export function hasRuleFields(draft: RulesDraft, target?: RuleTarget): boolean {
+  for (const [path, field] of draft.fields) {
+    if (field.text === field.source && !field.error) continue
+    if (targeted(target, path.split(':', 1)[0]!)) return true
+  }
+  return false
+}
 const ruleChanged = (entry: RuleEntry, previous: RuleDefinition | undefined): boolean =>
   entry.deleted ? entry.previousId !== null : previous === undefined || !deepEqual(entry.value, previous)
 
@@ -94,7 +97,7 @@ function ruleEdits(draft: RulesDraft, entries: RuleEntry[], changedKeys?: Set<st
 export function rulesDirty(draft: RulesDraft, target?: RuleTarget): boolean {
   if (typeof target === 'object' && target.size === 0) return false
   const key = typeof target === 'string' ? target : undefined
-  if (hasRuleFields(draft, key)) return true
+  if (hasRuleFields(draft, target)) return true
   if (key !== undefined) {
     const entry = draft.entries.find(item => item.key === key)
     return entry !== undefined && ruleChanged(entry, draft.saved.find(rule => rule.id === entry.previousId))
@@ -102,9 +105,10 @@ export function rulesDirty(draft: RulesDraft, target?: RuleTarget): boolean {
   const saved = new Map(draft.saved.map(rule => [rule.id, rule]))
   return draft.entries.some(entry => targeted(target, entry.key) && ruleChanged(entry, entry.previousId === null ? undefined : saved.get(entry.previousId)))
 }
-export const canSubmitRules = (draft: RulesDraft, key?: string): draft is RulesDraft & { revisions: RuleRevisions } =>
+export const canSubmitRules = (draft: RulesDraft, target?: RuleTarget): draft is RulesDraft & { revisions: RuleRevisions } =>
   draft.loaded && draft.busy === undefined && draft.remote === undefined && draft.pending === undefined && draft.retry !== 'read'
-  && draft.revisions !== undefined && !hasRuleFields(draft, key) && !(key === undefined ? draft.composing?.size : draft.composing?.has(key))
+  && draft.revisions !== undefined && !hasRuleFields(draft, target)
+  && (!draft.composing?.size || ![...draft.composing].some(key => targeted(target, key)))
 
 export function applyRuleOrder(draft: RulesDraft, change: ModuleConfigOrderPatch['changes'][number],
   entries: readonly ModuleConfigOrderEntry[]): boolean {
@@ -132,7 +136,6 @@ export function applyRuleOrder(draft: RulesDraft, change: ModuleConfigOrderPatch
 
 function saveBaseline(draft: RulesDraft, snapshot: RulesSnapshot): void {
   draft.saved = structuredClone(snapshot.rules)
-  draft.meta = snapshot.meta
   draft.revisions = snapshot.revisions
   draft.definitionRevision = snapshot.definitionRevision
   draft.orderSourceRevision = snapshot.definitionRevision ?? snapshot.revisions.settings
@@ -186,7 +189,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
   const receive = (snapshot: RulesSnapshot, keepSaveFailure = false): boolean => {
     if (rulesDirty(draft)) {
       if (!deepEqual(snapshot.rules, draft.saved)) return conflict(snapshot)
-      draft.revisions = snapshot.revisions; draft.definitionRevision = snapshot.definitionRevision; draft.meta = snapshot.meta
+      draft.revisions = snapshot.revisions; draft.definitionRevision = snapshot.definitionRevision
       draft.orderSourceRevision = snapshot.definitionRevision ?? snapshot.revisions.settings
     } else acceptRules(draft, snapshot)
     draft.loaded = true; draft.rulesDeclared = true; draft.remote = undefined
@@ -243,7 +246,6 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     draft.revisions = { ...draft.revisions!, rules: { ...draft.revisions!.rules, [savedId]: snapshot.ruleRevision },
       settings: snapshot.settingsRevision, variables: snapshot.variablesRevision }
     draft.definitionRevision = snapshot.definitionRevision
-    draft.meta = snapshot.meta
     draft.loaded = true
   }
   const unknown = (operation: Omit<NonNullable<RulesDraft['pending']>, 'checked' | 'read'>): false => {
@@ -431,13 +433,13 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       const current = draft.entries.find(entry => entry.key === key)
       if (!requested || !current || !deepEqual(current.value, requested.value) || current.deleted !== requested.deleted) return false
     }
-    let validationKey = key
+    let validationTarget = target
     if (activateRuleId !== undefined && typeof target === 'object' && target.size === 0) {
       const winner = enabledEntry(draft.entries, activateRuleId)
       if (winner?.previousId !== activateRuleId) return false
-      validationKey = winner.key
+      validationTarget = winner.key
     }
-    if (!canSubmitRules(draft, validationKey)) return false
+    if (!canSubmitRules(draft, validationTarget)) return false
     const retryTarget = draft.retrySave?.target
     if (key !== undefined && retryTarget && typeof retryTarget !== 'string' && retryTarget.has(key)) return false
     const selected = target === undefined ? draft.entries : draft.entries.filter(entry => targeted(target, entry.key))
@@ -445,7 +447,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       const failed = draft.retrySave?.activateRuleId
       if (key !== undefined && failed !== undefined && enabledEntry(selected, failed)) return false
       if (draft.activationPending !== undefined && enabledEntry(selected, draft.activationPending)) {
-        if (key !== undefined) return false
+        if (target !== undefined) return false
         activateRuleId = draft.activationPending
       }
     }
@@ -503,9 +505,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     }
   }
   const submitRule = (key: string, options?: { activateRuleId?: string }): Promise<boolean> => submit({ ...options, target: key })
-  const move = async (key: string, path: string, index: number, offset: -1 | 1): Promise<boolean> => {
-    if (!deps.isCurrent() || !draft.loaded || draft.busy !== undefined || draft.remote !== undefined
-      || draft.retry === 'read' || !draft.revisions || hasRuleFields(draft) || draft.composing?.size) return false
+  const move = async (key: string, path: string, index: number, offset: number): Promise<boolean> => {
+    if (!deps.isCurrent() || !canSubmitRules(draft)) return false
     const entry = draft.entries.find(item => item.key === key && !item.deleted)
     if (entry === undefined || !path.startsWith(`${key}:`)) return false
     const value = structuredClone(entry.value)
@@ -515,7 +516,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       list = (list as Record<string, unknown>)[part]
     }
     const target = index + offset
-    if (!Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length || target < 0 || target >= list.length) return false
+    if (!Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length
+      || !Number.isInteger(target) || target < 0 || target >= list.length) return false
     ;[list[index], list[target]] = [list[target], list[index]]
     const prefixes = [`${path}:${index}`, `${path}:${target}`]
     for (const name of draft.fields.keys()) if (prefixes.some(prefix => name === prefix || name.startsWith(prefix + ':'))) draft.fields.delete(name)
@@ -536,8 +538,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
       publication(draft.remote)
       acceptRules(draft, draft.remote)
     }
-    else if (draft.meta && draft.revisions) {
-      acceptRules(draft, { rules: draft.saved, meta: draft.meta, revisions: draft.revisions, definitionRevision: draft.definitionRevision })
+    else if (draft.revisions) {
+      acceptRules(draft, { rules: draft.saved, revisions: draft.revisions, definitionRevision: draft.definitionRevision })
       if (readRequired) { draft.retry = 'read'; draft.error = t('rules.readBeforeRetry') }
     }
     draft.fields.clear(); changed()

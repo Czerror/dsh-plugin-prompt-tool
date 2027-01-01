@@ -43,8 +43,7 @@ export function readModuleView(directory: string, deployment: ModuleDeployment) 
   return { spec, declaredKeys, hasRule, params, facts }
 }
 
-export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployment, activeDir?: string) {
-  const active = activeDir ? readModuleView(activeDir, deployment) : undefined
+export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployment) {
   const enabled = new Set(enabledModuleIds(moduleRoot, deployment.source))
   const modules = listModuleDirectoryPaths(moduleRoot).map((entry): ModuleSummary => {
     const { id } = entry
@@ -52,7 +51,7 @@ export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployme
     if ('broken' in entry) return { ...base, name: id, renderable: false, broken: entry.broken }
     const directory = entry.dir
     try {
-      const { spec, declaredKeys, hasRule, params, facts } = active && directory === activeDir ? active : readModuleView(directory, deployment)
+      const { spec, declaredKeys, hasRule, params, facts } = readModuleView(directory, deployment)
       const modelRules = modelRequestRules(params)
       return {
         ...base,
@@ -68,7 +67,7 @@ export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployme
       return { ...base, name: id, renderable: false, broken: failureReason(error) }
     }
   }).sort((a, b) => a.id.localeCompare(b.id))
-  return { modules, active }
+  return modules
 }
 
 export function createBuiltinTemplateReader() {

@@ -5,10 +5,11 @@ import type {
   InstructionPolicySnapshot,
 } from '../../shared/instructions.ts'
 
-export const EMPTY_INSTRUCTION_POLICY_SNAPSHOT: InstructionPolicySnapshot = {
+export type InstructionPolicyView = Omit<InstructionPolicySnapshot, 'exists'>
+
+export const EMPTY_INSTRUCTION_POLICY_SNAPSHOT: InstructionPolicyView = {
   policy: { files: {} },
   revision: null,
-  exists: false,
 }
 
 export function resolveInstructionFilePolicy(

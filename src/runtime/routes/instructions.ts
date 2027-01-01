@@ -11,7 +11,6 @@ import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { getService } from '../../engine/shared.ts'
 import type { installPreStepCoordinator } from '../pre-step-coordinator.ts'
 import { basename } from 'node:path'
-import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
 import { createModuleRule, editModuleRuleContent, editModuleRules, readModuleRules, readWorkbenchRules } from '../../host/module-rules.ts'
 import { instructionPolicyPath, readInstructionPolicy, writeInstructionPolicy } from '../../host/instructions-policy.ts'
@@ -223,7 +222,6 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           return published(`规则已保存，运行刷新失败：${String(error)}`)
         }
       }
-      const meta = getRuleEditorMeta()
       try {
         if (record.refreshOnly === true) {
           const committed = readModuleRules(dir, ruleEdits)
@@ -232,14 +230,14 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
             return
           }
           const publication = await publish(committed.definitionRevision, 'retry')
-          tx.write(200, { ok: true, value: { ...committed, meta, ...publication } })
+          tx.write(200, { ok: true, value: { ...committed, ...publication } })
           return
         }
         if (record.compactEdit === true) {
           const { deferUntilRequest, ...saved } = editModuleRuleContent(dir, (record.edits as RuleEdit[])[0]!,
             record.expectedRevisions as Partial<RuleRevisions>, ruleEdits, base)
           const publication = await publish(saved.definitionRevision, deferUntilRequest ? 'defer' : 'schedule')
-          tx.write(200, { ok: true, value: { ...saved, meta, ...publication } })
+          tx.write(200, { ok: true, value: { ...saved, ...publication } })
           return
         }
         const candidate = record.createRule !== undefined
@@ -260,7 +258,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           return
         }
         const publication = writing ? await publish(candidate.definitionRevision, 'schedule') : status(candidate.definitionRevision)
-        tx.write(200, { ok: true, value: { ...candidate, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
+        tx.write(200, { ok: true, value: { ...candidate, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...publication } })
       } catch (error) {
         if (error instanceof ModuleWriteError) {
           createdRuleId ??= error.createdRuleId
@@ -271,7 +269,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           }
           if (error.persisted) {
             const committed = readModuleRules(dir, ruleEdits)
-            tx.write(200, { ok: true, value: { ...committed, meta, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...published(error.message) } })
+            tx.write(200, { ok: true, value: { ...committed, ...(createdRuleId === undefined ? {} : { createdRuleId }), ...(error.activationPending === undefined ? {} : { activationPending: error.activationPending }), ...published(error.message) } })
             return
           }
           tx.write(error.status, { ok: false, code: error.code, message: error.message })

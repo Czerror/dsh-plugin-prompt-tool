@@ -21,18 +21,28 @@ import { LAYER_LABEL_KEYS, STRATEGY_LABEL_KEYS, POSITION_LABEL_KEYS, AUDIENCE_LA
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
 
-export interface FieldContext { t: PromptToolTranslate; fields: Map<string, FieldDraft>; fieldKey: string; disabled?: boolean; engineMeta?: EngineMeta; onDraft: () => void }
+export interface FieldContext { t: PromptToolTranslate; fields: Map<string, FieldDraft>; fieldKey: string; disabled?: boolean; engineMeta?: EngineMeta; meta?: RuleEditorMeta; onDraft: () => void }
 const FIELD_LABELS: Record<string, PromptToolLocaleKey> = { layer: 'form.layer.label', strategy: 'form.strategy.label', position: 'form.position.label', audience: 'form.audience.label', modelScope: 'form.modelScope.label', subject: 'form.subject.label', mergeMode: 'form.merge.label', dedupe: 'form.dedupe.label', promotion: 'form.promotion.label', role: 'form.role.label', fill: 'form.fill.label', order: 'form.order.label',
   action: 'rules.actionField.action', decision: 'rules.actionField.decision' }
 const INJECTION_PLACEMENT = new Set(['layer', 'position', 'mergeMode', 'role', 'order', 'subject', 'audience', 'dedupe'])
 export { cleared } from '../../data/workspace-drafts.ts'
-function moveConditionDrafts<T>(fields: Map<string, T>, from: string, to: string): void {
+function moveConditionDrafts(fields: Map<string, FieldDraft>, from: string, to: string): void {
   const values = [...fields].filter(([key]) => key === from || key.startsWith(from + ':'))
   cleared(fields, from)
   for (const [key, value] of values) fields.set(to + key.slice(from.length), value)
 }
 
-export function removeConditionDraft<T>(fields: Map<string, T>, prefix: string, index: number): void {
+export function appendCondition(fields: Map<string, FieldDraft>, path: string, current: RuleCondition | undefined, next: RuleCondition): RuleCondition {
+  if (current === undefined) return next
+  const kind = Object.keys(current)[0]
+  if ((kind === 'all' || kind === 'any' || kind === 'notAny') && Array.isArray(current[kind])) {
+    return { ...current, [kind]: [...current[kind], next] }
+  }
+  moveConditionDrafts(fields, path, path + ':all:0')
+  return { all: [current, next] }
+}
+
+export function removeConditionDraft(fields: Map<string, FieldDraft>, prefix: string, index: number): void {
   const retained = [...fields]
   cleared(fields, prefix)
   for (const [key, value] of retained) {
@@ -64,8 +74,13 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
   const { t } = props
   const injectionConfig = props.injectionGroup === 'config'
   const row = props.injectionGroup ? css.fieldRow : undefined
-  const endActions = injectionConfig && (props.value.layer ?? props.defaults?.layer) === 'subagent-end'
+  const layer = props.value.layer ?? props.defaults?.layer
+  const endActions = injectionConfig && layer === 'subagent-end'
     ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
+  const placeholder = injectionConfig && props.value.strategy === 'placeholder'
+  const paramDefaults = endActions ? { action: 'observe' }
+    : injectionConfig && props.value.strategy === 'context-activation' ? { keys: [], constant: false }
+      : placeholder && props.value.fill === 'tool-catalog' ? { action: '' } : undefined
   const event = isRuntimeEvent(props.value.kind)
   const auxiliary = props.value.kind === 'auxiliary-prompt' || props.value.kind === 'auxiliary-dispatch'
   const auxiliaryError = (action: Record<string, unknown>, key: string): string | undefined => {
@@ -75,10 +90,13 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     return typeof value === 'string' && value && value === value.trim() ? undefined : t('triggers.hint.requiredName')
   }
   const fields = { ...(event ? { text: '', maxPerTurn: undefined } : props.defaults), ...props.value }
-  if (endActions) fields.params ??= {}
+  if (placeholder) fields.fill ??= ''
+  if (paramDefaults) fields.params ??= {}
   const values = Object.entries(fields).filter(([key]) => !props.omit?.includes(key))
   const renderField = ([key, mergedValue]: [string, unknown]): ReactNode => {
-    if (props.value.kind === 'tool-result' && props.value.action === 'edit-text' && key === 'text') return null
+    if (key === 'text' && props.value.kind === 'tool-result' && fields.action !== 'replace' && fields.action !== 'block') return null
+    if (key === 'text' && props.value.kind === 'stream-output' && fields.mode === 'pass') return null
+    if (key === 'reason' && props.value.kind === 'tool-gate' && fields.decision === 'allow') return null
     const readLimitField = props.hostCapability === 'file-read-limits' && ['maxLineLength', 'maxBytes', 'limit'].includes(key)
     const delegationLimitField = props.hostCapability === 'delegation-limits' && ['maxDepth', 'askTimeout'].includes(key)
     const value = readLimitField || delegationLimitField ? props.value[key] : mergedValue
@@ -90,7 +108,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       : props.hostCapability === 'permission.confirmation.content' && key === 'text' ? t('triggers.label.permissionText')
       : key === 'kind' && props.fieldKey.endsWith(':autoReview') ? t('triggers.label.reviewKind')
       : key === 'present' && props.fieldKey.endsWith(':admitting') ? t('triggers.label.admittingPresent')
-      : key === 'action' && props.injectionGroup === 'params' ? t('triggers.label.eventAction')
+      : key === 'action' && props.injectionGroup === 'params' ? t(props.fieldOptions?.action ? 'triggers.label.eventAction' : 'triggers.label.catalogAction')
       : props.value.kind === 'subagent-params' && key === 'tool' ? t('triggers.label.delegationTool')
       : props.value.kind === 'subagent-params' && key === 'provider' ? t('triggers.label.delegationProvider')
       : key === 'action' && props.fieldKey.endsWith(':anchor:after') ? t('triggers.label.afterAction')
@@ -98,6 +116,27 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const patch = (next: unknown): void => {
       const updated = { ...props.value }
       if (next === undefined) delete updated[key]; else updated[key] = next
+      if (injectionConfig && key === 'strategy') {
+        const params = { ...asTriggerRecord(updated.params) }
+        if (next === 'context-activation') {
+          params.activation ??= { scan: 'batch' }
+          updated.params = params
+        } else if (params.activation !== undefined) {
+          delete params.activation
+          cleared(props.fields, props.fieldKey + ':params:activation')
+          if (Object.keys(params).length) updated.params = params
+          else delete updated.params
+        }
+        if (next !== 'placeholder') delete updated.fill
+      }
+      if (injectionConfig && (key === 'strategy' || key === 'fill' || key === 'params')) {
+        const fill = updated.strategy === 'placeholder' ? updated.fill : undefined
+        const missingFill = updated.strategy === 'placeholder' && !fill
+        const missingAction = fill === 'tool-catalog' && !String(asTriggerRecord(updated.params).action ?? '').trim()
+        const path = props.fieldKey + ':fill'
+        if (missingFill || missingAction) props.fields.set(path, { source: '', text: '', error: t(missingFill ? 'triggers.hint.requiredFill' : 'triggers.hint.catalogAction') })
+        else props.fields.delete(path)
+      }
       if (props.value.kind === 'auxiliary-dispatch' && key === 'task' && next === 'memory-organize') {
         delete updated.trigger
         delete updated.inputVariable
@@ -133,24 +172,25 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
       props.onChange(updated)
     }
     if (props.requestPatch && ['provider', 'model', 'reasoningEffort'].includes(key)) return null
-    const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key, props.fieldOptions)
+    const options = key === 'waterfallPosition' && props.meta ? { waterfallPosition: props.meta.waterfallPositions } : props.fieldOptions
+    const choices = ruleFieldOptions(t, String(props.value.id === undefined ? props.fieldKey.split(':').at(-1) ?? '' : props.value.kind ?? ''), key, options)
     if (choices !== undefined && typeof value === 'string') return <FormField key={key} label={label}><MenuSelect compact ariaLabel={label} value={value} disabled={props.disabled}
       options={choices.some(option => option.value === value) ? choices : [...choices, { value, label: value }]} onChange={patch} /></FormField>
     const layerOptions = props.fieldKey.endsWith(':config') ? props.engineMeta?.injectionLayers : props.engineMeta?.layers
     const enums = key === 'layer' ? layerOptions : key === 'strategy' && props.engineMeta
-      ? injectionStrategies(props.value.layer ?? props.defaults?.layer, props.engineMeta, value)
+      ? injectionStrategies(layer, props.engineMeta, value)
       : key === 'position' ? props.engineMeta?.positions : key === 'audience' ? ['', ...(props.engineMeta?.audienceModes ?? [])]
         : key === 'modelScope' ? props.engineMeta?.modelScopes : key === 'subject' ? props.engineMeta?.subjects
           : key === 'mergeMode' ? props.engineMeta?.mergeModes : key === 'dedupe' ? props.engineMeta?.dedupes
             : key === 'promotion' ? props.engineMeta?.promotions
-              : key === 'role' ? props.engineMeta?.roles : key === 'fill' ? props.engineMeta?.fills : undefined
+              : key === 'role' ? props.engineMeta?.roles : key === 'fill' ? props.engineMeta?.fills.filter(fill => fill !== 'memory-context-changes' || layer === 'pre-step') : undefined
     const labels = key === 'layer' ? LAYER_LABEL_KEYS : key === 'strategy' ? STRATEGY_LABEL_KEYS : key === 'position' ? POSITION_LABEL_KEYS
       : key === 'modelScope' ? MODEL_SCOPE_LABEL_KEYS : key === 'subject' ? SUBJECT_LABEL_KEYS
         : key === 'mergeMode' ? MERGE_MODE_LABEL_KEYS : key === 'dedupe' ? DEDUPE_LABEL_KEYS : key === 'promotion' ? PROMOTION_LABEL_KEYS
           : key === 'role' ? ROLE_LABEL_KEYS : key === 'fill' ? FILL_LABEL_KEYS : AUDIENCE_LABEL_KEYS
     if (enums !== undefined && typeof value === 'string') {
       const options = [...new Set([...enums, value])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))
-      return <FormField key={key} className={row} label={label}
+      return <FormField key={key} className={row} label={label} error={props.fields.get(fieldKey)?.error}
         hint={key === 'audience' ? t('form.audience.hint') : undefined} hintMode="tooltip">
         {injectionConfig && options.length === 1 ? <output>{options[0]!.label}</output>
           : <MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
@@ -167,7 +207,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
           injectionGroup={params ? 'params' : props.value.kind === 'inject-text' && key === 'config' ? 'config' : undefined}
           hostCapability={props.value.kind === 'host-control' && key === 'value' ? props.value.capability : undefined}
           depth={(props.depth ?? 0) + 1} omit={key === 'config' ? props.configOmit : undefined} fieldKey={fieldKey}
-          value={asTriggerRecord(value)} defaults={params && endActions ? { action: 'observe' } : asTriggerRecord(props.defaults?.[key])}
+          value={asTriggerRecord(value)} defaults={params && paramDefaults ? paramDefaults : asTriggerRecord(props.defaults?.[key])}
           fieldOptions={params && endActions ? { action: [...endActions] } : undefined} onChange={patch} /></div>
       </div>
     }
@@ -236,17 +276,9 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     {placement.length > 0 && <fieldset className={`${css.inspectorGroup} ${css.fields}`}><legend>{t('rules.injectionPlacement')}</legend>{placement.map(renderField)}</fieldset>}
   </>
 }
-export function RuleConditionFields(props: FieldContext & { entries: readonly RuleEntry[]; moduleId: string; expanded: Map<string, boolean>; prefix: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
+export function RuleConditionFields(props: FieldContext & { entries: readonly RuleEntry[]; moduleId: string; creation: StepCreation; value: RuleCondition | undefined; meta: RuleEditorMeta; required: boolean; nested?: boolean; childrenLinks?: ReactNode; onChange: (value: RuleCondition | undefined) => void }): ReactNode {
   const { t, value, meta } = props
   const [addKind, setAddKind] = useState('')
-  const viewKey = (path: string): string => `${props.prefix}:${path}`
-  const move = (from: string, to: string): void => {
-    moveConditionDrafts(props.fields, from, to)
-    moveConditionDrafts(props.expanded, viewKey(from), viewKey(to))
-  }
-  const clearChildren = (): void => {
-    for (const key of props.expanded.keys()) if (key.startsWith(viewKey(props.fieldKey) + ':')) props.expanded.delete(key)
-  }
   const keys = Object.keys(value ?? {}), kind = keys[0] ?? '', entry = meta.predicates.find(item => item.kind === kind)
   const invalid = value !== undefined && (keys.length !== 1 || entry === undefined)
   if (invalid) return <div className={css.full}><p role="note">{t('rules.unknown')}</p><TriggerJsonField {...props} value={value} shape="object" label={t('triggers.conditionJson')} onChange={next => props.onChange(asTriggerRecord(next))} /></div>
@@ -262,35 +294,24 @@ export function RuleConditionFields(props: FieldContext & { entries: readonly Ru
     </FormField>
     <Button icon data-action-hint="" variant="primary" className={css.stepAddSubmit} aria-label={t('rules.addCondition')} disabled={props.disabled || selected === undefined} onClick={() => {
       if (!selected || value === undefined) return
-      if (composite) {
-        props.expanded.set(viewKey(props.fieldKey + ':' + kind + ':' + children.length), true)
-        props.onChange({ [kind]: [...children, structuredClone(selected.example)] })
-      } else {
-        move(props.fieldKey, props.fieldKey + ':all:0')
-        props.expanded.set(viewKey(props.fieldKey), true)
-        props.expanded.set(viewKey(props.fieldKey + ':all:1'), true)
-        props.onChange({ all: [value, structuredClone(selected.example)] })
-      }
+      props.onChange(appendCondition(props.fields, props.fieldKey, value, structuredClone(selected.example)))
     }}><IconAddOutlineRegular /></Button>
   </StepAdd>
   const selectKind = (next: string): void => {
     if (value !== undefined && meta.composites.includes(next)) {
       if (next === 'not') {
-        move(props.fieldKey, props.fieldKey + ':not:0')
-        props.expanded.set(viewKey(props.fieldKey), true)
+        moveConditionDrafts(props.fields, props.fieldKey, props.fieldKey + ':not:0')
         props.onChange({ not: value })
       } else if (composite) {
-        move(props.fieldKey + ':' + kind, props.fieldKey + ':' + next)
+        moveConditionDrafts(props.fields, props.fieldKey + ':' + kind, props.fieldKey + ':' + next)
         props.onChange({ [next]: children })
       } else {
-        move(props.fieldKey, props.fieldKey + ':' + next + ':0')
-        props.expanded.set(viewKey(props.fieldKey), true)
+        moveConditionDrafts(props.fields, props.fieldKey, props.fieldKey + ':' + next + ':0')
         props.onChange({ [next]: [value] })
       }
       return
     }
     cleared(props.fields, props.fieldKey)
-    clearChildren()
     const selected = meta.predicates.find(item => item.kind === next)
     props.onChange(selected === undefined ? undefined : structuredClone(selected.example))
   }
