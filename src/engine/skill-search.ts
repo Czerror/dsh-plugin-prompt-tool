@@ -7,7 +7,7 @@ import { keepDisposer, toJsonSchema } from './shared.ts'
 import { currentEvents } from './history.ts'
 import { type DiscoveryRegistry, queryTokens, renderRows, rankRows, scoreRows } from './discovery.ts'
 import { DISCOVERY_SERVICE } from './service-names.ts'
-import { workingDirectory } from './working-directory.ts'
+import { skillLocation } from './working-directory.ts'
 
 const { isModelInvocable, renderSkillContent } = await importHostPackage('@deepseek-ai/dsh-skill')
 
@@ -88,7 +88,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
       try {
         const snapshot = await ctx.skills.snapshot({
           scope: exec?.agent ?? ctx,
-          ...workingDirectory(ctx, exec?.agent?.session),
+          ...skillLocation(ctx, exec?.agent?.session),
           signal: exec?.signal,
         })
         exec?.signal?.throwIfAborted()
@@ -125,7 +125,7 @@ export function apply(ctx: Context, _config: unknown, options: { agent?: Agent }
         }
         const options = {
           scope: agent,
-          ...workingDirectory(ctx, agent.session),
+          ...skillLocation(ctx, agent.session),
           signal: exec?.signal,
         }
         const snapshot = await ctx.skills.snapshot(options)
