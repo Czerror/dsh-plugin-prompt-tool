@@ -10,8 +10,9 @@ import { assertVariableValues, normalizeVariableGroup, readNamedModuleMeta } fro
 import { directoryKey, ModuleWriteError, revisionOf } from './module-write.ts'
 import { withVariableDependencies } from './module-variables.ts'
 import type { ModuleVariableRevisions } from './module-variables.ts'
-import { readLegacySoulState } from './soul-state.ts'
+import { readLegacySoulState } from './legacy-mark.ts'
 
+// 兼容旧状态，加入共享组后仍按原模块隔离该键。
 const markKey = 'soul.mark'
 const listeners = new Set<(directory: string, sessionId: string) => void>()
 export function subscribeSessionVariables(listener: (directory: string, sessionId: string) => void): () => void {
@@ -27,18 +28,11 @@ export interface SessionVariableOwner {
 }
 const timestamp = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Invalid timestamp')
 const schema = z.object({ directory: z.string(), sessionId: z.string(), variables: z.record(z.string(), z.string()), updatedAt: z.record(z.string(), timestamp), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict().superRefine((value, ctx) => {
-  try { validateValues(value.variables) } catch { ctx.addIssue({ code: 'custom', message: 'Invalid session variables' }) }
+  try { assertVariableValues(value.variables) } catch { ctx.addIssue({ code: 'custom', message: 'Invalid session variables' }) }
   if (!isDeepStrictEqual(Object.keys(value.variables).sort(), Object.keys(value.updatedAt).sort())) ctx.addIssue({ code: 'custom', message: 'Variable timestamps mismatch' })
 })
 const definition = defineDomain({ name: 'prompt_tool_session_variables', version: 1, tables: { sessions: domainTable(schema) } })
 const conflict = () => new ModuleWriteError('会话变量版本冲突，请重新读取', 409, 'session-variables-conflict')
-function validateValues(values: unknown): asserts values is Record<string, string> {
-  assertVariableValues(values)
-  const mark = values[markKey]
-  if (mark !== undefined && (!mark.trim() || mark.length > 512 || Buffer.byteLength(mark) > 2048)) {
-    throw new ModuleWriteError('mark长度须为1–512字符且不超过2048字节')
-  }
-}
 function location(directory: string, sessionId: string) {
   if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 256) throw new ModuleWriteError('会话变量缺少实际会话身份')
   assertModuleSnapshotSource(dirname(directory), basename(directory))
@@ -112,7 +106,7 @@ export async function openSessionVariables(facility: DomainFacility): Promise<Se
               if (value === null) { delete variables[key]; delete updatedAt[key] }
               else if (variables[key] !== value) { variables[key] = value; updatedAt[key] = now }
             }
-            validateValues(variables)
+            assertVariableValues(variables)
             if (isDeepStrictEqual(variables, before.variables)) return { ...rows.visible, persisted: true as const }
             const next = { directory: target.directory, sessionId, variables, updatedAt, revision: revisionOf(randomUUID()) }
             schema.parse(next)

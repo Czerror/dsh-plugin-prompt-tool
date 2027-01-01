@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { openSessionVariables } from '../host/session-variables.ts'
-import { openSoulKnowledge } from '../host/soul-knowledge.ts'
-import { loadKnowledgeSession } from './soul-knowledge.ts'
+import { openMemoryKnowledge } from '../host/memory-knowledge.ts'
+import { loadKnowledgeSession } from './memory-knowledge.ts'
 
 function installOwner<T extends { dispose(): Promise<void> }>(ctx: Context, label: string, open: (scope: Context) => Promise<T>) {
   let owner: T | undefined
@@ -25,8 +25,8 @@ function installOwner<T extends { dispose(): Promise<void> }>(ctx: Context, labe
 }
 
 export function installModuleStorage(ctx: Context) {
-  const knowledge = installOwner(ctx, '共享记忆持久状态', scope => openSoulKnowledge(scope.storageDomain,
-    (id, signal, userSeqs) => loadKnowledgeSession(scope, id, signal, userSeqs), message => scope.logger?.warn?.(message)))
+  const knowledge = installOwner(ctx, '共享记忆持久状态', scope => openMemoryKnowledge(scope.storageDomain,
+    (id, signal, userSeqs) => loadKnowledgeSession(scope, id, signal, userSeqs)))
   const sessions = installOwner(ctx, '会话变量持久化', scope => openSessionVariables(scope.storageDomain))
   return { knowledge, sessions }
 }

@@ -37,8 +37,8 @@ export interface RuleManifestCheck {
   read(moduleId: string): boolean | undefined
 }
 
-export interface SoulReminderFact { count: number; pendingVersion: string; epoch: number; due: boolean }
-export interface RuleSoulReminder { read(moduleId: string, agent: unknown): SoulReminderFact | undefined }
+export interface MemoryReminderFact { count: number; pendingVersion: string; epoch: number; due: boolean }
+export interface RuleMemoryReminder { read(moduleId: string, agent: unknown): MemoryReminderFact | undefined }
 
 export interface RuleOutcomeReport extends PreStepOutcomeReport {
   moduleId?: string
@@ -65,7 +65,7 @@ export interface MountRuleSourcesOptions {
   warnOnce?: WarnOnce
   variableStore?: RuleVariableStore
   manifestCheck?: RuleManifestCheck
-  soulReminder?: RuleSoulReminder
+  memoryReminder?: RuleMemoryReminder
   promotion?: PreStepPromotion
   promotionPool?: PromotionPool
   onOutcome?(report: RuleOutcomeReport): void

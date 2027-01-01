@@ -1,3 +1,4 @@
+import { canonicalToolName } from '../shared/capabilities/catalog.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
@@ -131,6 +132,12 @@ export interface CustomToolDefinition {
     | { kind: 'ask-user'; question?: string }
 }
 
+export function canonicalToolDefinition<T extends CustomToolDefinition>(def: T): T {
+  if (def.execute.kind !== 'delegate') return def
+  const tool = canonicalToolName(def.execute.tool)
+  return tool === def.execute.tool ? def : { ...def, execute: { ...def.execute, tool } }
+}
+
 const hasStringValues = (value: Record<string, unknown>): value is Record<string, string> =>
   Object.values(value).every(entry => typeof entry === 'string')
 
@@ -173,7 +180,7 @@ export function validateDefinition(def: unknown): asserts def is CustomToolDefin
     if (typeof exec.tool !== 'string' || exec.tool.length === 0) {
       throw new TypeError(`tool ${def.id}: execute.tool is required for delegate`)
     }
-    if (exec.tool === def.name) throw new TypeError(`tool ${def.id}: delegate cannot target the same tool name (递归)`)
+    if (exec.tool === def.name || canonicalToolName(exec.tool) === def.name) throw new TypeError(`tool ${def.id}: delegate cannot target the same tool name (递归)`)
     if (['character_import', 'character_list', 'character_apply', 'character_remove', 'character_delete',
       'world_book_list', 'world_book_upsert', 'world_book_delete', 'world_book_read_memory', 'session_var'].includes(exec.tool)) {
       throw new TypeError(`tool ${def.id}: delegate ${exec.tool} 已退役；请重新导入或显式转换为模块工具`)

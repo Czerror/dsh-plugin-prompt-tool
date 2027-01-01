@@ -1,3 +1,4 @@
+import { memoryFill } from '../shared/rules.ts'
 import { RULE_LAYERS, RULE_LAYER_ORDER } from './registry/injection-layers.ts'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -106,7 +107,7 @@ export const KNOWN_AUDIENCES = new Set(['main', 'subagent'])
 export const KNOWN_MERGE_MODES = new Set(['separate', 'merged'])
 export const KNOWN_MODEL_SCOPES = new Set(['all', 'pro', 'flash'])
 export const KNOWN_ROLES = new Set(['user'])
-export const KNOWN_FILLS = new Set(['instruction-hint', 'env-facts', 'skill-catalog', 'tool-catalog', 'soul-self', 'soul-self-changes'])
+export const KNOWN_FILLS = new Set(['instruction-hint', 'env-facts', 'skill-catalog', 'tool-catalog', 'memory-context', 'memory-context-changes'])
 
 export const LAYER_FIELD_POLICIES = Object.fromEntries(
   LAYER_DEFINITIONS.map((definition) => [definition.layer, definition.fields]),
@@ -366,9 +367,9 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
     const fields = resolveConfigFields(spec, label, layer)
     let fill
     if (strategy === 'placeholder') {
-      fill = typeof spec.fill === 'string' && spec.fill.length > 0 ? spec.fill : undefined
-      if (fill === 'soul-self-changes' && layer !== 'pre-step') {
-        throw new TypeError(`${name}: ${label} fill=soul-self-changes requires layer=pre-step`)
+      fill = typeof spec.fill === 'string' && spec.fill.length > 0 ? memoryFill(spec.fill) : undefined
+      if (fill === 'memory-context-changes' && layer !== 'pre-step') {
+        throw new TypeError(`${name}: ${label} fill=memory-context-changes requires layer=pre-step`)
       }
       if (fill === undefined || !KNOWN_FILLS.has(fill)) {
         throw new TypeError(`${name}: ${label} strategy=placeholder requires fill in [${[...KNOWN_FILLS].sort().join(', ')}]`)
@@ -392,6 +393,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       order: fields.order,
       role: fields.role,
       fill,
+      ...(fill && fill !== spec.fill ? { legacyMemoryFill: true } : {}),
       position: fields.position,
       dedupe: fields.dedupe,
       promotion: fields.promotion,

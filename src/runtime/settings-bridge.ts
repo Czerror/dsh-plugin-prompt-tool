@@ -15,7 +15,7 @@ import { lifecycleRoutes } from './routes/lifecycle.ts'
 import { metaRoutes } from './routes/meta.ts'
 import { paramsRoutes } from './routes/params.ts'
 import { sessionActivityRoutes } from './routes/session-activities.ts'
-import { soulKnowledgeRoutes } from './routes/soul-knowledge.ts'
+import { memoryKnowledgeRoutes } from './routes/memory-knowledge.ts'
 import { transferRoutes } from './routes/transfer.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
 
@@ -28,7 +28,7 @@ export function mountSettingsRoutes(scope: Context, state: ReturnType<typeof cre
       ...metaRoutes(runtime),
       ...instructionsRoutes(runtime),
       ...paramsRoutes(runtime),
-      ...soulKnowledgeRoutes(runtime),
+      ...memoryKnowledgeRoutes(runtime),
       ...definitionsRoutes(runtime),
       ...transferRoutes(runtime),
       ...lifecycleRoutes(runtime),

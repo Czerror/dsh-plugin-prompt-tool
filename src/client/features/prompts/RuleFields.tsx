@@ -1,5 +1,5 @@
 import { Children, useState, type ReactNode } from 'react'
-import { isEventInjection, isRuntimeEvent, MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
+import { isEventInjection, isRuntimeEvent, MAX_ASSISTED_INPUT_TARGET, memoryFill, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import { ActivityConditionFields } from './ActivityFields.tsx'
 import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
@@ -128,11 +128,12 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
         : key === 'mergeMode' ? MERGE_MODE_LABEL_KEYS : key === 'dedupe' ? DEDUPE_LABEL_KEYS : key === 'promotion' ? PROMOTION_LABEL_KEYS
           : key === 'configKind' ? SLOT_KIND_LABEL_KEYS : key === 'role' ? ROLE_LABEL_KEYS : key === 'fill' ? FILL_LABEL_KEYS : AUDIENCE_LABEL_KEYS
     if (enums !== undefined && typeof value === 'string') {
-      const options = [...new Set([...enums, value])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))
+      const current = key === 'fill' ? memoryFill(value) : value
+      const options = [...new Set([...enums, current])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))
       return <FormField key={key} className={row} label={label}
         hint={key === 'audience' ? t('form.audience.hint') : undefined} hintMode="tooltip">
         {injectionConfig && options.length === 1 ? <output>{options[0]!.label}</output>
-          : <MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
+          : <MenuSelect compact ariaLabel={label} className={css.control} value={current} disabled={props.disabled}
             options={options} onChange={next => patch(key === 'audience' && next === '' ? undefined : next)} />}
       </FormField>
     }

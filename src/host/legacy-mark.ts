@@ -2,7 +2,6 @@ import { basename, dirname, join } from 'node:path'
 import { assertModuleSnapshotSource, assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { readModuleFile } from './module-files.ts'
 import { record, revisionOf } from './module-write.ts'
-import type { SessionVariableOwner } from './session-variables.ts'
 
 interface SoulMark { text: string; recordedAt: string }
 interface SoulState { mark: SoulMark | null; revision: string | null }
@@ -30,17 +29,4 @@ export function readLegacySoulState(moduleDir: string, sessionId: string): SoulS
     throw new Error('Soul状态文件无效或会话身份不匹配')
   }
   return { mark: { text: value.mark.text, recordedAt: value.mark.recordedAt }, revision: revisionOf(source.content) }
-}
-
-export function readSoulState(moduleDir: string, sessionId: string, owner: SessionVariableOwner): SoulState {
-  const state = owner.read(moduleDir, sessionId), text = state.variables['soul.mark']
-  return { revision: state.revision, mark: text === undefined ? null : { text, recordedAt: state.updatedAt['soul.mark']! } }
-}
-
-export async function markSoulState(moduleDir: string, sessionId: string, input: { text: unknown; expectedRevision: unknown }, signal?: AbortSignal, owner?: SessionVariableOwner, assertAuthorized?: () => void): Promise<SoulState> {
-  if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 512 || Buffer.byteLength(input.text) > 2048) throw new Error('mark长度须为1–512字符且不超过2048字节')
-  if (input.expectedRevision !== null && (typeof input.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedRevision))) throw new Error('expectedRevision 须用 status 返回的 revision，无版本时传 null')
-  if (!owner) throw new Error('会话变量持久化依赖不可用，不能写入mark')
-  const state = await owner.edit(moduleDir, sessionId, { changes: { 'soul.mark': input.text }, expectedRevision: input.expectedRevision }, { signal, assertAuthorized })
-  return { revision: state.revision, mark: { text: state.variables['soul.mark']!, recordedAt: state.updatedAt['soul.mark']! } }
 }

@@ -9,7 +9,7 @@ import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import { importHostPackage } from './host-package.ts'
 import { resolveRealWithin } from './path-safety.ts'
 import { record } from './registry/definitions.ts'
-import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
+import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver, canonicalToolDefinition, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
 import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
@@ -54,25 +54,6 @@ function interpolateArgs(text: string, args: unknown) {
   })
 }
 
-async function approvalGate(ctx: Context, exec: ToolRunContext, kind: CustomToolDefinition['execute']['kind'], reason: string) {
-  const approval: ApprovalService | undefined = ctx.get('approval')
-  if (approval === undefined || typeof approval.request !== 'function') {
-    return { ok: false, message: `tool ${exec.name} (${kind}) requires approval, but no approval channel is available` }
-  }
-  if (exec.agent === undefined) {
-    return { ok: false, message: `tool ${exec.name} (${kind}) requires approval, but the call has no agent` }
-  }
-  const outcome = await approval.request({
-    agent: exec.agent,
-    toolName: exec.name,
-    callId: exec.callId,
-    reason,
-    signal: exec.signal,
-  })
-  if (outcome === 'allowed-once') return { ok: true }
-  return { ok: false, message: `approval for tool ${exec.name} was ${outcome}` }
-}
-
 function interpolateValues(template: unknown, args: unknown, kind: 'http' | 'delegate') {
   const FULL_REF_RE = /^\{\{args\.([A-Za-z0-9_.]+)\}\}$/
   const mapValue = (value: unknown): unknown => {
@@ -114,10 +95,18 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
         throw new ToolArgsError(violations)
       }
     }
-    if (requireApproval.includes(exec.kind)) {
-      const gate = await approvalGate(ctx, run, exec.kind, `custom tool ${def.name} (${exec.kind})`)
+    const requiresApproval = requireApproval.includes(exec.kind)
+    if (exec.kind === 'ask-user' || requiresApproval) {
+      const approval: ApprovalService | undefined = ctx.get('approval')
+      if (!approval?.request) return { ok: false, error: 'no approval channel is available' }
+      if (!run.agent) return { ok: false, error: 'no active agent for approval' }
+      const outcome = await approval.request({
+        agent: run.agent, toolName: def.name, callId: run.callId, signal: run.signal,
+        reason: exec.kind === 'ask-user' ? String(exec.question ?? `${def.name}: confirm?`) : `custom tool ${def.name} (${exec.kind})`,
+      })
       run.signal?.throwIfAborted()
-      if (!gate.ok) return { ok: false, error: gate.message }
+      if (requiresApproval && outcome !== 'allowed-once') return { ok: false, error: `approval for tool ${def.name} was ${outcome}` }
+      if (exec.kind === 'ask-user') return { ok: true, answer: outcome }
     }
     if (exec.kind === 'shell') {
       const command = interpolateArgs(exec.command, args)
@@ -240,21 +229,6 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
     }
-    if (exec.kind === 'ask-user') {
-      const approval = ctx.get('approval')
-      if (approval === undefined || typeof approval.request !== 'function') {
-        return { ok: false, error: 'no approval channel is available' }
-      }
-      if (run.agent === undefined) return { ok: false, error: 'no active agent for ask-user' }
-      const outcome = await approval.request({
-        agent: run.agent,
-        toolName: def.name,
-        callId: run.callId,
-        reason: String(exec.question ?? `${def.name}: confirm?`),
-        signal: run.signal,
-      })
-      return { ok: true, answer: outcome }
-    }
     return { ok: false, error: `unknown execute kind ${def.execute.kind}` }
   }
 }
@@ -359,7 +333,7 @@ export function apply(ctx: Context, config: unknown, { observeVisibility, report
         ctx.logger?.info(`${name}: skipping disabled tool ${JSON.stringify(def.name)}`)
         continue
       }
-      const tool = compileTool(ctx, def, requireApproval)
+      const tool = compileTool(ctx, canonicalToolDefinition(def), requireApproval)
       const unregister = ctx.tools.register(tool)
       const forget = tool[DELEGATE_TARGET] === undefined ? undefined : rememberDelegateTool(ctx, tool)
       const off = () => { forget?.(); unregister() }

@@ -39,26 +39,26 @@ export function composite(node: Predicate | CompositeNode): Predicate {
   const children = list.map(composite)
   const predicates: Record<string, (input: ConditionInput) => boolean | symbol> = {
     [MATCH_LOGIC.ANY]: (payload) => {
-      predicate.soulReminders = []
+      predicate.memoryReminders = []
       let unknown = false
       for (const child of children) {
         const result = child(payload)
         if (result === UNAVAILABLE) unknown = true
-        else if (result) { predicate.soulReminders = child.soulReminders ?? []; return true }
+        else if (result) { predicate.memoryReminders = child.memoryReminders ?? []; return true }
       }
       return unknown ? UNAVAILABLE : false
     },
     [MATCH_LOGIC.ALL]: (payload) => {
-      predicate.soulReminders = []
+      predicate.memoryReminders = []
       const reminders: Reminder[] = []
       let unknown = false
       for (const child of children) {
         const result = child(payload)
         if (result === UNAVAILABLE) unknown = true
         else if (!result) return false
-        if (result === true) reminders.push(...(child.soulReminders ?? []))
+        if (result === true) reminders.push(...(child.memoryReminders ?? []))
       }
-      if (!unknown) predicate.soulReminders = reminders
+      if (!unknown) predicate.memoryReminders = reminders
       return unknown ? UNAVAILABLE : true
     },
     [MATCH_LOGIC.NOT_ANY]: (payload) => {

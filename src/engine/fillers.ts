@@ -3,7 +3,7 @@ import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.ts'
 import { readSkillCatalog } from './tool-metadata.ts'
 import { machinePaths, SAFE_ENV_KEYS } from './machine-paths.ts'
 import { createInstructionHintResolver } from './instruction-hint.ts'
-import { DISCOVERY_SERVICE, SOUL_SELF_SERVICE } from './service-names.ts'
+import { DISCOVERY_SERVICE, MEMORY_CONTEXT_SERVICE } from './service-names.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -12,8 +12,8 @@ import type ToolsService from '@deepseek-ai/dsh-tools'
 import type { PromptConfig, PromptResolver, ResolvedPrompt } from './compile/prompt-config.ts'
 
 interface MemoryService {
-  render(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string): string | Promise<string>
-  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string): Promise<ResolvedPrompt | null>
+  render(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string, legacy?: boolean): string | Promise<string>
+  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string, legacy?: boolean): Promise<ResolvedPrompt | null>
 }
 interface CatalogSkill { name?: string; id?: string; locator?: string; description?: string; provider: string; whenToUse?: string }
 interface DiscoveryService { get(agent: Agent | undefined, kind: string): { tool: string } | undefined }
@@ -177,22 +177,22 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
   }
 }
 
-function createSoulSelfResolver(config: PromptConfig): PromptResolver {
+function createMemoryContextResolver(config: PromptConfig): PromptResolver {
   const persona = config.texts.join('\n\n')
   return ({ ctx, agent, signal }) => {
-    const service = getService<MemoryService>(ctx, SOUL_SELF_SERVICE)
-    if (config.fill === 'soul-self-changes') {
-      if (typeof service?.renderChanges !== 'function') throw new Error('SELF dependency missing')
-      return service.renderChanges(config.sourceModuleId!, agent, signal, persona)
+    const service = getService<MemoryService>(ctx, MEMORY_CONTEXT_SERVICE)
+    if (config.fill === 'memory-context-changes') {
+      if (typeof service?.renderChanges !== 'function') throw new Error('memory context dependency missing')
+      return service.renderChanges(config.sourceModuleId!, agent, signal, persona, config.legacyMemoryFill)
     }
-    if (typeof service?.render !== 'function') throw new Error('SELF dependency missing')
-    const text = service.render(config.sourceModuleId!, agent, signal, persona)
+    if (typeof service?.render !== 'function') throw new Error('memory context dependency missing')
+    const text = service.render(config.sourceModuleId!, agent, signal, persona, config.legacyMemoryFill)
     return typeof text === 'string' ? { text } : text.then(value => ({ text: value }))
   }
 }
 
 export const FILLERS: Record<string, (config: PromptConfig) => PromptResolver> = {
-  'soul-self-changes': createSoulSelfResolver,
+  'memory-context-changes': createMemoryContextResolver,
   'instruction-hint': (config) => {
     const resolve = createInstructionHintResolver(config)
     return ({ ctx, agent, session }) => resolve({ ctx, agent, session })
@@ -200,7 +200,7 @@ export const FILLERS: Record<string, (config: PromptConfig) => PromptResolver> =
   'env-facts': (config) => createEnvFactsResolver(config),
   'skill-catalog': (config) => createSkillCatalogResolver(config),
   'tool-catalog': (config) => createToolCatalogResolver(config),
-  'soul-self': createSoulSelfResolver,
+  'memory-context': createMemoryContextResolver,
 }
 
 export function createPlaceholderResolver(config: PromptConfig): PromptResolver {

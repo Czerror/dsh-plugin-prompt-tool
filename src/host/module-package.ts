@@ -12,7 +12,7 @@ import { record as isRecord, revisionOf as sha, withModuleLock } from './module-
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
-import { importResourcePath } from './capability-resources.ts'
+import { assertWritableModulePath } from './capability-resources.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
 import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
@@ -163,8 +163,8 @@ function previewPackage(root: string, input: PackageFile[], request: AssetImport
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   const target = assertModuleDirectory(root, id, true)
-  const installedFiles = (id !== prepared.spec.id ? merged : provided)
-    .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
+  const installedFiles = id !== prepared.spec.id ? merged : provided
+  for (const file of installedFiles) assertWritableModulePath(file.path)
   assertAssetFiles(installedFiles, file => file.bytes.length)
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(files)
@@ -215,7 +215,9 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           }
         }
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
-          const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
+          const relative = assertSafeRelativePath(file.path)
+          assertWritableModulePath(relative)
+          const path = join(candidate, relative)
           mkdirSync(dirname(path), { recursive: true })
           const key = file.path.toLowerCase()
           if ((key === 'memory.md' || key.startsWith('data/')) && existsSync(path)) continue
@@ -339,7 +341,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     id: request.id, name: spec.name || request.id, content: '', revision,
     filename: `${request.id}.${mode === 'zip' ? 'zip' : MODULE_DEFINITION_FILE}`,
     files: files.map((file) => ({ path: file.path, bytes: file.bytes.length })),
-    warnings: ['不包含工作区指令、角色记忆文件、技能库；需要兼容的 Prompt Tool 与宿主。'],
+    warnings: ['不包含工作区指令、角色记忆文件、模块私有数据和技能库。需要兼容的 Prompt Tool 与宿主。'],
     blockers: [],
   }
   if (request.preview) return result

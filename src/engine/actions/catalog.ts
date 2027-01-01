@@ -15,9 +15,8 @@ import { prepareInstructionPolicy } from './instruction-policy.ts'
 import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
-import { auxiliaryPromptText, SOUL_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
+import { auxiliaryPromptText, MEMORY_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
 import { pluginContracts } from '../capabilities/options.ts'
-import { permissionFields, validateSoulPermissions } from '../soul-permissions.ts'
 import { activityStatuses, prepareActivity } from '../session-activity.ts'
 import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
 
@@ -246,37 +245,28 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     note: '同一活动可保留多个状态。全局绑定适用于启用了此模块的会话，引用其他模块的值需来源明确开放。',
   },
   'auxiliary-prompt': {
-    example: { task: SOUL_ORGANIZE_TASK, text: '辅助整理任务说明' },
+    example: { task: MEMORY_ORGANIZE_TASK, text: '辅助整理任务说明' },
     validate(action: Record<string, unknown>) {
-      if (action.task !== SOUL_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      if (action.task !== MEMORY_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
       auxiliaryPromptText(action.text)
     },
     title: '辅助模型提示词', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'text'], options: { task: [SOUL_ORGANIZE_TASK] },
+    fields: ['task', 'text'], options: { task: [MEMORY_ORGANIZE_TASK] },
     events: ['session/event'], phase: 'before-request', services: [], degrade: ACTION_DEGRADE.keep,
     timing: '手动或自动整理启动时，在来源模块内选择唯一命中的任务正文。',
     note: '仅配置辅助请求的系统正文，不触发派遣，不授予访问权限。',
   },
   'auxiliary-dispatch': {
-    example: { task: SOUL_ORGANIZE_TASK },
+    example: { task: MEMORY_ORGANIZE_TASK },
     validate(action: Record<string, unknown>) {
-      if (action.task !== SOUL_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
-      pluginContracts['soul-maintenance'].fields.assistedInputTarget.parse(action.assistedInputTarget, 'auxiliary-dispatch', 'assistedInputTarget')
+      if (action.task !== MEMORY_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      pluginContracts['memory-maintenance'].fields.assistedInputTarget.parse(action.assistedInputTarget, 'auxiliary-dispatch', 'assistedInputTarget')
     },
     title: '辅助模型派遣', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'assistedInputTarget'], options: { task: [SOUL_ORGANIZE_TASK] },
+    fields: ['task', 'assistedInputTarget'], options: { task: [MEMORY_ORGANIZE_TASK] },
     events: ['session/event'], phase: 'turn-end', services: [], degrade: ACTION_DEGRADE.keep,
     timing: '主会话正常结束时检查启动条件，启动后逐批整理至清零或中断。',
-    note: '仅派遣来源模块已授权的任务，模型和推理等级使用宿主的任务设置。',
-  },
-  'soul-permissions': {
-    example: { append: false },
-    validate: validateSoulPermissions, stages: ['soul-permissions'] as const,
-    title: 'Soul 权限', fields: [...permissionFields],
-    events: ['system-prompt/assemble'], phase: 'before-assemble',
-    services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '按当前 Agent 和来源模块核对每次访问，主会话与子代理独立判断。',
-    note: '未设置的字段沿用默认权限。多条规则命中同一字段时取限制更严的值。',
+    note: '按来源模块派遣任务，模型和推理等级使用宿主的任务设置。',
   },
 }))
 

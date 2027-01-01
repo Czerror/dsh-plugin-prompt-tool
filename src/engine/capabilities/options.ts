@@ -18,7 +18,7 @@ export const legacyAssistedLimits = {
   assistedBacklogTurns: bounded(3, 1, 3),
 }
 
-const soulMaintenanceOptions = defineConfig({
+const memoryMaintenanceOptions = defineConfig({
   enabled: bool({ default: false }), intervalMs: bounded(60000, 1000, 2147483647),
   wake: bool({ default: false }), audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
   budgetBytes: bounded(DEFAULT_SELF_BUDGET_BYTES, 1024, 65536),
@@ -70,7 +70,7 @@ const toolGitBashOptions = defineConfig({
 })
 
 const contracts = {
-  'soul-maintenance': soulMaintenanceOptions,
+  'memory-maintenance': memoryMaintenanceOptions,
   'generation-recovery': generationRecoveryOptions,
   'retrieval': retrievalOptions,
   'tool-git-bash': toolGitBashOptions,

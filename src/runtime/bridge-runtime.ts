@@ -12,13 +12,13 @@ import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 import { published, type PublicationFailure, type PublicationFields, type PublicationState } from '../shared/publication.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import type { RuleDiagnosticsSnapshot } from './rule-diagnostics.ts'
-import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
+import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import { failureReason } from '../shared/values.ts'
 import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 
 export interface BridgeDeps {
   clientHooks?: ClientHooks
-  knowledge?: () => SoulKnowledgeOwner | undefined
+  knowledge?: () => MemoryKnowledgeOwner | undefined
   models: () => ModelDetection
   defaultModel?: () => ReturnType<Context['agentDefaultModel']['currentSelection']> | undefined
   moduleDirectory?: (moduleId?: string) => string

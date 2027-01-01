@@ -4,9 +4,7 @@ import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.t
 import { appendModuleLine, readModuleFile } from '../host/module-files.ts'
 import { MODULE_ID_PARAM } from './module-tool-target.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
-import { assertSoulFileAccess, captureSoulPermissions } from './soul-knowledge.ts'
-import type { SoulKnowledgeOwner } from '../host/soul-knowledge.ts'
-import { resolveModuleReadPath } from '../host/module-file-path.ts'
+import { isPrivateModulePath } from '../host/capability-resources.ts'
 
 const PATH_PARAM = {
   type: 'string',
@@ -14,12 +12,12 @@ const PATH_PARAM = {
   description: '相对于目标模块目录的文件路径。',
 } as const
 
-export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>, knowledge?: () => SoulKnowledgeOwner | undefined): () => void {
+export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost, 'target'>): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => {
     const disposers = [
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileRead,
-        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。旧记忆路径已停用。记录授权后，账本请用 soul_ledger 读取；本工具不能读取受控 SELF 快照和私有摘要。文件不会自动注入规则。',
+        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。旧记忆路径已停用。账本请用 module_memory 读取，私有资料不能直接读取。文件不会自动注入规则。',
         parameters: { moduleId: MODULE_ID_PARAM, path: PATH_PARAM },
         output: {
           schema: {
@@ -37,26 +35,13 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
           if (typeof args?.path !== 'string' || args.path.trim().length === 0) throw new TypeError('模块文件读取需要非空 path')
           exec.signal?.throwIfAborted()
           const target = host.target(exec, args.moduleId)
-          if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
-          const owner = knowledge?.(), sessionId = exec.agent?.session.id
-          const read = () => {
-            exec.signal?.throwIfAborted()
-            if (knowledge?.() !== owner || host.target(exec, args.moduleId).dir !== target.dir || exec.agent?.session.id !== sessionId) throw new Error('模块文件读取来源或会话已变化')
-            assertSoulFileAccess(exec.agent, target.id, args.path)
-            owner?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
-            return readModuleFile(target.dir, args.path)
-          }
-          if (!owner || owner.bindingState(target.dir) === 'unbound') return read()
-          const { permissions, verify } = captureSoulPermissions(exec.agent, target.id, ['memory', 'evidence'])
-          return owner.withMemory([{ directory: target.dir, sessionId: sessionId ?? '', permissions }], exec.signal, () => {
-            verify()
-            return read()
-          })
+          if (isPrivateModulePath(args.path)) throw new Error('私有资料不能通过模块文件工具读取')
+          return readModuleFile(target.dir, args.path)
         },
       })),
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileAppend,
-        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/、旧记忆路径和私有记忆资料不能追加。追加账本请用 soul_ledger。操作不修改规则，也不重新装配模块。',
+        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/、旧记忆路径和私有记忆资料不能追加。追加账本请用 module_memory。操作不修改规则，也不重新装配模块。',
         parameters: {
           moduleId: MODULE_ID_PARAM,
           path: PATH_PARAM,
@@ -77,9 +62,6 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
           const hasEntry = args.entry !== undefined
           if (hasContent === hasEntry) throw new TypeError('模块文件追加需要 content 或 entry 之一，不能同时给')
           const target = host.target(exec, args.moduleId)
-          if (knowledge && !knowledge()) throw new Error('知识来源授权持久状态不可用')
-          assertSoulFileAccess(exec.agent, target.id, args.path)
-          knowledge?.()?.assertFile(target.dir, resolveModuleReadPath(target.dir, args.path, ['assets', 'data'], { allowRootMemory: true }))
           exec.signal?.throwIfAborted()
           let line: string
           if (hasContent) {

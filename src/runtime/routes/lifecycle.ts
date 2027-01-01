@@ -8,8 +8,6 @@ import { moveModuleConfig } from '../../host/module-order-move.ts'
 import { ModuleNameError, readModuleName, writeModuleName } from '../../host/module-name.ts'
 import { failureReason, ModuleWriteError, record as isRecord } from '../../host/module-write.ts'
 import { enabledModuleIds, prepareModuleEnable, setModuleEnabled } from '../../host/config-store.ts'
-import { assertModuleDirectory } from '../../host/module-install.ts'
-import { enableWithRecording } from './soul-knowledge.ts'
 import type { ModuleConfigIdentity, ModuleConfigMove } from '../../shared/module-config-order.ts'
 import { readEditTarget } from '../../shared/bridge-contract.ts'
 import { published, type PublicationFields } from '../../shared/publication.ts'
@@ -17,7 +15,7 @@ import { SHA256_HEX_RE } from '../bridge-request-shape.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type LifecycleRuntime = Pick<BridgeRuntime,
-  'deps' | 'scope' | 'moduleOrderQueue' | 'ruleEdits' | 'refresh' | 'schedulePublication' | 'writeModuleOrderError'>
+  'deps' | 'moduleOrderQueue' | 'ruleEdits' | 'refresh' | 'schedulePublication' | 'writeModuleOrderError'>
 
 export function lifecycleRoutes(runtime: LifecycleRuntime) {
   return {
@@ -148,7 +146,7 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
     moduleEnable: async (tx) => {
       const record = tx.record
       if (record.refreshOnly === true) {
-        if (record.id !== undefined || record.enabled !== undefined || record.sessionId !== undefined) {
+        if (record.id !== undefined || record.enabled !== undefined) {
           tx.write(400, { ok: false, code: 'module-enable-rejected', message: 'refreshOnly 不能与启用写入混用' })
           return
         }
@@ -172,16 +170,11 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
         tx.write(400, { ok: false, code: 'module-enable-rejected', message: `模块 ${id} 不存在` })
         return
       }
-      if (record.sessionId !== undefined && (!record.enabled || typeof record.sessionId !== 'string' || !record.sessionId || record.sessionId.length > 256)) {
-        tx.write(400, { ok: false, code: 'bridge-request-invalid', message: '只有启用操作可指定有效的会话' })
-        return
-      }
-      const { enabled, sessionId } = record
+      const { enabled } = record
       const run = runtime.moduleOrderQueue.run(async () => {
         try {
           const root = userModulesDir()
-          const ids = enabled ? await enableWithRecording(runtime, assertModuleDirectory(root, id), id, sessionId,
-            await prepareModuleEnable(root, id, appendModuleConfigOrder)) : setModuleEnabled(root, id, false)
+          const ids = enabled ? (await prepareModuleEnable(root, id, appendModuleConfigOrder))() : setModuleEnabled(root, id, false)
           const publication = await runtime.schedulePublication()
           tx.write(200, { ok: true, value: { enabled: ids, ...publication } })
         } catch (error) {

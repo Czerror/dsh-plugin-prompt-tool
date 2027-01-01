@@ -1,4 +1,4 @@
-# 模块交换与共享记忆授权
+# 模块交换与记忆迁移
 
 ## 导入与覆盖
 
@@ -11,7 +11,7 @@
 | 工作台普通包 | 只保留 `data/`，同名数据以原文件为准。旧 `memory.md` 和包外附件会丢失 |
 | 角色来源或 `module_import` 工具 | 另保留原 `memory.md`、未替换的头像和其他未替换的用户附件 |
 
-普通覆盖可能改变目录身份，使共享记忆授权失效。仍在使用旧版项目知识库时，请先读[共享记忆离线切换](#共享记忆离线切换)。
+覆盖会保留目标模块的账本。请先核对[现有模块的记忆](#模块记忆升级)。仍在使用旧版项目知识库时，按[离线切换](#共享记忆离线切换)操作。
 
 交换含 `capabilities` 的模块前，确认接收端插件提供 `CAPABILITY_CATALOG`。6.5.0 无法装配仅使用新目录的模块，模板里的 `engineCompat` 无法判断此项兼容性。
 
@@ -33,17 +33,26 @@
 
 模块「更多」中的「回写 module.yml」只更新根定义。「回写并导出」还下载当前定义。YAML 只含定义，ZIP 另含已有的可分享附件。导出不验证附件是否齐全或规则能否运行。内置模块同 ID 的 ZIP 只带定义和用户覆盖文件，其余资产依赖接收端插件。
 
-分享前检查规则正文、模块变量、根 `agents.md`、角色原图和其他附件。导出排除 `memory.md`、`data/`、运行状态、全局变量及工作区指令和策略。**本地复制会带上私有文件**。复制或交换模块不会转移记忆授权、记录状态或来源授权。
+分享前检查规则正文、模块变量、根 `agents.md`、角色原图和其他附件。导出排除 `memory.md`、`data/`、运行状态、全局变量及工作区指令和策略。
+
+**本地复制会带上私有文件和账本。** 副本使用独立的条目 ID，可读取新格式记录和手动记录。旧版依赖来源登记的记录只在保有相应状态的原模块中可用。复制不会恢复已撤回的内容。
+
+## 模块记忆升级
+
+**已有 Soul 共享账本可原地升级。** 先备份模块目录和宿主存储。保留 `data/soul-ledger.jsonl`、`data/.soul-ledger.json` 和 `data/.soul/memory/` 原路径。新建账本使用 `data/ledger.jsonl` 和 `data/.ledger.json`，新建摘要目录使用 `data/.memory/`。同一模块同时存在两份账本时会停止读写，须先核对，切勿直接拼接。
+
+- 原模块保留暂停状态、摘要和学习项。旧账中没有来源登记的手动记录也可查询。旧版已撤回的来源继续停用，依赖失效记录的摘要和学习项不再生效。
+- [模块记忆](../README.md#模块记忆)默认开启记录，无需重新启用模块或授权会话、来源。旧版 `soul-permissions` 动作不再生效。升级前核对「配置能力」中的工具和受众，按需限定主会话或子代理。
+- 旧能力声明 `plugin.soul-ledger` 和 `plugin.soul-maintenance` 分别兼容 `plugin.module-memory` 和 `plugin.memory-maintenance`。工具名单和结构化声明能识别旧名。**自定义正文和直接调用须手动更新**，将 `soul_ledger` 改为 `module_memory`，将 `manage_soul` 改为 `manage_memory`。变量操作仍用 `manage_variables`。
+- 模块包和 `data-import` 不能导入账本、账本元数据或 `data/.memory/`、`data/.soul/` 下的私有资料。
 
 ## 共享记忆离线切换
 
-**从旧版项目知识库切换时，记忆格式不兼容。** 共享记忆从空白开始。新版不读取、迁移或删除旧账本、项目知识库、绑定、授权、摘要和学习记录。旧数据由用户自行保管和迁移。
+**仅从更早的项目知识库切换时，模块记忆从空白开始。** 新版不迁移该知识库的账本、绑定、授权、摘要和学习记录。停用的路径包括 `data/02-soul.jsonl`、`data/02-墨.jsonl`、`data/.soul-ledger-v2.json`、`data/.soul/SELF.md`、`data/general/` 和 `data/projects/`。
 
 1. 切换前停止旧部署的写入，等辅助整理结束。离线备份整个旧部署、模块私有目录、宿主存储和外部项目知识库。核对备份可恢复后再切换。模块导出包不含私有数据，不能代替备份。
 2. 用独立的 `DSH_HOME` 和新版模块启动。不要复用旧存储或整体复制 `data/`。升级后、启用前，核对自有规则、检索路径、清单、覆盖模板和已生成的 `data/AGENTS.md`。不要将检索指向旧库或备份。
-3. 按需[启用模块](#共享记忆授权与撤权)。用户自行核对原文和现状后，只在新会话中把仍需保留的事实登记为新记录。不要把旧账改名、拼接或导入新账本，也不要照搬旧授权或学习结论。保留旧部署备份，回退时先停写，再在独立环境中恢复旧部署。
-
-新版账本为 `data/soul-ledger.jsonl`，元数据为 `data/.soul-ledger.json`。摘要保存在 `data/.soul/memory/`，SELF 诊断快照为 `data/.soul/overview.md`。停用的路径包括 `data/02-soul.jsonl`、`data/02-墨.jsonl`、`data/.soul-ledger-v2.json`、`data/.soul/SELF.md`、`data/general/` 和 `data/projects/`。
+3. 按需[启用模块记忆](../README.md#模块记忆)。核对原文和现状后，将仍需保留的事实写成新记录。不要把旧项目账本改名、拼接或导入新账本。回退时先停写，再在独立环境中恢复旧部署备份。
 
 ## 私有数据迁移
 
@@ -59,45 +68,24 @@ Soul 在 SELF 规则中提供默认人设。初始化只补齐 `data/AGENTS.md`�
 
 在工作台打开 Soul 模块的「SELF（按变化投递）」规则，选择「注入文本」，在「注入内容」中填写固定人设。离开规则编辑区时自动保存。下次模型请求前，SELF 按变化投递。**规则正文随模块导出**，单独使用规则正文即可。
 
-可选骨架 `data/SELF.src.md` 会拼在规则正文之前，文件本身不随模块导出。调整骨架前先备份。把允许分享的内容移到「注入内容」，核对保存结果后再从骨架中移走相同内容。只在本地使用的内容和需要解析的模板占位符留在骨架中。规则正文按原文投递。两处至少保留一处有效正文。
+旧填充器 `soul-self`、`soul-self-changes` 会在规则正文前拼入可选的 `data/SELF.src.md`。改用「模块记忆上下文」或「模块记忆变更」后，只读取规则中的模板。切换前先备份本地骨架，将允许分享的内容和占位符移入「注入内容」，核对实际投递结果。**骨架文件不随模块导出，移入规则的内容会随模块导出。**
 
-## 共享记忆授权与撤权
+## 查询、暂停与恢复
 
-**首次授权前，先处理本地未结事项。** 授权前写入的本地记录缺少受控来源。原行保留，但授权后无法在共享账本中查询或收口。暂停记录不会恢复本地查询范围。
+用 `module_memory` 指定实际 `moduleId`。按主题查询用 `recall` 和 `query`，续做用 `resume` 查交接和未结事项，两者最多返回三条摘要。用 `detail` 和命中条目的 `targetId` 查详情。账本翻页用 `list`，未结事项选 `view: pending`。查看待整理记录用 `manage_memory` 的 `pending`。
 
-在主会话[启用带记忆账本的模块](../README.md#数据与权限)即授权记录，无需额外操作。升级或刷新不会自动授权。已授权模块保留原有记忆和暂停选择。
+会话原文仅用于追溯。需要核对出处时，将详情返回的 `reference` 交给「模块检索」的 `open_reference`。删除原会话后，账本、学习项和已发布摘要仍保留，对应原文无法回取。辅助整理只发送所选记录，旧提示词中要求读取关联原文 `material` 的指令应改为依据 `record` 整理。
 
-首次记录后，也可在主会话用命令查询、暂停或恢复记录。将 `soul` 换成实际模块 ID。
+在[模块设置](../README.md#模块记忆)中暂停或恢复记录，也可使用命令。将 `demo` 换成实际模块 ID。
 
 ```text
-/prompt-tool knowledge {"moduleId":"soul","action":"status"}
-/prompt-tool knowledge {"moduleId":"soul","action":"enable","expectedRevision":"status 返回的 revision"}
+/prompt-tool knowledge {"moduleId":"demo","action":"status"}
+/prompt-tool knowledge {"moduleId":"demo","action":"disable","expectedRevision":"status 返回的 revision"}
 ```
 
-`status` 返回 `state: unbound` 表示未授权，`state: bound` 表示已授权。已授权时，`continuity.enabled` 为 `true` 表示正在记录，为 `false` 表示已暂停。`enable` 仅恢复记录，`disable` 暂停记录。两者的 `expectedRevision` 均取最新 `status` 的顶层 `revision`。首次记录须在主会话启用模块，命令不能独立开通。
+`continuity.enabled` 为 `true` 表示正在记录。用 `disable` 暂停，用 `enable` 恢复，每次都传入最新 `status` 的顶层 `revision` 作为 `expectedRevision`。暂停期间仍可查询，不能追加记录、收口、整理、新增或确认学习。旧版来源预览、授权和撤权命令已停用。
 
-每个会话只自动处理参与后的新材料。暂停期间不追加账本或收口，不登记新来源，不新增或确认学习，也不发起整理。已授权的正式记忆、已采纳学习、已发布摘要和待整理记录仍可跨项目、跨会话按权限查阅，也可撤权。恢复后不补采暂停期间的消息。
-
-`/prompt-tool knowledge` 不再接受建库、选项目或旧账授权请求。工作台不再接受旧版绑定请求。授权后，在主会话用以下操作管理来源和学习，每次指定 `moduleId` 和 `action`。
-
-1. 用 `sources` 核对已登记的来源。
-2. 手动授权已有会话的部分事件时，用 `source-preview` 指定会话 `sessionId` 和事件序号列表 `seqs`，不传 `scope` 或 `path`。核对后在同一主会话保持选择，改用 `source-confirm`，带回预览的 `expectedRevision`。
-3. 用 `revoke` 加 `sourceId` 撤权。相关摘要与学习停止注入，原文保留，已投递内容无法收回。撤权和管理学习时，将最新 `status` 的 `revision` 填入 `expectedRevision`。
-4. 符合条件的明确长期反馈或证据充分且评估通过的推断可自动采纳。核心与锁定项须用户确认。用 `learning-list` 查看学习记录，以条目 ID 作 `sourceId`，用 `learning-confirm` 确认、`learning-withdraw` 撤回或 `learning-forget` 停用条目及其后续依赖。
-
-### 共享记忆与会话原文
-
-共享正式记忆不授予原文访问权。普通消息只供当前会话在本次运行期间临时检索，不为每条消息保存来源。实际写入账本后，才登记对应的原始输入。同一输入写入多条记录时共用来源。核实正式记录时，凭条目引用按证据权限回取对应原文。
-
-新版打开共享记忆时，先核对未完成的写账登记，再移除旧会话参与清单、委派授权快照和没有账本或派生资料引用的自动来源。手动授权、已撤权和有版本冲突的来源保留。旧的临时搜索引用可能失效；此操作不改写账本、会话原文或已发布的摘要。旧版依赖参与清单，迁移后不要直接回退。
-
-子代理默认只可看概况，不能读共享记忆或原文，也不能追加、修订、学习或整理。用「Soul 权限」规则分别调整各项权限，学习可限于提交候选。「仅子代理」等受众条件只决定规则对谁生效。将「读取记忆」或「读取证据」设为「全局」，会放行该项当前获准的内容，包括派发后新增的记录。旧值「仅委派范围」(`delegated`) 按「禁止」处理，不自动改写规则。只有用户可在主会话中管理授权、暂停或恢复记录、确认学习。
-
-**删除会话后，已登记的正式记忆、已采纳学习和已发布资料仍按原授权保留。** 原会话缺失时无法回取对应原文。停止使用某个来源请执行 `revoke`，需要停用学习时按上面的学习操作处理。临时聊天材料不会因此变成正式记忆。
-
-新会话的 SELF 只常驻身份、已确认的核心与锁定原则、必要状态和查询指引。普通学习、交接和未结事项按需查询。内置模块的 SELF 默认预算为 4 KiB，已有副本沿用各自的配置。该预算仅限制单次 SELF 正文。
-
-调用 `soul_ledger` 时指定实际 `moduleId`。未授权时，不自动调用 `recall` 或 `resume`。授权后，按主题查决定、经验、成果或学习时用 `action: recall` 和 `query`。明确续做时用 `action: resume` 查交接和未结事项。两者最多返回三条摘要。用 `action: detail` 和命中条目的 `targetId` 查详情。需要核对出处时，把返回的 `reference` 交给 `open_reference`。原始资料搜索仍用 `search_sources`，账本翻页仍用 `list`。
+用 `learning-list` 查看学习项。确认候选用 `learning-confirm`，撤回条目及其后续替代项用 `learning-withdraw`。两者都要将学习项 ID 填入 `sourceId`，将最新版本填入 `expectedRevision`。
 
 ## 升级与降级
 
@@ -116,8 +104,8 @@ Soul 在 SELF 规则中提供默认人设。初始化只补齐 `data/AGENTS.md`�
 
 **旧版 Soul 升级前先检查模板。** 如果以下规则仍依赖插件包内的模板，更新后会因文件缺失而加载失败。先备份模块，再对照[新版定义](../modules/soul/module.yml)，把 `soul-core`、`soul-core-sub`、`soul-layers`、`soul-echo`、`soul-vital` 和 `soul-ledger` 各自的 `config.templateFile` 换成对应的 `config.text`。合并自定义正文，保留触发条件，核对后同步更新恢复用的 `module.yml`。
 
-`/prompt-tool upgrade` 适用于含 `soul-ledger-open` 和 `soul-check` 两条规则的 Soul 副本。它只升级模块定义和配套资产，不能补回已移除的模板、迁移旧记忆或恢复旧授权。将 `demo` 换成实际模块 ID，执行 `/prompt-tool upgrade {"moduleId":"demo","action":"preview"}`。仅在返回 `ready` 且核对规则、能力和正文后，改用 `confirm`，原样带回 `expectedRevision`、`expectedSourceDigest`、`expectedPreviewRevision`。冲突时重新核对。
+`/prompt-tool upgrade` 适用于含 `soul-ledger-open` 和 `soul-check` 两条规则的 Soul 副本。它只升级模块定义和配套资产，不补回已移除的模板，也不迁移项目知识库。将 `demo` 换成实际模块 ID，执行 `/prompt-tool upgrade {"moduleId":"demo","action":"preview"}`。仅在返回 `ready` 且核对规则、能力和正文后，改用 `confirm`，原样带回 `expectedRevision`、`expectedSourceDigest`、`expectedPreviewRevision`。冲突时重新核对。
 
-**手动和自动辅助整理共用提示词规则。** `soul-continuity-organize` 任务须恰好命中一个 `auxiliary-prompt` 动作，否则不会调用辅助模型。升级预览只在缺少 `soul-organize-prompt` 规则（ID 不区分大小写）且没有同任务的提示词动作时建议补入。停用的规则和条件分支中的动作也计入检查。无法使用升级命令时，可对照新版定义手动补齐。
+**手动和自动辅助整理共用提示词规则。** 为「辅助整理记忆」任务 `memory-organize` 添加一个 `auxiliary-prompt` 动作。旧任务名 `soul-continuity-organize` 仍可识别。两种名称合计须恰好命中一个提示词动作，否则不会调用辅助模型。升级预览仅在缺少 `soul-organize-prompt` 规则（ID 不区分大小写）且没有同任务提示词动作时建议补入。停用的规则和条件分支中的动作也计入检查。
 
 降级时请按[共享记忆离线切换](#共享记忆离线切换)中的回退步骤操作。不要让两个版本共用存储。

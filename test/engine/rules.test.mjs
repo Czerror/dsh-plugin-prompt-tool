@@ -18,7 +18,6 @@ import { selectContextActivation } from '../../src/engine/context-activation.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
-import { soulPermissions } from '../../src/engine/soul-permissions.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -390,12 +389,18 @@ test('运行事件：请求结束沿用重试裁决，通知按真实轮次限�
       assert.throws(() => registerAction(agent.ctx, item), error)
     }
     if (action === 'inject') assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
-      then: [{ id: 'notice', kind, text: 'notice' }] }]), /soul reminder/)
+      then: [{ id: 'notice', kind, text: 'notice' }] }]), /memory reminder/)
   }
   const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
   const finish = { id: 'finish', if: { all: [{ names: { allow: ['stop'] } }, { scope: { modelScope: 'flash' } }] },
     then: [{ id: 'finish', kind: 'request-finish-inject', text: 'notice' }] }
   const publish = rules => runtime.replace([{ moduleId: 'events', rules: compileRules(rules) }])
+  publish([{ id: 'gates', then: [
+    { id: 'confirm', kind: 'tool-gate', decision: 'ask' },
+    { id: 'blocked', kind: 'tool-gate', decision: 'deny', reason: 'blocked' },
+  ] }])
+  const decision = await ctx.waterfall(scopeTarget(agent, agent), 'tools/pre-execute', { agent, name: 'read' }, async () => ({ kind: 'allow' }))
+  assert.deepEqual(decision, { kind: 'deny', reason: 'blocked' })
   publish([reply])
   assert.deepEqual(await run(), ['local'])
   publish([reply, finish])
@@ -928,37 +933,32 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
   ], '停用模块不读取变量，启用模块使用 adapter 的当前快照')
 })
 
-test('Soul 旧委派读取按拒绝生效，冲突顺序不影响结果，规则原值保留', async t => {
-  const { agent, runtime } = await startRuleAgent(t)
+test('退役权限动作不再执行，原始规则保留，旧整理任务仍能编译', () => {
   const then = [
+    { id: 'organize', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize' },
     { id: 'first', kind: 'soul-permissions', memory: 'global', evidence: 'delegated' },
     { id: 'second', kind: 'soul-permissions', memory: 'delegated', evidence: 'global' },
   ]
   const rules = compileRules([{ id: 'legacy', then }])
-  runtime.replace([{ moduleId: 'alice', rules }])
-  const { memory, evidence } = soulPermissions(agent, 'alice')
-  assert.deepEqual({ memory, evidence }, { memory: 'none', evidence: 'none' })
+  assert.deepEqual(rules[0].actions.map(action => action.task), ['memory-organize'])
   assert.deepEqual(rules[0].definition.then, then)
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
   assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown' }] }]))
   const dispatch = assistedInputTarget => compileRules([{ id: 'send', then: [
-    { id: 'task', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize', assistedInputTarget },
+    { id: 'task', kind: 'auxiliary-dispatch', task: 'memory-organize', assistedInputTarget },
   ] }])
   assert.doesNotThrow(() => dispatch(32768))
   for (const invalid of [0, 32769, 1.5, '4096', null]) assert.throws(() => dispatch(invalid), /assistedInputTarget/)
   for (const text of [undefined, '  ', 1]) assert.throws(() => compileRules([{ id: 'prompt', then: [
-    { id: 'body', kind: 'auxiliary-prompt', task: 'soul-continuity-organize', text },
+    { id: 'body', kind: 'auxiliary-prompt', task: 'memory-organize', text },
   ] }]))
   const [legacy] = compileRules([{ id: 'legacy', then: [
     { id: 'deny', kind: 'soul-permissions', autoAssist: false },
     { id: 'allow', kind: 'soul-permissions', autoAssist: true },
   ] }])
-  assert.deepEqual(legacy.actions.map(action => action.assist), [false, undefined], '旧自动权限不能放开原拒绝或授予手动权限')
-  assert.throws(() => compileRules([{ id: 'bad', then: [
-    { id: 'mixed', kind: 'soul-permissions', autoAssist: false, assist: 'false', append: true },
-  ] }]), /assist/)
+  assert.deepEqual(legacy.actions, [])
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },
   ] }]), /action deny: unknown config key\(s\) toolName — allowed keys: .*reason/)

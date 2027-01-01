@@ -1,9 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginContracts } from './capabilities/options.ts'
-import { SOUL_MAINTENANCE_SERVICE } from './service-names.ts'
+import { MEMORY_MAINTENANCE_SERVICE } from './service-names.ts'
 
-export const name = 'soul-maintenance'
+export const name = 'memory-maintenance'
 export const configContract = pluginContracts[name]
 
 interface MaintenanceOptions { agent?: Agent; sourceModuleId?: string; sourceModuleDir?: string }
@@ -14,9 +14,9 @@ interface MaintenanceService {
 export function apply(ctx: Context, raw: unknown, options: MaintenanceOptions = {}) {
   const config = configContract.parse(raw, name)
   if (!config.enabled) return
-  ctx.inject([SOUL_MAINTENANCE_SERVICE], scopeCtx => {
+  ctx.inject([MEMORY_MAINTENANCE_SERVICE], scopeCtx => {
     scopeCtx.effect(() => {
-      const maintenance: MaintenanceService = scopeCtx.get(SOUL_MAINTENANCE_SERVICE)
+      const maintenance: MaintenanceService = scopeCtx.get(MEMORY_MAINTENANCE_SERVICE)
       return maintenance.mount(scopeCtx, config, options)
     }, name + ': mount')
   })

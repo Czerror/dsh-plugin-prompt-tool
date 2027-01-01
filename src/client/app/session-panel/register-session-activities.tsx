@@ -26,12 +26,12 @@ interface RegisterSessionActivitiesOptions {
   readonly selectModule?: (moduleId: string) => void
 }
 
-function fillSoulPrompt(ctx: ClientContext, sessionId: string, moduleId: string, t: PromptToolTranslate): void {
+function fillMemoryPrompt(ctx: ClientContext, sessionId: string, moduleId: string, t: PromptToolTranslate): void {
   const binding = ctx.sessions.binding(sessionId as SessionBinding['sessionId'])
   const input = ctx.get('conversation')?.input
   if (!binding || !input) return
   const composer = input.for(binding.ctx)
-  const prompt = t('sessionPanel.organizeSoul', { moduleId })
+  const prompt = t('sessionPanel.organizeMemory', { moduleId })
   const { draft, claim } = composer.state.getSnapshot()
   if (claim || !composer.canInsertReferences()) {
     composer.notify('error', t('sessionPanel.draftBlocked'))
@@ -76,8 +76,8 @@ export function registerSessionActivities(
     },
     formatProducerLabel: (label) => options.t('sessionPanel.source', { label }),
     onNavigate: ({ kind, moduleId, placement }, sessionId) => {
-      if (kind === 'soul-organize') {
-        if (isModuleId(moduleId)) fillSoulPrompt(ctx, sessionId, moduleId, options.t)
+      if (kind === 'memory-organize') {
+        if (isModuleId(moduleId)) fillMemoryPrompt(ctx, sessionId, moduleId, options.t)
         return
       }
       if (!openWorkbench(ctx, placement)) return

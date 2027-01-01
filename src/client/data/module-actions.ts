@@ -98,7 +98,7 @@ export function createModuleActions(deps: {
     clone: (id: string, autoSuffix = false) => write(() => bridgeCall(t, 'moduleClone', { id, autoSuffix })),
     duplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id })),
     remove: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id })),
-    enable: (id: string, enabled: boolean, sessionId?: string) => writeEnable({ id, enabled, sessionId }),
+    enable: (id: string, enabled: boolean) => writeEnable({ id, enabled }),
     getEnableState: () => enableState,
     retryEnable,
     readName: (id: string) => bridgeCall(t, 'moduleName', {}, id),

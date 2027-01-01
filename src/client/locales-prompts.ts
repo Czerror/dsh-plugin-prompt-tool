@@ -129,6 +129,8 @@ export const PROMPTS_ZH = {
   'fill.envFacts': '环境信息',
   'fill.skillCatalog': '技能目录',
   'fill.toolCatalog': '工具声明目录',
+  'fill.memoryContext': '模块记忆上下文',
+  'fill.memoryChanges': '模块记忆变更',
 
   'strategyParam.complete.hint': '仅保留此系统段。工具链和运行上下文不变。同一受众不能同时使用人设独占或其他独占段。',
   'strategyParam.suppressRuntimeContext.hint': '开启后不附加运行时上下文',
@@ -324,6 +326,8 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'fill.envFacts': 'Environment facts',
   'fill.skillCatalog': 'Skill catalog',
   'fill.toolCatalog': 'Declared tool catalog',
+  'fill.memoryContext': 'Module memory context',
+  'fill.memoryChanges': 'Module memory changes',
 
   'strategyParam.complete.hint': 'Keeps only this system section. Tools and runtime context remain. The same audience cannot also use an exclusive persona or another exclusive section.',
   'strategyParam.suppressRuntimeContext.hint': 'When on, no runtime context is attached',

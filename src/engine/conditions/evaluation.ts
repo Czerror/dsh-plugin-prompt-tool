@@ -9,7 +9,7 @@ import { hostDependenciesAvailable } from './host-dependencies.ts'
 
 export type { Reminder }
 export type Outcome = 'hit' | 'miss' | 'disabled' | 'unavailable' | 'error'
-export type Predicate = ((input: ConditionInput) => unknown) & { soulReminders?: Reminder[] }
+export type Predicate = ((input: ConditionInput) => unknown) & { memoryReminders?: Reminder[] }
 export interface Rule {
   id: string
   enabled?: boolean
@@ -77,7 +77,7 @@ function decideRule(rule: Rule | undefined, frame: RuleFrame): Decision {
       frame.warnOnce(`rule ${rule.id} condition failed: ${String((error as { message?: unknown } | null)?.message ?? error)}`)
     }
   }
-  const decided = { hit, outcome, reminders: hit ? rule.when?.soulReminders ?? [] : [] }
+  const decided = { hit, outcome, reminders: hit ? rule.when?.memoryReminders ?? [] : [] }
   frame.decisions.set(rule, decided)
   return decided
 }
@@ -149,20 +149,20 @@ export function actionMatches(entry: Entry, frame: RuleFrame) {
     frame.actionDecisions.add(entry)
     report(frame, entry.rule, outcome)
   }
-  frame.reminders.set(entry, hit ? [...(ruled.reminders ?? []), ...(entry.actionWhen?.soulReminders ?? [])] : [])
+  frame.reminders.set(entry, hit ? [...(ruled.reminders ?? []), ...(entry.actionWhen?.memoryReminders ?? [])] : [])
   frame.actionOutcomes.set(entry, outcome)
   return hit
 }
 
-export function actionSoulReminder(entry: Entry, frame: RuleFrame) {
+export function actionMemoryReminder(entry: Entry, frame: RuleFrame) {
   return frame.reminders.get(entry)?.[0]
 }
 
-export function recheckSoulReminder(entry: Entry, frame: RuleFrame, expected?: Reminder) {
+export function recheckMemoryReminder(entry: Entry, frame: RuleFrame, expected?: Reminder) {
   if (expected === undefined) return true
   const current = ruleFrame(frame.channel, frame.args, frame.warnOnce, undefined)
   if (!actionMatches(entry, current)) return false
-  const fact = actionSoulReminder(entry, current)
+  const fact = actionMemoryReminder(entry, current)
   return fact?.predicate === expected.predicate && fact.moduleId === expected.moduleId
     && fact.pendingVersion === expected.pendingVersion && fact.epoch === expected.epoch
 }

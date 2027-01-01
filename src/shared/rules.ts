@@ -5,7 +5,6 @@ import type { PublicationFields } from './publication.ts'
 export type { RuleDefinition, RuleAction, RuleBranch, RuleCondition, RuleNode } from '../engine/compile/rule-definition.ts'
 
 export const MAX_ASSISTED_INPUT_TARGET = 32768
-export const SOUL_READ_LEVELS = ['none', 'global'] as const
 
 export function isEventInjection(kind: unknown) {
   return kind === 'request-finish-inject' || kind === 'tool-settled-inject' || kind === 'ptc-state-lost-inject'
@@ -15,11 +14,8 @@ export function isRuntimeEvent(kind: unknown) {
   return isEventInjection(kind) || kind === 'ptc-dispatch-log-replace'
 }
 
-export function soulPermissionValue(action: Record<string, unknown>, field: string) {
-  const value = action[field]
-  if ((field === 'memory' || field === 'evidence') && value === 'delegated') return 'none'
-  // 保留旧拒绝，但旧的自动授权不能授予手动权限。
-  return field === 'assist' && action.autoAssist === false && (value === undefined || value === true) ? false : value
+export function memoryFill(fill: string) {
+  return fill === 'soul-self' ? 'memory-context' : fill === 'soul-self-changes' ? 'memory-context-changes' : fill
 }
 
 export function isReservedRuleFileName(id: string): boolean {

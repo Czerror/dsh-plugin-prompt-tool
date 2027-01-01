@@ -7,20 +7,25 @@ import { packageModulesDir, userModulesDir } from './module-dirs.ts'
 import { serializeWithoutSharedAlias, revisionOf } from './module-write.ts'
 import { readModuleDefinitionExport } from './module-slices.ts'
 import { readModuleUpgradeFiles } from './module-package.ts'
-import { SOUL_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import { MEMORY_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { expandActionsLenient } from '../engine/branch.ts'
 import type { AssetFile } from '../shared/asset-transfer.ts'
-import { byLegacy, parseCapabilities } from '../shared/capabilities/catalog.ts'
+import { byLegacy, canonicalCapabilityId, parseCapabilities } from '../shared/capabilities/catalog.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { decodeAssetFile } from './import-source.ts'
 import { isDeepStrictEqual } from 'node:util'
 
 const ASSET_BASELINES: Record<string, readonly string[]> = {
+  'assets/templates/agents-template.md': [
+    '4a8aefa9742dcea56949705eeda8725a2f8f305edcd58f4d6779c6e14a9350d6',
+  ],
   'assets/manifest.yml': [
+    '07a57332ebc35dd9655ac1a3fe35c676bda6152c332a46fdaf88ef44a24269e1',
     '8495d82540f34bc82e45b1f9d5b7d5e9d8c1a83e7a13b0c65fba6b89edaeb5e5',
     '0f6ff75d2837be778948a5f0e8ff2e3d4bcbf60e3031214b1694984e19dcfda1',
   ],
   'assets/tools.md': [
+    'db689ff2bbfe9e7e15545c1a20681a405970d9587beeef5ddc2c6ef08eb5efe0',
     'a29dc8bd2c914c253c818c42310062996860f75a5835ea39b7329ea556225c9b',
     '154eece766220f1c4bfdbc1b7d0c136e4abc0f47ff8c07b9f35a50e462be7705',
     'ef3eff09e1673b6e2cdc5ffe15e02337abc7d3d8ec17ea314a1711426c9aa899',
@@ -33,13 +38,28 @@ const ASSET_BASELINES: Record<string, readonly string[]> = {
 }
 
 const RULE_BASELINES: Record<string, readonly string[]> = {
-  'soul-ledger-open': ['5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76'],
+  'soul-self': [
+    '9bcdbfd6835b53b4dd3c4f525ba64d61cdad051c3b14622ead749945aa2b25e8',
+    'f403307904d28914de0c15e570e73e880f3ee28d41582aaa2bde30087e83435e',
+  ],
+  'soul-tools': ['7efda0653be65bfeca45c94eabc4515853666690e4158938ae993c551c523a25'],
+  'soul-tools-discovery': ['921cd97f50970c505397f0be223c3e858d0d21f157222175cfa077c168500c54'],
+  'soul-tools-unavailable': ['9cf3b31ad417752b5af368bdabc6ec5225ed28515a8d4c02c91365bc7bb28642'],
+  'soul-echo': ['8c59c2c618d78b970f27bec5ad08762053a81c3e7f59e722dcf47fe4512535cc'],
+  'soul-ledger': ['9025aee6be979ae7579f1cd665b304f17b9eb5370fb71da3a8f0a7557a0300a1'],
+  'soul-organize-prompt': ['7bfbaa1032085c2ccccfe90e170f4cb0acd5d32751da3fd2dc16e926fc2878f0'],
+  'soul-auto-organize': ['e7c78e4737a879b52fc0f10bdea4d601a342a053e35b528cc489bcdc017dae7f'],
+  'soul-ledger-open': [
+    '19bc5e0c80643ddca94327d14403f7d1b2d1d9a07b3ab1b8aa68d6886f2768f8',
+    '5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76',
+  ],
   'soul-check': [
+    '30dafa866d27bf1b05d90e96333320b69644becbd0ff5e50e5144f75fd5a0f4b',
     'ff78b71445ac0efc05aa3ff8cd1f68c4463dc6d9b74ec8b1f5e584a9f309c298',
     '622f1301257f3588c2165abbd10f772daa81da5b5e81ebca4c0f9fd1a5bac430',
   ],
 }
-const RULE_IDS = Object.keys(RULE_BASELINES)
+const RULE_IDS = ['soul-check', 'soul-ledger-open']
 const VARIABLE_IDS = ['ledger_open', 'ledger_seq']
 const BASELINE = `rules:
   - id: soul-check
@@ -95,7 +115,7 @@ export function readSoulUpgradePreview(moduleDir: string) {
   const seed = readFileSync(join(packageModulesDir(), 'soul/module.yml'), 'utf8')
   const preview = previewSoulUpgrade(source, BASELINE, seed, modulePathExists(join(directory, 'data/SELF.src.md')))
   const result = { ...preview, expectedRevision: revision, files: [] as AssetFile[],
-    apply: '真实用户使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅；确认时action=confirm并原样带回expectedRevision、expectedSourceDigest、expectedPreviewRevision。保留私有资产并重建；切换新版前须停写、备份并自行迁移，升级不导入旧记忆，不自动更新用户副本。' }
+    apply: '使用 /prompt-tool upgrade {"moduleId":"目标模块","action":"preview"} 审阅。确认时 action=confirm 并原样带回 expectedRevision、expectedSourceDigest、expectedPreviewRevision。升级保留模块私有数据，沿用已有账本，不导入已停用的旧格式资料。' }
   if (!preview.candidate) return result
   result.files = readModuleUpgradeFiles(directory, preview.candidate)
   if (readModuleDefinitionExport(directory).revision !== revision) throw new Error('Soul升级定义已变化，请重新预览')
@@ -178,7 +198,8 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
   const promptId = 'soul-organize-prompt'
   const prompt = seedRules.items.find(rule => isMap(rule) && rule.get('id') === promptId)
   if (isMap(prompt) && !rules.some(rule => String(rule.id).toLowerCase() === promptId)
-    && !expandActionsLenient(rules).some(({ node }) => node.kind === 'auxiliary-prompt' && node.task === SOUL_ORGANIZE_TASK)) {
+    && !expandActionsLenient(rules).some(({ node }) => node.kind === 'auxiliary-prompt'
+      && (node.task === MEMORY_ORGANIZE_TASK || node.task === 'soul-continuity-organize'))) {
     const after = prompt.toJSON()
     sourceRules.add(prompt.clone())
     rules.push(after)
@@ -201,18 +222,27 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
       }
     }
   }
-  for (const id of RULE_IDS) {
+  for (const [id, fingerprints] of Object.entries(RULE_BASELINES)) {
+    // 旧占位符还会读取私有骨架，换成通用占位符会停止投递它。
+    if (id === 'soul-self' && hasSkeleton) continue
     const current = sourceRules.items.filter(rule => isMap(rule) && rule.get('id') === id)
     const old = baseRules.items.find(rule => isMap(rule) && rule.get('id') === id)
     const fresh = seedRules.items.find(rule => isMap(rule) && rule.get('id') === id)
-    if (current.length !== 1 || !isMap(current[0]) || !isMap(old) || !isMap(fresh)) { conflicts.push(`${id}: 目标规则缺失或重复`); continue }
+    if (current.length !== 1 || !isMap(current[0]) || !isMap(fresh)) {
+      if (isMap(old)) conflicts.push(`${id}: 目标规则缺失或重复`)
+      continue
+    }
     const node = current[0], before = node.toJSON() as Rule
-    const oldValue = old.toJSON() as Rule, freshValue = fresh.toJSON() as Rule
-    const currentBehavior = behavior(knownShape(before, freshValue) as Rule)
-    if (currentBehavior === behavior(freshValue)) continue
-    const previousSeed = RULE_BASELINES[id]!.includes(revisionOf(currentBehavior))
-    if (!previousSeed && behavior(knownShape(before, oldValue) as Rule) !== behavior(oldValue)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
-    const after = mergeValue(before, previousSeed ? freshValue : oldValue, freshValue) as Rule
+    const freshValue = fresh.toJSON() as Rule
+    if (behavior(knownShape(before, freshValue) as Rule) === behavior(freshValue)) continue
+    // 旧规则的条件键可能已更名。仅替换行为与已发布种子相同的可选规则。
+    let prior = before
+    if (!fingerprints.includes(revisionOf(behavior(before)))) {
+      if (!isMap(old)) continue
+      prior = old.toJSON() as Rule
+      if (behavior(knownShape(before, prior) as Rule) !== behavior(prior)) { conflicts.push(`${id}: 用户已修改规则行为`); continue }
+    }
+    const after = mergeValue(before, prior, freshValue) as Rule
     rules[sourceRules.items.indexOf(node)] = after
     patchNode(document!, node, after)
     changes.push({ id, before, after })
@@ -228,15 +258,19 @@ function previewSoulUpgrade(source: string, baseline: string, newSeed: string, h
   }
   const defaults = parseCapabilities(seed!.toJS().capabilities)
   const declarations = parseCapabilities(expected.capabilities, expected.modules)
-  for (const [capability, keys] of [['retrieval', ['synonymsFile']], ['soul-maintenance', ['pressureThresholds', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs']], ['generation-recovery', ['lineRepeatChars', 'crossCallRepeatChars', 'maxCycleChars']]] as const) {
-    const use = byLegacy.get(capability)!.use
+  for (const [canonical, keys] of [['retrieval', ['synonymsFile']], ['memory-maintenance', ['pressureThresholds', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs']], ['generation-recovery', ['lineRepeatChars', 'crossCallRepeatChars', 'maxCycleChars']]] as const) {
+    const use = byLegacy.get(canonical)!.use
+    const capability = Object.keys(expected.moduleConfigs ?? {}).find(key => canonicalCapabilityId(key) === canonical)
+      ?? expected.modules?.find(key => canonicalCapabilityId(key) === canonical) ?? canonical
     const fresh = defaults.find(row => row.use === use)?.with
     const targets = declarations.filter(row => row.use === use)
     const legacy = expected.moduleConfigs?.[capability]
     if (!targets.length && !legacy && !expected.modules?.includes(capability)) continue
-    for (const row of targets.length ? targets : [undefined]) {
+    for (const declaration of targets.length ? targets : [undefined]) {
+      const index = declaration ? declarations.indexOf(declaration) : -1
+      const row = expected.capabilities?.[index]
       if (row?.mode === 'disable') continue
-      const path = row ? ['capabilities', declarations.indexOf(row), 'with'] : ['moduleConfigs', capability]
+      const path = row ? ['capabilities', index, 'with'] : ['moduleConfigs', capability]
       for (const key of keys) {
         const value = fresh?.[key]
         if (value === undefined) continue

@@ -28,7 +28,7 @@ type Result = boolean | symbol
 export interface Predicate {
   (input: ConditionInput): Result
   kind: string
-  soulReminders?: Reminder[]
+  memoryReminders?: Reminder[]
   observe?: Observer
 }
 interface Definition {
@@ -65,8 +65,9 @@ export function conditionTree(
     const keys = Object.keys(value)
     if (keys.length === 0) throw new TypeError('rule.if: when must not be an empty object')
     if (keys.length !== 1) throw new TypeError(`rule.if: when must declare exactly one key — got ${keys.join(', ')}`)
-    const kind = keys[0]!
-    const fields = (value as Fields)[kind]
+    const key = keys[0]!
+    const kind = key === 'soul' ? 'memory' : key
+    const fields = (value as Fields)[key]
     let node: Node
     if (operators.includes(kind)) {
       const children = kind === 'not' ? [fields] : fields
@@ -100,12 +101,12 @@ function cached(predicate: Predicate): Predicate {
     if (!input || typeof input !== 'object') return predicate(input)
     let entry = results.get(input)
     if (!entry) {
-      try { entry = { result: predicate(input), reminders: predicate.soulReminders } }
+      try { entry = { result: predicate(input), reminders: predicate.memoryReminders } }
       catch (error) { entry = { error } }
       results.set(input, entry)
     }
     if ('error' in entry) throw entry.error
-    read.soulReminders = entry.reminders
+    read.memoryReminders = entry.reminders
     return entry.result
   }
   read.kind = predicate.kind
@@ -145,7 +146,7 @@ export function bindConditionTree(
     if (!observers.length) return predicate
     const result: Predicate = (input: ConditionInput) => {
       const hit = predicate(input)
-      result.soulReminders = predicate.soulReminders
+      result.memoryReminders = predicate.memoryReminders
       return hit
     }
     result.kind = predicate.kind

@@ -1,4 +1,5 @@
-import type { MemoryView } from './soul-memory-view.ts'
+import type { MemoryView } from './memory-view.ts'
+import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { revisionOf } from './module-write.ts'
 import { MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
 import type { RetrievalReference } from './module-retrieval.ts'
@@ -20,8 +21,14 @@ function excerpt(text: string, bytes: number) {
 }
 
 function compact(row: Entry, bytes: number, detail: boolean) {
-  const entry: Record<string, string> = { id: row.id, type: row.type, '概要': '' }
-  const fields = detail ? ['layer', 't', 'topic', 'targetId', 'supersededBy', 'invalidatedBy', 'outcome', 'reason', 'location', 'revisit', 'ref', 'feel'] : ['topic', 'layer']
+  const entry: Record<string, ToolExecutionSuccess['value']> = { id: row.id, type: excerpt(row.type, Math.floor(bytes / 4)), '概要': '' }
+  if (row.pending) entry.pending = true
+  if (row.handoff) entry.handoff = true
+  if (detail && row.data !== undefined) {
+    if (size(row.data) < bytes / 2) entry.data = structuredClone(row.data) as ToolExecutionSuccess['value']
+    else entry.dataTruncated = true
+  }
+  const fields = detail ? ['event', 'targetId', 'supersededBy', 'invalidatedBy', 'closedBy', 'layer', 't', 'by', 'topic', 'outcome', 'reason', 'location', 'revisit', 'ref', 'feel'] : ['topic', 'layer']
   for (const field of fields) {
     const value = row[field]
     if (typeof value !== 'string') continue
@@ -48,6 +55,7 @@ export function pendingPage(readLedger: MemoryView['ledger'], sessionId: string,
       if (!row) throw new Error('待整理记录已变化，请重新读取')
       const item = {
         entryId, type: row.type, recordedAt: row.t, summary: excerpt(row['概要'], 768),
+        ...(row.data === undefined ? {} : { data: structuredClone(row.data) }),
         ...(typeof row.topic === 'string' ? { topic: excerpt(row.topic, 160) } : {}),
       }
       bytes += size(item) + 1
@@ -65,7 +73,7 @@ export function recallMemory(view: MemoryView, moduleId: string, request: Recall
   const records = view.visible()
   const byId = new Map(records.map(row => [row.entryId, row]))
   const ledger = view.ledger().find(new Set(byId.keys()), query, targetId)
-  const pointer = (row?: RecordSource) => row && ({ kind: 'ledger' as const, moduleId, sessionId: row.sessionId, targetId: row.entryId })
+  const pointer = (row?: RecordSource) => row && row.seq >= 0 ? ({ kind: 'ledger' as const, moduleId, sessionId: row.sessionId, targetId: row.entryId }) : undefined
   const matches = (id: string, text: string) => targetId ? id === targetId : !!query && text.toLowerCase().includes(query)
   const learning: Entry[] = [], publications: Entry[] = []
   let reference: RetrievalReference | undefined
@@ -88,7 +96,7 @@ export function recallMemory(view: MemoryView, moduleId: string, request: Recall
   }
   if (targetId) {
     const row = ledger[0] ?? learning[0] ?? publications[0]
-    if (!row) throw new Error('记忆不存在或未授权')
+    if (!row) throw new Error('记忆不存在或来源不可用')
     if (ledger.length) reference = pointer(byId.get(targetId))
     const entry = compact(row, 4096 - size({ reference, entry: {} }), true)
     return { entry, ...(reference ? { reference } : {}) }

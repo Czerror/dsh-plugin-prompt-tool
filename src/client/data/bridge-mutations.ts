@@ -24,7 +24,7 @@ export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown)
     moduleEnable: () => true,
     moduleConfigOrder: () => Array.isArray(request.move) || Array.isArray(request.entries),
     moduleCapability: () => typeof request.action === 'string',
-    soulKnowledge: () => request.action !== 'status',
+    memoryKnowledge: () => request.action !== 'status',
   }
   const writes = mutations[endpoint] !== undefined && (request.refreshOnly === true || mutations[endpoint]?.() === true)
   if (writes) for (const listener of listeners) listener()

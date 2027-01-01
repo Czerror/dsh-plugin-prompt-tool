@@ -1,3 +1,4 @@
+import { canonicalToolName } from '../../shared/capabilities/catalog.ts'
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
 import type { ConditionContext } from './index.ts'
 import { UNAVAILABLE } from './availability.ts'
@@ -7,7 +8,7 @@ import { toolDependenciesReady } from '../tool-definition.ts'
 
 export function createToolPredicate(options: Fields = {}, context: ConditionContext = {}) {
   if (Object.keys(options).some(key => key !== 'name') || typeof options.name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(options.name)) throw new TypeError('predicates: tool needs a valid name')
-  const name = options.name
+  const name = canonicalToolName(options.name)
   const predicate: Predicate = (payload: ConditionInput) => {
     const agent = agentOf(payload)
     const tools = context.ctx?.get?.('tools')

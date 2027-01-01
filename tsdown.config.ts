@@ -23,7 +23,7 @@ const engineEntries = Object.fromEntries(globSync('src/engine/**/*.ts').map(file
 const engineAliases = {
   'conditions/operators': ['COMPOSITE_OPERATORS', 'anchor-match'],
   'conditions/scope': ['createScopePredicate', 'conditions/session'],
-  'conditions/soul': ['createSoulPredicate', 'conditions/manifest'],
+  'conditions/memory': ['createMemoryPredicate', 'conditions/manifest'],
   'dsh-home': ['resolveDshHome', 'path-safety'],
   'env-safety': ['SENSITIVE_ENV_RE, SAFE_ENV_KEYS', 'machine-paths'],
   'fixed-registration': ['isFixedRegistration', 'compile/execution-point'],

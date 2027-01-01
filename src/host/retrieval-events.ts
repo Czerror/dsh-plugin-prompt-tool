@@ -1,5 +1,5 @@
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
-import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
+import { canonicalToolName, MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { revisionOf as digest } from './module-write.ts'
 
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
@@ -33,7 +33,7 @@ function visibleMessage(event: RetrievalEvent, calls: ToolCalls, legacyUserText 
   if (event.type === 'assistant/message' && message.source?.kind !== 'model') return
   if (event.type === 'tool/result') {
     const name = calls.get(callIdOf(message) ?? '')
-    if (name === undefined || DERIVED_HISTORY_TOOLS.has(name)) return
+    if (name === undefined || DERIVED_HISTORY_TOOLS.has(canonicalToolName(name))) return
   }
   if (event.type === 'user/message' && message.source?.kind === 'user') return message
   if (message.content?.some(textBlock) ?? (legacyUserText && typeof message.text === 'string')) return message

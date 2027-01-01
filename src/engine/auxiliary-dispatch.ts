@@ -3,7 +3,7 @@ import type { BoundEntry } from './runtime/bind-rule.ts'
 import { actionMatches, ruleFrame } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 
-export const SOUL_ORGANIZE_TASK = 'soul-continuity-organize'
+export const MEMORY_ORGANIZE_TASK = 'memory-organize'
 
 const dispatches = new WeakMap<Agent['session'], Map<BoundEntry, AbortController>>()
 

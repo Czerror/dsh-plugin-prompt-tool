@@ -1,4 +1,4 @@
-import { byLegacy, capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import { byLegacy, canonicalToolName, capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import { enabledRowIds, MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { LEGACY_PARAMETER_NAMES } from '../shared/capabilities/setting-definitions.ts'
 import { modelRequestRules } from './prompt-configs.ts'
@@ -49,7 +49,7 @@ export function runtimeDeclarations(spec: ModuleSpec, facts: ModuleFacts, warnin
 export function editableDeclarations(spec: ModuleSpec, facts: ModuleFacts, params: Record<string, unknown>) {
   const modules = facts.declaredModules ?? []
   const capabilities = runtimeDeclarations(spec, facts).filter(row => {
-    if (spec.capabilities?.some(entry => entry.use === row.use)) return true
+    if ((facts.declarations ?? spec.capabilities)?.some(entry => entry.use === row.use)) return true
     const id = capabilityDefinition(row.use).legacy
     return id && !modules.includes(id) && facts.effectiveConfigs?.[id]?.enabled !== false
   })
@@ -69,7 +69,7 @@ export function legacyToolRows(source: Record<string, unknown>, tools: unknown[]
     const action = tool.execute
     if (!action || typeof action !== 'object' || !('kind' in action) || action.kind !== 'delegate') continue
     if (!('tool' in action) || typeof action.tool !== 'string') continue
-    const id = MODULE_TOOL_CAPABILITIES[action.tool]
+    const id = MODULE_TOOL_CAPABILITIES[canonicalToolName(action.tool)]
     if (typeof id === 'string') rows.add(id)
   }
   return [...rows]
