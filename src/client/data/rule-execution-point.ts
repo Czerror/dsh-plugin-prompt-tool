@@ -10,6 +10,7 @@ export function ruleExecutionPoint(action: RuleAction, rule: RuleDefinition, met
 }
 
 export function actionDraft(entry: RuleEditorMeta['actions'][number], id: string, rule: RuleDefinition, meta: RuleEditorMeta): RuleAction {
+  if (entry.kind === 'auxiliary-dispatch') return { id, kind: entry.kind, text: '', task: '', inputVariable: '', outputVariable: '' }
   const action = { ...structuredClone(entry.example), id, kind: entry.kind } as RuleAction
   if (isRuntimeEvent(action.kind)) action.text = ''
   if (action.kind === 'inject-text' && rule.layer && Object.hasOwn(meta.injectionPoints ?? {}, rule.layer)) {

@@ -16,7 +16,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import ui from '../../ui/controls.module.css'
 import { RemoveButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
-import { RuleConditionFields, RuleParameterFields, appendCondition, cleared, removeConditionDraft } from './RuleFields.tsx'
+import { DispatchFields, RuleConditionFields, RuleParameterFields, appendCondition, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
 import { ActivityActionFields } from './ActivityFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
@@ -128,7 +128,7 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : ['activity', 'auxiliary-dispatch', 'auxiliary-prompt'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
+    : ['activity', 'auxiliary-dispatch'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
       : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
@@ -203,12 +203,6 @@ function ActionFields(props: {
   const usesOrder = layer === 'system-section' || layer === 'runtime-context' || asTriggerRecord(action.config).strategy === 'context-activation'
   const staticAudience = ruleExecutionPoint(action, context.rule, context.meta)?.lifecycle === 'registration'
   const defaults = action.kind === 'request-params' ? { patch: { temperature: undefined, maxTokens: undefined } }
-    : action.kind === 'auxiliary-prompt' ? { task: '', text: '' }
-    : action.kind === 'auxiliary-dispatch' ? {
-      task: '',
-      ...action.task === 'memory-organize' ? {} : { trigger: 'turn-end', inputVariable: '', outputVariable: '' },
-      assistedInputTarget: undefined,
-    }
     : action.kind === 'inject-text' ? { config: { ...injectionDefaults, layer, text: '', ...(policy?.merge ? { mergeMode } : {}), ...(policy?.position ? { position } : {}), ...(staticAudience ? { audience: '' } : {}) } }
       : host ? control && { value: control.value }
         : ['tool-gate', 'tool-result', 'stream-output'].includes(action.kind) ? { ...entry?.defaults, [action.kind === 'tool-gate' ? 'reason' : 'text']: '' }
@@ -231,6 +225,7 @@ function ActionFields(props: {
             props.onChange({ ...action, capability, value: structuredClone(next.value) })
           }} /></FormField>}
         {action.kind === 'persona' ? <ModulePersonaCard t={t} action={action} disabled={context.disabled} onChange={props.onChange} />
+          : action.kind === 'auxiliary-dispatch' ? <DispatchFields {...context} fieldKey={fieldKey} value={action} fieldOptions={entry.options} onChange={props.onChange} />
           : action.kind === 'activity' ? <ActivityActionFields t={t} options={entry.options} value={action} disabled={context.disabled} onChange={props.onChange} />
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
@@ -382,6 +377,13 @@ export function RuleStepsPanel(props: {
   }
 
   const nextActionId = (): string => { let number = 1; while (usedIds.has(`action-${number}`)) number++; return `action-${number}` }
+  const createAction = (entry: RuleEditorMeta['actions'][number], path: string, id = nextActionId()): RuleAction => {
+    const action = actionDraft(entry, id, rule, meta)
+    if (action.kind === 'auxiliary-dispatch') {
+      props.fields.set(`${props.fieldKey}:${path}:${id}:text`, { source: '', text: '', error: t('triggers.hint.requiredPrompt') })
+    }
+    return action
+  }
   const actionSelectable = (scopeConditional: boolean) =>
     scopeConditional ? meta.actions.filter(action => action.supportsWhen) : meta.actions
 
@@ -430,8 +432,9 @@ export function RuleStepsPanel(props: {
     } else if (item.kind === 'branch') {
       changeAt(target.path, [...nodeList(valueAt(rule, target.path)), { if: { scope: { audience: 'main' } }, then: [], else: [] }])
     } else {
-      const action = actionDraft(meta.additions.find(entry => entry.name === item.name)!, nextActionId(), rule, meta)
-      changeAt(target.path, [...nodeList(valueAt(rule, target.path)), action])
+      const list = nodeList(valueAt(rule, target.path))
+      const action = createAction(meta.additions.find(entry => entry.name === item.name)!, `${target.path}:${list.length}`)
+      changeAt(target.path, [...list, action])
       context.select(`action:${action.id}`)
     }
   }
@@ -503,7 +506,7 @@ export function RuleStepsPanel(props: {
         return
       }
       if (!predicate) return
-      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [actionDraft(selected, nextActionId(), rule, meta)] }])
+      changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [createAction(selected, `${path}:${scope.length}:then:0`)] }])
     }
     return <div className={css.inspectorFields}>
       {indexes.map((index, position) => {
@@ -585,6 +588,7 @@ export function RuleStepsPanel(props: {
     : libraryDetail?.label ?? nodeTitle ?? t('rules.ruleEditor')
   const actionEditor = selectedDescriptor?.kind === 'action' ? {
     action: selectedDescriptor.value,
+    path: selectedDescriptor.path,
     entry: meta.actions.find(item => item.kind === selectedDescriptor.value.kind),
     choices: actionSelectable(rule.if !== undefined || selectedDescriptor.path.split(':').length > 2),
     fieldKey: `${props.fieldKey}:${selectedDescriptor.path}:${selectedDescriptor.actionId}`,
@@ -690,7 +694,7 @@ export function RuleStepsPanel(props: {
                 onChange={kind => {
                   const next = actionEditor.choices.find(item => item.kind === kind)!
                   cleared(context.fields, actionEditor.fieldKey)
-                  actionEditor.onChange(actionDraft(next, actionEditor.action.id, rule, meta))
+                  actionEditor.onChange(createAction(next, actionEditor.path, actionEditor.action.id))
                 }} />
               : <span data-hint-text>{inspectorTitle}</span>}
           </div>

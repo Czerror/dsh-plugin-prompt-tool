@@ -88,21 +88,18 @@ await read_data(file)
 - id: review-brief
   enabled: true
   then:
-    - id: prompt
-      kind: auxiliary-prompt
-      task: review
-      text: 列出输入中尚未核实的事实。
     - id: dispatch
       kind: auxiliary-dispatch
       task: review
+      text: 列出输入中尚未核实的事实。
       inputVariable: brief
       outputVariable: review_result
       trigger: turn-end
 ```
 
-同一模块中每个任务须恰好命中一条同名提示词。默认在主会话用户回合正常结束时检查。定时检查改用 `trigger: interval` 并启用 `plugin.memory-maintenance`，周期取 `intervalMs`（默认 60000 毫秒）。周期到达时检查派遣条件，独立变量任务不等待检索刷新。自定义任务只发送提示词和输入模块变量的文本。变量缺失或为空白时跳过。模型回复写入同一模块，设置或变量版本冲突时不覆盖。
+每个动作的 `text` 是发给辅助模型的完整提示词，不能为空。默认在主会话用户回合正常结束时检查。定时检查改用 `trigger: interval` 并启用 `plugin.memory-maintenance`，周期取 `intervalMs`（默认 60000 毫秒）。周期到达时检查派遣条件，独立变量任务不等待检索刷新。自定义任务只发送提示词和输入模块变量的文本。变量缺失或为空白时跳过。模型回复写入同一模块，设置或变量版本冲突时不覆盖。
 
-`memory-organize` 专用于整理记录，需启用 `plugin.module-data`。派遣动作不填 `trigger`、`inputVariable` 或 `outputVariable`。手动和自动整理共用该任务的提示词。
+整理记录需启用 `plugin.module-data`。设 `task: memory-organize`，在 `text` 写整理要求，省略输入输出变量。默认在回合结束时按条件启动，手动整理可直接复用模块中唯一启用的整理动作。若配置了 `trigger: manual` 的动作，则手动整理只从这些动作中选择唯一符合条件的一项。
 
 手动调用 `write_data` 时传 `{"moduleId":"notes","action":"assist","full":true}` 可分批重审模块当前的全部有效记录。省略 `full` 只处理一批待整理记录。自动派遣只整理增量。全量时模型输入包含 `full: true`，预算允许时还会附上最近一批保留的摘要 `previousSummary` 供对照。仅本批记录可被移除。
 
@@ -110,7 +107,7 @@ await read_data(file)
 
 每批 `materials` 中的 `number` 从 1 开始。通常模型只返回摘要。需要移除记录时，让模型在首行单独写 `FORGET [2,3]`，在后续行写保留内容的摘要。编号仅指本批，越界时整批不提交。全部移除时只写首行。移除会使记录和依赖它的学习失效，账本历史仍可查。
 
-两类任务均可在派遣动作设置 `assistedInputTarget`（1–32768 tokens）。留空时使用「记忆维护」中的设置，默认 4096。自定义任务输入超出目标会被拒绝。整理记录时按目标分批，首条记录保持完整。
+自动派遣可设置 `assistedInputTarget`（1–32768 tokens）。留空或手动整理时使用「记忆维护」中的设置，默认 4096。自定义任务输入超出目标会被拒绝。整理记录时按目标分批，首条记录保持完整。
 
 ## 人设与变量
 

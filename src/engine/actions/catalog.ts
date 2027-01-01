@@ -15,17 +15,13 @@ import { prepareInstructionPolicy } from './instruction-policy.ts'
 import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
-import { auxiliaryPromptText, MEMORY_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
+import { MEMORY_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
 import { isModuleVariableName } from '../interpolate.ts'
 import { pluginContracts } from '../capabilities/options.ts'
 import { activityStatuses, prepareActivity } from '../session-activity.ts'
 import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
 
 const initialControl = hostControlEditorMeta().find(item => item.scope === 'agent' && item.default)!
-
-function validateTask(task: unknown) {
-  if (typeof task !== 'string' || !task || task !== task.trim()) throw new TypeError('辅助模型 task 不能为空或含首尾空白')
-}
 
 export const ACTION_DEGRADE = Object.freeze({
   keep: 'keep',
@@ -249,25 +245,16 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     timing: '下一步获准时更新所属模块的活动，按变量变化刷新显示。',
     note: '同一活动可保留多个状态。全局绑定适用于启用了此模块的会话，引用其他模块的值需来源明确开放。',
   },
-  'auxiliary-prompt': {
-    example: { task: MEMORY_ORGANIZE_TASK, text: '辅助整理任务说明' },
-    validate(action: Record<string, unknown>) {
-      validateTask(action.task)
-      auxiliaryPromptText(action.text)
-    },
-    title: '辅助模型提示词', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'text'],
-    events: ['session/event'], phase: 'before-request', services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '辅助任务启动时，在来源模块内选择唯一命中的同名任务正文。',
-    note: '仅配置辅助请求的系统正文，不触发派遣，不授予访问权限。',
-  },
   'auxiliary-dispatch': {
-    example: { task: MEMORY_ORGANIZE_TASK },
+    example: { task: 'review', text: '检查输入内容并给出修改建议。', inputVariable: 'source', outputVariable: 'result' },
     validate(action: Record<string, unknown>) {
-      validateTask(action.task)
-      const { trigger, inputVariable, outputVariable } = action
-      if (action.task === MEMORY_ORGANIZE_TASK) {
-        if (trigger !== undefined || inputVariable !== undefined || outputVariable !== undefined) throw new TypeError('memory-organize 不支持自定义触发方式和输入输出变量')
+      const { task, text, trigger, inputVariable, outputVariable } = action
+      if (typeof task !== 'string' || !task || task !== task.trim()) throw new TypeError('辅助模型 task 不能为空或含首尾空白')
+      if (typeof text !== 'string' || !text.trim()) throw new TypeError('辅助模型提示词不能为空')
+      if (task === MEMORY_ORGANIZE_TASK) {
+        if (trigger !== undefined && trigger !== 'turn-end' && trigger !== 'manual') throw new TypeError('整理记忆的 trigger 必须是 turn-end 或 manual')
+        if (inputVariable !== undefined || outputVariable !== undefined) throw new TypeError('整理记忆不支持输入输出变量')
+        if (trigger === 'manual' && action.assistedInputTarget !== undefined) throw new TypeError('手动整理使用模块的输入目标')
       } else {
         if (trigger !== undefined && trigger !== 'turn-end' && trigger !== 'interval') throw new TypeError('trigger 必须是 turn-end 或 interval')
         if (!isModuleVariableName(inputVariable)) throw new TypeError('inputVariable 必须指定有效的模块变量名')
@@ -276,10 +263,10 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
       pluginContracts['memory-maintenance'].fields.assistedInputTarget.parse(action.assistedInputTarget, 'auxiliary-dispatch', 'assistedInputTarget')
     },
     title: '辅助模型派遣', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'trigger', 'inputVariable', 'outputVariable', 'assistedInputTarget'], options: { trigger: ['turn-end', 'interval'] },
+    fields: ['text', 'task', 'trigger', 'inputVariable', 'outputVariable', 'assistedInputTarget'], options: { trigger: ['turn-end', 'interval', 'manual'] },
     events: ['session/event'], phase: 'turn-end', services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '主会话正常结束时检查派遣条件，自定义任务也可选择定时检查。',
-    note: 'memory-organize 逐批整理记忆。自定义任务只发送指定模块变量的值，结果写入同一模块的输出变量。',
+    timing: '默认在用户回合结束时检查条件。变量任务也可定时执行，整理记忆可选仅手动。',
+    note: '提示词只发给辅助模型。变量任务读取输入变量，将回复写入同一模块的输出变量。',
   },
 }))
 
@@ -295,7 +282,7 @@ const COMMON_ACTION_FIELDS = ['id', 'kind', 'channelOrder', 'maxPerTurn']
 export const ACTION_FIELDS = Object.freeze(Object.fromEntries(
   Object.entries(ACTION_KINDS).map(([kind, meta]) => {
     const fields = new Set([...COMMON_ACTION_FIELDS, ...meta.fields])
-    if (kind !== 'auxiliary-dispatch' && kind !== 'auxiliary-prompt') fields.add('waterfallPosition')
+    if (kind !== 'auxiliary-dispatch') fields.add('waterfallPosition')
     return [kind, fields]
   }),
 ))

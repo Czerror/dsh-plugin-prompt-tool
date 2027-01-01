@@ -39,7 +39,8 @@ export interface CompiledRuleAction {
   kind: string
   maxPerTurn?: number
   task?: string
-  trigger?: 'turn-end' | 'interval'
+  text?: string
+  trigger?: 'turn-end' | 'interval' | 'manual'
   inputVariable?: string
   outputVariable?: string
   assistedInputTarget?: number
