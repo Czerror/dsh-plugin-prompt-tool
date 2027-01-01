@@ -195,7 +195,8 @@ export const CONFIG_FIELDS: ConfigField[] = [
   {
     field: 'identity',
     resolve: (spec, { label }) => {
-      const identity = spec.identity ?? { field: 'plugin', value: spec.id }
+      const identity = spec.identity
+      if (identity === undefined) return
       if (!record(identity)
         || identity.field !== 'plugin' || typeof identity.value !== 'string' || identity.value.length === 0) {
         throw new TypeError(`${name}: ${label}.identity must be { field: 'plugin', value: string }`)

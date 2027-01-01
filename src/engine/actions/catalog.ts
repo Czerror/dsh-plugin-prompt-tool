@@ -225,7 +225,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     note: '来源过滤模式互斥。`sources` 只保留指定的 `source.kind`，包括已领取消息在内。'
       + '`keepKinds` 保留已领取消息（按对象身份或 id）及指定来源。'
       + '`blockKinds` 仅剔除 `source.kind` 精确匹配的消息，区分大小写，空列表不剔除。'
-      + '`blockPlugins` 可与任一模式共用，按插件名忽略大小写精确屏蔽插件消息。名称优先取 `source.plugin`，省略时取 `kind` 的 `plugin:` 后缀。空列表不屏蔽。'
+      + '`blockPlugins` 可与任一模式共用，忽略大小写精确匹配。普通规则按规则 ID 过滤，显式来源按插件名过滤。空列表不屏蔽。'
       + 'instructionHint为显式文件提示模板，仅转换可靠识别的官方指令消息；原始正文与其它来源不扫描猜依赖。'
       + '**永不吞上下文**：异常一律返回未过滤的 decision（`expose-all`）。',
   },

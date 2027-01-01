@@ -23,7 +23,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
   }
   const excludeKinds = blockKinds !== undefined && blockKinds.size > 0
   if (sources === undefined && keepKinds === undefined && !excludeKinds && blockPlugins === undefined && action.instructionHint === undefined) return
-  return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
+  return (_ctx, { warnOnce, on, collect, take, ruleNotice }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
     const decision = await next()
     try {
       if (decision?.kind === 'reject') return decision
@@ -52,7 +52,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
       }
       if (action.instructionHint !== undefined) {
         const instructionHinted = agent?.session?.deriveMessages?.().some(message => (message?.source?.kind as string) === 'instruction-hint') === true
-        messages = instructionHintMessages(messages, { instructionHinted }, plugin, { messageTemplate: action.instructionHint })
+        messages = instructionHintMessages(messages, { instructionHinted }, { messageTemplate: action.instructionHint }, ruleNotice)
       }
       const changed = messages.length !== decision.messages.length || messages.some((message, index) => message !== decision.messages[index])
       return changed && take({ agent }) ? { ...decision, messages } : decision

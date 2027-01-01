@@ -2,6 +2,7 @@ import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
 import type { PromptConfig } from '../compile/prompt-config.ts'
+import type { RuleNotice } from '../delivery.ts'
 import type { PromptConfigCompileOptions } from '../compile/rule-definition.ts'
 import { stringList, type ConfigField } from '../fields.ts'
 
@@ -37,7 +38,7 @@ export type Handler<K extends Channel> = (...args: [...Parameters<Events[K]>, ..
 export type BindChannel = <K extends Channel>(event: K, callback: Handler<K>, options?: { prepend?: boolean }) => () => void
 export interface Miss { args: readonly unknown[]; subject?: { agent?: Agent } }
 export type BindAction = (ctx: Context, options: {
-  ruleName?: string
+  ruleNotice?: RuleNotice
   warnOnce: WarnOnce
   on: BindChannel
   collect(dispose: unknown): void

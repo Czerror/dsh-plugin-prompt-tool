@@ -181,7 +181,7 @@ function createMemoryContextResolver(config: PromptConfig): PromptResolver {
   const body = config.texts.join('\n\n')
   const options = {
     includeLearning: config.params?.includeLearning,
-    ruleId: config.ruleId, actionId: config.ruleActionId,
+    ruleId: config.ruleId, actionId: config.deliveryActionId,
   }
   return ({ ctx, agent, signal }) => {
     const service = getService<MemoryService>(ctx, MEMORY_CONTEXT_SERVICE)

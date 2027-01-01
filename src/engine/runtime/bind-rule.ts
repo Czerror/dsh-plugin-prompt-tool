@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { CompiledRule, CompiledRuleAction } from '../compile/rule-definition.ts'
 import type { PromptConfig } from '../compile/prompt-config.ts'
+import { ruleLabel } from '../delivery.ts'
 import type { BindChannel } from '../actions/shared.ts'
 import type { PersonaEntry } from '../actions/persona.ts'
 import type { Entry, Rule, RuleFrame } from '../conditions/evaluation.ts'
@@ -182,7 +183,11 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
         installed.push(bound)
         return () => {}
       }
-      const release = prepareAction(action, { plugin, ruleName: rule.name?.trim() || moduleId, warnOnce, budget, on, sectionOwner: identity, agent: options.agent, promptConfigOptions: rule.promptConfigOptions })(ctx)
+      const ruleNotice = {
+        summary: ruleLabel(rule.moduleName || moduleId, rule.name?.trim() || rule.id),
+        source: { moduleId, ruleId: rule.id, ...(action.deliveryActionId && { actionId: action.deliveryActionId }) },
+      }
+      const release = prepareAction(action, { plugin, ruleNotice, warnOnce, budget, on, sectionOwner: identity, agent: options.agent, promptConfigOptions: rule.promptConfigOptions })(ctx)
       if (release?.miss) for (const installedEntry of installed) installedEntry.miss = release.miss
       releases.push(release)
     }

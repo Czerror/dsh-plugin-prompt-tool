@@ -15,7 +15,7 @@ import {
   matchesModel,
   newMessageId,
 } from './shared.ts'
-import { eventMessage, moduleIdOf, moduleOf, dedupeIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery, notice, ruleSummary } from './delivery.ts'
+import { eventMessage, deliveryOf, identityStampOf, identityHit, injectedMessage, notice, ruleSummary, type RuleDelivery } from './delivery.ts'
 import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
@@ -82,12 +82,11 @@ function coordinatorOf(ctx: Context) {
 }
 
 function hasInBatch(config: PromptConfig, messages: PromptMessage[]) {
-  const value = identityOf(config)
-  return messages.some((message) => identityHit(message?.source, config, value))
+  return messages.some(message => identityHit(message.source, config))
 }
 
-function memoKey(field: string, moduleId: string | undefined, value: string, stamp: string) {
-  return `${field}\u0000${moduleId ?? ''}\u0000${stamp}\u0000${value}`
+function memoKey({ moduleId, ruleId, actionId }: Partial<RuleDelivery>, stamp: string) {
+  return JSON.stringify([moduleId, ruleId, actionId, stamp])
 }
 
 function contextStamp(session: Session) {
@@ -110,27 +109,15 @@ function deliveredSessions(memo: Memo, key: string) {
 export function confirmDelivered(memo: Memo | null | undefined, session: Session | undefined | null, event: unknown) {
   if (memo === null || memo === undefined || session === null || session === undefined) return
   const source = eventMessage(event)?.source
-  if (source === null || typeof source !== 'object') return
-  const moduleId = moduleOf(source)
+  if (typeof source?.ruleId !== 'string') return
   const stamp = contextStamp(session)
-  if (stamp === null) return
-  const plugin = dedupeIdentityOf(source)
-  if (plugin) deliveredSessions(memo, memoKey('plugin', moduleId, plugin, stamp)).add(session.id)
-  if (typeof source.kind === 'string' && source.kind) deliveredSessions(memo, memoKey('kind', moduleId, source.kind, stamp)).add(session.id)
+  if (stamp !== null) deliveredSessions(memo, memoKey(source, stamp)).add(session.id)
 }
 
 function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo, frame: RuleFrame) {
-  if (config.linkedDelivery) {
-    const messages = frameHistory(session, frame.subject).messages
-    return config.mergeMode === 'merged'
-      ? injectedMessage(config, session, messages) !== undefined : findActionDelivery(session, config, messages) !== undefined
-  }
+  if (config.linkedDelivery) return injectedMessage(config, session, frameHistory(session, frame.subject).messages) !== undefined
   const stamp = contextStamp(session)
-  const modules = [moduleIdOf(config, 'sourceModuleId') ?? '', '']
-  const confirmed = (field: string, value: string) => stamp !== null && modules.some((moduleId) =>
-    memo.get(memoKey(field, moduleId, value, stamp))?.has(session.id) === true)
-  if (confirmed('plugin', identityOf(config))) return true
-  if (typeof config.sourceKind === 'string' && confirmed('kind', config.sourceKind)) return true
+  if (stamp !== null && memo.get(memoKey(deliveryOf(config), stamp))?.has(session.id)) return true
   const message = injectedMessage(config, session, frameHistory(session, frame.subject).messages)
   if (message === undefined) return false
   if (session.id !== undefined) confirmDelivered(memo, session, { data: { message } })
@@ -152,15 +139,13 @@ function contentOf({ resolved }: Due): readonly unknown[] {
   return Array.isArray(resolved.content) ? resolved.content : [{ type: 'text', text: resolved.text }]
 }
 
-function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
+function buildMessage(group: Due[], warnOnce: WarnOnce) {
   const base = group[0]!
   const { config, resolved } = base
   const { plugin: _plugin, form = config.form, summary, ...extra } = resolved.source ?? {}
-  let tracked = config
   for (const entry of group) {
     const requested = entry.resolved.role ?? entry.config.role
     if (requested && requested !== PRE_STEP_ROLE) warnOnce(`${name}: config ${entry.config.id} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
-    if (entry.config.linkedDelivery) tracked = entry.config
     if (entry.resolved.source?.memoryReminder) extra.memoryReminder = entry.resolved.source.memoryReminder
   }
   const presentation = form === 'notice'
@@ -170,7 +155,7 @@ function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
     id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
-    source: { ...extra, ...identityStampOf(config, resolved.source, group.length > 1), ...presentation, ...actionStamp(tracked, session, extra) },
+    source: { ...extra, ...identityStampOf(config, resolved.source), ...presentation },
   }
 }
 
@@ -473,7 +458,8 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
       // 增量回执校验单个动作的正文摘要，合并会丢失其他动作的来源。
       if (entry.config.fill !== 'memory-context-changes' && base?.fill !== 'memory-context-changes'
         && entry.config.mergeMode === 'merged' && base?.mergeMode === 'merged'
-        && entry.config.sourceModuleId === base.sourceModuleId) previous!.push(entry)
+        && entry.config.sourceModuleId === base.sourceModuleId && entry.config.ruleId === base.ruleId
+        && entry.config.deliveryActionId === base.deliveryActionId) previous!.push(entry)
       else {
         const group = [entry]
         orderedGroups.push(group)
@@ -484,7 +470,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
     const planned = []
     for (const group of orderedGroups) {
       const base = group[0]!
-      const message = buildMessage(group, warnOnce, agent.session)
+      const message = buildMessage(group, warnOnce)
       planned.push({ position: base.config.position, message, group })
     }
 

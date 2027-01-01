@@ -11,66 +11,58 @@ interface Session {
 }
 type Config = Record<string, unknown>
 
-export function moduleIdOf(value: unknown, field: string) {
-  const id = record(value) ? value[field] : undefined
-  return typeof id === 'string' && id.length > 0 ? id : undefined
+export const PROMPT_SOURCE = 'prompt-tool'
+
+export interface RuleDelivery {
+  moduleId?: string
+  ruleId: string
+  actionId?: string
 }
 
-export const moduleOf = (source: unknown) => moduleIdOf(source, 'moduleId')
-export const identityOf = (config: Config): string => config.mergeMode === 'merged' ? `merged:${config.position}` : (config.identity as { value: string }).value
+export interface RuleNotice { summary: string; source: RuleDelivery }
+
+export function deliveryOf(config: PromptConfig): RuleDelivery {
+  return {
+    ...(config.sourceModuleId && { moduleId: config.sourceModuleId }),
+    ruleId: config.ruleId ?? config.id,
+    ...(config.deliveryActionId && { actionId: config.deliveryActionId }),
+  }
+}
 
 export function pluginIdentityOf(source: unknown) {
   if (!record(source)) return
   if (typeof source.plugin === 'string' && source.plugin.length > 0) return source.plugin
-  return pluginOwner(source.kind)
-}
-
-export function dedupeIdentityOf(source: DeliverySource | undefined) {
-  return typeof source?.dedupeKey === 'string' ? source.dedupeKey : pluginIdentityOf(source)
+  return pluginOwner(source.kind) ?? (source.kind === PROMPT_SOURCE && typeof source.ruleId === 'string' ? source.ruleId : undefined)
 }
 
 export function notice(summary: string) {
   return { form: 'notice' as const, summary: boundContextSummary(summary.trim().replace(/\s+/g, ' ')) }
 }
 
+export function ruleLabel(moduleName: string | undefined, ruleName: string) {
+  return moduleName && moduleName !== ruleName ? `${moduleName} / ${ruleName}` : ruleName
+}
+
 export function ruleSummary(config: PromptConfig) {
-  return config.summary.trim() || config.rule?.name?.trim() || (config.name !== config.id && config.name.trim()) || config.sourceModuleId || '规则提示'
+  const label = config.rule?.name?.trim() || (config.name !== config.id && config.name.trim()) || config.ruleId || '规则提示'
+  return config.summary.trim() || ruleLabel(config.rule?.moduleName || config.sourceModuleId, label)
 }
 
-export const PROMPT_SOURCE = 'prompt-tool'
-
-export function identityStampOf(config: PromptConfig, source?: PromptMessage['source'], merged = false) {
-  const identity = identityOf(config)
-  const plugin = !merged && typeof source?.plugin === 'string' && source.plugin ? source.plugin : identity
+export function identityStampOf(config: PromptConfig, source?: PromptMessage['source']) {
   const kind = source?.kind ?? config.sourceKind ?? PROMPT_SOURCE
-  const moduleId = moduleIdOf(config, 'sourceModuleId')
-  return {
-    kind,
-    ...(pluginOwner(kind) === plugin ? {} : { plugin }),
-    ...(config.dedupe !== 'none' && plugin !== identity && kind !== config.sourceKind ? { dedupeKey: identity } : {}),
-    ...(moduleId === undefined ? {} : { moduleId }),
-  }
+  const plugin = typeof source?.plugin === 'string' && source.plugin || config.identity?.value
+    || (config.sourceKind || config.templatePatch?.source?.kind ? config.id : undefined)
+  return { kind, ...deliveryOf(config), ...(plugin && pluginOwner(kind) !== plugin && { plugin }) }
 }
 
-export function identityHit(source: DeliverySource | undefined, config: Config, value: string) {
-  if ((!config.sourceKind || source?.kind !== config.sourceKind) && dedupeIdentityOf(source) !== value) return false
-  const moduleId = moduleOf(source)
-  return moduleId === undefined || moduleId === moduleIdOf(config, 'sourceModuleId')
+export function identityHit(source: DeliverySource | undefined, config: Config) {
+  return source?.ruleId === (config.ruleId ?? config.id) && source?.moduleId === config.sourceModuleId
+    && source?.actionId === config.deliveryActionId
 }
 
 export function injectedMessage(config: Config, session: Session, messages = visibleMessages(session)) {
-  const value = identityOf(config)
-  return messages.find(({ message, seq }) => identityHit(message.source, config, value)
-    && (!config.linkedDelivery || message.source?.sessionId === session.id && seq >= (session.inheritedEventCount ?? 0)))?.message
-}
-
-export function actionStamp(config: PromptConfig, session?: Session, source?: PromptMessage['source']) {
-  if (session?.id === undefined) return {}
-  const merged = config.layer === 'pre-step' && config.mergeMode === 'merged'
-  if (source?.memoryDelivery || (config.linkedDelivery && !merged)) {
-    return { ruleId: config.ruleId, actionId: config.ruleActionId, sessionId: session.id }
-  }
-  return config.linkedDelivery || source?.memoryReminder ? { sessionId: session.id } : {}
+  return messages.find(({ message, seq }) => identityHit(message.source, config)
+    && (!config.linkedDelivery || seq >= (session.inheritedEventCount ?? 0)))?.message
 }
 
 export function textRegistrationName(config: Config, field: string) {
@@ -89,9 +81,7 @@ export function findActionDelivery(session: Session, config: Config | undefined,
     return config.layer === 'runtime-context'
       ? source?.kind === 'runtime-context' && source.form === 'snapshot'
         && source.sections?.some(section => section.name === textRegistrationName(config, 'contextName') && typeof section.text === 'string' && section.text.length > 0)
-      : (source?.moduleId ?? '') === (config.sourceModuleId ?? '')
-        && source?.ruleId === config.ruleId && source?.actionId === config.ruleActionId
-        && source?.sessionId === session?.id
+      : identityHit(source, config)
   })
 }
 

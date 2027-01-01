@@ -15,7 +15,7 @@ import { compareConfigSequence, compareTextPlacement } from './order.ts'
 import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
-import { PROMPT_SOURCE, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery, notice, ruleSummary } from './delivery.ts'
+import { PROMPT_SOURCE, textRegistrationName, identityStampOf, injectedMessage, notice, ruleSummary, type RuleDelivery } from './delivery.ts'
 import { createSectionPresentation } from './sections.ts'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 
@@ -27,12 +27,13 @@ import type { PromptConfig } from './compile/prompt-config.ts'
 import type { WarnOnce } from './shared.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
 
-type NoticeFields = ReturnType<typeof notice> & { moduleId?: string }
+type NoticeSource = Partial<RuleDelivery> & { kind?: string; plugin?: string; memoryLedgerReceipt?: true }
+type NoticeFields = ReturnType<typeof notice> & NoticeSource
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    [PROMPT_SOURCE]: NoticeFields & { kind: typeof PROMPT_SOURCE; plugin: string }
-    [key: `plugin:${string}`]: NoticeFields & { kind: `plugin:${string}`; plugin?: string }
+    [PROMPT_SOURCE]: NoticeFields & { kind: typeof PROMPT_SOURCE }
+    [key: `plugin:${string}`]: NoticeFields & { kind: `plugin:${string}` }
   }
 }
 
@@ -351,7 +352,7 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
               : await configText(original, registry, warnOnce, context, true)
             if (!recheckMemoryReminder(config, frame, reminder)) return
             if (text.length) {
-              const stamp = reminder === undefined ? '' : `\n<!-- memory-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, sessionId: context.agent!.session.id, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
+              const stamp = reminder === undefined ? '' : `\n<!-- memory-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
               block.text = text + stamp
             }
           } catch (error) { warnOnce(`${name}: rule text ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`) }
@@ -445,12 +446,12 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
   return disposers
 }
 
-export function pluginMessage(prefix: string, text: string, summary: string, producer = name): UserMessage & { source: PluginNotice } {
+export function pluginMessage(prefix: string, text: string, summary: string, source: NoticeSource = {}): UserMessage {
   return {
     id: newMessageId(prefix) as UserMessage['id'],
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: PROMPT_SOURCE, plugin: producer, ...notice(summary) },
+    source: { kind: PROMPT_SOURCE, ...source, ...notice(summary) } as PluginNotice,
   }
 }
 
@@ -519,16 +520,13 @@ function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turn
         const session: Pick<Agent['session'], 'id' | 'inheritedEventCount'> | undefined = agent?.session
         if (session?.id === undefined || typeof agent.steer !== 'function') return
         if (!matchesAgentScope(config, agent, payload)) return
-        if (config.dedupe === 'session' && (config.linkedDelivery ? findActionDelivery(session, config) : injectedMessage(config, session))) return
+        if (config.dedupe === 'session' && injectedMessage(config, session)) return
         const entry = budget.entry(session.id, turn)
         if (!budget.available(entry, turn)) return
         const text = layerText(config, agent, warnOnce)
         if (text.length === 0) return
         budget.claim(entry, turn)
-        agent.steer({
-          id: newMessageId(`turn-stop-${config.id}`) as UserMessage['id'], role: 'user', content: [{ type: 'text', text }],
-          source: { ...identityStampOf(config), ...notice(ruleSummary(config)), ...actionStamp(config, session) } as PluginNotice,
-        })
+        agent.steer(pluginMessage(`turn-stop-${config.id}`, text, ruleSummary(config), identityStampOf(config)))
       } catch (error) {
         warnOnce(`${name}: turn-stop config ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`)
       }
@@ -599,7 +597,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (typeof child.inject !== 'function') continue
           const text = layerText(config, child, warnOnce)
           if (text.length === 0) continue
-          child.inject(pluginMessage(`subagent-start-${config.id}`, text, ruleSummary(config)))
+          child.inject(pluginMessage(`subagent-start-${config.id}`, text, ruleSummary(config), identityStampOf(config)))
         }
       } catch (error) {
         warnOnce(`${name}: subagent-start failed: ${String(error instanceof Error ? error.message : error)}`)
@@ -660,7 +658,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (delivered.has(key)) continue
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value!)
           delivered.set(key, true)
-          main.inject(pluginMessage(`subagent-end-${config.id}`, text, ruleSummary(config)))
+          main.inject(pluginMessage(`subagent-end-${config.id}`, text, ruleSummary(config), identityStampOf(config)))
         }
       } catch (error) {
         warnOnce(`${name}: subagent-end failed: ${String(error instanceof Error ? error.message : error)}`)

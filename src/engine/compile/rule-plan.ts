@@ -4,6 +4,7 @@ import type { CompiledRule, CompileRulesOptions, RulePlan } from './rule-definit
 
 interface Inputs {
   moduleId?: string
+  moduleName?: string
   strategyDir?: string
   recursive?: boolean
   variables?: Record<string, string>
@@ -16,13 +17,14 @@ const externalContent = new WeakSet<CompiledRule>()
 export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePlan) {
   const inputs: Inputs = {
     moduleId: options.moduleId ?? options.sourceModuleId,
+    moduleName: options.moduleName,
     strategyDir: options.promptConfigOptions?.strategyDir,
     recursive: options.contextActivationRecursive,
     variables: options.variables,
     variablesEnabled: options.variablesEnabled,
   }
   const prior = previous && plans.get(previous)
-  const reuse = previous && prior && inputs.moduleId === prior.moduleId
+  const reuse = previous && prior && inputs.moduleId === prior.moduleId && inputs.moduleName === prior.moduleName
     ? new Map(previous.map(rule => [rule.id, rule])) : undefined
   const variablesChanged = prior && (inputs.variablesEnabled !== prior.variablesEnabled ||
     !isDeepStrictEqual(inputs.variables, prior.variables))

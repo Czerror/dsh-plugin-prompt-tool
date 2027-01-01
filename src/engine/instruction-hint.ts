@@ -19,11 +19,11 @@ import { resolveRealWithin } from './path-safety.ts'
 import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConfig } from './shared.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
 import { instructionBlocks } from './instruction-blocks.ts'
-import { notice } from './delivery.ts'
+import { notice, type RuleNotice } from './delivery.ts'
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    'instruction-hint': { kind: 'instruction-hint'; form: 'notice'; summary: string; plugin?: string }
+    'instruction-hint': { kind: 'instruction-hint'; form: 'notice'; summary: string }
   }
 }
 
@@ -144,7 +144,7 @@ export function extractInstructionPaths(message: UserMessage) {
   return paths
 }
 
-export function buildInstructionHint(original: UserMessage, paths: readonly string[], sourceName = 'instruction-hint', templates: Templates = {}): UserMessage {
+export function buildInstructionHint(original: UserMessage, paths: readonly string[], templates: Templates, ruleNotice?: RuleNotice): UserMessage {
   const template = templateOf(templates, 'messageTemplate')
   if (template.trim().length === 0) return original
   const text = interpolateStatic(template, { FILES: paths.join(', '), SUFFIX: templateOf(templates, 'suffixTemplate') }, undefined, 'messageTemplate')
@@ -156,11 +156,11 @@ export function buildInstructionHint(original: UserMessage, paths: readonly stri
       type: 'text',
       text,
     }],
-    source: { kind: 'instruction-hint', ...notice('指令提示'), plugin: sourceName },
+    source: { kind: 'instruction-hint', ...ruleNotice?.source, ...notice(ruleNotice?.summary || '指令提示') },
   }
 }
 
-export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean }, sourceName = 'instruction-hint', templates: Templates = {}) {
+export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean }, templates: Templates, ruleNotice?: RuleNotice) {
   if (templateOf(templates, 'messageTemplate').trim().length === 0) return messages
   const kept = []
   for (const message of messages) {
@@ -174,7 +174,7 @@ export function instructionHintMessages(messages: UserMessage[], state: { instru
       kept.push(message)
       continue
     }
-    const hint = buildInstructionHint(message, paths, sourceName, templates)
+    const hint = buildInstructionHint(message, paths, templates, ruleNotice)
     if (hint === message) { kept.push(message); continue }
     if (state.instructionHinted) continue
     state.instructionHinted = true
@@ -217,7 +217,7 @@ export function apply(ctx: Context, config: unknown, { report }: { report?(state
           ? coordinator.filterInstructions(agent, decision.messages, payload)
           : decision.messages
         const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session) }
-        return { ...decision, messages: instructionHintMessages(messages, hintState, name, source) }
+        return { ...decision, messages: instructionHintMessages(messages, hintState, source) }
       } catch (error) {
         warnOnce(`${name}: instruction hint conversion failed, keeping messages: ${String((error as Error)?.message || error)}`)
         return decision

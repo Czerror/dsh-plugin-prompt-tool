@@ -117,7 +117,7 @@ export interface PromptConfig extends Record<string, unknown> {
   sourceKind?: string
   form: string
   summary: string
-  identity: { field: 'plugin'; value: string }
+  identity?: { field: 'plugin'; value: string }
   text?: string
   texts: string[]
   mergeMode: string
@@ -127,6 +127,7 @@ export interface PromptConfig extends Record<string, unknown> {
   rule?: CompiledRule
   ruleId?: string
   ruleActionId?: string
+  deliveryActionId?: string
   ruleActionIndex?: number
   linkedDelivery?: boolean
   sourceModuleId?: string
