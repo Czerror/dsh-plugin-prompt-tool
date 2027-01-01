@@ -1,8 +1,0 @@
-# 灵魂书房的装配清单：只写 data/，已存在不覆盖，不删除。
-files:
-  - from: assets/templates/agents-template.md
-    to: data/AGENTS.md
-checks:
-  - path: data/.memory/ledger.jsonl
-    kind: jsonl
-    maxBytes: 8388608
