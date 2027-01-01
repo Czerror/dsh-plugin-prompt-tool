@@ -94,7 +94,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   moduleService('module-manifest', '模块清单', 'module-manifest-tools', [MODULE_TOOL_NAMES.manifest]),
   moduleService('module-variables', '模块变量', 'module-variable-tools', [MODULE_TOOL_NAMES.variables]),
   moduleService('module-data', '模块数据', 'module-data', [MODULE_TOOL_NAMES.dataRead, MODULE_TOOL_NAMES.dataWrite]),
-  moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'sessions', 'synonymsFile'], false),
+  moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'synonymsFile'], false),
   plugin('instruction-hint', '指令提示', 'instruction-hint', [], [...instructionOptions.keys()], false),
   plugin('generation-recovery', '生成恢复', 'generation-recovery', [],
     ['textRepeatChars', 'reasoningRepeatChars', 'silentReasoningChars', 'lineRepeatChars', 'crossCallRepeatChars',
@@ -123,7 +123,7 @@ export function moduleDefaults(id: string): Record<string, unknown> | undefined 
     case 'memory-maintenance':
       return enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes'])
     case 'retrieval':
-      return enabledDefaults(id, ['paths', 'sessions'])
+      return enabledDefaults(id, ['paths'])
     case 'tool-git-bash':
       return { enabled: true, timeoutMs: 120000, maxOutputBytes: 64000 }
     case 'present-as':

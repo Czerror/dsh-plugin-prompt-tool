@@ -47,7 +47,6 @@ const generationRecoveryOptions = defineConfig({
 const retrievalOptions = defineConfig({
   enabled: bool({ default: false }),
   paths: stringList({ default: () => [], allowEmpty: true, dedupe: true }),
-  sessions: stringList({ default: () => [], allowEmpty: true, dedupe: true }),
   synonymsFile: text({ default: undefined, allowEmpty: false }),
 })
 

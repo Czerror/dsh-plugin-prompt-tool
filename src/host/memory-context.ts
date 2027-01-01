@@ -11,7 +11,7 @@ import { revisionOf, withModuleLock } from './module-write.ts'
 
 const MEMORY_CONTEXT_SNAPSHOT = 'data/.memory/overview.md'
 export const memoryContributionTag = revisionOf
-export interface MemoryIndexStatus { state: string; files?: number; sessions?: number; events?: number; observedAt?: string; error?: string }
+export interface MemoryIndexStatus { state: string; files?: number; events?: number; observedAt?: string; error?: string }
 interface MemoryContextAgent { session: { id: string; header?: { delegationDepth?: number } } }
 
 export interface MemoryContextParts {
@@ -80,7 +80,7 @@ function deriveMemoryContext(moduleDir: string, index: MemoryIndexStatus, budget
 
 function renderSnapshot({ ledger, version }: ReturnType<typeof snapshotInputs>, index: MemoryIndexStatus, budgetBytes: number) {
   const budget = validateMemoryBudget(budgetBytes)
-  const count = (key: 'files' | 'sessions' | 'events'): number => {
+  const count = (key: 'files' | 'events'): number => {
     const value = index[key] ?? 0
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('记忆上下文索引状态无效')
     return value
@@ -88,7 +88,7 @@ function renderSnapshot({ ledger, version }: ReturnType<typeof snapshotInputs>, 
   const now = new Date().toISOString()
   const lines = ['## 诊断快照（非实时）', `- 快照时刻：${now}`,
     `- 账本：共 ${ledger.total} 条；未结 ${ledger.open} 条`,
-    `- 索引：${index.state}${index.files === undefined ? '' : `；文件 ${count('files')}；会话 ${count('sessions')}；事件 ${count('events')}`}`,
+    `- 索引：${index.state}${index.files === undefined ? '' : `；文件 ${count('files')}；事件 ${count('events')}`}`,
     `- 索引最近成功观测：${index.observedAt ?? '尚未观测'}；未扫描外部变化时不保证当前一致。`]
   const remaining = (shown: number) => `- 未展示事项：${ledger.items.length - shown}`
   if (Buffer.byteLength([...lines, remaining(0)].join('\n')) + 1 > budget) throw new Error('记忆上下文超预算，已保留原快照')

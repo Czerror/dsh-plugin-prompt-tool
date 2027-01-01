@@ -1,8 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { ReadonlySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import type { RetrievalSession } from '../host/module-retrieval.ts'
-import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
 
 export function rootSession(ctx: Context, agent: Agent) {
   const { origin, delegationDepth, parentSession } = agent.session.header
@@ -11,49 +9,32 @@ export function rootSession(ctx: Context, agent: Agent) {
   return parentSession && root ? root.session : agent.session
 }
 
-const MAX_KNOWLEDGE_EVENTS = 100000
-const MAX_KNOWLEDGE_BYTES = 32 * 1024 * 1024
-const KNOWLEDGE_PAGE_SIZE = 1000
+type Session = Agent['session']
 
-type OpenSessionId = Parameters<SessionDataService['open']>[0]
-type LogOffset = NonNullable<Parameters<ReadonlySessionData['readEvents']>[0]>
-
-export async function loadKnowledgeSession(ctx: Context, id: string, signal?: AbortSignal, seq?: number): Promise<RetrievalSession | undefined> {
+export async function readEvidenceEvent(ctx: Context, id: string, seq: number, signal?: AbortSignal): Promise<RetrievalEvent | undefined> {
   signal?.throwIfAborted()
-  const sessionId = id as OpenSessionId
+  const sessionId = id as Session['id']
   const live = ctx.get('sessions')?.get(sessionId)
-  if (live && seq === undefined) return live
-  const sessionData = ctx.get('sessionData')
-  if (!live && !sessionData) throw new Error('历史会话持久服务不可用')
-  const data = live ?? await sessionData!.open(
-    sessionId,
-    signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
-  ).catch((error: unknown) => {
+  if (live) {
+    if (live.id !== id) return
+    const [event] = await live.readEvents(seq as Session['seq'], (seq + 1) as Session['seq'])
+    signal?.throwIfAborted()
+    return event
+  }
+  // sessionData.open 会重放整个日志，离线追溯只需读取引用指向的一条事件。
+  const persistence = ctx.get('sessionPersistence')
+  if (!persistence) throw new Error('会话持久服务不可用')
+  const options = signal && { signal }
+  try {
+    await using handle = await persistence.open(sessionId, 'read', options)
+    if (handle.id !== id) return
+    const { events } = await handle.read(seq, 1, options)
+    signal?.throwIfAborted()
+    return events[0]
+  } catch (error) {
     signal?.throwIfAborted()
     if (error instanceof Error && error.name === 'SessionPersistenceNotFoundError'
-      && 'sessionId' in error && error.sessionId === id && ctx.get('sessionPersistence')) return undefined
+      && 'sessionId' in error && error.sessionId === id) return
     throw error
-  })
-  if (!data) return undefined
-  const offset = seq ?? 0
-  const count = seq === undefined ? data.seq : 1
-  if (count > MAX_KNOWLEDGE_EVENTS) throw new Error('历史会话超出检索预算')
-  if (seq !== undefined && (!Number.isSafeInteger(seq) || seq < 0 || seq >= data.seq)) throw new Error('原始事件缺失')
-  const events: RetrievalEvent[] = []
-  let bytes = 2
-  while (events.length < count) {
-    signal?.throwIfAborted()
-    const from = offset + events.length
-    const size = Math.min(KNOWLEDGE_PAGE_SIZE, count - events.length)
-    const page = await data.readEvents(from as LogOffset, (from + size) as LogOffset)
-    signal?.throwIfAborted()
-    if (page.length !== size) throw new Error('原始事件缺失')
-    for (const event of page) {
-      if (seq !== undefined && (event.seq !== seq || event.type !== 'user/message')) throw new Error('原始事件已变化')
-      bytes += Buffer.byteLength(JSON.stringify(event)) + (events.length > 0 ? 1 : 0)
-      if (bytes > MAX_KNOWLEDGE_BYTES) throw new Error('历史会话超出检索预算')
-      events.push(event)
-    }
   }
-  return { id, header: data.header, snapshotEvents: () => events }
 }

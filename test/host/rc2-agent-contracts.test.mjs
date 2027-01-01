@@ -196,12 +196,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     } }
   } }
   let replaceEvidence = false, replacedSeq = -1, evidenceObservation, evidenceLoads = 0
-  const loadKnowledgeSession = async id => {
+  const { readEvidenceEvent } = await import('../../src/runtime/memory-knowledge.ts')
+  const readEvidence = async (id, seq, signal) => {
     evidenceLoads++
     if (evidenceObservation) await evidenceObservation(id)
-    const session = root.sessions.get(id)
-    const events = session?.snapshotEvents().map(event => replaceEvidence && event.seq === replacedSeq ? { ...event, data: { ...event.data, replacement: true } } : event)
-    return events && { id, header: session.header, snapshotEvents: () => events }
+    const event = await readEvidenceEvent(root, id, seq, signal)
+    return replaceEvidence && event?.seq === replacedSeq ? { ...event, data: { ...event.data, replacement: true } } : event
   }
   const initializationError = new Error('injected knowledge open failure')
   let assistedClosed = false
@@ -209,9 +209,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     if (definition.name === 'prompt_tool_module_data') throw initializationError
     const opened = await root.storageDomain.open(definition)
     return { table: name => opened.table(name), async close() { await opened.close(); assistedClosed = true; throw new Error('injected cleanup failure') } }
-  } }, loadKnowledgeSession), error => error === initializationError)
+  } }), error => error === initializationError)
   assert.equal(assistedClosed, true, '知识域初始化失败须释放已打开的真实辅助预算域')
-  let owner = await openMemoryKnowledge(facility, loadKnowledgeSession)
+  let owner = await openMemoryKnowledge(facility)
   const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const variables = await openSessionVariables(root.storageDomain)
   t.after(() => variables.dispose())
@@ -263,8 +263,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const message = createUserMessage({ content: [{ type: 'text', text: 'keep this project decision' }], source: { kind: 'user' } })
   await send(message)
   const { createSourceRetrievalProvider } = await import('../../src/runtime/source-retrieval.ts')
-  const retrieval = createSourceRetrievalProvider(host, loadKnowledgeSession, () => owner)
-  const releaseTestRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, moduleId: 'alice', sourceModuleDir: dir })
+  const retrieval = createSourceRetrievalProvider(host, readEvidence, () => owner)
+  const releaseTestRetrieval = retrieval.mount(agent.ctx, { paths: [] }, { agent, moduleId: 'alice', sourceModuleDir: dir })
   t.after(releaseTestRetrieval)
   const search = async query => {
     const callId = 'recall-' + query
@@ -316,7 +316,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'new cross-project material' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
   const call = (id = 'stable-operation') => runLookup({ action: 'append', type: 'fact', text: 'project decision' }, 'write_data', agent, id)
-  const unmountFresh = retrieval.mount(fresh.agent.ctx, { paths: [], sessions: [] }, { agent: fresh.agent, moduleId: 'alice', sourceModuleDir: dir })
+  const unmountFresh = retrieval.mount(fresh.agent.ctx, { paths: [] }, { agent: fresh.agent, moduleId: 'alice', sourceModuleDir: dir })
   try {
     assert.deepEqual((await runLookup({ query: 'EXTERNAL OBSERVATION MARKER' }, 'search_sources', fresh.agent)).value.hits, [])
     assert.equal((await runLookup({ reference: externalHits[0].reference }, 'open_reference', fresh.agent)).isError, true, '临时检索引用不能跨会话打开')
@@ -331,7 +331,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     { persisted: 1, pending: 1 }, '写入状态失败后仍可从账本恢复待整理记录')
   await owner.dispose()
   const beforeRecovery = evidenceLoads
-  owner = await openMemoryKnowledge(facility, loadKnowledgeSession)
+  owner = await openMemoryKnowledge(facility)
   assert.equal(evidenceLoads, beforeRecovery, '首笔状态写入失败后冷启动不加载历史正文')
   const [entry] = (await lookup({ action: 'list' })).entries
   const { duplicateUserModule } = await import('../../src/host/module-catalog.ts')
@@ -482,7 +482,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(deliveredAt(), new Date(snapshot.time).toISOString())
   learningRuntime.replace(changeRules)
   for (const text of ['first identity delivery', 'same identity delivery', 'another unchanged identity delivery']) {
-    if (text === 'another unchanged identity delivery') deliveryRetrieval.status = (agent, id) => ({ ...retrievalStatus(agent, id), observedAt: '2099-01-01T00:00:00.000Z', files: 999, sessions: 888, events: 777 })
+    if (text === 'another unchanged identity delivery') deliveryRetrieval.status = (agent, id) => ({ ...retrievalStatus(agent, id), observedAt: '2099-01-01T00:00:00.000Z', files: 999, events: 777 })
     fresh.agent.send(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), 'next-turn', true)
     await fresh.agent.whenIdle()
     assert.equal(deliveryEvents().length, 1, '相同上下文不新增来源消息')
@@ -738,7 +738,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(pendingChanges.at(-1), String(startCount - 1))
   unsubscribeOverview()
   assert.equal((await lookup({ action: 'recall', query: '跨项目整理验证' })).entries[0].id, shared.publication.candidateId)
-  t.after(retrieval.mount(otherProject.agent.ctx, { paths: [], sessions: [] }, { agent: otherProject.agent, moduleId: 'alice', sourceModuleDir: dir }))
+  t.after(retrieval.mount(otherProject.agent.ctx, { paths: [] }, { agent: otherProject.agent, moduleId: 'alice', sourceModuleDir: dir }))
   assert.deepEqual((await lookup({ query: 'PUBLIC ASSISTANT MARKER' }, 'search_sources', otherProject.agent)).hits, [])
   const crossDetail = await lookup({ action: 'detail', targetId: handoff.value.reference.entryId }, 'read_data', otherProject.agent)
   assert.ok((await lookup({ reference: crossDetail.reference }, 'open_reference', otherProject.agent)).content)
@@ -824,7 +824,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   }))
   releaseTestRetrieval()
   const writer = { agent, moduleId: 'alice', sourceModuleDir: dir }
-  const releaseIndex = deliveryRetrieval.mount(agent.ctx, { paths: [], sessions: [] }, writer)
+  const releaseIndex = deliveryRetrieval.mount(agent.ctx, { paths: [] }, writer)
   const maintenanceConfig = { enabled: true, audience: 'all', wake: false, budgetBytes: 4096, intervalMs: 60000 }
   const stopWriter = maintenance.mount(agent.ctx, maintenanceConfig, writer)
   const stopOther = maintenance.mount(fresh.agent.ctx, maintenanceConfig, { ...writer, agent: fresh.agent })
@@ -958,7 +958,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await waitFor(async () => assert.equal((await assistTool('status')).value.assistedConsolidation.state, 'no-work'))
   assert.equal(backlogItem(), undefined, '无新增材料时保持清除')
   await owner.dispose()
-  owner = await openMemoryKnowledge(facility, loadKnowledgeSession)
+  owner = await openMemoryKnowledge(facility)
   assert.equal((await assistTool('status')).value.assistedConsolidation.budget.attempts.length, 4, '恢复不重置根会话预算')
   auxiliaryRules.dispose()
   const context = { agent, scope: scopeOf(agent.ctx), signal }
@@ -971,7 +971,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     assert.equal(spawned.isError, false, JSON.stringify(spawned))
     const id = root.sessionProjections.getProjections(parent.session).values.subagentCatalog.find(entry => entry.name === name).id
     const worker = root.agents.get(id)
-    t.after(retrieval.mount(worker.ctx, { paths: [], sessions: [] }, { agent: worker, moduleId: 'alice', sourceModuleDir: dir }))
+    t.after(retrieval.mount(worker.ctx, { paths: [] }, { agent: worker, moduleId: 'alice', sourceModuleDir: dir }))
     return worker
   }
   const child = await delegate('recorder')
@@ -1255,7 +1255,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await send(gap)
   assert.equal((await call('during-pause')).isError, true)
   await owner.dispose()
-  owner = await openMemoryKnowledge(facility, loadKnowledgeSession)
+  owner = await openMemoryKnowledge(facility)
   assert.equal(owner.status(dir).continuity.enabled, false, '重新挂载不改变暂停选择')
   dispatch.replace([])
   await manage({ action: 'enable' })
@@ -1511,12 +1511,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await waitFor(async () => assert.equal(await output(), 'fixture response'))
     assert.equal(taskRequests().length, 4)
     assert.equal((await moduleVars()).variables.unrelated, 'EXCLUDED')
-    const missing = deliveryRetrieval.mount(agent.ctx, { paths: [], sessions: ['missing-session'] }, writer)
+    const invalidPath = deliveryRetrieval.mount(agent.ctx, { paths: ['data'] }, writer)
     try {
       await maintenance.tick('alice')
       assert.equal(maintenanceOf(agent).status, 'failed')
-      assert.equal(taskRequests().length, 5, '历史检索失败不阻断独立变量任务')
-    } finally { missing() }
+      assert.equal(taskRequests().length, 5, '检索目录声明无效时仍执行独立变量任务')
+    } finally { invalidPath() }
   } finally { releasePeriodic() }
 
   const other = otherProject.agent
@@ -1626,16 +1626,16 @@ test('会话面板停止所属会话的维护周期并在卸载后清除索引�
   await service.tick('alice')
   assert.equal(item().status, 'done', '未配置检索时仍可单独维护模块快照')
   const retrieval = root.get(toolServiceName('retrieval'))
-  const releaseMissing = retrieval.mount(agent.ctx, { paths: [], sessions: ['missing-session'] }, mount)
+  const releaseInvalidPath = retrieval.mount(agent.ctx, { paths: ['data'] }, mount)
   try {
     await service.tick('alice')
-    assert.equal(item().status, 'failed', '已配置的检索会话无法读取时报告维护失败')
-  } finally { releaseMissing() }
-  const releaseRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, mount)
+    assert.equal(item().status, 'failed', '检索目录缺少末尾斜杠时报告维护失败')
+  } finally { releaseInvalidPath() }
+  const releaseRetrieval = retrieval.mount(agent.ctx, { paths: [] }, mount)
   const stages = new Set()
   const unsubscribe = activities.subscribe(agent.session.id, snapshot => stages.add(snapshot.items[0]?.status))
   const otherMount = { ...mount, agent: other.agent }
-  const releaseOtherRetrieval = retrieval.mount(other.agent.ctx, { paths: [], sessions: [] }, otherMount)
+  const releaseOtherRetrieval = retrieval.mount(other.agent.ctx, { paths: [] }, otherMount)
   const releaseOther = service.mount(other.agent.ctx, config, otherMount)
   const otherItem = () => activities.snapshot(other.agent.session.id).items[0]
   assert.equal(otherItem().status, 'inactive')
@@ -1812,7 +1812,6 @@ test('activityOf 与 Agent 装配在长会话中不调用 snapshotEvents() 全�
   const { registerDataTools } = await import('../../src/runtime/module-data-tools.ts')
   const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { loadKnowledgeSession } = await import('../../src/runtime/memory-knowledge.ts')
   await root.use(Sessions)
   await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
   await root.use(storage.default)
@@ -1820,7 +1819,7 @@ test('activityOf 与 Agent 装配在长会话中不调用 snapshotEvents() 全�
   await root.use(json, { root: join(home, 'storage') })
   await root.use(domain, { backend: 'json' })
   root.provide('workingDirectory', { get: session => session.header.cwd ?? home, ensure: async () => home, set: async () => home })
-  const owner = await openMemoryKnowledge(root.storageDomain, (id, signal) => loadKnowledgeSession(root, id, signal))
+  const owner = await openMemoryKnowledge(root.storageDomain)
   const variables = await openSessionVariables(root.storageDomain)
   const handles = []
   let assembly

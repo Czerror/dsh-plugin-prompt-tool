@@ -61,7 +61,7 @@
 
 用 `read_data` 指定实际 `moduleId`。按主题查询用 `recall` 和 `query`，续做用 `resume` 查交接和未结事项，两者最多返回三条摘要。用 `detail` 和命中条目的 `targetId` 查详情。账本翻页用 `list`，未结事项选 `view: pending`。查看待整理记录用 `action: pending`。
 
-会话原文仅用于追溯。需要核对出处时，将详情返回的 `reference` 交给「模块检索」的 `open_reference`。删除原会话后，账本、学习项和已发布摘要仍保留，对应原文无法回取。
+「模块检索」的 `search_sources` 可查询已声明的文件、已发布摘要和当前会话。要跨会话核对原文，将 `read_data` 的 `detail` 返回的 `reference` 交给同一模块的 `open_reference`。删除原会话后，账本、学习项和已发布摘要仍保留，对应原文无法回取。
 
 在[模块设置](../README.md#模块数据)中暂停或恢复记录，也可使用命令。将 `demo` 换成实际模块 ID。
 
@@ -77,6 +77,8 @@
 ## 升级与降级
 
 日常编辑只更新 [具名规则](adr/architecture.md#具名规则文件与恢复)。升级插件不会覆盖已有用户副本。旧格式被拒时，重新导入原始来源或按报错转换旧字段，手工重建人设规则。遇到旧记忆或角色来源标记，先备份并将私有记忆拆入 `memory.md`，不要只删标记就分享。
+
+升级或导入前，删除 `plugin.retrieval` 的 `with.sessions` 和旧配置中的 `moduleConfigs.retrieval.sessions`，空数组也要删除。已安装模块修改 `rules/_settings.yml` 中的 `module`，导入或恢复使用的 `module.yml` 也要同步修改。账本记录和来源引用无需改动。
 
 **四种运行事件已改名，不再接受 `action` 字段。** 原来明确执行注入或替换的动作，升级前按下表修改 `kind` 并删除 `action`。
 
