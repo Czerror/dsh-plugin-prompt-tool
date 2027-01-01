@@ -18,7 +18,6 @@ import type { CapabilityStatus } from '../shared/bridge-contract.ts'
 export interface BridgeDeps {
   clientHooks?: ClientHooks
   knowledge?: () => MemoryKnowledgeOwner | undefined
-  defaultModel?: () => ReturnType<Context['agentDefaultModel']['currentSelection']> | undefined
   moduleDirectory?: (moduleId?: string) => string
   refresh: (moduleId?: string, generation?: string) => void | Promise<void>
   scheduleRuleAdoption?: (moduleId: string) => boolean

@@ -8,7 +8,6 @@ import type {
 export const EMPTY_INSTRUCTION_POLICY_SNAPSHOT: InstructionPolicySnapshot = {
   policy: { files: {} },
   revision: null,
-  exists: false,
 }
 
 export function resolveInstructionFilePolicy(

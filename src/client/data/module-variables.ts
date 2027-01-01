@@ -174,7 +174,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
   request: Request,
   t: PromptToolTranslate,
   rules?: RulesDraft,
-): Promise<{ baseline: VariablesBaseline; publicationError?: string }> {
+): Promise<{ baseline: VariablesBaseline; publicationError?: string; inherited?: ModuleVariablesSnapshot['global'] }> {
   const variables = Object.fromEntries(Object.entries(desired.variables).filter(([key]) => key.trim().length > 0))
   const enabled = desired.enabled
   const valuesChanged = !deepEqual(variables, baseline.variables)
@@ -202,7 +202,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
     if (settings !== result.value.revisions.settings) rules.orderSourceRevision = result.value.revisions.settings
   }
   const variableGroup = groupChanged ? result.value.variableGroup : baseline.variableGroup
-  return accepted({
+  const saved = accepted({
     scope: baseline.scope,
     ...(variableGroup ? { variableGroup } : {}),
     variables: valuesChanged ? variables : baseline.variables,
@@ -211,6 +211,7 @@ export async function saveModuleVariables(moduleId: string, baseline: VariablesB
       ...(valuesChanged || initial ? { [baseline.scope]: result.value.revisions[baseline.scope] } : {}),
       ...(settingsChanged || initial ? { settings: result.value.revisions.settings } : {}) },
   }, result.value)
+  return { ...saved, inherited: result.value.global }
 }
 
 export async function saveVariableRows(moduleId: string, draft: VariablesDraft, rows: VariableRow[], enabled: boolean,
@@ -221,6 +222,7 @@ export async function saveVariableRows(moduleId: string, draft: VariablesDraft, 
   const saved = await saveModuleVariables(moduleId, draft.baseline, { variables, enabled, variableGroup }, request, t, rules)
   if (draft.variableGroup === variableGroup) draft.variableGroup = saved.baseline.variableGroup ?? ''
   draft.baseline = saved.baseline
+  if (saved.inherited) draft.inherited = saved.inherited
   draft.savedRows = indexRows(valid)
   draft.error = saved.publicationError ?? ''
 }

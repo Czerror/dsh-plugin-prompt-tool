@@ -25,8 +25,6 @@ export function editorGroupSearchText(id: string, t: PromptToolTranslate): strin
 }
 
 const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
-  subagentModelProvider: 'triggers.label.provider',
-  subagentModelName: 'param.modelName',
   instructionHint: 'param.pathHint',
   instructionHintPromoteOn: 'param.promotionTrigger',
   instructionHintIncludeSubagents: 'promotion.subagents',
@@ -39,9 +37,8 @@ const shortLabels: Partial<Record<SharedParamKey, PromptToolLocaleKey>> = {
   gitBashMaxOutputBytes: 'param.maxOutputBytes',
 }
 
-export function EngineParamFields({ store, moduleId, card, t, instanceId, audience }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId?: string; audience?: 'main' | 'subagent' }): ReactNode {
-  const keys = engineGroupParamKeys(card).filter((key) => audience === undefined
-    || ENGINE_PARAM_DEFINITIONS[key].audience === undefined || ENGINE_PARAM_DEFINITIONS[key].audience === audience)
+export function EngineParamFields({ store, moduleId, card, t, instanceId }: { store: EngineParamStore; moduleId: string; card: string; t: PromptToolTranslate; instanceId: string }): ReactNode {
+  const keys = engineGroupParamKeys(card)
   const primary = keys.find((key) => ENGINE_PARAM_DEFINITIONS[key].module?.key === 'enabled')
   const subagents = keys.find((key) => ENGINE_PARAM_DEFINITIONS[key].module?.key === 'includeSubagents')
   const paired = primary !== undefined && subagents !== undefined ? [primary, subagents] : []
@@ -62,7 +59,7 @@ type EngineParamSubject =
   | { global: true; moduleId?: never }
 
 export function EngineParamField({ store, param, t, instanceId, ...subject }: {
-  store: EngineParamStore; param: SharedParamKey; t: PromptToolTranslate; instanceId?: string
+  store: EngineParamStore; param: SharedParamKey; t: PromptToolTranslate; instanceId: string
 } & EngineParamSubject): ReactNode {
   const isGlobal = subject.global === true
   const { openParams } = store
@@ -70,7 +67,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
   const definition = ENGINE_PARAM_DEFINITIONS[param]
   const facts = isGlobal ? undefined : moduleFactsOf(store.meta.modules, subject.moduleId)
   const value = isGlobal ? store.globalParams[param] : store.moduleParamsOf(subject.moduleId)[param]
-  const disabled = isGlobal ? store.globalParamsLoaded !== true : facts?.editable !== true
+  const disabled = isGlobal ? !store.globalParamsLoaded : !facts?.editable || !store.editorDrafts.params.get(subject.moduleId)?.loaded
   const draftKey = paramDraftKey(isGlobal ? 'global' : subject.moduleId, param)
   const getDraftRevision = store.getDraftRevision
   useSyncExternalStore(store.subscribe, getDraftRevision, getDraftRevision)
@@ -112,7 +109,7 @@ export function EngineParamField({ store, param, t, instanceId, ...subject }: {
     if (definition.kind === 'number') commitNumber()
     else if (definition.kind !== 'boolean') save()
   })
-  const id = instanceId === undefined ? `pt-param-${param}` : `pt-param-${instanceId}-${param}`
+  const id = `pt-param-${instanceId}-${param}`
   const label = t(`param.${param}`)
   const bash = definition.card === 'tool-git-bash'
   const shortLabel = shortLabels[param]

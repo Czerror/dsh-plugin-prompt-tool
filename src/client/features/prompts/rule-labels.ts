@@ -8,8 +8,7 @@ export function triggerLabel(t: PromptToolTranslate, name: string, kind?: 'condi
 }
 
 export function ruleFieldOptions(t: PromptToolTranslate, kind: string, field: string, options?: Record<string, string[]>): { value: string; label: string }[] | undefined {
-  const values = field === 'waterfallPosition' ? ['default', 'outermost'] : options?.[field]
-  return values?.map(value => {
+  return options?.[field]?.map(value => {
     if (kind === 'activity' && field !== 'op') {
       const key = `activity.${field === 'match' && value === 'none' ? 'noMatch' : value}` as PromptToolLocaleKey
       return { value, label: Object.hasOwn(TRIGGERS_ZH, key) ? t(key) : value }

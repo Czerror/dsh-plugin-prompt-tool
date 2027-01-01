@@ -464,10 +464,10 @@ test('契约：全部桥路径只收 POST 且拒绝跨站 Origin', async () => {
 
 test('契约：JSON 端点拒绝未知字段——400 bridge-request-invalid', async () => {
   const handlers = register()
-  const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.models)
-  assert.ok(handler, '/models 端点未注册')
+  const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.bootstrap)
+  assert.ok(handler, '/bootstrap 端点未注册')
   const res = fakeRes()
-  await handler(fakeReq({ body: { refresh: true, extra: true } }), res)
+  await handler(fakeReq({ body: { sessionId: 'session-1', extra: true } }), res)
   assert.equal(res.status, 400)
   const payload = JSON.parse(res.body)
   assert.equal(payload.ok, false)
@@ -479,7 +479,7 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
   const { createClientHooks } = await import('../../src/runtime/client-hooks.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
-  const { listAdvertisedModels, refreshModelReasoning } = await import('../../src/runtime/models.ts')
+  const { listAdvertisedModels } = await import('../../src/runtime/models.ts')
   const { compileRules } = await import('../../src/engine/rule-spec.ts')
   const clientHooks = createClientHooks()
   const web = await startActivityWeb(t, clientHooks)
@@ -488,10 +488,9 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   let version = 'first'
   class Listing extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: version, name: version }] }
-    async resolveModel(provider, id) { return { provider, id, name: id, reasoning: { efforts: [{ id: version, name: version }] } } }
   }
   host.llm.registerAdapter(['sample'], new Listing())
-  const view = async () => [(await listAdvertisedModels(host)).sample[0], (await refreshModelReasoning(host, 'sample', 'stable')).efforts[0].id]
+  const view = async () => (await listAdvertisedModels(host)).sample[0]
   const moduleRoot = tempDir('pt-optional-hooks-'), id = 'controls', dir = join(moduleRoot, id)
   const hooks = [
     { capability: 'command/executed', value: true },
@@ -518,10 +517,10 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   const release = hub.hold('session-1')
   await t.waitFor(() => assert.equal(requests.streams, 2))
   await t.waitFor(() => assert.equal(requests.open.size, 1))
-  assert.deepEqual(await view(), ['first', 'first'])
+  assert.equal(await view(), 'first')
   version = 'second'
   host.emit('llm/models-updated', 'sample')
-  assert.deepEqual(await view(), ['first', 'first'])
+  assert.equal(await view(), 'first')
   enabled = [id]
   await runtime.refresh()
   await t.waitFor(() => assert.deepEqual(current, hooks))
@@ -535,13 +534,13 @@ test('进程规则按需更新模型缓存和客户端槽位，撤销后不再�
   await t.waitFor(() => assert.deepEqual(current, hooks), { timeout: 2500 })
   release()
   host.emit('llm/models-updated', 'sample')
-  assert.deepEqual(await view(), ['second', 'second'])
+  assert.equal(await view(), 'second')
   enabled = []
   await runtime.refresh()
   await t.waitFor(() => assert.deepEqual(current, []))
   version = 'third'
   host.emit('llm/models-updated', 'sample')
-  assert.deepEqual(await view(), ['second', 'second'])
+  assert.equal(await view(), 'second')
 })
 
 async function startActivityWeb(t, clientHooks) {

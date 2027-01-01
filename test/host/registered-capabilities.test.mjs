@@ -239,110 +239,48 @@ test('官方工具在缺失的作用域补齐，释放后还原，继承时保�
   assert.equal(states.at(-1), 'conflict')
 })
 
-test('模型适配器变化同时失效工作台目录和推理档位，晚到的旧结果不能覆盖新值', async t => {
+test('同名适配器替换使跨作用域共享的 TUI 目录失效，晚到的旧查询也返回新目录', async t => {
   const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
-  const { invalidateModelCatalog, listAdvertisedModels, refreshModelReasoning } = await import('../../src/runtime/models.ts')
-  const { buildEffortOptions } = await import('../../src/client/features/models/model-options.ts')
+  const { invalidateModelCatalog, listAdvertisedModels } = await import('../../src/runtime/models.ts')
   const root = new Context()
   t.after(() => root.fiber.dispose())
   await root.use(Llm)
-  let scope, version = 'old'
+  let scope, version = 'first', probes = 0
   await root.inject(['llm'], ctx => { scope = ctx })
+  root.on('llm/adapters-updated', () => invalidateModelCatalog(root))
   const delayed = Promise.withResolvers()
   class Local extends LlmAdapter {
-    async listModels(provider) { return [{ provider, id: version, name: version }] }
-    async resolveModel(provider, id) {
-      const level = version
-      if (id === 'late' && level === 'old') await delayed.promise
-      return { provider, id, name: id, reasoning: { efforts: [{ id: level, name: level }] } }
+    async listModels(provider) {
+      probes++
+      const id = version
+      if (id === 'old') await delayed.promise
+      return [{ provider, id, name: id }]
     }
   }
   const registration = root.llm.registerAdapter(['sample'], new Local())
-  const effort = model => refreshModelReasoning(scope, 'sample', model)
-  assert.deepEqual(await listAdvertisedModels(scope), { sample: ['old'] })
-  assert.equal((await effort('selected')).efforts[0].id, 'old')
-  const late = effort('late')
+  assert.deepEqual(await listAdvertisedModels(scope), { sample: ['first'] })
+  version = 'old'
+  registration.replace(['sample'])
+  const late = listAdvertisedModels(scope)
+  const concurrent = listAdvertisedModels(root)
   version = 'new'
   registration.replace(['sample'])
-  invalidateModelCatalog(root)
-  delayed.resolve()
   assert.deepEqual(await listAdvertisedModels(scope), { sample: ['new'] })
-  assert.equal((await effort('selected')).efforts[0].id, 'new')
-  await late
-  assert.equal((await effort('late')).efforts[0].id, 'new')
-  assert.deepEqual(buildEffortOptions(await effort('selected'), 'new', key => key).map(option => option.value), ['', 'new'])
+  delayed.resolve()
+  for (const result of await Promise.all([late, concurrent])) assert.deepEqual(result, { sample: ['new'] })
+  assert.deepEqual(await listAdvertisedModels(root), { sample: ['new'] })
+  assert.equal(probes, 3)
 })
 
-test('同名适配器替换后重新打开工作台模型菜单，旧推理档位和晚到回执失效', async t => {
-  isolatedHome('pt-models-')
-  const { default: Llm, LlmAdapter } = await import('@deepseek-ai/dsh-llm')
-  const { invalidateModelCatalog } = await import('../../src/runtime/models.ts')
-  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
-  const { createWorkspaceModels } = await import('../../src/client/data/workspace-models.ts')
-  const { modelChoiceValue } = await import('../../src/client/data/model-choice.ts')
-  const root = new Context()
-  t.after(() => root.fiber.dispose())
-  await root.use(Llm)
-  root.on('llm/adapters-updated', () => invalidateModelCatalog(root))
-  let level = 'old'
-  class Local extends LlmAdapter {
-    async listModels(provider) { return [{ provider, id: 'same', name: 'same' }] }
-    async resolveModel(provider, id) {
-      return { provider, id, name: id, reasoning: { efforts: [{ id: level, name: level }] } }
-    }
-  }
-  const adapter = root.llm.registerAdapter(['sample'], new Local())
-  const { ctx, handlers } = makeHostContext({ get: name => root.get(name), effect: run => t.after(run()) })
-  registerSettingsBridge(ctx, { ...idlePublication })
-  const release = Promise.withResolvers()
-  let holdCatalog = false
-  t.mock.method(globalThis, 'fetch', async (path, { body, headers }) => {
-    const res = fakeRes()
-    await handlers.get(path)(fakeReq({ raw: body, headers }), res)
-    if (level === 'old' && (holdCatalog || JSON.parse(body).model === 'late')) await release.promise
-    return new Response(res.body, { status: res.status })
-  })
-  const models = createWorkspaceModels(key => key, () => {})
-  t.after(models.dispose)
-  const effort = id => models.snapshot().modelReasoning[modelChoiceValue('sample', id)]?.efforts[0]?.id
-  const open = async () => {
-    await models.loadModels()
-    const { modelCatalog, ensureModelReasoning } = models.snapshot()
-    assert.deepEqual(modelCatalog, { sample: ['same'] })
-    for (const id of ['same', 'late']) ensureModelReasoning('sample', id)
-    await new Promise(resolve => setImmediate(resolve))
-  }
-  await open()
-  assert.equal(effort('same'), 'old')
-  holdCatalog = true
-  const previous = models.loadModels()
-  await new Promise(resolve => setImmediate(resolve))
-  level = 'new'
-  adapter.replace(['sample'])
-  await open()
-  release.resolve()
-  await previous
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual([effort('same'), effort('late')], ['new', 'new'])
-})
-
-test('三个工作台入口同时恢复时，自动请求只保留最后一批，模型发现不阻塞首屏', async t => {
+test('三个工作台入口共用恢复刷新，首屏与恢复都不发起模型发现', async t => {
   const { moduleRoot } = isolatedHome('pt-resume-')
   mkdirSync(moduleRoot, { recursive: true })
   const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
   const { createPromptToolStore } = await import('../../src/client/data/use-prompt-tool-store.ts')
   const { BRIDGE_ENDPOINTS } = await import('../../src/shared/bridge-contract.ts')
-  const first = Promise.withResolvers(), resume = Promise.withResolvers()
-  let version = 'first', probes = 0, reads = 0, policies = 0
-  const llm = {
-    listProviders: () => [{ id: 'sample' }],
-    async listModels() {
-      probes++
-      const id = version
-      await (id === 'first' ? first : resume).promise
-      return [{ id }]
-    },
-  }
+  const resume = Promise.withResolvers()
+  let probes = 0, reads = 0, policies = 0
+  const llm = { listProviders() { probes++; return [] } }
   const { ctx, handlers } = makeHostContext({ get: name => name === 'llm' ? llm : undefined, effect: run => t.after(run()) })
   registerSettingsBridge(ctx, { ...idlePublication })
   globalThis.document = { visibilityState: 'visible' }
@@ -358,21 +296,19 @@ test('三个工作台入口同时恢复时，自动请求只保留最后一批�
   t.after(owner.dispose)
   await Promise.all(['a', 'b', 'c'].map(id => owner.getSnapshot().openWorkspace(id)))
   assert.ok(owner.getSnapshot().meta.layers.length)
-  first.resolve()
+  assert.equal(probes, 0)
   const tick = () => new Promise(resolve => setImmediate(resolve))
   await tick()
   policies = 0
-  for (const id of ['old', 'middle', 'latest']) {
-    version = id
+  for (let i = 0; i < 3; i++) {
     owner.connectionReset()
     owner.visibilityChanged()
     await tick()
   }
-  assert.deepEqual([probes, reads, policies], [2, 1, 1])
+  assert.deepEqual([probes, reads, policies], [0, 1, 1])
   resume.resolve()
   await tick()
-  assert.deepEqual([probes, reads, policies], [3, 2, 2])
-  assert.deepEqual(owner.getSnapshot().modelCatalog, { sample: ['latest'] })
+  assert.deepEqual([probes, reads, policies], [0, 2, 2])
 })
 
 test('旧模型字段不能在请求阶段改变已选路由，保留采样参数并提示宿主授权入口', async () => {

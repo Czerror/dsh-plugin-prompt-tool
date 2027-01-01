@@ -13,32 +13,18 @@ import {
   type SessionActivitySnapshotEvent,
 } from '../../shared/session-activities.ts'
 
-interface SessionActivityMessageEventLike {
-  readonly data: string
-}
-
-interface SessionActivityEventSourceLike {
-  addEventListener(type: string, listener: (event: SessionActivityMessageEventLike) => void): void
-  removeEventListener?(type: string, listener: (event: SessionActivityMessageEventLike) => void): void
-  close(): void
-}
-
 interface SessionActivitiesClientOptions {
   readonly onClientHooks?: (hooks: readonly ClientHook[]) => void
-  readonly baseUrl?: string
-  readonly createEventSource?: (url: string) => SessionActivityEventSourceLike
   readonly stopItem: (sessionId: string, itemId: string) => Promise<boolean>
-  readonly onNavigate?: (target: SessionActivityNavigateTarget, sessionId: string) => void
-  readonly formatProducerLabel?: (label: string) => string
-  readonly baseDelayMs?: number
-  readonly maxDelayMs?: number
-  readonly maxRetries?: number
+  readonly onNavigate: (target: SessionActivityNavigateTarget, sessionId: string) => void
+  readonly formatProducerLabel: (label: string) => string
 }
 
 interface SessionActivitiesClient {
   observe(sessionId: string): ObservableSnapshot<readonly SessionPanelActivityItem[]>
   navigationTarget(sessionId: string, itemId: string): SessionActivityNavigateTarget | undefined
   reset(): void
+  resume(): void
   dispose(): void
 }
 
@@ -51,29 +37,24 @@ interface SessionStreamEntry {
     readonly action: SessionPanelActivityItemAction
   }>
   items: readonly SessionPanelActivityItem[]
-  source: SessionActivityEventSourceLike | undefined
+  source: EventSource | undefined
   detachSource: (() => void) | undefined
   reconnectTimer: ReturnType<typeof setTimeout> | undefined
   retries: number
 }
 
-const DEFAULT_BASE_DELAY_MS = 500
-const DEFAULT_MAX_DELAY_MS = 30_000
-const DEFAULT_MAX_RETRIES = 8
-
-function defaultCreateEventSource(url: string): SessionActivityEventSourceLike | undefined {
-  const Factory = (globalThis as { EventSource?: new (url: string) => SessionActivityEventSourceLike }).EventSource
-  return typeof Factory === 'function' ? new Factory(url) : undefined
-}
+const BASE_DELAY_MS = 500
+const MAX_DELAY_MS = 30_000
+const MAX_RETRIES = 8
 
 function buildItemDetails(
   item: SessionActivityItemSnapshot,
-  formatProducerLabel?: (label: string) => string,
+  formatProducerLabel: (label: string) => string,
 ): SessionPanelActivityItemDetails | undefined {
   const details = item.details
   const rawLabel = details?.producerLabel ?? item.producerLabel
   const labelLine = typeof rawLabel === 'string' && rawLabel.length > 0
-    ? (formatProducerLabel ? formatProducerLabel(rawLabel) : rawLabel)
+    ? formatProducerLabel(rawLabel)
     : undefined
   const baseLines = details?.description ?? []
   const description: string[] = []
@@ -101,12 +82,6 @@ function buildItemDetails(
 export function createSessionActivitiesClient(
   options: SessionActivitiesClientOptions,
 ): SessionActivitiesClient {
-  const baseUrl = options.baseUrl ?? ''
-  const createEventSource = options.createEventSource ?? defaultCreateEventSource
-  const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS
-  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
-  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES
-
   const sessions = new Map<string, SessionStreamEntry>()
   let disposed = false
   const first = () => sessions.values().next().value
@@ -116,20 +91,16 @@ export function createSessionActivitiesClient(
       clearTimeout(entry.reconnectTimer)
       entry.reconnectTimer = undefined
     }
-    if (entry.detachSource !== undefined) {
-      try {
-        entry.detachSource()
-      } catch {
-      }
-      entry.detachSource = undefined
-    }
-    if (entry.source !== undefined) {
-      try {
-        entry.source.close()
-      } catch {
-      }
-      entry.source = undefined
-    }
+    entry.detachSource?.()
+    entry.detachSource = undefined
+    entry.source?.close()
+    entry.source = undefined
+  }
+
+  const clearItems = (entry: SessionStreamEntry): void => {
+    entry.items = []
+    entry.stopCallbacks.clear()
+    entry.navCallbacks.clear()
   }
 
   const notifyListeners = (entry: SessionStreamEntry): void => {
@@ -154,13 +125,15 @@ export function createSessionActivitiesClient(
         onStop = entry.stopCallbacks.get(item.id)
         if (onStop === undefined) {
           const itemId = item.id
-          onStop = () => options.stopItem(entry.sessionId, itemId)
+          onStop = () => entry.stopCallbacks.get(itemId) === onStop
+            ? options.stopItem(entry.sessionId, itemId)
+            : Promise.resolve(false)
           entry.stopCallbacks.set(item.id, onStop)
         }
       }
 
       let action: SessionPanelActivityItemAction | undefined
-      if (item.navigate !== undefined && options.onNavigate !== undefined) {
+      if (item.navigate !== undefined) {
         const navigateTarget = item.navigate
         activeNavIds.add(item.id)
         const cached = entry.navCallbacks.get(item.id)
@@ -168,10 +141,12 @@ export function createSessionActivitiesClient(
           && cached.target.moduleId === navigateTarget.moduleId && cached.target.placement === navigateTarget.placement) {
           action = cached.action
         } else {
-          const onNavigate = options.onNavigate
+          const itemId = item.id
           action = {
             kind: 'goto',
-            onClick: () => onNavigate(navigateTarget, entry.sessionId),
+            onClick: () => {
+              if (entry.navCallbacks.get(itemId)?.target === navigateTarget) options.onNavigate(navigateTarget, entry.sessionId)
+            },
           }
           entry.navCallbacks.set(item.id, { target: navigateTarget, action })
         }
@@ -202,16 +177,19 @@ export function createSessionActivitiesClient(
 
   const scheduleReconnect = (entry: SessionStreamEntry): void => {
     if (disposed || sessions.get(entry.sessionId) !== entry || entry.reconnectTimer !== undefined) return
-    if (entry.retries >= maxRetries) return
-    const delay = Math.min(maxDelayMs, baseDelayMs * (2 ** entry.retries))
+    if (entry.retries >= MAX_RETRIES) {
+      if (entry.items.length) {
+        clearItems(entry)
+        notifyListeners(entry)
+      }
+      return
+    }
+    const delay = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * (2 ** entry.retries))
     entry.retries += 1
-    const timer = setTimeout(() => {
+    entry.reconnectTimer = setTimeout(() => {
       entry.reconnectTimer = undefined
       connect(entry)
     }, delay)
-    const unref = (timer as unknown as { unref?: () => void }).unref
-    if (typeof unref === 'function') unref.call(timer)
-    entry.reconnectTimer = timer
   }
 
   const connect = (entry: SessionStreamEntry): void => {
@@ -221,16 +199,12 @@ export function createSessionActivitiesClient(
     const query = new URLSearchParams()
     if (entry.sessionId) query.set('sessionId', entry.sessionId)
     if (hooks) query.set('hooks', '1')
-    const streamUrl = `${baseUrl}${SETTINGS_BRIDGE_PREFIX}${SESSION_ACTIVITIES_STREAM_PATH}?${query}`
-    const source = createEventSource(streamUrl)
-    if (source === undefined) return
+    if (typeof EventSource === 'undefined') return
+    const source = new EventSource(`${SETTINGS_BRIDGE_PREFIX}${SESSION_ACTIVITIES_STREAM_PATH}?${query}`)
     entry.source = source
     let lastRevision = -1
 
-    const onOpen = (): void => {
-      entry.retries = 0
-    }
-    const onSnapshot = (event: SessionActivityMessageEventLike): void => {
+    const onSnapshot = (event: MessageEvent<string>): void => {
       if (disposed || entry.source !== source) return
       let parsed: unknown
       try {
@@ -249,10 +223,11 @@ export function createSessionActivitiesClient(
       entry.items = mapSnapshotItems(entry, payload.items)
       notifyListeners(entry)
     }
-    const onHooks = (event: SessionActivityMessageEventLike): void => {
+    const onHooks = (event: MessageEvent<string>): void => {
       if (disposed || entry.source !== source || !hooks) return
       let value: unknown
       try { value = JSON.parse(event.data) } catch { return hooks([]) }
+      if (!entry.sessionId) entry.retries = 0
       hooks(Array.isArray(value) && value.every(isClientHook) ? value : [])
     }
     const onError = (): void => {
@@ -262,15 +237,13 @@ export function createSessionActivitiesClient(
       scheduleReconnect(entry)
     }
 
-    source.addEventListener('open', onOpen)
     source.addEventListener('snapshot', onSnapshot)
     if (hooks) source.addEventListener('hooks', onHooks)
     source.addEventListener('error', onError)
     entry.detachSource = () => {
-      source.removeEventListener?.('open', onOpen)
-      source.removeEventListener?.('snapshot', onSnapshot)
-      if (hooks) source.removeEventListener?.('hooks', onHooks)
-      source.removeEventListener?.('error', onError)
+      source.removeEventListener('snapshot', onSnapshot)
+      if (hooks) source.removeEventListener('hooks', onHooks)
+      source.removeEventListener('error', onError)
     }
   }
 
@@ -324,10 +297,7 @@ export function createSessionActivitiesClient(
           entry.listeners.delete(listener)
           if (entry.listeners.size > 0) return
           closeConnection(entry)
-          entry.items = []
-          entry.retries = 0
-          entry.stopCallbacks.clear()
-          entry.navCallbacks.clear()
+          clearItems(entry)
           const primary = first() === entry
           sessions.delete(sessionId)
           if (primary) followHooks()
@@ -336,10 +306,11 @@ export function createSessionActivitiesClient(
     }
   }
 
-  const reset = (): void => {
+  const reconnect = (reset: boolean): void => {
     if (disposed) return
-    options.onClientHooks?.([])
+    if (reset) options.onClientHooks?.([])
     for (const entry of sessions.values()) {
+      if (!reset && (entry.source || entry.reconnectTimer !== undefined)) continue
       entry.retries = 0
       connect(entry)
     }
@@ -351,9 +322,7 @@ export function createSessionActivitiesClient(
     for (const entry of sessions.values()) {
       closeConnection(entry)
       entry.listeners.clear()
-      entry.stopCallbacks.clear()
-      entry.navCallbacks.clear()
-      entry.items = []
+      clearItems(entry)
     }
     sessions.clear()
     options.onClientHooks?.([])
@@ -362,7 +331,8 @@ export function createSessionActivitiesClient(
   return {
     observe,
     navigationTarget: (sessionId, itemId) => sessions.get(sessionId)?.navCallbacks.get(itemId)?.target,
-    reset,
+    reset: () => reconnect(true),
+    resume: () => reconnect(false),
     dispose,
   }
 }

@@ -10,7 +10,7 @@ const isBridgeResultPayload = (payload: unknown): payload is BridgeResult<unknow
   return record(payload) && typeof payload.ok === 'boolean' && (!payload.ok || 'value' in payload)
 }
 
-async function readBridgeResponse<T, E = unknown>(t: PromptToolTranslate, response: Response): Promise<BridgeResult<T, E>> {
+async function readBridgeResponse<T>(t: PromptToolTranslate, response: Response): Promise<BridgeResult<T>> {
   const { status } = response
   const text = await response.text()
   if (text.trim().length === 0) {
@@ -23,13 +23,13 @@ async function readBridgeResponse<T, E = unknown>(t: PromptToolTranslate, respon
     const preview = text.trim().replace(/\s+/g, ' ').slice(0, 80)
     return { ok: false, code: 'bridge-response-unknown', message: t('bridge.notJson', { status, preview }) }
   }
-  if (isBridgeResultPayload(payload)) return payload as BridgeResult<T, E>
+  if (isBridgeResultPayload(payload)) return payload as BridgeResult<T>
   return { ok: false, code: 'bridge-response-unknown', message: t('bridge.invalid', { status }) }
 }
 
 type BridgePayload = { body: unknown; moduleId?: string } | { file: Blob; fileName: string }
 
-export async function sendBridge<T, E = unknown>(t: PromptToolTranslate, path: string, payload: BridgePayload): Promise<BridgeResult<T, E>> {
+export async function sendBridge<T>(t: PromptToolTranslate, path: string, payload: BridgePayload): Promise<BridgeResult<T>> {
   try {
     const { body, headers } = 'file' in payload ? {
       body: payload.file,
@@ -45,7 +45,7 @@ export async function sendBridge<T, E = unknown>(t: PromptToolTranslate, path: s
       },
     }
     const response = await fetch(SETTINGS_BRIDGE_PREFIX + path, { method: 'POST', headers, body })
-    return await readBridgeResponse<T, E>(t, response)
+    return await readBridgeResponse<T>(t, response)
   } catch (error) {
     return { ok: false, code: 'bridge-response-unknown', message: failureReason(error) }
   }

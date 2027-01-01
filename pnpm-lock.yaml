@@ -27,9 +27,6 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: 0.4.1-alpha.2
         version: 0.4.1-alpha.2(3a89d3b2ef0a196767e4045b881f757c)
-      '@deepseek-ai/dsh-agent-default-model':
-        specifier: 0.4.1-alpha.2
-        version: 0.4.1-alpha.2(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.3)(@deepseek-ai/cordis@4.3.1-alpha.3)(@deepseek-ai/dsh-agent@0.4.1-alpha.2(3a89d3b2ef0a196767e4045b881f757c))(@deepseek-ai/dsh-app-boot@0.4.1-alpha.2(@deepseek-ai/cordis-plugin-group@1.3.1-alpha.3(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.3)(@deepseek-ai/cordis@4.3.1-alpha.3))(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.3)(@deepseek-ai/cordis@4.3.1-alpha.3)(@deepseek-ai/dsh-error@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3))(@deepseek-ai/dsh-home-paths@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3))(@deepseek-ai/dsh-launch-environment@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)))(@deepseek-ai/dsh-error@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3))(@deepseek-ai/dsh-llm@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)(@deepseek-ai/dsh-error@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)))
       '@deepseek-ai/dsh-agent-loop':
         specifier: 0.4.1-alpha.2
         version: 0.4.1-alpha.2(f43ede18db5d4be5786fba087ed6cf70)

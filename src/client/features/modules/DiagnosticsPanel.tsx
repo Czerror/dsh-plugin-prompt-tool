@@ -90,7 +90,7 @@ export function DiagnosticsPanel(props: {
               return next
             })}>
             {() => {
-              const { ruleId, channel, actionId, agentId, hit, miss, unavailable, error } = record
+              const { ruleId, channel, actionId, agentId, identityOutcome, hit, miss, unavailable, error } = record
               const identity = [moduleId, ruleId, actionId, channel, agentId].filter(Boolean).join(' / ')
               return <>
                 <p className={css.recordHeading}>
@@ -101,12 +101,12 @@ export function DiagnosticsPanel(props: {
                     <IconLocateOutlineRegular />
                   </Button>}
                 </p>
-                <p className={css.recordCounts}>
+                {identityOutcome === undefined ? <p className={css.recordCounts}>
                   <span>{t('diagnostics.hits', { count: hit })}</span>
                   <span>{t('diagnostics.misses', { count: miss })}</span>
                   <span>{t('diagnostics.unavailable', { count: unavailable })}</span>
                   <span>{t('diagnostics.errors', { count: error })}</span>
-                </p>
+                </p> : <p className={css.facts}>{t(`diagnostics.latest.${identityOutcome}`)}</p>}
                 {record.reason !== undefined && <p className={css.reason}>{record.reason}</p>}
               </>
             }}

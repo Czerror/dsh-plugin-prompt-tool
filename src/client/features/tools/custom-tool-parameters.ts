@@ -3,6 +3,7 @@ export function patchToolParameter(
   patch: { type?: string; required?: boolean; description?: string },
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...spec, ...patch }
+  if (patch.required === false) delete next.required
   if (patch.type !== undefined) {
     const currentType = spec.type ?? (Array.isArray(spec.oneOf) ? 'oneOf' : undefined)
     if (currentType !== patch.type) {

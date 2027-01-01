@@ -39,10 +39,6 @@ const ZH_CORE = {
   'store.capabilityPublishFailed': '能力发布重试失败：{reason}',
   'store.createFailed': '新建模块失败',
   'store.enableFailed': '切换模块启用状态失败',
-  'store.noSession': '当前没有活动会话',
-  'store.selectModelFailed': '切换会话模型失败',
-  'model.undeclaredEffort': '{current}（当前值，模型未声明）',
-  'model.defaultEffort': '（模型默认）',
 
   'page.features.label': '主会话',
   'page.subagent.label': '子代理',
@@ -184,10 +180,6 @@ const EN_CORE: Record<keyof typeof ZH_CORE | `capability.title.${string}`, strin
   'store.capabilityPublishFailed': 'Failed to retry capability publication: {reason}',
   'store.createFailed': 'Failed to create the module',
   'store.enableFailed': 'Failed to change the module’s enabled state',
-  'store.noSession': 'No active session',
-  'store.selectModelFailed': 'Failed to switch the session model',
-  'model.undeclaredEffort': '{current} (current value, not listed by this model)',
-  'model.defaultEffort': '(model default)',
 
   'page.features.label': 'Main session',
   'page.subagent.label': 'Subagent',

@@ -1,5 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-settings'
 import { join } from 'node:path'
 import { SESSION_ACTIVITIES_SERVICE } from '../engine/service-names.ts'
@@ -37,15 +36,7 @@ export function mountSettingsRoutes(scope: Context, state: ReturnType<typeof cre
 }
 
 export function registerSettingsBridge(ctx: Context, deps: BridgeDeps): void {
-  let defaultModel: Context['agentDefaultModel'] | undefined
-  ctx.inject(['agentDefaultModel'], scope => {
-    scope.effect(() => {
-      const current = scope.agentDefaultModel
-      defaultModel = current
-      return () => { if (defaultModel === current) defaultModel = undefined }
-    })
-  })
-  const state = createBridgeRuntime({ ...deps, defaultModel: () => defaultModel?.currentSelection() })
+  const state = createBridgeRuntime(deps)
   ctx.inject(['settings', 'webServer'], scope => {
     scope.effect(() => mountSettingsRoutes(scope, state), 'prompt-tool: settings bridge')
   })

@@ -83,9 +83,10 @@ export function ImportDialog(props: ImportFlowHandlers & {
   else if (flow.error) status = phase === 'stale' ? t('assetImport.stale') : flow.error
   else if (complete) {
     const importedId = resultLabel ?? flow.sourceName
-    status = flow.refreshError
+    const message = flow.refreshError
       ? t('assetImport.refreshFailed', { id: importedId, reason: flow.refreshError })
       : t('moduleSwitcher.notice.imported', { id: importedId })
+    status = flow.backupPath ? t('assetImport.leftover', { message, path: flow.backupPath }) : message
   } else if (busy || phase === 'reading') status = t(busy ? 'assetImport.submitting' : 'assetImport.reading')
   else if (!preview && phase === 'confirming') status = t('assetImport.chooseFirst')
   else status = t('assetImport.noWrite')

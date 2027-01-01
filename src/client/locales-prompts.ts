@@ -82,7 +82,6 @@ export const PROMPTS_ZH = {
   'form.fill.label': '填充来源',
   'form.subject.label': '匹配对象',
 
-  'field.default': '（默认）',
 
   'layer.pre-step': '前置步骤',
   'layer.system-section': '系统提示段',
@@ -275,7 +274,6 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'form.fill.label': 'Fill source',
   'form.subject.label': 'Match subject',
 
-  'field.default': '(default)',
 
   'layer.pre-step': 'Pre-step',
   'layer.system-section': 'System section',

@@ -16,7 +16,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { MenuSelect } from '../../ui/MenuSelect.tsx'
 import ui from '../../ui/controls.module.css'
 import { RemoveButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
-import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft } from './RuleFields.tsx'
+import { RuleConditionFields, RuleParameterFields, appendCondition, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
 import { ActivityActionFields } from './ActivityFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
@@ -177,8 +177,6 @@ interface StepContext {
   meta: RuleEditorMeta
   engineMeta: EngineMeta
   fields: Map<string, FieldDraft>
-  expanded: Map<string, boolean>
-  prefix: string
   disabled: boolean
   onDraft: () => void
   creation: StepCreation
@@ -254,8 +252,6 @@ export function RuleStepsPanel(props: {
   meta: RuleEditorMeta
   engineMeta: EngineMeta
   fields: Map<string, FieldDraft>
-  expanded: Map<string, boolean>
-  prefix: string
   fieldKey: string
   canvasBrowse: RuleCanvasBrowse
   libraryOpen: boolean
@@ -272,7 +268,7 @@ export function RuleStepsPanel(props: {
   disabled?: boolean
   onDraft: () => void
   onChange: (rule: RuleDefinition) => void
-  onMove: (path: string, index: number, offset: -1 | 1) => void
+  onMove: (path: string, index: number, offset: number) => void
 }): ReactNode {
   const { t, rule, libraryOpen } = props
   const meta = useMemo(() => scopedRuleMeta(props.meta, rule.executionScope), [props.meta, rule.executionScope])
@@ -372,8 +368,7 @@ export function RuleStepsPanel(props: {
   const context: StepContext = {
     sessionId: props.sessionId,
     rule,
-    t, meta: props.meta, engineMeta: props.engineMeta, fields: props.fields, expanded: props.expanded,
-    prefix: props.prefix, disabled, onDraft: props.onDraft,
+    t, meta: props.meta, engineMeta: props.engineMeta, fields: props.fields, disabled, onDraft: props.onDraft,
     creation: { active: activeCreation, select: setActiveCreation },
     select: path => {
       lastNodeKey.current = path
@@ -421,19 +416,17 @@ export function RuleStepsPanel(props: {
     const entry = meta.additions.find(entry => entry.name === item.name)
     if (!entry || ((rule.if !== undefined || target.path.includes(':')) && !entry.supportsWhen)) return false
     if (!target.executionPoint) return true
-    const point = ruleExecutionPoint(actionDraft(entry, 'candidate', rule, meta), rule, meta)
-    return !!point && executionPointKey(point) === target.executionPoint
+    const action = actionDraft(entry, 'candidate', rule, meta)
+    const point = ruleExecutionPoint(action, rule, meta)
+    return !!point && executionPointKey(point, action) === target.executionPoint
   }
   const add = (id: string, text: string): void => {
     if (!canAdd(id, text)) return
     const target = targetFor(id)!, item = parsePayload(text)!
     if (item.kind === 'condition') {
       const example = structuredClone(meta.predicates.find(entry => entry.kind === item.name)!.example)
-      const previous = valueAt(rule, target.path)
-      const current = asTriggerRecord(previous), kind = Object.keys(current)[0]
-      changeAt(target.path, previous === undefined ? example
-        : (kind === 'all' || kind === 'any' || kind === 'notAny') && Array.isArray(current[kind])
-          ? { ...current, [kind]: [...current[kind] as unknown[], example] } : { all: [previous, example] })
+      const previous = valueAt(rule, target.path) as RuleCondition | undefined
+      changeAt(target.path, appendCondition(props.fields, `${props.fieldKey}:${target.path}`, previous, example))
     } else if (item.kind === 'branch') {
       changeAt(target.path, [...nodeList(valueAt(rule, target.path)), { if: { scope: { audience: 'main' } }, then: [], else: [] }])
     } else {
@@ -447,13 +440,11 @@ export function RuleStepsPanel(props: {
   }
 
   const removeNodeDrafts = (path: string, index: number): void => {
-    const prefix = `${props.fieldKey}:${path}`
-    removeConditionDraft(props.fields, prefix, index)
-    removeConditionDraft(props.expanded, `${props.prefix}:${prefix}`, index)
+    removeConditionDraft(props.fields, `${props.fieldKey}:${path}`, index)
   }
   const conditionRemoval = (path: string): { path: string; list?: { path: string; index: number } } | undefined => {
     const child = /^(.*):(all|any|notAny|not):(\d+)$/.exec(path)
-    if (!child) return path === 'if' && rule.else !== undefined ? undefined : { path }
+    if (!child) return path === 'if' && rule.else === undefined ? { path } : undefined
     const [, parent, kind, index] = child
     const listPath = `${parent}:${kind}`
     if (kind === 'not' || nodeList(valueAt(rule, listPath)).length <= 1) return conditionRemoval(parent!)
@@ -465,9 +456,7 @@ export function RuleStepsPanel(props: {
     if (target.list) {
       removeNodeDrafts(target.list.path, target.list.index)
     } else {
-      const key = `${props.fieldKey}:${target.path}`
-      cleared(props.fields, key)
-      cleared(props.expanded, `${props.prefix}:${key}`)
+      cleared(props.fields, `${props.fieldKey}:${target.path}`)
     }
     changeAt(target.path, undefined)
   }
@@ -484,7 +473,9 @@ export function RuleStepsPanel(props: {
   const renderScope = (path: string, id: string): ReactNode => {
     const scope = nodeList(valueAt(rule, path))
     const members = nodeById.get(id)?.members
-    const ids = members ?? scope.map((_, index) => idByPath.get(`${path}:${index}`))
+    const indexes = members
+      ? members.map(id => Number(graph.descriptors.get(id)!.path.split(':').at(-1)))
+      : scope.map((_, index) => index)
     const target = targetFor(id)
     const candidates = target ? meta.additions.filter(entry => canAdd(target.id, payload('action', entry.name))) : []
     const branchActions = members ? [] : candidates.filter(item => item.supportsWhen)
@@ -515,12 +506,12 @@ export function RuleStepsPanel(props: {
       changeAt(path, [...scope, { if: structuredClone(predicate.example), then: [actionDraft(selected, nextActionId(), rule, meta)] }])
     }
     return <div className={css.inspectorFields}>
-      {ids.map(childId => {
+      {indexes.map((index, position) => {
+        const childId = idByPath.get(`${path}:${index}`)
         const child = childId === undefined ? undefined : graph.descriptors.get(childId)
         if (!child) return null
-        const index = Number(child.path.split(':').at(-1))
-        return nodeLink(childId, <NodeActions t={t} id={child.kind === 'action' ? child.actionId : String(index + 1)} index={index} total={scope.length}
-          disabled={disabled} onMove={offset => props.onMove(`${props.fieldKey}:${path}`, index, offset)} onRemove={() => {
+        return nodeLink(childId, <NodeActions t={t} id={child.kind === 'action' ? child.actionId : String(index + 1)} index={position} total={indexes.length}
+          disabled={disabled} onMove={offset => props.onMove(`${props.fieldKey}:${path}`, index, indexes[position + offset]! - index)} onRemove={() => {
             removeNodeDrafts(path, index)
             changeAt(child.path, undefined)
             propertyHeading.current?.focus()
@@ -647,10 +638,7 @@ export function RuleStepsPanel(props: {
           else {
             const entry = /^(.*):(\d+)$/.exec(path)
             if (entry) removeNodeDrafts(entry[1]!, Number(entry[2]))
-            else {
-              cleared(props.fields, `${props.fieldKey}:${path}`)
-              cleared(props.expanded, `${props.prefix}:${props.fieldKey}:${path}`)
-            }
+            else cleared(props.fields, `${props.fieldKey}:${path}`)
             changeAt(path, undefined)
           }
           focusPane.current = 'structure'

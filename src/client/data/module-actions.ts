@@ -22,6 +22,7 @@ export function createModuleActions(deps: {
   t: PromptToolTranslate
   enqueue: <T>(task: () => Promise<T>) => Promise<T>
   changed: () => void
+  removed: (moduleId: string) => void
   refresh: (moduleId?: string) => Promise<boolean>
 }) {
   const { t } = deps
@@ -97,7 +98,10 @@ export function createModuleActions(deps: {
     create: () => creating ??= write(() => bridgeCall(t, 'moduleClone', { id: BLANK_MODULE_TEMPLATE, autoSuffix: true })).finally(() => { creating = undefined }),
     clone: (id: string, autoSuffix = false) => write(() => bridgeCall(t, 'moduleClone', { id, autoSuffix })),
     duplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id })),
-    remove: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id })),
+    remove: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id }), () => {
+      deps.removed(id)
+      return refresh()
+    }),
     enable: (id: string, enabled: boolean) => writeEnable({ id, enabled }),
     getEnableState: () => enableState,
     retryEnable,

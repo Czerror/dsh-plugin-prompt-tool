@@ -1,14 +1,12 @@
 import type { EngineMeta, PromptConfigDraft } from '../prompt-tool-types.ts'
-import type { HostDefaultModel, SharedParamKey } from './prompt-tool-fields.ts'
+import type { SharedParamKey } from './prompt-tool-fields.ts'
 import type { createModuleConfigOrderSession } from './use-module-config-order.ts'
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
-import type { PromptToolHostApi } from './host-api.ts'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import type { createTemplateRuleWriter } from './template-rule-writer.ts'
-import type { ModelReasoningView } from '../../shared/bridge-contract.ts'
 import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
@@ -92,16 +90,4 @@ export interface NoticePort {
   showNotice: (kind: 'ok' | 'error', message: string) => void
   load: (options?: { silent?: boolean }) => Promise<void>
   loading: boolean
-}
-
-export interface ModelsPort {
-  loadModels: () => Promise<void>
-  ensureModelReasoning: (provider: string, model: string) => void
-  modelCatalog: Record<string, string[]>
-  modelReasoning: Record<string, ModelReasoningView>
-  hostDefaultModel?: HostDefaultModel
-}
-
-export interface HostApiPort {
-  api: PromptToolHostApi
 }

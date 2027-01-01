@@ -271,13 +271,6 @@
 
 .settingRowStack[hidden] { display: none; }
 
-.sessionModelRow {
-  display: flex;
-  min-width: 0;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .settingCopy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
 .settingCopy strong { color: var(--dsw-alias-label-primary); font: 500 12px/18px system-ui, sans-serif; }
 .settingCopy small { color: var(--dsw-alias-label-secondary); font: 12px/18px system-ui, sans-serif; overflow-wrap: anywhere; }

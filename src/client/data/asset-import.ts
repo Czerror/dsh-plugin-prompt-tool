@@ -20,6 +20,6 @@ export async function commitAsset(endpoint: ImportEndpoint, preview: ImportPrevi
   const { files, sourceId, targetId, targetName, overwrite, sourceKind, promptOrderCharacterId, sourceDigest, previewRevision } = preview
   const response = await bridgeCall(t, endpoint, { files, sourceId, targetId, targetName, overwrite, sourceKind, promptOrderCharacterId, expectedSourceDigest: sourceDigest, expectedPreviewRevision: previewRevision })
   return response.ok
-    ? { ok: true, label: response.value.id, publication: readPublication(response.value) }
+    ? { ok: true, label: response.value.id, backupPath: response.value.backupPath, publication: readPublication(response.value) }
     : { ok: false, stale: response.code?.endsWith('preview-stale'), message: response.message ?? t('store.bridgeUnavailable') }
 }

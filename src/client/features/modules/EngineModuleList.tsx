@@ -1,10 +1,8 @@
-import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../ui/Button.tsx'
 import { IconAddOutlineRegular } from '../../ui/icons.tsx'
-import type { ModuleActionsPort, ModuleFactsPort } from '../../data/store-ports.ts'
+import type { ModuleActionsPort } from '../../data/store-ports.ts'
 import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
-import { canEditModule } from '../../data/module-subject.ts'
-import { layerCards } from '../../data/layer-cards.ts'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import css from './module-picker-cards.module.css'
 
@@ -41,31 +39,22 @@ function CreateCommands({ label, trigger, items, onSelect }: {
   </div>
 }
 
-const noExcludedCapabilities: readonly string[] = []
-
 export function ModuleCapabilityCreateMenu(props: {
-  store: ModuleFactsPort & ModuleActionsPort
+  store: ModuleActionsPort
   t: PromptToolTranslate
   moduleId: string
   layer: string
-  excludeCapabilities?: readonly string[]
+  capabilities: readonly string[]
 }): ReactNode {
-  const { store, t, moduleId, layer } = props
-  const excludeCapabilities = props.excludeCapabilities?.length ? props.excludeCapabilities : noExcludedCapabilities
+  const { store, t, moduleId, layer, capabilities } = props
   const [receipt, setReceipt] = useState<{ moduleId: string; publication?: { pending: boolean; error?: string } }>()
   const publication = receipt?.moduleId === moduleId ? receipt.publication : undefined
   const fallbackAnchor = useRef<HTMLButtonElement>(null)
-  const modules = store.meta.modules
-  const editable = canEditModule(modules, moduleId)
-  const capabilities = useMemo(() => editable
-    ? layerCards(modules, layer, moduleId, excludeCapabilities).filter(card => card.kind === 'missingCapability')
-    : [], [editable, modules, layer, moduleId, excludeCapabilities])
-  if (!editable) return null
   const hasCommands = capabilities.length > 0
   if (!hasCommands && !publication?.pending) return null
   return <div data-engine-create-layer={layer}>
     {hasCommands && <CreateCommands key={moduleId} label={t('modules.addCapability')} trigger={fallbackAnchor}
-      items={() => capabilities.map(({ id }) => ({ id, label: capabilityLabel(id, t) }))}
+      items={() => capabilities.map(id => ({ id, label: capabilityLabel(id, t) }))}
       onSelect={(id) => {
         const trigger = fallbackAnchor.current
         const panel = trigger?.closest('[data-layer-settings-content]')

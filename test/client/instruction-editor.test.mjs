@@ -17,7 +17,7 @@ const file = (fileId, text, revision = `rev-${fileId}`) => ({
 
 const instructionsSnapshot = (contextId, files) => ({ context: context(contextId), files })
 
-const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision, exists: true } })
+const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision } })
 
 function makeEditor(responses = {}) {
   const calls = []
@@ -52,7 +52,9 @@ function ready(responses) {
 }
 
 test('逐文件结果：一个成功一个冲突，成功文件立即确认基线，失败草稿保留并报出原因', async () => {
+  let disk = { ...file('b', '', null), status: 'unreadable', message: '无法读取' }
   const harness = ready({
+    instructions: () => ({ ok: true, value: { instructions: instructionsSnapshot('ctx-a', [file('a', 'A1', 'rev-a2'), disk]) } }),
     agentsFile: (body) => body.fileId === 'a'
       ? { ok: true, value: { fileId: 'a', revision: 'rev-a2' } }
       : { ok: false, code: 'agents-file-conflict', message: '文件已在磁盘上变化' },
@@ -74,6 +76,14 @@ test('逐文件结果：一个成功一个冲突，成功文件立即确认基�
   for (const dict of Object.values(PROMPT_TOOL_DICTS)) {
     for (const name of Object.keys(params)) assert.ok(dict[key].includes(`{${name}}`))
   }
+
+  await harness.editor.reloadFile('b')
+  assert.equal(harness.editor.getPool().drafts.find(draft => draft.fileId === 'b').content, 'B1')
+  assert.equal(harness.notices.at(-1).kind, 'error')
+  disk = file('b', 'B2', 'rev-b2')
+  await harness.editor.reloadFile('b')
+  assert.equal(harness.editor.getPool().drafts.find(draft => draft.fileId === 'b').content, 'B2')
+  assert.equal(harness.notices.at(-1).kind, 'ok')
 })
 
 test('在途会话变化：不再发第二个请求，迟到响应不写回草稿', async () => {
@@ -118,7 +128,7 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
       attempt += 1
       return attempt === 1
         ? { ok: false, code: 'instructions-policy-conflict', message: '策略已变化' }
-        : { ok: true, value: { policy: { files: { a: { enabled: false } } }, revision: 'policy-2', exists: true } }
+        : { ok: true, value: { policy: { files: { a: { enabled: false } } }, revision: 'policy-2' } }
     },
   })
   harness.editor.switchSession('session-a')
