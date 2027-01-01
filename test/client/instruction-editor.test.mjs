@@ -17,7 +17,7 @@ const file = (fileId, text, revision = `rev-${fileId}`) => ({
 
 const instructionsSnapshot = (contextId, files) => ({ context: context(contextId), files })
 
-const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision, exists: true } })
+const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision } })
 
 function makeEditor(responses = {}) {
   const calls = []
@@ -128,7 +128,7 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
       attempt += 1
       return attempt === 1
         ? { ok: false, code: 'instructions-policy-conflict', message: '策略已变化' }
-        : { ok: true, value: { policy: { files: { a: { enabled: false } } }, revision: 'policy-2', exists: true } }
+        : { ok: true, value: { policy: { files: { a: { enabled: false } } }, revision: 'policy-2' } }
     },
   })
   harness.editor.switchSession('session-a')

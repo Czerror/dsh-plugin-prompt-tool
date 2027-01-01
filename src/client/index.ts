@@ -74,7 +74,8 @@ export function apply(ctx: ClientContext): void {
       if (!binding) return () => {}
       const fiber = binding.ctx.inject(['modelDirectories'], scope => {
         const directory = scope.modelDirectories.directoryFor(binding.sessionId)
-        const selectable = ctx.sessions.subagentAddress(binding.sessionId) === undefined
+        const address = ctx.sessions.subagentAddress(binding.sessionId)
+        const selectable = address === undefined || address.mode === 'continuable'
         update({ directory, selectable })
         return () => update()
       })

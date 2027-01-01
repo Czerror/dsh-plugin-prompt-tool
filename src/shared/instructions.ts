@@ -51,6 +51,5 @@ export interface InstructionPolicyPatch {
 export interface InstructionPolicySnapshot {
   policy: InstructionPolicy
   revision: string | null
-  exists: boolean
   error?: string
 }

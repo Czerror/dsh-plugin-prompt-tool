@@ -21,10 +21,6 @@ type InstructionPolicyWriteOutcome =
   | { ok: true; revision: string; policy: InstructionPolicy }
   | { ok: false; status: 400 | 409; code: string; message: string }
 
-interface InstructionPolicyRead extends InstructionPolicySnapshot {
-  path: string
-}
-
 class InstructionPolicyConflict extends Error {}
 class InstructionPolicyReadError extends Error {}
 
@@ -112,26 +108,26 @@ function validateInstructionPolicyPatch(
   return { ok: true, patch }
 }
 
-export function readInstructionPolicy(file: string = instructionPolicyPath()): InstructionPolicyRead {
+export function readInstructionPolicy(file: string = instructionPolicyPath()): InstructionPolicySnapshot {
   const { doc: _doc, ...snapshot } = readPolicyFile(file)
   return snapshot
 }
 
-function readPolicyFile(file: string): InstructionPolicyRead & { doc?: ReturnType<typeof parseDocument> } {
-  const empty: InstructionPolicyRead = { policy: defaultInstructionPolicy(), revision: null, exists: false, path: file }
+function readPolicyFile(file: string): InstructionPolicySnapshot & { doc?: ReturnType<typeof parseDocument> } {
+  const empty: InstructionPolicySnapshot = { policy: defaultInstructionPolicy(), revision: null }
   if (!existsSync(file)) return empty
   let bytes: Buffer
   try {
     bytes = readFileSync(file)
   } catch (error) {
-    return { ...empty, exists: true, error: `读取指令策略失败：${failureReason(error)}` }
+    return { ...empty, error: `读取指令策略失败：${failureReason(error)}` }
   }
   const revision = sha256(bytes)
   let raw: string
   try {
     raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {
-    return { ...empty, exists: true, revision, error: '指令策略不是合法 UTF-8，已拒绝覆盖' }
+    return { ...empty, revision, error: '指令策略不是合法 UTF-8，已拒绝覆盖' }
   }
   let data: unknown, doc: ReturnType<typeof parseDocument>
   try {
@@ -139,24 +135,24 @@ function readPolicyFile(file: string): InstructionPolicyRead & { doc?: ReturnTyp
     if (doc.errors.length > 0) throw doc.errors[0]
     data = doc.toJS()
   } catch (error) {
-    return { ...empty, exists: true, revision, error: `指令策略不是合法 YAML：${failureReason(error)}` }
+    return { ...empty, revision, error: `指令策略不是合法 YAML：${failureReason(error)}` }
   }
-  if (!isRecord(data)) return { ...empty, exists: true, revision, error: '指令策略必须是 YAML 映射' }
+  if (!isRecord(data)) return { ...empty, revision, error: '指令策略必须是 YAML 映射' }
   const version = data.schemaVersion
   if (version !== undefined && version !== INSTRUCTIONS_POLICY_VERSION) {
-    return { ...empty, exists: true, revision, error: `指令策略 schemaVersion 不受支持：${String(version)}` }
+    return { ...empty, revision, error: `指令策略 schemaVersion 不受支持：${String(version)}` }
   }
   const validated = validateInstructionPolicyPatch(data.files === undefined ? {} : { files: isRecord(data.files)
       ? Object.fromEntries(Object.entries(data.files).map(([id, value]) => [id, isRecord(value)
           ? Object.fromEntries(Object.entries(value).filter(([key]) => !(RETIRED_FILE_KEYS as readonly string[]).includes(key)))
           : value]))
       : data.files })
-  if (!validated.ok) return { ...empty, exists: true, revision, error: validated.message }
+  if (!validated.ok) return { ...empty, revision, error: validated.message }
   const patch = validated.patch
   const policy: InstructionPolicy = {
     files: Object.fromEntries(Object.entries(patch.files ?? {}).flatMap(([fileId, override]) => (override === null ? [] : [[fileId, override]]))),
   }
-  return { policy, revision, exists: true, path: file, doc }
+  return { policy, revision, doc }
 }
 
 export function resolveInstructionPolicy(

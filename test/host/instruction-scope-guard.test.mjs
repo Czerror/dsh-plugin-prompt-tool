@@ -124,15 +124,15 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
     const { call } = makeHarness({ 'session-dir': dirWorkspace })
     const boot = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-dir' })
     assert.equal(boot.status, 200)
-    const files = boot.body.instructions.files
+    const files = boot.body.value.instructions.files
     assert.deepEqual(files.map((file) => file.scope), ['global'], '两个候选都不是可写普通文件')
     const editor = createInstructionEditor({ t: key => key, onChange() {} })
-    editor.ingestSnapshot({ instructions: boot.body.instructions, expectPolicy: editor.getPolicy(), policyResult: { ok: true, value: editor.getPolicy() } })
+    editor.ingestSnapshot({ instructions: boot.body.value.instructions, expectPolicy: editor.getPolicy(), policyResult: { ok: true, value: editor.getPolicy() } })
     assert.deepEqual(editor.projectCards().map(card => card.params.scope), ['global'], '目录与越界链接都不生成文件卡')
 
     const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
       sessionId: 'session-dir',
-      contextId: boot.body.instructions.context.contextId,
+      contextId: boot.body.value.instructions.context.contextId,
       fileId: 'ffffffffffffffff',
       expectedRevision: null,
       content: 'PWNED\n',
@@ -153,25 +153,25 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
     ['session-a', 'session-b'].includes(id) ? { header: { cwd: rootB } } : undefined)
   const a = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-a' })
   const b = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
-  assert.equal(a.body.instructions.context.cwd, rootA)
-  assert.equal(b.body.instructions.context.cwd, rootB)
-  assert.equal(b.body.instructions.context.source, 'session', '冷态会话从官方持久化元数据恢复工作区')
-  assert.notEqual(a.body.instructions.context.contextId, b.body.instructions.context.contextId)
+  assert.equal(a.body.value.instructions.context.cwd, rootA)
+  assert.equal(b.body.value.instructions.context.cwd, rootB)
+  assert.equal(b.body.value.instructions.context.source, 'session', '冷态会话从官方持久化元数据恢复工作区')
+  assert.notEqual(a.body.value.instructions.context.contextId, b.body.value.instructions.context.contextId)
   assert.deepEqual(
-    a.body.instructions.files.map((file) => file.text),
+    a.body.value.instructions.files.map((file) => file.text),
     ['GLOBAL RULES\n', 'WORKSPACE A\n'],
     'A 会话只看到全局文件与自己的工作区文件',
   )
   assert.deepEqual(
-    b.body.instructions.files.map((file) => file.text),
+    b.body.value.instructions.files.map((file) => file.text),
     ['GLOBAL RULES\n', 'WORKSPACE B\n'],
     'B 会话只看到全局文件与自己工作区的文件',
   )
 
-  const aFile = a.body.instructions.files.find((file) => file.scope === 'project')
+  const aFile = a.body.value.instructions.files.find((file) => file.scope === 'project')
   const crossWrite = await call(BRIDGE_ENDPOINTS.agentsFile, {
     sessionId: 'session-b',
-    contextId: a.body.instructions.context.contextId,
+    contextId: a.body.value.instructions.context.contextId,
     fileId: aFile.fileId,
     expectedRevision: aFile.revision,
     content: 'CROSS WRITE\n',
@@ -181,17 +181,17 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
   assert.equal(readFileSync(join(rootB, 'CLAUDE.md'), 'utf8'), 'WORKSPACE B\n', 'B 的文件未被改动')
   assert.equal(readFileSync(join(rootA, 'AGENTS.md'), 'utf8'), 'WORKSPACE A\n', 'A 的文件未被改动')
 
-  const bFile = b.body.instructions.files.find((file) => file.scope === 'project')
+  const bFile = b.body.value.instructions.files.find((file) => file.scope === 'project')
   const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
-    sessionId: 'session-b', contextId: b.body.instructions.context.contextId,
+    sessionId: 'session-b', contextId: b.body.value.instructions.context.contextId,
     fileId: bFile.fileId, expectedRevision: bFile.revision, content: 'WORKSPACE B UPDATED\n',
   })
   assert.equal(write.status, 200, '冷态会话只允许写入其已探测的工作区文件')
   assert.equal(readFileSync(join(rootB, 'CLAUDE.md'), 'utf8'), 'WORKSPACE B UPDATED\n')
 
   const cold = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-gone' })
-  assert.equal(cold.body.instructions.context.source, 'deploy-cwd')
-  assert.deepEqual(cold.body.instructions.files.map((file) => file.scope), ['global'])
+  assert.equal(cold.body.value.instructions.context.source, 'deploy-cwd')
+  assert.deepEqual(cold.body.value.instructions.files.map((file) => file.scope), ['global'])
 
   const failed = makeHarness({}, async () => { throw new Error('session metadata unreadable') })
   const rejected = await failed.call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
@@ -206,7 +206,7 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
   try {
     const { call } = makeHarness({ 'session-r': rootR })
     const boot = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-r' })
-    const file = boot.body.instructions.files.find((item) => item.scope === 'project')
+    const file = boot.body.value.instructions.files.find((item) => item.scope === 'project')
     assert.ok(file, '工作区文件卡在场')
     const real = fs.writeFileSync.bind(fs)
     t.mock.method(fs, 'writeFileSync', (path, ...rest) => {
@@ -216,7 +216,7 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
     syncBuiltinESMExports()
     const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
       sessionId: 'session-r',
-      contextId: boot.body.instructions.context.contextId,
+      contextId: boot.body.value.instructions.context.contextId,
       fileId: file.fileId,
       expectedRevision: file.revision,
       content: 'SAVED\n',
@@ -229,8 +229,8 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
     syncBuiltinESMExports()
     const fresh = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-r' })
     const retry = await call(BRIDGE_ENDPOINTS.agentsFile, {
-      sessionId: 'session-r', contextId: fresh.body.instructions.context.contextId,
-      fileId: file.fileId, expectedRevision: fresh.body.instructions.files.find((item) => item.fileId === file.fileId).revision,
+      sessionId: 'session-r', contextId: fresh.body.value.instructions.context.contextId,
+      fileId: file.fileId, expectedRevision: fresh.body.value.instructions.files.find((item) => item.fileId === file.fileId).revision,
       content: 'RETRY SAVED\n',
     })
     assert.equal(retry.status, 200, '取消替换后释放锁，允许重新读取后的合法保存')

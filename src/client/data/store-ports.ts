@@ -8,8 +8,7 @@ import type { ModelDirectory } from '@deepseek-ai/dsh-client-ui-model-selection/
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import type { createTemplateRuleWriter } from './template-rule-writer.ts'
-import type { InstructionPolicyView } from './instruction-policy.ts'
-import type { InstructionPolicyFileOverride } from '../../shared/instructions.ts'
+import type { InstructionPolicyFileOverride, InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { ModuleVariableScope } from '../../shared/module-variables.ts'
 
 interface StoreSubscription {
@@ -59,7 +58,7 @@ export interface InstructionFilesPort {
   patchInstructionText: (fileId: string, text: string) => void
   persistInstructionFiles: (fileIds?: readonly string[]) => Promise<boolean>
   reloadInstructionFile: (fileId: string) => Promise<void>
-  instructionPolicy: InstructionPolicyView
+  instructionPolicy: InstructionPolicySnapshot
   updateInstructionPolicy: (fileId: string, override: InstructionPolicyFileOverride | null) => Promise<boolean>
 }
 

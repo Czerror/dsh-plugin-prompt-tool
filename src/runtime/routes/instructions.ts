@@ -119,16 +119,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
       const record = tx.record
       const file = instructionPolicyPath()
       if (record.policy === undefined) {
-        const snapshot = readInstructionPolicy(file)
-        tx.write(200, {
-          ok: true,
-          value: {
-            policy: snapshot.policy,
-            revision: snapshot.revision,
-            exists: snapshot.exists,
-            ...(snapshot.error === undefined ? {} : { error: snapshot.error }),
-          },
-        })
+        tx.write(200, { ok: true, value: readInstructionPolicy(file) })
         return
       }
       const expectedRevision = record.expectedRevision === null
@@ -149,7 +140,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         tx.write(outcome.status, { ok: false, code: outcome.code, message: outcome.message })
         return
       }
-      tx.write(200, { ok: true, value: { policy: outcome.policy, revision: outcome.revision, exists: true } })
+      tx.write(200, { ok: true, value: { policy: outcome.policy, revision: outcome.revision } })
     },
     rules: async (tx) => {
       const record = tx.record

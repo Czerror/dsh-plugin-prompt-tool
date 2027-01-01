@@ -2,7 +2,6 @@ import {
   BRIDGE_ENDPOINTS,
   BRIDGE_SUBJECT_POLICY,
   type BridgeEndpointKey,
-  type BridgeExtrasOf,
   type BridgeRequestMap,
   type BridgeResponse,
   type BridgeValueMap,
@@ -30,7 +29,7 @@ export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint
   if ((target === 'required' || moduleId !== undefined) && !moduleId?.trim()) {
     return Promise.resolve({ ok: false, message: t('bridge.missingSubject', { endpoint }) })
   }
-  return sendBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], { body, moduleId }).then(result => {
+  return sendBridge<BridgeValueMap[K]>(t, BRIDGE_ENDPOINTS[endpoint], { body, moduleId }).then(result => {
     if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
     return result
   })

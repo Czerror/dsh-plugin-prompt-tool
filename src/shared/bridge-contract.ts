@@ -9,7 +9,7 @@ import type { InjectionPoint, ModuleFacts } from './capabilities/module-configur
 import { isWorkbenchModuleId } from './module-ids.ts'
 import type {
   InstructionFileWriteResult,
-  InstructionPolicy,
+  InstructionPolicySnapshot,
   InstructionPolicyPatch,
   InstructionsSnapshot,
 } from './instructions.ts'
@@ -306,16 +306,8 @@ interface BridgeMetaSection {
   meta: EngineMeta
 }
 
-export interface BridgeBootstrapExtras {
-  meta: BridgeMetaSection
-  globalParams: Record<string, unknown>
-  instructions: InstructionsSnapshot
-}
-
-export type BridgeExtrasOf<K extends BridgeEndpointKey> = K extends 'bootstrap' ? BridgeBootstrapExtras : unknown
-
-export type BridgeResult<T, E = unknown> = ({ ok: true; value: T } & E) | BridgeErrorPayload
-export type BridgeResponse<K extends BridgeEndpointKey> = BridgeResult<BridgeValueMap[K], BridgeExtrasOf<K>>
+export type BridgeResult<T> = { ok: true; value: T } | BridgeErrorPayload
+export type BridgeResponse<K extends BridgeEndpointKey> = BridgeResult<BridgeValueMap[K]>
 
 export interface TemplateEntry<T> {
   file: string
@@ -324,11 +316,11 @@ export interface TemplateEntry<T> {
 
 export interface BridgeValueMap {
   meta: BridgeMetaSection
-  bootstrap: Record<string, never>
+  bootstrap: BridgeMetaSection & { globalParams: Record<string, unknown>; instructions: InstructionsSnapshot }
   templates: { templates: TemplateEntry<RuleDefinition>[]; toolTemplates: TemplateEntry<Record<string, unknown>>[] }
   instructions: { instructions: InstructionsSnapshot }
   agentsFile: InstructionFileWriteResult
-  instructionsPolicy: { policy: InstructionPolicy; revision: string | null; exists: boolean; error?: string }
+  instructionsPolicy: InstructionPolicySnapshot
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: Omit<ModuleVariablesSnapshot, 'effective'>

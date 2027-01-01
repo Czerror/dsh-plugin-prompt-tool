@@ -45,7 +45,7 @@ export function metaRoutes(runtime: MetaRuntime) {
       }
       try {
         const { meta, globalParams } = readWorkbench(runtime.deps, builtinTemplates)
-        tx.write(200, { ok: true, value: {}, meta: { meta }, globalParams, instructions: snapshot.instructions } satisfies BridgeResponse<'bootstrap'>)
+        tx.write(200, { ok: true, value: { meta, globalParams, instructions: snapshot.instructions } } satisfies BridgeResponse<'bootstrap'>)
       } catch (error) {
         if (writeLayerSettingsError(tx.write, error)) return
         const message = failureReason(error)

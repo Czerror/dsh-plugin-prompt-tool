@@ -218,16 +218,16 @@ export function createPromptToolStore(api: { isConnected(): boolean }, t: Prompt
           showNotice('error', t('store.bootFailed', { reason: boot.message ?? t('store.bridgeUnavailable') }))
           return
         }
-        if (boot.meta !== undefined && metaRequest === metaSeq) publishMeta(boot.meta.meta)
+        if (metaRequest === metaSeq) publishMeta(boot.value.meta)
         if (instructionEditor && policySnapshot && consumers.has(sessionId) && contexts.get(sessionId)?.editor === instructionEditor) {
           const policyRes = await readPolicy()
           if (seq !== loadSeq) return
           if (instructionEditor.getPool() === instructionSnapshot && contexts.get(sessionId)?.editor === instructionEditor) {
-            contexts.get(sessionId)!.ingest({ instructions: boot.instructions, policyResult: policyRes, expectPolicy: policySnapshot })
+            contexts.get(sessionId)!.ingest({ instructions: boot.value.instructions, policyResult: policyRes, expectPolicy: policySnapshot })
           }
         }
         if (previousDraftVersion !== draftVersion) return
-        if (boot.globalParams !== undefined) paramEditor.applyGlobal(boot.globalParams)
+        paramEditor.applyGlobal(boot.value.globalParams)
         paramEditor.refreshModules(openEditors)
         const pendingPublication = variables.reconcile(assembledModule)
         for (const rulesDraft of editorDrafts.rules.values()) {
