@@ -13,7 +13,7 @@ export function recordOrigin(sessionId: string, operation: string, input?: { ses
   if (input && input.session.id !== sessionId) throw new Error('写账会话身份已变化')
   const root = input?.root ?? input?.session
   const event = input?.session.snapshotEvents().findLast(event => isRetrievalUserEvent(event)
-    || root?.id !== sessionId && event.type === 'user/message' && (event as { data?: { source?: { kind?: string } } }).data?.source?.kind === 'agent-message')
+    || event.type === 'user/message' && (event as { data?: { source?: { kind?: string } } }).data?.source?.kind === 'agent-message')
   const rootMessageId = root?.id === sessionId ? messageId(event) : latestHumanInput(root)
   return {
     operation, sessionId, rootSessionId: root?.id ?? sessionId, ...(rootMessageId ? { rootMessageId } : {}),

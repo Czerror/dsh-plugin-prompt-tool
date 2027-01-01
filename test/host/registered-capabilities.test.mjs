@@ -144,7 +144,7 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
     'soul-maintenance': { assistedSessionTokens: 100, assistedSessionMs: 100, assistedBacklogTurns: 1, assistedTimeoutMs: 500 },
   } }
   const prepared = await prepareCapabilities(selectCapabilities(legacy, resolveModuleFacts(legacy, {}), []), tmpdir())
-  assert.equal(prepared.find(row => row.id === 'soul-maintenance').config.assistedTimeoutMs, 500)
+  assert.equal(prepared.find(row => row.id === 'memory-maintenance').config.assistedTimeoutMs, 500)
   for (const entry of [
     { use: '../external' },
     { use: 'plugin.custom-tools', with: { requireApproval: 'shell' } },
