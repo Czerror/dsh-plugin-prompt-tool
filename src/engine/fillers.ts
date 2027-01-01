@@ -2,7 +2,7 @@ import { getService, parseToolNames } from './shared.ts'
 import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.ts'
 import { readSkillCatalog } from './tool-metadata.ts'
 import { machinePaths, SAFE_ENV_KEYS } from './machine-paths.ts'
-import { currentWorkingDirectory } from './working-directory.ts'
+import { workingDirectory } from './working-directory.ts'
 import { createInstructionHintResolver } from './instruction-hint.ts'
 import { DISCOVERY_SERVICE, MEMORY_CONTEXT_SERVICE } from './service-names.ts'
 
@@ -77,7 +77,7 @@ function createEnvFactsResolver(config: PromptConfig): PromptResolver {
   }
   if (template.trim().length === 0) return () => null
   return ({ ctx, session }) => {
-    const paths = machinePaths(currentWorkingDirectory(ctx, session))
+    const paths = machinePaths(workingDirectory(ctx, session).cwd)
     const facts: Record<string, string> = {}
     for (const key of keys) {
       let value
@@ -129,7 +129,7 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
       const signal = (agent as (Agent & { signal?: AbortSignal }) | undefined)?.signal
       const visible: readonly CatalogSkill[] = await readSkillCatalog(skills, {
         scope: agent ?? ctx,
-        cwd: currentWorkingDirectory(ctx, session),
+        ...workingDirectory(ctx, session),
         ...(signal !== undefined ? { signal } : {}),
       }, context)
       const scoped = providers.length === 0

@@ -13,7 +13,7 @@ import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver
 import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
-import { currentWorkingDirectory } from './working-directory.ts'
+import { localWorkingDirectory } from './working-directory.ts'
 
 const { ToolArgsError, validateJsonSchemaValue } = await importHostPackage('@deepseek-ai/dsh-tools')
 const { ToolExecutionPipeline } = await importHostPackage('@deepseek-ai/dsh-tools/pipeline')
@@ -106,7 +106,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
     }
     if (exec.kind === 'shell') {
       const command = interpolateArgs(exec.command, args)
-      const cwd = currentWorkingDirectory(ctx, run.agent?.session)
+      const cwd = localWorkingDirectory(ctx, run.agent?.session)
       if (cwd === undefined) {
         return { exitCode: 1, stdout: '', stderr: '', error: 'no session cwd; custom tool refuses to guess the host process directory' }
       }
@@ -186,7 +186,7 @@ function createExecute(ctx: Context, def: CustomToolDefinition, requireApproval:
       return { ok: true, value: result.value }
     }
     if (exec.kind === 'fs') {
-      const cwd = currentWorkingDirectory(ctx, run.agent?.session)
+      const cwd = localWorkingDirectory(ctx, run.agent?.session)
       if (cwd === undefined) {
         return { ok: false, error: 'no session cwd; custom tool refuses to guess the host process directory' }
       }

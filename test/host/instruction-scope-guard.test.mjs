@@ -1,17 +1,23 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { idlePublication } from '../fixtures/host-harness.mjs'
+import { Context } from '@deepseek-ai/cordis'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import SessionQuery from '@deepseek-ai/dsh-session-query'
+import { fakeReq, fakeRes, handlerTable, idlePublication } from '../fixtures/host-harness.mjs'
 import { createInstructionEditor } from '../../src/client/data/instruction-editor.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'pt-guard-home-'))
 process.env.DSH_HOME = home
 const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
-const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+const { createBridgeRuntime } = await import('../../src/runtime/bridge-runtime.ts')
+const { mountSettingsRoutes } = await import('../../src/runtime/settings-bridge.ts')
 const { userModulesDir } = await import('../../src/host/module-dirs.ts')
 mkdirSync(userModulesDir(), { recursive: true })
 
@@ -25,69 +31,32 @@ writeFileSync(join(rootA, 'AGENTS.md'), 'WORKSPACE A\n', 'utf8')
 writeFileSync(join(rootB, 'CLAUDE.md'), 'WORKSPACE B\n', 'utf8')
 writeFileSync(join(outside, 'SECRET.md'), 'OUTSIDE SECRET\n', 'utf8')
 
-after(() => {
+const root = new Context()
+after(async () => {
+  await root.fiber.dispose()
   for (const dir of [home, rootA, rootB, outside]) rmSync(dir, { recursive: true, force: true })
 })
+await mountAgentLoopTestDependencies(root, { workingDirectory: true })
+await root.use(Persistence, { root: join(home, 'sessions') })
+await root.use(AgentLoop)
+await root.use(SessionQuery)
+const { handlers, register } = handlerTable()
+root.provide('webServer', { register })
+root.effect(() => mountSettingsRoutes(root, createBridgeRuntime(idlePublication)))
 
-function fakeReq(body, overrides = {}) {
-  const payload = body === undefined ? '' : JSON.stringify(body)
-  return {
-    method: 'POST',
-    socket: { remoteAddress: '127.0.0.1' },
-    headers: { host: 'localhost' },
-    [Symbol.asyncIterator]() {
-      if (payload.length === 0) return { next: async () => ({ done: true, value: undefined }) }
-      return (function* () { yield Buffer.from(payload) })()
-    },
-    ...overrides,
-  }
+async function call(endpoint, body, overrides) {
+  const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)
+  assert.ok(handler)
+  const res = fakeRes()
+  await handler(fakeReq({ body, ...overrides }), res)
+  return { status: res.status, body: JSON.parse(res.body) }
 }
 
-function fakeRes() {
-  let status = 0
-  let body = ''
-  return {
-    writeHead(code) { status = code },
-    end(value) { body = value },
-    get status() { return status },
-    get body() { return body },
-  }
-}
-
-function makeHarness(cwdBySession, observeSession) {
-  const handlers = new Map()
-  const agents = new Map(Object.entries(cwdBySession).map(([id, cwd]) => [id, { session: { id, header: { cwd } } }]))
-  const sctx = {
-    on: () => () => {},
-    agents: { list: () => [] },
-    settings: {
-      describe: () => [],
-      get: () => undefined,
-    },
-    webServer: { register: ({ path, handler }) => { handlers.set(path, handler); return () => {} } },
-    get: name => ({
-      agents,
-      workingDirectory: { get: session => cwdBySession[session.id] },
-      sessionQuery: { observeSession },
-    })[name],
-    effect: (fn) => fn(),
-  }
-  const ctx = { inject: (_deps, cb) => cb(sctx) }
-  registerSettingsBridge(ctx, idlePublication)
-  const call = async (endpoint, body, overrides) => {
-    const handler = handlers.get(SETTINGS_BRIDGE_PREFIX + endpoint)
-    assert.ok(handler, `${endpoint} 未注册`)
-    const res = fakeRes()
-    await handler(fakeReq(body, overrides), res)
-    return { status: res.status, body: JSON.parse(res.body) }
-  }
-  return { call }
-}
+const create = (sessionId, cwd) => root.agents.create({ sessionId, meta: { cwd } })
 
 test('指令文件端点与非预设写端点同防护：非 loopback 403、非 POST 405（T13）', async () => {
-  const { call } = makeHarness({ 'session-a': rootA })
   for (const endpoint of [BRIDGE_ENDPOINTS.agentsFile, BRIDGE_ENDPOINTS.instructionsPolicy]) {
-    const remote = await call(endpoint, { fileId: 'x' }, { socket: { remoteAddress: '10.0.0.9' } })
+    const remote = await call(endpoint, { fileId: 'x' }, { remoteAddress: '10.0.0.9' })
     assert.equal(remote.status, 403, `${endpoint} 拒绝非 loopback`)
     const method = await call(endpoint, undefined, { method: 'GET' })
     assert.equal(method.status, 405, `${endpoint} 拒绝非 POST`)
@@ -96,7 +65,6 @@ test('指令文件端点与非预设写端点同防护：非 loopback 403、非 
 
 test('启用一个指令文件不得连带启用共享 YAML 引用的其他文件', async t => {
   const { instructionPolicyPath } = await import('../../src/host/instructions-policy.ts')
-  const { call } = makeHarness({})
   const file = instructionPolicyPath()
   const source = 'files: { a: &shared { name: Demo, enabled: false }, b: *shared }'
   writeFileSync(file, source)
@@ -122,7 +90,7 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
     linked = false
   }
   try {
-    const { call } = makeHarness({ 'session-dir': dirWorkspace })
+    await create('session-dir', dirWorkspace)
     const boot = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-dir' })
     assert.equal(boot.status, 200)
     const files = boot.body.value.instructions.files
@@ -150,11 +118,10 @@ test('目录候选与越界符号链接都不进入白名单，也不能被写�
 })
 
 test('同一会话切换工作区后拒绝旧指令草稿，重读使用当前目录', async () => {
-  const cwd = { moving: rootA }
-  const { call } = makeHarness(cwd)
+  const { agent } = await create('moving', rootA)
   const { instructions } = (await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'moving' })).body.value
   const file = instructions.files.find(item => item.scope === 'project')
-  cwd.moving = rootB
+  await root.workingDirectory.set(agent, rootB)
   const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
     sessionId: 'moving', contextId: instructions.contextId,
     fileId: file.fileId, expectedRevision: file.revision, content: 'STALE DRAFT\n',
@@ -166,10 +133,11 @@ test('同一会话切换工作区后拒绝旧指令草稿，重读使用当前�
   assert.deepEqual(fresh.body.value.instructions.files.map(item => item.text), ['GLOBAL RULES\n', 'WORKSPACE B\n'])
 })
 
-test('存活与冷态本地会话各自解析工作区：文件集不串，旧上下文写请求 409（T11/T12）', async () => {
-  const { call } = makeHarness({ 'session-a': rootA }, async () => ({
-    header: { cwd: rootA }, projections: { values: { workingDirectory: rootB } }, [Symbol.dispose]() {},
-  }))
+test('存活与冷态本地会话各自解析工作区：文件集不串，旧上下文写请求 409（T11/T12）', async t => {
+  await create('session-a', rootA)
+  const handle = await create('session-b', rootA)
+  await root.workingDirectory.set(handle.agent, rootB)
+  await handle.dispose()
   const a = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-a' })
   const b = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
   assert.notEqual(a.body.value.instructions.contextId, b.body.value.instructions.contextId)
@@ -205,18 +173,56 @@ test('存活与冷态本地会话各自解析工作区：文件集不串，旧�
   assert.equal(write.status, 200, '冷态会话只允许写入其已探测的工作区文件')
   assert.equal(readFileSync(join(rootB, 'CLAUDE.md'), 'utf8'), 'WORKSPACE B UPDATED\n')
 
-  const failed = makeHarness({}, async () => { throw new Error('session metadata unreadable') })
-  const rejected = await failed.call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
+  t.mock.method(root.sessionPersistence, 'stat', async () => { throw new Error('session metadata unreadable') })
+  const rejected = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-b' })
   assert.equal(rejected.status, 500, '元数据读取失败应拒绝，不能把部署目录冒充该会话工作区')
 })
 
+async function checkLocalInstructionsRevoked(handle, invalidate) {
+  const sessionId = handle.agent.id
+  const { instructions } = (await call(BRIDGE_ENDPOINTS.instructions, { sessionId })).body.value
+  const file = instructions.files.find(item => item.scope === 'project')
+  assert.equal(file.text, 'WORKSPACE A\n')
+  await invalidate()
+  for (const cold of [false, true]) {
+    if (cold) {
+      await handle.dispose()
+      assert.ok(await root.sessionPersistence.stat(sessionId), '冷态仍有持久化的会话')
+    }
+    const write = await call(BRIDGE_ENDPOINTS.agentsFile, {
+      sessionId, contextId: instructions.contextId, fileId: file.fileId, expectedRevision: file.revision, content: 'STALE\n',
+    })
+    assert.equal(write.status, 409)
+    assert.equal(write.body.code, 'agents-file-context-stale')
+    const fresh = await call(BRIDGE_ENDPOINTS.instructions, { sessionId })
+    assert.deepEqual(fresh.body.value.instructions.files.map(item => item.scope), ['global'])
+  }
+  assert.equal(readFileSync(join(rootA, 'AGENTS.md'), 'utf8'), 'WORKSPACE A\n')
+}
+
+test('同一会话切换执行主机后，活跃与冷态均拒写旧的本地指令', async () => {
+  const handle = await create('moving-host', rootA)
+  await checkLocalInstructionsRevoked(handle, () => root.workingDirectory.setHost(handle.agent, { id: 'fixture', cwd: '/fixture/remote' }))
+})
+
+test('项目子目录失效后，活跃与冷态均不再继承上级指令', async () => {
+  const sub = mkdtempSync(join(rootA, 'gone-'))
+  const handle = await create('missing-cwd', rootA)
+  await root.workingDirectory.set(handle.agent, sub)
+  await checkLocalInstructionsRevoked(handle, () => rmdirSync(sub))
+})
+
 test('无会话或会话已失效时只列全局指令，拒绝写入部署目录', async t => {
-  t.mock.method(process, 'cwd', () => rootA)
-  const { call } = makeHarness({ live: rootA }, async () => {
-    throw Object.assign(new Error('session gone'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
-  })
-  const current = await call(BRIDGE_ENDPOINTS.instructions, { sessionId: 'live' })
+  const original = process.cwd()
+  process.chdir(rootA)
+  t.after(() => process.chdir(original))
+  const handle = await create('session-gone', rootB)
+  await root.workingDirectory.set(handle.agent, rootA)
+  const current = await call(BRIDGE_ENDPOINTS.instructions, { sessionId: 'session-gone' })
   const file = current.body.value.instructions.files.find(item => item.scope === 'project')
+  await handle.dispose()
+  await using deletion = await root.sessionPersistence.reserveDeletion('session-gone')
+  await deletion.delete()
   for (const sessionId of [undefined, 'session-gone']) {
     const read = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId })
     const { contextId, files } = read.body.value.instructions
@@ -235,7 +241,7 @@ test('写暂存期间目标被外部改写：rename 前复核拒绝，外部内�
   const target = join(rootR, 'AGENTS.md')
   writeFileSync(target, 'ORIGINAL\n', 'utf8')
   try {
-    const { call } = makeHarness({ 'session-r': rootR })
+    await create('session-r', rootR)
     const boot = await call(BRIDGE_ENDPOINTS.bootstrap, { sessionId: 'session-r' })
     const file = boot.body.value.instructions.files.find((item) => item.scope === 'project')
     assert.ok(file, '工作区文件卡在场')

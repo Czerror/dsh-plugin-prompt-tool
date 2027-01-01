@@ -100,7 +100,7 @@ export function detectAgentsFiles(options: { cwd?: string; home?: string }): Age
     })
   }
   push(join(home, USER_GLOBAL_INSTRUCTION_FILE), 'global', home, realPathOf(home))
-  if (!options.cwd) return found
+  if (!options.cwd || !statSync(options.cwd, { throwIfNoEntry: false })?.isDirectory()) return found
   const cwd = resolve(options.cwd)
   const markers = new Set(ancestorDirs(cwd).filter(dir => existsSync(join(dir, '.git'))))
   const plan = instructionPlan(cwd, markers)

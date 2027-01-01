@@ -27,7 +27,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const id = 'import-fixture', dir = join(userModulesDir(), id), catalogDir = join(userModulesDir(), 'catalog-fixture')
   for (const [name, path] of [[id, dir], ['catalog-fixture', catalogDir]]) {
     mkdirSync(path, { recursive: true })
-    writeFileSync(join(path, 'module.yml'), JSON.stringify({ id: name, modules: ['module-data'], rules: [] }))
+    writeFileSync(join(path, 'module.yml'), JSON.stringify({ id: name, modules: ['module-data', 'instruction-hint'], rules: [] }))
     restoreModuleRules(path)
   }
   mkdirSync(join(dir, 'data'), { recursive: true })
@@ -49,7 +49,8 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const openOwner = () => openMemoryKnowledge(facility, async id => ctx.sessions.get(id))
   let owner = await openOwner()
   await ctx.use(commands.default); ctx.provide('settings', {})
-  const saveParam = t.mock.fn()
+  const { saveModuleParams } = await import('../../src/host/write-module.ts')
+  const saveParam = async (target, key, value) => saveModuleParams(userModulesDir(), target, { [key]: value })
   await ctx.use({ name: 'import-command-test', inject: ['commands'], apply(scope) {
     registerTuiCommand(scope, () => [], () => ({ available: false, providers: [] }), async () => ({}), target => target === id ? dir : '', saveParam, async () => {}, () => owner)
   } })
@@ -64,14 +65,16 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const run = async input => (await ctx.commands.execute({ ...agent }, '/prompt-tool ' + input, [], signal)).result
   const globalStatus = await run('status')
   assert.equal(globalStatus.kind, 'success')
+  assert.equal((await run(`module ${id} on instructionHint`)).kind, 'success')
+  const configured = readModuleDefinitionExport(dir).text
   assert.equal((await run(`module ${id} config missing off`)).kind, 'error')
   assert.equal((await run('off instructionHint')).kind, 'error')
   assert.equal((await run(`module ${id} status`)).kind, 'success')
   assert.deepEqual(await run('status'), globalStatus)
-  assert.equal((await run('on instructionHint')).kind, 'error')
-  assert.equal(saveParam.mock.callCount(), 0)
-  await run(`module ${id} off instructionHint`)
-  assert.deepEqual(saveParam.mock.calls[0].arguments, [id, 'instructionHint', false])
+  assert.equal((await run('off instructionHint')).kind, 'error')
+  assert.equal(readModuleDefinitionExport(dir).text, configured)
+  assert.equal((await run(`module ${id} off instructionHint`)).kind, 'success')
+  assert.notEqual(readModuleDefinitionExport(dir).text, configured)
   const message = send(agent.session, '今后长期使用中文回答')
   const record = await owner.record(dir, agent.session.id, 'record-1', origin => appendMemoryLedger(dir, { type: 'fact', text: '长期使用中文回答' }, { sessionId: agent.session.id, signal, origin }), signal)
   assert.equal((await owner.learn(dir, { text: '长期使用中文回答', layer: 'expression', assessment: { decision: 'adopt' }, ref: record.reference.entryId, expectedRevision: owner.status(dir).revision }, signal)).state, 'adopted')

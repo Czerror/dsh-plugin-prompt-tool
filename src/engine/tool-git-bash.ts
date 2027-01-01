@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { pluginContracts } from './capabilities/options.ts'
 import { keepDisposer } from './shared.ts'
-import { currentWorkingDirectory } from './working-directory.ts'
+import { localWorkingDirectory } from './working-directory.ts'
 
 export const name = 'tool-git-bash'
 
@@ -118,7 +118,7 @@ export function apply(ctx: Context, config: unknown) {
     },
     async execute(args: { command: string; workdir?: string }, exec) {
       const shell = await resolveShell(exec?.signal)
-      const sessionCwd = currentWorkingDirectory(ctx, exec?.agent?.session)
+      const sessionCwd = localWorkingDirectory(ctx, exec?.agent?.session)
       const requested = normalizeGitBashWorkdir(args.workdir)
       const cwd = sessionCwd === undefined ? requested : resolve(sessionCwd, requested ?? '')
       if (!cwd || !isAbsolute(cwd)) throw new Error('no absolute workdir or session cwd; refusing to use the host process directory')

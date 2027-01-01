@@ -2,7 +2,7 @@ import type { Action, BindAction } from './shared.ts'
 import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
 import { isPluginKind, pluginIdentityOf } from '../delivery.ts'
 import { instructionHintMessages } from '../instruction-hint.ts'
-import { currentWorkingDirectory } from '../working-directory.ts'
+import { workingDirectory } from '../working-directory.ts'
 
 export function hasPreStepFilter(action: Action) {
   return action.sources !== undefined || action.keepKinds !== undefined || action.instructionHint !== undefined
@@ -59,7 +59,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
       }
       if (action.instructionHint !== undefined) {
         const instructionHinted = agent?.session?.deriveMessages?.().some(message => (message?.source?.kind as string) === 'instruction-hint') === true
-        const cwd = currentWorkingDirectory(ctx, agent?.session)
+        const cwd = workingDirectory(ctx, agent?.session).cwd
         messages = instructionHintMessages(messages, { instructionHinted, cwd }, { messageTemplate: action.instructionHint }, ruleNotice)
       }
       const changed = messages.length !== decision.messages.length || messages.some((message, index) => message !== decision.messages[index])

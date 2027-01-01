@@ -15,7 +15,7 @@ import {
 } from './instruction-files.ts'
 import { interpolateStatic } from './interpolate.ts'
 import { machinePaths } from './machine-paths.ts'
-import { currentWorkingDirectory } from './working-directory.ts'
+import { localWorkingDirectory, workingDirectory } from './working-directory.ts'
 import { resolveRealWithin } from './path-safety.ts'
 import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConfig } from './shared.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
@@ -111,7 +111,7 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     if (customText.length > 0) {
       return { text: customText, source: { kind: 'instruction-hint' } }
     }
-    const cwd = currentWorkingDirectory(ctx, session)
+    const cwd = localWorkingDirectory(ctx, session)
     if (cwd === undefined) return null
     if (file.length > 0) {
       const content = readBoundInstructionFile(file, cwd)
@@ -216,7 +216,7 @@ export function apply(ctx: Context, config: unknown, { report }: { report?(state
         const messages = typeof coordinator?.filterInstructions === 'function'
           ? coordinator.filterInstructions(agent, decision.messages, payload)
           : decision.messages
-        const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session), cwd: currentWorkingDirectory(ctx, agent.session) }
+        const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session), cwd: workingDirectory(ctx, agent.session).cwd }
         return { ...decision, messages: instructionHintMessages(messages, hintState, source) }
       } catch (error) {
         warnOnce(`${name}: instruction hint conversion failed, keeping messages: ${String((error as Error)?.message || error)}`)

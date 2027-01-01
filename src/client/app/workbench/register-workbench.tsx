@@ -17,6 +17,12 @@ const WORKBENCH_VIEW_ID = 'prompt-tool-workbench'
 export interface NativeWorkbenchRenderProps { sessionId?: string; directory?: string | null; visible: boolean }
 interface NativeWorkbenchFace { t: PromptToolTranslate; renderWorkspace: (props: NativeWorkbenchRenderProps) => ReactNode }
 
+function useLocalDirectory(useProjection: PropsRuntime<'conversation.view'>['useProjection']) {
+  const cwd = useProjection('workingDirectory')
+  const host = useProjection('workingDirectoryHost')
+  return host ? null : cwd ?? undefined
+}
+
 export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbenchFace): () => void {
   const disposers: Array<() => void> = []
   disposers.push(ctx.slots.inject('main', () => ctx.slots.register(
@@ -30,7 +36,7 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
   disposers.push(ctx.slots.inject('conversation.view', () => ctx.slots.register(
     { name: 'conversation.view', id: WORKBENCH_VIEW_ID, order: 20, locale: PROMPT_TOOL_NS, label: () => face.t('app.title') },
     ({ sessionId, useProjection }: PropsRuntime<'conversation.view'>) =>
-      face.renderWorkspace({ sessionId, directory: useProjection('workingDirectory'), visible: true }),
+      face.renderWorkspace({ sessionId, directory: useLocalDirectory(useProjection), visible: true }),
   )))
   const fiber = ctx.inject(['sidebarRightTabs'], (injected) => {
     const tabs = injected.sidebarRightTabs
@@ -40,7 +46,7 @@ export function registerWorkbenchSlots(ctx: ClientContext, face: NativeWorkbench
       { name: 'sidebar.right.pane.tab', key: WORKBENCH_ENTRY_ID, locale: PROMPT_TOOL_NS },
       (props: PropsRuntime<'sidebar.right.pane.tab'>) => {
         const info = props.useTabInfo()
-        return face.renderWorkspace({ sessionId: props.sessionId, directory: props.useProjection('workingDirectory'), visible: info.tab.visible })
+        return face.renderWorkspace({ sessionId: props.sessionId, directory: useLocalDirectory(props.useProjection), visible: info.tab.visible })
       },
     )))
     local.push(injected.slots.inject('sidebar.right.pane.tab.title', () => injected.slots.register(

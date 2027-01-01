@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { conversationText, historyEvents, messageProjector, viewRestricted } from '../internal/history-view.ts'
 import { isConversationMessage } from './condition-facts.ts'
 import { machinePaths } from './machine-paths.ts'
-import { currentWorkingDirectory } from './working-directory.ts'
+import { workingDirectory } from './working-directory.ts'
 import { createHash } from 'node:crypto'
 
 function lastMessageOf(session: unknown, role: 'user' | 'assistant') {
@@ -110,7 +110,7 @@ export function interpolateVariables(text: string, variables: Readonly<Record<st
       else if (key.toLowerCase() === 'pick') value = pickRandom(arg, JSON.stringify([session?.id ?? '', sourceId, pickCount++]))
       else if (Object.hasOwn(DYNAMIC_MACROS, key.toLowerCase())) value = DYNAMIC_MACROS[key.toLowerCase()]!(arg, session)
       else if (builtinNames.has(key)) {
-        builtins ??= machinePaths(currentWorkingDirectory(ctx, session))
+        builtins ??= machinePaths(workingDirectory(ctx, session).cwd)
         value = builtins[key]!
       } else return whole
       const growth = Math.max(0, value.length - whole.length)

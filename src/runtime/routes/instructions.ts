@@ -7,7 +7,7 @@ import {
   readAgentsFileSnapshot,
   writeAgentsFileChecked,
 } from '../../host/agents-cards.ts'
-import { currentWorkingDirectory } from '../../engine/working-directory.ts'
+import { localWorkingDirectory } from '../../engine/working-directory.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { getService } from '../../engine/shared.ts'
 import type { installPreStepCoordinator } from '../pre-step-coordinator.ts'
@@ -25,7 +25,9 @@ import type { BridgeRuntime } from '../bridge-runtime.ts'
 async function coldWorkingDirectory(ctx: Context, id: Agent['id']) {
   try {
     using observation = await ctx.get('sessionQuery')?.observeSession(id)
-    const cwd = observation?.projections?.values.workingDirectory
+    const values = observation?.projections?.values
+    if (values?.workingDirectoryHost) return undefined
+    const cwd = values?.workingDirectory
     return cwd === null ? ctx.get('workingDirectory')?.defaultDirectory : cwd
   } catch (error) {
     if (isRecord(error) && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined
@@ -36,7 +38,7 @@ async function coldWorkingDirectory(ctx: Context, id: Agent['id']) {
 async function resolveInstructionScope(ctx: Context, sessionId: string | undefined) {
   const id = sessionId as Agent['id'] | undefined
   const agent = id === undefined ? undefined : ctx.get('agents')?.get(id)
-  const cwd = agent ? currentWorkingDirectory(ctx, agent.session)
+  const cwd = agent ? localWorkingDirectory(ctx, agent.session)
     : id === undefined ? undefined : await coldWorkingDirectory(ctx, id)
   const cards = detectAgentsFiles({ cwd })
   const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)

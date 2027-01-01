@@ -2,9 +2,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
-export function currentWorkingDirectory(ctx: Context | undefined, session: Agent['session'] | undefined): string | undefined {
-  if (session === undefined) return undefined
-  // Match the host's sandbox policy when workingDirectory is not installed.
-  const cwd = ctx?.get('workingDirectory')?.get(session) ?? session.header?.cwd
-  return cwd || undefined
+export function workingDirectory(ctx: Context | undefined, session: Agent['session'] | undefined) {
+  if (!session) return { cwd: undefined }
+  const service = ctx?.get('workingDirectory')
+  const remote = service?.host(session)
+  if (remote) return { cwd: remote.cwd, host: remote.id }
+  // DSH's sandbox policy also uses the header when the directory service isn't installed.
+  return { cwd: service ? service.get(session) : session.header?.cwd || undefined }
+}
+
+export function localWorkingDirectory(ctx: Context | undefined, session: Agent['session'] | undefined) {
+  const target = workingDirectory(ctx, session)
+  return target.host === undefined ? target.cwd : undefined
 }
