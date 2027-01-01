@@ -102,8 +102,9 @@ function chunkReader(terms: readonly string[]) {
 function synonymTerms(scope: RetrievalScope, query: string): { terms: string[]; content?: string } {
   if (!scope.synonymsFile) return { terms: [] }
   if (isPrivateModulePath(scope.synonymsFile)) throw new Error('近义表不能使用内部数据文件')
-  resolveModuleReadPath(scope.dir, scope.synonymsFile, ['assets', 'data'])
+  const file = resolveModuleReadPath(scope.dir, scope.synonymsFile, ['assets', 'data'])
   const content = readModuleFile(scope.dir, scope.synonymsFile).content
+  if (!content && !modulePathExists(file)) return { terms: [], content }
   if (Buffer.byteLength(content) > 65536) throw new Error('检索近义表超过64 KiB')
   let groups: unknown
   try { groups = JSON.parse(content) } catch { throw new Error('检索近义表必须为JSON词组数组') }
