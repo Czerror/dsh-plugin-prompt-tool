@@ -51,11 +51,11 @@ export function bindingForRoot(directory: string, current: Binding): Binding | u
     if (!modulePathExists(data)) return
     const privateFiles = readdirSync(data).filter(name => isPrivateModulePath('data/' + name))
     if (!privateFiles.length) return
-    // 首次追加未通过校验时可能只留下空目录。
+    // 空目录及维护生成的诊断快照不属于旧记录。
     if (privateFiles.length === 1 && privateFiles[0] === '.memory') {
       const root = join(data, '.memory')
       assertNoModuleLinks(root)
-      if (!readdirSync(root).length) return
+      if (readdirSync(root).every(name => name === 'overview.md' || /^\.overview-.*\.tmp$/.test(name))) return
     }
     throw new Error('模块身份已变化，请刷新')
   }
