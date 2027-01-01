@@ -23,7 +23,7 @@ function binding(block: string) {
     }
   }
   if (!name || name.replace(/\s+/g, ' ').trim().replaceAll('`', '\\`') !== match[1]) return undefined
-  return { name, block: SECTION + block, output: signature.slice(arrow) }
+  return { name, block: SECTION + block, signature }
 }
 
 function collectTypes(code: string, names: Set<string>) {
@@ -50,7 +50,7 @@ export function parseSdk(text: string) {
       aliases.set(name, declaration)
     }
   }
-  const declarations = new Map<string, { block: string; output: string }>()
+  const declarations = new Map<string, { block: string; signature: string }>()
   let previous = ''
   for (const block of blocks) {
     const entry = binding(block)
@@ -73,12 +73,12 @@ export function parseSdk(text: string) {
     let base = names.has('bash') ? plain : header
     const resident = new Set<string>()
     if (aliases.size) {
-      for (const [name, { output }] of declarations) if (!names.has(name)) collectTypes(output, resident)
+      for (const [name, { signature }] of declarations) if (!names.has(name)) collectTypes(signature, resident)
       const shared = typeDeclarations(resident)
       if (shared) base = base.slice(0, -FENCE_END.length) + '\n\n' + shared + FENCE_END
     }
     let changed = false
-    for (const [name, { block, output }] of declarations) {
+    for (const [name, { block, signature }] of declarations) {
       if (!names.has(name)) {
         base += block
         continue
@@ -88,7 +88,7 @@ export function parseSdk(text: string) {
       let intro = EXTENSION + (name === 'bash' ? example : '')
       if (aliases.size) {
         const refs = new Set<string>()
-        collectTypes(output, refs)
+        collectTypes(signature, refs)
         const local = typeDeclarations(refs, resident)
         if (local) intro += TYPE_FENCE + local + FENCE_END
       }

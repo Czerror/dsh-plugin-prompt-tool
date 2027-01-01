@@ -35,7 +35,9 @@ test('按实际工具名拆出独立声明和条件示例，保留常驻 SDK 原
   const extension = result.extensions.get(extra.name)
   assert.match(extension, /type SdkEntry = /)
   assert.match(extension, /type SdkResult = /)
-  const shared = { ...keep, output: entry }
+  const shared = { ...keep, output: entry, parameters: {
+    type: 'object', properties: { query: { type: 'string', description: 'Example: () => Promise<SdkResult>' } },
+  } }
   const split = sdk.partitionSdkDeclarations(renderToolsSdk([shared, extra]), new Set([extra.name]))
   assert.equal(split.base, renderToolsSdk([shared]))
   assert.doesNotMatch(split.extensions.get(extra.name), /type SdkEntry = /)
