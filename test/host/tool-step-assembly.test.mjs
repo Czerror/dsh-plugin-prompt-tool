@@ -364,7 +364,7 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostRoot, r
   await root.use(LocalSubprocessRuntime)
   await root.use(LocalSandboxProvider)
   await root.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot })
-  const officialFiber = await root.use(NodePtcRuntime, nodeConfig)
+  await root.use(NodePtcRuntime, nodeConfig)
   const officialInstance = root.get('ptcRuntime')[symbols.original] ?? root.get('ptcRuntime')
   const originalGet = root.reflect.get
   installPreStepCoordinator(root)
@@ -457,7 +457,6 @@ async function realPtcAssemblyHarness(t, { modules, nodeConfig = {}, hostRoot, r
 
   return {
     root,
-    officialFiber,
     officialInstance,
     originalGet,
     runtime,
@@ -503,9 +502,10 @@ for (const [label, hostRoot] of [['模块挂载根'], ['宿主 PTC', ptc], ['Nat
     } },
   })
   const calls = []
+  const output = { title: 'Result', oneOf: [{ type: 'string' }, { type: 'null' }] }
   const register = (name, description = name) => root.tools.register({
     name, description, parameters: { type: 'object', properties: {} },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    output: { schema: output, render: (_args, value) => [{ type: 'text', text: value }] },
     execute() { calls.push(name); return name },
   })
   for (const name of ['resident', 'blocked', 'extra_two', 'extra_three']) register(name)
@@ -546,6 +546,7 @@ for (const [label, hostRoot] of [['模块挂载根'], ['宿主 PTC', ptc], ['Nat
   }
   const base = first.find(declares('resident'))
   assert.ok(base && declares('unlock_tools')(base))
+  assert.equal(first.some(declares('blocked')), false)
   assert.equal(first.some(declares('extra_one')), false)
   const user = session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'inspect' }] }), { surfaceOp: 'append' })
   await request({ query: 'extra_one' })

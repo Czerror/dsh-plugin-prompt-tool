@@ -85,7 +85,8 @@ async function hookClient(context, refresh = () => {}) {
     context.after(() => ctx.fiber.dispose())
     await ctx.use(SlotRegistry)
     let update
-    const plugin = await ctx.use({ inject: ['slots'], apply(scope) { update = createHostHookReceiver(scope, refresh) } })
+    const plugin = ctx.use({ inject: ['slots'], apply(scope) { update = createHostHookReceiver(scope, refresh) } })
+    await plugin
     return { ctx, update, plugin }
   } finally { hook.deregister() }
 }

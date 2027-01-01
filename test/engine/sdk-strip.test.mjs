@@ -10,12 +10,15 @@ const bash = {
 }
 
 test('按实际工具名拆出独立声明和条件示例，保留常驻 SDK 原文', () => {
+  const entry = { title: 'Entry', oneOf: [{ type: 'integer' }, { type: 'null' }] }
   const extra = {
     name: 'a-"`转义  \n\\', description: 'Extra */\n说明',
     parameters: { type: 'object', properties: { items: {
       type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Literal }' } } },
     } } },
-    output: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'] },
+    output: { title: 'Result', oneOf: [
+      { type: 'object', properties: { value: entry }, required: ['value'] }, { type: 'null' },
+    ] },
   }
   const source = renderToolsSdk([keep, bash, extra])
   const result = sdk.partitionSdkDeclarations(source, new Set(['missing', bash.name, extra.name]))
@@ -29,6 +32,15 @@ test('按实际工具名拆出独立声明和条件示例，保留常驻 SDK 原
     assert.ok(extension.endsWith('Available ' + block))
   }
   assert.match(result.extensions.get('bash'), /tools\.bash\(/)
+  const extension = result.extensions.get(extra.name)
+  assert.match(extension, /type SdkEntry = /)
+  assert.match(extension, /type SdkResult = /)
+  const shared = { ...keep, output: entry, parameters: {
+    type: 'object', properties: { query: { type: 'string', description: 'Example: () => Promise<SdkResult>' } },
+  } }
+  const split = sdk.partitionSdkDeclarations(renderToolsSdk([shared, extra]), new Set([extra.name]))
+  assert.equal(split.base, renderToolsSdk([shared]))
+  assert.doesNotMatch(split.extensions.get(extra.name), /type SdkEntry = /)
 })
 
 test('解锁与回收使用相同的基础 SDK，未解锁时不保留 bash 条件示例', () => {

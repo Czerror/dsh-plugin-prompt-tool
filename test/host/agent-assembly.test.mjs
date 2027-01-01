@@ -118,7 +118,8 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   const state = () => runtime.capabilityStatus(notice).find(row => row.agentId === main.id && row.use === useSkills.use)?.state
   assert.equal(state(), 'waiting')
   assert.ok(root.tools.get('unlock_tools', main))
-  const service = await root.use(SkillRegistry)
+  const service = root.use(SkillRegistry)
+  await service
   root.skills.register({ name: 'search-probe', source: 'runtime', description: 'sample', content: 'sample' })
   await runtime.settled()
   assert.deepEqual(names(main), pair)
@@ -128,7 +129,8 @@ test('工具面只按声明提供技能搜索，技能面和其他旧格式保�
   await runtime.settled()
   assert.equal(state(), 'waiting')
   assert.deepEqual(names(main), [])
-  const restored = await root.use(SkillRegistry)
+  const restored = root.use(SkillRegistry)
+  await restored
   await runtime.settled()
   assert.equal(state(), 'mounted')
   enabled.push(allow)
@@ -240,7 +242,8 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   const { root, runtime, makeAgent } = await liveAssembly(t, () => enabled)
   const key = {}
   const preset = createScope(root, key)
-  const native = await preset.ctx.use(nativeRegistry)
+  const native = preset.ctx.use(nativeRegistry)
+  await native
   const main = await makeAgent('shared-presentation', 0, key)
   assert.deepEqual(enabled.map(id => runtime.capabilityStatus(id)[0]?.state), ['disabled', 'inherited'])
   const states = () => runtime.capabilityStatus('presentation-on').map(row => row.state)
@@ -248,7 +251,8 @@ test('关闭一个来源的呈现配置不影响其他来源，继承的工具�
   assert.throws(() => root.tools.getAll(main), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
   assert.deepEqual(states(), ['waiting'])
   await installPtcRuntime(root)
-  const ptc = await preset.ctx.use(ptcRegistry)
+  const ptc = preset.ctx.use(ptcRegistry)
+  await ptc
   const child = await makeAgent('shared-presentation-child', 1, key)
   assert.ok(root.tools.get('run_code', child))
   assert.equal(root.tools.get('run_code', main), root.tools.get('run_code', child))
@@ -272,7 +276,8 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
     assert.equal(runtime.moduleGenerations(id)[0].generation !== undefined, state === 'mounted')
     assert.deepEqual(runtime.capabilityStatus(id).map(row => row.state), [state, state])
   }
-  const native = await agent.ctx.use(nativeRegistry)
+  const native = agent.ctx.use(nativeRegistry)
+  await native
   const tool = root.tools.get('simple', agent)
   assert.ok(tool)
   check('mounted')
@@ -280,7 +285,8 @@ test('工具根撤回时普通自定义工具与插件工具暂停生效，重�
   assert.throws(() => root.tools.getAll(agent), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
   check('waiting')
   await installPtcRuntime(root)
-  const ptc = await agent.ctx.use(ptcRegistry)
+  const ptc = agent.ctx.use(ptcRegistry)
+  await ptc
   check('mounted')
   await ptc.dispose()
   check('waiting')
@@ -415,7 +421,8 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
     for (const name of ['alias', 'relay']) assert.equal(prompt.tools.some(tool => tool.name === name), state === 'mounted')
   }
   await check('waiting')
-  const target = await root.use(await official('tool-todo'), { allowParallelInProgress: false })
+  const target = root.use(await official('tool-todo'), { allowParallelInProgress: false })
+  await target
   await check('mounted')
   const lift = agent.ctx.get('tools').restrict({ deny: ['todo_write'] })
   await check('waiting')
@@ -425,7 +432,8 @@ test('级联委派随目标出现、受限与撤回更新状态，无法核对 P
   assert.ok(root.tools.get('run_code', opaque))
   const ptcStates = () => runtime.capabilityStatus(id).filter(row => row.agentId === opaque.id && row.use === 'plugin.custom-tools').map(row => row.state)
   assert.deepEqual(ptcStates(), ['unavailable', 'unavailable'])
-  const published = await opaque.ctx.use(ptcRegistry)
+  const published = opaque.ctx.use(ptcRegistry)
+  await published
   assert.deepEqual(ptcStates(), ['mounted', 'mounted'])
   await target.dispose()
   await check('waiting')
@@ -439,7 +447,8 @@ test('尚未激活的官方委派工具撤回后仍可补挂，提供者晚到�
   installFixture(id, { id, capabilities: [{ use: 'official.subagent' }] })
   const { root, runtime, makeAgent } = await liveAssembly(t, () => [id])
   for (const name of ['fs-local', 'working-directory', 'subagent']) await root.use((await official(name)).default)
-  const preset = await root.use(await official('tool-subagent'), { provider: 'spawn' })
+  const preset = root.use(await official('tool-subagent'), { provider: 'spawn' })
+  await preset
   const agent = await makeAgent('delegate')
   assert.equal(runtime.capabilityStatus(id)[0]?.state, 'waiting')
   await preset.dispose()
@@ -1084,7 +1093,8 @@ test('部署人设 Volatile 热更新立即反映在继承人设的装配结果�
   const root = new Context()
   await root.use(MemorySessionDataService)
   await root.use(SessionProjections)
-  const promptFiber = await root.use(SystemPrompt, { personaPrefix: 'ROOT-INITIAL', includeHarnessIdentity: false })
+  const promptFiber = root.use(SystemPrompt, { personaPrefix: 'ROOT-INITIAL', includeHarnessIdentity: false })
+  await promptFiber
   await root.use(ToolRuntime)
   await root.use(nativeRegistry)
   root.provide('llm', {})
