@@ -115,8 +115,8 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
   if (action.kind === 'host-control') return hostCapabilityLabel(t, action.capability)
   if (isRuntimeEvent(action.kind) && typeof action.text === 'string') return textLead(action.text)
-  if ((action.kind === 'auxiliary-dispatch' || action.kind === 'auxiliary-prompt') && typeof action.task === 'string') {
-    return action.task === 'memory-organize' ? triggerOptionLabel(t, action.task) : action.task
+  if (action.kind === 'auxiliary-dispatch' && typeof action.task === 'string') {
+    return action.task === 'memory-organize' ? triggerOptionLabel(t, action.task) : action.task || t('variables.title')
   }
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')

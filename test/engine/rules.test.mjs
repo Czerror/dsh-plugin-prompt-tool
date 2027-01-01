@@ -17,7 +17,7 @@ import { compileWhen } from '../../src/engine/conditions/index.ts'
 import { selectContextActivation } from '../../src/engine/context-activation.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
-import { auxiliaryPrompt, auxiliaryDispatches } from '../../src/engine/auxiliary-dispatch.ts'
+import { auxiliaryDispatches } from '../../src/engine/auxiliary-dispatch.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -982,44 +982,42 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
   ], '停用模块不读取变量，启用模块使用 adapter 的当前快照')
 })
 
-test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派遣', t => {
+test('辅助派遣按时机匹配，使用命中动作的正文，撤回时中止旧派遣', t => {
   const agent = actor(), runtime = createRuleRuntime(harness().ctx, { agent })
   t.after(() => runtime.dispose())
-  const action = { id: 'send', kind: 'auxiliary-dispatch', task: 'review', inputVariable: 'brief', outputVariable: 'result' }
+  const action = { id: 'send', kind: 'auxiliary-dispatch', task: 'review', text: 'check', inputVariable: 'brief', outputVariable: 'result' }
   const compile = (...then) => compileRules([{ id: 'task', then }])
-  const organize = { id: 'organize', kind: 'auxiliary-dispatch', task: 'memory-organize' }
+  const organize = { id: 'organize', kind: 'auxiliary-dispatch', task: 'memory-organize', text: 'summarize' }
   runtime.replace([{ moduleId: 'a', rules: compileRules([
     { id: 'late', then: [{ ...action, task: 'last', channelOrder: 30 }, { ...organize, channelOrder: 30, assistedInputTarget: 300 }] },
     { id: 'early', then: [{ ...action, task: 'first', channelOrder: 10 }] },
-    { id: 'middle', then: [{ ...organize, channelOrder: 20, assistedInputTarget: 200 }] },
+    { id: 'middle', then: [{ ...organize, text: 'first prompt', channelOrder: 20, assistedInputTarget: 200 }] },
   ]) }])
   const ordered = auxiliaryDispatches([agent], ['a'], 'turn-end')
   assert.deepEqual(ordered.map(item => item.task), ['first', 'memory-organize', 'last'])
-  assert.equal(ordered[1].inputTarget, 200)
-  for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }, { waterfallPosition: 'outermost' }]) {
+  assert.deepEqual([ordered[1].inputTarget, ordered[1].text], [200, 'first prompt'])
+  for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: 'manual' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }, { waterfallPosition: 'outermost' }]) {
     assert.throws(() => compile({ ...action, ...invalid }))
   }
-  const prompt = { id: 'body', kind: 'auxiliary-prompt', task: 'review', text: 'check' }
-  runtime.replace([{ moduleId: 'a', rules: compile(action, prompt, { ...action, id: 'timer', task: 'translate', trigger: 'interval' }) }])
+  assert.throws(() => compile({ ...organize, trigger: 'interval' }))
+  runtime.replace([{ moduleId: 'a', rules: compile(action, { ...organize, trigger: 'manual' }, { ...action, id: 'timer', text: 'translate', trigger: 'interval' }) }])
   const tasks = auxiliaryDispatches([agent], ['a'], 'turn-end')
-  assert.deepEqual(tasks.map(item => item.task), ['review'])
-  assert.deepEqual(auxiliaryDispatches([agent], ['a'], 'interval').map(item => item.task), ['translate'])
-  const body = auxiliaryPrompt(agent, 'a', 'review')
-  assert.equal(body.text, prompt.text)
-  runtime.replace([{ moduleId: 'a', rules: compile(prompt, { ...prompt, id: 'duplicate' }) }])
-  assert.ok(tasks[0].signal.aborted && body.signal.aborted)
-  assert.throws(() => auxiliaryPrompt(agent, 'a', 'review'))
+  assert.deepEqual(tasks.map(item => item.text), ['check'])
+  const periodic = auxiliaryDispatches([agent], ['a'], 'interval')
+  assert.deepEqual(periodic.map(item => item.text), ['translate'])
+  runtime.replace([])
+  assert.ok(tasks[0].signal.aborted && periodic[0].signal.aborted)
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', async () => {
-  assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown' }] }]))
+  assert.throws(() => compileRules([{ id: 'send', then: [{ id: 'task', kind: 'auxiliary-dispatch', task: 'unknown', text: 'test' }] }]))
   const dispatch = assistedInputTarget => compileRules([{ id: 'send', then: [
-    { id: 'task', kind: 'auxiliary-dispatch', task: 'memory-organize', assistedInputTarget },
+    { id: 'task', kind: 'auxiliary-dispatch', task: 'memory-organize', text: 'test', assistedInputTarget },
   ] }])
   assert.doesNotThrow(() => dispatch(32768))
   for (const invalid of [0, 32769, 1.5, '4096', null]) assert.throws(() => dispatch(invalid), /assistedInputTarget/)
   for (const text of [undefined, '  ', 1]) assert.throws(() => compileRules([{ id: 'prompt', then: [
-    { id: 'body', kind: 'auxiliary-prompt', task: 'memory-organize', text },
+    { id: 'body', kind: 'auxiliary-dispatch', task: 'memory-organize', text },
   ] }]))
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },

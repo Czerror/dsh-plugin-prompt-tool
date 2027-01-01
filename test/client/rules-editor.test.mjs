@@ -153,10 +153,10 @@ test('单条保存沿用编辑快照，重读校准其他正文，发布重试�
   })
   const all = ['admitting', 'autoReview'].map(kind => agent.predicates.find(item => item.kind === kind).example)
   events.push({ id: 'external', kind: 'inject-text', config: { layer: 'subagent-end', params: { action: 'inject-main-external' }, text: 'event' } })
-  const prompt = agent.additions.find(item => item.kind === 'auxiliary-prompt')
   const dispatch = agent.additions.find(item => item.kind === 'auxiliary-dispatch')
-  events.push({ ...actionDraft(prompt, 'prompt', {}, agent), task: 'review', text: 'first\n  second\n' },
-    { ...actionDraft(dispatch, 'send', {}, agent), task: 'review', trigger: 'interval', inputVariable: 'brief', outputVariable: 'result' })
+  const sendTask = actionDraft(dispatch, 'send', {}, agent)
+  assert.equal(sendTask.text, '')
+  events.push({ ...sendTask, task: 'review', text: 'first\n  second\n', trigger: 'interval', inputVariable: 'brief', outputVariable: 'result' })
   assert.equal(ruleExecutionPoint(events.at(-1), {}, agent).phase, 'interval')
   editor.add({ id: 'hooks', enabled: false, executionScope: 'process', then: controls })
   editor.add({ id: 'events', enabled: false, if: { all }, then: events })

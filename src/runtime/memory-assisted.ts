@@ -14,7 +14,7 @@ import { revisionOf } from '../host/module-write.ts'
 import { readLedgerIndex } from '../host/memory-ledger.ts'
 import { identity as moduleIdentity } from '../host/memory-root.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
-import { auxiliaryPrompt, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
+import { manualOrganization, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
 import { maintenanceConfig } from './memory-maintenance.ts'
 import { rootSession } from './memory-knowledge.ts'
 import { tryRunMaintenance, waitForAgentIdle } from './agent-idle.ts'
@@ -266,12 +266,11 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     if (!snapshot.variablesEnabled || !Object.hasOwn(snapshot.variables, inputVariable)) return
     const text = snapshot.variables[inputVariable]
     if (!text?.trim()) return
-    const prompt = auxiliaryPrompt(agent, id, task)
     const limits = limitsOf(directory, agent, dispatch.inputTarget)
-    const inputTokens = estimate(prompt.text + text)
+    const inputTokens = estimate(dispatch.text + text)
     const identity = moduleIdentity(directory)
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, ctx.fiber.signal, prompt.signal, dispatch.signal, boundary])
+    const signal = AbortSignal.any([controller.signal, ctx.fiber.signal, dispatch.signal, boundary])
     const job: AssistedJob = {
       id: randomUUID(), key: JSON.stringify([directory, agent.session.id, task, 'variable']), task, moduleId: id,
       rootSessionId: rootSession(ctx, agent).id, sessionId: agent.session.id, controller,
@@ -280,8 +279,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const valid = () => {
       signal.throwIfAborted()
       if (!active || source(id, agent) !== directory || moduleIdentity(directory) !== identity
-        || !dispatch.matches()
-        || auxiliaryPrompt(agent, id, task).signal !== prompt.signal) throw new Error('辅助任务条件已变化')
+        || !dispatch.matches()) throw new Error('辅助任务条件已变化')
     }
     await start(agent, job, async () => {
       const started = performance.now()
@@ -309,7 +307,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         failure = '辅助模型调用失败。'
         job.tokens = inputTokens + limits.outputTokens
         job.estimated = true
-        const result = await generate(call, job, prompt.text, text, limits, signal, () => {
+        const result = await generate(call, job, dispatch.text, text, limits, signal, () => {
           timedOut = true
           controller.abort(new Error('辅助任务超时'))
         })
@@ -352,7 +350,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       return view
     } catch { return { state: 'unavailable', reason: '辅助整理状态暂不可用。' } }
   }
-  const request = async (id: string, agent: Agent, mode?: 'full' | { messageId: string; signal: AbortSignal; inputTarget?: number }): Promise<Record<string, unknown>> => {
+  const request = async (id: string, agent: Agent, mode?: 'full' | { messageId: string; signal: AbortSignal; text: string; inputTarget?: number }): Promise<Record<string, unknown>> => {
     const dispatch = mode === 'full' ? undefined : mode
     const lifetime = ctx.fiber.signal
     lifetime.throwIfAborted()
@@ -364,9 +362,9 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     if (busy) return busy.key === key ? status(id, agent) : { state: 'deferred', reason: '该模块正在其他会话整理。' }
     if (dispatch && (dispatch.signal.aborted || messageId !== dispatch.messageId
       || owner.assisted.read(key).attempts.some(row => row.message === dispatch.messageId))) return status(id, agent)
-    const prompt = auxiliaryPrompt(agent, id, MEMORY_ORGANIZE_TASK)
+    const prompt = dispatch ?? manualOrganization(agent, id)
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, lifetime, prompt.signal, ...(dispatch ? [dispatch.signal] : [])])
+    const signal = AbortSignal.any([controller.signal, lifetime, prompt.signal])
     const full = mode === 'full' ? {
       remaining: reviewOrder(directory), previousPublications: initial.access.publicationCount ?? 0,
     } : undefined
@@ -506,8 +504,8 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         }
         setState('generating')
         verifyRevision()
-        failure = '辅助模型提示词规则已变化，未发送本批材料。'
-        if (auxiliaryPrompt(agent, id, MEMORY_ORGANIZE_TASK).signal !== prompt.signal) { abort(failure); return }
+        failure = '手动整理动作已变化，未发送本批材料。'
+        if (!dispatch && manualOrganization(agent, id).signal !== prompt.signal) { abort(failure); return }
         failure = '辅助模型调用未完成，原因未知。'
         started = performance.now()
         const generated = await generate(call, job, prompt.text, text, jobLimits, signal, () => {

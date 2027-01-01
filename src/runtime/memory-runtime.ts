@@ -155,7 +155,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
           const dir = source(id, agent)
           if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
           await assisted.request(id, agent, {
-            messageId, signal: AbortSignal.any([signal, task.signal]), inputTarget: task.inputTarget,
+            messageId, signal: AbortSignal.any([signal, task.signal]), text: task.text, inputTarget: task.inputTarget,
           })
         }
       } catch (error) {

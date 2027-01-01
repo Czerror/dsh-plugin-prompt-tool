@@ -784,20 +784,20 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const assistedItem = () => assistedItems().find(item => item.state !== 'backlog')
   const waitFor = (check, options) => t.waitFor(check, { interval: 5, ...options })
   const assistedStates = new Set()
-  const prompts = createRuleRuntime(agent.ctx, { agent })
-  t.after(() => prompts.dispose())
-  const promptRule = (text, id = 'prompt') => ({ id, then: [{ id: 'body', kind: 'auxiliary-prompt', task: 'memory-organize', text }] })
+  const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
+  t.after(() => dispatch.dispose())
+  const manualRule = (text, id = 'manual') => ({ id, then: [{ id: 'organize', kind: 'auxiliary-dispatch', task: 'memory-organize', trigger: 'manual', text }] })
   const manualText = 'fixture-only system\n{{literal}}'
-  const setPrompts = (...rules) => prompts.replace([
-    { moduleId: 'other', rules: compileRules([promptRule('other prompt')]) },
-    { moduleId: 'alice', rules: compileRules(rules) },
+  const setDispatches = (...rules) => dispatch.replace([
+    { moduleId: 'other', rules: compileRules([manualRule('other prompt')]) },
+    { moduleId: 'alice', rules: compileRules(rules, { moduleId: 'alice' }) },
   ])
-  setPrompts({ ...promptRule(manualText), enabled: false })
+  setDispatches({ ...manualRule(manualText), enabled: false })
   assert.equal((await assistTool('assist')).isError, true, '停用时不能借用其他模块的提示词')
-  setPrompts(promptRule(manualText), promptRule('conflicting', 'duplicate'))
+  setDispatches(manualRule(manualText), manualRule('conflicting', 'duplicate'))
   assert.equal((await assistTool('assist')).isError, true, '正文冲突不能由挂载顺序决定')
   assert.equal(auxiliary.length, 0)
-  setPrompts(promptRule(manualText))
+  setDispatches(manualRule(manualText))
   let sawBacklog = false
   t.after(activities.subscribe(agent.session.id, event => {
     for (const item of event.items) if (item.producerId === 'memory-assisted') assistedStates.add(item.status)
@@ -975,7 +975,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(childResult.value.reference.rootMessageId, rootInput.data.id)
   const childRules = createRuleRuntime(child.ctx, { agent: child })
   t.after(() => childRules.dispose())
-  childRules.replace([{ moduleId: 'alice', rules: compileRules([promptRule(manualText)]) }])
+  childRules.replace([{ moduleId: 'alice', rules: compileRules([manualRule(manualText)]) }])
   const childAssist = await runLookup({ action: 'assist' }, 'write_data', child)
   assert.equal(childAssist.isError, false, JSON.stringify(childAssist))
   await waitFor(async () => assert.equal((await lookup({ action: 'status' }, 'read_data', child)).assistedConsolidation.state, 'deferred'), { timeout: 5000 })
@@ -1203,21 +1203,19 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   sawBacklog = false
   const automaticBaseline = auxiliary.length
   const automaticText = 'updated fixture prompt'
-  setPrompts(promptRule(automaticText))
   const autoDefinition = loadModuleDefinition(dir)
   commitModuleDefinition(autoDefinition, autoDefinition.text + smallBatch)
   await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
-  const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
-  const dispatchRule = options => [{ moduleId: 'alice', rules: compileRules([{
+  const dispatchRule = options => ({
     id: 'organize-backlog',
     if: { all: [
       { scope: { audience: 'main', modelScope: 'pro' } },
       { activity: { activityId: 'memory-overview', state: 'pending', op: 'gte', value: '3' } },
       { variable: { scope: 'session', key: 'organize', value: 'yes' } },
     ] },
-    then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', ...options }],
-  }], { moduleId: 'alice' }) }]
-  dispatch.replace(dispatchRule())
+    then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', text: automaticText, ...options }],
+  })
+  setDispatches(dispatchRule())
   const pausedEntry = await autoTurn(99, true)
   const pausedPage = await pending({ limit: 1 })
   assert.equal(pausedPage.total, after.total + 1, '暂停仍可读取积压')
@@ -1233,7 +1231,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await owner.dispose()
   owner = await openMemoryKnowledge(facility)
   assert.equal(owner.status(dir).continuity.enabled, false, '重新挂载不改变暂停选择')
-  dispatch.replace([])
+  setDispatches()
   await manage({ action: 'enable' })
   await send('RESUMED MATERIAL')
   const beforeDispatch = assistedItem()?.id
@@ -1243,7 +1241,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'older material' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
   const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'write_data', otherProject.agent)).reference.entryId
-  dispatch.replace(dispatchRule())
+  setDispatches(dispatchRule())
   const batch = [unavailableEntry, await autoTurn(101)]
   assert.equal(assistedItem()?.id, beforeDispatch, '积压不足三条时不自动派遣')
   batch.push(await autoTurn(102))
@@ -1260,7 +1258,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   commitModuleDefinition(loadModuleDefinition(dir), autoDefinition.text)
   const { readModuleFacts } = await import('../../src/host/module-params.ts')
   assert.deepEqual(readModuleFacts(dir).effectiveModules, ['module-data'], '仅启用数据能力时仍可由规则自动派遣')
-  dispatch.replace(dispatchRule({ assistedInputTarget: 1 }))
+  setDispatches(dispatchRule({ assistedInputTarget: 1 }))
   const beforeDrain = auxiliary.length
   const recovered = [await autoTurn(103), await autoTurn(105), await autoTurn(106)]
   await waitFor(() => assert.equal(overview(agent.session.id).value, '0'), { timeout: 5000 })
@@ -1295,14 +1293,14 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual(history.entries.map(row => row.id), manual.slice(1))
   assert.equal((await pending()).total, 0)
 
-  dispatch.replace(dispatchRule())
+  setDispatches(dispatchRule())
   const beforeInherited = auxiliary.length
   const inherited = [await autoTurn(107), await autoTurn(108), await autoTurn(109)]
   await waitFor(() => assert.equal(overview(agent.session.id).value, '0'), { timeout: 5000 })
   await waitForAssist('published')
   assert.deepEqual(batchRefs(beforeInherited), [inherited], '清空动作输入目标后自动整理恢复模块默认值')
 
-  dispatch.replace(dispatchRule({ assistedInputTarget: 1 }))
+  setDispatches(dispatchRule({ assistedInputTarget: 1 }))
   const beforeYield = auxiliary.length
   holdAt = beforeYield + 2
   const interrupted = [await autoTurn(110), await autoTurn(111), await autoTurn(112)]
@@ -1336,7 +1334,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     assert.equal(backlogItem()?.status, 'attention')
     assert.equal(assisted.budget.notified, true)
     await publish(retryBatch, '手动清理中断和失败的批次')
-  } finally { failRoute(); dispatch.dispose() }
+  } finally { failRoute() }
   await send('invalid batch number')
   for (const text of ['短暂材料一', '短暂材料二']) await lookup({ action: 'append', type: 'fact', text }, 'write_data')
   const beforeInvalid = await pending()
@@ -1353,6 +1351,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal((await assistTool('assist')).isError, false)
   await waitForAssist('published')
   assert.deepEqual([assisted.processed, assisted.remaining], [2, 0])
+  assert.equal(auxiliary.at(-1).system, automaticText, '不足自动触发阈值时仍可手动使用同一动作的提示词')
   assert.equal((await lookup({ action: 'recall', query: '短暂材料' })).total, 0)
   assert.equal(owner.publications(dir).length, summaryCount, '整批遗忘不生成摘要')
   const reviewAll = async text => {
@@ -1403,12 +1402,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   try {
     assert.equal((await assistTool('assist')).isError, false)
     await waitFor(() => assert.equal(auxiliary.length, afterAutomatic + 2))
-    setPrompts(promptRule('replacement'))
-    assert.ok(auxiliary.at(-1).signal.aborted, '提示规则被替换时在途请求立即取消')
+    setDispatches(manualRule('replacement'))
+    assert.ok(auxiliary.at(-1).signal.aborted, '派遣规则被替换时在途请求立即取消')
     await waitForAssist('cancelled')
   } finally { heldAuxiliary = false }
   await send('conflict on generating')
-  setPrompts(promptRule(manualText), { ...promptRule('conflicting', 'duplicate'), if: { activity: { activityId: 'memory-assisted', state: 'generating' } } })
+  setDispatches(manualRule(manualText), { ...manualRule('conflicting', 'duplicate'), if: { activity: { activityId: 'memory-assisted', state: 'generating' } } })
   const beforeConflict = auxiliary.length
   assert.equal((await assistTool('assist')).isError, false)
   await waitForAssist('failed')
@@ -1416,11 +1415,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await root.subagents.drainDescendants([agent])
   const task = 'review-note', inputVariable = 'review.source', outputVariable = 'review.result'
   const taskText = 'Check this note only.'
-  const configureTask = trigger => setPrompts(
-    { id: 'missing-prompt', then: [{ id: 'skip', kind: 'auxiliary-dispatch', trigger, task: 'missing', inputVariable, outputVariable }] },
-    { id: 'note-prompt', then: [{ id: 'prompt', kind: 'auxiliary-prompt', task, text: taskText }] },
-    { id: 'note-run', then: [{ id: 'process', kind: 'auxiliary-dispatch', trigger, task, inputVariable, outputVariable }] },
-  )
+  const reviewAction = { id: 'process', kind: 'auxiliary-dispatch', task, text: taskText, inputVariable, outputVariable }
+  const noteRule = { id: 'note-run', then: [reviewAction] }
   const moduleVars = () => lookup({ resource: 'variable', scope: 'module', action: 'list' })
   const setVariable = async (key, value) => lookup({
     resource: 'variable', scope: 'module', action: 'set', key, value, expectedRevisions: (await moduleVars()).revisions,
@@ -1430,7 +1426,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await setVariable('unrelated', 'EXCLUDED')
   await setVariable(inputVariable, '  ')
   await setVariable(outputVariable, 'unchanged')
-  configureTask('turn-end')
+  setDispatches({ id: 'too-large', then: [{ ...reviewAction, task: 'limited', assistedInputTarget: 1 }] }, noteRule)
   await send('empty input')
   assert.equal(taskRequests().length, 0)
   assert.equal(await output(), 'unchanged')
@@ -1439,8 +1435,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await manage({ action: 'disable' })
   await send('run review')
   await waitFor(async () => assert.equal(await output(), 'fixture response'))
-  assert.equal(taskRequests().length, 1, '记录暂停和另一个任务缺失提示词不影响独立变量任务')
+  assert.equal(taskRequests().length, 1, '记录暂停和另一个任务超出输入目标不影响独立变量任务')
   await manage({ action: 'enable' })
+  setDispatches(noteRule)
   const [review] = taskRequests()
   assert.equal(review.system, taskText)
   assert.deepEqual(review.tools, [])
@@ -1465,7 +1462,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await waitFor(() => assert.ok(assistedItems().some(item => !beforeEmpty.has(item.id) && item.status === 'failed')))
     assert.equal(await output(), 'newer edit', '空结果不覆盖变量')
   } finally { stopEmpty() }
-  configureTask('interval')
+  const periodic = { ...reviewAction, trigger: 'interval' }
+  setDispatches({ id: 'periodic', then: [periodic] })
   const releasePeriodic = maintenance.mount(agent.ctx, maintenanceConfig, writer)
   try {
     await maintenance.tick('alice', agent)
@@ -1492,14 +1490,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
 
   const other = otherProject.agent
   other.model.select({ provider: 'fixture', model: 'flash' })
-  const periodic = { id: 'run', kind: 'auxiliary-dispatch', trigger: 'interval', task, inputVariable, outputVariable }
   const periodicRules = [
-    { id: 'prompt', then: [{ id: 'body', kind: 'auxiliary-prompt', task, text: taskText }] },
-    { id: 'pro', if: { scope: { modelScope: 'pro' } }, then: [{ ...periodic, channelOrder: 20 }] },
-    { id: 'flash', if: { scope: { modelScope: 'flash' } }, then: [{ ...periodic, channelOrder: 10 }] },
+    { id: 'pro', if: { scope: { modelScope: 'pro' } }, then: [{ ...periodic, text: 'pro review', channelOrder: 20 }] },
+    { id: 'flash', if: { scope: { modelScope: 'flash' } }, then: [{ ...periodic, text: 'flash review', channelOrder: 10 }] },
     { id: 'both', then: [{ ...periodic, channelOrder: 30 }] },
   ]
-  setPrompts(...periodicRules)
+  setDispatches(...periodicRules)
   otherRules.replace([{ moduleId: 'alice', rules: compileRules(periodicRules) }])
   const wake = { ...maintenanceConfig, wake: true }
   const beforeWake = primaryRequests.length
@@ -1512,6 +1508,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await Promise.all([agent.whenIdle(), other.whenIdle()])
     const runs = taskRequests().slice(start)
     assert.equal(runs.length, 3, '同名任务按独立动作各执行一次，跨会话命中不重复')
+    assert.deepEqual(runs.map(row => row.system), ['flash review', 'pro review', taskText])
     assert.deepEqual(runs.slice(0, 2).map(row => row.sessionId), [other.session.id, agent.session.id])
     assert.equal(primaryRequests.length, beforeWake, '多会话下不向任意成员发送心跳')
   } finally { releaseSecond(); releaseFirst(); otherRules.replace([]) }
@@ -1523,14 +1520,10 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await lookup({ ...bobVariable, action: 'set', key: inputVariable, value: input,
     expectedRevisions: (await lookup({ ...bobVariable, action: 'list' })).revisions }, 'write_data')
   const mixed = (moduleId, order) => ({ moduleId, rules: compileRules([
-    promptRule(moduleId + ' organize'),
-    { id: 'review', then: [
-      { id: 'prompt', kind: 'auxiliary-prompt', task, text: moduleId + ' review' },
-      { id: 'process', kind: 'auxiliary-dispatch', task, inputVariable, outputVariable, channelOrder: order + 20 },
-    ] },
-    { id: 'organize', then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', channelOrder: order }] },
+    { id: 'review', then: [{ ...reviewAction, text: moduleId + ' review', channelOrder: order + 20 }] },
+    { id: 'organize', then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', text: moduleId + ' organize', channelOrder: order }] },
   ]) })
-  prompts.replace([mixed('alice', 20), mixed('bob', 10)])
+  dispatch.replace([mixed('alice', 20), mixed('bob', 10)])
   await send('mixed dispatch')
   await waitFor(async () => assert.equal(await output(), 'fixture response'))
   assert.deepEqual(auxiliary.slice(mixedStart).map(request => request.system), ['bob organize', 'alice organize', 'bob review', 'alice review'])
@@ -1546,7 +1539,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   } finally { taskGate.resolve(); taskGate = undefined }
   await waitFor(() => assert.ok(assistedItems().some(item => item.navigate.moduleId === 'bob' && item.status === 'canceled')))
   assert.equal(auxiliary.length, queuedStart + 1, '新输入阻止排队的其他模块继续派遣')
-  setPrompts()
+  setDispatches()
   deliveryService.detached('bob', agent)
   mounted.pop()
   deliveryService.detached('alice', agent)
