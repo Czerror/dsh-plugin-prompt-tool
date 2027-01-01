@@ -1,5 +1,5 @@
 import { Children, useState, type ReactNode } from 'react'
-import { isEventInjection, isRuntimeEvent, MAX_ASSISTED_INPUT_TARGET, memoryFill, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
+import { isEventInjection, isRuntimeEvent, MAX_ASSISTED_INPUT_TARGET, type RuleCondition, type RuleEditorMeta } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import { ActivityConditionFields } from './ActivityFields.tsx'
 import { conditionFields, injectionStrategies } from '../../data/rule-execution-point.ts'
@@ -67,6 +67,13 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
   const endActions = injectionConfig && (props.value.layer ?? props.defaults?.layer) === 'subagent-end'
     ? props.engineMeta?.layerContracts['subagent-end']?.params.action?.values : undefined
   const event = isRuntimeEvent(props.value.kind)
+  const auxiliary = props.value.kind === 'auxiliary-prompt' || props.value.kind === 'auxiliary-dispatch'
+  const auxiliaryError = (action: Record<string, unknown>, key: string): string | undefined => {
+    const value = action[key]
+    if (key === 'text') return typeof value === 'string' && value.trim() ? undefined : t('triggers.hint.requiredPrompt')
+    if (key !== 'task' && action.task === 'memory-organize') return undefined
+    return typeof value === 'string' && value && value === value.trim() ? undefined : t('triggers.hint.requiredName')
+  }
   const fields = { ...(event ? { text: '', maxPerTurn: undefined } : props.defaults), ...props.value }
   if (endActions) fields.params ??= {}
   const values = Object.entries(fields).filter(([key]) => !props.omit?.includes(key))
@@ -91,6 +98,20 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const patch = (next: unknown): void => {
       const updated = { ...props.value }
       if (next === undefined) delete updated[key]; else updated[key] = next
+      if (props.value.kind === 'auxiliary-dispatch' && key === 'task' && next === 'memory-organize') {
+        delete updated.trigger
+        delete updated.inputVariable
+        delete updated.outputVariable
+      }
+      if (auxiliary) {
+        const required = updated.kind === 'auxiliary-prompt' ? ['task', 'text'] : ['task', 'inputVariable', 'outputVariable']
+        for (const name of required) {
+          const path = props.fieldKey + ':' + name
+          const error = auxiliaryError(updated, name)
+          if (error) props.fields.set(path, { source: '', text: String(updated[name] ?? ''), error })
+          else props.fields.delete(path)
+        }
+      }
       if (key === 'op' && props.fieldKey.endsWith(':variable')) {
         cleared(props.fields, props.fieldKey + ':value')
         if (next === 'present' || next === 'absent') delete updated.value
@@ -128,12 +149,11 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
         : key === 'mergeMode' ? MERGE_MODE_LABEL_KEYS : key === 'dedupe' ? DEDUPE_LABEL_KEYS : key === 'promotion' ? PROMOTION_LABEL_KEYS
           : key === 'configKind' ? SLOT_KIND_LABEL_KEYS : key === 'role' ? ROLE_LABEL_KEYS : key === 'fill' ? FILL_LABEL_KEYS : AUDIENCE_LABEL_KEYS
     if (enums !== undefined && typeof value === 'string') {
-      const current = key === 'fill' ? memoryFill(value) : value
-      const options = [...new Set([...enums, current])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))
+      const options = [...new Set([...enums, value])].map(item => ({ value: item, label: translateLabel(t, labels, item) }))
       return <FormField key={key} className={row} label={label}
         hint={key === 'audience' ? t('form.audience.hint') : undefined} hintMode="tooltip">
         {injectionConfig && options.length === 1 ? <output>{options[0]!.label}</output>
-          : <MenuSelect compact ariaLabel={label} className={css.control} value={current} disabled={props.disabled}
+          : <MenuSelect compact ariaLabel={label} className={css.control} value={value} disabled={props.disabled}
             options={options} onChange={next => patch(key === 'audience' && next === '' ? undefined : next)} />}
       </FormField>
     }
@@ -173,7 +193,7 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     if (typeof value === 'number' || optionalNumber) {
       const retained = props.fields.get(fieldKey)
       const draft = retained && (retained.error || retained.text !== retained.source || retained.text === String(value ?? '') || typeof value === 'number' && Number(retained.text) === value) ? retained : undefined
-      const targetHint = inputTarget ? t('triggers.hint.assistedInputTarget', { max: MAX_ASSISTED_INPUT_TARGET }) : undefined
+      const targetHint = inputTarget ? t(props.value.task === 'memory-organize' ? 'triggers.hint.assistedInputTarget' : 'triggers.hint.taskInputTarget', { max: MAX_ASSISTED_INPUT_TARGET }) : undefined
       const hint = turnLimit && isEventInjection(props.value.kind) ? t('triggers.hint.injectLimit')
         : readLimitField ? t(key === 'maxLineLength' ? 'triggers.hint.readMaxLineLength' : key === 'maxBytes' ? 'triggers.hint.readMaxBytes' : 'triggers.hint.readLimit') : targetHint
       return <FormField key={key} className={row} label={label} hint={inputTarget && draft?.error ? undefined : hint} hintMode={readLimitField ? 'tooltip' : undefined} error={draft?.error}>
@@ -197,11 +217,11 @@ export function RuleParameterFields(props: FieldContext & { value: Record<string
     const text = String(value ?? '')
     const edit = (next: string): void => patch(requestField && ['provider', 'model', 'reasoningEffort'].includes(key) && next === '' ? undefined : next)
     if (injectionConfig && key === 'text') return <InjectionText key={key} t={t} text={text} readOnly={props.disabled} onChange={edit} />
-    const requiredText = props.value.kind === 'auxiliary-prompt' ? 'triggers.hint.requiredPrompt'
-      : event ? 'triggers.hint.requiredText' : undefined
+    const taskField = auxiliary && (key === 'task' || key === 'inputVariable' || key === 'outputVariable')
     return <FormField key={key} className={multiline ? css.full : row} label={label}
-      error={key === 'text' && requiredText && !text.trim() ? t(requiredText) : undefined}
-      hint={key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
+      error={taskField || auxiliary && key === 'text' ? auxiliaryError(props.value, key)
+        : key === 'text' && event && !text.trim() ? t('triggers.hint.requiredText') : undefined}
+      hint={taskField ? t(`triggers.hint.${key}`) : key === 'key' && props.fieldKey.endsWith(':variable') && props.value.scope === 'runtime' ? t('activity.runtimeHint') : undefined}>
       {multiline ? <textarea className={ui.configTextarea} aria-label={label} rows={3} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />
         : <TextInput aria-label={label} readOnly={props.disabled} value={text} onChange={event => edit(event.target.value)} />}
     </FormField>

@@ -204,7 +204,12 @@ function ActionFields(props: {
   const policy = context.engineMeta.layerFieldPolicies[layer]
   const staticAudience = ruleExecutionPoint(action, context.rule, context.meta)?.lifecycle === 'registration'
   const defaults = action.kind === 'request-params' ? { patch: { provider: '', model: '', reasoningEffort: '', temperature: undefined, maxTokens: undefined } }
-    : action.kind === 'auxiliary-dispatch' && entry?.fields?.includes('assistedInputTarget') ? { task: undefined, assistedInputTarget: undefined }
+    : action.kind === 'auxiliary-prompt' ? { task: '', text: '' }
+    : action.kind === 'auxiliary-dispatch' ? {
+      task: '',
+      ...action.task === 'memory-organize' ? {} : { trigger: 'turn-end', inputVariable: '', outputVariable: '' },
+      assistedInputTarget: undefined,
+    }
     : action.kind === 'inject-text' ? { config: { ...injectionDefaults, layer, text: '', ...(policy?.merge ? { mergeMode } : {}), ...(policy?.position ? { position } : {}), ...(staticAudience ? { audience: '' } : {}) } }
       : host ? control && { value: control.value }
         : ['tool-gate', 'tool-result', 'stream-output'].includes(action.kind) ? { ...entry?.defaults, [action.kind === 'tool-gate' ? 'reason' : 'text']: '' }

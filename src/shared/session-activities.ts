@@ -4,10 +4,6 @@ export const BUILTIN_ACTIVITY_STATES = {
   'memory-maintenance': ['idle', 'waiting', 'indexing', 'refreshing', 'deferred', 'done', 'failed', 'canceled'],
 } as const
 
-export function canonicalActivityId(id: string) {
-  return id === 'soul-overview' || id === 'soul-assisted' || id === 'soul-maintenance' ? 'memory-' + id.slice(5) : id
-}
-
 export type SessionActivityStatus =
   | 'running'
   | 'attention'

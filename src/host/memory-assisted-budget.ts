@@ -8,14 +8,13 @@ import { revisionOf } from './module-write.ts'
 
 export interface AssistedLimits { inputTarget: number; outputTokens: number; timeoutMs: number }
 const attempt = z.object({ id: z.string(), sessionId: z.string().optional(), message: z.string(), state: z.string(), tokens: z.number(), elapsedMs: z.number(), estimated: z.boolean(), reason: z.string().optional() }).strict()
-// v1 仍要求 stopped 字段，旧停用标记不再代表当前状态。
-const budget = z.object({ attempts: z.array(attempt), backlog: z.array(z.string()).transform(() => []), notified: z.boolean().transform(() => false), stopped: z.boolean().transform(() => false) }).strict()
-const definition = defineDomain({ name: 'prompt_tool_soul_memory_assisted', version: 1, tables: { budgets: domainTable(budget) } })
+const budget = z.object({ attempts: z.array(attempt) }).strict()
+const definition = defineDomain({ name: 'prompt_tool_module_auxiliary', version: 1, tables: { budgets: domainTable(budget) } })
 type AssistedBudget = z.infer<typeof budget>
 
 export async function openAssistedBudget(facility: DomainFacility) {
   const domain = await facility.open(definition), table = domain.table('budgets'), queue = createTargetQueue()
-  const empty = (): AssistedBudget => ({ attempts: [], backlog: [], notified: false, stopped: false })
+  const empty = (): AssistedBudget => ({ attempts: [] })
   let active = true
   const pending = new Set<Promise<unknown>>()
   const read = (key: string): AssistedBudget => structuredClone(table.get(revisionOf(key)) ?? empty())

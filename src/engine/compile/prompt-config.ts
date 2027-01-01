@@ -25,6 +25,12 @@ export interface ActivationSettings {
   delayUntilRecursion?: boolean | number
 }
 
+export interface MemoryContextOptions {
+  includeLearning?: boolean
+  ruleId?: string
+  actionId?: string
+}
+
 export interface PromptParams extends Record<string, unknown> {
   activation?: ActivationSettings
   keys?: string[]
@@ -36,6 +42,7 @@ export interface PromptParams extends Record<string, unknown> {
   selectiveLogic?: 'AND_ANY' | 'AND_ALL' | 'NOT_ANY' | 'NOT_ALL'
   constant?: boolean
   templateEvaluation?: boolean
+  includeLearning?: boolean
   complete?: boolean
   suppressRuntimeContext?: boolean
   contextName?: string
@@ -102,7 +109,6 @@ export interface PromptConfig extends Record<string, unknown> {
   sequence?: number
   role: string
   fill?: string
-  legacyMemoryFill?: boolean
   position: string
   dedupe: string
   promotion: string

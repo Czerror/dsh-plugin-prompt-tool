@@ -1,6 +1,5 @@
 import type { RetrievalSession } from './module-retrieval.ts'
 import { isRetrievalUserEvent, retrievalEventRevision } from './retrieval-events.ts'
-import { revisionOf } from './module-write.ts'
 import type { ContinuitySource } from './memory-knowledge.ts'
 
 const messageId = (event: unknown) => (event as { data?: { id?: string } } | undefined)?.data?.id
@@ -17,7 +16,6 @@ export function recordOrigin(sessionId: string, operation: string, input?: { ses
   const rootMessageId = root?.id === sessionId ? messageId(event) : latestHumanInput(root)
   return {
     operation, sessionId, rootSessionId: root?.id ?? sessionId, ...(rootMessageId ? { rootMessageId } : {}),
-    sourceId: 'entry:' + revisionOf(JSON.stringify([sessionId, operation])),
     seq: event?.seq ?? -1, time: event?.time ?? Date.now(), version: event ? retrievalEventRevision(event) : '',
   }
 }

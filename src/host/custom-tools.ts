@@ -1,6 +1,6 @@
 import { failureReason } from './module-write.ts'
 import { parameterSchemaSpecToJsonSchema, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
-import { canonicalToolDefinition, validateDefinition } from '../engine/tool-definition.ts'
+import { validateDefinition } from '../engine/tool-definition.ts'
 import { validateCustomToolIdentities } from '../shared/capabilities/module-configuration.ts'
 import { assertSafeConfigId } from './prompt-configs.ts'
 
@@ -30,7 +30,7 @@ function compileCustomTool(tool: Record<string, unknown>): Record<string, unknow
     throw new TypeError(`output.schema: ${failureReason(error)}`)
   }
   validateDefinition(next)
-  return canonicalToolDefinition(next)
+  return next
 }
 
 export function inspectCustomTools(tools: readonly unknown[]) {

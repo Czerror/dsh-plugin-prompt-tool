@@ -4,28 +4,26 @@ import type { ModelDetection } from './models.ts'
 import type { RuleDefinition } from '../shared/rules.ts'
 import { readModuleRules, editModuleRules } from '../host/module-rules.ts'
 import { failureReason, ModuleWriteError } from '../host/module-write.ts'
-import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
+import { effectiveModuleParams, readModuleFacts, resolveModuleFacts, resolveModuleParams } from '../host/module-params.ts'
 import { loadModuleMetadataSpec } from '../host/module-spec.ts'
 import { ENGINE_PARAM_DEFINITIONS, parameterName, type EngineParamKey } from '../shared/capabilities/setting-definitions.ts'
 import { runModuleDataImport, type ModuleDataImportRequest } from '../host/module-data-import.ts'
 import type { MemoryKnowledgeOwner, MemoryKnowledgeRequest } from '../host/memory-knowledge.ts'
 import { MEMORY_CONTEXT_SERVICE } from '../engine/service-names.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
-import { moduleImportPreview } from '../host/module-package.ts'
-import { userModulesDir } from '../host/module-dirs.ts'
 
 const TUI_PARAM_SWITCHES = Object.entries(ENGINE_PARAM_DEFINITIONS)
   .filter(([, definition]) => definition.kind === 'boolean').map(([key]) => key)
 
-function readModuleParams(moduleDir: string | undefined): Record<string, unknown> {
-  if (moduleDir === undefined || moduleDir.length === 0) return {}
+function readModuleState(moduleDir: string): { params: Record<string, unknown>; hasData: boolean } {
+  if (!moduleDir) return { params: {}, hasData: false }
   try {
     const spec = loadModuleMetadataSpec(moduleDir)
     const params = resolveModuleParams(spec)
-    return effectiveModuleParams(params, resolveModuleFacts(spec, params, moduleDir))
+    const facts = resolveModuleFacts(spec, params, moduleDir)
+    return { params: effectiveModuleParams(params, facts), hasData: facts.effectiveModules?.includes('module-data') === true }
   } catch {
-    return {}
+    return { params: {}, hasData: false }
   }
 }
 
@@ -93,45 +91,11 @@ export function registerTuiCommand(
   knowledge?: () => MemoryKnowledgeOwner | undefined,
 ): void {
   const sessionSubjects = new Map<string, string>()
-  const upgradePreviews = new Map<string, { owner: MemoryKnowledgeOwner; revision: string | null; preview: string }>()
   ctx.commands.register({
     name: 'prompt-tool',
     description: '查看状态，管理模块、规则和模块记忆',
-    input: { hint: 'status | module [ID] | knowledge <JSON> | upgrade <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <ID>] config <ID> [on/off/toggle]' },
+    input: { hint: 'status | module [ID] | knowledge <JSON> | data-import <JSON> | on/off/toggle <模块参数> | [module <ID>] config <ID> [on/off/toggle]' },
     handler: async (invocation): Promise<CommandResult> => {
-      const upgradeInput = /^upgrade\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
-      if (upgradeInput) {
-        try {
-          const request = JSON.parse(upgradeInput[1]!) as Record<string, unknown>
-          if (!request || Object.keys(request).some(key => !['moduleId', 'action', 'expectedRevision', 'expectedSourceDigest', 'expectedPreviewRevision'].includes(key))
-            || typeof request.moduleId !== 'string' || !['preview', 'confirm'].includes(String(request.action))) throw new Error('须填 moduleId 和 action=preview|confirm')
-          const directory = getModuleDirectory?.(request.moduleId)
-          if (!directory || !refreshModule) throw new Error('升级模块或重建入口不可用')
-          invocation.signal.throwIfAborted()
-          const candidate = readSoulUpgradePreview(directory)
-          if (candidate.status !== 'ready' || !candidate.files.length) return { kind: 'error', text: JSON.stringify(candidate) }
-          const choices = { targetId: request.moduleId, overwrite: true }
-          const owner = knowledge?.(), previewKey = JSON.stringify([invocation.agent.id, request.moduleId])
-          if (!owner) throw new Error('无法读取模块升级所需的记忆状态')
-          if (request.action === 'preview') {
-            const preview = moduleImportPreview(userModulesDir(), candidate.files, choices)
-            if (!('prepared' in preview)) throw new Error('升级候选需要额外选择')
-            const current = owner.status(directory)
-            if (current.state === 'unavailable') throw new Error('模块升级前无法核实记忆状态：' + current.reason)
-            upgradePreviews.set(previewKey, { owner, revision: current.binding?.revision ?? null, preview: preview.previewRevision })
-            return { kind: 'success', text: JSON.stringify({ ...candidate, files: undefined, expectedSourceDigest: preview.sourceDigest, expectedPreviewRevision: preview.previewRevision, summary: preview.summary }) }
-          }
-          if (request.expectedRevision !== candidate.expectedRevision || typeof request.expectedSourceDigest !== 'string' || typeof request.expectedPreviewRevision !== 'string') throw new Error('升级预览已过期或缺少确认字段，请重新预览')
-          const confirmed = upgradePreviews.get(previewKey)
-          if (!confirmed || confirmed.owner !== owner || confirmed.preview !== request.expectedPreviewRevision) throw new Error('升级预览已失效，请重新预览')
-          const installed = await owner.upgrade(directory, candidate.files, { ...choices, expectedSourceDigest: request.expectedSourceDigest, expectedPreviewRevision: request.expectedPreviewRevision }, confirmed.revision, invocation.signal)
-          upgradePreviews.delete(previewKey)
-          try { await refreshModule(request.moduleId) } catch (error) {
-            return { kind: 'error', text: JSON.stringify({ ...installed, persisted: true, publicationPending: true, reason: String((error as Error).message) }) }
-          }
-          return { kind: 'success', text: JSON.stringify({ ...installed, persisted: true, publicationPending: false }) }
-        } catch (error) { return { kind: 'error', text: `升级模块拒绝：${String((error as Error).message)}` } }
-      }
       const knowledgeInput = /^knowledge\s+([\s\S]+)$/.exec(invocation.rawInput.trim())
       if (knowledgeInput) {
         try {
@@ -139,21 +103,20 @@ export function registerTuiCommand(
           if (!request || typeof request.moduleId !== 'string' || typeof request.action !== 'string') throw new Error('请指定 moduleId 和 action')
           const directory = getModuleDirectory?.(request.moduleId), owner = knowledge?.()
           if (!directory || !owner) throw new Error('模块目录或记忆服务不可用')
-          invocation.signal.throwIfAborted()
-          const session = invocation.agent.session, sessionId = session.id
           const verify = () => {
             invocation.signal.throwIfAborted()
-            if (invocation.agent.session !== session || session.id !== sessionId || knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('会话或模块已变化，请重新查询')
+            if (knowledge?.() !== owner || getModuleDirectory?.(request.moduleId) !== directory) throw new Error('模块或记忆服务已变化，请重新查询')
+            if (!readModuleFacts(directory).effectiveModules?.includes('module-data')) throw new Error('当前模块未启用模块数据读写')
           }
-          verify()
           if (request.action === 'status') {
+            verify()
             if (Object.keys(request).some(key => key !== 'moduleId' && key !== 'action')) throw new Error('status 只接受 moduleId 和 action')
             const { binding: _binding, ...summary } = owner.status(directory)
             const assistedConsolidation = (ctx.get(MEMORY_CONTEXT_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: '模块记忆运行时未装配' }
             return { kind: 'success', text: JSON.stringify({ ...summary, assistedConsolidation }) }
           }
+          const sessionId = request.action === 'learning-confirm' ? invocation.agent.session.id : ''
           const result = await owner.manage(directory, request, sessionId, invocation.signal, verify)
-          if (result.state !== 'persisted') verify()
           return { kind: 'success', text: JSON.stringify(result) }
         } catch (error) { return { kind: 'error', text: `模块记忆操作拒绝：${String((error as Error).message)}` } }
       }
@@ -182,8 +145,7 @@ export function registerTuiCommand(
           '  config <规则ID> [on|off|toggle]（ID 可含空格）\n' +
           '以下命令接 JSON，必填 moduleId\n' +
           '  knowledge 的 action=status 查状态，enable 恢复记录，disable 暂停记录但保留查询。后两者用最新 status 的 revision 作为 expectedRevision。\n' +
-          '  knowledge 的 action=learning-list 查学习项，learning-confirm 确认，learning-withdraw 撤回。后两者须传 sourceId 和 expectedRevision。\n' +
-          '  upgrade 用 action=preview 预览，confirm 时带回三项 expected 字段。升级不导入旧记忆。\n' +
+          '  knowledge 的 action=learning-list 查学习项，learning-confirm 确认，learning-withdraw 撤回。后两者须传 learningId 和 expectedRevision。\n' +
           '  data-import 用 sourceDirectory + paths 或 initialize:true。预览后带 expectedRevision，只补缺失项。',
       })
       const raw = invocation.rawInput.trim().split(/\s+/).filter((token) => token.length > 0)
@@ -226,7 +188,7 @@ export function registerTuiCommand(
       if (tokens.length === 0 || tokens[0] === 'status') {
         commitSubject()
         const enabledModules = getEnabledModules()
-        const params = readModuleParams(moduleDir)
+        const { params, hasData } = readModuleState(moduleDir)
         const detection = getModelsState()
         const catalog = await getModelCatalog()
         const providersLine = detection.available
@@ -236,9 +198,11 @@ export function registerTuiCommand(
         const modelsLine = catalogEntries.length > 0
           ? `模型：${catalogEntries.map(([provider, models]) => `${provider} → ${models.join(', ')}`).join('，')}`
           : '无模型名称（未提供或查询失败）'
-        const { state, continuity, entry } = (moduleDir ? knowledge?.()?.status(moduleDir) : undefined)
+        const text = renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine
+        if (!hasData) return { kind: 'success', text }
+        const { state, continuity, entry } = knowledge?.()?.status(moduleDir)
           ?? { state: 'unavailable', entry: '/prompt-tool knowledge <JSON>' }
-        return { kind: 'success', text: renderTuiStatus(enabledModules, detection.available, params, rules, declared) + '\n' + providersLine + '\n' + modelsLine + '\n模块记忆\n' + JSON.stringify({ state, continuity, entry }) }
+        return { kind: 'success', text: text + '\n模块记忆\n' + JSON.stringify({ state, continuity, entry }) }
       }
       if (tokens[0] === 'config') {
         const { id, action } = parseIdentifierAndAction(
@@ -276,7 +240,7 @@ export function registerTuiCommand(
       if (key === undefined || !TUI_PARAM_SWITCHES.includes(key)) return usage()
       if (declared === undefined || moduleDir.length === 0) return noTarget()
       commitSubject()
-      const currentValue = readModuleParams(moduleDir)[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
+      const currentValue = readModuleState(moduleDir).params[key] ?? ENGINE_PARAM_DEFINITIONS[key as EngineParamKey]?.defaultValue
       if (typeof currentValue !== 'boolean') {
         return { kind: 'error', text: `${key} 不是布尔开关，不能这样切换` }
       }
@@ -284,7 +248,7 @@ export function registerTuiCommand(
       if (next === undefined) return usage()
       const failure = await persistModuleParam(key, next)
       if (failure !== undefined) return failure
-      const params = readModuleParams(moduleDir)
+      const params = readModuleState(moduleDir).params
       if (params[key] !== next) {
         const actual = typeof params[key] === 'boolean' ? `当前有效值仍为${params[key] ? '开' : '关'}，请检查能力声明和受众范围` : '未能确认当前有效值'
         return { kind: 'error', text: `${key} 已保存，但${actual}` }

@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 import { readModuleFile } from './module-files.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
 import { modulePathExists } from './module-install.ts'
-import { declaredResourcePath, isPrivateModulePath, isTimelineSource } from './capability-resources.ts'
+import { isPrivateModulePath } from './capability-resources.ts'
 import { findModuleDir, packageModulesDir } from './module-dirs.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES } from '../shared/asset-transfer.ts'
 import { makeSessionReference, sessionReferenceText, MAX_REFERENCE_CHARS } from '../engine/retrieval-reference.ts'
@@ -121,7 +121,6 @@ function timeOf(value: unknown): number | undefined {
 function fileContent(scope: RetrievalScope, path: string): string {
   if (isPrivateModulePath(path)) throw new Error('内部数据文件不参与普通检索')
   if (!scope.paths.some(allowed => allowed === path || (allowed.endsWith('/') && path.startsWith(allowed)))) throw new Error('资料超出检索范围')
-  if (declaredResourcePath(scope.dir, path) !== path) throw new Error('检索引用已失效，请重新搜索')
   resolveModuleReadPath(scope.dir, path, ['assets', 'data'], { allowRootMemory: true })
   return readModuleFile(scope.dir, path).content
 }
@@ -154,7 +153,7 @@ function filePaths(scope: RetrievalScope): string[] {
   }
   for (const path of scope.paths) {
     if (isPrivateModulePath(path)) continue
-    const selected = path.endsWith('/') ? path.slice(0, -1) : declaredResourcePath(scope.dir, path)
+    const selected = path.endsWith('/') ? path.slice(0, -1) : path
     const resolved = resolveModuleReadPath(scope.dir, selected, ['assets', 'data'], { allowRootMemory: true })
     if (!modulePathExists(resolved)) continue
     if (lstatSync(resolved).isDirectory() && !path.endsWith('/')) throw new Error('检索目录白名单必须以 / 结尾')
@@ -284,23 +283,24 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
       hits.push({ reference: reference(), content, time: time === undefined ? null : new Date(time).toISOString(), timeState: time === undefined ? 'unknown' : 'known' })
     }
     for (const path of filePaths(scope)) {
-      if (!isTimelineSource(path)) continue
+      if (!/\.jsonl$/i.test(path)) continue
       const content = fileContent(scope, path), revision = digest(content)
       versions.push(['file', path, revision])
       files.set(path, revision)
       let offset = 0
       for (const line of content.split('\n')) {
-        if (line.trim()) {
-          let row: { t?: unknown }
-          try { row = JSON.parse(line) } catch { throw new Error('时间线账本含无效记录') }
-          if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('时间线账本含无效记录')
-          for (let part = 0; part < line.length;) {
-            const piece = chunk(line, part)
-            add(() => ({ kind: 'file', moduleId: scope.moduleId, path, revision, start: offset + part, end: offset + part + piece.length }), piece, row.t)
-            part += piece.length
-          }
-        }
+        const start = offset
         offset += line.length + 1
+        if (!line.trim()) continue
+        let row: { t?: unknown }
+        try { row = JSON.parse(line) } catch { continue }
+        const time = timeOf(row?.t)
+        if (time === undefined) continue
+        for (let part = 0; part < line.length;) {
+          const piece = chunk(line, part)
+          add(() => ({ kind: 'file', moduleId: scope.moduleId, path, revision, start: start + part, end: start + part + piece.length }), piece, time)
+          part += piece.length
+        }
       }
     }
     for (const id of sessionIds(scope)) {

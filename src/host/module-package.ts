@@ -185,7 +185,6 @@ type ModulePackageInstallOptions = {
   preserveAssets?: boolean
   signal?: AbortSignal
   knowledge?: () => MemoryKnowledgeOwner | undefined
-  expectedBindingRevision?: string | null
 }
 export async function installModulePackage(root: string, input: AssetFile[] | ReadyModuleImport, request: AssetImportRequest, options: ModulePackageInstallOptions = {}): Promise<{ id: string; backupPath?: string }> {
   options.signal?.throwIfAborted()
@@ -234,12 +233,11 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         finalizeModuleCandidate(candidate, id, doc)
       },
     })
-    // 只有受控升级和已持久化记忆的覆盖需要交接。普通模块可离线安装。
-    const needsHandoff = options.expectedBindingRevision !== undefined || (exists && existsSync(memoryRoot(target)))
+    const needsHandoff = exists && existsSync(memoryRoot(target))
     const owner = needsHandoff ? options.knowledge?.() : undefined
     if (needsHandoff && !owner) throw new Error('模块记忆存储不可用，无法交接已有记忆')
     const outcome = owner
-      ? await owner.withModuleReplacement(target, options.signal ?? new AbortController().signal, options.expectedBindingRevision, replace)
+      ? await owner.withModuleReplacement(target, options.signal ?? new AbortController().signal, replace)
       : await replace()
     if (outcome.state === 'conflict') stale()
     if (outcome.state === 'recovery-required') {
@@ -319,19 +317,6 @@ function packageManifest(files: PackageFile[], digests: Record<string, string>) 
   if (files.length + 1 > MAX_ASSET_FILES) throw new Error('包含清单后的模块包超过文件数量上限')
   if (files.reduce((sum, file) => sum + file.bytes.length, manifest.length) > MAX_ASSET_BYTES) throw new Error('包含清单后的预设包超过 64 MiB')
   return manifest
-}
-
-export function readModuleUpgradeFiles(dir: string, definition: string): AssetFile[] {
-  const id = basename(dir)
-  assertTransferId(id)
-  const read = () => sharingSnapshot(dir, id, dirname(dir), 'zip')
-  const { files, digests, revision } = read()
-  packageManifest(files, digests)
-  const result: AssetFile[] = files.map(({ path, bytes }) => path === MODULE_DEFINITION_FILE
-    ? { path, content: definition }
-    : { path, encoding: 'base64', content: bytes.toString('base64') })
-  if (read().revision !== revision) stale()
-  return result
 }
 
 export async function exportModulePackage(root: string, request: ModuleExportRequest): Promise<ModuleExportResult> {

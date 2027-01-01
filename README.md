@@ -50,17 +50,16 @@ dsh --profile web
 
 同一模块的记忆跨项目、跨会话共享，无需逐个授权会话或来源。在「配置能力 → 模块数据」中可暂停或恢复记录，无需打开会话。暂停期间仍可查询，重新启用模块会保留暂停状态。恢复后不补采暂停期间的消息。
 
-**升级沿用已有 Soul 账本，保留暂停和已撤回状态。** 请核对[旧规则和数据](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级)。更早的项目知识库需要[离线切换](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换)。
+**旧模块需手动更新，旧账本和暂停状态不会自动迁移。** 升级前先[离线备份并核对迁移步骤](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级)。
 
-### 辅助整理
+### 辅助模型任务
 
-「辅助整理记忆」默认使用「设置 → 模型」中的辅助模型和推理等级，可在插件设置中单独指定。**手动和自动整理都只发送选中的账本记录，不附带关联会话原文。** 辅助模型的提供方可能与主会话不同。原文仅供按引用追溯。
+在同一模块中添加「辅助模型提示词」和「辅助模型派遣」动作，填写相同任务名。每次执行须恰好命中一条同名提示词。默认使用「设置 → 模型」中的辅助模型和推理等级。原先单独指定的偏好须在「模块辅助模型」重新设置。
 
-用 `write_data` 的 `assist` 手动整理一批。自动整理需要启用「模块数据」和相应的派遣规则。「记忆维护」可独立定时更新索引和快照。内置 Soul 的「自动整理积压材料」规则在主会话用户回合正常结束时检查待整理数，默认满 3 条启动。可调整「读取会话面板」条件，或停用这条规则以仅保留手动整理。
+- **自定义任务**　开启规则和变量，指定输入、输出模块变量。默认在主会话用户回合正常结束时检查条件。要定时运行，选择「定时检查」并启用「记忆维护」。模型只收到任务提示词和输入变量文本，结果写入同一模块的输出变量。输入为空时跳过。见[派遣示例](skills/dsh-module/reference.md#辅助模型派遣)。
+- **整理记忆**　启用「模块数据」，用 `memory-organize` 配置提示词。手动调用 `write_data` 的 `assist` 整理一批。自动整理另需派遣动作，按规则条件启动并分批处理。模型收到提示词和选中的记录，不附带关联会话原文。新输入会打断整理，已发布的结果保留。
 
-自动整理按顺序分批处理，最后一批可少于启动阈值。每批成功发布且待整理数减少后才继续，可能产生多次模型费用。新输入会打断整理，已发布的结果保留。下一轮重新检查条件。暂停记录期间不启动整理。
-
-要为其他模块配置自动整理，添加「辅助模型派遣」动作并选择「辅助整理记忆」，同时配置[整理提示词](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#升级与降级)。动作中的「单批输入目标」可填 1–32768 的整数（tokens），仅覆盖该动作启动的各批次。留空及手动整理均使用「记忆维护」中的设置，默认 4096。该值用于估算每批输入量，首条记录超长时仍保持完整。
+**自动任务可能多次调用所选模型并产生费用。** 辅助模型提供方可能与主会话不同。启用前核对触发条件和发送内容。输出变量可随模块导出，分享前请检查其值。
 
 [数据交换、转换损失与记忆迁移](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
@@ -76,10 +75,11 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
 - Add **Module data** under **Configure capabilities**, then save and enable the module. Use `read_data` and `write_data` for records (the default), variables (`resource: variable`) and files (`resource: file`). The separate file and variable capabilities remain available and are optional. See the [examples](skills/dsh-module/reference.md#读写模块数据).
 - Each module shares its memory across projects and sessions without per-session or per-source grants. Pause or resume recording under **Configure capabilities → Module data**, even without an open session. Queries remain available while paused. Re-enabling the module preserves the pause. Resuming skips messages sent during the pause.
-- Upgrades [reuse existing Soul ledgers](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级) and preserve pauses and withdrawals. The older project knowledge base requires an [offline switch](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换).
-- **Assisted memory consolidation** defaults to the auxiliary model and reasoning effort in **Settings → Models**. You can override them in the plugin settings. Manual and automatic runs send only selected records to the provider, which may differ from the main conversation’s provider. Linked conversation text stays out of the request and is available separately for reference checks.
-- Use `write_data` with `assist` to process one batch. Automatic runs require **Module data** and a matching dispatch rule. Memory maintenance can refresh indexes and snapshots on its own schedule. By default, the built-in Soul rule starts after a normal main user turn with at least three pending records. Disable this rule for manual runs only. Each successful batch must reduce the queue to continue. A run may include a smaller final batch and incur charges for multiple calls. New input interrupts the run and preserves published batches. Pausing recording blocks consolidation.
-- For automatic runs, select **Assisted memory consolidation** in **Dispatch auxiliary model** and configure a [prompt rule](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#升级与降级). The optional batch input target of 1–32768 tokens applies only to batches started by that action. Clear it to use the module’s memory maintenance setting (default 4096), which manual requests always use. The first record stays intact even if it exceeds the target.
+- [Back up before upgrading](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级). Update older modules manually. Previous ledgers, pauses, withdrawals, summaries and learning items do not carry over.
+- Pair **Auxiliary model prompt** and **Dispatch auxiliary model** under the same task name in one module. Exactly one matching prompt must be active. The model and reasoning effort default to **Settings → Models**. Reapply any overrides under **Module auxiliary model**.
+- For [custom tasks](skills/dsh-module/reference.md#辅助模型派遣), enable rules and variables. The model receives the prompt and one input module variable. Its reply goes to the output module variable. Tasks run after a normal main user turn by default. For scheduled runs, choose **Periodic check** and enable **Memory maintenance**. Empty inputs are skipped.
+- For `memory-organize`, enable **Module data** and configure the prompt. Use `write_data` with `assist` for one batch or add a dispatch action for automatic batches. The model receives the prompt and selected records without linked conversation text. New input interrupts consolidation and preserves published batches.
+- Automatic tasks can incur charges for repeated calls. Check the provider, triggers and input before enabling a task. Review output variables before sharing exports.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

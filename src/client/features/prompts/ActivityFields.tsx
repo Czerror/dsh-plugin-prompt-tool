@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { BUILTIN_ACTIVITY_STATES, canonicalActivityId } from '../../../shared/session-activities.ts'
+import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { RuleAction, RuleCondition, RuleNode } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
@@ -75,7 +75,7 @@ function moduleActivities(entries: readonly RuleEntry[]) {
         collect(nodeList(item.then))
         collect(nodeList(item.else))
       } else if (isActionNode(item) && item.kind === 'activity' && item.operation !== 'clear' && typeof item.activityId === 'string'
-        && item.activityId && !Object.hasOwn(BUILTIN_ACTIVITY_STATES, canonicalActivityId(item.activityId))) {
+        && item.activityId && !Object.hasOwn(BUILTIN_ACTIVITY_STATES, item.activityId)) {
         const states = activities.get(item.activityId) ?? new Set<string>()
         if (typeof item.state === 'string') states.add(item.state)
         activities.set(item.activityId, states)
@@ -94,7 +94,7 @@ export function ActivityConditionFields(props: ActivityProps<RuleCondition> & { 
   const source = value.moduleId
   const local = !source || source === '*' || source === props.moduleId
   const activities = useMemo(() => moduleActivities(local ? props.entries : []), [local, props.entries])
-  const ids = strings(value.activityId).map(canonicalActivityId)
+  const ids = strings(value.activityId)
   const states = new Set<string>()
   const options: MenuSelectOption[] = []
   for (const [id, available] of Object.entries(BUILTIN_ACTIVITY_STATES)) {

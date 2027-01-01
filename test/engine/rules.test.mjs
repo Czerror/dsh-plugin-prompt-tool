@@ -17,6 +17,7 @@ import { compileWhen } from '../../src/engine/conditions/index.ts'
 import { selectContextActivation } from '../../src/engine/context-activation.ts'
 import { interpolateVariables } from '../../src/engine/interpolate.ts'
 import { registerAction } from '../../src/engine/actions/index.ts'
+import { auxiliaryPrompt, customDispatches } from '../../src/engine/auxiliary-dispatch.ts'
 import { createRuleRuntime, mountRuleSources } from '../../src/engine/rule-runtime.ts'
 import { ruleFrame, ruleMatches, actionMatches } from '../../src/engine/conditions/evaluation.ts'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -388,7 +389,7 @@ test('运行事件：请求结束沿用重试裁决，通知按真实轮次限�
       assert.throws(() => compileRules([{ id: 'old', then: [item] }]), error)
       assert.throws(() => registerAction(agent.ctx, item), error)
     }
-    if (action === 'inject') assert.throws(() => compileRules([{ id: 'pending', if: { soul: { pending: true } },
+    if (action === 'inject') assert.throws(() => compileRules([{ id: 'pending', if: { memory: { pending: true } },
       then: [{ id: 'notice', kind, text: 'notice' }] }]), /memory reminder/)
   }
   const reply = { id: 'reply', then: [{ id: 'reply', kind: 'stream-output', mode: 'replace', text: 'local' }] }
@@ -933,15 +934,24 @@ test('variablesEnabled=false 停止读取持久变量：内建与空占位保留
   ], '停用模块不读取变量，启用模块使用 adapter 的当前快照')
 })
 
-test('退役权限动作不再执行，原始规则保留，旧整理任务仍能编译', () => {
-  const then = [
-    { id: 'organize', kind: 'auxiliary-dispatch', task: 'soul-continuity-organize' },
-    { id: 'first', kind: 'soul-permissions', memory: 'global', evidence: 'delegated' },
-    { id: 'second', kind: 'soul-permissions', memory: 'delegated', evidence: 'global' },
-  ]
-  const rules = compileRules([{ id: 'legacy', then }])
-  assert.deepEqual(rules[0].actions.map(action => action.task), ['memory-organize'])
-  assert.deepEqual(rules[0].definition.then, then)
+test('自定义辅助派遣按时机匹配，撤回时中止旧提示词和派遣', t => {
+  const agent = actor(), runtime = createRuleRuntime(harness().ctx, { agent })
+  t.after(() => runtime.dispose())
+  const action = { id: 'send', kind: 'auxiliary-dispatch', task: 'review', inputVariable: 'brief', outputVariable: 'result' }
+  const compile = (...then) => compileRules([{ id: 'task', then }])
+  for (const invalid of [{ task: ' ' }, { trigger: 'other' }, { trigger: null }, { inputVariable: '' }, { outputVariable: 'constructor' }, { task: 'memory-organize' }]) {
+    assert.throws(() => compile({ ...action, ...invalid }))
+  }
+  const prompt = { id: 'body', kind: 'auxiliary-prompt', task: 'review', text: 'check' }
+  runtime.replace([{ moduleId: 'a', rules: compile(action, prompt, { ...action, id: 'timer', task: 'translate', trigger: 'interval' }) }])
+  const tasks = customDispatches(agent, 'a', 'turn-end')
+  assert.deepEqual(tasks.map(item => item.task), ['review'])
+  assert.deepEqual(customDispatches(agent, 'a', 'interval').map(item => item.task), ['translate'])
+  const body = auxiliaryPrompt(agent, 'a', 'review')
+  assert.equal(body.text, prompt.text)
+  runtime.replace([{ moduleId: 'a', rules: compile(prompt, { ...prompt, id: 'duplicate' }) }])
+  assert.ok(tasks[0].signal.aborted && body.signal.aborted)
+  assert.throws(() => auxiliaryPrompt(agent, 'a', 'review'))
 })
 
 test('动作声明白名单：未知键、对象形态 match 与带 kind 的分支节点编译期拒绝', () => {
@@ -954,11 +964,6 @@ test('动作声明白名单：未知键、对象形态 match 与带 kind 的分�
   for (const text of [undefined, '  ', 1]) assert.throws(() => compileRules([{ id: 'prompt', then: [
     { id: 'body', kind: 'auxiliary-prompt', task: 'memory-organize', text },
   ] }]))
-  const [legacy] = compileRules([{ id: 'legacy', then: [
-    { id: 'deny', kind: 'soul-permissions', autoAssist: false },
-    { id: 'allow', kind: 'soul-permissions', autoAssist: true },
-  ] }])
-  assert.deepEqual(legacy.actions, [])
   assert.throws(() => compileRules([{ id: 'gate', then: [
     { id: 'deny', kind: 'tool-gate', decision: 'deny', toolName: 'read' },
   ] }]), /action deny: unknown config key\(s\) toolName — allowed keys: .*reason/)

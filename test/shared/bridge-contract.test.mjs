@@ -444,7 +444,7 @@ test('模块记忆：无会话时独立启用和暂停，覆盖安装、重启�
   await overwrite({ expectedPreviewRevision: fresh.previewRevision, expectedSourceDigest: fresh.sourceDigest })
   assert.equal(owner.status(dir).state, 'unbound')
   const { refreshMemoryContext } = await import('../../src/host/memory-context.ts')
-  refreshMemoryContext(dir, { state: 'disabled' }, { expectedRevision: null, overview: owner.overview })
+  refreshMemoryContext(dir, { state: 'disabled' }, { expectedRevision: null })
   await append('new')
   assert.deepEqual(owner.records(dir).map(row => row.operation), ['new'])
 })

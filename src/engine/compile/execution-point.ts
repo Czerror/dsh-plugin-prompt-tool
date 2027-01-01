@@ -50,5 +50,6 @@ export function eventExecution(
     if (stage === 'context-replacement') return !!target?.contexts?.replace?.length
     return !!(target?.toolDescriptions?.length || target?.skillDescriptions?.length)
   })
+  if (action.kind === 'auxiliary-dispatch' && action.trigger === 'interval') phase = 'interval'
   return { channel, phase, lifecycle: 'event', stages }
 }

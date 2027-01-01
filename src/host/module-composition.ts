@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { canonicalCapabilityId, byLegacy, OFFICIAL_RECIPE_ROWS } from '../shared/capabilities/catalog.ts'
+import { byLegacy, OFFICIAL_RECIPE_ROWS } from '../shared/capabilities/catalog.ts'
 import { assertModuleAssetReference } from './module-file-path.ts'
 import { assertNoModuleLinks } from './module-install.ts'
 import type { ModuleSpec } from './module-spec.ts'
@@ -13,21 +13,20 @@ export function validateModuleSource(spec: ModuleSpec, templateDir?: string, rea
     const modules = spec.modules ?? []
     if (!Array.isArray(modules)) throw new Error(`module ${spec.id}: modules must be an array`)
     const names = new Set<string>()
-    for (const raw of modules) {
-      const id = typeof raw === 'string' ? canonicalCapabilityId(raw) : raw
+    for (const id of modules) {
       if (typeof id !== 'string' || !id) throw new Error(`module ${spec.id}: modules must be non-empty strings`)
       if (names.has(id)) throw new Error(`module ${spec.id}: duplicate composition module ${JSON.stringify(id)}`)
       assertKnownModule(id)
       names.add(id)
     }
-    return { modules: [...names] }
+    return { modules }
   }
   const name = typeof spec.composition === 'string' ? spec.composition : ''
   if (!name) throw new Error(`module ${spec.id}: no modules list and no composition declared`)
   if (name.includes('\n')) return parseRows(name, spec)
   if (!name.startsWith('./')) {
     assertKnownModule(name)
-    return { modules: [canonicalCapabilityId(name)] }
+    return { modules: [name] }
   }
   if (templateDir === undefined) throw new Error(`module ${spec.id}: composition relative path needs a templateDir (${JSON.stringify(name)})`)
   assertModuleAssetReference(name, 'composition')

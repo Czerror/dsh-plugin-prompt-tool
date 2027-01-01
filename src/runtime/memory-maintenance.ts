@@ -52,7 +52,7 @@ function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): st
 }
 
 export function createMemoryMaintenanceProvider(ctx: Context, options: {
-  overview?: typeof import('../host/memory-view.ts').memoryOverview
+  onInterval?: (agent: Agent, id: string, signal: AbortSignal) => Promise<void>
   refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<MemoryIndexStatus>
 }) {
   const states = new Map<string, State>()
@@ -131,7 +131,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
       : group?.scheduled ?? (group && [...group.members].at(-1))
     return state ? { state: state.state, observedAt: state.observedAt, ...(state.error ? { error: state.error } : {}) } : { state: 'disabled' }
   }
-  const tick = (id: string, agent?: Agent): Promise<void> => {
+  const tick = (id: string, agent?: Agent, interval = true): Promise<void> => {
     const group = states.get(id)
     const lifetime = ctx.fiber.signal
     if (!group || lifetime.aborted) return Promise.resolve()
@@ -174,7 +174,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
             // 同模块的其他会话可能已完成维护。只接续本组发布的版本，外部改动仍触发冲突。
             const expectedRevision = group.publishedRevision && group.publishedRevision !== previous ? group.publishedRevision : revision
             group.publishedRevision = refreshMemoryContext(owner.sourceModuleDir, index, {
-              expectedRevision, overview: options.overview, signal: cycle.signal, budgetBytes: owner.config.budgetBytes,
+              expectedRevision, signal: cycle.signal, budgetBytes: owner.config.budgetBytes,
             }).revision
             owner.state = 'ready'
           })
@@ -187,6 +187,8 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
         }
         if (owner.state !== 'ready') return
         owner.observedAt = new Date().toISOString()
+        if (!agent && interval) await options.onInterval?.(owner.agent, id, cycle.signal)
+        if (!valid()) return
         stage = 'wake'
         if (!agent && owner.config.wake && valid()) owner.agent.followup(pluginMessage('memory-maintenance', '记忆索引与快照已更新。', '记忆维护心跳'))
         publish(id, cycle, 'done', 'done', '维护完成')
@@ -205,7 +207,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
         if (group.scheduled === owner && !lifetime.aborted && states.get(id) === group && group.members.size) {
           group.scheduled = undefined
           const current = [...group.members].at(-1)!
-          if (current !== owner && !group.members.has(owner)) void tick(id)
+          if (current !== owner && !group.members.has(owner)) void tick(id, undefined, false)
           else {
             group.timer = setTimeout(() => {
               group.timer = undefined
@@ -234,7 +236,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
     if ([...state.members].some(member => member.sourceModuleDir !== source.sourceModuleDir)) throw new Error('心跳模块目录身份冲突')
     const member: Member = { ...source, config, state: 'idle' }
     state.members.add(member)
-    if (!state.scheduled && !state.timer) void tick(id)
+    if (!state.scheduled && !state.timer) void tick(id, undefined, false)
     else {
       const sessionId = member.agent.session.id
       const items = activities.producer.list(sessionId)

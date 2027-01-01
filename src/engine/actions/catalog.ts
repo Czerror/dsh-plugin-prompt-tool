@@ -16,11 +16,16 @@ import { prepareToolVisibility } from './tool-visibility.ts'
 import { validatePersonaAction } from './persona.ts'
 import { validateSubagentParams } from '../subagent-params.ts'
 import { auxiliaryPromptText, MEMORY_ORGANIZE_TASK } from '../auxiliary-dispatch.ts'
+import { isModuleVariableName } from '../interpolate.ts'
 import { pluginContracts } from '../capabilities/options.ts'
 import { activityStatuses, prepareActivity } from '../session-activity.ts'
 import { hostControlEditorMeta, validateHostControl } from '../host-control-catalog.ts'
 
 const initialControl = hostControlEditorMeta().find(item => item.scope === 'agent' && item.default)!
+
+function validateTask(task: unknown) {
+  if (typeof task !== 'string' || !task || task !== task.trim()) throw new TypeError('辅助模型 task 不能为空或含首尾空白')
+}
 
 export const ACTION_DEGRADE = Object.freeze({
   keep: 'keep',
@@ -247,26 +252,34 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
   'auxiliary-prompt': {
     example: { task: MEMORY_ORGANIZE_TASK, text: '辅助整理任务说明' },
     validate(action: Record<string, unknown>) {
-      if (action.task !== MEMORY_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      validateTask(action.task)
       auxiliaryPromptText(action.text)
     },
     title: '辅助模型提示词', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'text'], options: { task: [MEMORY_ORGANIZE_TASK] },
+    fields: ['task', 'text'],
     events: ['session/event'], phase: 'before-request', services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '手动或自动整理启动时，在来源模块内选择唯一命中的任务正文。',
+    timing: '辅助任务启动时，在来源模块内选择唯一命中的同名任务正文。',
     note: '仅配置辅助请求的系统正文，不触发派遣，不授予访问权限。',
   },
   'auxiliary-dispatch': {
     example: { task: MEMORY_ORGANIZE_TASK },
     validate(action: Record<string, unknown>) {
-      if (action.task !== MEMORY_ORGANIZE_TASK) throw new TypeError('请选择受支持的辅助模型任务')
+      validateTask(action.task)
+      const { trigger, inputVariable, outputVariable } = action
+      if (action.task === MEMORY_ORGANIZE_TASK) {
+        if (trigger !== undefined || inputVariable !== undefined || outputVariable !== undefined) throw new TypeError('memory-organize 不支持自定义触发方式和输入输出变量')
+      } else {
+        if (trigger !== undefined && trigger !== 'turn-end' && trigger !== 'interval') throw new TypeError('trigger 必须是 turn-end 或 interval')
+        if (!isModuleVariableName(inputVariable)) throw new TypeError('inputVariable 必须指定有效的模块变量名')
+        if (!isModuleVariableName(outputVariable)) throw new TypeError('outputVariable 必须指定有效的模块变量名')
+      }
       pluginContracts['memory-maintenance'].fields.assistedInputTarget.parse(action.assistedInputTarget, 'auxiliary-dispatch', 'assistedInputTarget')
     },
     title: '辅助模型派遣', stages: ['auxiliary-dispatch'] as const,
-    fields: ['task', 'assistedInputTarget'], options: { task: [MEMORY_ORGANIZE_TASK] },
+    fields: ['task', 'trigger', 'inputVariable', 'outputVariable', 'assistedInputTarget'], options: { trigger: ['turn-end', 'interval'] },
     events: ['session/event'], phase: 'turn-end', services: [], degrade: ACTION_DEGRADE.keep,
-    timing: '主会话正常结束时检查启动条件，启动后逐批整理至清零或中断。',
-    note: '按来源模块派遣任务，模型和推理等级使用宿主的任务设置。',
+    timing: '主会话正常结束时检查派遣条件，自定义任务也可选择定时检查。',
+    note: 'memory-organize 逐批整理记忆。自定义任务只发送指定模块变量的值，结果写入同一模块的输出变量。',
   },
 }))
 

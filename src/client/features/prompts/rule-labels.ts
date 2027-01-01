@@ -19,7 +19,7 @@ export function ruleFieldOptions(t: PromptToolTranslate, kind: string, field: st
     }
     const name = kind === 'count' && field === 'of' && value === 'turn' ? 'turn-count'
       : kind === 'variable' && field === 'scope' && value === 'session' ? 'session-variable' : value
-    return { value, label: field === 'waterfallPosition' ? triggerLabel(t, value) : triggerOptionLabel(t, name) }
+    return { value, label: field === 'waterfallPosition' || field === 'trigger' ? triggerLabel(t, value) : triggerOptionLabel(t, name) }
   })
 }
 

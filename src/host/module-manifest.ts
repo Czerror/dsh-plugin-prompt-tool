@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { ensureDataDirectory, moduleFilePath, resolveModuleFilePath, resolveModuleReadPath } from './module-file-path.ts'
 import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
-import { assertWritableModulePath, declaredResourcePath } from './capability-resources.ts'
+import { assertWritableModulePath } from './capability-resources.ts'
 
 const MANIFEST_PATH = 'assets/manifest.yml'
 const DEFAULT_MAX_BYTES = 1024 * 1024
@@ -48,6 +48,7 @@ export function readModuleManifest(moduleDir: string): Manifest {
     if (!nonempty(item.from) || !nonempty(item.to)) throw new Error(`assets/manifest.yml files[${index}] 需要 from 与 to`)
     resolveModuleReadPath(moduleDir, item.from, ['assets'])
     moduleFilePath(moduleDir, item.to, ['data'])
+    assertWritableModulePath(item.to)
     return { from: item.from, to: item.to }
   })
   if (source.checks !== undefined && !Array.isArray(source.checks)) throw new Error('assets/manifest.yml checks 必须是数组')
@@ -65,7 +66,7 @@ export function readModuleManifest(moduleDir: string): Manifest {
       throw new Error(`assets/manifest.yml checks[${index}] maxBytes 必须是正整数`)
     }
     moduleFilePath(moduleDir, item.path, ['data'])
-    return { path: declaredResourcePath(moduleDir, item.path), kind: item.kind, maxBytes }
+    return { path: item.path, kind: item.kind, maxBytes }
   })
   return { dirs, files, checks }
 }
@@ -103,7 +104,7 @@ function nextEntry(moduleDir: string, manifest: Manifest): { kind: string; path:
     if (stat === undefined || !stat.isDirectory()) return { kind: 'dir', path }
   }
   for (const entry of manifest.files) {
-    const { file } = moduleFilePath(moduleDir, declaredResourcePath(moduleDir, entry.to), ['data'])
+    const { file } = moduleFilePath(moduleDir, entry.to, ['data'])
     const stat = statSync(file, { throwIfNoEntry: false })
     if (stat === undefined || !stat.isFile()) return { kind: 'file', path: entry.to }
   }
@@ -163,14 +164,12 @@ export function runModuleManifest(moduleDir: string, action: ManifestAction): Ma
     entries.push({ kind: 'dir', path, skipped: false })
   }
   for (const entry of manifest.files) {
-    const destination = declaredResourcePath(moduleDir, entry.to)
-    const { file: target } = moduleFilePath(moduleDir, destination, ['data'])
+    const { file: target } = moduleFilePath(moduleDir, entry.to, ['data'])
     if (modulePathExists(target)) {
-      resolveModuleFilePath(moduleDir, destination, ['data'])
+      resolveModuleFilePath(moduleDir, entry.to, ['data'])
       entries.push({ kind: 'file', path: entry.to, skipped: true })
       continue
     }
-    assertWritableModulePath(entry.to)
     const source = resolveModuleReadPath(moduleDir, entry.from, ['assets'])
     const stat = statSync(source)
     if (!stat.isFile()) throw new Error(`清单来源不是普通文件：${entry.from}`)

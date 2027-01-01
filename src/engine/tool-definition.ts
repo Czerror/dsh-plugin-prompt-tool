@@ -1,4 +1,3 @@
-import { isLegacyDataTool, MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
@@ -132,21 +131,6 @@ export interface CustomToolDefinition {
     | { kind: 'ask-user'; question?: string }
 }
 
-function delegateTarget(tool: string, args: unknown) {
-  if (!isLegacyDataTool(tool)) return tool
-  const action = record(args) && typeof args.action === 'string' ? args.action : ''
-  const ledger = tool === 'soul_ledger'
-  if ((ledger ? ['list', 'recall', 'resume', 'detail'] : ['status', 'check', 'pending']).includes(action)) return MODULE_TOOL_NAMES.dataRead
-  if ((ledger ? ['append', 'close'] : ['learn', 'consolidate', 'assist']).includes(action)) return MODULE_TOOL_NAMES.dataWrite
-  throw new TypeError(`旧委托 ${tool} 需要明确的有效 args.action，请改用 read_data 或 write_data`)
-}
-
-export function canonicalToolDefinition<T extends CustomToolDefinition>(def: T): T {
-  const exec = def.execute
-  if (exec.kind !== 'delegate' || !isLegacyDataTool(exec.tool)) return def
-  return { ...def, execute: { ...exec, tool: delegateTarget(exec.tool, exec.args), args: { ...exec.args, resource: 'record' } } }
-}
-
 const hasStringValues = (value: Record<string, unknown>): value is Record<string, string> =>
   Object.values(value).every(entry => typeof entry === 'string')
 
@@ -189,7 +173,7 @@ export function validateDefinition(def: unknown): asserts def is CustomToolDefin
     if (typeof exec.tool !== 'string' || exec.tool.length === 0) {
       throw new TypeError(`tool ${def.id}: execute.tool is required for delegate`)
     }
-    if (exec.tool === def.name || delegateTarget(exec.tool, exec.args) === def.name) throw new TypeError(`tool ${def.id}: delegate cannot target the same tool name (递归)`)
+    if (exec.tool === def.name) throw new TypeError(`tool ${def.id}: delegate cannot target the same tool name (递归)`)
     if (['character_import', 'character_list', 'character_apply', 'character_remove', 'character_delete',
       'world_book_list', 'world_book_upsert', 'world_book_delete', 'world_book_read_memory', 'session_var'].includes(exec.tool)) {
       throw new TypeError(`tool ${def.id}: delegate ${exec.tool} 已退役；请重新导入或显式转换为模块工具`)
