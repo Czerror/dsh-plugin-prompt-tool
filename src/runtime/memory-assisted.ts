@@ -510,10 +510,11 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         if (result.state !== 'published') {
           signal.throwIfAborted()
           Object.assign(observation, result)
+          if (typeof result.processed === 'number') observation.processed = processed + result.processed
           if (result.state === 'candidate' && result.error !== undefined) {
             observation.error = '整理候选已保存，提交失败。'
             block('candidate', String(observation.error))
-          } else block('failed', '本批未能发布，已停止整理。')
+          } else block('failed', typeof result.reason === 'string' ? result.reason : '本批未能发布，已停止整理。')
           return
         }
         if (typeof result.processed !== 'number' || !Number.isSafeInteger(result.processed) || result.processed <= 0) {

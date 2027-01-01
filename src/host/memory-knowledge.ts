@@ -262,6 +262,9 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         // 先发布保留内容。失效写入失败时，未移除的记录仍待整理。
         try {
           if (forget?.size) invalidateMemoryEntries(directory, forget, { sessionId, signal })
+        } catch (error) {
+          if (!row || signal.aborted) throw error
+          return { state: 'failed', reason: '摘要已发布，未能移除的记录仍在待整理列表中。', ...progress(row.refs.length, next.revision) }
         } finally { notifySaved(next) }
         return { state: 'published', ...(row && { candidateId: id, reference: row }), revision: next.revision, ...progress(processed, next.revision) }
       }))

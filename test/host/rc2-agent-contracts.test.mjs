@@ -1290,6 +1290,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual(assisted.reference.refs, [manual[0]])
   assert.deepEqual((await lookup({ action: 'recall', query: '保留构建方案' })).entries.map(row => row.id), [manual[0]])
   assert.equal(owner.publications(dir).at(-1).content, '保留方案摘要')
+  assert.equal((await lookup({ action: 'recall', query: '保留方案摘要' })).entries[0].type, 'publication')
   assert.equal((await lookup({ action: 'recall', query: '过期临时' })).total, 0, '被遗忘的记录退出检索')
   assert.deepEqual(await resumable(), [])
   assert.equal((await lookup({ action: 'list', view: 'pending', targetId: manual[1] })).total, 0)
