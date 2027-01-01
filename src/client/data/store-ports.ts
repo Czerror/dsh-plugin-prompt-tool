@@ -4,7 +4,6 @@ import type { createModuleConfigOrderSession } from './use-module-config-order.t
 import type { ModuleActions } from './module-actions.ts'
 import type { ModuleVariableSettingsPatch, ModuleVariablesView, VariableRow } from './module-variables.ts'
 import type { ParamSnapshot } from './param-overrides.ts'
-import type { ModelDirectory } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { WorkspaceDrafts } from './workspace-drafts.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
 import type { createTemplateRuleWriter } from './template-rule-writer.ts'
@@ -91,14 +90,4 @@ export interface NoticePort {
   showNotice: (kind: 'ok' | 'error', message: string) => void
   load: (options?: { silent?: boolean }) => Promise<void>
   loading: boolean
-}
-
-export interface SessionModels {
-  directory: ModelDirectory
-  selectable: boolean
-}
-
-export interface HostApiPort {
-  sessionId?: string
-  watchModelDirectory(sessionId: string, update: (models?: SessionModels) => void): () => void
 }

@@ -1,11 +1,9 @@
 import type { ModuleSummary } from '../../shared/bridge-contract.ts'
 import type { InjectionPoint } from '../../shared/capabilities/module-configuration.ts'
 import {
-  ENGINE_EDITOR_GROUP_MAP,
   MODULE_CAPABILITIES,
   engineGroupParamKeys,
   isModuleCapabilityDeclared,
-  moduleCapability,
 } from '../../shared/capabilities/module-configuration.ts'
 import { moduleDeclares, moduleFactsOf } from './module-subject.ts'
 
@@ -20,15 +18,11 @@ export interface LayerCardView extends LayerCard {
   searchText: string
 }
 
-const LAYER_ASSET_IDS = ['variables', 'main-model', 'subagent-model', 'custom-tools'] as const
-
 export const VARIABLE_SECTIONS = ['variables', 'variablesEnabled', 'variableGroup'] as const
 export const LAYER_ASSET_SECTIONS: Record<string, readonly string[]> = {
   variables: VARIABLE_SECTIONS,
   'custom-tools': ['customTools'],
 }
-
-const isLayerAsset = (id: string): boolean => (LAYER_ASSET_IDS as readonly string[]).includes(id)
 
 const customToolsSelected = (facts: ModuleSummary['facts']): boolean =>
   facts?.declaredCapabilities?.includes('tool-config-engine') === true
@@ -43,11 +37,8 @@ export function moduleSettingsLayers(module: ModuleSummary): Set<InjectionPoint>
   }
   const variables = VARIABLE_SECTIONS.some(key => module.declares?.includes(key))
     || module.facts?.editable && (module.declares?.includes('rules') || isModuleCapabilityDeclared('module-variable-tools', module.facts))
-  for (const group of ENGINE_EDITOR_GROUP_MAP) {
-    if ((group.id === 'variables' && variables) || (group.id === 'custom-tools' && toolSettingsDeclared(module))) {
-      layers.add(group.displayLayer)
-    }
-  }
+  if (variables) layers.add('runtime-context')
+  if (toolSettingsDeclared(module)) layers.add('tool-pipeline')
   return layers
 }
 
@@ -56,14 +47,6 @@ export const isModuleSettingsCard = (card: LayerCard, toolsDeclared: boolean): b
   || card.id === 'variables' && (card.kind === 'asset' || card.kind === 'add')
   || toolsDeclared && card.kind === 'asset' && card.id === 'custom-tools'
 
-function assetCandidates(layer: string): string[] {
-  return ENGINE_EDITOR_GROUP_MAP
-    .filter((group) => group.displayLayer === layer
-      && group.id !== 'subagent-model'
-      && isLayerAsset(group.id))
-    .map((group) => group.id)
-}
-
 export function layerCards(
   modules: readonly ModuleSummary[] | undefined,
   layer: string,
@@ -71,21 +54,17 @@ export function layerCards(
 ): LayerCard[] {
   const facts = moduleFactsOf(modules, moduleId)
   const cards: LayerCard[] = []
-  for (const group of ENGINE_EDITOR_GROUP_MAP) {
-    if (group.displayLayer !== layer || isLayerAsset(group.id)) continue
-    if (engineGroupParamKeys(group.id).length === 0) continue
-    if (moduleCapability(group.id) !== undefined && !isModuleCapabilityDeclared(group.id, facts)) continue
-    cards.push({ id: group.id, kind: 'param' })
-  }
   const usesCatalog = moduleDeclares(modules, moduleId, 'capabilities') === true
   for (const { id, displayLayer } of MODULE_CAPABILITIES) {
     if (displayLayer !== layer) continue
     if (isModuleCapabilityDeclared(id, facts)) {
+      if (engineGroupParamKeys(id).length) cards.push({ id, kind: 'param' })
       const catalog = facts?.declaredCapabilities?.includes(id)
       cards.push({ id, kind: catalog ? 'catalogCapability' : 'capability' })
     } else if (!usesCatalog) cards.push({ id, kind: 'missingCapability' })
   }
-  for (const id of assetCandidates(layer)) {
+  const id = layer === 'runtime-context' ? 'variables' : layer === 'tool-pipeline' ? 'custom-tools' : undefined
+  if (id) {
     const sections = LAYER_ASSET_SECTIONS[id]
     const undeclared = sections !== undefined && moduleDeclares(modules, moduleId, ...sections) === false
       && !(id === 'custom-tools' && customToolsSelected(facts))

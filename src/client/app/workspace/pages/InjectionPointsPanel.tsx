@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { byLegacy } from '../../../../shared/capabilities/catalog.ts'
 import { isModuleSettingsCard, LAYER_ASSET_SECTIONS, layerCards as cardsOfLayer, toolSettingsDeclared, type LayerCardView } from '../../../data/layer-cards.ts'
 import type { PromptConfigDraft } from '../../../prompt-tool-types.ts'
-import type { DraftsPort, HostApiPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
+import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort, ParamsPort, VariablesPort } from '../../../data/store-ports.ts'
 import { canEditModule, moduleDeclares } from '../../../data/module-subject.ts'
 import { capabilityLabel, type PromptToolLocaleKey, type PromptToolTranslate } from '../../../locales.ts'
 import { ConfirmDialog } from '../../../ui/ConfirmDialog.tsx'
@@ -10,7 +10,6 @@ import { Button } from '../../../ui/Button.tsx'
 import { IconAddOutlineRegular, IconTrashOutlineRegular } from '../../../ui/icons.tsx'
 import { EngineParamField, EngineParamFields, editorGroupSearchText } from '../../../features/modules/EngineParamFields.tsx'
 import { ModuleCapabilityCreateMenu } from '../../../features/modules/EngineModuleList.tsx'
-import { CurrentSessionModel } from '../../../features/models/CurrentSessionModel.tsx'
 import { TemplateVariablesModuleCard } from '../../../features/prompts/PromptConfigsEditor.tsx'
 import { CustomToolsCard } from '../../../features/tools/CustomToolsCard.tsx'
 import css from './layer-settings.module.css'
@@ -18,7 +17,6 @@ import css from './layer-settings.module.css'
 const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
   'variables': 'variables.title',
   'custom-tools': 'customTools.aria',
-  'main-model': 'modules.group.main-model',
   'tool-config-engine': 'modules.group.tool-config-engine',
   'present-as': 'modules.group.present-as',
   'instruction-hint': 'modules.group.instruction-hint',
@@ -28,8 +26,7 @@ const CARD_LABEL_KEYS: Record<string, PromptToolLocaleKey> = {
 type CapabilityRowStore = ModuleFactsPort & ModuleActionsPort
 
 type PanelStore = ModuleFactsPort & DraftsPort & ParamsPort & VariablesPort
-  & ModuleActionsPort & NoticePort & HostApiPort
-
+  & ModuleActionsPort & NoticePort
 
 function LayerCapabilityRow(props: { store: CapabilityRowStore; t: PromptToolTranslate; moduleId: string; capabilityId: string }): ReactNode {
   const { store, t, moduleId, capabilityId } = props
@@ -176,7 +173,6 @@ function LayerSettingsContent(props: {
               disabled={!canEdit}
             />
           )}
-          {id === 'main-model' && <CurrentSessionModel store={store} t={t} />}
           {id === 'custom-tools' && (
             <CustomToolsCard key={moduleId} moduleId={moduleId} t={t} onNotice={store.showNotice}
               store={store} visible={matches(id)} disabled={!canEdit}

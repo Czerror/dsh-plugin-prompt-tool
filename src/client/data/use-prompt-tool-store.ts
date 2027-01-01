@@ -19,7 +19,6 @@ import { createModuleConfigOrderSession } from './use-module-config-order.ts'
 import { canEditModule, moduleDeclares, ownsParamDraftKey } from './module-subject.ts'
 import type {
   DraftsPort,
-  HostApiPort,
   InstructionFilesPort,
   ModuleActionsPort,
   ModuleFactsPort,
@@ -38,9 +37,8 @@ export type PromptToolStore =
   & RuleEditingPort
   & ModuleActionsPort
   & NoticePort
-  & HostApiPort
 
-type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | keyof HostApiPort | 'load'> & {
+type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
   load(options?: { silent?: boolean; sessionId?: string }): Promise<void>
   instructionsFor(sessionId?: string): ReturnType<typeof createWorkspaceInstructions>
   openWorkspace(sessionId?: string): Promise<void>

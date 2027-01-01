@@ -146,7 +146,7 @@ export function CanvasChoice({ t, ...props }: CanvasChoiceProps & { t: PromptToo
   const commit = useContext(AutoSaveSelection)
   const selected = props.options.find(option => option.value === props.value)
   const display = selected?.label ?? (props.value || props.placeholder || t('choice.empty'))
-  const showRadios = !open && !props.onOpen && props.options.length > 0 && props.options.length <= 4 && !props.options.some(option => option.group)
+  const showRadios = !open && props.options.length > 0 && props.options.length <= 4 && !props.options.some(option => option.group)
   const unknownId = !selected && (showRadios || props.value) ? `${id}-unknown` : undefined
   const choose = (value: string): void => {
     if (props.disabled || trigger.current?.matches(':disabled')) return
@@ -212,8 +212,7 @@ export function CanvasChoice({ t, ...props }: CanvasChoiceProps & { t: PromptToo
     </Button>
     <div ref={panel} id={`${id}-panel`} popover="auto" className={css.dropdown} style={position ?? { visibility: 'hidden' }}
       onToggle={event => {
-        if (event.newState === 'open') props.onOpen?.()
-        else props.onOptionFocus?.()
+        if (event.newState === 'closed') props.onOptionFocus?.()
         setOpen(event.newState === 'open')
       }} onKeyDown={navigate}>
       {open && <ChoiceOptions props={props} t={t} id={id} choose={choose} />}

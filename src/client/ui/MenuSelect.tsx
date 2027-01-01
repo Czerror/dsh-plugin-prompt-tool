@@ -13,7 +13,6 @@ export interface MenuSelectProps {
   value: string
   options: readonly MenuSelectOption[]
   onChange: (value: string) => void
-  onOpen?: () => void
   ariaLabel: string
   disabled?: boolean
   placeholder?: string

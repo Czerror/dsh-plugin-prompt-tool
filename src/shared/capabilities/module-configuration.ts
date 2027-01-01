@@ -48,27 +48,6 @@ export const MODULE_CAPABILITIES: readonly ModuleCapability[] = [
   { id: 'tool-git-bash', displayLayer: 'tool-pipeline' },
 ]
 
-export interface EngineEditorGroup {
-  id: string
-  displayLayer: InjectionPoint
-  relatedLayers?: readonly InjectionPoint[]
-  hook: string
-}
-
-const ENGINE_EDITOR_GROUPS: readonly EngineEditorGroup[] = [
-  { id: 'prompt-defaults', displayLayer: 'pre-step', hook: 'pre-step' },
-  { id: 'persona', displayLayer: 'system-section', relatedLayers: ['runtime-context'], hook: 'system-section' },
-  { id: 'variables', displayLayer: 'runtime-context', hook: 'runtime-context' },
-  { id: 'main-model', displayLayer: 'agent-request', hook: 'agent-request' },
-  { id: 'subagent-model', displayLayer: 'agent-request', hook: 'agent-request' },
-  { id: 'custom-tools', displayLayer: 'tool-pipeline', hook: 'tool-pipeline' },
-] as const
-
-export const ENGINE_EDITOR_GROUP_MAP: readonly EngineEditorGroup[] = [
-  ...MODULE_CAPABILITIES.map(({ id, displayLayer }) => ({ id, displayLayer, hook: displayLayer })),
-  ...ENGINE_EDITOR_GROUPS,
-]
-
 export function moduleCapability(id: string): ModuleCapability | undefined {
   return MODULE_CAPABILITIES.find((capability) => capability.id === id)
 }

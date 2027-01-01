@@ -6,7 +6,6 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { createPromptToolStore } from './data/use-prompt-tool-store.ts'
 import { readCurrentSessionId } from './data/session-id-source.ts'
 import { subscribeConfigurationChanges } from './data/bridge-client.ts'
@@ -69,18 +68,6 @@ export function apply(ctx: ClientContext): void {
   })
   const owner: NativeWorkspaceOwner = {
     browse, store, diagnostics, t,
-    watchModelDirectory(sessionId, update) {
-      const binding = ctx.sessions.binding(sessionId as SessionBinding['sessionId'])
-      if (!binding) return () => {}
-      const fiber = binding.ctx.inject(['modelDirectories'], scope => {
-        const directory = scope.modelDirectories.directoryFor(binding.sessionId)
-        const address = ctx.sessions.subagentAddress(binding.sessionId)
-        const selectable = address === undefined || address.mode === 'continuable'
-        update({ directory, selectable })
-        return () => update()
-      })
-      return () => { void fiber.dispose() }
-    },
     mainSession: () => mainSessionId,
     subscribeMainSession(listener) { mainListeners.add(listener); return () => { mainListeners.delete(listener) } },
   }
