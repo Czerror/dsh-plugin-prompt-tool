@@ -92,29 +92,34 @@ export function adaptOfficialInstructionIntros(
     const changes: unknown[] = Array.isArray(message.source.changes) ? message.source.changes : []
     const paths = new Set(changes.flatMap(change => isRecord(change) && typeof change.path === 'string' ? [change.path] : []))
     const prefix = '<system-reminder>\n'
-    const parsed = (Array.isArray(message.content) ? message.content : []).map(block => {
+    const replacement = intro === '' ? '' : `${intro.trim()}\n\n`
+    let messageChanged = false
+    const content = (Array.isArray(message.content) ? message.content : []).map(block => {
       if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return undefined
       const headings = instructionBlocks(block.text)
       const first = headings[0]
       if (first === undefined || headings.some(heading => !paths.has(heading.path))
         || block.text.indexOf('<system-reminder>', prefix.length) >= 0) return undefined
-      const introEnd = block.text.slice(0, first.index).indexOf('\n\n', prefix.length)
-      return introEnd < 0 ? undefined : { block, text: block.text, introEnd }
+      const head = block.text.slice(0, first.index)
+      let start = prefix.length
+      if (head.startsWith('Workspace instruction budget ', start)) {
+        const markerEnd = head.indexOf('\n\n', start)
+        if (markerEnd < 0) return undefined
+        start = markerEnd + 2
+      }
+      if (start === head.length || (replacement && head.startsWith(replacement, start))) return block
+      const end = head.indexOf('\n\n', start)
+      if (end < 0) return undefined
+      messageChanged = true
+      return { ...block, text: head.slice(0, start) + replacement + block.text.slice(end + 2) }
     })
-    if (validation.diagnostics.length > 0 || paths.size === 0 || parsed.length === 0 || parsed.some(block => block === undefined)) {
+    if (validation.diagnostics.length > 0 || paths.size === 0 || content.length === 0 || content.some(block => block === undefined)) {
       diagnostics.push(`官方指令消息 ${String(message.id ?? '')} 包装或分段不明确，导语保持原样`)
       return message
     }
-    let messageChanged = false
-    const header = `${prefix}${intro.trim()}\n\n`
-    const content = parsed.map(item => {
-      const { block, text, introEnd } = item!
-      if (text.startsWith(header)) return block
-      changed = true
-      messageChanged = true
-      return { ...block, text: header + text.slice(introEnd + 2) }
-    })
-    return messageChanged ? { ...message, content } : message
+    if (!messageChanged) return message
+    changed = true
+    return { ...message, content }
   })
   return changed ? result : messages
 }

@@ -166,6 +166,24 @@ test('指令策略按本步已封存的工具选择分支，无法核实时保�
   assert.deepEqual(coordinator.filterInstructions(agent, result.messages), expected)
   runtime.replace([last])
   assert.deepEqual(coordinator.filterInstructions(agent, messages), instructions('LAST'))
+
+  const introPolicy = fields => ({ moduleId: 'intro', rules: compileRules([
+    { id: 'message', then: [{ id: 'intro', kind: 'instruction-policy', channelOrder: 15, ...fields }] },
+  ]) })
+  const clear = introPolicy({ intro: '' })
+  runtime.replace([clear])
+  const body = 'Instructions from: AGENTS.md\n\nBODY\n</system-reminder>'
+  const budget = 'Workspace instruction budget 512 bytes: truncated AGENTS.md from 1000 to 4 bytes'
+  for (const prefix of ['', budget + '\n\n']) {
+    const input = instructions(prefix + 'ORIGINAL')
+    const cleared = coordinator.filterInstructions(agent, input)
+    assert.equal(cleared[0].content[0].text, '<system-reminder>\n' + prefix + body)
+    assert.deepEqual(coordinator.filterInstructions(agent, cleared), cleared)
+  }
+  runtime.replace([last, clear, policy('b', 10, 'FIRST')])
+  assert.deepEqual(coordinator.filterInstructions(agent, messages), instructions('FIRST\nLAST'))
+  runtime.replace([introPolicy({})])
+  assert.deepEqual(coordinator.filterInstructions(agent, messages), messages)
 })
 
 test('装配动作每轮共享一次工具描述与章节修改额度，旧工具限制持续生效', async t => {

@@ -234,7 +234,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     services: [],
     degrade: ACTION_DEGRADE.exposeAll,
     timing: '仅在当前真实 Agent 的官方指令消息中关闭声明的既有 fileId；持久策略与原文件不变。',
-    note: '导语按规则顺序拼接。fileIds 使用指令卡的文件 ID。身份与分段无法确认时原样放行。',
+    note: '省略 intro 保留宿主导语，空字符串清空导语，非空文本按规则顺序拼接。fileIds 使用指令卡的文件 ID。身份与分段无法确认时原样放行。',
   },
   activity: {
     example: { operation: 'set', activityId: 'progress', state: 'pending', status: 'attention' },

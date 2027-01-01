@@ -138,7 +138,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
       return {
         matches,
         policy: Object.fromEntries([...result.entries()].map(([fileId, rules]) => [fileId, [...rules]])),
-        ...(intros.length > 0 && { intro: intros.join('\n') }),
+        ...(intros.length > 0 && { intro: intros.filter(Boolean).join('\n') }),
       }
     } catch (error) {
       warnOnce(`${WARN_LABEL}: 当前 Agent 指令策略判定失败，已放行：${String((error as Error)?.message ?? error)}`)
