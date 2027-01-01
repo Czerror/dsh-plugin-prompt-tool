@@ -3,6 +3,7 @@ import type { PromptConfig } from '../compile/prompt-config.ts'
 import type { RuleAudience } from '../audience.ts'
 import { textRegistrationName } from '../delivery.ts'
 import { isEventInjection } from '../../shared/rules.ts'
+import { hasPreStepFilter } from '../actions/pre-step-filter.ts'
 import { AUDIENCE_ALL, audienceOf, intersectAudiences } from '../audience.ts'
 import { record } from '../registry/definitions.ts'
 import { matchesAudience } from '../shared.ts'
@@ -24,11 +25,13 @@ function assignDeliveryIds(rule: CompiledRule) {
   for (const action of rule.actions) {
     const config = action.compiledConfig
     if (!config) {
-      if (action.kind === 'pre-step-filter') merged.clear()
-      if (isEventInjection(action.kind) || action.kind === 'append-context' || action.kind === 'inbox-prepend'
+      if (action.kind === 'pre-step-filter' && !hasPreStepFilter(action)) continue
+      if (action.waterfallPosition === 'default' && action.execution.stages.includes('pre-step')) merged.clear()
+      if (isEventInjection(action.kind) || ((action.kind === 'append-context' || action.kind === 'inbox-prepend') && action.text)
         || (action.kind === 'pre-step-filter' && action.instructionHint)) deliveries.set(action, action.id)
       continue
     }
+    if (config.strategy === 'static' && !config.texts.length) continue
     if (config.layer === 'pre-step') {
       if (config.mergeMode === 'merged' && config.fill !== 'memory-context-changes') {
         if (!merged.has(config.position)) merged.set(config.position, action.id)

@@ -1,11 +1,10 @@
 import { boundContextSummary } from '@deepseek-ai/dsh-llm'
 import { visibleMessages, type DeliverySource, type Message, type EventRecord } from '../internal/history-view.ts'
 export { visibleMessages, eventMessage } from '../internal/history-view.ts'
-import type { PromptConfig, PromptMessage } from './compile/prompt-config.ts'
+import type { PromptConfig } from './compile/prompt-config.ts'
 import { record } from './registry/definitions.ts'
 
 interface Session {
-  id?: string
   inheritedEventCount?: number
   surface?: { nodes: readonly number[]; deriveEventMessage?(event: EventRecord): Message | undefined }
 }
@@ -48,10 +47,9 @@ export function ruleSummary(config: PromptConfig) {
   return config.summary.trim() || ruleLabel(config.rule?.moduleName || config.sourceModuleId, label)
 }
 
-export function identityStampOf(config: PromptConfig, source?: PromptMessage['source']) {
-  const kind = source?.kind ?? config.sourceKind ?? PROMPT_SOURCE
-  const plugin = typeof source?.plugin === 'string' && source.plugin || config.identity?.value
-    || (config.sourceKind || config.templatePatch?.source?.kind ? config.id : undefined)
+export function identityStampOf(config: PromptConfig) {
+  const kind = config.sourceKind ?? PROMPT_SOURCE
+  const plugin = config.identity?.value ?? (config.sourceKind && config.id)
   return { kind, ...deliveryOf(config), ...(plugin && pluginOwner(kind) !== plugin && { plugin }) }
 }
 
@@ -73,10 +71,9 @@ export function textRegistrationName(config: Config, field: string) {
   return `prompt-tool:${String(config.sequence).padStart(16, '0')}:${config.sourceModuleId}:${config.id}`
 }
 
-export function findActionDelivery(session: Session, config: Config | undefined, messages = visibleMessages(session)) {
-  if (config === undefined || session?.id === undefined) return undefined
+export function findActionDelivery(messages: ReturnType<typeof visibleMessages>, config: Config, inheritedEventCount = 0) {
   return messages.findLast(entry => {
-    if (entry.seq < (session.inheritedEventCount ?? 0)) return false
+    if (entry.seq < inheritedEventCount) return false
     const source = entry.message.source
     return config.layer === 'runtime-context'
       ? source?.kind === 'runtime-context' && source.form === 'snapshot'

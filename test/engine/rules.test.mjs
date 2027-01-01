@@ -55,10 +55,11 @@ const textAction = (id, text, extra = {}) => ({ id, kind: 'inject-text', config:
 
 test('统一规则：条件注入复用批处理，未命中不占去重，多个动作合并且只判定一次', async () => {
   const rules = compileRules([{ id: 'notices', name: '合并提示', then: [
-    textAction('a', 'A', { mergeMode: 'merged', dedupe: 'batch' }),
+    textAction('a', undefined, { mergeMode: 'merged', dedupe: 'batch', templateFile: 'notice.yml' }),
     { id: 'hide', kind: 'instruction-policy', fileIds: ['README.md'], waterfallPosition: 'outermost' },
+    { id: 'empty', kind: 'pre-step-filter', blockKinds: [] },
     textAction('b', 'B', { mergeMode: 'merged', dedupe: 'batch' }),
-  ] }])
+  ] }], { promptConfigOptions: { loadTemplate: file => file && { text: 'A', source: { actionId: 'other' } } } })
   let hit = false; let reads = 0
   rules[0].when = () => { reads++; return hit }
   const h = harness()
@@ -864,15 +865,14 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   dispose()
 
   const shared = compileRules([{ id: 'shared', then: ['a', 'b'].map(id =>
-    textAction(id, id, { templateFile: 'notice.yml', position: 'before-all', dedupe: 'session' })) }],
-  { promptConfigOptions: { loadTemplate: () => ({ source: { plugin: 'same', summary: 123 } }) } })
+    textAction(id, id, { identity: { field: 'plugin', value: 'same' }, position: 'before-all', dedupe: 'session' })) }])
   const release = mountRuleSources(h.ctx, [{ moduleId: 'module', rules: shared }])
   const initial = await step()
   assert.deepEqual(initial.texts, ['a', 'b', 'USER'])
   assert.equal(initial.source.plugin, 'same')
-  assert.equal('dedupeKey' in initial.source, false)
+  assert.equal(initial.source.actionId, 'a')
   events.push({ type: 'user/message', seq: 2, data: { role: 'user', source: initial.source, content: [{ type: 'text', text: 'a' }] } })
-  assert.deepEqual((await step()).texts, ['b', 'USER'], '共享模板的来源名不能代替各自的去重身份')
+  assert.deepEqual((await step()).texts, ['b', 'USER'], '相同来源名不能代替各自的去重身份')
   release()
 })
 

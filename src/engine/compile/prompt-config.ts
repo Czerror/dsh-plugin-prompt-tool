@@ -122,7 +122,6 @@ export interface PromptConfig extends Record<string, unknown> {
   texts: string[]
   mergeMode: string
   variables: Record<string, string>
-  templatePatch?: PromptMessage
   params: PromptParams
   rule?: CompiledRule
   ruleId?: string

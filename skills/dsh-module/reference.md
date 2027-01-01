@@ -31,7 +31,7 @@
 
 过滤消息只需排除指定来源时使用 `blockKinds: [skill-catalog]`。`sources` 仅保留名单内消息，`keepKinds` 还保留原批次。三者互斥。`blockPlugins` 可独立按插件身份屏蔽。
 
-默认规则通知的 `source.kind` 为 `prompt-tool`。原先按 `plugin:rule:规则ID:动作ID` 筛选的规则，可改用 `blockPlugins: ["规则ID"]` 或条件 `source.plugin`。显式配置的来源名仍用于筛选。去重使用模块 ID 和规则 ID。同一规则有多个独立投递动作时，再区分动作 ID。不同规则各自投递，显示名不影响去重。
+默认规则通知的 `source.kind` 为 `prompt-tool`。`templateFile` 只提供正文，来源和摘要由规则配置。原先按 `plugin:rule:规则ID:动作ID` 筛选的规则，可改用 `blockPlugins: ["规则ID"]` 或条件 `source.plugin`。显式配置的来源名仍用于筛选。去重使用模块 ID 和规则 ID。同一规则有多个独立投递动作时，再区分动作 ID。不同规则各自投递，显示名不影响去重。
 
 收窄工具用 `tool-visibility`，显式拒绝优先。按需发现还要声明相应搜索能力。命中搜索结果不等于已经解锁，下一次请求核对实际声明。MCP 工具依照宿主授权和对应服务器的加载方式提供。
 

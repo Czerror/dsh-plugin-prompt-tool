@@ -16,11 +16,7 @@ export function bindResolver(config: PromptConfig, strategyDir?: string): Prompt
       return ({ contextActivationSelected }) => contextActivationSelected === true ? { text: config.texts.join('\n\n') } : null
     case 'static': {
       const texts = config.texts
-      const patch = config.templatePatch ?? {}
-      return () => {
-        if (texts.length > 0) return { ...patch, content: texts.map((item) => ({ type: 'text', text: item })) }
-        return null
-      }
+      return () => texts.length ? { content: texts.map(text => ({ type: 'text', text })) } : null
     }
     default: {
       if (typeof strategyDir !== 'string' || strategyDir.length === 0) {

@@ -9,7 +9,7 @@ import { SUBJECT_FIELDS } from './condition-facts.ts'
 import { pluginKind, pluginOwner } from './delivery.ts'
 import { CONTEXT_ACTIVATION_STRATEGY } from './registry/definitions.ts'
 
-import type { PromptConfig, PromptParams, PromptMessage } from './compile/prompt-config.ts'
+import type { PromptConfig, PromptParams } from './compile/prompt-config.ts'
 import type { PromptConfigCompileOptions } from './compile/rule-definition.ts'
 import { record } from './registry/definitions.ts'
 
@@ -375,10 +375,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
         throw new TypeError(`${name}: ${label} strategy=placeholder requires fill in [${[...KNOWN_FILLS].sort().join(', ')}]`)
       }
     }
-    const template = (options.loadTemplate ?? loadTemplate)(spec.templateFile, options.templateBaseUrl, templateModuleRoot) as (PromptMessage & { text?: unknown }) | undefined
-    const templatePatch = template !== null && typeof template === 'object'
-      ? structuredClone({ id: template.id, role: template.role, content: template.content, source: template.source })
-      : undefined
+    const template = (options.loadTemplate ?? loadTemplate)(spec.templateFile, options.templateBaseUrl, templateModuleRoot)
     const params = normalizeLayerParams(spec.params, layer, `${name}: ${label}`)
     if ((fill === 'memory-context' || fill === 'memory-context-changes') && params.includeLearning !== undefined && typeof params.includeLearning !== 'boolean') {
       throw new TypeError(`${name}: ${label}.params.includeLearning must be boolean`)
@@ -410,14 +407,13 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       texts: (() => {
         const specText = typeof spec.text === 'string' && spec.text.length > 0 ? spec.text : undefined
         const specTexts = Array.isArray(spec.texts) ? spec.texts.filter((item) => typeof item === 'string' && item.length > 0) : []
-        const templateText = typeof template?.text === 'string' ? template.text : ''
+        const templateText = record(template) && typeof template.text === 'string' ? template.text : ''
         return specText !== undefined || specTexts.length > 0
           ? [...(specText !== undefined ? [specText] : []), ...specTexts]
           : (templateText.length > 0 ? [templateText] : [])
       })(),
       mergeMode: fields.mergeMode,
       variables: fields.variables ?? {},
-      templatePatch,
       params,
     }
     const sequence = (Object.hasOwn(options.configOrder ?? {}, spec.id) ? options.configOrder![spec.id] : undefined)

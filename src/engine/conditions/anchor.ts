@@ -61,8 +61,7 @@ export function createAnchorPredicate(options: Fields & AnchorOptions & { subjec
     if (typeof afterAction === 'string') {
       const target = context.resolveAction?.(afterAction)
       if (target === undefined) return UNAVAILABLE
-      const deliverySession: Pick<typeof session, 'id'> = session
-      start = findActionDelivery(deliverySession, target, messages)
+      start = findActionDelivery(messages, target, session.inheritedEventCount)
       if (start === undefined) return UNAVAILABLE
     }
     let outputs = 0

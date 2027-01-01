@@ -142,20 +142,21 @@ function contentOf({ resolved }: Due): readonly unknown[] {
 function buildMessage(group: Due[], warnOnce: WarnOnce) {
   const base = group[0]!
   const { config, resolved } = base
-  const { plugin: _plugin, form = config.form, summary, ...extra } = resolved.source ?? {}
+  const source: NonNullable<PromptMessage['source']> = {
+    ...identityStampOf(config),
+    ...(config.form === 'notice' ? notice(ruleSummary(config)) : { form: config.form, ...(config.summary && { summary: config.summary }) }),
+  }
+  if (resolved.source?.memoryDelivery) source.memoryDelivery = resolved.source.memoryDelivery
   for (const entry of group) {
     const requested = entry.resolved.role ?? entry.config.role
     if (requested && requested !== PRE_STEP_ROLE) warnOnce(`${name}: config ${entry.config.id} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
-    if (entry.resolved.source?.memoryReminder) extra.memoryReminder = entry.resolved.source.memoryReminder
+    if (entry.resolved.source?.memoryReminder) source.memoryReminder = entry.resolved.source.memoryReminder
   }
-  const presentation = form === 'notice'
-    ? notice(typeof summary === 'string' && summary.trim() || ruleSummary(config))
-    : { form, ...(summary && { summary }) }
   return {
     id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
-    source: { ...extra, ...identityStampOf(config, resolved.source), ...presentation },
+    source,
   }
 }
 

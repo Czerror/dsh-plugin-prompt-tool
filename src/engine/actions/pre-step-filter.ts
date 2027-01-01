@@ -3,6 +3,12 @@ import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
 import { isPluginKind, pluginIdentityOf } from '../delivery.ts'
 import { instructionHintMessages } from '../instruction-hint.ts'
 
+export function hasPreStepFilter(action: Action) {
+  return action.sources !== undefined || action.keepKinds !== undefined || action.instructionHint !== undefined
+    || (Array.isArray(action.blockKinds) && action.blockKinds.length > 0)
+    || (Array.isArray(action.blockPlugins) && action.blockPlugins.length > 0)
+}
+
 export function preparePreStepFilter(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
   if (action.instructionHint !== undefined && (typeof action.instructionHint !== 'string' || !action.instructionHint.trim())) {
@@ -22,7 +28,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
     throw new TypeError(`${plugin}: ${label} cannot combine blockKinds with sources or keepKinds`)
   }
   const excludeKinds = blockKinds !== undefined && blockKinds.size > 0
-  if (sources === undefined && keepKinds === undefined && !excludeKinds && blockPlugins === undefined && action.instructionHint === undefined) return
+  if (!hasPreStepFilter(action)) return
   return (_ctx, { warnOnce, on, collect, take, ruleNotice }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
     const decision = await next()
     try {
