@@ -4,7 +4,7 @@ import { isVersionConflict } from '../../data/resource-track.ts'
 import {
   IconAddOutlineRegular, IconChevronDownOutlineRegular, IconCloseFillRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular,
   IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineRegular,
-  IconTrashOutlineRegular, IconUploadOutlineRegular, IconWriteBackOutlineRegular,
+  IconTrashOutlineRegular, IconTreeOutlineRegular, IconUploadOutlineRegular, IconWriteBackOutlineRegular,
 } from '../../ui/icons.tsx'
 import type { ModuleActions, ModuleActionResult } from '../../data/module-actions.ts'
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
@@ -142,6 +142,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   feedback: ReactNode
   scope: string
   onBrowse: (moduleId: string, ruleKey?: string) => void
+  onManageRefs: (moduleId: string) => void
 }): ReactNode {
   const { store, t, open } = props
   const { getEnableState } = store.moduleActions
@@ -167,7 +168,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
   }, [modules, open, query, status])
   const filtersRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!nameTarget || visibleModules.some(module => module.id === nameTarget && canRename(module))) return
+    if (!nameTarget || visibleModules.some(module => module.id === nameTarget && editable(module))) return
     setNameTarget(undefined)
     if (document.activeElement === document.body) filtersRef.current?.querySelector<HTMLElement>('button[aria-pressed=true]')?.focus({ preventScroll: true })
   }, [nameTarget, visibleModules])
@@ -366,7 +367,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const memory = module.facts?.effectiveModules?.includes('module-data')
     const current = props.scope === `module:${module.id}`
     const blocked = isBlocked(module)
-    const renameDisabled = !canRename(module)
+    const renameDisabled = !editable(module)
     const editing = !renameDisabled && nameTarget === module.id
     return (
       <article key={module.id} className={css.card} data-active={current || undefined}>
@@ -399,7 +400,10 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
         {expanded && <div className={`${css.details} ${styles.disclosureBody}`}>
           {module.description && <p className={css.description}>{module.description}</p>}
           {capabilities && capabilities.length > 0 && <p className={css.description}>{t('moduleSwitcher.capabilities', { ids: capabilities.map(id => capabilityLabel(id, t)).join(' · ') })}</p>}
-          {rules && <p className={css.count}>{t('rules.moduleRuleCount', { count: rules.length })}</p>}
+          {(rules || !!module.resourceRefCount) && <p className={css.count}>{[
+            rules && t('rules.moduleRuleCount', { count: rules.length }),
+            module.resourceRefCount && t('refs.count', { count: module.resourceRefCount }),
+          ].filter(Boolean).join(' · ')}</p>}
           {rules !== undefined && rules.length > 0 && <ul className={css.rules}>{rules.slice(0, 3).map(entry =>
             <li key={entry.key}><button type="button" aria-disabled={blocked || undefined} data-overflow-hint=""
               onClick={event => blocked ? event.preventDefault() : props.onBrowse(module.id, entry.key)}>
@@ -415,6 +419,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
               <Button icon data-action-hint="" aria-label={t('capability.edit')} aria-haspopup="dialog" onClick={() => setCapabilityTarget(module.id)}>
                 <IconSettingsOutlineRegular />
               </Button>}
+            {editable(module) && <Button icon data-action-hint="" aria-label={t('refs.manage')} aria-haspopup="dialog"
+              onClick={() => props.onManageRefs(module.id)}><IconTreeOutlineRegular /></Button>}
             <Button icon data-action-hint="" aria-label={t('assetExport.writeBackOnly')}
               onClick={() => setExportTarget({ id: module.id, name, writeBack: 'only' })}>
               <IconWriteBackOutlineRegular />
@@ -450,6 +456,6 @@ function isBlocked(module: ModuleSummary): boolean {
   return module.renderable === false || module.broken !== undefined
 }
 
-function canRename(module: ModuleSummary): boolean {
+function editable(module: ModuleSummary): boolean {
   return !isBlocked(module) && module.user === true && module.facts?.editable === true
 }

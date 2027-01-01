@@ -370,7 +370,7 @@ export function readModuleVariableMembers(directory: string) {
   const settings = meta.settings
   if (!settings) return createSnapshot(meta, false)
   const variables = readNamedVariables(meta.dir)
-  return { variables: variables.value, variablesEnabled: settings.variablesEnabled, variableGroup: settings.variableGroup,
+  return { source: meta.source, variables: variables.value, variablesEnabled: settings.variablesEnabled, variableGroup: settings.variableGroup,
     revisions: { variables: variables.revision, settings: settings.revision } }
 }
 

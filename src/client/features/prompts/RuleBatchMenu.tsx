@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { batchSize, includeRule, planRuleBatch, ruleBatchProgress, submitRuleBatch, type BatchReceipt, type RuleBatch } from '../../data/rule-batch.ts'
 import type { ModuleRuleEditor } from '../../data/use-rule-editor.ts'
-import type { ModuleFactsPort } from '../../data/store-ports.ts'
+import type { RuleRow } from '../../data/rule-list.ts'
+import type { ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
+import { ResourceDialog } from '../modules/ResourceDialog.tsx'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Menu, type MenuEntry } from '../../ui/Menu.tsx'
@@ -21,14 +23,15 @@ function batchResult(receipt: BatchReceipt, owners: readonly ModuleRuleEditor[],
 
 export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onEdit }: {
   owners: readonly ModuleRuleEditor[]
-  rows: readonly { moduleId: string; entry: { key: string } }[]
-  store: ModuleFactsPort
+  rows: readonly RuleRow[]
+  store: ModuleFactsPort & ModuleActionsPort & NoticePort
   t: PromptToolTranslate
   disabled: boolean
   selection?: string
   onEdit?: () => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const [composing, setComposing] = useState(false)
   const [receipt, setReceipt] = useState<BatchReceipt & { selection?: string }>()
   const result = receipt && batchResult(receipt, owners, t)
   useLayoutEffect(() => {
@@ -48,6 +51,7 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
     const visible: RuleBatch = new Map()
     for (const { moduleId, entry } of rows) includeRule(visible, moduleId, entry.key)
     preview = planRuleBatch(owners, visible, store.meta.modules ?? [])
+    items.push({ id: 'compose', label: t('refs.compose') })
     for (const id of ['enable', 'disable'] as const) {
       const targets = preview[id]
       const label = targets.size ? t(id === 'enable' ? 'rules.batchEnable' : 'rules.batchDisable',
@@ -59,6 +63,7 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   }
   const apply = (id: string) => {
     setOpen(false)
+    if (id === 'compose') { setComposing(true); return }
     if (!preview || (id !== 'enable' && id !== 'disable')) return
     const batch = submitRuleBatch(owners, preview, id)
     onEdit?.()
@@ -66,10 +71,11 @@ export function RuleBatchMenu({ owners, rows, store, t, disabled, selection, onE
   }
   return <>
     <Menu open={!!preview} items={items} align="end" onClose={() => setOpen(false)} onSelect={apply}
-      className={css.batchMenu} anchor={<Button variant="outline" disabled={locked} aria-expanded={!!preview}
-        aria-haspopup="menu" aria-label={t('rules.batchActions')} data-action-hint={preview ? undefined : ''} onClick={() => setOpen(!open)}>
+      className={css.batchMenu} anchor={<Button variant="outline" aria-disabled={locked} tabIndex={locked ? -1 : undefined} aria-expanded={!!preview}
+        aria-haspopup="menu" aria-label={t('rules.batchActions')} data-action-hint={preview ? undefined : ''} onClick={locked ? undefined : () => setOpen(!open)}>
         <IconBatchOutlineRegular /><IconChevronDownOutlineRegular />
       </Button>} />
     {result && <p role="status" className={css.batchResult}>{result.text}</p>}
+    {composing && <ResourceDialog t={t} store={store} rows={rows} onClose={() => setComposing(false)} onSaved={onEdit} />}
   </>
 }

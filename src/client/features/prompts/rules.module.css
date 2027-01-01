@@ -416,6 +416,24 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .workspaceHeading { margin: 0; font: 600 14px/20px var(--dsw-font-family, system-ui, sans-serif); overflow-wrap: anywhere; }
 .ruleCount { flex: none; color: var(--pt-muted); font-variant-numeric: tabular-nums; }
 .ruleListHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ruleCreateActions { display: flex; gap: 6px; }
+.ruleCreateActions > button { flex: 1 1 auto; }
+.canvasTopbar[data-creating] {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  pointer-events: auto;
+  background: var(--pt-floating-panel);
+  border: 1px solid var(--pt-floating-border);
+  border-radius: var(--dsw-radius-md, 12px);
+  box-shadow: var(--pt-floating-shadow);
+}
+.createFields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, .85fr); align-items: center; gap: 6px; flex: 1 1 16rem; min-inline-size: 0; }
+.createFields > span { color: var(--pt-muted); }
+.createFields input, .createFields > button { min-inline-size: 0; inline-size: 100%; max-inline-size: 100%; }
+.canvasTopbar[data-creating] .commandCluster { border: 0; box-shadow: none; padding: 0; min-block-size: 32px; gap: 4px; }
+.createError { flex: 1 0 100%; min-inline-size: 0; color: var(--pt-danger); overflow-wrap: anywhere; max-block-size: 12vh; overflow: auto; }
 .ruleListHeader .workspaceHeading { min-inline-size: 0; }
 .ruleListHeader:has([role=alert]) .workspaceHeading { max-inline-size: 40%; }
 .ruleListHeader [role=alert]:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
@@ -702,6 +720,11 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
   gap: 12px;
   padding-block-start: 6px;
 }
+.canvasTopbar[data-creating] ~ .body .stepAddBody {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.canvasTopbar[data-creating] ~ .body .stepAddBody > :nth-last-child(n + 3) { grid-column: 1 / -1; }
 .stepAddBody .stepAddModes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: stretch; }
 .stepAddBody .stepAddModes > button { min-block-size: 32px; white-space: normal; overflow-wrap: anywhere; }
 .stepAddModes > button:disabled { opacity: .45; cursor: default; }

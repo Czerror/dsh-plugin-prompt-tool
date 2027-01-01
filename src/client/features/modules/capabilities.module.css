@@ -7,6 +7,16 @@
   overflow-wrap: anywhere;
 }
 .body > *, .entry > *, .fields label { min-inline-size: 0; }
+.composition { margin: 0; border: 0; padding: 0; }
+.selection { margin-inline-end: auto; align-self: center; color: var(--pt-muted); }
+.check, .reference { display: flex; gap: 8px; align-items: center; min-block-size: 32px; padding: 4px 8px; border-radius: var(--pt-row-radius); background: var(--pt-row-bg); }
+.check { cursor: pointer; }
+.check input { flex: none; margin: 0; accent-color: var(--pt-focus); }
+.check:has(:checked), .check:hover { background: var(--pt-selected); }
+.check small { display: block; color: var(--pt-muted); font-size: 11px; }
+.reference { flex-wrap: wrap; }
+.reference > span { flex: 1; min-inline-size: 0; }
+.reference label { flex-basis: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; }
 .body p, .body pre { margin: 0; white-space: pre-wrap; }
 .body p, .tools { color: var(--pt-muted); }
 .body [role=alert] { color: var(--pt-warn); }
@@ -99,5 +109,5 @@
 .state[data-state=saved] { justify-self: start; }
 .state:is([data-state=waiting], [data-state=conflict], [data-state=unavailable]) { color: var(--pt-warn); }
 @media (pointer: coarse) {
-  .body select, .catalog button, .fields input, .tools label, .body .draftBar button, .knowledge button { min-block-size: 44px; }
+  .body select, .catalog button, .fields input, .tools label, .body .draftBar button, .knowledge button, .check { min-block-size: 44px; }
 }

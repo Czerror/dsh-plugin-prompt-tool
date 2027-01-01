@@ -27,13 +27,15 @@ dsh --profile web
 
 1. 在「更多操作 → 配置能力」查看「规则」和「技能搜索」。这里的「规则」表示启用规则引擎。
 2. 关闭配置窗口，点击模块名。画布中的规则会过滤完整技能目录，并提示 Agent 何时使用 `skill_search` 和 `skill_load`。
-3. 启用模块。只停用这条规则，模块仍提供工具。停用整个模块，它提供的工具和规则都会撤回。
+3. 启用模块。只停用这条规则，模块仍提供工具。停用整个模块会撤回它的直接声明，其他模块启用的引用仍然生效。
 
 在 DSH 会话中输入 `/prompt-tool module skill-surface status` 可查看模块状态和规则 ID。
 
 ## 创建自己的模块
 
-选择「模块 → 新建模块 → 新建空白模块」。空白模块默认停用，已声明规则引擎，尚无具体规则。以下两项可单独使用或组合。
+**从规则开始**　在「规则列表 → 新建规则」打开画布，填写名称和动作，按需添加条件。选择「保存并启用」即可使用，选择「仅保存」则保留为停用规则。首次保存时工作台会创建「我的规则」，之后继续使用。进入可编辑模块后，新规则默认保存到该模块。保存前可以切换目标。
+
+**从工具开始**　选择「模块 → 新建模块 → 自定义模块」。新模块默认停用，已声明规则引擎，尚无具体规则。以下两项可单独使用或组合。
 
 ### 添加检索能力
 
@@ -56,6 +58,12 @@ dsh --profile web
 ![规则在条件成立时向主会话或子代理投递提示](readme/assets/hero.svg)
 
 模板默认按上下文去重。上次提示仍可见时，只改正文不会再次投递。**要重复验证，请另开会话或将「去重方式」改为「当前批次」**（`batch`）。
+
+### 组合已有规则
+
+在「规则列表 → 批量操作 → 组合为模块」勾选规则，输入新模块名称或选择已有模块。保留「停用所选规则在来源模块中的直接执行」勾选项，即可通过组合模块控制这些规则。其他模块仍在引用的规则会继续执行。
+
+在模块的「更多操作 → 管理引用」中添加、启停或移除规则、模块变量、能力和自定义工具。修改来源后，引用方会跟随更新。引用规则沿用原模块的变量。给本模块的规则使用外部变量时，可用「本地变量名」区分同名键。写入会更新来源模块的值，一次模板提交只能写一个模块。
 
 ### 验证组合效果
 
@@ -94,10 +102,12 @@ dsh --profile web
 **Add tools and rules to your DeepSeek Harness (DSH) agent while keeping your official preset.** Build, test and share modules in the visual workbench. A module can add tools, define behavior at a hook, or [combine both](modules/skill-surface/module.yml).
 
 1. **Install** `dsh-plugin-prompt-tool` in the desktop or web plugin manager. Enable it and restart if prompted. For the CLI, check [requirements](package.json#L29-L32) and use the [installation commands](#安装).
-2. **Create a module** under **Prompt Tool → Modules**. A blank module has a rule engine but no rules. Module switches apply across sessions in the same installation.
+2. **Start with a rule** under **Rule list → New rule**. The first save creates **My rules**. To start with tools, choose **Modules → New module → Custom module**. Module switches apply across sessions in the same installation.
 3. **Add tools.** Under **Configure capabilities**, add **Module search** for the main session. Save and enable the module. New tools take effect on the next step, subject to DSH and provider permissions.
 4. **Add a rule.** Choose the [conditional injection example](templates/14-first-turn-anchor.yml). At the `pre-step` hook, check main-session user messages for `check source`. Set the insertion position to `after-user` and enter a reminder to verify the original text. Enable the rule and module.
 5. **Verify.** Send a matching message. Check diagnostics for delivery and the conversation for tool calls. If the previous prompt is still visible, use a new session or choose **Current batch** to test again.
+
+Use **Bulk actions → Combine rules into a module** to reuse existing rules. Under **Manage references**, select individual rules, variables, capabilities or custom tools. The source module can stay off. Writes to referenced variables update the source.
 
 DSH controls approvals. Editing instructions requires permission. [Back up before overwriting](docs/asset-transfer.md). Exports omit `memory.md` and `data/`. Module records span projects and sessions. Enter the prompt directly in each **Dispatch auxiliary model** action. These tasks may send inputs to another provider and incur repeated charges.
 

@@ -2,7 +2,7 @@ import { byLegacy, OFFICIAL_RECIPE_ROWS } from '../shared/capabilities/catalog.t
 import type { ModuleSpec } from './module-spec.ts'
 
 export function validateModuleSource(spec: ModuleSpec): string[] | null {
-  if (spec.modules === undefined) return spec.capabilities === undefined ? null : []
+  if (spec.modules === undefined) return spec.capabilities === undefined && spec.resourceRefs === undefined ? null : []
   const modules = spec.modules
   if (!Array.isArray(modules)) throw new Error(`module ${spec.id}: modules must be an array`)
   const names = new Set<string>()

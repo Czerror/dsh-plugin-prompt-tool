@@ -1,6 +1,6 @@
 import { bridgeCall, errorMessage, type BridgeResult } from './bridge-client.ts'
 import { pendingPublication, refreshOnly, type Publication } from './resource-track.ts'
-import { BLANK_MODULE_TEMPLATE } from './module-subject.ts'
+import { CUSTOM_MODULE_TEMPLATE_ID } from '../../shared/module-ids.ts'
 import { readPublication, type PublicationFields } from '../../shared/publication.ts'
 import type { BridgeRequestMap, BridgeValueMap } from '../../shared/bridge-contract.ts'
 import type { CapabilityDeclaration } from '../../shared/capabilities/catalog.ts'
@@ -95,7 +95,7 @@ export function createModuleActions(deps: {
   }
   let creating: Promise<ModuleActionResult<{ id: string }>> | undefined
   return {
-    create: () => creating ??= write(() => bridgeCall(t, 'moduleClone', { id: BLANK_MODULE_TEMPLATE, autoSuffix: true })).finally(() => { creating = undefined }),
+    create: () => creating ??= write(() => bridgeCall(t, 'moduleClone', { id: CUSTOM_MODULE_TEMPLATE_ID, autoSuffix: true })).finally(() => { creating = undefined }),
     clone: (id: string, autoSuffix = false) => write(() => bridgeCall(t, 'moduleClone', { id, autoSuffix })),
     duplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id })),
     remove: (id: string) => write(() => bridgeCall(t, 'moduleDelete', { id }), () => {
@@ -106,6 +106,13 @@ export function createModuleActions(deps: {
     getEnableState: () => enableState,
     retryEnable,
     readName: (id: string) => bridgeCall(t, 'moduleName', { moduleId: id }),
+    readResources: (moduleId: string) => bridgeCall(t, 'moduleResources', { moduleId }),
+    compose: async (body: BridgeRequestMap['composeModule']) => {
+      const result = await write(() => bridgeCall(t, 'composeModule', body),
+        () => refresh(body.disableDirect?.length ? undefined : body.moduleId))
+      if (result.ok && result.publication?.pending) publishEnable({ ...enableState, publication: result.publication })
+      return result
+    },
     readCapabilities: (id: string) => bridgeCall(t, 'moduleCapability', { moduleId: id }),
     replaceCapabilities: (id: string, capabilities: CapabilityDeclaration[], expectedRevision: string) => write(
       () => bridgeCall(t, 'moduleCapability', { action: 'replace', capabilities, expectedRevision, moduleId: id })),

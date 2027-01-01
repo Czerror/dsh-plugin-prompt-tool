@@ -61,8 +61,7 @@ interface EngineModule {
   configContract?: { parse(value: unknown, name: string): unknown }
 }
 
-export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[]) {
-  const declarations = runtimeDeclarations(spec, facts, warnings)
+export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warnings: string[], declarations = runtimeDeclarations(spec, facts, warnings)) {
   const requests: (CapabilityRequest | PreparedCapability)[] = []
   const { compiled, errors } = inspectCustomTools(spec.customTools === undefined ? [] : spec.customTools)
   for (const declaration of declarations) {

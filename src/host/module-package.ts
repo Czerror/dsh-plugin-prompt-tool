@@ -2,6 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, wr
 import { basename, dirname, join, posix } from 'node:path'
 import { parseDocument } from 'yaml'
 import { MAX_MODULE_ID_LENGTH, suffixedModuleId } from '../shared/module-ids.ts'
+import { resourceRefId } from '../shared/resource-refs.ts'
 import type { AssetFile, AssetImportRequest, AssetSummary, ModuleExportRequest, ModuleExportResult } from '../shared/asset-transfer.ts'
 import { MAX_ASSET_BYTES, MAX_ASSET_FILES, packZip, unpackZip } from './asset-archive.ts'
 import { assertSafeRelativePath } from './asset-path.ts'
@@ -162,12 +163,20 @@ function previewPackage(root: string, input: PackageFile[], request: AssetImport
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(files)
   const previewRevision = revisionOf(sourceDigest, request, id, version, root, builtinFiles)
+  const warnings: string[] = []
+  if (id !== prepared.spec.id && snapshot.variableGroup) warnings.push('另存为新 ID 后不再加入原会话变量共享组。')
+  const refs = prepared.spec.resourceRefs
+  if (refs?.length) {
+    warnings.push('请核对本机引用来源。来源模块停用时仍可使用所选资源。' +
+      refs.map(ref => `${ref.moduleId} / ${resourceRefId(ref)}`).join('、'))
+    if (refs.some(ref => ref.kind === 'variable')) warnings.push('写入引用变量会修改来源模块中的值。')
+  }
   return {
     prepared: { ...prepared, files: installedFiles }, sourceDigest, previewRevision,
     summary: { sourceName: prepared.sourceName, kind: prepared.kind, targetId: id, targetName: request.targetName ?? prepared.spec.name,
       exists: version !== null, files: installedFiles.map((file) => ({ path: file.path, bytes: file.bytes.length })),
       configCount: prepared.spec.rules?.length ?? 0,
-      warnings: id !== prepared.spec.id && snapshot.variableGroup ? ['另存为新 ID 后不再加入原会话变量共享组。'] : [] },
+      warnings },
   }
 }
 

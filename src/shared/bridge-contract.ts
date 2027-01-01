@@ -1,5 +1,6 @@
 import type { PreStepDiagnostics } from '../engine/compile/diagnostics.ts'
 import type { CapabilityDeclaration } from './capabilities/catalog.ts'
+import type { ComposeModuleRequest, ModuleResources } from './resource-refs.ts'
 import type { ModuleVariablesRequest, ModuleVariablesSnapshot } from './module-variables.ts'
 import type { CompactRulesSnapshot, RuleEditorMeta, RuleDefinition, RulesRequest, RulesSnapshot } from './rules.ts'
 import type { ModuleConfigIdentity, ModuleConfigMove, ModuleConfigOrderPatch, ModuleConfigOrderSnapshot } from './module-config-order.ts'
@@ -40,6 +41,9 @@ export const BRIDGE_ENDPOINTS = {
   exportModule: '/export-module',
   moduleDelete: '/module-delete',
   moduleClone: '/module-clone',
+  createPersonalRule: '/create-personal-rule',
+  moduleResources: '/module-resources',
+  composeModule: '/compose-module',
   moduleDuplicate: '/module-duplicate',
   moduleOpen: '/module-open',
   moduleName: '/module-name',
@@ -78,6 +82,9 @@ export const BRIDGE_SUBJECT_POLICY = {
   exportModule: 'none',
   moduleDelete: 'optional',
   moduleClone: 'none',
+  createPersonalRule: 'none',
+  moduleResources: 'required',
+  composeModule: 'optional',
   moduleDuplicate: 'none',
   moduleOpen: 'none',
   moduleName: 'required',
@@ -120,6 +127,7 @@ export interface ModuleSummary {
   facts?: ModuleFacts
   declares?: string[]
   modelRuleOverrides?: Record<string, boolean>
+  resourceRefCount?: number
 }
 
 export interface BridgeRequestMap {
@@ -149,6 +157,9 @@ export interface BridgeRequestMap {
   exportModule: ModuleExportRequest
   moduleDelete: { id: string; refreshOnly?: boolean }
   moduleClone: { id: string; autoSuffix?: boolean; refreshOnly?: boolean }
+  createPersonalRule: { rule: RuleDefinition }
+  moduleResources: { moduleId: string }
+  composeModule: ComposeModuleRequest
   moduleDuplicate: { id: string; refreshOnly?: boolean }
   moduleOpen: { id: string }
   moduleName: { name?: string; expectedRevision?: string; moduleId: string; refreshOnly?: boolean }
@@ -344,6 +355,9 @@ export interface BridgeValueMap {
   exportModule: ModuleExportResult
   moduleDelete: { id: string; backupPath?: string } & PublicationFields
   moduleClone: { id: string } & PublicationFields
+  createPersonalRule: { id: string; createdRuleId: string } & RulesSnapshot
+  moduleResources: ModuleResources
+  composeModule: { id: string; warning?: string } & PublicationFields
   moduleDuplicate: { id: string } & PublicationFields
   moduleOpen: { path: string }
   moduleName: { name: string; revision: string } & PublicationFields

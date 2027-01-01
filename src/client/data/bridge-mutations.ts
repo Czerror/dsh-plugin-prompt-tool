@@ -19,6 +19,8 @@ export function configurationChanged(endpoint: BridgeEndpointKey, body: unknown)
     importModulePackage: () => request.preview !== true,
     moduleDelete: () => true,
     moduleClone: () => true,
+    createPersonalRule: () => true,
+    composeModule: () => true,
     moduleDuplicate: () => true,
     moduleName: () => typeof request.name === 'string',
     moduleEnable: () => true,

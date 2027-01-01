@@ -83,7 +83,7 @@ function* templateExecution(
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot: VariableSnapshot = variableStore?.read(config.moduleId!, context) ?? { module: config.variables ?? {}, global: {}, revisions: {} }
     if (snapshot.enabled === false) return disabledText()
-    const result = evaluateTemplate(text, { module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
+    const result = evaluateTemplate(text, { module: snapshot.module, moduleRefs: snapshot.moduleRefs, global: snapshot.global, sessionVariables: snapshot.session,
       readRuntime: key => variableStore?.readRuntime?.(config.moduleId!, key, context), ctx: agent?.ctx, session: agent?.session,
       sourceId: `${config.moduleId ?? ''}:${config.id}`, readOnly: !frame && !preview, samples })
     const entry = { text: stripUnresolvedRefs(result.text).text, pending: false, assertCurrent: snapshot.assertCurrent }

@@ -214,8 +214,8 @@ function batchScope(options: Batch, frame: RuleFrame) {
   }
   const contextActivation = selectContextActivation(qualified, session, messages, warnOnce, config => {
     if (config[SESSION_VARIABLES_DISABLED] === true) return { ctx: options.ctx, module: {}, global: {} }
-    const snapshot = config.variableStore?.read(config.moduleId!, context) ?? { module: config.variables, global: {}, session: undefined }
-    return { ctx: options.ctx, module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
+    const snapshot = config.variableStore?.read(config.moduleId!, context)
+    return { ctx: options.ctx, module: snapshot?.module ?? config.variables, moduleRefs: snapshot?.moduleRefs, global: snapshot?.global ?? {}, sessionVariables: snapshot?.session,
       readRuntime: (key: string) => config.variableStore?.readRuntime?.(config.moduleId!, key, context) }
   }, { preview: config => preview(config).text, estimateTokens, subject: frame.subject })
   const outer = options.payload !== undefined && outerFilters.has(options.payload)

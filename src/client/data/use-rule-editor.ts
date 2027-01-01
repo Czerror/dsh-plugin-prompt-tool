@@ -8,6 +8,15 @@ export interface ModuleRuleEditor { moduleId: string; draft: RulesDraft; editor:
 
 type RuleEditorStore = DraftsPort & RuleEditingPort
 
+export function moduleRuleEditor(store: RuleEditorStore, t: PromptToolTranslate, moduleId: string, draft: RulesDraft,
+  isCurrent: () => boolean, changed: () => void): ModuleRuleEditor {
+  return { moduleId, draft, editor: createRuleEditor(moduleId, draft, {
+    t, request: body => bridgeCall(t, 'rules', body), onUnconfirmed: store.reconcileRules,
+    enqueue: (_id, task) => store.enqueueRuleTask(task),
+    isCurrent, changed,
+  }) }
+}
+
 export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly string[], t: PromptToolTranslate) {
   const identity = JSON.stringify([...new Set(moduleIds)].filter(Boolean))
   const ids = useMemo(() => JSON.parse(identity) as string[], [identity])
@@ -16,15 +25,10 @@ export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly
   const active = useRef(moduleIds)
   active.current = moduleIds
   useEffect(() => { active.current = moduleIds; return () => { active.current = [] } }, [identity])
-  const editors = useMemo(() => ids.map(moduleId => {
-    const draft = getRulesDraft(store.editorDrafts, moduleId)
-    return { moduleId, draft, editor: createRuleEditor(moduleId, draft, {
-      t, request: body => bridgeCall(t, 'rules', body),
-      onUnconfirmed: store.reconcileRules,
-      enqueue: (_id, task) => store.enqueueRuleTask(task),
-      isCurrent: () => active.current.includes(moduleId), changed: () => store.publishDrafts(moduleId),
-    }) }
-  }), [ids, store.editorDrafts, store.enqueueRuleTask, store.publishDrafts, store.reconcileRules, t])
+  const editors = useMemo(() => ids.map(moduleId =>
+    moduleRuleEditor(store, t, moduleId, getRulesDraft(store.editorDrafts, moduleId),
+      () => active.current.includes(moduleId), () => store.publishDrafts(moduleId))),
+  [ids, store.editorDrafts, store.enqueueRuleTask, store.publishDrafts, store.reconcileRules, t])
   useEffect(() => {
     for (const { editor, draft } of editors) {
       if (!draft.loaded && !draft.busy && !draft.retryCreate && draft.retry !== 'read') void editor.load()

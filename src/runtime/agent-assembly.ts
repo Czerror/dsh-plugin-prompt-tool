@@ -122,9 +122,13 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     return files === undefined || dependenciesCurrent(files)
   }
   const mountedDependenciesCurrent = (current: MountedAgent): boolean => dependenciesCurrent(current.dependencies)
-  const watcher = createSourceWatcher(options, file => {
+  const watcher = createSourceWatcher(options, (file, moduleId) => {
     try {
       if (watcher.covers(file)) return
+      if (moduleId !== undefined) {
+        if (!deferredRules.has(moduleId)) publication.schedule(moduleId)
+        return
+      }
       const { ids, deployment } = watcher.readDeployment()
       const stamp = assemblyStamp(ids)
       let changed = processStamp !== stamp || !dependenciesCurrent(publicationDependencies)
@@ -146,16 +150,17 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   type Retry = readonly string[] | boolean
   type Expected = { id: string; generation: string }
   function beginReplacement(targets: readonly Agent[], expected?: Expected, moduleIds?: readonly string[]) {
-    const { ids, deployment, files, observed, batchCurrent } = watcher.beginBatch()
-    const stamp = assemblyStamp(ids)
+    const { ids: enabled, deployment, files, observed, batchCurrent, watchReference, commitSources } = watcher.beginBatch()
+    const stamp = assemblyStamp(enabled)
     const scopedIds = stamp === processStamp ? moduleIds : undefined
+    const definitions = readDefinitions(enabled, deployment, files, scopedIds, expected === undefined, watchReference)
+    const ids = [...definitions.keys()]
     const live = targets.filter(agent => active && !disposed.has(agent))
     const affected = live.filter(agent => scopedIds === undefined || scopedIds.some(id =>
       ids.includes(id) || mounts.currentFor(agent)?.moduleIds.includes(id)))
     const failures: PublicationIssue[] = []
-    const definitions = readDefinitions(ids, deployment, files, scopedIds, expected === undefined)
     if (expected !== undefined) {
-      const source = definitions.get(expected.id) ?? readDefinitions([expected.id], deployment, files).get(expected.id)!
+      const source = definitions.get(expected.id) ?? snapshots.readSource(expected.id, deployment, files)
       if ('error' in source) throw source.error
       if (source.generation !== expected.generation) throw rulesConflict('模块定义已更新，请重新读取')
     }
@@ -167,7 +172,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         if (!observed.has(file)) observed.set(file, version)
       }
     }
-    return { ids, stamp, live, affected, failures, definitions, signatureSnapshot, batchCurrent, stale,
+    return { ids, stamp, live, affected, failures, definitions, signatureSnapshot, batchCurrent, stale, commitSources,
       prepare, accept, observed, rememberDependencies }
   }
   type Batch = ReturnType<typeof beginReplacement>
@@ -399,7 +404,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     processStamp = stamp
     accept(definitions)
     publicationDependencies = observed
-    watcher.commit(observed)
+    batch.commitSources()
     for (const { plan } of candidates) acceptGenerations(plan.prepared, definitions)
     return true
   }
@@ -592,7 +597,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
     },
     adoptAtNextRequest: moduleId => {
       if (!active) return false
-      if (options.enabledModules().includes(moduleId)) deferredRules.add(moduleId)
+      if (snapshots.includes(moduleId) || options.enabledModules().includes(moduleId)) deferredRules.add(moduleId)
       return true
     },
     publicationFailures: publication.failures,

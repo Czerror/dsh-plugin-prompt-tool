@@ -59,6 +59,7 @@ type VariableScope = 'global' | 'module' | 'session'
 export interface VariableSnapshot {
   enabled?: boolean
   module: Record<string, string>
+  moduleRefs?: ReadonlyMap<string, unknown>
   global: Record<string, string>
   effective?: Record<string, string>
   session?: Record<string, string>

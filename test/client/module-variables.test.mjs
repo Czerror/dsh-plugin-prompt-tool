@@ -98,6 +98,33 @@ test('改名留空或重名保留原键，其他行可保存空串和新值', as
   assert.deepEqual(draft.rows.map(row => row.value), ['first draft', 'before', '', 'after', 'new draft'])
 })
 
+test('引用同名模块变量按来源读写，来源更新后拒绝旧版本，删除后不回退全局值', async () => {
+  const { moduleRoot } = isolatedHome('pt-variable-ref-')
+  const { restoreModuleRules, loadModuleDefinition } = await import('../../src/host/module-slices.ts')
+  const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
+  const { renderTemplate } = await import('../../src/engine/template-frame.ts')
+  const refs = [{ kind: 'variable', moduleId: 'a', key: 'x', as: 'first' }, { kind: 'variable', moduleId: 'b', key: 'x', as: 'second' }]
+  for (const id of ['a', 'b', 'reader']) {
+    const dir = join(moduleRoot, id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, variables: { x: id }, resourceRefs: id === 'reader' ? refs : [] }))
+    restoreModuleRules(dir)
+  }
+  const store = createModuleVariableAdapter(moduleRoot)
+  const read = () => renderTemplate({ id: 'check', moduleId: 'reader', variableStore: store,
+    texts: ['{{module.get::x}}/{{module.get::first}}/{{module.get::second}}/{{global.get::second}}'] })
+  store.commit('reader', { scope: 'global', changes: { second: 'fallback' }, expectedRevisions: store.read('reader').revisions })
+  assert.equal(read(), 'reader/a/b/fallback')
+  const expectedRevisions = store.read('reader').revisions
+  const write = () => store.commit('reader', { scope: 'module', changes: { first: 'new' }, expectedRevisions })
+  write()
+  assert.deepEqual(loadModuleDefinition(join(moduleRoot, 'reader')).variables, { x: 'reader' })
+  assert.equal(store.read('a').module.x, 'new')
+  assert.throws(write, { status: 409 })
+  store.commit('b', { scope: 'module', changes: { x: null }, expectedRevisions: store.read('b').revisions })
+  assert.equal(read(), 'reader/new//fallback')
+})
+
 test('无运行上下文规则时，共享设置仍可创建变量或编辑单独声明的共享组', () => {
   const variables = declares => {
     const module = { id: 'module-a', declares, facts: { editable: true } }

@@ -1,11 +1,14 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isMap, isScalar, parseDocument } from 'yaml'
 import { dshHome, globalVariablesFile } from './paths.ts'
+import { moduleDirExists } from './module-dirs.ts'
+import { assertModuleDirectory } from './module-install.ts'
+import { validateResourceRefs } from './module-projection.ts'
 import { replaceVersionedText } from './versioned-text.ts'
-import { assertVariableValues, commitModuleDefinition, loadModuleDefinition, normalizeVariableGroup, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
+import { assertModuleDefinitionCurrent, assertVariableValues, commitModuleDefinition, loadModuleDefinition, normalizeVariableGroup, readModuleVariableMembers, readNamedModuleMeta } from './module-slices.ts'
 import { record, ModuleWriteError, assertUnownedUnchanged, revisionOf, withModuleLock } from './module-write.ts'
 import type { ModuleVariableRevisions, ModuleVariablesSnapshot } from '../shared/module-variables.ts'
 export type { ModuleVariableRevisions } from '../shared/module-variables.ts'
@@ -56,15 +59,52 @@ function readGlobal(): GlobalSnapshot {
   assertVariableValues(values)
   return { doc, values, revision: revisionOf(bytes), mode: stat.mode }
 }
-type ModuleVariableMembers = ReturnType<typeof readModuleVariableMembers>
-function snapshot(module: ModuleVariableMembers, global: GlobalSnapshot): ModuleVariablesSnapshot {
-  return { global: { ...global.values }, module: { ...module.variables }, effective: { ...global.values, ...module.variables },
+type ModuleVariableMembers = Pick<ReturnType<typeof readModuleVariableMembers>, 'variables' | 'variablesEnabled' | 'variableGroup' | 'revisions'>
+type Binding = { moduleId: string; key: string; revision?: string }
+type ResolvedVariables = ModuleVariableMembers & { moduleRefs?: Map<string, Binding> }
+
+export function resolveModuleVariables(directory: string, local = readModuleVariableMembers(directory)): ResolvedVariables {
+  if (local.source.resourceRefs === undefined || !local.variablesEnabled) return local
+  const refs = validateResourceRefs({ resourceRefs: local.source.resourceRefs, variables: local.variables }, basename(directory))
+  if (!refs.some(ref => ref.kind === 'variable' && ref.enabled !== false)) return local
+  const sources = new Map<string, ModuleVariableMembers | undefined>()
+  const moduleRefs = new Map<string, Binding>()
+  const variables = { ...local.variables }
+  for (const ref of refs) {
+    if (ref.kind !== 'variable' || ref.enabled === false) continue
+    const { moduleId, key } = ref, alias = ref.as ?? key
+    if (!sources.has(moduleId)) {
+      const root = dirname(directory)
+      sources.set(moduleId, moduleDirExists(root, moduleId) ? readModuleVariableMembers(join(root, moduleId)) : undefined)
+    }
+    const source = sources.get(moduleId)
+    const binding: Binding = { moduleId, key }
+    if (source?.variablesEnabled && Object.hasOwn(source.variables, key)) {
+      variables[alias] = source.variables[key]!
+      binding.revision = source.revisions.variables
+    }
+    moduleRefs.set(alias, binding)
+  }
+  const revision = revisionOf(JSON.stringify([local.revisions.variables, ...moduleRefs]))
+  return { variables, variableGroup: local.variableGroup, variablesEnabled: local.variablesEnabled,
+    moduleRefs, revisions: { variables: revision, settings: local.revisions.settings } }
+}
+
+function snapshot(module: ResolvedVariables, global: GlobalSnapshot): ModuleVariablesSnapshot & Pick<ResolvedVariables, 'moduleRefs'> {
+  const effective = { ...global.values, ...module.variables }
+  if (module.moduleRefs) for (const [alias, ref] of module.moduleRefs) if (!ref.revision) delete effective[alias]
+  return { global: { ...global.values }, module: { ...module.variables }, effective,
+    ...(module.moduleRefs && { moduleRefs: module.moduleRefs }),
     ...(module.variableGroup ? { variableGroup: module.variableGroup } : {}),
     revisions: { global: global.revision, module: module.revisions.variables, settings: module.revisions.settings }, enabled: module.variablesEnabled }
 }
 
-export function readModuleVariables(directory: string): ModuleVariablesSnapshot {
+export function readLocalModuleVariables(directory: string): ModuleVariablesSnapshot {
   return snapshot(readModuleVariableMembers(directory), readGlobal())
+}
+
+export function readModuleVariables(directory: string) {
+  return snapshot(resolveModuleVariables(directory), readGlobal())
 }
 
 function validateRequest(request: ModuleVariablesEdit): void {
@@ -98,7 +138,7 @@ export function withVariableDependencies<T>(directory: string, expected: Partial
   plain(dirname(globalVariablesFile()), true)
   return withModuleLock(dirname(globalVariablesFile()), 'variables', () =>
     withModuleLock(dirname(initial.dir), basename(initial.dir), () => {
-      checkRevisions({ scope: 'module', expectedRevisions: expected }, readModuleVariableMembers(initial.dir), readGlobal())
+      checkRevisions({ scope: 'module', expectedRevisions: expected }, resolveModuleVariables(initial.dir), readGlobal())
       return action()
     }))
 }
@@ -132,23 +172,47 @@ export function subscribeModuleVariables(listener: VariableListener) {
   return () => { listeners.delete(listener) }
 }
 
+function resolveChanges(local: ReturnType<typeof loadModuleDefinition>, request: ModuleVariablesEdit, refs: Map<string, Binding>) {
+  const changes: NonNullable<ModuleVariablesEdit['changes']> = {}
+  let target: string | undefined
+  let owner = local
+  for (const [alias, value] of Object.entries(request.changes ?? {})) {
+    const ref = refs.get(alias)
+    const id = ref?.moduleId ?? basename(local.dir)
+    if (target !== undefined && target !== id) throw new ModuleWriteError('一次变量提交只能写入一个模块')
+    if (ref) {
+      if (!ref.revision) throw new ModuleWriteError(`引用的变量不可用：${id}/${ref.key}`)
+      if (request.enabled !== undefined || request.variableGroup !== undefined) throw new ModuleWriteError('跨模块写变量不能修改来源设置')
+      if (!target) owner = loadModuleDefinition(assertModuleDirectory(dirname(local.dir), id))
+      if (!owner.variablesEnabled || owner.revisions.variables !== ref.revision) throw conflict()
+    }
+    target = id
+    changes[ref?.key ?? alias] = value
+  }
+  return { owner, changes }
+}
+
 export function editModuleVariables(directory: string, request: ModuleVariablesEdit, options: { checkSession?: () => void } = {}): ModuleVariablesResult {
   validateRequest(request)
   const initial = readNamedModuleMeta(directory)
   readGlobal()
   mkdirSync(dirname(globalVariablesFile()), { recursive: true })
   plain(dirname(globalVariablesFile()), true)
-  let changed = false
+  let changedDir: string | undefined
+  let projected = false
   const saved = withModuleLock(dirname(globalVariablesFile()), 'variables', (): ModuleVariablesResult => {
     if (request.scope === 'module') {
-      const module = loadModuleDefinition(initial.dir), global = readGlobal()
-      checkRevisions(request, module, global)
+      const local = loadModuleDefinition(initial.dir), global = readGlobal()
+      const view: ResolvedVariables = request.changes ? resolveModuleVariables(initial.dir, local) : local
+      checkRevisions(request, view, global)
+      const { owner: module, changes } = view.moduleRefs ? resolveChanges(local, request, view.moduleRefs) : { owner: local, changes: request.changes }
+      projected = !!view.moduleRefs
       options.checkSession?.()
-      const values = changedValues(module.variables, request)
+      const values = changedValues(module.variables, { ...request, changes })
       const enabled = request.enabled ?? module.variablesEnabled
       const variableGroup = request.variableGroup === undefined ? module.variableGroup : normalizeVariableGroup(request.variableGroup, basename(initial.dir))
       if (isDeepStrictEqual(values, module.variables) && enabled === module.variablesEnabled && variableGroup === module.variableGroup) return { ...snapshot(module, global), persisted: true }
-      changed = true
+      changedDir = module.dir
       if (variableGroup !== module.variableGroup) {
         if (variableGroup === undefined) module.doc.delete('variableGroup')
         else module.doc.set('variableGroup', variableGroup)
@@ -158,14 +222,21 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
         if (enabled) module.doc.delete('variablesEnabled')
         else module.doc.set('variablesEnabled', false)
       }
-      try { return { ...snapshot(commitModuleDefinition(module, module.doc), global), persisted: true } }
-      catch (error) {
+      try {
+        const commit = () => commitModuleDefinition(module, module.doc)
+        const saved = module === local ? commit() : withModuleLock(dirname(local.dir), basename(local.dir), () => {
+          assertModuleDefinitionCurrent(local)
+          return commit()
+        })
+        return { ...snapshot(saved, global), persisted: true }
+      } catch (error) {
         if (!(error instanceof ModuleWriteError) || !error.persisted || !error.revisions) throw error
         return { ...snapshot({ ...module, variables: values, variablesEnabled: enabled, variableGroup, revisions: error.revisions }, global), persisted: true, publicationPending: true, publicationError: error.message }
       }
     }
     return withModuleLock(dirname(initial.dir), basename(initial.dir), (): ModuleVariablesResult => {
-      const module = readModuleVariableMembers(initial.dir), global = readGlobal()
+      const readTarget = () => request.changes ? resolveModuleVariables(initial.dir) : readModuleVariableMembers(initial.dir)
+      const module = readTarget(), global = readGlobal()
       checkRevisions(request, module, global)
       options.checkSession?.()
       const values = changedValues(global.values, request)
@@ -178,13 +249,15 @@ export function editModuleVariables(directory: string, request: ModuleVariablesE
         expectedRevision: global.revision,
         read: readGlobal,
         text,
-        recheck: current => { checkRevisions(request, readModuleVariableMembers(initial.dir), current); options.checkSession?.() },
+        recheck: current => { checkRevisions(request, readTarget(), current); options.checkSession?.() },
         conflict,
       })
-      changed = true
+      changedDir = initial.dir
       return { ...snapshot(module, { ...global, values, revision: revisionOf(text) }), persisted: true }
     })
   })
-  if (changed) for (const listener of listeners) listener(initial.dir, request.scope)
+  if (changedDir) for (const listener of listeners) listener(changedDir, request.scope)
+  if (projected) return { ...readModuleVariables(initial.dir), persisted: true,
+    ...(saved.publicationPending ? { publicationPending: true, publicationError: saved.publicationError } : {}) }
   return saved
 }

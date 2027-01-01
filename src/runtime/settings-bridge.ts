@@ -11,6 +11,7 @@ import { definitionsRoutes } from './routes/definitions.ts'
 import { diagnosticsRoutes } from './routes/diagnostics.ts'
 import { instructionsRoutes } from './routes/instructions.ts'
 import { lifecycleRoutes } from './routes/lifecycle.ts'
+import { resourceRoutes } from './routes/resources.ts'
 import { metaRoutes } from './routes/meta.ts'
 import { paramsRoutes } from './routes/params.ts'
 import { sessionActivityRoutes } from './routes/session-activities.ts'
@@ -31,6 +32,7 @@ export function mountSettingsRoutes(scope: Context, state: ReturnType<typeof cre
       ...definitionsRoutes(runtime),
       ...transferRoutes(runtime),
       ...lifecycleRoutes(runtime),
+      ...resourceRoutes(runtime),
     }
   })
 }

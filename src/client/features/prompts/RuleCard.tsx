@@ -27,6 +27,7 @@ import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { RuleStepsPanel } from './RuleSteps.tsx'
 import { ruleFeedback } from './rule-feedback.ts'
 import type { CanvasInstructionFile } from './RuleCanvas.tsx'
+import type { useRuleCreate } from './useTemplatePicker.tsx'
 import { conditionalActions, countConditions, countNodes, isValidNode, nodeList } from './rule-steps.ts'
 import ui from '../../ui/controls.module.css'
 import css from './rules.module.css'
@@ -55,6 +56,7 @@ export function RuleRetryActions({ t, draft, editor, feedback, onRetry }: {
 export function RuleCard(props: {
   t: PromptToolTranslate; entry: RuleEntry; draft: RulesDraft; editor: RuleEditor; meta: EngineMeta
   disabled?: boolean; onDuplicate: () => void
+  creation?: ReturnType<typeof useRuleCreate>['creation']
   moduleId: string
   moduleName: string
   sameNameInModule: boolean
@@ -80,7 +82,7 @@ export function RuleCard(props: {
   onRetry: (activationTarget?: string) => void
   renderSettings?: (rule: RuleDefinition, moduleId: string) => ReactNode
 }): ReactNode {
-  const { t, entry, editor, draft, moduleName, moduleEnabled } = props, rule = entry.value
+  const { t, entry, editor, draft, moduleName, moduleEnabled, creation } = props, rule = entry.value
   const ruleName = rule.name || rule.id
   const qualifier = [props.sameNameAcrossModules && moduleName, props.sameNameInModule && rule.id].filter(Boolean).join(' · ')
   const idKey = entry.key + ':id'
@@ -98,6 +100,7 @@ export function RuleCard(props: {
   }
   const panelId = useId()
   const [confirming, setConfirming] = useState(false)
+  const [confirmEnable, setConfirmEnable] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [drawer, setDrawer] = useState<'properties' | 'definition' | 'identity' | undefined>()
   const [drawerExpanded, setDrawerExpanded] = useState(false)
@@ -166,7 +169,7 @@ export function RuleCard(props: {
   }
   const patch = (next: Partial<RuleDefinition>): void => replaceRule({ ...rule, ...next })
   const autosave = useAutosave(props.moduleId + ':' + entry.key, () => {
-    if (!disabled && !unsupported && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
+    if (!creation && !disabled && !unsupported && !hasRuleFields(draft, entry.key)) void editor.submitRule(entry.key)
   })
   useEffect(() => () => editor.setComposing(entry.key, false), [editor, entry.key])
   const save = (): void => { if (draft.loaded) autosave.flush() }
@@ -226,6 +229,8 @@ export function RuleCard(props: {
   const publicationError = feedback.publication ? draft.publicationError : undefined
   const ruleEnabled = rule.enabled !== false
   const fieldsPending = hasRuleFields(draft, entry.key)
+  const target = creation?.targets.find(item => item.id === props.moduleId)
+  const createDisabled = disabled || !target || unsupported || fieldsPending || !rule.then.length
   const compact = scopeMismatch || feedback.action || feedback.publication ? undefined
     : fieldsPending ? 'narrow' : 'always'
   const saveStatus = feedback.issue ?? (scopeMismatch ? t('rules.scopeMismatch')
@@ -295,8 +300,15 @@ export function RuleCard(props: {
     onCompositionStart={() => { editor.setComposing(entry.key, true); autosave.onCompositionStart() }}
     onCompositionEnd={() => { editor.setComposing(entry.key, false); autosave.onCompositionEnd() }}
     >
-    <header className={css.canvasTopbar} data-canvas-obstacle="top" data-hint-below>
-      <div className={css.contextCluster} data-compact={compact}>
+    <header className={css.canvasTopbar} data-creating={creation && true} data-canvas-obstacle="top" data-hint-below>
+      {creation ? <div className={css.createFields}>
+        <TextInput data-new-rule-name="" aria-label={t('rules.name')} placeholder={t('rules.create.unnamed')}
+          readOnly={disabled} value={rule.name ?? ''} onChange={event => patch({ name: event.target.value || undefined })} />
+        <span>{t('rules.create.destination')}</span>
+        <MenuSelect compact ariaLabel={t('rules.create.destination')} disabled={disabled} value={props.moduleId}
+          options={creation.targets.map(({ id, name }) => ({ value: id, label: name || id, group: t('rules.create.destination') }))}
+          onChange={creation.onModuleChange} />
+      </div> : <div className={css.contextCluster} data-compact={compact}>
         <button type="button" className={css.canvasIdentity}
           data-action-hint={`${t('rules.structure')} · ${ruleName}\n${moduleName} · ${rule.id}`}
           aria-description={`${t('rules.structure')} · ${summary}`}
@@ -322,9 +334,16 @@ export function RuleCard(props: {
               disabled={draft.busy !== undefined} onClick={() => setDiscarding(true)}><IconUndoOutlineRegular /></Button>}
           </div>
         </div>
-      </div>
+      </div>}
       <div className={css.commandCluster}>
-        <span className={css.headerActions} data-rule-header-actions>
+        {creation ? <>
+          <Button disabled={disabled} onClick={creation.onCancel}>{t('common.cancel')}</Button>
+          <Button variant="outline" disabled={createDisabled} onClick={() => creation.onSave(false)}>{t('rules.create.save')}</Button>
+          <Button variant="primary" disabled={createDisabled} onClick={() => {
+            if (target?.enabled === false) setConfirmEnable(true)
+            else creation.onSave(true)
+          }}>{t(creation.saving ? 'rules.saving' : 'rules.create.activate')}</Button>
+        </> : <span className={css.headerActions} data-rule-header-actions>
           <HintTooltip label={t(ruleEnabled ? 'rules.switchOn' : 'rules.switchOff')}>
             <label className={css.ruleEnable}>
               <AutoSaveSelection.Provider value={undefined}><Switch label={t('rules.enableRuleLabel')} checked={ruleEnabled} disabled={disabled || fieldsPending} onChange={enabled => {
@@ -332,7 +351,7 @@ export function RuleCard(props: {
               }} /></AutoSaveSelection.Provider>
             </label>
           </HintTooltip>
-        </span>
+        </span>}
         <Button icon className={css.compactCommand} aria-label={t('rules.ruleSettings')} data-action-hint=""
           aria-expanded={drawer === 'properties'} data-rule-drawer-trigger onClick={event => openDrawer('properties', event.currentTarget)}>
           <IconSettingsOutlineRegular />
@@ -342,6 +361,9 @@ export function RuleCard(props: {
           <IconDefinitionOutlineRegular />
         </Button>
       </div>
+      {creation && (creation.error || !target || scopeMismatch || fieldsPending) && <span role="alert" className={css.createError}>
+        {creation.error ?? (!target ? t('rules.targetReadOnly') : scopeMismatch ? t('rules.scopeMismatch') : idDraft?.error ?? t('rules.fieldsPending'))}
+      </span>}
     </header>
     <div className={css.body} data-rule-editor>
       {targets.size > 0 && (reason ? <HintTooltip label={reason}><p role="status" className={css.status} tabIndex={0} aria-label={status + ' · ' + reason}>{status}</p></HintTooltip> : <p role="status" className={css.status}>{status}</p>)}
@@ -383,12 +405,12 @@ export function RuleCard(props: {
           </div>
           {props.renderSettings?.(rule, props.moduleId)}
         </div>
-        <div className={css.settingsActions}>
+        {!creation && <div className={css.settingsActions}>
           <Button icon aria-label={t('rules.duplicate')} data-action-hint=""
             disabled={disabled || draft.busy !== undefined || hasRuleFields(draft, entry.key)} onClick={props.onDuplicate}><IconCopyOutlineRegular /></Button>
           <Button icon data-danger aria-label={t('rules.delete')} data-action-hint=""
             disabled={disabled || draft.busy !== undefined} onClick={() => setConfirming(true)}><IconTrashOutlineRegular /></Button>
-        </div>
+        </div>}
       </>)}
       {drawer === 'definition' && renderDrawer(<TriggerJsonField {...fieldContext} fieldKey={definitionKey} label={t('triggers.advanced')}
         invalidMessage={t('rules.definitionJson')} shape="object" value={rule} onChange={value => {
@@ -412,12 +434,14 @@ export function RuleCard(props: {
           libraryOpen={props.libraryOpen} libraryId={props.libraryId} onCloseLibrary={props.onCloseLibrary}
           instructionFiles={props.instructionFiles} activeInstructionId={props.activeInstructionId} hideNodeInspector={props.hideNodeInspector || drawer !== undefined} onSelectInstruction={props.onSelectInstruction}
           renderOverview={renderOverview} onCanvasInteract={() => { closeDrawer(false); props.onCanvasInteract() }}
-          fieldKey={entry.key} canvasBrowse={props.canvasBrowse}
+          fieldKey={entry.key} canvasBrowse={props.canvasBrowse} startWithActions={!!creation}
           diagnosticActionId={props.diagnosticActionId} diagnosticFocusToken={props.diagnosticFocusToken} disabled={disabled} onDraft={onDraft}
           onChange={replaceRule} onMove={(path, index, offset) => autosave.commit(() => {
-            if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset)
+            if (!disabled && !unsupported) void editor.move(entry.key, path, index, offset, !creation)
           })} /></section>
     </div>
+    {creation && confirmEnable && <ConfirmDialog title={t('rules.create.enableModule', { name: moduleName })} description={t('rules.create.enableModuleHint')}
+      confirmLabel={t('rules.create.activate')} cancelLabel={t('common.cancel')} onCancel={() => setConfirmEnable(false)} onConfirm={() => creation.onSave(true)} />}
     {confirming && <ConfirmDialog title={t('rules.delete')} description={t('rules.deleteHint', { id: rule.id })} confirmLabel={t('rules.deleteButton')} cancelLabel={t('triggers.cancel')}
       onCancel={() => setConfirming(false)} onConfirm={() => { editor.remove(entry.key); props.diagnostics.invalidate(); void editor.submitRule(entry.key) }} />}
     {discarding && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('rules.discardButton')} cancelLabel={t('triggers.cancel')}

@@ -69,6 +69,7 @@ export function TemplatePicker(props: {
 export interface TemplateTargetListEntry {
   id: string
   name?: string
+  enabled?: boolean
 }
 
 export function TemplateTargetPicker(props: {

@@ -249,6 +249,7 @@ export function RuleStepsPanel(props: {
   fields: Map<string, FieldDraft>
   fieldKey: string
   canvasBrowse: RuleCanvasBrowse
+  startWithActions?: boolean
   libraryOpen: boolean
   libraryId: string
   onCloseLibrary: () => void
@@ -294,11 +295,17 @@ export function RuleStepsPanel(props: {
   const structureRef = useRef<HTMLDivElement>(null)
   const editedConditionPath = useRef<string>(undefined)
   const lastNodeKey = useRef(selectedNode)
+  const startWithActions = useRef(props.startWithActions)
   const inspectingOther = props.activeInstructionId !== undefined || props.hideNodeInspector === true
   const libraryDetail = libraryOpen && !inspectingOther && lastDiagnosticFocus.current === props.diagnosticFocusToken ? libraryItem : undefined
   const selectedCanvasNode = selectedNode?.startsWith('action:') && !usedIds.has(selectedNode.slice('action:'.length)) ? undefined : selectedNode
   const shownNode = inspectingOther || libraryDetail ? undefined : selectedCanvasNode
   useLayoutEffect(() => {
+    if (startWithActions.current) {
+      startWithActions.current = false
+      select(idByPath.get('then'))
+      return
+    }
     if (editedConditionPath.current !== undefined) {
       const id = idByPath.get(editedConditionPath.current)
       editedConditionPath.current = undefined

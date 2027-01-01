@@ -13,7 +13,7 @@ export class ModuleNameError extends Error {
   }
 }
 
-function validateName(value: unknown): string {
+export function validateName(value: unknown): string {
   if (typeof value !== 'string') throw new ModuleNameError('名称必须是字符串')
   const name = value.trim()
   if (name.length === 0 || name.length > MAX_MODULE_NAME_LENGTH) throw new ModuleNameError(`名称长度必须为 1-${MAX_MODULE_NAME_LENGTH} 个字符`)

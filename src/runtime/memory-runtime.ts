@@ -18,7 +18,7 @@ import { isDelegated } from '../engine/shared.ts'
 import { latestHumanInput } from '../host/memory-writing.ts'
 import { memoryOverview } from '../host/memory-view.ts'
 import { readMemoryDiagnostics } from '../host/memory-diagnostics.ts'
-import { readModuleVariables } from '../host/module-variables.ts'
+import { readLocalModuleVariables, readModuleVariables } from '../host/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import { evaluateTemplate } from '../engine/template-evaluation.ts'
@@ -233,7 +233,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const readValue = (id: string, key: string, agent: Agent, signal?: AbortSignal): string | undefined => {
     const dir = source(id, agent, signal)
-    if (!readModuleVariables(dir).enabled) return undefined
+    if (!readLocalModuleVariables(dir).enabled) return undefined
     if (key === 'session.id') return agent.session.id
     if (key === 'session.audience') return (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
     if (key === 'clock.iso') return new Date().toISOString()
@@ -258,7 +258,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     const snapshot = readModuleVariables(dir)
     if (!snapshot.enabled) return stripUnresolvedRefs(interpolateVariables(sourceText, {}, agent.session, { ctx })).text
     const session = sessionOwner().read(dir, agent.session.id)
-    return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
+    return evaluateTemplate(sourceText, { module: snapshot.module, moduleRefs: snapshot.moduleRefs, global: snapshot.global, sessionVariables: session.variables,
       ctx, session: agent.session, readOnly: true, sourceId: `${id}:context`, readRuntime: key => readValue(id, key, agent, signal) }).text
   }
   const contextParts = (dir: string, id: string, agent: Agent, signal: AbortSignal | undefined, body: string, options: MemoryContextOptions) => {

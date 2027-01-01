@@ -272,6 +272,47 @@ test('同名适配器替换使跨作用域共享的 TUI 目录失效，晚到的
   assert.equal(probes, 3)
 })
 
+test('工作台创建首条规则和组合引用时，旧版本不能停用来源或覆盖目标', async t => {
+  const { moduleRoot } = isolatedHome('pt-compose-')
+  mkdirSync(moduleRoot, { recursive: true })
+  const { registerSettingsBridge } = await import('../../src/runtime/settings-bridge.ts')
+  const { BRIDGE_ENDPOINTS, SETTINGS_BRIDGE_PREFIX } = await import('../../src/shared/bridge-contract.ts')
+  const { resolveRequestedModuleDir, enabledModuleIds } = await import('../../src/host/config-store.ts')
+  const { ctx, handlers } = makeHostContext({ effect: run => t.after(run()) })
+  registerSettingsBridge(ctx, { ...idlePublication, moduleDirectory: id => resolveRequestedModuleDir(moduleRoot, id) })
+  const call = async (endpoint, body, id) => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS[endpoint])(fakeReq({ body, headers: id ? { 'x-module-id': id } : {} }), res)
+    return { status: res.status, ...JSON.parse(res.body) }
+  }
+  const rule = { id: 'first', enabled: true, then: [{ id: 'inject', kind: 'inject-text', config: { text: 'A' } }] }
+  assert.equal((await call('createPersonalRule', { rule: { ...rule, then: [] } })).ok, false)
+  const { id, createdRuleId } = (await call('createPersonalRule', { rule })).value
+  assert.equal(createdRuleId, rule.id)
+  const resources = async owner => (await call('moduleResources', {}, owner)).value
+  const before = await resources(id)
+  const ref = { kind: 'rule', moduleId: id, ruleId: rule.id }
+  const compose = revision => call('composeModule', { name: '组合', resourceRefs: [ref],
+    disableDirect: [{ moduleId: id, ruleId: rule.id }], sourceRevisions: { [id]: revision } })
+  const second = { ...rule, id: 'second' }
+  assert.equal((await call('createPersonalRule', { rule: second })).status, 409)
+  assert.equal((await call('rules', { createRule: second }, id)).value.createdRuleId, second.id)
+  assert.equal((await compose(before.revision)).status, 409)
+  const switches = async () => Object.fromEntries((await call('rules', {}, id)).value.rules.map(item => [item.id, item.enabled]))
+  assert.deepEqual(await switches(), { first: true, second: true })
+  const { id: target } = (await compose((await resources(id)).revision)).value
+  assert.ok(enabledModuleIds(moduleRoot).includes(target))
+  assert.deepEqual(await switches(), { first: false, second: true })
+  const group = await resources(target)
+  assert.deepEqual(group.resourceRefs, [ref])
+  assert.ok(!group.resources.some(item => item.ref.kind === 'rule'))
+  const update = resourceRefs => call('composeModule', { expectedRevision: group.revision, resourceRefs }, target)
+  const disabled = [{ ...ref, enabled: false }]
+  assert.equal((await update(disabled)).status, 200)
+  assert.equal((await update([])).status, 409)
+  assert.deepEqual((await resources(target)).resourceRefs, disabled)
+})
+
 test('三个工作台入口共用恢复刷新，首屏与恢复都不发起模型发现', async t => {
   const { moduleRoot } = isolatedHome('pt-resume-')
   mkdirSync(moduleRoot, { recursive: true })

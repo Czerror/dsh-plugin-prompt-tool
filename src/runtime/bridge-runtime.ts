@@ -4,7 +4,7 @@ import type { ClientHooks } from './client-hooks.ts'
 import { ModuleConfigOrderError } from '../host/module-config-order.ts'
 import { ModuleWriteError } from '../host/module-write.ts'
 import type { RuleEditSession } from '../host/module-edit-session.ts'
-import { editModuleVariables, readModuleVariables, type ModuleVariablesEdit, type ModuleVariablesResult } from '../host/module-variables.ts'
+import { editModuleVariables, readLocalModuleVariables, type ModuleVariablesEdit, type ModuleVariablesResult } from '../host/module-variables.ts'
 import { loadModuleDefinition } from '../host/module-slices.ts'
 import type { createAssetSources } from '../host/asset-sources.ts'
 import type { ModuleVariablesSnapshot } from '../shared/module-variables.ts'
@@ -71,7 +71,7 @@ export function createBridgeRuntime(deps: BridgeDeps) {
   }
 
   const variableView = (dir: string): ModuleVariablesSnapshot => ({
-    ...readModuleVariables(dir),
+    ...readLocalModuleVariables(dir),
     publicationPending: pendingVariableSettings.has(dir),
     ...(pendingVariableSettings.has(dir) ? { publicationError: pendingVariableSettings.get(dir)! } : {}),
   })

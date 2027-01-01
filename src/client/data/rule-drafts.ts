@@ -505,8 +505,8 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     }
   }
   const submitRule = (key: string, options?: { activateRuleId?: string }): Promise<boolean> => submit({ ...options, target: key })
-  const move = async (key: string, path: string, index: number, offset: number): Promise<boolean> => {
-    if (!deps.isCurrent() || !canSubmitRules(draft)) return false
+  const move = async (key: string, path: string, index: number, offset: number, persist = true): Promise<boolean> => {
+    if (persist ? !deps.isCurrent() || !canSubmitRules(draft) : hasRuleFields(draft)) return false
     const entry = draft.entries.find(item => item.key === key && !item.deleted)
     if (entry === undefined || !path.startsWith(`${key}:`)) return false
     const value = structuredClone(entry.value)
@@ -522,7 +522,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const prefixes = [`${path}:${index}`, `${path}:${target}`]
     for (const name of draft.fields.keys()) if (prefixes.some(prefix => name === prefix || name.startsWith(prefix + ':'))) draft.fields.delete(name)
     patch(key, value)
-    return submit()
+    return persist ? submit() : true
   }
   const setComposing = (key: string, active: boolean): void => {
     draft.composing ??= new Set()

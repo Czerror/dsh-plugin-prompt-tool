@@ -35,7 +35,7 @@ interface WriteModuleOptions {
 
 export function validateModule(snapshot: ModuleDefinitionSnapshot, warn?: (message: string) => void): void {
   const spec = { ...snapshot.source, id: snapshot.source.id ?? basename(snapshot.dir) } as ModuleSpec
-  if (validateModuleSource(spec) === null) throw new Error(`模块 ${spec.id} 必须声明 modules 或 capabilities，不能只使用 composition`)
+  if (validateModuleSource(spec) === null) throw new Error(`模块 ${spec.id} 必须声明 modules、capabilities 或 resourceRefs，不能只使用 composition`)
   if (spec.customTools !== undefined && !Array.isArray(spec.customTools)) throw new TypeError('customTools must be an array')
   const toolErrors = validateCustomTools(spec.customTools ?? [])
   if (toolErrors.length > 0) throw new Error(`invalid customTools: ${toolErrors.join('; ')}`)

@@ -54,6 +54,7 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
   modulesOf: (sessionId: string) => readonly string[], sessions: () => SessionVariableOwner | undefined) {
   const producer = createPushSessionActivityProducer({ id: 'module-activities' })
   const live = new Map<string, Set<ActivityDefinition>>()
+  const variableOwners = new WeakMap<ActivityDefinition, string>()
   const scheduled = new Set<string>()
   let store: Awaited<ReturnType<typeof openBindings>> | undefined
   let opening: Promise<void> | undefined
@@ -85,6 +86,9 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
           } else {
             const snapshot = variables.get(directory) ?? readModuleVariables(directory)
             variables.set(directory, snapshot)
+            const owner = spec.variableScope === 'module' && snapshot.moduleRefs?.get(spec.variable)?.moduleId
+            if (owner) variableOwners.set(spec, owner)
+            else variableOwners.delete(spec)
             values = snapshot[spec.variableScope]
           }
           if (!values || !Object.hasOwn(values, spec.variable)) continue
@@ -109,7 +113,8 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
 
   ctx.effect(() => activities.registerProducer(producer.producer))
   ctx.effect(() => subscribeModuleVariables((directory, scope) => {
-    refresh(spec => !!spec.variable && (scope === 'global' ? spec.variableScope === 'global' : spec.moduleId === basename(directory)))
+    const id = basename(directory)
+    refresh(spec => !!spec.variable && (scope === 'global' ? spec.variableScope === 'global' : spec.moduleId === id || variableOwners.get(spec) === id))
   }))
   ctx.effect(() => subscribeSessionVariables((_directory, sessionId) => {
     if (live.has(sessionId)) render(sessionId)

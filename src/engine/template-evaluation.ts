@@ -5,6 +5,7 @@ import { interpolateVariables, isReservedInterpolationName, normalizeMacroSyntax
 
 export interface TemplateSnapshot {
   module?: Readonly<Record<string, string>>
+  moduleRefs?: ReadonlyMap<string, unknown>
   global?: Readonly<Record<string, string>>
   sessionVariables?: Readonly<Record<string, string>>
   runtime?: Readonly<Record<string, string | undefined>>
@@ -119,7 +120,7 @@ function addValue(value: string, increment: string) {
   return String(result)
 }
 
-export function evaluateTemplate(text: string, { module = {}, global = {}, sessionVariables, runtime, readRuntime = key => runtime?.[key], ctx, session, sourceId = '', readOnly = false, samples = new Map<string, string>() }: TemplateSnapshot = {}): TemplateResult {
+export function evaluateTemplate(text: string, { module = {}, moduleRefs, global = {}, sessionVariables, runtime, readRuntime = key => runtime?.[key], ctx, session, sourceId = '', readOnly = false, samples = new Map<string, string>() }: TemplateSnapshot = {}): TemplateResult {
   const tables = { module: { ...module }, global: { ...global }, session: { ...sessionVariables } }
   const reads = new Set<VariableDomain>(), resolving = new Set<string>(), values: Record<string, string> = {}
   let scope: VariableDomain | undefined, pick = 0
@@ -132,7 +133,7 @@ export function evaluateTemplate(text: string, { module = {}, global = {}, sessi
     reads.add(domain)
     if (Object.hasOwn(tables[domain], key)) return { domain, value: tables[domain][key]! }
     if (domain === 'session' && !local) return raw('module', key)
-    if (domain === 'module') {
+    if (domain === 'module' && !moduleRefs?.has(key)) {
       reads.add('global')
       if (Object.hasOwn(tables.global, key)) return { domain: 'global', value: tables.global[key]! }
     }
