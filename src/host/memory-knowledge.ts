@@ -51,7 +51,10 @@ export interface MemoryKnowledgeOwner {
   pendingPage(directory: string, options: { limit?: number; cursor?: string }, signal: AbortSignal, verify: () => void): Promise<ReturnType<typeof pendingPage>>
   pendingEntryIds(directory: string, sessionId: string, ids: ReadonlySet<string>): string[]
   recording(directory: string): { persisted: number; pending: number }
-  consolidate(directory: string, sessionId: string, request: { expectedRevision: string; text: string; refs: string[]; forget?: ReadonlySet<string> }, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
+  consolidate(directory: string, sessionId: string, request: {
+    expectedRevision: string; text: string; refs: string[]; forget?: ReadonlySet<string>
+    full?: { remaining: ReadonlySet<string>; previousPublications: number }
+  }, signal: AbortSignal, verify?: () => void): Promise<Record<string, unknown>>
   dispose(): Promise<void>
 }
 export type ContinuitySource = Omit<z.infer<typeof recorded>, 'entryId' | 'pending'>
@@ -221,7 +224,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       return memoryView(directory, value).visible().filter(row => row.pending && row.sessionId === sessionId && ids.has(row.entryId)).map(row => row.entryId)
     },
     async consolidate(directory, sessionId, request, signal, verify) {
-      const { forget, text } = request
+      const { forget, text, full } = request
       if (!Array.isArray(request.refs) || !request.refs.length || request.refs.length > 200 || request.refs.some(ref => typeof ref !== 'string' || ref.length > 256) || typeof request.expectedRevision !== 'string') throw new Error('整理引用非法、缺失或超限')
       const refs = request.refs.filter(ref => !forget?.has(ref))
       if (typeof text !== 'string' || Boolean(text.trim()) !== Boolean(refs.length) || Buffer.byteLength(text) > 1024 * 1024) throw new Error('整理正文非法、缺失或超限')
@@ -230,7 +233,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         const value = readBinding(directory), view = memoryView(directory, value)
         const revision = value?.revision ?? initialRevision(directory)
         const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, text, refs]))
-        const pending = view.currentRecords().filter(row => row.pending)
+        const pending = view.currentRecords().filter(row => full ? full.remaining.has(row.entryId) : row.pending)
         const progress = (processed: number, version = revision) => ({ processed, remaining: pending.length - processed, consolidationRevision: version })
         if (value?.publications?.some(row => row.id === id)) {
           return { state: view.validRef(id) ? 'published' : 'inactive', candidateId: id, ...progress(0) }
@@ -239,9 +242,20 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         if (!request.refs.every(view.validRef)) throw new Error('整理引用不存在或已失效')
         const batch = new Set(request.refs)
         const processed = pending.filter(row => batch.has(row.entryId)).length
-        if (forget?.size && (processed !== batch.size || [...forget].some(ref => !batch.has(ref)))) throw new Error('删除目标不在本批待整理记录中')
+        if ((full || forget?.size) && processed !== batch.size) throw new Error('本批包含不在整理范围内的记录')
+        if (forget && [...forget].some(ref => !batch.has(ref))) throw new Error('删除目标不在本批待整理记录中')
         if (!processed) return { state: 'no-work', ...progress(0) }
         const next = updated(directory, value)
+        if (full && next.publications) {
+          // 摘要只能引用更早的摘要。按发布顺序传递未覆盖状态，保留跨批引用。
+          const uncovered = new Set(pending.filter(row => !batch.has(row.entryId)).map(row => row.entryId))
+          next.publications = next.publications.map((row, index) => {
+            if (index >= full.previousPublications) return row
+            if (row.refs.some(ref => uncovered.has(ref))) uncovered.add(row.id)
+            else if (!row.archived) return { ...row, archived: true }
+            return row
+          })
+        }
         const path = 'publication-' + id + '.md'
         const row = refs.length ? { id, version: revisionOf(text), refs: [...new Set(refs)] } : undefined
         if (row) {
@@ -259,12 +273,12 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
           if (!row) throw error
           return { state: 'candidate', candidateId: id, path, persisted: true, active: false, error: String(error), recovery: '候选已保存但未生效；使用同一正文、引用及预期版本重验，不能覆盖新版本' }
         }
-        // 先发布保留内容。失效写入失败时，未移除的记录仍待整理。
+        // 先发布保留内容，避免摘要保存失败时丢失原记录。
         try {
           if (forget?.size) invalidateMemoryEntries(directory, forget, { sessionId, signal })
         } catch (error) {
           if (!row || signal.aborted) throw error
-          return { state: 'failed', reason: '摘要已发布，未能移除的记录仍在待整理列表中。', ...progress(row.refs.length, next.revision) }
+          return { state: 'failed', reason: '摘要已发布，未能移除的记录仍然有效。', ...progress(row.refs.length, next.revision) }
         } finally { notifySaved(next) }
         return { state: 'published', ...(row && { candidateId: id, reference: row }), revision: next.revision, ...progress(processed, next.revision) }
       }))

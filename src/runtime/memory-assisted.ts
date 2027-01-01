@@ -67,6 +67,14 @@ function organizationResult(candidate: string, refs: string[]) {
   return { text: body.join('\n').trim(), refs, forget: new Set(numbers.map(n => refs[n - 1]!)) }
 }
 
+function reviewOrder(directory: string) {
+  const index = readLedgerIndex(directory)
+  const ids = [...index.origins.keys()].filter(index.current)
+  // 把相同或相近的正文排在一起，取舍仍交给模型。
+  ids.sort((a, b) => index.entry(a)!.text.localeCompare(index.entry(b)!.text))
+  return new Set(ids)
+}
+
 interface AssistedJob {
   readonly task?: string
   readonly id: string
@@ -348,7 +356,8 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       return view
     } catch { return { state: 'unavailable', reason: '辅助整理状态暂不可用。' } }
   }
-  const request = async (id: string, agent: Agent, dispatch?: { messageId: string; signal: AbortSignal; inputTarget?: number }): Promise<Record<string, unknown>> => {
+  const request = async (id: string, agent: Agent, mode?: 'full' | { messageId: string; signal: AbortSignal; inputTarget?: number }): Promise<Record<string, unknown>> => {
+    const dispatch = mode === 'full' ? undefined : mode
     const lifetime = ctx.fiber.signal
     lifetime.throwIfAborted()
     const initial = identity(id, agent), { directory, owner, root, key } = initial
@@ -362,7 +371,14 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const prompt = auxiliaryPrompt(agent, id, MEMORY_ORGANIZE_TASK)
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, lifetime, prompt.signal, ...(dispatch ? [dispatch.signal] : [])])
-    const observation: Record<string, unknown> = { state: 'preparing', estimated: true }
+    const full = mode === 'full' ? {
+      remaining: reviewOrder(directory), previousPublications: initial.access.binding?.publications?.length ?? 0,
+    } : undefined
+    let previousSummary: string | undefined
+    const observation: Record<string, unknown> = {
+      state: 'preparing', estimated: true, ...(full && { full: true, processed: 0, remaining: full.remaining.size }),
+    }
+    const pendingIds = () => new Set(owner.records(directory).filter(row => row.pending).map(row => row.entryId))
     const job: AssistedJob = {
       id: randomUUID(), key, moduleId: id, rootSessionId: root.id,
       sessionId: agent.session.id,
@@ -431,27 +447,41 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       try {
         verifyRevision()
         const jobLimits = limitsOf(directory, dispatch?.inputTarget)
-        const records = owner.records(directory).filter(row => row.pending)
-        if (!records.length) {
+        const records = full?.remaining ?? pendingIds()
+        const count = records.size
+        if (!count) {
           setState(processed ? 'published' : 'no-work')
           return
         }
-        if (records.length >= previousCount) { block('failed', '待整理记录没有减少，已停止续批。'); return }
+        if (count >= previousCount) { block('failed', '待整理记录没有减少，已停止续批。'); return }
         const entries = readLedgerIndex(directory)
         const selected: Array<{ number: number; ref: string; record: unknown }> = [], omitted: string[] = []
+        const target = jobLimits.inputTarget * 2
         let bytes = Buffer.byteLength(prompt.text) + 2
-        for (const { entryId } of records) {
+        for (const entryId of records) {
           const entry = entries.entry(entryId)
           if (!entry) throw new Error('待整理账本条目已变化')
           const record = { ...entry }
           delete record.origin
           const fragment = { number: selected.length + 1, ref: entryId, record }
           const size = Buffer.byteLength(JSON.stringify(fragment)) + (selected.length ? 1 : 0)
-          if (selected.length >= 200 || (selected.length && bytes + size > jobLimits.inputTarget * 2)) omitted.push(entryId)
-          else { selected.push(fragment); bytes += size }
+          if (selected.length >= 200 || (selected.length && bytes + size > target)) {
+            if (full) break
+            omitted.push(entryId)
+            continue
+          }
+          selected.push(fragment)
+          bytes += size
+          if (selected.length === 1 && previousSummary) {
+            const extra = Buffer.byteLength(JSON.stringify({ previousSummary }))
+            if (bytes + extra <= target) bytes += extra
+            else previousSummary = undefined
+          }
         }
-        const text = JSON.stringify({ materials: selected, omitted: omitted.length }), inputTokens = estimate(prompt.text + text)
-        observation.inputTokens = inputTokens; observation.omitted = omitted
+        const text = JSON.stringify({ materials: selected, omitted: count - selected.length, ...(full && { full: true, previousSummary }) })
+        const inputTokens = estimate(prompt.text + text)
+        observation.inputTokens = inputTokens
+        if (!full) observation.omitted = omitted
         job.tokens = totalTokens + inputTokens + jobLimits.outputTokens
         job.estimated = true
         const { call, reason } = await prepare(agent, jobLimits, signal)
@@ -471,8 +501,13 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         releases.push(owner.onChange(() => {
           if (!committing) try { verifyRevision() } catch { abort('待整理记录已变化') }
         }))
-        const remaining = new Set(owner.records(directory).filter(row => row.pending).map(row => row.entryId))
-        if (selected.some(row => !remaining.has(row.ref))) throw new Error(failure)
+        if (full) {
+          const current = readLedgerIndex(directory)
+          if (selected.some(row => !current.current(row.ref))) throw new Error(failure)
+        } else {
+          const remaining = pendingIds()
+          if (selected.some(row => !remaining.has(row.ref))) throw new Error(failure)
+        }
         setState('generating')
         verifyRevision()
         failure = '辅助模型提示词规则已变化，未发送本批材料。'
@@ -503,7 +538,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           verifyRevision()
           publication = tryRunMaintenance(agent, activitySignal => {
             committing = true
-            return owner.consolidate(directory, agent.session.id, { ...resultData, expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
+            return owner.consolidate(directory, agent.session.id, { ...resultData, full, expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
           })
         } while (!publication)
         const result = await publication
@@ -522,17 +557,21 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           return
         }
         published = true
+        if (full) {
+          for (const ref of resultData.refs) full.remaining.delete(ref)
+          if (resultData.text) previousSummary = resultData.text
+        }
         processed += result.processed
         observation.processed = processed
         if (result.remaining !== undefined) observation.remaining = result.remaining
-        if (!dispatch || result.remaining === 0 || result.processed === records.length) {
+        if (!mode || result.remaining === 0 || result.processed === count) {
           Object.assign(observation, result, { processed })
           if (!signal.aborted) setState('published')
           return
         }
         if (signal.aborted) return
         expectedRevision = typeof result.consolidationRevision === 'string' ? result.consolidationRevision : owner.status(directory).consolidationRevision
-        previousCount = records.length
+        previousCount = count
         setState('preparing')
       } catch {
         if (!signal.aborted) block('failed', failure)

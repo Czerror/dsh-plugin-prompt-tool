@@ -99,7 +99,8 @@ export function registerDataTools(
         '写入模块数据。resource=file 传 path 向 memory.md 或 data/ 追加 content 文本或 entry 对象。resource=variable 传 scope、key 和expectedRevisions（传入 read_data 返回的 revisions），set 传字符串 value，delete 删除当前范围的值。',
         '默认 resource=record。append 传自定义分类 type、正文 text，可附 JSON 数据 data、出处 ref。作者和时间由宿主提供。pending=true 标记未结，handoff=true 标记交接。',
         'append 附 targetId 替代旧记录，另附 invalidate=true 使其失效。close 传 targetId、结果 outcome 和原因 reason 收口。',
-        'consolidate 提交 text 和 refs，至少引用一条待整理 entryId，expectedRevision 取 pending 的 consolidationRevision。用 publication 核对进度。assist 请求辅助整理。',
+        'consolidate 提交 text 和 refs，至少引用一条待整理 entryId，expectedRevision 取 pending 的 consolidationRevision。用 publication 核对进度。',
+        'assist 默认整理一批待处理记录。手动传 full=true 分批重审全部有效记录，包括已整理的记录。由模块提示词指导辅助模型保留或移除，进度查 read_data status 的 assistedConsolidation。',
         'learn 提交 text、自定义分层 layer 和记录 ref，可用 refs 补充来源，previous 指定替换的同层条目 ID。expectedRevision 取 status 的 knowledge.learningRevision。assessment.decision=adopt 时采纳，其余保留为候选。',
       ].join('\n'),
       parameters: {
@@ -109,7 +110,7 @@ export function registerDataTools(
         pending: { type: 'boolean' }, handoff: { type: 'boolean' }, invalidate: { type: 'boolean' },
         text: { type: 'string' }, ref: { type: 'string' },
         layer: { type: 'string' }, previous: { type: 'string' }, assessment: { type: 'json' },
-        expectedRevision: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } },
+        expectedRevision: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } }, full: { type: 'boolean' },
       },
       output: {
         schema: { type: 'object', additionalProperties: false, properties: {

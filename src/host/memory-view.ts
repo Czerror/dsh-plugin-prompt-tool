@@ -18,7 +18,7 @@ export function memoryOverview(directory: string) {
 
 export function memoryView(directory: string, value?: Binding) {
   const index = readLedgerIndex(directory)
-  const completed = new Set(value?.publications?.flatMap(row => row.refs))
+  const completed = new Set(value?.publications?.flatMap(row => row.archived ? [] : row.refs))
   const records: z.infer<typeof recorded>[] = []
   for (const [entryId, origin] of index.origins) {
     if (origin) records.push({ ...origin, entryId, pending: !completed.has(entryId) })
@@ -35,6 +35,7 @@ export function memoryView(directory: string, value?: Binding) {
   })
   const entryIds = new Set(current.map(row => row.entryId))
   const loaded = new Map<string, KnowledgeDocument | undefined>()
+  // 归档摘要退出检索，学习和其他摘要仍按原引用核验。
   const publications = new Map(value?.publications?.map(row => [row.id, row]))
   const validRef = (id: string): boolean => {
     if (entryIds.has(id)) return true
@@ -61,6 +62,7 @@ export function memoryView(directory: string, value?: Binding) {
   const documents = () => {
     const result: KnowledgeDocument[] = []
     for (const row of value?.publications ?? []) {
+      if (row.archived) continue
       const document = readPublication(row)
       if (document) result.push(document)
     }

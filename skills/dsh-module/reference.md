@@ -102,6 +102,10 @@ await read_data(file)
 
 `memory-organize` 专用于整理记录，需启用 `plugin.module-data`。派遣动作不填 `trigger`、`inputVariable` 或 `outputVariable`。手动和自动整理共用该任务的提示词。
 
+手动调用 `write_data` 时传 `{"moduleId":"notes","action":"assist","full":true}` 可分批重审模块当前的全部有效记录。省略 `full` 只处理一批待整理记录。自动派遣只整理增量。全量时模型输入包含 `full: true`，预算允许时还会附上最近一批保留的摘要 `previousSummary` 供对照。仅本批记录可被移除。
+
+用 `read_data` 的 `status` 查看 `assistedConsolidation`。全量任务的 `processed` 和 `remaining` 表示已审和剩余条数。状态 `published` 且剩余为零表示完成，`no-work` 表示没有可整理的记录。新用户消息会中断后续批次，已发布的结果保留。
+
 每批 `materials` 中的 `number` 从 1 开始。通常模型只返回摘要。需要移除记录时，让模型在首行单独写 `FORGET [2,3]`，在后续行写保留内容的摘要。编号仅指本批，越界时整批不提交。全部移除时只写首行。移除会使记录和依赖它的学习失效，账本历史仍可查。
 
 两类任务均可在派遣动作设置 `assistedInputTarget`（1–32768 tokens）。留空时使用「记忆维护」中的设置，默认 4096。自定义任务输入超出目标会被拒绝。整理记录时按目标分批，首条记录保持完整。
