@@ -15,7 +15,7 @@ import {
   matchesModel,
   newMessageId,
 } from './shared.ts'
-import { eventMessage, moduleIdOf, moduleOf, pluginIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery, notice, ruleSummary } from './delivery.ts'
+import { eventMessage, moduleIdOf, moduleOf, dedupeIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery, notice, ruleSummary } from './delivery.ts'
 import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
@@ -114,7 +114,7 @@ export function confirmDelivered(memo: Memo | null | undefined, session: Session
   const moduleId = moduleOf(source)
   const stamp = contextStamp(session)
   if (stamp === null) return
-  const plugin = pluginIdentityOf(source)
+  const plugin = dedupeIdentityOf(source)
   if (plugin) deliveredSessions(memo, memoKey('plugin', moduleId, plugin, stamp)).add(session.id)
   if (typeof source.kind === 'string' && source.kind) deliveredSessions(memo, memoKey('kind', moduleId, source.kind, stamp)).add(session.id)
 }

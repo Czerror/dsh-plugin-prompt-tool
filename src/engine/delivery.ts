@@ -25,6 +25,10 @@ export function pluginIdentityOf(source: unknown) {
   return pluginOwner(source.kind)
 }
 
+export function dedupeIdentityOf(source: DeliverySource | undefined) {
+  return typeof source?.dedupeKey === 'string' ? source.dedupeKey : pluginIdentityOf(source)
+}
+
 export function notice(summary: string) {
   return { form: 'notice' as const, summary: boundContextSummary(summary.trim().replace(/\s+/g, ' ')) }
 }
@@ -36,18 +40,20 @@ export function ruleSummary(config: PromptConfig) {
 export const PROMPT_SOURCE = 'prompt-tool'
 
 export function identityStampOf(config: PromptConfig, source?: PromptMessage['source'], merged = false) {
-  const plugin = !merged && source?.plugin || identityOf(config)
+  const identity = identityOf(config)
+  const plugin = !merged && typeof source?.plugin === 'string' && source.plugin ? source.plugin : identity
   const kind = source?.kind ?? config.sourceKind ?? PROMPT_SOURCE
   const moduleId = moduleIdOf(config, 'sourceModuleId')
   return {
     kind,
     ...(pluginOwner(kind) === plugin ? {} : { plugin }),
+    ...(config.dedupe !== 'none' && plugin !== identity && kind !== config.sourceKind ? { dedupeKey: identity } : {}),
     ...(moduleId === undefined ? {} : { moduleId }),
   }
 }
 
 export function identityHit(source: DeliverySource | undefined, config: Config, value: string) {
-  if ((!config.sourceKind || source?.kind !== config.sourceKind) && pluginIdentityOf(source) !== value) return false
+  if ((!config.sourceKind || source?.kind !== config.sourceKind) && dedupeIdentityOf(source) !== value) return false
   const moduleId = moduleOf(source)
   return moduleId === undefined || moduleId === moduleIdOf(config, 'sourceModuleId')
 }

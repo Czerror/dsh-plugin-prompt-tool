@@ -860,6 +860,17 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   const second = await step()
   assert.deepEqual(second.texts, first.texts, '第二步的注入层、次数与同位置兄弟都不变')
   dispose()
+
+  const shared = compileRules([{ id: 'shared', then: ['a', 'b'].map(id =>
+    textAction(id, id, { templateFile: 'notice.yml', position: 'before-all', dedupe: 'session' })) }],
+  { promptConfigOptions: { loadTemplate: () => ({ source: { plugin: 'same', summary: 123 } }) } })
+  const release = mountRuleSources(h.ctx, [{ moduleId: 'module', rules: shared }])
+  const initial = await step()
+  assert.deepEqual(initial.texts, ['a', 'b', 'USER'])
+  assert.equal(initial.source.plugin, 'same')
+  events.push({ type: 'user/message', seq: 2, data: { role: 'user', source: initial.source, content: [{ type: 'text', text: 'a' }] } })
+  assert.deepEqual((await step()).texts, ['b', 'USER'], '共享模板的来源名不能代替各自的去重身份')
+  release()
 })
 
 test('if/then/else：条件命中执行 then、不命中执行 else', async () => {
