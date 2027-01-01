@@ -15,7 +15,7 @@ import { compareConfigSequence, compareTextPlacement } from './order.ts'
 import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
-import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery } from './delivery.ts'
+import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery, notice, ruleSummary } from './delivery.ts'
 import { createSectionPresentation } from './sections.ts'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 
@@ -26,6 +26,12 @@ import type { AssembleContext, PromptPresentation } from '@deepseek-ai/dsh-syste
 import type { PromptConfig } from './compile/prompt-config.ts'
 import type { WarnOnce } from './shared.ts'
 import type { RuleFrame } from './conditions/evaluation.ts'
+
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface MessageSourceMap {
+    [key: `plugin:${string}`]: { kind: `plugin:${string}`; plugin?: string; form: 'notice'; summary: string }
+  }
+}
 
 type PluginNotice = Extract<UserMessage['source'], { kind: `plugin:${string}` }>
 
@@ -436,19 +442,12 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
   return disposers
 }
 
-/**
- * `kind` 必须是**生产者名**而不是裸 `plugin`：会话格式 v4 把 `{ kind: 'plugin', plugin }`
- * 列为退役包装并直接拒绝（`dsh-session-format-v3-to-v4` 的 `assertV4MessageSources` /
- * `assertV4SourceRowAdmission` 一律抛 `format v4 message requires a producer-owned source kind`），
- * 迁移只在读旧日志时把 `plugin` 折进 kind。写 `kind: 'plugin'` 会让本次 splice 被 codec
- * 拒绝、连 `agent/inbox/spliced` 都落不了盘——子代理启动因此整段失败。
- */
-export function pluginMessage(prefix: string, text: string, summary: string): UserMessage & { source: PluginNotice } {
+export function pluginMessage(prefix: string, text: string, summary: string, producer = name): UserMessage & { source: PluginNotice } {
   return {
     id: newMessageId(prefix) as UserMessage['id'],
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: pluginKind(name) as PluginNotice['kind'], plugin: name, form: 'notice', summary },
+    source: { kind: pluginKind(producer), ...notice(summary) },
   }
 }
 
@@ -523,7 +522,7 @@ function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turn
         const text = layerText(config, agent, warnOnce)
         if (text.length === 0) return
         budget.claim(entry, turn)
-        const message = pluginMessage(`turn-stop-${config.id}`, text, `turn-stop ${config.id}`)
+        const message = pluginMessage(`turn-stop-${config.id}`, text, ruleSummary(config))
         const identity = identityStampOf(config)
         agent.steer({ ...message, source: { ...message.source, ...identity, kind: identity.kind as PluginNotice['kind'], ...actionStamp(config, session) } })
       } catch (error) {
@@ -596,7 +595,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (typeof child.inject !== 'function') continue
           const text = layerText(config, child, warnOnce)
           if (text.length === 0) continue
-          child.inject(pluginMessage(`subagent-start-${config.id}`, text, `subagent-start ${config.id}`))
+          child.inject(pluginMessage(`subagent-start-${config.id}`, text, ruleSummary(config)))
         }
       } catch (error) {
         warnOnce(`${name}: subagent-start failed: ${String(error instanceof Error ? error.message : error)}`)
@@ -657,7 +656,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (delivered.has(key)) continue
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value!)
           delivered.set(key, true)
-          main.inject(pluginMessage(`subagent-end-${config.id}`, text, `subagent-end ${config.id}`))
+          main.inject(pluginMessage(`subagent-end-${config.id}`, text, ruleSummary(config)))
         }
       } catch (error) {
         warnOnce(`${name}: subagent-end failed: ${String(error instanceof Error ? error.message : error)}`)

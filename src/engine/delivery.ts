@@ -1,5 +1,7 @@
+import { boundContextSummary } from '@deepseek-ai/dsh-llm'
 import { visibleMessages, type DeliverySource, type Message, type EventRecord } from '../internal/history-view.ts'
 export { visibleMessages, eventMessage } from '../internal/history-view.ts'
+import type { PromptConfig, PromptMessage } from './compile/prompt-config.ts'
 import { record } from './registry/definitions.ts'
 
 interface Session {
@@ -17,17 +19,28 @@ export function moduleIdOf(value: unknown, field: string) {
 export const moduleOf = (source: unknown) => moduleIdOf(source, 'moduleId')
 export const identityOf = (config: Config): string => config.mergeMode === 'merged' ? `merged:${config.position}` : (config.identity as { value: string }).value
 
-export function pluginIdentityOf(source: DeliverySource | undefined) {
-  if (typeof source?.plugin === 'string' && source.plugin.length > 0) return source.plugin
-  return pluginOwner(source?.kind)
+export function pluginIdentityOf(source: unknown) {
+  if (!record(source)) return
+  if (typeof source.plugin === 'string' && source.plugin.length > 0) return source.plugin
+  return pluginOwner(source.kind)
 }
 
-export function identityStampOf(config: Config) {
-  const plugin = identityOf(config)
+export function notice(summary: string) {
+  return { form: 'notice' as const, summary: boundContextSummary(summary.trim().replace(/\s+/g, ' ')) }
+}
+
+export function ruleSummary(config: PromptConfig) {
+  return config.summary.trim() || (config.name !== config.id && config.name.trim()) || config.rule?.name?.trim() || '规则提示'
+}
+
+export function identityStampOf(config: PromptConfig, source?: PromptMessage['source']) {
+  const identity = identityOf(config)
+  const plugin = config.mergeMode === 'merged' ? identity : source?.plugin || identity
+  const kind = source?.kind ?? (source ? pluginKind(identity) : config.sourceKind)
   const moduleId = moduleIdOf(config, 'sourceModuleId')
   return {
-    kind: typeof config.sourceKind === 'string' && config.sourceKind.length > 0 ? config.sourceKind : pluginKind(plugin),
-    plugin,
+    kind,
+    ...(pluginOwner(kind) === plugin ? {} : { plugin }),
     ...(moduleId === undefined ? {} : { moduleId }),
   }
 }
@@ -44,10 +57,13 @@ export function injectedMessage(config: Config, session: Session, messages = vis
     && (!config.linkedDelivery || message.source?.sessionId === session.id && seq >= (session.inheritedEventCount ?? 0)))?.message
 }
 
-export function actionStamp(config: Config, session?: Session) {
-  return config.ruleId === undefined || config.ruleActionId === undefined || session?.id === undefined ? {} : {
-    ruleId: config.ruleId, actionId: config.ruleActionId, sessionId: session?.id,
+export function actionStamp(config: PromptConfig, session?: Session, source?: PromptMessage['source']) {
+  if (session?.id === undefined) return {}
+  const merged = config.layer === 'pre-step' && config.mergeMode === 'merged'
+  if (source?.memoryDelivery || (config.linkedDelivery && !merged)) {
+    return { ruleId: config.ruleId, actionId: config.ruleActionId, sessionId: session.id }
   }
+  return config.linkedDelivery || source?.memoryReminder ? { sessionId: session.id } : {}
 }
 
 export function textRegistrationName(config: Config, field: string) {
@@ -74,7 +90,7 @@ export function findActionDelivery(session: Session, config: Config | undefined,
 
 const PLUGIN_KIND_PREFIX = 'plugin:'
 
-export const pluginKind = (owner: string) => `${PLUGIN_KIND_PREFIX}${owner}`
+export const pluginKind = (owner: string) => `${PLUGIN_KIND_PREFIX}${owner}` as const
 
 export const pluginOwner = (kind: unknown) => typeof kind === 'string' && kind.startsWith(PLUGIN_KIND_PREFIX)
   ? kind.slice(PLUGIN_KIND_PREFIX.length)

@@ -15,7 +15,7 @@ import {
   matchesModel,
   newMessageId,
 } from './shared.ts'
-import { eventMessage, moduleIdOf, moduleOf, pluginIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery } from './delivery.ts'
+import { eventMessage, moduleIdOf, moduleOf, pluginIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery, notice, ruleSummary } from './delivery.ts'
 import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
@@ -114,15 +114,9 @@ export function confirmDelivered(memo: Memo | null | undefined, session: Session
   const moduleId = moduleOf(source)
   const stamp = contextStamp(session)
   if (stamp === null) return
-  for (const field of ['plugin', 'kind']) {
-    const value = source[field]
-    if (typeof value !== 'string' || value.length === 0) continue
-    deliveredSessions(memo, memoKey(field, moduleId, value, stamp)).add(session.id)
-  }
   const plugin = pluginIdentityOf(source)
-  if (plugin !== undefined && source.plugin === undefined) {
-    deliveredSessions(memo, memoKey('plugin', moduleId, plugin, stamp)).add(session.id)
-  }
+  if (plugin) deliveredSessions(memo, memoKey('plugin', moduleId, plugin, stamp)).add(session.id)
+  if (typeof source.kind === 'string' && source.kind) deliveredSessions(memo, memoKey('kind', moduleId, source.kind, stamp)).add(session.id)
 }
 
 function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo, frame: RuleFrame) {
@@ -154,12 +148,6 @@ function userAnchorIndex(messages: PromptMessage[]) {
   return -1
 }
 
-function downgradeRole(config: PromptConfig, requested: unknown, warnOnce: WarnOnce) {
-  if (typeof requested !== 'string' || requested === PRE_STEP_ROLE) return undefined
-  warnOnce(`${name}: config ${String(config?.id ?? '<unknown>')} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
-  return requested
-}
-
 function contentOf({ resolved }: Due): readonly unknown[] {
   return Array.isArray(resolved.content) ? resolved.content : [{ type: 'text', text: resolved.text }]
 }
@@ -167,26 +155,20 @@ function contentOf({ resolved }: Due): readonly unknown[] {
 function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
   const base = group[0]!
   const { config, resolved } = base
-  const sourceValue = identityOf(config)
-  const requested = downgradeRole(config, typeof resolved.role === 'string' ? resolved.role : config.role, warnOnce)
-  const moduleId = moduleIdOf(config, 'sourceModuleId')
-  const source = resolved.source !== null && typeof resolved.source === 'object'
-    ? {
-        ...resolved.source,
-        plugin: typeof resolved.source.plugin === 'string' && resolved.source.plugin.length > 0 ? resolved.source.plugin : sourceValue,
-        ...(resolved.source.kind === undefined ? { kind: identityStampOf({ ...config, sourceKind: undefined }).kind } : {}),
-        ...(moduleId === undefined ? {} : { moduleId }),
-      }
-    : {
-        ...identityStampOf(config),
-        ...(typeof config.form === 'string' ? { form: config.form } : {}),
-        ...(typeof config.summary === 'string' && config.summary.length > 0 ? { summary: config.summary } : {}),
-      }
+  const { plugin: _plugin, form = config.form, summary, ...extra } = resolved.source ?? {}
+  let tracked = config
+  for (const entry of group) {
+    const requested = entry.resolved.role ?? entry.config.role
+    if (requested && requested !== PRE_STEP_ROLE) warnOnce(`${name}: config ${entry.config.id} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
+    if (entry.config.linkedDelivery) tracked = entry.config
+    if (entry.resolved.source?.memoryReminder) extra.memoryReminder = entry.resolved.source.memoryReminder
+  }
+  const presentation = form === 'notice' ? notice(summary?.trim() || ruleSummary(config)) : { form, ...(summary && { summary }) }
   return {
     id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
-    source: { ...source, ...actionStamp(config, session), ...(requested === undefined ? {} : { requestedRole: requested }) },
+    source: { ...extra, ...identityStampOf(config, resolved.source), ...presentation, ...actionStamp(tracked, session, extra) },
   }
 }
 
@@ -501,17 +483,6 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
     for (const group of orderedGroups) {
       const base = group[0]!
       const message = buildMessage(group, warnOnce, agent.session)
-      if (group.length > 1) {
-        if (message.source !== null && typeof message.source === 'object') {
-          message.source = { ...message.source, plugin: identityOf(base.config) }
-        }
-        for (const entry of group.slice(1)) {
-          const requested = downgradeRole(entry.config, typeof entry.resolved.role === 'string' ? entry.resolved.role : entry.config.role, warnOnce)
-          if (requested !== undefined && message.source.requestedRole === undefined) {
-            message.source = { ...message.source, requestedRole: requested }
-          }
-        }
-      }
       planned.push({ position: base.config.position, message, group })
     }
 

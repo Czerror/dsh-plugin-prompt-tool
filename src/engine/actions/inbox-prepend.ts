@@ -1,13 +1,7 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, labelOf, requireString } from './shared.ts'
-import { newMessageId } from '../shared.ts'
-import { isPluginKind, pluginKind } from '../delivery.ts'
-
-declare module '@deepseek-ai/dsh-llm/types' {
-  interface MessageSourceMap {
-    [key: `plugin:${string}`]: { kind: `plugin:${string}`; plugin: string; form: 'notice'; summary: string }
-  }
-}
+import { pluginMessage } from '../layers.ts'
+import { isPluginKind } from '../delivery.ts'
 
 export function prepareInboxPrepend(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
@@ -24,12 +18,7 @@ export function prepareInboxPrepend(action: Action, plugin: string): BindAction 
       if (isPluginKind(message?.source?.kind)) return
       if (typeof action.match === 'function' && action.match(agent, message) !== true) return
       if (!take({ agent })) return
-      agent.inbox.prepend(target, {
-        id: newMessageId(`action-${label}`) as import('@deepseek-ai/dsh-llm/types').MessageId,
-        role: 'user',
-        content: [{ type: 'text', text }],
-        source: { kind: pluginKind(label) as `plugin:${string}`, plugin: label, form: 'notice', summary: `${label} ${target}` },
-      })
+      agent.inbox.prepend(target, pluginMessage(`action-${label}`, text, `${label} ${target}`, label))
     } catch (error) {
       warnOnce(`${plugin}: inbox-prepend action ${label} failed: ${actionFailure(error)}`)
     }

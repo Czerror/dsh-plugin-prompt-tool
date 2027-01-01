@@ -1,7 +1,6 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, labelOf, requireString } from './shared.ts'
 import { pluginMessage } from '../layers.ts'
-import { pluginKind } from '../delivery.ts'
 
 export function prepareAppendContext(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
@@ -12,10 +11,7 @@ export function prepareAppendContext(action: Action, plugin: string): BindAction
     try {
       if (typeof action.match === 'function' && action.match(exec, result, decision) !== true) return decision
       if (decision?.kind !== 'accept') return decision
-      const notice = {
-        ...pluginMessage(`action-${label}`, text, `${label} context`),
-        source: { kind: pluginKind(label), plugin: label, form: 'notice', summary: `${label} context` },
-      }
+      const notice = pluginMessage(`action-${label}`, text, `${label} context`, label)
       const updated = { ...decision, additionalContexts: [...(decision.additionalContexts ?? []), notice] }
       return take(exec) ? updated : decision
     } catch (error) {

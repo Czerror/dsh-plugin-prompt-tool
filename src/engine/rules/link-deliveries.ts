@@ -31,7 +31,7 @@ export function validateActionLinks(rule: CompiledRule) {
     }
     const refs = referencedActions(action.conditions, referencedActions(rule.conditionTrees.when))
     edges.set(action.id, refs)
-    if (refs.size && action.compiledConfig) action.compiledConfig.linkedDelivery = true
+    if (refs.size && (content?.dedupe === 'session' || content?.layer === 'runtime-context')) content.linkedDelivery = true
     for (const id of refs) {
       const target = actions.get(id)
       if (target === undefined) throw new TypeError(`rule ${rule.id}: unknown after action ${id}`)

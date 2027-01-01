@@ -19,10 +19,11 @@ import { resolveRealWithin } from './path-safety.ts'
 import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConfig } from './shared.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
 import { instructionBlocks } from './instruction-blocks.ts'
+import { notice } from './delivery.ts'
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    'instruction-hint': { kind: 'instruction-hint'; form: 'hint'; plugin?: string }
+    'instruction-hint': { kind: 'instruction-hint'; form: 'notice'; summary: string; plugin?: string }
   }
 }
 
@@ -109,12 +110,12 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     const session = target!
     const id = `instruction-hint-${session.id}-${randomUUID()}`
     if (customText.length > 0) {
-      return { id, text: customText, source: { kind: 'instruction-hint', form: 'hint' } }
+      return { id, text: customText, source: { kind: 'instruction-hint' } }
     }
     if (file.length > 0) {
       const content = readBoundInstructionFile(file, session.header?.cwd ?? process.cwd())
       return content.length > 0
-        ? { id, text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file', form: 'instructions' } }
+        ? { id, text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file' } }
         : null
     }
     if (templateOf(config.params, 'projectTemplate').trim().length === 0 && templateOf(config.params, 'globalTemplate').trim().length === 0) return null
@@ -124,7 +125,7 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     const found = await collectInstructionFiles(fs, cwd, agent!.signal)
     const text = buildInstructionHintText(found, scope, config.params)
     return text.length > 0
-      ? { id, text, source: { kind: 'instruction-hint', form: 'hint' } }
+      ? { id, text, source: { kind: 'instruction-hint' } }
       : null
   }
 }
@@ -155,7 +156,7 @@ export function buildInstructionHint(original: UserMessage, paths: readonly stri
       type: 'text',
       text,
     }],
-    source: { kind: 'instruction-hint', form: 'hint', plugin: sourceName },
+    source: { kind: 'instruction-hint', ...notice('指令提示'), plugin: sourceName },
   }
 }
 

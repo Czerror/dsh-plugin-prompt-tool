@@ -795,7 +795,11 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
   const unrelated = ruleFrame('agent/request', [{ name: 'bash', source: { kind: 'user' }, resultText: 'text' }, {}])
   for (const condition of missingFacts) assert.equal(ruleMatches(matchingRule(condition), unrelated), false, '同名参数不能补齐当前通道缺少的事实')
   assert.equal(ruleMatches(matchingRule(missingFacts[1]), ruleFrame('tools/post-execute', [{ agent: actor(), name: 'bash' }, { content: [] }])), true, '合法空工具结果是已知空文本，不是缺事实')
-  assert.equal(ruleMatches(matchingRule({ not: { source: { plugin: 'blocked' } } }), ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source: { kind: 'user' }, content: [] } }])), true, '已知source对象明确没有plugin可以判断')
+  const inbox = source => ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source, content: [] } }])
+  const blocked = { source: { plugin: 'blocked' } }
+  assert.equal(ruleMatches(matchingRule({ not: blocked }), inbox({ kind: 'user' })), true, '已知source对象明确没有plugin可以判断')
+  assert.equal(ruleMatches(matchingRule(blocked), inbox({ kind: 'plugin:blocked' })), true)
+  assert.equal(ruleMatches(matchingRule(blocked), inbox({ kind: 'plugin:blocked', plugin: 'other' })), false)
 })
 
 test('移除停止序列按数组内容和顺序比较，相同补丁不消耗次数', async t => {
@@ -834,7 +838,7 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   const h = harness()
   const rules = compileRules([{ id: 'persisted', then: [
     textAction('persisted', 'PERSISTED', { dedupe: 'session', position: 'before-all' }),
-    textAction('sibling', 'SIBLING', { dedupe: 'session', position: 'before-all' }),
+    textAction('sibling', 'SIBLING', { name: '同级提示', dedupe: 'session', position: 'before-all' }),
   ] }])
   const dispose = mountRuleSources(h.ctx, [{ moduleId: 'module', rules }])
   const agent = actor()
@@ -848,10 +852,11 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
     const decision = await h.run('agent/pre-step', [{ agent }], () => ({
       kind: 'enter', messages: [{ id: 'u', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'USER' }] }],
     }))
-    return { texts: decision.messages.flatMap(message => message.content.map(block => block.text)) }
+    return { source: decision.messages[0].source, texts: decision.messages.flatMap(message => message.content.map(block => block.text)) }
   }
   const first = await step()
   assert.deepEqual(first.texts, ['SIBLING', 'USER'], '整表命中已投递的那条 → 不注入；同位置兄弟照常')
+  assert.deepEqual(first.source, { kind: 'plugin:sibling', moduleId: 'module', form: 'notice', summary: '同级提示' })
   const second = await step()
   assert.deepEqual(second.texts, first.texts, '第二步的注入层、次数与同位置兄弟都不变')
   dispose()

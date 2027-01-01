@@ -1,6 +1,7 @@
 import type { Fields, ConditionInput, Predicate } from '../compile/condition-tree.ts'
 import { optionalBoolean } from './values.ts'
 import { conditionInputAvailable, UNAVAILABLE } from './availability.ts'
+import { pluginIdentityOf } from '../delivery.ts'
 
 function sourceChannel(value: unknown, field: string): string[] | undefined {
   if (value === undefined) return undefined
@@ -39,7 +40,7 @@ export function createSourcePredicate(options: Fields = {}) {
   const predicate: Predicate = (payload: ConditionInput) => {
     if (!conditionInputAvailable('source', options, payload)) return UNAVAILABLE
     const source = payload?.source
-    return channelHit(source?.kind, kindSet) && channelHit(source?.plugin, pluginSet)
+    return channelHit(source?.kind, kindSet) && channelHit(pluginIdentityOf(source), pluginSet)
   }
   predicate.kind = 'source'
   return predicate

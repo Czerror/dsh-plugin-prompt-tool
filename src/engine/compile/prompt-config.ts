@@ -77,7 +77,7 @@ export interface PromptMessage {
   id?: string
   role?: string
   content?: readonly unknown[]
-  source?: { kind?: string; plugin?: string; requestedRole?: string; memoryReminder?: unknown }
+  source?: { kind?: string; plugin?: string; form?: string; summary?: string; memoryReminder?: unknown; memoryDelivery?: unknown }
 }
 
 export interface PromptDecision { kind: string; messages?: PromptMessage[] }

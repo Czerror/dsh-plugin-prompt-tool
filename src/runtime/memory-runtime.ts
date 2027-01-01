@@ -314,7 +314,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         if (!ids.length) continue
         const refs = ids.slice(0, 2).map(entryId => id + ' / ' + entryId)
         const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录')
-        const receipt = { ...notice.source, kind: noticeKind, plugin: noticePlugin, moduleId: id } as const
+        const receipt = { ...notice.source, kind: noticeKind, moduleId: id } as const
         messages.push({ ...notice, source: receipt })
       }
       return { ...decision, messages }

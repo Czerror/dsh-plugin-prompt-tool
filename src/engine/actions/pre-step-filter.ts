@@ -1,6 +1,6 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
-import { isPluginKind } from '../delivery.ts'
+import { isPluginKind, pluginIdentityOf } from '../delivery.ts'
 import { instructionHintMessages } from '../instruction-hint.ts'
 
 export function preparePreStepFilter(action: Action, plugin: string): BindAction | undefined {
@@ -46,7 +46,7 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
           const source = message?.source
           if (blockKinds?.has(source?.kind)) return false
           if (!blockPlugins || !isPluginKind(source?.kind)) return true
-          const name = source && 'plugin' in source ? source.plugin : undefined
+          const name = pluginIdentityOf(source)
           return typeof name !== 'string' || !blockPlugins.has(name.toLowerCase())
         })
       }
