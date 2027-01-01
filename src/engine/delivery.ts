@@ -47,8 +47,7 @@ export function ruleSummary(config: PromptConfig) {
   return config.summary.trim() || ruleLabel(config.rule?.moduleName || config.sourceModuleId, label)
 }
 
-export function identityStampOf(config: PromptConfig) {
-  const kind = config.sourceKind ?? PROMPT_SOURCE
+export function identityStampOf(config: PromptConfig, kind = config.sourceKind ?? PROMPT_SOURCE) {
   const plugin = config.identity?.value ?? (config.sourceKind && config.id)
   return { kind, ...deliveryOf(config), ...(plugin && pluginOwner(kind) !== plugin && { plugin }) }
 }

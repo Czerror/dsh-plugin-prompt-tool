@@ -108,14 +108,13 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
 
   return async ({ ctx, agent, session: target }: Pick<PromptFrame, 'ctx' | 'session'> & { agent?: Agent & { signal?: AbortSignal } }) => {
     const session = target!
-    const id = `instruction-hint-${session.id}-${randomUUID()}`
     if (customText.length > 0) {
-      return { id, text: customText, source: { kind: 'instruction-hint' } }
+      return { text: customText, source: { kind: 'instruction-hint' } }
     }
     if (file.length > 0) {
       const content = readBoundInstructionFile(file, session.header?.cwd ?? process.cwd())
       return content.length > 0
-        ? { id, text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file' } }
+        ? { text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file' } }
         : null
     }
     if (templateOf(config.params, 'projectTemplate').trim().length === 0 && templateOf(config.params, 'globalTemplate').trim().length === 0) return null
@@ -125,7 +124,7 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     const found = await collectInstructionFiles(fs, cwd, agent!.signal)
     const text = buildInstructionHintText(found, scope, config.params)
     return text.length > 0
-      ? { id, text, source: { kind: 'instruction-hint' } }
+      ? { text, source: { kind: 'instruction-hint' } }
       : null
   }
 }

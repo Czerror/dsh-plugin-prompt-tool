@@ -143,7 +143,7 @@ function buildMessage(group: Due[], warnOnce: WarnOnce) {
   const base = group[0]!
   const { config, resolved } = base
   const source: NonNullable<PromptMessage['source']> = {
-    ...identityStampOf(config),
+    ...identityStampOf(config, resolved.source?.kind),
     ...(config.form === 'notice' ? notice(ruleSummary(config)) : { form: config.form, ...(config.summary && { summary: config.summary }) }),
   }
   if (resolved.source?.memoryDelivery) source.memoryDelivery = resolved.source.memoryDelivery
@@ -153,7 +153,7 @@ function buildMessage(group: Due[], warnOnce: WarnOnce) {
     if (entry.resolved.source?.memoryReminder) source.memoryReminder = entry.resolved.source.memoryReminder
   }
   return {
-    id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
+    id: newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
     source,
