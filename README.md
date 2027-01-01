@@ -1,94 +1,110 @@
-# dsh-plugin-prompt-tool
+# Prompt Tool
 
-[English](#english) · [发布记录](https://github.com/Czerror/dsh-plugin-prompt-tool/releases)
+**给 [DeepSeek Harness](https://deepseek-harness.github.io/deepseek-harness/)（DSH）的 Agent 添加工具、设置行为规则。** 安装插件后仍可沿用官方会话预设。
 
-在 [DeepSeek Harness](https://deepseek-harness.github.io/deepseek-harness/) 中保留官方会话预设，用规则控制提示词、工具及会话行为。一条规则可以在特定时机判断条件，分别为主会话或子代理执行动作。一个模块可以包含多条规则和独立能力。
+- **只加工具**　给 Agent 增加[搜索当前对话](#添加检索能力)的能力，方便找回消息、核对原文。
+- **只写规则**　把触发时机（Hook）设在[回合结束前](templates/65-turn-stop.yml)。如果回答里出现“接下来我会”，就提醒 Agent 核对进度，继续处理未完成的任务。
+- **组合使用**　用规则过滤完整技能目录，让 Agent 用工具[按需查找和加载技能](modules/skill-surface/module.yml)。
 
-![规则按条件向主会话或子代理投递内容](readme/assets/hero.svg)
+你可以启用现成的**模块**，也可以在可视化**工作台**中组合能力与规则，创建、验证和分享自己的模块。
+
+[English](#english) · [发布记录](https://github.com/Czerror/dsh-plugin-prompt-tool/releases) · [MIT 许可](LICENSE)
 
 ## 安装
 
-在桌面端或 Web 的插件管理页添加 `dsh-plugin-prompt-tool`，检查安装结果并启用。按宿主提示重启对应应用或服务。使用 CLI 时，确认 Node.js 和 pnpm 可用，按实际 profile 替换两处 `web`。
+在 DSH 桌面端或 Web 的插件管理页添加并启用 `dsh-plugin-prompt-tool`，按提示重启。从侧栏打开「提示词工具」。
+
+终端安装需 DSH、Node.js 和 pnpm。核对[版本要求](package.json#L29-L32)，按实际配置名（profile）替换两处 `web`。
 
 ```sh
 dsh plugin --profile web add dsh-plugin-prompt-tool
 dsh --profile web
 ```
 
-宿主及 Node.js 版本要求见 [package.json](package.json) 的 `engines`。使用旧版宿主时请先核对[兼容与升级说明](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md)。升级时移除启动器中的 `dsh-plugin-prompt-tool/early` 预加载项（如有）。旧版插件内的总开关已失效。要暂停插件，请在 DSH 插件管理中停用。
+## 试用现成模块
 
-## 试一条规则
+打开「提示词工具 → 模块」，找到「技能面收窄」。**同一套 DSH 安装中的会话共享模块开关。** 可以先查看配置再启用。
 
-1. 从主区、会话或右侧栏打开「提示词工具」。在「模块」中新建模块，或导入 YAML、JSON、目录、ZIP、SillyTavern 预设、角色卡或世界书。导入前核对目标和转换报告。
-2. 在「规则列表」选择「添加内置规则」，再选择规则和目标模块。要让提示跟随真实用户输入，选择前置步骤 `pre-step` 和 `after-user`，填写正文，按需限定主会话或子代理。没有真实用户输入的批次会跳过。
-3. 启用目标模块和新添加的规则。
-4. 确认保存和发布结果，再发送符合条件的消息。运行诊断，按模块、规则或动作定位画布节点。已写盘但发布失败时重试发布，避免重复提交。
+1. 在「更多操作 → 配置能力」查看「规则」和「技能搜索」。这里的「规则」表示启用规则引擎。
+2. 关闭配置窗口，点击模块名。画布中的规则会过滤完整技能目录，并提示 Agent 何时使用 `skill_search` 和 `skill_load`。
+3. 启用模块。只停用这条规则，模块仍提供工具。停用整个模块，它提供的工具和规则都会撤回。
 
-批量启停只影响筛选结果。停用单条规则后，检索等模块能力仍可独立运行。
+在 DSH 会话中输入 `/prompt-tool module skill-surface status` 可查看模块状态和规则 ID。
 
-在「模块」中展开目标模块，打开「配置能力」。选择工具、作用范围和装配策略。首次编辑旧模块时，目录会列出原先自动启用的能力。使用目录的模块需保留「规则」才能运行规则。移除能力会保留定义和参数。
+## 创建自己的模块
 
-保存后核对各 Agent 的装配状态。默认复用预设已有工具，缺失时尝试补齐。新增工具从下一次捕获的步骤生效。
+选择「模块 → 新建模块 → 新建空白模块」。空白模块默认停用，已声明规则引擎，尚无具体规则。以下两项可单独使用或组合。
 
-要在会话面板显示变量，在规则中添加「活动状态」动作，填写活动 ID、状态 ID 和变量键，选择当前会话或全局。每个状态单独一行。变量保存后看板同步更新，缺值时隐藏，数值 0 正常显示。清除动作留空状态 ID 可解除该范围内整个活动的绑定。
+### 添加检索能力
 
-要按状态投递提示，选择「活动状态」条件，再配置「注入文本」的时机和去重。其他参与模块默认只能看到活动和状态信息，读取绑定值需要来源动作明确开放。例如，模板求值开启时可用 `{{runtime.get::activity.self.bond.score.value}}` 读取本模块 `bond` 活动的 `score` 状态值。
+1. 在「更多操作 → 配置能力」中添加「模块检索」。本例选主会话，也可按需提供给子代理。
+2. 保存配置并启用模块。再次进入「配置能力」，确认目标 Agent 的「模块检索」显示「已挂载」。
 
-终端命令每次指定目标。用 `/prompt-tool module <模块ID> status` 查看模块状态，用 `/prompt-tool module <模块ID> config <规则ID> off` 关闭规则。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[引擎源码](src/engine/)核对当前支持的能力。
+无需写规则。Agent 可以用 `search_sources` 查找消息，再用同一个 `moduleId` 和命中项的 `reference` 调用 `open_reference` 核对原文。
+
+### 试一条规则
+
+熟悉 [Codex Hooks](https://learn.chatgpt.com/docs/hooks) 的读者可以从触发时机入手。在「规则列表 → 添加内置规则」选择[「示例：匹配后注入」](templates/14-first-turn-anchor.yml)和目标模块。
+
+1. **时机和对象**　保留「前置步骤」`pre-step` 作为 Hook，作用范围选主会话。
+2. **条件**　将「用户消息」的匹配词从 `自定义触发词` 改成 `核对原文`。
+3. **动作和位置**　在「注入文本」中选「用户消息后」`after-user`，填写正文 `引用之前的消息时，先查找原文，再说明出处。`
+4. 启用模块和规则，确认发布成功。若已保存但发布失败，只重试发布。
+
+在新会话中依次发送 `请总结讨论。` 和 `请核对原文。`，这条规则只在第二条消息后插入提示。
+
+![规则在条件成立时向主会话或子代理投递提示](readme/assets/hero.svg)
+
+模板默认按上下文去重。上次提示仍可见时，只改正文不会再次投递。**要重复验证，请另开会话或将「去重方式」改为「当前批次」**（`batch`）。
+
+### 验证组合效果
+
+在同一模块中启用检索和这条规则。规则负责投递提示，Agent 按需调用工具。
+
+| 要确认什么 | 核对依据 |
+| --- | --- |
+| 工具是否已挂载 | 工作台「配置能力 → 装配状态」 |
+| 规则是否命中并投递提示 | 会话页或右侧栏的「诊断」 |
+| 本步是否允许调用 | 本步工具声明、调用限制和 DSH 审批 |
+| 工具是否实际调用 | 会话中的工具调用记录 |
+
+编写 YAML 可从[模块示例](module.yml)或[规则模板](templates/)开始。只提供工具可参考 [Git Bash](modules/git-bash/module.yml)，只运行规则可参考 [Caveman](modules/caveman/module.yml)。
 
 ## 数据与权限
 
-主区只显示全局指令。从会话页或右栏打开工作台，可编辑该会话当前本地工作区的指令、查看可用工具和诊断上下文。规则条件「DSH 预设」匹配宿主当前预设的 ID。
+插件在 DSH 和提供者授权范围内复用或补齐工具。**已挂载不代表本步获准调用。** 新增工具从下一步生效。
 
-已安装模块位于 `$DSH_HOME/.prompt-tool/modules/<id>/`。日常编辑写入 `rules/`，外部手改后刷新工作台。要更新恢复用的 `module.yml`，请选择「回写 module.yml」或「回写并导出」。
+工作台主区只列全局指令，会话页和右侧栏还能查看当前本地工作区的指令。修改任何指令文件都须用户授权，正文保存在原文件中。
 
-仅整个 `rules/` 缺失时才自动恢复。优先恢复唯一且有效的交换备份，没有备份时才从 `module.yml` 重建。备份无效或有多份时保留现场。单个文件损坏时先备份，再就地修复。
+模块位于 `$DSH_HOME/.prompt-tool/modules/<id>/`，日常编辑写入 `rules/`。**导出不含 `memory.md` 和 `data/`。** 分享前检查规则、变量和附件，覆盖或降级前备份整个模块目录。见[模块交换与迁移](docs/asset-transfer.md)。
 
-升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。
+### 其他可选能力
 
-## 模块数据
+- **模块数据**　[读写记录、变量和文件](skills/dsh-module/reference.md#读写模块数据)。同一模块的记录跨项目和会话共享，在「配置能力 → 模块数据」可暂停或恢复记录。旧账本与暂停状态不会自动迁移，升级前先[离线备份](docs/asset-transfer.md#模块记忆升级)。
+- **辅助模型任务**　在规则的「成立」分支添加「辅助模型派遣」，选择任务类型并填写提示词，可[处理变量或整理记录](skills/dsh-module/reference.md#辅助模型派遣)。提供方可能与主会话不同，自动任务可能多次调用并产生费用。启用前核对输入和触发条件。[旧版派遣规则需合并](docs/asset-transfer.md#合并旧版辅助模型规则)。
 
-在任意模块的「配置能力」中添加「模块数据」，保存并启用模块。用 `read_data` 和 `write_data` 读写记录、变量和文件。默认操作记录，变量和文件分别指定 `resource: variable` 和 `resource: file`。已有的「模块变量」和「模块文件」仍可独立使用，无需重复添加。见[读写示例](skills/dsh-module/reference.md#读写模块数据)。
+## 版本与升级
 
-同一模块的记忆跨项目、跨会话共享，无需逐个授权会话或来源。在「配置能力 → 模块数据」中可暂停或恢复记录，无需打开会话。暂停期间仍可查询，重新启用模块会保留暂停状态。恢复后不补采暂停期间的消息。
+项目持续开发中。`main` 跟进 DSH 的 RC 版本，`dev` 跟进 alpha 实验版本。旧版宿主请核对[兼容说明](CHANGELOG.md)。
 
-**旧模块需手动更新，旧账本和暂停状态不会自动迁移。** 升级前先[离线备份并核对迁移步骤](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级)。
-
-### 辅助模型任务
-
-在规则的「成立」分支添加「辅助模型派遣」，直接填写提示词并选择任务类型。每个动作使用自己的提示词。默认使用「设置 → 模型」中的辅助模型和推理等级。原先单独指定的偏好须在「模块辅助模型」重新设置。旧规则见[升级与降级](docs/asset-transfer.md#升级与降级)。
-
-- **模块变量**　开启规则和变量，填写任务名、输入变量和输出变量。默认在主会话用户回合正常结束时检查条件。要定时运行，选择「定时检查」并启用「记忆维护」。模型只收到任务提示词和输入变量文本，结果写入同一模块的输出变量。输入为空时跳过。见[派遣示例](skills/dsh-module/reference.md#辅助模型派遣)。
-- **整理记忆**　启用「模块数据」。随包 Soul 默认在主会话待整理记录达到三条时自动分批整理。此时也可用 `write_data` 的 `assist` 手动整理一批，无需凑够三条。加 `full: true` 可分批重审所有有效记录。改为「仅手动」后，手动请求会检查规则条件。若希望不限条数，请移除数量条件。模型不接收关联会话原文。新输入会打断整理，已发布的批次保留。
-- **全量整理**　可以对启用的 Soul 说「全量整理记忆」。模型合并重复内容，移除多余、失效或无保留价值的记录。移除后不再召回，账本历史仍可查。其他模块可用[同一调用方式](skills/dsh-module/reference.md#辅助模型派遣)并自定取舍标准。
-
-**自动任务可能多次调用所选模型并产生费用。** 辅助模型提供方可能与主会话不同。启用前核对触发条件和发送内容。输出变量可随模块导出，分享前请检查其值。
-
-[数据交换、转换损失与记忆迁移](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
+升级保留用户副本。请移除旧版启动器中的 `dsh-plugin-prompt-tool/early` 预加载项（如有）。旧版总开关已失效，要暂停插件请在 DSH 插件管理页停用。
 
 ## English
 
-Use rules to change prompts, tools and session behavior while keeping the official DSH preset. Modules group rules and independent capabilities.
+**Add tools and rules to your DeepSeek Harness (DSH) agent while keeping your official preset.** Build, test and share modules in the visual workbench. A module can add tools, define behavior at a hook, or [combine both](modules/skill-surface/module.yml).
 
-- Expand a module and choose **Configure capabilities** to select tools, audience and settings. Save and check each Agent’s status. The default policy reuses existing tools and supplies missing ones when their dependencies are ready. Changes apply to newly captured steps.
-- Check `engines` in [package.json](package.json). [Upgrade notes](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/CHANGELOG.md) cover older hosts. Add `dsh-plugin-prompt-tool` in the plugin manager, enable it, and restart the profile if prompted. For the CLI, use the [installation commands](#安装) with your profile name.
-- Open **Prompt Tool**. Create or import a module, review the preview, and add a built-in rule. Choose `pre-step` and `after-user` to place text after a real user message. Set the audience, then enable the module and rule. DSH Plugin Manager now controls the entire plugin. To keep it paused after upgrading, disable it there.
-- Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
-- Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition to keep `module.yml` up to date. If the entire `rules/` directory is missing, recovery uses a single valid swap backup first. Multiple or invalid backups stop recovery. Only when no backup exists does recovery use `module.yml`.
-- Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
-- Add **Module data** under **Configure capabilities**, then save and enable the module. Use `read_data` and `write_data` for records (the default), variables (`resource: variable`) and files (`resource: file`). The separate file and variable capabilities remain available and are optional. See the [examples](skills/dsh-module/reference.md#读写模块数据).
-- Each module shares its memory across projects and sessions without per-session or per-source grants. Pause or resume recording under **Configure capabilities → Module data**, even without an open session. Queries remain available while paused. Re-enabling the module preserves the pause. Resuming skips messages sent during the pause.
-- [Back up before upgrading](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级). Update older modules manually. Previous ledgers, pauses, withdrawals, summaries and learning items do not carry over.
-- Add **Dispatch auxiliary model** to a rule, enter the prompt and choose a task type. Each action uses its own prompt. The model and reasoning effort default to **Settings → Models**. Reapply any overrides under **Module auxiliary model**.
-- For [custom tasks](skills/dsh-module/reference.md#辅助模型派遣), enable rules and variables. The model receives the prompt and one input module variable. Its reply goes to the output module variable. Tasks run after a normal main user turn by default. For scheduled runs, choose **Periodic check** and enable **Memory maintenance**. Empty inputs are skipped.
-- For **Consolidate memory**, enable **Module data**. By default, the bundled Soul rule runs at the end of a main user turn with at least three pending records. You can also use `write_data` with `assist` below this threshold for one pending batch. Set `full: true` to review all active records in batches. When you switch to **Manual only**, requests must meet the rule conditions. Remove the record count condition to allow any count. The model receives no linked conversation text. New input interrupts consolidation and preserves published batches. The bundled Soul prompt asks the model to merge duplicates and remove redundant, obsolete or unneeded records from recall. Ledger history remains available.
-- Automatic tasks can incur charges for repeated calls. Check the provider, triggers and input before enabling a task. Review output variables before sharing exports.
-- Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
+1. **Install** `dsh-plugin-prompt-tool` in the desktop or web plugin manager. Enable it and restart if prompted. For the CLI, check [requirements](package.json#L29-L32) and use the [installation commands](#安装).
+2. **Create a module** under **Prompt Tool → Modules**. A blank module has a rule engine but no rules. Module switches apply across sessions in the same installation.
+3. **Add tools.** Under **Configure capabilities**, add **Module search** for the main session. Save and enable the module. New tools take effect on the next step, subject to DSH and provider permissions.
+4. **Add a rule.** Choose the [conditional injection example](templates/14-first-turn-anchor.yml). At the `pre-step` hook, check main-session user messages for `check source`. Set the insertion position to `after-user` and enter a reminder to verify the original text. Enable the rule and module.
+5. **Verify.** Send a matching message. Check diagnostics for delivery and the conversation for tool calls. If the previous prompt is still visible, use a new session or choose **Current batch** to test again.
+
+DSH controls approvals. Editing instructions requires permission. [Back up before overwriting](docs/asset-transfer.md). Exports omit `memory.md` and `data/`. Module records span projects and sessions. Enter the prompt directly in each **Dispatch auxiliary model** action. These tasks may send inputs to another provider and incur repeated charges.
 
 ## 开发与来源
 
-在仓库根目录使用 `pnpm install --frozen-lockfile` 和 `pnpm run verify:ci` 验证本地构建。可用插件管理器的 `link:` 指向本地仓库绝对路径。
+[五个核心概念与架构决策](docs/adr/architecture.md#不变的架构决策) · [能力目录](src/shared/capabilities/catalog.ts) · [动作目录](src/engine/actions/catalog.ts) · [第三方许可](engine/THIRD_PARTY_LICENSES)
 
-[MIT](LICENSE) · [第三方许可](engine/THIRD_PARTY_LICENSES)
+项目使用 TypeScript 开发。在仓库根目录运行 `pnpm install --frozen-lockfile` 和 `pnpm run verify:ci`。本地调试时可在插件管理器中用 `link:` 指向仓库绝对路径。
 
 部分能力参考 [anchored-standard](https://github.com/xiaobright/dsh-anchored-standard)、[router-standard](https://github.com/yjh051108/dsh-router-standard) 与 [super-injector](https://github.com/yjh051108/dsh-super-injector)。相关模块改编自 [Ponytail](https://github.com/DietrichGebert/ponytail)、[Caveman](https://github.com/JuliusBrussee/caveman) 和 [Soul](https://github.com/cyanwell/dsh-agent-soul)。
