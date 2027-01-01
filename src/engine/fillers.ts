@@ -9,11 +9,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type SkillsService from '@deepseek-ai/dsh-skill'
 import type ToolsService from '@deepseek-ai/dsh-tools'
-import type { PromptConfig, PromptResolver, ResolvedPrompt } from './compile/prompt-config.ts'
+import type { MemoryContextOptions, PromptConfig, PromptResolver, ResolvedPrompt } from './compile/prompt-config.ts'
 
 interface MemoryService {
-  render(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string, legacy?: boolean): string | Promise<string>
-  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal, persona?: string, legacy?: boolean): Promise<ResolvedPrompt | null>
+  render(moduleId: string, agent?: Agent, signal?: AbortSignal, body?: string, options?: MemoryContextOptions): string | Promise<string>
+  renderChanges(moduleId: string, agent?: Agent, signal?: AbortSignal, body?: string, options?: MemoryContextOptions): Promise<ResolvedPrompt | null>
 }
 interface CatalogSkill { name?: string; id?: string; locator?: string; description?: string; provider: string; whenToUse?: string }
 interface DiscoveryService { get(agent: Agent | undefined, kind: string): { tool: string } | undefined }
@@ -178,15 +178,19 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
 }
 
 function createMemoryContextResolver(config: PromptConfig): PromptResolver {
-  const persona = config.texts.join('\n\n')
+  const body = config.texts.join('\n\n')
+  const options = {
+    includeLearning: config.params?.includeLearning,
+    ruleId: config.ruleId, actionId: config.ruleActionId,
+  }
   return ({ ctx, agent, signal }) => {
     const service = getService<MemoryService>(ctx, MEMORY_CONTEXT_SERVICE)
     if (config.fill === 'memory-context-changes') {
       if (typeof service?.renderChanges !== 'function') throw new Error('memory context dependency missing')
-      return service.renderChanges(config.sourceModuleId!, agent, signal, persona, config.legacyMemoryFill)
+      return service.renderChanges(config.sourceModuleId!, agent, signal, body, options)
     }
     if (typeof service?.render !== 'function') throw new Error('memory context dependency missing')
-    const text = service.render(config.sourceModuleId!, agent, signal, persona, config.legacyMemoryFill)
+    const text = service.render(config.sourceModuleId!, agent, signal, body, options)
     return typeof text === 'string' ? { text } : text.then(value => ({ text: value }))
   }
 }

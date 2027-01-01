@@ -223,13 +223,13 @@ export function cloneBuiltinModule(id: string, autoSuffix = false, moduleRoot = 
   }
 }
 
-export function duplicateUserModule(id: string, moduleRoot = userModulesDir(), warn?: (message: string) => void): { ok: true; id: string } | { ok: false; message: string } {
+export function duplicateUserModule(id: string, moduleRoot = userModulesDir(), warn?: (message: string) => void, hasMemory?: (moduleId: string) => boolean): { ok: true; id: string } | { ok: false; message: string } {
   try {
     assertModuleId(id)
     const root = resolve(moduleRoot)
     const source = assertModuleDirectory(root, id)
     let targetId = suffixedModuleId(id, '-copy')
-    for (let suffix = 2; modulePathExists(join(root, targetId)); suffix++) {
+    for (let suffix = 2; modulePathExists(join(root, targetId)) || hasMemory?.(targetId); suffix++) {
       targetId = suffixedModuleId(id, `-copy${suffix}`)
     }
     copyModuleDirectory(source, root, targetId, warn)

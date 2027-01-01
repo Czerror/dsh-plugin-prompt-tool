@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path'
-import { canonicalCapabilityId, capabilityDefinition, moduleDefaults, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import { capabilityDefinition, moduleDefaults, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import { impliedModulesForParams, type ModuleFacts, type ModuleSourceMode } from '../shared/capabilities/module-configuration.ts'
 import { buildEngineModuleParams, paramsFromModuleConfigs } from '../shared/capabilities/setting-definitions.ts'
 import { readModuleLayerSettings } from './module-layer-settings.ts'
@@ -53,7 +53,7 @@ export function resolveModuleFacts(
   readComposition?: CompositionReader,
 ): ModuleFacts {
   const declarations = userDeclarations(spec)
-  const declaredModules = spec.modules?.map(canonicalCapabilityId) ?? (spec.capabilities === undefined ? null : [])
+  const declaredModules = spec.modules ?? (spec.capabilities === undefined ? null : [])
   const sourceMode: ModuleSourceMode = declaredModules !== null
     ? 'explicit'
     : typeof spec.composition === 'string' && spec.composition.trim().length > 0
@@ -78,7 +78,7 @@ export function resolveModuleFacts(
     if (value === null || typeof value !== 'object') return
     const record = value as Record<string, unknown>
     if (typeof record.id === 'string' && record.id.length > 0) {
-      const id = canonicalCapabilityId(record.id)
+      const id = record.id
       if (!seenRows.has(id)) {
         seenRows.add(id)
         rowIds.push(id)
@@ -132,8 +132,7 @@ export function resolveModuleFacts(
     byModule.set(id, group)
     if (id === 'instruction-hint') effectiveConfigs[id] = { ...effectiveConfigs[id], enabled: true }
   }
-  for (const [key, config] of Object.entries(spec.moduleConfigs ?? {})) {
-    const id = canonicalCapabilityId(key)
+  for (const [id, config] of Object.entries(spec.moduleConfigs ?? {})) {
     effectiveConfigs[id] = { ...effectiveConfigs[id], ...config }
   }
   const generated = buildEngineModuleParams(params)

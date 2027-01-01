@@ -14,10 +14,6 @@ export function isRuntimeEvent(kind: unknown) {
   return isEventInjection(kind) || kind === 'ptc-dispatch-log-replace'
 }
 
-export function memoryFill(fill: string) {
-  return fill === 'soul-self' ? 'memory-context' : fill === 'soul-self-changes' ? 'memory-context-changes' : fill
-}
-
 export function isReservedRuleFileName(id: string): boolean {
   return id.startsWith('_') || id.toLowerCase() === 'variables'
     || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) || /[. ]$/.test(id)

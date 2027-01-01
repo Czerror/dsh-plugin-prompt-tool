@@ -87,6 +87,11 @@ export function isReservedInterpolationName(key: unknown) {
   return builtinNameSet().has(name) || Object.hasOwn(DYNAMIC_MACROS, name.toLowerCase())
 }
 
+export function isModuleVariableName(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && key === key.trim() && Buffer.byteLength(key) <= 256
+    && !['__proto__', 'constructor', 'prototype'].includes(key) && !isReservedInterpolationName(key)
+}
+
 export function interpolateVariables(text: string, variables: Readonly<Record<string, unknown>>, session?: unknown, keep?: ReadonlySet<string>, sourceId = '', literalKeys?: ReadonlySet<string>): string {
   const builtins = builtinVariables(session)
   const active = new Set<string>()

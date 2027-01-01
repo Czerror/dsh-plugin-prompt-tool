@@ -1,6 +1,6 @@
 import { isVersionConflict } from '../../data/resource-track.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
-import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, canonicalCapabilityId, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
+import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import { fillOnlyTemplate } from '../../../shared/capabilities/module-configuration.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
@@ -54,7 +54,7 @@ function DraftSummary({ before, after, disk, feedback, t, children }: {
     {expanded && <div className={css.changeList}>
       {groups.map(operation => <div key={operation}>
         <span>{t(`capability.preview.${operation}`)}</span>
-        <span>{changes[operation].map(use => t(`capability.title.${capabilityDefinition(use).use}`)).join(' · ')}</span>
+        <span>{changes[operation].map(use => t(`capability.title.${use}`)).join(' · ')}</span>
       </div>)}
       {disk && <><strong>{t('capability.disk')}</strong>
         <pre tabIndex={0} aria-label={t('capability.disk')}>{JSON.stringify(disk, null, 2)}</pre></>}
@@ -174,15 +174,15 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   }, [editor, load, mountEditor])
 
   const rows = draft?.entries ?? baseline
-  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === item.legacy))
+  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
   const multipleAgents = snapshot?.status.some(entry => entry.agentId !== snapshot.status[0]?.agentId)
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
-  const memory = (row: CapabilityDeclaration) => capabilityDefinition(row.use).use === 'plugin.module-data' && row.mode !== 'disable'
+  const memory = (row: CapabilityDeclaration) => row.use === 'plugin.module-data' && row.mode !== 'disable'
   const memoryIndex = rows.findIndex(memory)
-  const legacyMemory = snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === 'module-data')
+  const legacyMemory = snapshot?.modules.some(id => id.trim() === 'module-data')
   const knowledge = editable && snapshot && (legacyMemory || (memoryIndex >= 0 && snapshot.capabilities.some(memory)))
-    ? <MemoryKnowledge key={moduleId} moduleId={moduleId} t={t} disabled={busy} />
+    ? <MemoryKnowledge key={'memory-' + snapshot.revision} moduleId={moduleId} t={t} disabled={busy} />
     : null
   const edit = (entries: CapabilityRow[], rebase = false) => {
     editor.edit(entries, rebase)

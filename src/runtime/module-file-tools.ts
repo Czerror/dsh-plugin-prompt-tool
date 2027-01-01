@@ -18,7 +18,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
     const disposers = [
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileRead,
-        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。旧记忆路径已停用。账本请用 read_data 读取，私有资料不能直接读取。文件不会自动注入规则。',
+        description: '读取目标模块的 UTF-8 文件。memory.md 和 assets/ 上限为 1 MiB，data/ 为 8 MiB。assets/ 优先读取用户文件，缺失时查找同 ID 内置模块。每次读取最新内容，文件缺失返回空串，超限或编码不符时报错。账本请用 read_data 读取，私有资料不能直接读取。文件不会自动注入规则。',
         parameters: { moduleId: MODULE_ID_PARAM, path: PATH_PARAM },
         output: {
           schema: {
@@ -35,7 +35,7 @@ export function registerModuleFileTools(ctx: Context, host: Pick<ModuleToolHost,
       })),
       toolsCtx.tools.register(defineTool({
         name: MODULE_TOOL_NAMES.fileAppend,
-        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/、旧记忆路径和私有记忆资料不能追加。追加账本请用 write_data。操作不修改规则，也不重新装配模块。',
+        description: '向目标模块的 memory.md 或 data/ 文件追加内容。content 传纯文本，entry 传 JSON 对象并序列化为一行，二选一。空白文本不写入。单次追加上限为 1 MiB，memory.md 文件上限为 1 MiB，data/ 文件上限为 8 MiB。assets/ 和私有记忆资料不能追加。追加账本请用 write_data。操作不修改规则，也不重新装配模块。',
         parameters: {
           moduleId: MODULE_ID_PARAM,
           path: PATH_PARAM,

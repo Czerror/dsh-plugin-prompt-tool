@@ -66,13 +66,43 @@ await write_data({ ...file, content: '验收通过' })
 await read_data(file)
 ```
 
-- **记录**　记录操作需要真实会话。省略 `resource` 时使用 `record`。自定 `type`（最多 128 字节），`text` 和可选的 JSON 数据 `data` 各限 8 KiB。用 `ref` 注明出处。未结与交接分别传 `pending: true` 和 `handoff: true`。替代已有记录时附 `targetId`，标为失效时另传 `invalidate: true`。用 `list` 加 `view: pending` 核对未结事项，`close` 传 `targetId`、`outcome` 和 `reason`。
-- **查询**　`recall` 加 `query` 按主题查询，`resume` 查交接和未结事项，`detail` 加 `targetId` 查详情。三者每轮合计 8 KiB。另启用 `plugin.retrieval` 可用 `search_sources` 搜索资料，用 `open_reference` 核对详情返回的 `reference`。
+- **记录**　省略 `resource` 时使用 `record`。写入记录需要真实会话。自定 `type`（最多 128 字节），正文 `text`、出处 `ref` 和 JSON 数据 `data` 各限 8 KiB。账本上限 8 MiB。用 `moduleId` 和稳定的条目 `id` 标识记录。追加后核对 `appended`。未结与交接分别传 `pending: true` 和 `handoff: true`。替代已有记录时附 `targetId`，标为失效时另传 `invalidate: true`。用 `list` 加 `view: pending` 核对未结事项，`close` 传 `targetId`、`outcome` 和 `reason`。
+- **查询**　`list` 默认查历史，按 `type`、`query` 或 `targetId` 筛选。每页 1–100 条，结果超出 64 KiB 时调低 `limit`。`recall` 加 `query` 按主题查询，`resume` 查交接和未结事项，`detail` 加 `targetId` 查详情。另启用 `plugin.retrieval` 可用 `search_sources` 搜索资料，用 `open_reference` 核对详情返回的 `reference`。
 - **维护**　`read_data` 的 `status` 查状态，`check` 查诊断，`pending` 查待整理记录。`write_data` 的 `consolidate` 传 `text` 和 `refs`，至少引用一个待整理的 `entryId`，`expectedRevision` 取 `pending` 的 `consolidationRevision`。`learn` 传 `text`、`layer` 和记录 `ref`，`expectedRevision` 取 `status` 的 `knowledge.learningRevision`。`assist` 请求一批辅助整理。
 - **变量**　`list` 可用 `query` 匹配键或值，`get` 指定 `key`。在同一作用域用 `set` 写字符串或 `delete` 删除当前值，原样传回读取的版本。`global` 影响同一安装的所有模块，`session` 限当前会话。写会话变量须等待持久化。
 - **文件**　路径相对模块根目录。可读写 `memory.md`、`data/` 下的普通 UTF-8 文件，`assets/` 只读。写入仅追加，传文本 `content` 或单行 JSON 对象 `entry`，二选一。单次追加最多 1 MiB。`data/` 单文件最多 8 MiB，其他文件最多 1 MiB。账本和私有记忆资料不能作为普通文件读写。
 
-模块记忆填充器 `memory-context` 提供上下文，`memory-context-changes` 仅用于 `pre-step`。启用变量后可用 `{{runtime.get::memory.open}}` 读取未结数。另有 `memory.total`、`memory.pendingReview` 和 `memory.learning`。记忆模板只读求值。
+### 模块记忆上下文
+
+`memory-context` 提供上下文，`memory-context-changes` 仅用于 `pre-step`，按变化投递。两者默认不附加学习项。在 `inject-text` 的 `config.params` 中设置 `includeLearning: true` 后，按顺序加入有效的已采纳学习项。正文、来源和受众超出 `budgetBytes` 会报错。剩余空间不足时跳过放不下的整条学习项并标明省略。
+
+记忆模板只读求值。启用变量后可用 `{{runtime.get::memory.open}}` 读取未结数。另有 `memory.total` 和 `memory.learning`。
+
+### 辅助模型派遣
+
+自定义任务需要 `plugin.rules` 和已开启的模块变量。先为本模块设置 `brief`，再将以下规则加入 `rules`。
+
+```yaml
+- id: review-brief
+  enabled: true
+  then:
+    - id: prompt
+      kind: auxiliary-prompt
+      task: review
+      text: 列出输入中尚未核实的事实。
+    - id: dispatch
+      kind: auxiliary-dispatch
+      task: review
+      inputVariable: brief
+      outputVariable: review_result
+      trigger: turn-end
+```
+
+同一模块中每个任务须恰好命中一条同名提示词。默认在主会话用户回合正常结束时检查。定时检查改用 `trigger: interval` 并启用 `plugin.memory-maintenance`，周期取 `intervalMs`（默认 60000 毫秒）。定时维护完成后检查派遣条件。自定义任务只发送提示词和输入模块变量的文本。变量缺失或为空白时跳过。模型回复写入同一模块，设置或变量版本冲突时不覆盖。
+
+`memory-organize` 专用于整理记录，需启用 `plugin.module-data`。派遣动作不填 `trigger`、`inputVariable` 或 `outputVariable`。手动和自动整理共用该任务的提示词。
+
+两类任务均可在派遣动作设置 `assistedInputTarget`（1–32768 tokens）。留空时使用「记忆维护」中的设置，默认 4096。自定义任务输入超出目标会被拒绝。整理记录时按目标分批，首条记录保持完整。
 
 ## 人设与变量
 
@@ -88,4 +118,4 @@ await read_data(file)
 
 工作台或 `module_import` 先预览再确认。核实来源、顺序组、目标、覆盖范围和转换报告。工具提交时保持文件与选择不变，分别将 `sourceDigest`、`previewRevision` 传入 `expectedSourceDigest`、`expectedPreviewRevision`。冲突后重新预览。新模块默认停用。外部脚本不执行。保留原始材料。ST 转换的 `pre-step` 消息只用 `user`，原角色仅作来源记录。
 
-旧格式只在授权备份后显式处理。世界书转换为上下文激活，人设转普通规则，动作局部变量提升到模块时先解决同名冲突。核对空值、受众、启停和顺序。保留未知资产、记忆及来源证明，不直接删除私有标记后分享。
+先离线备份旧模块和宿主存储。旧账本与状态不会自动迁移。按现行契约更新能力、工具、规则、模板和委托，核对空值、受众、启停和顺序。世界书转换为上下文激活，人设转普通规则。动作局部变量提升到模块时先解决同名冲突。保留未知资产、记忆及来源证明，不直接删除私有标记后分享。

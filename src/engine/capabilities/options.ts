@@ -3,7 +3,7 @@ import { MAX_ASSISTED_INPUT_TARGET } from '../../shared/rules.ts'
 
 export type { ConfigField as PluginField } from '../fields.ts'
 export const TOOL_PRESENTATION_MODES = Object.freeze(['native', 'ptc'])
-export const DEFAULT_SELF_BUDGET_BYTES = 4096
+export const DEFAULT_MEMORY_BUDGET_BYTES = 4096
 
 const bounded = (fallback: number, min: number, max: number): ConfigField<number> => ({
   kind: 'int',
@@ -12,20 +12,14 @@ const bounded = (fallback: number, min: number, max: number): ConfigField<number
     return value
   },
 })
-export const legacyAssistedLimits = {
-  assistedSessionTokens: bounded(32768, 1, 32768),
-  assistedSessionMs: bounded(120000, 1, 120000),
-  assistedBacklogTurns: bounded(3, 1, 3),
-}
 
 const memoryMaintenanceOptions = defineConfig({
   enabled: bool({ default: false }), intervalMs: bounded(60000, 1000, 2147483647),
   wake: bool({ default: false }), audience: enumOf(['all', 'main', 'subagent'], { default: 'all' }),
-  budgetBytes: bounded(DEFAULT_SELF_BUDGET_BYTES, 1024, 65536),
+  budgetBytes: bounded(DEFAULT_MEMORY_BUDGET_BYTES, 1024, 65536),
   assistedInputTarget: bounded(4096, 1, MAX_ASSISTED_INPUT_TARGET),
   assistedOutputTokens: bounded(1024, 1, 1024),
   assistedTimeoutMs: bounded(20000, 1, 20000),
-  ...legacyAssistedLimits,
   pressureThresholds: passthrough((value, plugin, field) => {
     if (value === undefined) return undefined
     if (!Array.isArray(value) || value.length !== 3 || value.some((ratio, index) => typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio <= 0 || ratio >= 1 || index > 0 && ratio <= value[index - 1])) throw new TypeError(`${plugin}: ${field} must be three increasing ratios between 0 and 1`)

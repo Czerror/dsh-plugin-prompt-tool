@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +21,7 @@ import { effectiveModuleParams, resolveModuleFacts, resolveModuleParams } from '
 import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../../src/client/data/param-overrides.ts'
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
 import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
-import { appendMemoryLedger, readMemoryLedger } from '../../src/host/memory-ledger.ts'
+import { appendMemoryLedger, clearLedgerIndex, closeMemoryLedger, readMemoryLedger } from '../../src/host/memory-ledger.ts'
 import { registerDataTools } from '../../src/runtime/module-data-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 import { idlePublication, fakeReq, fakeRes, isolatedHome, makeHostContext, tempDir } from '../fixtures/host-harness.mjs'
@@ -60,7 +60,7 @@ test('账本按模块分类和结构化数据分页，修订、失效与收口�
   }
   const list = args => ok({ action: 'list', ...args })
   const write = { action: 'append', type: '发布', ref: '评审纪要' }
-  await ok({ ...write, type: 'promise', text: '部署前检查' })
+  await ok({ ...write, type: '检查', text: '部署前检查' })
   await ok({ ...write, text: '使用本地包', data: { topic: '部署' }, handoff: true })
   const data = { topic: '部署', reason: '缺少签名', revisit: ['可验签时重议', 2] }
   await ok({ ...write, text: '拒绝在线安装', data, pending: true })
@@ -71,8 +71,8 @@ test('账本按模块分类和结构化数据分页，修订、失效与收口�
   assert.equal(page.entries[0].ref, write.ref)
   assert.equal((await call({ action: 'list', ...query, query: '安装', cursor: page.nextCursor })).isError, true)
   const older = await list({ ...query, cursor: page.nextCursor })
-  assert.equal(older.entries[0]['概要'], '使用本地包')
-  assert.equal((await list({ ...query, cursor: older.nextCursor })).entries[0].type, 'promise')
+  assert.equal(older.entries[0].text, '使用本地包')
+  assert.equal((await list({ ...query, cursor: older.nextCursor })).entries[0].type, '检查')
   assert.equal((await list({ type: '发布' })).total, 2)
   assert.equal((await list({ view: 'pending' })).total, 1)
   const targetId = page.entries[0].id
@@ -83,15 +83,11 @@ test('账本按模块分类和结构化数据分页，修订、失效与收口�
   assert.equal(closed.entry.by, 'session-b')
   assert.equal((await list({ view: 'pending' })).total, 0)
   const original = older.entries[0]
-  const visible = () => readMemoryLedger(dir, { query: '部署' }, new Set([original.id]))
-  const before = visible()
-  assert.deepEqual(before.entries, [original])
   await ok({ ...write, text: '离线包', data: { location: 'dist/v2.zip' }, targetId: original.id })
   const updated = (await list({ targetId: original.id })).entries[0]
   assert.ok(updated.supersededBy)
   const latest = (await list({ targetId: updated.supersededBy })).entries[0]
   assert.equal(latest.targetId, original.id)
-  assert.deepEqual(visible(), before)
   assert.equal((await ok({ action: 'resume' })).total, 0)
   const recall = () => ok({ action: 'recall', query: 'V2.zip' })
   assert.equal((await recall()).entries[0].id, latest.id)
@@ -99,51 +95,50 @@ test('账本按模块分类和结构化数据分页，修订、失效与收口�
   assert.equal((await recall()).total, 0)
   const { invalidatedBy } = (await list({ targetId: latest.id })).entries[0]
   assert.ok(invalidatedBy)
-  assert.equal((await list({ targetId: invalidatedBy })).entries[0]['概要'], '制品已撤回')
+  assert.equal((await list({ targetId: invalidatedBy })).entries[0].text, '制品已撤回')
   for (const args of [write, { ...write, invalidate: true, text: '无目标' }, { ...write, text: '重复', targetId: original.id },
     { ...write, text: '更改', targetId: '0'.repeat(64) }, { action: 'list', data }]) {
     assert.equal((await call(args)).isError, true)
   }
-  assert.equal((await list({})).total, 6)
+  const { closedBy } = (await list({ targetId })).entries[0]
+  assert.equal((await ok({ action: 'recall', query: '补齐签名' })).total, 1)
+  await ok({ ...write, type: 'close', targetId: closedBy, text: '签名已补发' })
+  clearLedgerIndex()
+  assert.equal((await ok({ action: 'recall', query: '补齐签名' })).total, 0)
+  assert.equal((await ok({ action: 'recall', query: '签名已补发' })).total, 1)
+  assert.equal((await list({ view: 'pending' })).total, 0)
+  assert.equal((await list({})).total, 7)
 })
 
-test('账本沿用旧路径和未结状态，重复操作不能改写或读回已撤回来源', () => {
-  const dir = join(tempDir('pt-revision-'), 'alice'), allowed = new Set()
-  mkdirSync(join(dir, 'data'), { recursive: true })
-  const path = join(dir, 'data/soul-ledger.jsonl')
-  const legacy = JSON.stringify({ t: '2023', by: 'b', type: 'shelved', '概要': '旧部署' })
-  writeFileSync(path, legacy)
-  const write = (input, operation, sourceId = operation) => appendMemoryLedger(dir, input, {
-    sessionId: 'a', visibleIds: () => allowed,
-    origin: { operation, sourceId, sessionId: 'a', rootSessionId: 'a', seq: 1, time: 1, version: '1' },
-  })
-  const targetId = readMemoryLedger(dir, { view: 'pending-review' }).entries[0].id
-  const update = { type: '部署', data: { topic: '部署' }, targetId, text: '采用离线安装包' }
-  assert.throws(() => write(update, 'second'))
-  allowed.add(targetId)
-  write(update, 'second')
-  assert.ok(readFileSync(path, 'utf8').startsWith(legacy + '\n{'))
-  const updatedId = readMemoryLedger(dir).entries[1].id
-  assert.throws(() => write({ ...update, text: '改为在线安装' }, 'third'))
-  assert.throws(() => write({ ...update, invalidate: true }, 'withdraw'))
-  assert.equal(readMemoryLedger(dir, {}, allowed).entries[0].supersededBy, undefined)
-  allowed.add(updatedId)
-  write(update, 'second')
-  write(update, 'second', 'other')
-  assert.throws(() => write({ ...update, data: { topic: '其他' } }, 'second'))
-  allowed.delete(updatedId)
-  assert.throws(() => write(update, 'second', 'other'))
-  assert.throws(() => appendMemoryLedger(dir, update, { sessionId: 'a', origin: { operation: 'invalid' } }))
-  assert.equal(readMemoryLedger(dir).total, 2)
+test('账本重放按操作去重，作废收口结论后原事项保持收口', () => {
+  const dir = join(tempDir('pt-revision-'), 'alice')
+  mkdirSync(dir)
+  const origin = { operation: 'first', sessionId: 'a', rootSessionId: 'a', seq: 1, time: 1, version: '1' }
+  const caller = { sessionId: 'a' }
+  const input = { type: 'invalidate', text: '部署', pending: true, data: { topic: '部署' } }
+  const first = appendMemoryLedger(dir, input, { ...caller, origin })
+  assert.equal(first.appended, true)
+  assert.deepEqual(appendMemoryLedger(dir, input, { ...caller, origin }), { ...first, appended: false })
+  assert.throws(() => appendMemoryLedger(dir, { ...input, data: { topic: '其他' } }, { ...caller, origin }))
+  assert.throws(() => appendMemoryLedger(dir, input, { sessionId: 'b', origin }))
+  const close = { targetId: first.entry.id, outcome: '已完成', reason: '已部署' }
+  const closed = closeMemoryLedger(dir, close, caller)
+  assert.deepEqual(closeMemoryLedger(dir, close, caller), { ...closed, appended: false })
+  const revoke = { type: '修正', targetId: closed.entry.id, invalidate: true, text: '结果误报' }
+  const invalidated = appendMemoryLedger(dir, revoke, caller)
+  clearLedgerIndex()
+  const history = readMemoryLedger(dir).entries
+  assert.equal(history[0].closedBy, closed.entry.id)
+  assert.equal(history[1].invalidatedBy, invalidated.entry.id)
+  assert.equal(readMemoryLedger(dir, { view: 'pending' }).total, 0)
+  assert.throws(() => appendMemoryLedger(dir, revoke, caller))
 })
 
 test('模块能力声明独立生效，未知驱动和越界工具在装配前拒绝', async () => {
   const facts = resolveModuleFacts({ id: 'fixture', capabilities: [{ use: 'plugin.unlock-tools' }] }, {})
   assert.deepEqual(facts.effectiveModules, ['unlock-tools'])
-  const legacy = { id: 'fixture', modules: ['soul-maintenance'], moduleConfigs: {
-    'soul-maintenance': { assistedSessionTokens: 100, assistedSessionMs: 100, assistedBacklogTurns: 1, assistedTimeoutMs: 500 },
-  } }
-  const prepared = await prepareCapabilities(selectCapabilities(legacy, resolveModuleFacts(legacy, {}), []), tmpdir())
+  const spec = { id: 'fixture', capabilities: [{ use: 'plugin.memory-maintenance', with: { assistedTimeoutMs: 500 } }] }
+  const prepared = await prepareCapabilities(selectCapabilities(spec, resolveModuleFacts(spec, {}), []), tmpdir())
   assert.equal(prepared.find(row => row.id === 'memory-maintenance').config.assistedTimeoutMs, 500)
   for (const entry of [
     { use: '../external' },
@@ -156,10 +151,10 @@ test('模块能力声明独立生效，未知驱动和越界工具在装配前�
     { use: 'plugin.instruction-hint', with: { promoteOn: 'invalid' } },
     { use: 'plugin.retrieval', with: { sessions: [false] } },
     { use: 'plugin.generation-recovery', with: { mainRecoveryLimit: 1001 } },
-    { use: 'plugin.soul-maintenance', with: { pressureThresholds: [0.4, 0.2, 0.7] } },
-    { use: 'plugin.soul-maintenance', with: { assistedSessionMs: 100, assistedTimeoutMs: 20001 } },
-    { use: 'plugin.soul-maintenance', with: { assistedSessionMs: 100, assistedSessionTypo: 1 } },
-    { use: 'plugin.retrieval', with: { assistedSessionTokens: 100 } },
+    { use: 'plugin.memory-maintenance', with: { pressureThresholds: [0.4, 0.2, 0.7] } },
+    { use: 'plugin.memory-maintenance', with: { assistedTimeoutMs: 20001 } },
+    { use: 'plugin.memory-maintenance', with: { assistedTimeoutTypo: 1 } },
+    { use: 'plugin.retrieval', with: { assistedOutputTokens: 100 } },
     { use: 'official.filesystem', tools: ['pwsh'] },
     { use: 'official.subagent', with: { agentOptions: { provider: 'external' } } },
     { use: 'official.filesystem', tools: ['read'], with: { write: true } },

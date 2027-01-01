@@ -1,4 +1,3 @@
-import { normalizeDataTools } from '../../shared/capabilities/catalog.ts'
 import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
@@ -59,12 +58,8 @@ export const NAME_LIST = stringList({ as: 'set', dedupe: true, allowEmpty: true 
 export const labelOf = (action: Action) => (typeof action?.id === 'string' && action.id.length > 0 ? action.id : String(action?.kind ?? 'action'))
 
 export function createMask(source: Action, label: string, plugin: string, allowExtra?: ReadonlySet<string>) {
-  function toolNames(field: 'allow' | 'deny') {
-    const names = NAME_LIST.parse(source?.[field], plugin, `${label}.${field}`)
-    return normalizeDataTools(names, field)
-  }
-  const allow = toolNames('allow')
-  const deny = toolNames('deny')
+  const allow = NAME_LIST.parse(source?.allow, plugin, `${label}.allow`)
+  const deny = NAME_LIST.parse(source?.deny, plugin, `${label}.deny`)
   if (allow === undefined && deny === undefined && allowExtra === undefined) {
     throw new TypeError(`${plugin}: ${label} needs allow and/or deny — 空名单无法表达「剔哪些工具」`)
   }

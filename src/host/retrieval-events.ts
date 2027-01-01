@@ -1,16 +1,12 @@
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
-import { isLegacyDataTool, MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
+import { MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { revisionOf as digest } from './module-write.ts'
 
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
 const eventData = (event: RetrievalEvent): EventData => (event as RetrievalEvent & { data?: EventData }).data ?? {}
 export const isRetrievalUserEvent = (event: RetrievalEvent): boolean => event.type === 'user/message' && eventData(event).source?.kind === 'user'
 const eventRevisions = new WeakMap<RetrievalEvent, string>()
-const DERIVED_HISTORY_TOOLS = new Set<string>([
-  ...Object.values(MODULE_TOOL_NAMES),
-  'module_rules_read', 'module_rules_edit', 'module_file_read', 'module_file_append',
-  'module_search', 'module_open', 'soul_state', 'module_variables',
-])
+const DERIVED_HISTORY_TOOLS = new Set<string>(Object.values(MODULE_TOOL_NAMES))
 export function retrievalEventRevision(event: RetrievalEvent): string {
   let revision = eventRevisions.get(event)
   if (!revision) { revision = digest(JSON.stringify(event)); eventRevisions.set(event, revision) }
@@ -33,7 +29,7 @@ function visibleMessage(event: RetrievalEvent, calls: ToolCalls, legacyUserText 
   if (event.type === 'assistant/message' && message.source?.kind !== 'model') return
   if (event.type === 'tool/result') {
     const name = calls.get(callIdOf(message) ?? '')
-    if (name === undefined || DERIVED_HISTORY_TOOLS.has(name) || isLegacyDataTool(name)) return
+    if (name === undefined || DERIVED_HISTORY_TOOLS.has(name)) return
   }
   if (event.type === 'user/message' && message.source?.kind === 'user') return message
   if (message.content?.some(textBlock) ?? (legacyUserText && typeof message.text === 'string')) return message

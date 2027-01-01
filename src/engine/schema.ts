@@ -1,4 +1,3 @@
-import { memoryFill } from '../shared/rules.ts'
 import { RULE_LAYERS, RULE_LAYER_ORDER } from './registry/injection-layers.ts'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -367,7 +366,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
     const fields = resolveConfigFields(spec, label, layer)
     let fill
     if (strategy === 'placeholder') {
-      fill = typeof spec.fill === 'string' && spec.fill.length > 0 ? memoryFill(spec.fill) : undefined
+      fill = typeof spec.fill === 'string' && spec.fill.length > 0 ? spec.fill : undefined
       if (fill === 'memory-context-changes' && layer !== 'pre-step') {
         throw new TypeError(`${name}: ${label} fill=memory-context-changes requires layer=pre-step`)
       }
@@ -380,6 +379,9 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       ? structuredClone({ id: template.id, role: template.role, content: template.content, source: template.source })
       : undefined
     const params = normalizeLayerParams(spec.params, layer, `${name}: ${label}`)
+    if ((fill === 'memory-context' || fill === 'memory-context-changes') && params.includeLearning !== undefined && typeof params.includeLearning !== 'boolean') {
+      throw new TypeError(`${name}: ${label}.params.includeLearning must be boolean`)
+    }
     validateActivation(params, strategy, `${name}: ${label}`)
     const config: PromptConfig = {
       id: spec.id,
@@ -393,7 +395,6 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       order: fields.order,
       role: fields.role,
       fill,
-      ...(fill && fill !== spec.fill ? { legacyMemoryFill: true } : {}),
       position: fields.position,
       dedupe: fields.dedupe,
       promotion: fields.promotion,

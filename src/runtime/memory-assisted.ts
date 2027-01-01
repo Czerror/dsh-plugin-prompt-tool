@@ -6,6 +6,8 @@ import type Llm from '@deepseek-ai/dsh-llm'
 import type { FinishReason, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import type { AssistedLimits } from '../host/memory-assisted-budget.ts'
+import { readModuleVariableMembers } from '../host/module-slices.ts'
+import { editModuleVariables } from '../host/module-variables.ts'
 import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readLedgerIndex } from '../host/memory-ledger.ts'
@@ -13,13 +15,13 @@ import { identity as moduleIdentity } from '../host/memory-root.ts'
 import { latestHumanInput } from '../host/memory-writing.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
 import { MAX_ASSISTED_INPUT_TARGET } from '../shared/rules.ts'
-import { auxiliaryPrompt, MEMORY_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import { auxiliaryPrompt, customDispatches, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
 import { rootSession } from './memory-knowledge.ts'
 import { tryRunMaintenance, waitForAgentIdle } from './agent-idle.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
 import type { SessionActivityProducerItem } from './session-activities.ts'
 
-declare module '@deepseek-ai/dsh-llm/types' { interface LlmRequestPurposeMap { [MEMORY_ORGANIZE_TASK]: true } }
+declare module '@deepseek-ai/dsh-llm/types' { interface LlmRequestPurposeMap { [MEMORY_ORGANIZE_TASK]: true; 'module-auxiliary': true } }
 const estimate = (text: string) => Math.max(1, Math.ceil(Buffer.byteLength(text, 'utf8') / 2))
 const limitsOf = (directory: string, inputTarget?: number): AssistedLimits => {
   const config = readModuleFacts(directory).effectiveConfigs?.['memory-maintenance'] ?? {}
@@ -43,24 +45,25 @@ const usageTokens = (usage: TokenUsage | undefined): number | undefined => {
 function incompleteReason(finish: FinishReason | undefined): string {
   switch (finish?.kind) {
     case 'stop': return '辅助模型正常结束，但正文为空。'
-    case 'max-tokens': return '辅助模型达到输出上限，整理未完成。'
-    case 'tool-calls': return '辅助模型请求调用工具，整理未完成。'
+    case 'max-tokens': return '辅助模型达到输出上限，任务未完成。'
+    case 'tool-calls': return '辅助模型请求调用工具，任务未完成。'
     case 'aborted': return '辅助模型调用已取消。'
     case 'error':
       if (finish.failure.code === 'TIMEOUT') return '辅助模型调用超时。'
       if (finish.failure.code === 'EMPTY_RESPONSE') return '辅助模型返回空响应。'
-      return '辅助模型返回错误，整理未完成。'
+      return '辅助模型返回错误，任务未完成。'
     case undefined: return '辅助模型未返回结束事件，中断原因未知。'
-    default: return '辅助模型结束原因未知，整理未完成。'
+    default: return '辅助模型结束原因未知，任务未完成。'
   }
 }
 
 interface AssistedJob {
+  readonly task?: string
   readonly id: string
   readonly key: string
   readonly moduleId: string
-  readonly rootSessionId: string
-  readonly sessionId: string
+  readonly rootSessionId: Agent['session']['id']
+  readonly sessionId: Agent['session']['id']
   readonly controller: AbortController
   readonly time: number
   readonly observation: Record<string, unknown>
@@ -89,17 +92,19 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
     ? activityPhases.get('failed')
     : activityPhases.get(state)
   if (!phase) return undefined
-  const [status, statusText] = phase
+  const [status, phaseText] = phase
+  const label = job.task ? '辅助任务 · ' + job.task : activityLabel
+  const statusText = !job.task ? phaseText : state === 'generating' ? '正在生成' : state === 'failed' ? '任务失败' : phaseText
   return {
     id: job.id,
     state: state === 'candidate' && error !== undefined ? 'failed' : String(state),
     time: job.time,
-    text: `${activityLabel} · ${job.moduleId}`,
+    text: `${label} · ${job.moduleId}`,
     status,
     stoppable: status === 'running' && !job.controller.signal.aborted,
     navigate: { kind: 'workbench', moduleId: job.moduleId },
     details: {
-      title: activityLabel,
+      title: label,
       statusText,
       description: [...(job.description ? [job.description] : []), ...(job.estimated ? ['用量为预估值。'] : [])],
       usage: { tokens: job.tokens, durationMs: job.durationMs },
@@ -110,8 +115,8 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
 export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowledgeOwner | undefined, source: (id: string, agent: Agent) => string) {
   const modelSlot = AuxiliaryModel.bindSlot(ctx, {
     // 宿主用槽 ID 保存用户指定的提供方、模型和推理等级。
-    id: 'soul-continuity-organize',
-    label: { zh: activityLabel, en: 'Assisted memory consolidation' },
+    id: 'module-auxiliary',
+    label: { zh: '模块辅助模型', en: 'Module auxiliary model' },
     defaultModel: 'auxiliary',
     defaultEffort: 'inherit',
   })
@@ -180,6 +185,136 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     hook.aborts.add(abort)
     return () => { hook.aborts.delete(abort); if (!hook.aborts.size) hook.release() }
   }
+  const start = (agent: Agent, job: AssistedJob, run: () => Promise<void>) => {
+    const previous = observations.get(job.key)
+    if (previous) remove(previous)
+    observations.set(job.key, job)
+    running.set(job.moduleId, job)
+    let jobs = bySession.get(job.sessionId)
+    if (!jobs) bySession.set(job.sessionId, jobs = new Set())
+    jobs.add(job)
+    const work = ctx.fiber.task<void>(async () => {
+      const releases: Array<() => void> = []
+      try {
+        const root = ctx.get('agents')?.get(job.rootSessionId)
+        for (const target of new Set([agent, root])) {
+          if (target) releases.push(attachCancel(target, () => job.controller.abort(new Error('用户取消'))))
+        }
+        await Promise.resolve()
+        await run()
+      } finally {
+        for (const release of releases) release()
+        running.delete(job.moduleId)
+        publish(job)
+      }
+    })
+    publish(job, previous)
+    return work
+  }
+  const prepare = async (agent: Agent, limits: AssistedLimits, signal: AbortSignal) => {
+    const llm = ctx.get('llm')
+    if (!llm) return { reason: '辅助模型服务不可用。' }
+    try {
+      const { route, configure } = await modelSlot.resolve(agent.model.current(), signal)
+      const call = await llm.prepareCall({ ...route, maxTokens: limits.outputTokens }, signal, configure)
+      if (call.config.maxTokens !== limits.outputTokens) return { reason: '当前路由不能约束辅助输出上限' }
+      return { call }
+    } catch {
+      signal.throwIfAborted()
+      return { reason: '无法按当前模型和推理等级准备辅助调用。' }
+    }
+  }
+  const generate = async (call: Awaited<ReturnType<Llm['prepareCall']>>, job: AssistedJob, system: string, text: string,
+    limits: AssistedLimits, signal: AbortSignal, timeout: () => void) => {
+    const timer = setTimeout(timeout, limits.timeoutMs)
+    timer.unref()
+    try {
+      let candidate = '', finish: FinishReason | undefined, usage: TokenUsage | undefined
+      const purpose = job.task ? 'module-auxiliary' : MEMORY_ORGANIZE_TASK
+      for await (const chunk of call.stream({ ...call.config, sessionId: job.sessionId, purpose, system,
+        messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], signal })) {
+        signal.throwIfAborted()
+        if (chunk.type === 'usage') usage = chunk.usage
+        if (chunk.type === 'block-end' && chunk.block.type === 'text') candidate += chunk.block.text
+        if (chunk.type === 'finish') finish = chunk.reason
+      }
+      signal.throwIfAborted()
+      const failure = finish?.kind !== 'stop' || !candidate.trim() ? incompleteReason(finish)
+        : usage && usage.outputTokens > limits.outputTokens ? '模型实际输出超过请求上限，候选已拒绝。' : undefined
+      return { candidate, tokens: usageTokens(usage), failure }
+    } finally { clearTimeout(timer) }
+  }
+  const requestTask = async (id: string, agent: Agent, dispatch: CustomDispatch, boundary?: AbortSignal): Promise<void> => {
+    const { task, inputVariable, outputVariable } = dispatch
+    if (!active || running.has(id) || dispatch.signal.aborted || boundary?.aborted || ctx.fiber.signal.aborted) return
+    const directory = source(id, agent)
+    const snapshot = readModuleVariableMembers(directory)
+    if (!snapshot.variablesEnabled || !Object.hasOwn(snapshot.variables, inputVariable)) return
+    const text = snapshot.variables[inputVariable]
+    if (!text?.trim()) return
+    const prompt = auxiliaryPrompt(agent, id, task)
+    const limits = limitsOf(directory, dispatch.inputTarget)
+    const inputTokens = estimate(prompt.text + text)
+    const identity = moduleIdentity(directory)
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, ctx.fiber.signal, prompt.signal, dispatch.signal, ...(boundary ? [boundary] : [])])
+    const job: AssistedJob = {
+      id: randomUUID(), key: JSON.stringify([directory, agent.session.id, task, 'variable']), task, moduleId: id,
+      rootSessionId: rootSession(ctx, agent).id, sessionId: agent.session.id, controller,
+      time: Date.now(), observation: { state: 'preparing' }, showBlock: () => false,
+    }
+    const valid = () => {
+      signal.throwIfAborted()
+      if (!active || source(id, agent) !== directory || moduleIdentity(directory) !== identity
+        || !customDispatches(agent, id, dispatch.trigger).some(item => item.signal === dispatch.signal)
+        || auxiliaryPrompt(agent, id, task).signal !== prompt.signal) throw new Error('辅助任务条件已变化')
+    }
+    await start(agent, job, async () => {
+      const started = performance.now()
+      let failure = '辅助任务条件已变化。', timedOut = false
+      try {
+        valid()
+        if (inputTokens > limits.inputTarget) {
+          job.description = '提示词与变量内容超过单批输入目标，未发送。'
+          job.observation.state = 'failed'
+          return
+        }
+        const { call, reason } = await prepare(agent, limits, signal)
+        if (!call) { job.description = reason; job.observation.state = 'failed'; return }
+        signal.throwIfAborted()
+        job.observation.state = 'generating'
+        publish(job)
+        valid()
+        const current = readModuleVariableMembers(directory).revisions
+        const { variables: module, settings } = snapshot.revisions
+        if (current.variables !== module || current.settings !== settings) {
+          job.description = '模块变量或设置已变化，未发送。'
+          job.observation.state = 'failed'
+          return
+        }
+        failure = '辅助模型调用失败。'
+        job.tokens = inputTokens + limits.outputTokens
+        job.estimated = true
+        const result = await generate(call, job, prompt.text, text, limits, signal, () => {
+          timedOut = true
+          controller.abort(new Error('辅助任务超时'))
+        })
+        if (result.tokens !== undefined) { job.tokens = result.tokens; job.estimated = false }
+        if (result.failure) { job.description = result.failure; job.observation.state = 'failed'; return }
+        failure = '辅助任务条件已变化或变量版本冲突，未能写回。'
+        const saved = editModuleVariables(directory, {
+          scope: 'module', changes: { [outputVariable]: result.candidate }, expectedRevisions: { module, settings },
+        }, { checkSession: valid })
+        job.observation.state = 'published'
+        if (saved.publicationPending) job.description = '变量已保存，等待发布。'
+      } catch {
+        job.observation.state = signal.aborted && !timedOut ? 'cancelled' : 'failed'
+        job.description = timedOut ? '辅助任务超时。' : signal.aborted ? '辅助任务已取消。' : failure
+      } finally {
+        job.durationMs = Math.ceil(performance.now() - started)
+      }
+    })
+  }
   const identity = (id: string, agent: Agent) => {
     const directory = source(id, agent), owner = knowledge()
     if (!owner) throw new Error('共享记忆持久状态不可用')
@@ -228,7 +363,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         catch { return false }
       },
     }
-    const previous = observations.get(key), activityStarted = performance.now()
+    const activityStarted = performance.now()
     let previousId: string | undefined, expectedRevision = initial.access.consolidationRevision
     let processed = 0, previousCount = Infinity, totalTokens = 0, estimated = false
     let fault: string | undefined
@@ -266,17 +401,11 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       setState('cancelled')
     }
     signal.addEventListener('abort', cancelled, { once: true })
-    if (previous) remove(previous)
-    observations.set(key, job)
-    running.set(id, job)
-    let jobs = bySession.get(job.sessionId)
-    if (!jobs) bySession.set(job.sessionId, jobs = new Set())
-    jobs.add(job)
     const runBatch = async () => {
       let failure = '整理材料准备失败。'
       const releases: Array<() => void> = []
       let reservation: string | undefined, started: number | undefined, elapsedMs: number | undefined
-      let usage: TokenUsage | undefined, streamed = false, committing = false, published = false
+      let actual: number | undefined, committing = false, published = false
       const valid = () => {
         signal.throwIfAborted()
         if (!active || knowledge() !== owner || source(id, agent) !== directory) throw new Error('辅助整理所属模块已变化')
@@ -315,20 +444,9 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         observation.inputTokens = inputTokens; observation.omitted = omitted
         job.tokens = totalTokens + inputTokens + jobLimits.outputTokens
         job.estimated = true
-        const llm = ctx.get('llm')
-        const routeUnavailable = (reason: string) => block('unavailable', reason)
-        if (!llm) { routeUnavailable('辅助模型服务不可用。'); return }
-        let call: Awaited<ReturnType<Llm['prepareCall']>>
-        try {
-          const { route, configure } = await modelSlot.resolve(agent.model.current(), signal)
-          call = await llm.prepareCall({ ...route, maxTokens: jobLimits.outputTokens }, signal, configure)
-        } catch {
-          valid()
-          routeUnavailable('无法按当前模型和推理等级准备辅助整理调用。')
-          return
-        }
+        const { call, reason } = await prepare(agent, jobLimits, signal)
         valid()
-        if (call.config.maxTokens !== jobLimits.outputTokens) { routeUnavailable('当前路由不能约束辅助输出上限'); return }
+        if (!call) { block('unavailable', reason); return }
         failure = '无法预留辅助整理预算。'
         const reserved = await owner.assisted.reserve(key, messageId ?? job.id, inputTokens, jobLimits, agent.session.id, previousId)
         if (reserved.state !== 'reserved') {
@@ -349,35 +467,21 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         verifyRevision()
         failure = '辅助模型提示词规则已变化，未发送本批材料。'
         if (auxiliaryPrompt(agent, id, MEMORY_ORGANIZE_TASK).signal !== prompt.signal) { abort(failure); return }
-        const timer = setTimeout(() => { fault = '辅助整理达到单次时限'; abort(fault) }, jobLimits.timeoutMs)
-        timer.unref(); releases.push(() => clearTimeout(timer))
         failure = '辅助模型调用未完成，原因未知。'
         started = performance.now()
-        let candidate = '', finish: FinishReason | undefined
-        for await (const chunk of call.stream({ ...call.config, sessionId: agent.session.id, purpose: MEMORY_ORGANIZE_TASK, system: prompt.text, messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], signal })) {
-          signal.throwIfAborted()
-          if (chunk.type === 'usage') usage = chunk.usage
-          if (chunk.type === 'block-end' && chunk.block.type === 'text') candidate += chunk.block.text
-          if (chunk.type === 'finish') finish = chunk.reason
-        }
+        const generated = await generate(call, job, prompt.text, text, jobLimits, signal, () => {
+          fault = '辅助整理达到单次时限'
+          abort(fault)
+        })
         elapsedMs = performance.now() - started
-        clearTimeout(timer)
-        streamed = true
+        actual = generated.tokens
         valid()
-        const actual = usageTokens(usage)
         totalTokens += actual ?? inputTokens + jobLimits.outputTokens
         estimated ||= actual === undefined
         job.tokens = totalTokens
         job.estimated = estimated
         measureActivity()
-        if (finish?.kind !== 'stop' || !candidate.trim()) {
-          failure = incompleteReason(finish)
-          throw new Error(failure)
-        }
-        if (usage && usage.outputTokens > jobLimits.outputTokens) {
-          failure = '模型实际输出超过请求上限，候选已拒绝。'
-          throw new Error(failure)
-        }
+        if (generated.failure) { block('failed', generated.failure); return }
         failure = '整理候选提交失败。'
         setState('candidate')
         valid()
@@ -387,7 +491,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           verifyRevision()
           publication = tryRunMaintenance(agent, activitySignal => {
             committing = true
-            return owner.consolidate(directory, agent.session.id, { text: candidate, refs: selected.map(row => row.ref), expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
+            return owner.consolidate(directory, agent.session.id, { text: generated.candidate, refs: selected.map(row => row.ref), expectedRevision: expectedRevision! }, AbortSignal.any([signal, activitySignal]), valid)
           })
         } while (!publication)
         const result = await publication
@@ -427,7 +531,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           const duration = elapsedMs ?? (started === undefined ? 0 : performance.now() - started)
           try {
             await owner.assisted.settle(key, reservation, published ? 'published' : String(observation.state), duration,
-              streamed ? usageTokens(usage) : undefined, !published && typeof observation.reason === 'string' ? observation.reason : undefined)
+              actual, !published && typeof observation.reason === 'string' ? observation.reason : undefined)
           } catch {
             observation.settlementError = '辅助整理用量结算失败。'
             if (!signal.aborted) block('failed', '辅助整理用量结算失败。')
@@ -436,30 +540,20 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       }
       return observation.settlementError ? undefined : reservation
     }
-    const work = ctx.fiber.task<void>(async () => {
-      await Promise.resolve()
-      const releaseCancel: Array<() => void> = []
+    const work = start(agent, job, async () => {
       try {
-        const agents = ctx.get('agents') as { get(id: string): Agent | undefined } | undefined
-        for (const target of new Set([agent, agents?.get(root.id)].filter((value): value is Agent => !!value))) {
-          releaseCancel.push(attachCancel(target, () => abort('用户取消')))
-        }
         do {
           previousId = await runBatch()
         } while (previousId && !signal.aborted)
       } finally {
         signal.removeEventListener('abort', cancelled)
-        for (const release of releaseCancel) release()
-        running.delete(id)
         measureActivity()
-        publish(job)
       }
     })
     void work.catch(() => {
       if (running.get(id) === job) running.delete(id)
       if (!signal.aborted) block('failed', '整理材料准备失败。')
     })
-    publish(job, previous)
     return status(id, agent)
   }
   const waiting = new WeakMap<Agent['session'], AbortController>()
@@ -485,6 +579,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
   const offDisposed = ctx.on('agent/disposed', ({ agent }) => releaseSession(agent.session.id, '会话已释放'), { global: true })
   return {
     request,
+    requestTask,
     status,
     producer,
     untilNextInput(agent: Agent) {

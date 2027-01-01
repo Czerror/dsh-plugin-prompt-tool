@@ -572,7 +572,7 @@ test('整目录安装在预览或暂存后发现根定义变化时保留新内�
   assert.equal(existsSync(join(dir, 'data', 'note.txt')), false)
 })
 
-test('复制模块保留账本收口与未结事项，副本独立引用和追加', async () => {
+test('复制模块保留账本引用、收口与未结事项，副本独立追加', async () => {
   const { readMemoryLedgerProjection, appendMemoryLedger, closeMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   const id = 'ledger-copy-source', dir = fixture(id, source(id, { modules: ['module-data'] }))
   restoreModuleRules(dir)
@@ -586,11 +586,12 @@ test('复制模块保留账本收口与未结事项，副本独立引用和追�
   assert.equal(copy.ok, true)
   const target = join(moduleRoot, copy.id), copied = readMemoryLedgerProjection(target)
   assert.equal(copied.entries[1].targetId, copied.entries[0].id)
-  assert.deepEqual(copied.items.map(item => [item.entry['概要'], item.status]), [['two', 'open']])
-  assert.throws(() => close(target, original.items[0].id))
+  assert.deepEqual(copied.items.map(item => item.entry.text), ['two'])
+  assert.equal(copied.items[0].id, original.items[0].id)
   const closed = close(target, copied.items[0].id)
   assert.equal(closed.entry.targetId, copied.items[0].id)
-  assert.deepEqual(close(target, copied.items[0].id), closed)
+  assert.equal(closed.appended, true)
+  assert.deepEqual(close(target, copied.items[0].id), { ...closed, appended: false })
   appendMemoryLedger(target, { type: 'fact', text: 'copy only' }, caller)
   assert.equal(readMemoryLedgerProjection(target).total, 5)
   const second = duplicateUserModule(copy.id, moduleRoot)
@@ -601,38 +602,31 @@ test('复制模块保留账本收口与未结事项，副本独立引用和追�
   assert.deepEqual(readMemoryLedgerProjection(dir), original)
 })
 
-test('新账本独立起步，旧资料不回读、不改写、不经清单或通用导入恢复', async () => {
+test('普通资料与私有记忆分开，清单和导入不写私有目录', async () => {
   const { appendModuleLine } = await import('../../src/host/module-files.ts')
   const { readMemoryLedgerProjection, appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   const { previewModuleDataImport } = await import('../../src/host/module-data-import.ts')
   const { runModuleManifest } = await import('../../src/host/module-manifest.ts')
   const { readMemoryContextSnapshot, refreshMemoryContext } = await import('../../src/host/memory-context.ts')
-  const id = 'ledger-cut', dir = fixture(id, source(id, { modules: ['soul-ledger'] }))
+  const id = 'ledger-cut', dir = fixture(id, source(id, { modules: ['module-data'] }))
   restoreModuleRules(dir)
   const data = join(dir, 'data'), assets = join(dir, 'assets')
   mkdirSync(assets)
-  const retired = ['02-soul.jsonl', '02-墨.jsonl', '.soul-ledger-v2.json', '.soul/SELF.md', 'general/note.md', 'projects/p/note.md']
-  for (const path of retired) {
+  const paths = ['ledger.jsonl', '.ledger.json', 'general/note.md', 'projects/p/note.md']
+  for (const path of paths) {
     mkdirSync(dirname(join(data, path)), { recursive: true })
-    writeFileSync(join(data, path), 'untouched')
+    appendModuleLine(dir, 'data/' + path, 'untouched')
   }
-  const metadata = join(data, '.ledger.json'), ledger = join(data, 'ledger.jsonl')
-  const append = () => appendMemoryLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
   assert.equal(readMemoryLedgerProjection(dir).total, 0)
-  assert.equal(existsSync(metadata), false)
-  append()
+  appendMemoryLedger(dir, { type: 'fact', text: 'new' }, { sessionId: 'owner' })
   assert.equal(readMemoryLedgerProjection(dir).total, 1)
-  const saved = readFileSync(ledger, 'utf8')
-  assert.equal(JSON.parse(saved)['概要'], 'new')
   assert.equal(readMemoryContextSnapshot(dir).revision, null)
   const snapshot = refreshMemoryContext(dir, { state: 'ready' }, { expectedRevision: null })
   assert.equal(readMemoryContextSnapshot(dir).revision, snapshot.revision)
-  for (const path of retired) {
-    writeFileSync(join(assets, 'manifest.yml'), JSON.stringify({ checks: [{ path: 'data/' + path, kind: 'file' }] }))
-    assert.throws(() => runModuleManifest(dir, 'check'))
-    assert.equal(readFileSync(join(data, path), 'utf8'), 'untouched')
-  }
-  for (const path of [...retired, 'soul-ledger.jsonl', '.soul-ledger.json', '.soul/overview.md', 'ledger.jsonl', '.ledger.json', '.memory/overview.md']) {
+  writeFileSync(join(assets, 'manifest.yml'), JSON.stringify({ checks: paths.map(path => ({ path: 'data/' + path, kind: 'file' })) }))
+  assert.equal(runModuleManifest(dir, 'check').ok, true)
+  assert.ok(previewModuleDataImport(dir, { moduleId: id, sourceDirectory: data, paths }).entries.every(entry => entry.state === 'skip'))
+  for (const path of ['.memory/ledger.jsonl', '.memory/overview.md']) {
     assert.throws(() => appendModuleLine(dir, 'data/' + path, 'outside'))
     assert.throws(() => previewModuleDataImport(dir, { moduleId: id, sourceDirectory: data, paths: [path] }))
     assert.throws(() => moduleImportPreview(moduleRoot, [
@@ -644,13 +638,9 @@ test('新账本独立起步，旧资料不回读、不改写、不经清单或�
       { path: 'data/' + path + '/note', content: 'reserved' },
     ], { targetId: 'nested-ledger' }))
   }
-  const boundary = JSON.parse(readFileSync(metadata, 'utf8'))
-  for (const broken of ['', JSON.stringify({ ...boundary, version: 2 }), JSON.stringify({ ...boundary, prefix: 'invalid' })]) {
-    writeFileSync(metadata, broken)
-    assert.throws(append)
-    assert.equal(readFileSync(metadata, 'utf8'), broken)
-    assert.equal(readFileSync(ledger, 'utf8'), saved)
-  }
+  writeFileSync(join(assets, 'manifest.yml'), JSON.stringify({ dirs: ['data/.memory/test'] }))
+  assert.throws(() => runModuleManifest(dir, 'apply'))
+  assert.equal(readMemoryLedgerProjection(dir).total, 1)
 })
 
 test('覆盖安装拒绝 data/ 内的链接', async () => {

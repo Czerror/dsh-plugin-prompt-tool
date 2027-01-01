@@ -323,11 +323,13 @@ test('世界书按展开正文递归，只有获准投递的会话变量按配�
   assert.deepEqual(owner.read(reader, 's').variables, {})
   assert.deepEqual(owner.read(writer, 'other-session').variables, {})
   assert.deepEqual(owner.read(other, 's').variables, {})
+  await owner.edit(reader, 's', { changes: { 'story.phase': 'private' }, expectedRevision: null })
   group(reader, 'reader,writer')
-  await owner.edit(writer, 's', { changes: { 'soul.mark': 'private' }, expectedRevision: owner.read(writer, 's').revision })
   assert.deepEqual(owner.read(reader, 's').variables, { counter: '1' })
-  group(writer, null)
-  assert.deepEqual(owner.read(writer, 's').variables, { 'soul.mark': 'private' })
+  await owner.edit(writer, 's', { changes: { 'story.phase': 'shared', counter: '2' }, expectedRevision: owner.read(writer, 's').revision })
+  assert.deepEqual(owner.read(reader, 's').variables, { counter: '2', 'story.phase': 'shared' })
+  group(reader, null)
+  assert.deepEqual(owner.read(reader, 's').variables, { 'story.phase': 'private' })
 })
 
 test('世界书按投递顺序读取开场白写入的值，外层过滤剔除的消息不写变量', async t => {

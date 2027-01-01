@@ -38,6 +38,10 @@ export interface CompiledRuleAction {
   id: string
   kind: string
   maxPerTurn?: number
+  task?: string
+  trigger?: 'turn-end' | 'interval'
+  inputVariable?: string
+  outputVariable?: string
   assistedInputTarget?: number
   execution: RuleExecutionPoint
   channelOrder: number

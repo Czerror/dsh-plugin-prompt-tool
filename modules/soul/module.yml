@@ -87,6 +87,8 @@ rules:
         config:
           strategy: placeholder
           fill: memory-context-changes
+          params:
+            includeLearning: true
           text: |
             # SELF · 书房自我层
 
@@ -535,5 +537,5 @@ rules:
             核对未结或历史事项时，先用 read_data（moduleId 填当前来源模块的实际 ID，action: list，view: pending）分页核对稳定 id。
             明确完成或取消时，用 write_data 的 close 并填写 targetId、outcome（completed 或 cancelled）和 reason。用 ref 指明出处。
             promise 仅当前 lead 收口；shelved 允许原作者或当前 lead。执行者可提交证据，不替主导确认承诺。
-            暂时搁置仍是未结，不猜测历史已完成，不手工修改计数。仅主会话按集合变化或成功压缩提醒一次。
+            没有完成依据时保留未结状态，计数由记录自动更新。仅主会话按集合变化或成功压缩提醒一次。
           dedupe: batch

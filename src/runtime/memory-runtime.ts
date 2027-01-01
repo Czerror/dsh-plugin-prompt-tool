@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { LEDGER_PATH } from '../host/capability-resources.ts'
 import { basename, join } from 'node:path'
 import { createMemoryDelivery, proposeMemoryDelivery, deliverySource, messageText } from './memory-delivery.ts'
 import { revisionOf as digest, namedRuleFileStamp } from '../host/module-write.ts'
@@ -5,18 +7,15 @@ import { RULES_SETTINGS_FILE } from '../host/paths.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { MemoryStateObservation } from './record-operations.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import { assertModuleSnapshotSource } from '../host/module-install.ts'
 import { readModuleFacts } from '../host/module-params.ts'
-import { deriveMemoryContextParts, renderMemoryContext, validateSelfBudget } from '../host/memory-context.ts'
+import { deriveMemoryContextParts, renderMemoryContext, validateMemoryBudget } from '../host/memory-context.ts'
 import { eventMessage } from '../engine/delivery.ts'
 import { pluginMessage } from '../engine/layers.ts'
-import { readModuleFile } from '../host/module-files.ts'
 import { memoryOverview } from '../host/memory-view.ts'
 import { readMemoryDiagnostics } from '../host/memory-diagnostics.ts'
-import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { isRetrievalUserEvent } from '../host/module-retrieval.ts'
@@ -25,11 +24,12 @@ import { evaluateTemplate } from '../engine/template-evaluation.ts'
 import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate.ts'
 import { readMemoryPressure } from './memory-pressure.ts'
 import type { MemoryPressure } from './memory-pressure.ts'
-import { createMemoryReminder } from './memory-reminder.ts'
+import { createMemoryReminder, advanceReminders, emptyReminders, noticeKind } from './memory-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
-import { auxiliaryDispatch, MEMORY_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import type { MemoryContextOptions } from '../engine/compile/prompt-config.ts'
+import { customDispatches, auxiliaryDispatch, MEMORY_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
 import { loadKnowledgeSession } from './memory-knowledge.ts'
 import { createMemoryMaintenanceProvider } from './memory-maintenance.ts'
 import { createMemoryAssisted } from './memory-assisted.ts'
@@ -53,9 +53,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const acceptedDelivery = createMemoryDelivery()
   const turns = new WeakMap<Agent['session'], { messageId?: string }>()
   const queued = new WeakMap<Agent['session'], Array<{ id: string; entryId: string; programCallId: string; missing?: boolean }>>()
-  const reminded = new WeakSet<Agent['session']>()
   const noticePlugin = 'memory-ledger-receipt'
-  const noticeKind = `plugin:${noticePlugin}` as const
   const delivered = new Map<string, string>()
   const recordDelivery = (key: string, time: number) => {
     delivered.set(key, new Date(time).toISOString())
@@ -77,20 +75,20 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   let watchOverview: ((owner: MemoryKnowledgeOwner | undefined) => void) | undefined
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
-  type SessionActivity = { time: number | null; latestUserSeq: number; ledgerNotice?: boolean }
+  type SessionActivity = { time: number | null; latestUserSeq: number; reminders: ReturnType<typeof emptyReminders> }
   const activityKey = 'promptToolMemorySessionActivity'
   let readActivity: ((agent: Agent) => SessionActivity | undefined) | undefined
   ctx.inject(['sessionData'], scope => {
     const sessionData = scope.sessionData
     const registration = sessionData.register<string, SessionActivity>({
       key: activityKey,
-      init: () => ({ time: null, latestUserSeq: -1 }),
+      init: header => ({ time: null, latestUserSeq: -1, reminders: emptyReminders(header.id) }),
       apply: (state, event) => {
-        if (!activityEventTypes.has(event.type)) return state
-        const time = Number.isFinite(event.time) ? event.time : state.time
+        const reminders = advanceReminders(state.reminders, event)
+        const time = activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state.time
         const latestUserSeq = isRetrievalUserEvent(event) ? event.seq : state.latestUserSeq
-        if (event.type === 'user/message' && event.data.source.kind === noticeKind) return { time, latestUserSeq, ledgerNotice: true }
-        return time === state.time && latestUserSeq === state.latestUserSeq ? state : { ...state, time, latestUserSeq }
+        return time === state.time && latestUserSeq === state.latestUserSeq && reminders === state.reminders
+          ? state : { time, latestUserSeq, reminders }
       },
     })
     let handle: SessionStateHandle<SessionActivity> | undefined
@@ -123,16 +121,16 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const assisted = createMemoryAssisted(ctx, () => knowledge?.(), source)
   const budgets = new Map<string, { stamp: string; checkedAt: number; value: number }>()
-  const readSelfBudget = (dir: string): number => {
+  const readContextBudget = (dir: string): number => {
     const hit = budgets.get(dir)
     let stamp = ''
     try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) }
-    catch { return hit?.value ?? validateSelfBudget() }
+    catch { return hit?.value ?? validateMemoryBudget() }
     if (hit !== undefined && hit.stamp === stamp && performance.now() - hit.checkedAt < 1000) return hit.value
-    let value = hit?.value ?? validateSelfBudget()
+    let value = hit?.value ?? validateMemoryBudget()
     try {
       const facts = readModuleFacts(dir)
-      if (facts.sourceMode !== 'unknown') value = validateSelfBudget(facts.effectiveConfigs?.['memory-maintenance']?.budgetBytes)
+      if (facts.sourceMode !== 'unknown') value = validateMemoryBudget(facts.effectiveConfigs?.['memory-maintenance']?.budgetBytes)
     }
     catch {}
     budgets.set(dir, { stamp, checkedAt: performance.now(), value })
@@ -140,9 +138,17 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent)?.latestUserSeq)
-  const overview = (dir: string) => knowledge?.()?.overview(dir) ?? memoryOverview(dir)
+  const dispatchTasks = async (id: string, agent: Agent, trigger: 'turn-end' | 'interval', signal: AbortSignal) => {
+    for (const task of customDispatches(agent, id, trigger)) {
+      if (signal.aborted) return
+      try { await assisted.requestTask(id, agent, task, signal) }
+      catch (error) {
+        if (!signal.aborted && !task.signal.aborted) ctx.logger?.warn?.(`模块 ${id} 的辅助任务 ${task.task} 未执行：${String(error)}`)
+      }
+    }
+  }
   const maintenance = createMemoryMaintenanceProvider(ctx, {
-    overview,
+    onInterval: (agent, id, signal) => dispatchTasks(id, agent, 'interval', signal),
     refreshRetrieval: async (agent, id, signal) => retrieval.status(agent, id).state === 'disabled'
       ? { state: 'disabled' } : retrieval.refresh(agent, id, signal),
   })
@@ -160,9 +166,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         const items: SessionActivityProducerItem[] = []
         if (!agent || !owner) return items
         for (const id of moduleIds(agent.id)) {
-          if (!owner.hasOverview(id)) continue
           try {
-            const dir = join(host.root, id), pending = owner.pendingCount(dir)
+            const dir = join(host.root, id)
+            if (!owner.hasOverview(id) && !existsSync(join(dir, LEDGER_PATH))) continue
+            const pending = owner.pendingCount(dir)
             if (pending !== undefined) items.push({
               id, state: 'pending', value: String(pending), exposeValue: true, status: 'inactive',
               text: `待整理 ${pending} 条 · ${id}`,
@@ -185,7 +192,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       },
     }))
   })
-  const reminder = createMemoryReminder((id, agent) => overview(source(id, agent as Agent)))
+  const reminder = createMemoryReminder((id, agent) => memoryOverview(source(id, agent)), agent => sessionActivityOf(agent)?.reminders)
   const pressure = (dir: string, agent: Agent): MemoryPressure | { state: 'disabled' } | { state: 'unknown'; reason: string } => {
     try {
       const thresholds = readModuleFacts(dir).effectiveConfigs?.['memory-maintenance']?.pressureThresholds
@@ -195,10 +202,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   ctx.provide(toolServiceName('retrieval'), retrieval)
   ctx.provide(MEMORY_MAINTENANCE_SERVICE, maintenance)
   const status = (id: string, agent: Agent) => {
-    const dir = source(id, agent), ledger = overview(dir)
+    const dir = assertModuleSnapshotSource(host.root, id), ledger = memoryOverview(dir)
     return { clock: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       sessionId: agent.session.id, activityAt: activityOf(agent),
-      ledger: { total: ledger.total, open: ledger.open, pendingReview: ledger.pendingReview, initialized: ledger.initialized, pendingVersion: ledger.pendingVersion },
+      ledger: { total: ledger.total, open: ledger.open, pendingVersion: ledger.pendingVersion },
       index: { ...retrieval.status(agent, id) }, pressure: pressure(dir, agent),
       renderedAt: rendered.get(keyOf(id, agent))?.at ?? null, deliveredAt: delivered.get(keyOf(id, agent)) ?? null }
   }
@@ -215,11 +222,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     if (key === 'session.audience') return (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
     if (key === 'clock.iso') return new Date().toISOString()
     if (key === 'clock.timeZone') return Intl.DateTimeFormat().resolvedOptions().timeZone
-    if (key.startsWith('soul.')) key = 'memory.' + key.slice(5)
     if (key === 'memory.learning') return activeLearning(dir, agent).map(row => row.text).join('\n')
-    if (key === 'memory.open' || key === 'memory.pendingReview' || key === 'memory.total') {
-      const ledger = overview(dir)
-      return String(key === 'memory.open' ? ledger.open : key === 'memory.pendingReview' ? ledger.pendingReview : ledger.total)
+    if (key === 'memory.open' || key === 'memory.total') {
+      const ledger = memoryOverview(dir)
+      return String(key === 'memory.open' ? ledger.open : ledger.total)
     }
     if (key === 'index.state' || key === 'index.observedAt') {
       const index = retrieval.status(agent, id)
@@ -239,11 +245,11 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     return evaluateTemplate(sourceText, { module: snapshot.module, global: snapshot.global, sessionVariables: session.variables,
       session: agent.session, readOnly: true, sourceId: `${id}:context`, readRuntime: key => readValue(id, key, agent, signal) }).text
   }
-  const contextParts = (dir: string, id: string, agent: Agent, signal: AbortSignal | undefined, body: string, legacy: boolean) => {
-    const text = legacy ? [readModuleFile(dir, 'data/SELF.src.md').content, body].filter(Boolean).join('\n\n') : body
-    const learning = activeLearning(dir, agent).map(row => ({ id: 'learning:' + row.id, text: '- ' + row.text }))
-    const budget = readSelfBudget(dir)
-    return { budget, parts: deriveMemoryContextParts(dir, agent, budget, learning, [], renderSkeleton(text, dir, id, agent, signal)) }
+  const contextParts = (dir: string, id: string, agent: Agent, signal: AbortSignal | undefined, body: string, options: MemoryContextOptions) => {
+    const learning = options.includeLearning
+      ? activeLearning(dir, agent).map(row => ({ id: 'learning:' + row.id, text: '- ' + row.text })) : []
+    const budget = readContextBudget(dir)
+    return { budget, parts: deriveMemoryContextParts(dir, agent, budget, learning, renderSkeleton(body, dir, id, agent, signal)) }
   }
   const recordRendered = (id: string, agent: Agent, text: string) => {
     const key = keyOf(id, agent)
@@ -271,27 +277,21 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!turns.has(agent.session)) return
       const { session } = agent
       if (!programCallId || session.header.origin === 'subagent' || session.header.delegationDepth
-        || reminded.has(session) || sessionActivityOf(agent)?.ledgerNotice) return
+        || sessionActivityOf(agent)?.reminders.notices.includes(id)) return
       let batch = queued.get(session)
       if (!batch) { batch = []; queued.set(session, batch) }
       batch.push({ id, entryId, programCallId })
     },
-    async renderChanges(id: string, agent: Agent, signal?: AbortSignal, body = '', legacy = false) {
+    async renderChanges(id: string, agent: Agent, signal?: AbortSignal, body = '', options: MemoryContextOptions = {}) {
       const audience = (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
-      const previous = await acceptedDelivery(agent.session, id, audience, signal)
-      const { parts, budget } = contextParts(source(id, agent, signal), id, agent, signal, body, legacy)
+      const previous = await acceptedDelivery(agent.session, id, audience, signal, options)
+      const { parts, budget } = contextParts(source(id, agent, signal), id, agent, signal, body, options)
       const proposal = proposeMemoryDelivery(parts, previous, audience, budget)
       if (proposal) recordRendered(id, agent, proposal.text)
       return proposal
     },
-    committed: (id: string, agent: Agent) => {
-      source(id, agent)
-      retrieval.invalidateModule(id)
-      void maintenance.tick(id)
-      return { state: maintenance.status(id).state === 'disabled' ? 'stale-maintenance-disabled' : 'refresh-pending' }
-    },
-    render(id: string, agent: Agent, signal?: AbortSignal, body = '', legacy = false) {
-      const { parts } = contextParts(source(id, agent, signal), id, agent, signal, body, legacy)
+    render(id: string, agent: Agent, signal?: AbortSignal, body = '', options: MemoryContextOptions = {}) {
+      const { parts } = contextParts(source(id, agent, signal), id, agent, signal, body, options)
       const text = renderMemoryContext(parts)
       recordRendered(id, agent, text)
       return text
@@ -305,30 +305,25 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     queued.delete(session)
     const missing = Map.groupBy(batch.filter(row => row.missing), row => row.id)
     if (!missing.size) return decision
-    const turn = turns.get(session)
     try {
       const owner = knowledge?.()
       if (!owner) return decision
-      const refs: string[] = []
+      const messages = [...decision.messages]
       for (const [id, rows] of missing) {
         const ids = owner.pendingEntryIds(source(id, agent), session.id, new Set(rows.map(row => row.entryId)))
-        for (const entryId of ids) {
-          refs.push(id + ' / ' + entryId)
-          if (refs.length === 2) break
-        }
-        if (refs.length === 2) break
+        if (!ids.length) continue
+        const refs = ids.slice(0, 2).map(entryId => id + ' / ' + entryId)
+        const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录')
+        const receipt = { ...notice.source, kind: noticeKind, plugin: noticePlugin, moduleId: id } as const
+        messages.push({ ...notice, source: receipt })
       }
-      if (!refs.length || signal.aborted || !active || turns.get(session) !== turn) return decision
-      const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录')
-      notice.source = { ...notice.source, kind: noticeKind, plugin: noticePlugin }
-      return { ...decision, messages: [...decision.messages, notice] }
+      return { ...decision, messages }
     } catch {
-      if (!signal.aborted && active) ctx.logger?.warn?.('无法核验 待整理记录，已跳过本次提醒。')
+      if (!signal.aborted && active) ctx.logger?.warn?.('无法核验待整理记录，已跳过本次提醒。')
       return decision
     }
   }, { prepend: true }))
   ctx.effect(() => ctx.on('session/event', (session, event) => {
-    if (event.type === 'user/message' && event.data.source.kind === noticeKind) reminded.add(session)
     if (event.type === 'tool/result') {
       const batch = queued.get(session)
       const { message } = event.data
@@ -346,17 +341,21 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!agent) return
       const idleTurn = assisted.untilNextInput(agent)
       if (!idleTurn) return
-      for (const id of moduleIds(agent.id)) {
+      const messageId = turn.messageId
+      const run = async (id: string) => {
+        await dispatchTasks(id, agent, 'turn-end', idleTurn)
+        if (idleTurn.aborted) return
         const dispatch = auxiliaryDispatch(agent, id, MEMORY_ORGANIZE_TASK)
-        if (!dispatch) continue
-        try {
-          const dir = source(id, agent)
-          if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
-          void assisted.request(id, agent, {
-            messageId: turn.messageId, signal: AbortSignal.any([idleTurn, dispatch.signal]), inputTarget: dispatch.inputTarget,
-          }).catch(error => ctx.logger?.warn?.('记忆整理失败：' + String(error)))
-        } catch (error) { ctx.logger?.warn?.('记忆整理失败：' + String(error)) }
+        if (!dispatch) return
+        const dir = source(id, agent)
+        if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) return
+        await assisted.request(id, agent, {
+          messageId, signal: AbortSignal.any([idleTurn, dispatch.signal]), inputTarget: dispatch.inputTarget,
+        })
       }
+      for (const id of moduleIds(agent.id)) void run(id).catch(error => {
+        if (!idleTurn.aborted) ctx.logger?.warn?.('辅助任务失败：' + String(error))
+      })
     }
     if (event.type !== 'user/message') return
     const observed = eventMessage(event)?.source
@@ -376,21 +375,16 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     }
   }))
   ctx.effect(() => () => { active = false; assisted.dispose(); maintenance.dispose(); budgets.clear(); rendered.clear(); delivered.clear() })
-  const observe = (exec: ToolExecution, id: string) => {
-    if (!exec.agent) throw new Error('记忆状态缺少实际Agent')
-    return status(id, exec.agent)
+  return {
+    status: (exec, id) => status(id, exec.agent!),
+    check(exec, id) {
+      const agent = exec.agent!, key = keyOf(id, agent)
+      const diagnostics = readMemoryDiagnostics(assertModuleSnapshotSource(host.root, id), {
+        index: retrieval.status(agent, id),
+        contextRenderedAt: rendered.get(key)?.at, contextDeliveredAt: delivered.get(key),
+        maintenance: maintenance.status(id, agent), recovery: recoveryObservationOf(agent),
+      })
+      return { ...diagnostics, checks: diagnostics.checks.map(check => ({ ...check })) }
+    },
   }
-  return { status: observe, check: async (exec, id, includeUpgrade) => {
-    if (!exec.agent) throw new Error('记忆状态缺少实际Agent')
-    const agent = exec.agent, dir = source(id, agent), key = keyOf(id, agent)
-    const diagnostics = readMemoryDiagnostics(dir, { index: retrieval.status(agent, id),
-      contextRenderedAt: rendered.get(key)?.at, contextDeliveredAt: delivered.get(key),
-      maintenance: maintenance.status(id, agent), recovery: recoveryObservationOf(agent) }, overview)
-    const sessionId = agent.session.id
-    const upgrade = includeUpgrade ? readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
-    if (source(id, agent, exec.signal) !== dir || agent.session.id !== sessionId) throw new Error('记忆诊断来源或会话已变化')
-    return { ...diagnostics, checks: diagnostics.checks.map(check => ({ ...check })),
-      upgrade: upgrade.status === 'not-applicable' ? { status: includeUpgrade ? upgrade.status : 'not-requested', expectedRevision: null, conflicts: [], candidate: null, files: [], apply: null } : { status: upgrade.status, expectedRevision: upgrade.expectedRevision, conflicts: upgrade.conflicts,
-        candidate: upgrade.candidate, files: upgrade.files.map(file => ({ ...file })), apply: upgrade.apply } }
-  } }
 }

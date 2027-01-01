@@ -9,7 +9,7 @@ import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import { importHostPackage } from './host-package.ts'
 import { resolveRealWithin } from './path-safety.ts'
 import { record } from './registry/definitions.ts'
-import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver, canonicalToolDefinition, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
+import { type CustomToolDefinition, type DelegatingTool, type VisibilityObserver, validateDefinition, DELEGATE_TARGET, rememberDelegateTool } from './tool-definition.ts'
 import { executableToolDefinition, toolScopeReady } from './tool-scope.ts'
 import { defineConfig, passthrough } from './fields.ts'
 import { keepDisposer } from './shared.ts'
@@ -333,7 +333,7 @@ export function apply(ctx: Context, config: unknown, { observeVisibility, report
         ctx.logger?.info(`${name}: skipping disabled tool ${JSON.stringify(def.name)}`)
         continue
       }
-      const tool = compileTool(ctx, canonicalToolDefinition(def), requireApproval)
+      const tool = compileTool(ctx, def, requireApproval)
       const unregister = ctx.tools.register(tool)
       const forget = tool[DELEGATE_TARGET] === undefined ? undefined : rememberDelegateTool(ctx, tool)
       const off = () => { forget?.(); unregister() }

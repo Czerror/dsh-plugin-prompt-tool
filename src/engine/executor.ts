@@ -486,7 +486,9 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
     for (const entry of due) {
       const previous = lastAtPosition.get(entry.config.position)
       const base = previous?.[0]?.config
-      if (entry.config.mergeMode === 'merged' && base?.mergeMode === 'merged'
+      // 增量回执校验单个动作的正文摘要，合并会丢失其他动作的来源。
+      if (entry.config.fill !== 'memory-context-changes' && base?.fill !== 'memory-context-changes'
+        && entry.config.mergeMode === 'merged' && base?.mergeMode === 'merged'
         && entry.config.sourceModuleId === base.sourceModuleId) previous!.push(entry)
       else {
         const group = [entry]

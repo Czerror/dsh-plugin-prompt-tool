@@ -65,9 +65,8 @@ export function conditionTree(
     const keys = Object.keys(value)
     if (keys.length === 0) throw new TypeError('rule.if: when must not be an empty object')
     if (keys.length !== 1) throw new TypeError(`rule.if: when must declare exactly one key — got ${keys.join(', ')}`)
-    const key = keys[0]!
-    const kind = key === 'soul' ? 'memory' : key
-    const fields = (value as Fields)[key]
+    const kind = keys[0]!
+    const fields = (value as Fields)[kind]
     let node: Node
     if (operators.includes(kind)) {
       const children = kind === 'not' ? [fields] : fields

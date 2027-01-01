@@ -1,5 +1,5 @@
-import { isRuntimeEvent, memoryFill, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
-import { BUILTIN_ACTIVITY_STATES, canonicalActivityId } from '../../../shared/session-activities.ts'
+import { isRuntimeEvent, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
+import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { hostCapabilityLabel, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
 import {
@@ -50,8 +50,8 @@ export function valueText(t: PromptToolTranslate, key: string, value: unknown): 
   if (typeof value === 'boolean') return value ? t('rules.steps.yes') : t('rules.steps.no')
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
-    if (key === 'activityId' && Object.hasOwn(BUILTIN_ACTIVITY_STATES, canonicalActivityId(value))) return triggerLabel(t, canonicalActivityId(value))
-    if (key === 'fill') return translateLabel(t, FILL_LABEL_KEYS, memoryFill(value))
+    if (key === 'activityId' && Object.hasOwn(BUILTIN_ACTIVITY_STATES, value)) return triggerLabel(t, value)
+    if (key === 'fill') return translateLabel(t, FILL_LABEL_KEYS, value)
     const keys = VALUE_LABEL_KEYS[key]
     return keys === undefined ? value : translateLabel(t, keys, value)
   }
@@ -115,7 +115,9 @@ export function actionDetail(t: PromptToolTranslate, configuration: unknown): st
 export function actionSummary(t: PromptToolTranslate, action: RuleAction): string {
   if (action.kind === 'host-control') return hostCapabilityLabel(t, action.capability)
   if (isRuntimeEvent(action.kind) && typeof action.text === 'string') return textLead(action.text)
-  if ((action.kind === 'auxiliary-dispatch' || action.kind === 'auxiliary-prompt') && typeof action.task === 'string') return triggerOptionLabel(t, action.task)
+  if ((action.kind === 'auxiliary-dispatch' || action.kind === 'auxiliary-prompt') && typeof action.task === 'string') {
+    return action.task === 'memory-organize' ? triggerOptionLabel(t, action.task) : action.task
+  }
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')
     return [operation, action.name || action.activityId, action.label || action.state].filter(Boolean).join(' · ')

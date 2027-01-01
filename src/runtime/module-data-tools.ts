@@ -14,7 +14,7 @@ import { revisionOf } from '../host/module-write.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
 import { runVariables, variableRevisions } from './manage-variables.ts'
 import { readFileData, appendFileData } from './module-file-tools.ts'
-import { recordAccess, manageRecords, type MemoryStateObservation } from './record-operations.ts'
+import { recordAccess, recordAuthor, manageRecords, type MemoryStateObservation } from './record-operations.ts'
 
 const parameters = {
   moduleId: MODULE_ID_PARAM,
@@ -35,28 +35,24 @@ export function registerDataTools(
   sessions?: () => SessionVariableOwner | undefined, knowledge?: () => MemoryKnowledgeOwner | undefined,
 ): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => {
-    const usage = new WeakMap<Agent['session'], number>()
-    const offTurn = toolsCtx.on('session/event', (session, event) => {
-      if (event.type === 'turn/start') usage.set(session, 0)
-    }, { global: true })
     const offRead = toolsCtx.tools.register(defineTool({
       name: MODULE_TOOL_NAMES.dataRead,
       description: [
         '读取或检索模块数据。resource=file 传 path 读取 memory.md、assets/ 或 data/ 文件。resource=variable 传 scope，list 可用 query 匹配键或值，get 传 key，写入前保留 revisions。',
         '默认 resource=record。list 按 type、query 或 targetId 查历史，view=pending 查未结。supersededBy、invalidatedBy、closedBy 指向后续记录。',
-        'recall 加 query 查有效记录，resume 查交接和未结，最多三条。detail 加 targetId 看摘要和来源，reference 可交给 open_reference。三种操作每轮合计 8 KiB，完整数据用 list 查。',
-        'status 查状态、版本和整理进度。check 只读诊断，可用 includeUpgrade 展开升级候选。pending 查待整理记录及 consolidationRevision，limit 为 1–50。分页保持筛选条件和 limit，传 cursor=nextCursor。',
+        'recall 加 query 查有效记录，resume 查交接和未结，最多三条。detail 加 targetId 看摘要和来源，reference 可交给 open_reference。完整数据用 list 查。',
+        'status 查状态、版本和整理进度。check 只读诊断。pending 查待整理记录及 consolidationRevision，limit 为 1–50。分页保持筛选条件和 limit，传 cursor=nextCursor。',
       ].join('\n'),
       parameters: {
         ...parameters, action: { type: 'string', enum: DATA_READ_ACTIONS },
-        view: { type: 'string', enum: ['history', 'pending', 'open', 'pending-review'] },
-        query: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'integer' }, includeUpgrade: { type: 'boolean' },
+        view: { type: 'string', enum: ['history', 'pending'] },
+        query: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'integer' },
       },
       output: {
         schema: { type: 'object', additionalProperties: false, properties: {
           ...results, content: { type: 'string' }, bytes: { type: 'integer' }, variables: object, sources: object,
           entries: { type: 'array', items: object }, total: { type: 'integer' }, nextCursor: { type: 'string' },
-          initialized: { type: 'boolean' }, revision: { type: 'string' }, consolidationRevision: { type: 'string' },
+          revision: { type: 'string' }, consolidationRevision: { type: 'string' },
           observation: { type: 'json' }, knowledge: object, recording: object,
         } },
         render: (args, value) => {
@@ -77,12 +73,16 @@ export function registerDataTools(
           return runVariables(host, sessions, { ...rest, moduleId, scope, action }, exec, query)
         }
         const access = recordAccess(host, knowledge, exec, moduleId)
-        if (action === 'status' || action === 'check' || action === 'pending') return manageRecords(ctx, observe, access, action, input)
-        const { target, session, owner, visibleIds } = access
-        if (knowledge && !owner) throw new Error('模块记录服务不可用')
+        if (action === 'status' || action === 'check') return manageRecords(ctx, observe, access, action, input)
+        const { target, owner } = access
+        if (action === 'pending') {
+          if (Object.keys(input).some(key => !['limit', 'cursor'].includes(key))) throw new Error('待整理记录参数无效')
+          if (!owner) throw new Error('模块记忆持久状态不可用')
+          return owner.pendingPage(target.dir, input, exec.signal, access.verify)
+        }
         if (action === 'list') {
           if (Object.keys(input).some(key => !['limit', 'type', 'view', 'cursor', 'query', 'targetId'].includes(key))) throw new Error('记录列表参数无效')
-          return readMemoryLedger(target.dir, input, visibleIds())
+          return readMemoryLedger(target.dir, input)
         }
         let request: RecallRequest
         if (action === 'recall' && input.query?.trim() && Buffer.byteLength(input.query) <= 8192) request = { action, query: input.query }
@@ -90,14 +90,7 @@ export function registerDataTools(
         else if (action === 'resume') request = { action }
         else throw new Error('读取记录需要 action，recall 需要非空 query（最多 8 KiB），detail 需要有效 targetId')
         if (Object.keys(input).some(key => !Object.hasOwn(request, key))) throw new Error('记录查询包含无关字段')
-        const result = owner ? owner.recall(target.dir, target.id, request) : recallMemory(memoryView(target.dir), target.id, request)
-        const used = usage.get(session)
-        if (used !== undefined) {
-          const bytes = used + Buffer.byteLength(JSON.stringify(result))
-          if (bytes > 8192) throw new Error('本轮记录查询已达 8 KiB，请在下一轮继续')
-          usage.set(session, bytes)
-        }
-        return result
+        return owner ? owner.recall(target.dir, target.id, request) : recallMemory(memoryView(target.dir), target.id, request)
       },
     }))
     const offWrite = toolsCtx.tools.register(defineTool({
@@ -114,7 +107,7 @@ export function registerDataTools(
         content: { type: 'string' }, entry: object, value: { type: 'string' }, expectedRevisions: object,
         outcome: { type: 'string' }, reason: { type: 'string' }, data: { type: 'json' },
         pending: { type: 'boolean' }, handoff: { type: 'boolean' }, invalidate: { type: 'boolean' },
-        text: { type: 'string' }, '概要': { type: 'string' }, ref: { type: 'string' },
+        text: { type: 'string' }, ref: { type: 'string' },
         layer: { type: 'string' }, previous: { type: 'string' }, assessment: { type: 'json' },
         expectedRevision: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } },
       },
@@ -137,23 +130,25 @@ export function registerDataTools(
         const access = recordAccess(host, knowledge, exec, moduleId)
         if (action === 'learn' || action === 'consolidate' || action === 'assist') return manageRecords(ctx, observe, access, action, input)
         if (action !== 'append' && action !== 'close') throw new Error('请选择写入记录的操作')
-        const { agent, target, session, owner, verify, visibleIds } = access
+        const { target, owner } = access
+        const { agent, session, verify } = recordAuthor(access)
         if (knowledge && !owner) throw new Error('模块记录服务不可用')
         const commit = (origin?: ContinuitySource) => {
           verify()
-          const caller = { sessionId: session.id, signal: exec.signal, origin, visibleIds }
+          const caller = { sessionId: session.id, signal: exec.signal, origin }
           if (action === 'close') {
             const { targetId, outcome, reason } = input
             if (!targetId || !outcome || !reason) throw new Error('收口需要 targetId、outcome 与 reason')
             return closeMemoryLedger(target.dir, { ...input, targetId, outcome, reason }, caller)
           }
-          if (!input.type) throw new Error('追加账本需要 type')
-          return appendMemoryLedger(target.dir, { ...input, type: input.type }, caller)
+          const { type, text } = input
+          if (!type || !text) throw new Error('追加记录需要 type 和 text')
+          return appendMemoryLedger(target.dir, { ...input, type, text }, caller)
         }
         if (!owner) return { ...commit(), persisted: true }
         const operation = revisionOf(JSON.stringify([session.id, exec.callId]))
         const result = await owner.record(target.dir, session.id, operation, commit, exec.signal, { session, root: rootSession(ctx, agent) })
-        if (result.reference) {
+        if (result.appended && result.reference) {
           const runtime = ctx.get(MEMORY_CONTEXT_SERVICE) as {
             recorded?: (id: string, agent: Agent, entryId: string, programCallId?: string) => void
           } | undefined
@@ -162,7 +157,7 @@ export function registerDataTools(
         return result
       },
     }))
-    return () => { offTurn(); offRead(); offWrite(); clearLedgerIndex() }
+    return () => { offRead(); offWrite(); clearLedgerIndex() }
   })
   return () => { void fiber.dispose() }
 }

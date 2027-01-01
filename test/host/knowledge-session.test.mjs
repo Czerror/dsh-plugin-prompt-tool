@@ -59,7 +59,16 @@ test('首次写账无需登记，原文缺失仍可整理与学习，暂停跨�
   const { owner, open, current, dir, signal } = await knowledgeFixture(t)
   const { appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   const commit = origin => appendMemoryLedger(dir, { type: 'note', text: '事实' }, { sessionId: current.id, origin })
+  let changes = 0
+  const unsubscribe = owner.onChange(() => { changes++ })
   const { reference } = await owner.record(dir, current.id, 'first', commit, signal)
+  const revision = owner.status(dir).revision
+  const replay = await owner.record(dir, current.id, 'first', commit, signal)
+  unsubscribe()
+  assert.equal(replay.appended, false)
+  assert.equal(replay.reference.entryId, reference.entryId)
+  assert.equal(owner.status(dir).revision, revision)
+  assert.equal(changes, 1)
   assert.equal(owner.records(dir)[0].entryId, reference.entryId)
   const { consolidationRevision } = owner.status(dir)
   const result = await owner.consolidate(dir, 'other', { expectedRevision: consolidationRevision, text: '摘要', refs: [reference.entryId] }, signal)
@@ -77,36 +86,41 @@ test('首次写账无需登记，原文缺失仍可整理与学习，暂停跨�
   assert.equal(reopened.learning(dir)[0].text, '学习')
 })
 
-test('旧模块仅保留未撤回记录，复制不能恢复撤回内容，新记录可独立读取', async t => {
-  const { root, owner, open, current, dir, signal } = await knowledgeFixture(t)
-  const { definition } = await import('../../src/host/memory-storage.ts')
+test('候选确认复核前项，替换依据失效后可重新纠正', async t => {
+  const { owner, current, dir, signal } = await knowledgeFixture(t)
+  t.after(() => owner.dispose())
   const { appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
-  const sessionId = current.id
-  const write = origin => appendMemoryLedger(dir, { type: 'fact', text: origin.operation, pending: true }, { sessionId, origin })
+  const record = async (text, targetId) => (await owner.record(dir, current.id, text, origin =>
+    appendMemoryLedger(dir, { type: 'fact', text, targetId, invalidate: !!targetId }, { sessionId: current.id, origin }), signal)).reference.entryId
+  const first = await record('原依据'), second = await record('替换依据')
+  const learn = (text, ref, previous, decision = 'adopt') => owner.learn(dir, {
+    layer: '自定义', text, ref, previous, assessment: { decision }, expectedRevision: owner.status(dir).learningRevision,
+  }, signal)
+  const original = await learn('原项', first)
+  const candidate = await learn('候选', first, original.id, 'candidate')
+  const replacement = await learn('替换', second, original.id)
+  const confirm = () => owner.manage(dir, { moduleId: 'alice', action: 'learning-confirm', learningId: candidate.id,
+    expectedRevision: owner.status(dir).revision }, current.id, signal)
+  const active = () => owner.learning(dir).map(item => item.id)
+  await assert.rejects(confirm)
+  assert.deepEqual(active(), [replacement.id])
+  await record('依据失效', second)
+  assert.deepEqual(active(), [original.id])
+  await confirm()
+  assert.deepEqual(active(), [candidate.id])
+})
+
+test('复制账本后能独立读取记录，不继承原模块暂停状态', async t => {
+  const { owner, current, dir, signal } = await knowledgeFixture(t)
+  t.after(() => owner.dispose())
+  const { appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
+  await owner.record(dir, current.id, 'note', origin => appendMemoryLedger(dir,
+    { type: 'note', text: '待办', pending: true }, { sessionId: current.id, origin }), signal)
   await owner.manage(dir, { moduleId: 'alice', action: 'disable', expectedRevision: owner.status(dir).revision }, '', signal)
-  await owner.dispose()
-  const domain = await root.storageDomain.open(definition), table = domain.table('memories')
-  const [[key, binding]] = table.entries()
-  const histories = ['kept', 'revoked'].map((id, seq) => {
-    write({ operation: id, sourceId: id, sessionId, rootSessionId: sessionId, seq, time: 1, version: 'v1' })
-    return { id, sessionId, seqs: [seq], versions: ['v1'], revoked: id === 'revoked' }
-  })
-  delete binding.legacy
-  await table.put(key, { ...binding, histories })
-  await domain.close()
-  const reopened = await open()
-  t.after(() => reopened.dispose())
-  const operations = directory => reopened.records(directory).map(row => row.operation)
-  assert.deepEqual(operations(dir), ['kept'])
-  assert.equal(reopened.overview(dir).open, 1)
-  assert.deepEqual(reopened.overview(dir).items.map(item => item.summary), ['kept'])
-  await reopened.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: reopened.status(dir).revision }, '', signal)
-  await reopened.record(dir, sessionId, 'new', write, signal)
-  assert.deepEqual(operations(dir), ['kept', 'new'])
   const copy = dir + '-copy'
   cpSync(dir, copy, { recursive: true })
-  assert.deepEqual(operations(copy), ['new'])
-  assert.deepEqual(reopened.overview(copy).items.map(item => item.summary), ['new'])
+  assert.equal(owner.continuityEnabled(copy), true)
+  assert.deepEqual(owner.recall(copy, 'alice-copy', { action: 'resume' }).entries.map(item => item.text), ['待办'])
 })
 
 test('排队时的新用户消息不改变委派写账的出处', async t => {

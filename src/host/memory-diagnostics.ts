@@ -20,7 +20,7 @@ const indexActions: Record<string, string> = {
   failed: '查看会话面板中的维护失败原因，核对检索来源和最近的错误',
 }
 
-export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDiagnosticObservations = {}, overview = memoryOverview) {
+export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDiagnosticObservations = {}) {
   const observedAt = new Date().toISOString(), checks: MemoryDiagnosticCheck[] = []
   const read = (name: string, action: () => Omit<MemoryDiagnosticCheck, 'name' | 'observedAt'>): void => {
     try { checks.push({ name, observedAt, ...action() }) }
@@ -38,9 +38,8 @@ export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDia
     return { state: 'incomplete', reason: failed?.error ? `文件检查：${failed.error}` : '装配文件尚未齐备', nextAction: '通过正式初始化入口预览缺失项' }
   })
   read('ledger', () => {
-    const ledger = overview(moduleDir)
-    if (!ledger.initialized) return { state: 'pending-initialization', reason: '历史分界尚未初始化', nextAction: '显式初始化或通过正式账本写入口建立历史分界' }
-    return ledger.pendingReview ? { state: 'pending-review', reason: `有${ledger.pendingReview}项历史记录待核对`, nextAction: '逐项核对历史条目并关闭已处理的事项' } : { state: 'ready' }
+    memoryOverview(moduleDir)
+    return { state: 'ready' }
   })
   for (const [name, time] of [['context-rendered', observations.contextRenderedAt], ['context-delivered', observations.contextDeliveredAt]] as const) {
     checks.push(time ? { name, state: 'observed', observedAt: time } : { name, state: 'not-observed', nextAction: name === 'context-delivered' ? '等待实际模型投递确认' : '等待下一次真实装配' })

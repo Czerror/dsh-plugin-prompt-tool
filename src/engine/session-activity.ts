@@ -5,7 +5,7 @@ import type { ConditionContext } from './conditions/index.ts'
 import { sessionOf } from './conditions/subject.ts'
 import { UNAVAILABLE } from './conditions/availability.ts'
 import { variableComparison } from './conditions/variable.ts'
-import { BUILTIN_ACTIVITY_STATES, canonicalActivityId, type SessionActivityStatus } from '../shared/session-activities.ts'
+import { BUILTIN_ACTIVITY_STATES, type SessionActivityStatus } from '../shared/session-activities.ts'
 import { isModuleId } from '../shared/module-ids.ts'
 
 export const RULE_ACTIVITIES = 'promptToolRuleActivities'
@@ -54,7 +54,7 @@ function select(value: unknown, field: string): string[] {
 export function createActivityPredicate(options: Fields, context: ConditionContext): Predicate {
   const source = options.moduleId
   if (source !== undefined && source !== '*' && !isModuleId(source)) throw new TypeError('活动来源模块无效')
-  const activities = select(options.activityId, 'activityId').map(canonicalActivityId)
+  const activities = select(options.activityId, 'activityId')
   const states = select(options.state, 'state')
   const statuses = select(options.status, 'status').map(s => choice(s, activityStatuses, 'status'))
   const match = choice(options.match ?? 'any', ['any', 'all', 'none'] as const, 'match')
@@ -82,7 +82,10 @@ export function createActivityPredicate(options: Fields, context: ConditionConte
 export function prepareActivity(action: Action, _plugin: string, _options?: unknown, owner?: string[]): BindAction {
   const { activityId, state, variable, name, label, exposeValue } = action
   const clear = choice(action.operation ?? 'set', ['set', 'clear'], 'operation') === 'clear'
-  if (!identifier(activityId) || Object.hasOwn(BUILTIN_ACTIVITY_STATES, canonicalActivityId(activityId))) throw new TypeError('活动 ID 无效或由内置活动保留')
+  if (!identifier(activityId)) throw new TypeError('活动 ID 无效')
+  if (Object.hasOwn(BUILTIN_ACTIVITY_STATES, activityId)) {
+    throw new TypeError(`活动 ID ${activityId} 与内置活动重名，请重命名自定义活动并更新引用`)
+  }
   if (!(clear && state === undefined) && !identifier(state)) throw new TypeError('请指定有效的活动状态 ID')
   if (name !== undefined && typeof name !== 'string' || label !== undefined && typeof label !== 'string'
     || exposeValue !== undefined && typeof exposeValue !== 'boolean') throw new TypeError('活动名称、状态名称或公开值选项无效')

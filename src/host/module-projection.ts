@@ -8,7 +8,7 @@ import { assertModuleId, assertNoModuleLinks } from './module-install.ts'
 import { failureReason, ModuleWriteError, record, revisionOf } from './module-write.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { assertRuleId, compileRulePlan } from '../engine/rule-spec.ts'
-import { isReservedInterpolationName } from '../engine/interpolate.ts'
+import { isModuleVariableName } from '../engine/interpolate.ts'
 import { loadTemplate } from '../engine/schema.ts'
 import { assertModuleAssetReference, resolveModuleReadPath } from './module-file-path.ts'
 
@@ -41,8 +41,7 @@ export function assertVariableValues(value: unknown): asserts value is Record<st
   let bytes = 0
   for (const [key, item] of entries) {
     if (typeof item !== 'string') throw new ModuleWriteError('variables 必须是平铺字符串对象')
-    if (key.length === 0 || key !== key.trim() || Buffer.byteLength(key) > 256
-      || ['__proto__', 'constructor', 'prototype'].includes(key) || isReservedInterpolationName(key)) throw new ModuleWriteError(`变量名非法或保留：${key}`)
+    if (!isModuleVariableName(key)) throw new ModuleWriteError(`变量名非法或保留：${key}`)
     const size = Buffer.byteLength(item)
     if (size > 1024 * 1024) throw new ModuleWriteError(`变量值超过 1 MiB：${key}`)
     bytes += Buffer.byteLength(key) + size
