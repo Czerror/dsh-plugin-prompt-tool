@@ -1,5 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { saveModuleParams } from './host/write-module.ts'
 import { scheduleWebSurfaceRepair } from './web-surface.ts'

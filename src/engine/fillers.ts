@@ -2,6 +2,7 @@ import { getService, parseToolNames } from './shared.ts'
 import { toolScopeSnapshot, toolCatalogNames } from './tool-scope.ts'
 import { readSkillCatalog } from './tool-metadata.ts'
 import { machinePaths, SAFE_ENV_KEYS } from './machine-paths.ts'
+import { skillLocation, workingDirectory } from './working-directory.ts'
 import { createInstructionHintResolver } from './instruction-hint.ts'
 import { DISCOVERY_SERVICE, MEMORY_CONTEXT_SERVICE } from './service-names.ts'
 
@@ -75,15 +76,15 @@ function createEnvFactsResolver(config: PromptConfig): PromptResolver {
     throw new TypeError(`${name}: env-facts envKeys not in SAFE_ENV_KEYS: ${rejected.join(', ')} — safe keys: ${[...SAFE_ENV_KEYS].join(', ')}`)
   }
   if (template.trim().length === 0) return () => null
-  return ({ agent }) => {
-    const session = agent?.session
-    const paths = machinePaths(session)
+  return ({ ctx, session }) => {
+    const paths = machinePaths(workingDirectory(ctx, session).cwd)
     const facts: Record<string, string> = {}
     for (const key of keys) {
       let value
       if (key === 'CWD') value = paths.CWD
-      else if (key === 'WORKSPACE') value = paths.WORKSPACE
+      else if (key === 'WORKSPACE' || key === 'DSH_WORKSPACE') value = paths.WORKSPACE
       else if (key === 'DSH_HOME') value = paths.DSH_HOME
+      else if (key === 'DSH_SESSION_ID') value = session?.id
       else value = process.env[key]
       if (typeof value === 'string' && value.length > 0) facts[key] = value
     }
@@ -128,7 +129,7 @@ function createSkillCatalogResolver(config: PromptConfig): PromptResolver {
       const signal = (agent as (Agent & { signal?: AbortSignal }) | undefined)?.signal
       const visible: readonly CatalogSkill[] = await readSkillCatalog(skills, {
         scope: agent ?? ctx,
-        ...(session?.header?.cwd !== undefined ? { cwd: session.header.cwd } : {}),
+        ...skillLocation(ctx, session),
         ...(signal !== undefined ? { signal } : {}),
       }, context)
       const scoped = providers.length === 0

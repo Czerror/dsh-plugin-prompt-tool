@@ -34,9 +34,11 @@ dsh --profile web
 
 要按状态投递提示，选择「活动状态」条件，再配置「注入文本」的时机和去重。其他参与模块默认只能看到活动和状态信息，读取绑定值需要来源动作明确开放。例如，模板求值开启时可用 `{{runtime.get::activity.self.bond.score.value}}` 读取本模块 `bond` 活动的 `score` 状态值。
 
-在终端用 `/prompt-tool module <模块ID> status` 查看状态并将该模块设为当前 Agent 后续命令的默认目标。编辑前可用 `/prompt-tool module` 核对。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[引擎源码](src/engine/)核对当前支持的能力。
+终端命令每次指定目标。用 `/prompt-tool module <模块ID> status` 查看模块状态，用 `/prompt-tool module <模块ID> config <规则ID> off` 关闭规则。自行编写模块时，从[模块技能](skills/dsh-module/SKILL.md)、[配置示例](templates/)和[引擎源码](src/engine/)核对当前支持的能力。
 
 ## 数据与权限
+
+主区只显示全局指令。从会话页或右栏打开工作台，可编辑该会话当前本地工作区的指令、查看可用工具和诊断上下文。规则条件「DSH 预设」匹配宿主当前预设的 ID。
 
 已安装模块位于 `$DSH_HOME/.prompt-tool/modules/<id>/`。日常编辑写入 `rules/`，外部手改后刷新工作台。要更新恢复用的 `module.yml`，请选择「回写 module.yml」或「回写并导出」。
 

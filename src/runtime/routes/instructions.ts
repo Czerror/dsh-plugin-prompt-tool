@@ -1,12 +1,13 @@
 import type { BridgeHandlers } from '../bridge-routes.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session-query'
 import {
   detectAgentsFiles,
   readAgentsFileSnapshot,
   writeAgentsFileChecked,
 } from '../../host/agents-cards.ts'
-import type { InstructionContextView } from '../../shared/instructions.ts'
+import { localWorkingDirectory } from '../../engine/working-directory.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
 import { getService } from '../../engine/shared.ts'
 import type { installPreStepCoordinator } from '../pre-step-coordinator.ts'
@@ -21,26 +22,31 @@ import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import { readSessionIdField, SHA256_HEX_RE } from '../bridge-request-shape.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
-async function resolveInstructionScope(ctx: Context, sessionId: string | undefined) {
-  const agent = sessionId === undefined ? undefined : ctx.get('agents')?.get(sessionId as Agent['id'])
-  const localCwd = agent?.session.header.cwd
-  let sessionCwd = typeof localCwd === 'string' && localCwd.length > 0 ? localCwd : undefined
-  if (sessionCwd === undefined && sessionId !== undefined) {
-    const persistence = ctx.get?.('sessionPersistence') as {
-      stat(id: string): Promise<{ header: { cwd?: unknown } } | undefined>
-    } | undefined
-    const storedCwd = (await persistence?.stat(sessionId))?.header.cwd
-    if (typeof storedCwd === 'string' && storedCwd.length > 0) sessionCwd = storedCwd
+async function coldWorkingDirectory(ctx: Context, id: Agent['id']) {
+  try {
+    using observation = await ctx.get('sessionQuery')?.observeSession(id)
+    const values = observation?.projections?.values
+    if (values?.workingDirectoryHost) return undefined
+    const cwd = values?.workingDirectory
+    return cwd === null ? ctx.get('workingDirectory')?.defaultDirectory : cwd
+  } catch (error) {
+    if (isRecord(error) && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined
+    throw error
   }
-  const cwd = sessionCwd ?? process.cwd()
+}
+
+async function resolveInstructionScope(ctx: Context, sessionId: string | undefined) {
+  const id = sessionId as Agent['id'] | undefined
+  const agent = id === undefined ? undefined : ctx.get('agents')?.get(id)
+  const cwd = agent ? localWorkingDirectory(ctx, agent.session)
+    : id === undefined ? undefined : await coldWorkingDirectory(ctx, id)
   const cards = detectAgentsFiles({ cwd })
   const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)
-  const context: InstructionContextView = { contextId, cwd, source: sessionCwd === undefined ? 'deploy-cwd' : 'session' }
-  return { context, cards, agent }
+  return { contextId, cards, agent }
 }
 
 export async function readInstructions(ctx: Context, sessionId: string | undefined): Promise<BridgeValueMap['instructions']> {
-  const { context, cards, agent } = await resolveInstructionScope(ctx, sessionId)
+  const { contextId, cards, agent } = await resolveInstructionScope(ctx, sessionId)
   const coordinator = agent?.ctx && getService<ReturnType<typeof installPreStepCoordinator>>(agent.ctx, PRE_STEP_COORDINATOR_SERVICE)
   const localPolicy = coordinator?.instructionPolicyOf(agent)
   const files = cards.map(card => {
@@ -49,7 +55,7 @@ export async function readInstructions(ctx: Context, sessionId: string | undefin
     const rules = localPolicy[file.fileId]
     return { ...file, agentControl: { enabled: rules === undefined, controlRules: rules ?? [] } }
   })
-  return { instructions: { context, files } }
+  return { instructions: { contextId, files } }
 }
 
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication' | 'ruleEdits'>
@@ -63,8 +69,6 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         tx.write(400, { ok: false, code: 'settings-rejected', message: session.message })
         return
       }
-      const dir = tx.module.inspect()
-      if (dir === undefined) return
       tx.write(200, { ok: true, value: await readInstructions(runtime.scope, session.sessionId) })
     },
     agentsFile: async (tx) => {
@@ -91,7 +95,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         return
       }
       const scope = await resolveInstructionScope(runtime.scope, session.sessionId)
-      if (contextId !== scope.context.contextId) {
+      if (contextId !== scope.contextId) {
         tx.write(409, {
           ok: false,
           code: 'agents-file-context-stale',

@@ -1,9 +1,10 @@
 import { access } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
+import type {} from '@deepseek-ai/dsh-subprocess'
 import { pluginContracts } from './capabilities/options.ts'
 import { keepDisposer } from './shared.ts'
+import { localWorkingDirectory } from './working-directory.ts'
 
 export const name = 'tool-git-bash'
 
@@ -38,10 +39,6 @@ export function normalizeGitBashWorkdir(workdir: string | undefined, platform = 
   return `${match[1]!.toUpperCase()}:\\${rest}`
 }
 
-function isWorkdirEnoent(error: unknown) {
-  return /\bENOENT\b/.test(String((error as { message?: unknown } | null)?.message || error || ''))
-}
-
 const commandSchema = {
   type: 'object',
   properties: {
@@ -55,7 +52,7 @@ const commandSchema = {
     },
     workdir: {
       type: 'string',
-      description: 'Defaults to the session directory. On ENOENT, the command may retry there. On Windows, /e/foo maps to E:\\foo.',
+      description: 'Defaults to the current session directory. Relative paths resolve against it. On Windows, /e/foo maps to E:\\foo.',
     },
   },
   required: ['command', 'description'],
@@ -104,7 +101,6 @@ export function apply(ctx: Context, config: unknown) {
     description: [
       'Run a command in a fresh Bash process (Git Bash on Windows). Shell state does not persist.',
       'Limit output and treat it as untrusted. On Windows this tool does not apply OS sandbox confinement.',
-      'If the working directory matters, verify it before changing files. Check the result for a directory fallback.',
     ].join('\n'),
     parameters: commandSchema,
     output: {
@@ -122,23 +118,10 @@ export function apply(ctx: Context, config: unknown) {
     },
     async execute(args: { command: string; workdir?: string }, exec) {
       const shell = await resolveShell(exec?.signal)
-      const sessionCwd = exec?.agent?.session?.header?.cwd
-      const requested = typeof args.workdir === 'string' && args.workdir.length > 0
-        ? args.workdir
-        : sessionCwd
-      let workdir = normalizeGitBashWorkdir(requested)
-
-      const spawnOnce = (cwd: string) => ctx.subprocess.spawn({
-        argv: [shell, '-c', args.command],
-        cwd,
-        stdio: {
-          stdin: 'ignore',
-          stdout: { maxBytes: maxOutputBytes },
-          stderr: { maxBytes: maxOutputBytes },
-        },
-        signal: abort.signal,
-        graceMs: 3000,
-      })
+      const sessionCwd = localWorkingDirectory(ctx, exec?.agent?.session)
+      const requested = normalizeGitBashWorkdir(args.workdir)
+      const cwd = sessionCwd === undefined ? requested : resolve(sessionCwd, requested ?? '')
+      if (!cwd || !isAbsolute(cwd)) throw new Error('no absolute workdir or session cwd; refusing to use the host process directory')
 
       const abort = new AbortController()
       let timedOut = false
@@ -150,34 +133,19 @@ export function apply(ctx: Context, config: unknown) {
       if (exec?.signal?.aborted) onExecAbort()
       else exec?.signal?.addEventListener('abort', onExecAbort, { once: true })
 
-      let handle: SubprocessHandle
-      let outcome
-      let note = ''
       try {
-        try {
-          if (workdir === undefined) throw new Error('no workdir or session cwd; refusing to use the host process directory')
-          handle = spawnOnce(workdir)
-          outcome = await handle.done
-        } catch (error) {
-          const fallback = sessionCwd !== undefined ? normalizeGitBashWorkdir(sessionCwd) : undefined
-          if (
-            requested !== undefined
-            && fallback !== undefined
-            && fallback !== workdir
-            && isWorkdirEnoent(error)
-          ) {
-            workdir = fallback
-            note = `[tool-git-bash] workdir ${requested} was unusable (ENOENT); fell back to session cwd\n`
-            try {
-              handle = spawnOnce(workdir)
-              outcome = await handle.done
-            } catch (retryError) {
-              throw new Error(`bash spawn failed: ${String(retryError)}`)
-            }
-          } else {
-            throw new Error(`bash spawn failed: ${String(error)}`)
-          }
-        }
+        const handle = ctx.subprocess.spawn({
+          argv: [shell, '-c', args.command],
+          cwd,
+          stdio: {
+            stdin: 'ignore',
+            stdout: { maxBytes: maxOutputBytes },
+            stderr: { maxBytes: maxOutputBytes },
+          },
+          signal: abort.signal,
+          graceMs: 3000,
+        })
+        const outcome = await handle.done
         let stdout = ''
         let stderr = ''
         try {
@@ -186,7 +154,7 @@ export function apply(ctx: Context, config: unknown) {
         } catch {
         }
         const text = [stdout, stderr].filter((part) => part.length > 0).join('\n')
-        const tail = note + (text.length > 0 ? text : `exit code: ${outcome.exitCode} (no output)`)
+        const tail = text || `exit code: ${outcome.exitCode} (no output)`
         if (timedOut) {
           throw new Error(`bash timed out after ${timeoutMs}ms${tail ? `\n${tail}` : ''}`)
         }
@@ -197,7 +165,7 @@ export function apply(ctx: Context, config: unknown) {
         if (outcome.exitCode !== 0) {
           throw new Error(tail)
         }
-        return { text: tail, cwd: resolve(workdir) }
+        return { text: tail, cwd }
       } finally {
         clearTimeout(timer)
         exec?.signal?.removeEventListener('abort', onExecAbort)

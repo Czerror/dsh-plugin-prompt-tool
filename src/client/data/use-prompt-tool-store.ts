@@ -41,7 +41,7 @@ export type PromptToolStore =
 type GlobalWorkspaceStore = Omit<PromptToolStore, keyof InstructionFilesPort | 'load'> & {
   load(options?: { silent?: boolean; sessionId?: string }): Promise<void>
   instructionsFor(sessionId?: string): ReturnType<typeof createWorkspaceInstructions>
-  openWorkspace(sessionId?: string): Promise<void>
+  openWorkspace(sessionId?: string, directory?: string | null): Promise<void>
   releaseInstructions(sessionId?: string): void
 }
 
@@ -246,9 +246,10 @@ export function createPromptToolStore(api: { isConnected(): boolean }, t: Prompt
     try { return await operation } finally { loadInFlight = undefined }
   }
 
-  const openWorkspace = async (sessionId?: string) => {
+  const openWorkspace = async (sessionId?: string, directory?: string | null) => {
     if (disposed) return
     const context = instructionsFor(sessionId)
+    context.setDirectory(directory)
     const first = !consumers.size
     consumers.set(sessionId, (consumers.get(sessionId) ?? 0) + 1)
     if (first) {

@@ -44,7 +44,7 @@ async function editorBridge(context, { ids = ['example'], refresh = idlePublicat
 
 test('冷态会话元数据读取失败时保留模块列表，不加载其他工作区指令', async context => {
   const id = await editorBridge(context, {
-    get: key => key === 'sessionPersistence' ? { async stat() { throw new Error('session unavailable') } } : undefined,
+    get: key => key === 'sessionQuery' ? { async observeSession() { throw new Error('session unavailable') } } : undefined,
   })
   const owner = createPromptToolStore({ isConnected: () => false }, t)
   context.after(owner.dispose)

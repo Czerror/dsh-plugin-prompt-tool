@@ -6,14 +6,11 @@ export const SAFE_ENV_KEYS = new Set([
   'DSH_HOME', 'DSH_WORKSPACE', 'DSH_SESSION_ID', 'CWD', 'WORKSPACE',
 ])
 
-export function machinePaths(session: unknown, env: Record<string, string | undefined> | undefined = currentEnv()) {
-  const cwd = (session as { header?: { cwd?: string } } | undefined)?.header?.cwd ?? currentCwd()
+export function machinePaths(cwd = '') {
+  const env = typeof process === 'undefined' ? undefined : process.env
   return {
     DSH_HOME: env?.DSH_HOME ?? (env?.USERPROFILE ? `${env.USERPROFILE}\\.dsh` : ''),
-    WORKSPACE: env?.DSH_WORKSPACE ?? cwd,
+    WORKSPACE: cwd,
     CWD: cwd,
   }
 }
-
-const currentEnv = () => (typeof process === 'undefined' ? undefined : process.env)
-const currentCwd = () => (typeof process === 'undefined' ? '' : process.cwd())

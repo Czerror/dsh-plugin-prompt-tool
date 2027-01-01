@@ -233,7 +233,7 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
             warnOnce(`${plugin}: assembly.sections.append target ${JSON.stringify(entry.name)} has no text; skipped`)
             continue
           }
-          const rendered = interpolateVariables(entry.text, {}, context?.agent?.session)
+          const rendered = interpolateVariables(entry.text, {}, context?.agent?.session, { ctx })
           if (rendered.trim().length === 0 || /\{\{[^}]+\}\}/.test(rendered)) {
             warnOnce(`${plugin}: assembly.sections.append target ${JSON.stringify(entry.name)} rendered empty; skipped`)
             continue

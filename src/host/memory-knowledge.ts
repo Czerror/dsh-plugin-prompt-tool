@@ -228,13 +228,13 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
     async consolidate(directory, sessionId, request, signal, verify) {
       const { forget, text, full } = request
       if (!Array.isArray(request.refs) || !request.refs.length || request.refs.length > 200 || request.refs.some(ref => typeof ref !== 'string' || ref.length > 256) || typeof request.expectedRevision !== 'string') throw new Error('整理引用非法、缺失或超限')
-      const refs = request.refs.filter(ref => !forget?.has(ref))
+      const refs = [...new Set(request.refs.filter(ref => !forget?.has(ref)))]
       if (typeof text !== 'string' || Boolean(text.trim()) !== Boolean(refs.length) || Buffer.byteLength(text) > 1024 * 1024) throw new Error('整理正文非法、缺失或超限')
       return tracked(queue.run(key(directory), async () => {
         signal.throwIfAborted(); verify?.()
         const value = readBinding(directory), view = memoryView(directory, value)
         const revision = value?.revision ?? initialRevision(directory)
-        const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, text, refs]))
+        const id = revisionOf(JSON.stringify([request.expectedRevision, text, refs, [...forget ?? []], !!full]))
         const pending = view.currentRecords().filter(row => full ? full.remaining.has(row.entryId) : row.pending)
         const progress = (processed: number, version = revision) => ({ processed, remaining: pending.length - processed, revision: version })
         if (value?.publications?.some(row => row.id === id)) {
@@ -259,7 +259,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
           })
         }
         const path = 'publication-' + id + '.md'
-        const row = refs.length ? { id, version: revisionOf(text), refs: [...new Set(refs)] } : undefined
+        const row = refs.length ? { id, version: revisionOf(text), refs } : undefined
         if (row) {
           const absolute = join(memoryRoot(directory), path)
           try { writeFileSync(absolute, text, { flag: 'wx', encoding: 'utf8' }) }

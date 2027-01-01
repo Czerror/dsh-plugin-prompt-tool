@@ -15,6 +15,7 @@ import {
 } from './instruction-files.ts'
 import { interpolateStatic } from './interpolate.ts'
 import { machinePaths } from './machine-paths.ts'
+import { localWorkingDirectory, workingDirectory } from './working-directory.ts'
 import { resolveRealWithin } from './path-safety.ts'
 import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConfig } from './shared.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
@@ -33,7 +34,7 @@ interface Coordinator {
   withPreStep<T>(payload: PreStep, run: () => Promise<T>): Promise<T>
 }
 
-type InstructionFiles = Partial<Awaited<ReturnType<typeof collectInstructionFiles>>>
+type InstructionFiles = Awaited<ReturnType<typeof collectInstructionFiles>>
 type Templates = Record<string, unknown>
 
 export const name = 'instruction-hint'
@@ -42,17 +43,17 @@ export const inject: string[] = []
 
 const templateOf = (templates: Templates | undefined, key: string) => typeof templates?.[key] === 'string' ? templates[key] : ''
 
-export function buildInstructionHintText({ root, projectFiles = [], userGlobalFiles = [], userGlobalHome }: InstructionFiles = {}, scope = 'all', templates: Templates = {}) {
+export function buildInstructionHintText({ root, projectFiles, userGlobalFiles, userGlobalHome }: InstructionFiles, scope: string, templates: Templates | undefined, cwd: string) {
   const sections = []
   if (scope !== 'global' && projectFiles.length > 0) {
-    const text = interpolateStatic(templateOf(templates, 'projectTemplate'), { FILES: projectFiles.join(', '), ROOT: root ?? '' }, undefined, 'projectTemplate')
+    const text = interpolateStatic(templateOf(templates, 'projectTemplate'), { FILES: projectFiles.join(', '), ROOT: root }, cwd, 'projectTemplate')
     if (text.trim().length > 0) sections.push(text)
   }
   if (scope !== 'project' && userGlobalFiles.length > 0) {
     const paths = typeof userGlobalHome === 'string' && userGlobalHome.length > 0
       ? userGlobalFiles.map((name) => join(userGlobalHome, name))
       : userGlobalFiles
-    const text = interpolateStatic(templateOf(templates, 'globalTemplate'), { FILES: paths.join(', '), ROOT: root ?? '' }, undefined, 'globalTemplate')
+    const text = interpolateStatic(templateOf(templates, 'globalTemplate'), { FILES: paths.join(', '), ROOT: root }, cwd, 'globalTemplate')
     if (text.trim().length > 0) sections.push(text)
   }
   if (sections.length === 0) return ''
@@ -83,7 +84,7 @@ function readBoundInstructionFile(file: string, cwd: string) {
   }
   let real
   try {
-    real = resolveRealWithin(resolve(cwd, file), [...instructionRoots(cwd), machinePaths(undefined).DSH_HOME], 'instruction file')
+    real = resolveRealWithin(resolve(cwd, file), [...instructionRoots(cwd), machinePaths().DSH_HOME], 'instruction file')
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return ''
     throw error
@@ -106,13 +107,14 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     ? config.params.displayPath.trim()
     : file
 
-  return async ({ ctx, agent, session: target }: Pick<PromptFrame, 'ctx' | 'session'> & { agent?: Agent & { signal?: AbortSignal } }) => {
-    const session = target!
+  return async ({ ctx, agent, session }: Pick<PromptFrame, 'ctx' | 'session'> & { agent?: Agent & { signal?: AbortSignal } }) => {
     if (customText.length > 0) {
       return { text: customText, source: { kind: 'instruction-hint' } }
     }
+    const cwd = localWorkingDirectory(ctx, session)
+    if (cwd === undefined) return null
     if (file.length > 0) {
-      const content = readBoundInstructionFile(file, session.header?.cwd ?? process.cwd())
+      const content = readBoundInstructionFile(file, cwd)
       return content.length > 0
         ? { text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file' } }
         : null
@@ -120,9 +122,8 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     if (templateOf(config.params, 'projectTemplate').trim().length === 0 && templateOf(config.params, 'globalTemplate').trim().length === 0) return null
     const fs = ctx.get('fs')
     if (fs === undefined) return null
-    const cwd = session.header?.cwd ?? process.cwd()
-    const found = await collectInstructionFiles(fs, cwd, agent!.signal)
-    const text = buildInstructionHintText(found, scope, config.params)
+    const found = await collectInstructionFiles(fs, cwd, agent?.signal)
+    const text = buildInstructionHintText(found, scope, config.params, cwd)
     return text.length > 0
       ? { text, source: { kind: 'instruction-hint' } }
       : null
@@ -143,10 +144,10 @@ export function extractInstructionPaths(message: UserMessage) {
   return paths
 }
 
-export function buildInstructionHint(original: UserMessage, paths: readonly string[], templates: Templates, ruleNotice?: RuleNotice): UserMessage {
+export function buildInstructionHint(original: UserMessage, paths: readonly string[], templates: Templates, cwd: string | undefined, ruleNotice?: RuleNotice): UserMessage {
   const template = templateOf(templates, 'messageTemplate')
   if (template.trim().length === 0) return original
-  const text = interpolateStatic(template, { FILES: paths.join(', '), SUFFIX: templateOf(templates, 'suffixTemplate') }, undefined, 'messageTemplate')
+  const text = interpolateStatic(template, { FILES: paths.join(', '), SUFFIX: templateOf(templates, 'suffixTemplate') }, cwd, 'messageTemplate')
   if (text.trim().length === 0) return original
   return {
     id: typeof original?.id === 'string' && original.id !== '' ? original.id : `instruction-hint-${randomUUID()}` as UserMessage['id'],
@@ -159,7 +160,7 @@ export function buildInstructionHint(original: UserMessage, paths: readonly stri
   }
 }
 
-export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean }, templates: Templates, ruleNotice?: RuleNotice) {
+export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean; cwd: string | undefined }, templates: Templates, ruleNotice?: RuleNotice) {
   if (templateOf(templates, 'messageTemplate').trim().length === 0) return messages
   const kept = []
   for (const message of messages) {
@@ -173,7 +174,7 @@ export function instructionHintMessages(messages: UserMessage[], state: { instru
       kept.push(message)
       continue
     }
-    const hint = buildInstructionHint(message, paths, templates, ruleNotice)
+    const hint = buildInstructionHint(message, paths, templates, state.cwd, ruleNotice)
     if (hint === message) { kept.push(message); continue }
     if (state.instructionHinted) continue
     state.instructionHinted = true
@@ -215,7 +216,7 @@ export function apply(ctx: Context, config: unknown, { report }: { report?(state
         const messages = typeof coordinator?.filterInstructions === 'function'
           ? coordinator.filterInstructions(agent, decision.messages, payload)
           : decision.messages
-        const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session) }
+        const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session), cwd: workingDirectory(ctx, agent.session).cwd }
         return { ...decision, messages: instructionHintMessages(messages, hintState, source) }
       } catch (error) {
         warnOnce(`${name}: instruction hint conversion failed, keeping messages: ${String((error as Error)?.message || error)}`)

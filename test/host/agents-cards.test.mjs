@@ -51,12 +51,12 @@ test('detectAgentsFiles：项目根到 cwd 的链，广到窄，展示路径相�
   ])
 })
 
-test('detectAgentsFiles：projects:false 只留可确认的全局文件', () => {
+test('detectAgentsFiles：没有项目目录时只列出全局文件', () => {
   const home = join(work, 'home-global')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'AGENTS.md'), 'GLOBAL RULES\n')
 
-  const cards = detectAgentsFiles({ cwd: work, home, projects: false })
+  const cards = detectAgentsFiles({ home })
   assert.deepEqual(cards.map((card) => [card.scope, card.displayPath]), [['global', '~/.dsh/AGENTS.md']])
 })
 

@@ -100,7 +100,7 @@ await read_data(file)
       trigger: turn-end
 ```
 
-同一模块中每个任务须恰好命中一条同名提示词。默认在主会话用户回合正常结束时检查。定时检查改用 `trigger: interval` 并启用 `plugin.memory-maintenance`，周期取 `intervalMs`（默认 60000 毫秒）。定时维护完成后检查派遣条件。自定义任务只发送提示词和输入模块变量的文本。变量缺失或为空白时跳过。模型回复写入同一模块，设置或变量版本冲突时不覆盖。
+同一模块中每个任务须恰好命中一条同名提示词。默认在主会话用户回合正常结束时检查。定时检查改用 `trigger: interval` 并启用 `plugin.memory-maintenance`，周期取 `intervalMs`（默认 60000 毫秒）。周期到达时检查派遣条件，独立变量任务不等待检索刷新。自定义任务只发送提示词和输入模块变量的文本。变量缺失或为空白时跳过。模型回复写入同一模块，设置或变量版本冲突时不覆盖。
 
 `memory-organize` 专用于整理记录，需启用 `plugin.module-data`。派遣动作不填 `trigger`、`inputVariable` 或 `outputVariable`。手动和自动整理共用该任务的提示词。
 

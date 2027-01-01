@@ -75,13 +75,13 @@ export function poolFromSnapshot(
   previous?: InstructionDraftPool,
 ): InstructionDraftPool {
   const base = previous ?? EMPTY_INSTRUCTION_POOL
-  const contextId = snapshot.context.contextId
+  const contextId = snapshot.contextId
   const drafts = snapshot.files.map((file) => {
     const existing = base.drafts.find((draft) => draft.fileId === file.fileId)
     return existing === undefined ? draftFromSnapshot(file, contextId) : mergeDraft(existing, file, contextId)
   })
   for (const draft of base.drafts) {
-    if (snapshot.files.some((file) => file.fileId === draft.fileId)) continue
+    if (draft.content === draft.savedContent || snapshot.files.some((file) => file.fileId === draft.fileId)) continue
     drafts.push({ ...draft, contextId: null, status: 'missing', saving: false, message: t('instructions.missing') })
   }
   return {

@@ -11,6 +11,7 @@ import { PRE_STEP_COORDINATOR_SERVICE } from '../engine/service-names.ts'
 import { instructionFileIdentityOf, instructionPolicyPath, readInstructionPolicy, resolveInstructionPolicy } from '../host/instructions-policy.ts'
 import { adaptOfficialInstructionIntros, filterOfficialInstructionMessages } from './official-instruction-filter.ts'
 import { ruleFrame, actionMatches } from '../engine/conditions/evaluation.ts'
+import { localWorkingDirectory } from '../engine/working-directory.ts'
 
 const PRE_STEP_COORDINATOR_VERSION = 2
 const WARN_LABEL = 'prompt-tool:pre-step-coordinator'
@@ -165,7 +166,7 @@ export function installPreStepCoordinator(ctx: Context, options: PreStepCoordina
     if (snapshot.error !== undefined) warnOnce(`${WARN_LABEL}: ${snapshot.error}；仅保留当前 Agent 的局部关闭贡献`)
     if (!Object.values(snapshot.policy.files).some(file => file.enabled === false) && Object.keys(localPolicy).length === 0 && localIntro === undefined) return messages
     const session = isRecord(agent) ? agent.session : undefined
-    const cwd = isRecord(session) && typeof session.header?.cwd === 'string' ? session.header.cwd : undefined
+    const cwd = localWorkingDirectory(ctx, session)
     let baseline = messages.findLast(message => isRecord(message) && message.source?.kind === 'agent-instructions' && message.source.baseline === true)
     if (baseline === undefined && isRecord(session) && typeof session.deriveMessages === 'function') {
       try {

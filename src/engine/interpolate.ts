@@ -1,6 +1,9 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { conversationText, historyEvents, messageProjector, viewRestricted } from '../internal/history-view.ts'
 import { isConversationMessage } from './condition-facts.ts'
 import { machinePaths } from './machine-paths.ts'
+import { workingDirectory } from './working-directory.ts'
 import { createHash } from 'node:crypto'
 
 function lastMessageOf(session: unknown, role: 'user' | 'assistant') {
@@ -73,18 +76,11 @@ const DYNAMIC_MACROS: Record<string, (arg?: string, session?: unknown) => string
   pipe: () => '|',
 }
 
-function builtinVariables(session?: unknown): Record<string, string> {
-  return machinePaths(session)
-}
-
-let builtinNames: Set<string> | undefined
-function builtinNameSet() {
-  return (builtinNames ??= new Set(Object.keys(builtinVariables())))
-}
+const builtinNames = new Set(Object.keys(machinePaths()))
 
 export function isReservedInterpolationName(key: unknown) {
   const name = String(key ?? '')
-  return builtinNameSet().has(name) || Object.hasOwn(DYNAMIC_MACROS, name.toLowerCase())
+  return builtinNames.has(name) || Object.hasOwn(DYNAMIC_MACROS, name.toLowerCase())
 }
 
 export function isModuleVariableName(key: unknown): key is string {
@@ -92,8 +88,15 @@ export function isModuleVariableName(key: unknown): key is string {
     && !['__proto__', 'constructor', 'prototype'].includes(key) && !isReservedInterpolationName(key)
 }
 
-export function interpolateVariables(text: string, variables: Readonly<Record<string, unknown>>, session?: unknown, keep?: ReadonlySet<string>, sourceId = '', literalKeys?: ReadonlySet<string>): string {
-  const builtins = builtinVariables(session)
+interface InterpolationOptions {
+  ctx?: Context
+  keep?: ReadonlySet<string>
+  sourceId?: string
+  literalKeys?: ReadonlySet<string>
+}
+
+export function interpolateVariables(text: string, variables: Readonly<Record<string, unknown>>, session?: Agent['session'], { ctx, keep, sourceId = '', literalKeys }: InterpolationOptions = {}): string {
+  let builtins: Record<string, string> | undefined
   const active = new Set<string>()
   let pickCount = 0
   let remainingChars = 1024 * 1024
@@ -104,10 +107,12 @@ export function interpolateVariables(text: string, variables: Readonly<Record<st
       if (active.has(key)) return whole
       let value
       if (Object.hasOwn(variables, key)) value = String(variables[key] ?? '')
-      else if (key.toLowerCase() === 'pick') value = pickRandom(arg, JSON.stringify([session && typeof session === 'object' && 'id' in session ? session.id ?? '' : '', sourceId, pickCount++]))
+      else if (key.toLowerCase() === 'pick') value = pickRandom(arg, JSON.stringify([session?.id ?? '', sourceId, pickCount++]))
       else if (Object.hasOwn(DYNAMIC_MACROS, key.toLowerCase())) value = DYNAMIC_MACROS[key.toLowerCase()]!(arg, session)
-      else if (Object.hasOwn(builtins, key)) value = builtins[key]!
-      else return whole
+      else if (builtinNames.has(key)) {
+        builtins ??= machinePaths(workingDirectory(ctx, session).cwd)
+        value = builtins[key]!
+      } else return whole
       const growth = Math.max(0, value.length - whole.length)
       const nested = value.includes('{{') && !(Object.hasOwn(variables, key) && literalKeys?.has(key))
       if (growth > remainingChars || (nested && (depth >= 32 || remainingExpansions <= 0))) return whole
@@ -125,8 +130,8 @@ export function interpolateVariables(text: string, variables: Readonly<Record<st
   return render(text)
 }
 
-export function interpolateStatic(text: string, variables: Readonly<Record<string, unknown>>, keep?: ReadonlySet<string>, sourceId?: string) {
-  return interpolateVariables(text, variables, undefined, keep, sourceId)
+export function interpolateStatic(text: string, variables: Readonly<Record<string, unknown>>, cwd: string | undefined, sourceId: string) {
+  return interpolateVariables(text, { ...machinePaths(cwd), ...variables }, undefined, { sourceId })
 }
 
 export const RUNTIME_FACTS = new Set([

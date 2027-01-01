@@ -1,9 +1,14 @@
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -14,6 +19,7 @@ import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { apply } from '../../src/engine/tool-config-engine.ts'
+import * as GitBash from '../../src/engine/tool-git-bash.ts'
 
 function tempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'pt-custom-tools-'))
@@ -148,6 +154,36 @@ function mountTools(scope, callback) {
     })
   })
 }
+
+test('文件与 Bash 跟随工作目录，指定目录失败或切至远端后不回退本地目录', async t => {
+  const { root, agent, scope } = await realHarness(t)
+  const original = tempRoot(t), current = tempRoot(t)
+  writeFileSync(join(original, 'marker.js'), '1')
+  writeFileSync(join(current, 'marker.js'), '2')
+  const peer = createRequire(import.meta.resolve('@deepseek-ai/dsh-agent-loop'))
+  const { default: LocalFileSystem } = await import(pathToFileURL(peer.resolve('@deepseek-ai/dsh-fs-local')).href)
+  await root.use(LocalFileSystem)
+  await root.use(LocalSubprocessRuntime)
+  await root.use(SessionStore)
+  await root.use(WorkingDirectory, { defaultDirectory: current })
+  agent.session = await createLiveSession(root, { id: 'moving', meta: { cwd: original } })
+  await mountTools(scope, ctx => {
+    apply(ctx, { tools: [toolOf({ kind: 'fs', action: 'read', path: 'marker.js' })] })
+  })
+  // Node -c checks the file in the child directory without a system Bash dependency.
+  await scope.ctx.use(GitBash, { enabled: true, bashPath: process.execPath, timeoutMs: 5000, maxOutputBytes: 4096 })
+  const run = { agent, signal: new AbortController().signal }
+  const read = () => root.tools.get('probe', agent).execute({}, run)
+  const bash = workdir => root.tools.get('bash', agent).execute({ command: 'marker.js', workdir }, run)
+  assert.equal((await read()).content, '1')
+  agent.session.append('workspace-root/change', { cwd: current })
+  assert.equal((await read()).content, '2')
+  assert.equal((await bash()).cwd, current)
+  assert.equal((await bash(original)).cwd, original)
+  await assert.rejects(bash('missing'), { code: 'ENOENT' })
+  await root.workingDirectory.setHost(agent, { id: 'fixture', cwd: '/fixture/remote' })
+  assert.equal((await read()).ok, false)
+})
 
 test('HTTP执行器在真实请求中保留caller取消，不等待工具超时', async t => {
   const entered = Promise.withResolvers(), server = createServer(req => {
