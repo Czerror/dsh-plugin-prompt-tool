@@ -78,7 +78,7 @@
 
 日常编辑只更新 [具名规则](adr/architecture.md#具名规则文件与恢复)。升级插件不会覆盖已有用户副本。旧格式被拒时，重新导入原始来源或按报错转换旧字段，手工重建人设规则。遇到旧记忆或角色来源标记，先备份并将私有记忆拆入 `memory.md`，不要只删标记就分享。
 
-升级或导入前，删除 `plugin.retrieval` 的 `with.sessions` 和旧配置中的 `moduleConfigs.retrieval.sessions`，空数组也要删除。已安装模块修改 `rules/_settings.yml` 中的 `module`，导入或恢复使用的 `module.yml` 也要同步修改。账本记录和来源引用无需改动。
+升级或导入前，删除 `plugin.retrieval` 的 `with.sessions` 和旧配置中的 `moduleConfigs.retrieval.sessions`，空数组也要删除。若删除后只剩空的 `with:`，请一并删除该行或改为 `with: {}`。已安装模块修改 `rules/_settings.yml` 中的 `module`，导入或恢复使用的 `module.yml` 也要同步修改。账本记录和来源引用无需改动。
 
 **四种运行事件已改名，不再接受 `action` 字段。** 原来明确执行注入或替换的动作，升级前按下表修改 `kind` 并删除 `action`。
 
