@@ -415,7 +415,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
               onClick={renameDisabled || editing ? undefined : () => setNameTarget(module.id)}>
               <IconEditOutlineRegular />
             </Button>
-            {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities') &&
+            {!blocked && module.declares?.some(key => key === 'modules' || key === 'capabilities' || key === 'resourceRefs') &&
               <Button icon data-action-hint="" aria-label={t('capability.edit')} aria-haspopup="dialog" onClick={() => setCapabilityTarget(module.id)}>
                 <IconSettingsOutlineRegular />
               </Button>}
