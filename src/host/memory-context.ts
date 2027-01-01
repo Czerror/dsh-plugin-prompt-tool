@@ -5,7 +5,7 @@ import { assertNoModuleLinks, modulePathExists } from './module-install.ts'
 import { ensureDataDirectory, resolveModuleFilePath } from './module-file-path.ts'
 import { readModuleFile } from './module-files.ts'
 import { redactCredentials as seal } from './redact-credentials.ts'
-import { readMemoryLedgerProjection } from './memory-ledger.ts'
+import { memoryOverview } from './memory-view.ts'
 import { DEFAULT_SELF_BUDGET_BYTES } from '../engine/capabilities/options.ts'
 import { revisionOf, withModuleLock } from './module-write.ts'
 
@@ -70,16 +70,16 @@ export function readMemoryContextSnapshot(moduleDir: string): { content: string;
   return { content, revision: revisionOf(content) }
 }
 
-function selfInputs(moduleDir: string) {
-  const ledger = readMemoryLedgerProjection(moduleDir)
+function selfInputs(moduleDir: string, overview = memoryOverview) {
+  const ledger = overview(moduleDir)
   return { ledger, version: ledger.revision + ':' + ledger.pendingVersion + ':' + ledger.initialized }
 }
 
-function deriveMemoryContext(moduleDir: string, index: MemoryIndexStatus, budgetBytes = DEFAULT_SELF_BUDGET_BYTES) {
+function deriveMemoryContext(moduleDir: string, index: MemoryIndexStatus, budgetBytes = DEFAULT_SELF_BUDGET_BYTES, overview = memoryOverview) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const input = selfInputs(moduleDir)
+    const input = selfInputs(moduleDir, overview)
     const candidate = renderSelfFacts(input, index, budgetBytes)
-    if (selfInputs(moduleDir).version === input.version) return candidate
+    if (selfInputs(moduleDir, overview).version === input.version) return candidate
   }
   throw new Error('记忆上下文来源持续变化，无法形成一致候选')
 }
@@ -100,7 +100,7 @@ function renderSelfFacts({ ledger, version }: ReturnType<typeof selfInputs>, ind
   if (Buffer.byteLength([...lines, remaining(0)].join('\n')) + 1 > budget) throw new Error('记忆上下文超预算，已保留原快照')
   let shown = 0
   for (const item of ledger.items.slice(0, 3)) {
-    const summary = seal(item.entry['概要'])
+    const summary = seal(item.summary)
     const line = `- [${item.status}] ${item.id}：${summary.slice(0, 240)}${summary.length > 240 ? '…（摘要）' : ''}`
     if (Buffer.byteLength([...lines, line, remaining(shown + 1)].join('\n')) + 1 > budget) break
     lines.push(line); shown += 1
@@ -109,15 +109,15 @@ function renderSelfFacts({ ledger, version }: ReturnType<typeof selfInputs>, ind
   return { content: lines.join('\n') + '\n', version }
 }
 
-export function refreshMemoryContext(moduleDir: string, index: MemoryIndexStatus, options: { expectedRevision: string | null; signal?: AbortSignal; budgetBytes?: number }) {
+export function refreshMemoryContext(moduleDir: string, index: MemoryIndexStatus, options: { expectedRevision: string | null; signal?: AbortSignal; budgetBytes?: number; overview?: typeof memoryOverview }) {
   options.signal?.throwIfAborted()
-  const candidate = deriveMemoryContext(moduleDir, index, options.budgetBytes)
+  const candidate = deriveMemoryContext(moduleDir, index, options.budgetBytes, options.overview)
   const content = candidate.content
   return withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
     options.signal?.throwIfAborted()
     if (readMemoryContextSnapshot(moduleDir).revision !== options.expectedRevision) throw new Error('记忆上下文快照版本冲突')
     const assertCurrent = () => {
-      const current = selfInputs(moduleDir)
+      const current = selfInputs(moduleDir, options.overview)
       if (current.version !== candidate.version) throw new Error('记忆上下文来源版本冲突')
     }
     assertCurrent()

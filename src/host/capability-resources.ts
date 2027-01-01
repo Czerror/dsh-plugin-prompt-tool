@@ -30,7 +30,7 @@ export function isPrivateModulePath(path: string): boolean {
 
 export function assertWritableModulePath(path: string): void {
   assertResourceParent(path)
-  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.moduleMemory} 追加，不能使用通用文件接口`)
+  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.dataWrite} 追加，不能使用通用文件接口`)
   if (isPrivateModulePath(path)) throw new Error('记忆私有数据由宿主管理，不能使用通用文件接口写入')
 }
 

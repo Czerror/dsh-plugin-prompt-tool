@@ -29,8 +29,8 @@ export function memoryKnowledgeRoutes(runtime: Pick<BridgeRuntime, 'deps'>) {
           if (runtime.deps.moduleDirectory?.(moduleId) !== dir || runtime.deps.knowledge?.() !== owner) {
             throw new Error('模块或记忆服务已变化，请刷新')
           }
-          if (!readModuleFacts(dir).effectiveModules?.includes('module-memory')) {
-            throw new ModuleWriteError('当前模块未启用模块记忆', 403, 'memory-knowledge-failed')
+          if (!readModuleFacts(dir).effectiveModules?.includes('module-data')) {
+            throw new ModuleWriteError('当前模块未启用模块数据读写', 403, 'memory-knowledge-failed')
           }
           return owner.settings(dir)
         }

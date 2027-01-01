@@ -363,7 +363,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const rules = draft?.loaded ? draft.entries.filter(entry => !entry.deleted) : undefined
     const name = module.name || module.id
     const enabled = module.enabled === true
-    const memory = module.facts?.effectiveModules?.includes('module-memory')
+    const memory = module.facts?.effectiveModules?.includes('module-data')
     const current = props.scope === `module:${module.id}`
     const blocked = isBlocked(module)
     const renameDisabled = !canRename(module)

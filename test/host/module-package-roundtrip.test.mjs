@@ -574,7 +574,7 @@ test('整目录安装在预览或暂存后发现根定义变化时保留新内�
 
 test('复制模块保留账本收口与未结事项，副本独立引用和追加', async () => {
   const { readMemoryLedgerProjection, appendMemoryLedger, closeMemoryLedger } = await import('../../src/host/memory-ledger.ts')
-  const id = 'ledger-copy-source', dir = fixture(id, source(id, { modules: ['module-memory'] }))
+  const id = 'ledger-copy-source', dir = fixture(id, source(id, { modules: ['module-data'] }))
   restoreModuleRules(dir)
   const caller = { sessionId: 'owner' }
   const close = (directory, targetId) => closeMemoryLedger(directory, { targetId, outcome: 'completed', reason: 'done' }, caller)

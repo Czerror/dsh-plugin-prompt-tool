@@ -12,6 +12,7 @@ export function createMemoryReminder(readProjection: (moduleId: string, agent: R
     try {
       const projection = readProjection(moduleId, agent), count = projection.open + projection.pendingReview
       if (!Number.isSafeInteger(count) || count < 0 || !projection.pendingVersion) return undefined
+      if (!count) return { count, pendingVersion: projection.pendingVersion, epoch: -1, due: false }
       let epoch = -1
       let confirmed: { pendingVersion: string; epoch: number } | undefined
       const events = session.snapshotEvents()
@@ -34,8 +35,7 @@ export function createMemoryReminder(readProjection: (moduleId: string, agent: R
         if (typeof mark === 'object' && mark !== null && 'pendingVersion' in mark && 'epoch' in mark
           && typeof mark.pendingVersion === 'string' && typeof mark.epoch === 'number' && Number.isSafeInteger(mark.epoch)) confirmed = { pendingVersion: mark.pendingVersion, epoch: mark.epoch }
       }
-      return { count, pendingVersion: projection.pendingVersion, epoch, due: count > 0
-        && (confirmed?.pendingVersion !== projection.pendingVersion || confirmed.epoch !== epoch) }
+      return { count, pendingVersion: projection.pendingVersion, epoch, due: confirmed?.pendingVersion !== projection.pendingVersion || confirmed.epoch !== epoch }
     } catch { return undefined }
   } }
 }

@@ -49,6 +49,8 @@ const RULE_BASELINES: Record<string, readonly string[]> = {
   'soul-ledger': ['9025aee6be979ae7579f1cd665b304f17b9eb5370fb71da3a8f0a7557a0300a1'],
   'soul-organize-prompt': ['7bfbaa1032085c2ccccfe90e170f4cb0acd5d32751da3fd2dc16e926fc2878f0'],
   'soul-auto-organize': ['e7c78e4737a879b52fc0f10bdea4d601a342a053e35b528cc489bcdc017dae7f'],
+  'soul-plan': ['8b1907b55879fb608f65af04f188e0d851b2a59847e3028ffe8fa8083646848a'],
+  'soul-scaffold': ['5e138e43da07205228a100efc96abddd689e5c992c1305836b0d91bdea4c3fb6'],
   'soul-ledger-open': [
     '19bc5e0c80643ddca94327d14403f7d1b2d1d9a07b3ab1b8aa68d6886f2768f8',
     '5b3bee71000cc9307deb1fea0ef8c648f7c60a7f940772b4ef8a3f8389bf5d76',

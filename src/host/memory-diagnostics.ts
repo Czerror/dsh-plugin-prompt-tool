@@ -1,7 +1,7 @@
 import { modulePathExists } from './module-install.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
 import { runModuleManifest } from './module-manifest.ts'
-import { readMemoryLedgerProjection } from './memory-ledger.ts'
+import { memoryOverview } from './memory-view.ts'
 
 interface MemoryObservation { state: string; observedAt?: string; last?: unknown }
 interface MemoryDiagnosticObservations {
@@ -17,10 +17,10 @@ const indexActions: Record<string, string> = {
   unbuilt: '当前会话尚未刷新索引，可先用 search_sources 按需检索，再用 open_reference 核对原文',
   stale: '索引已过期，请核对维护状态，在会话空闲后用 check 复查',
   refreshing: '等待索引刷新完成后用 check 复查',
-  failed: '查看会话面板中的维护失败原因，核对检索来源及读取权限',
+  failed: '查看会话面板中的维护失败原因，核对检索来源和最近的错误',
 }
 
-export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDiagnosticObservations = {}) {
+export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDiagnosticObservations = {}, overview = memoryOverview) {
   const observedAt = new Date().toISOString(), checks: MemoryDiagnosticCheck[] = []
   const read = (name: string, action: () => Omit<MemoryDiagnosticCheck, 'name' | 'observedAt'>): void => {
     try { checks.push({ name, observedAt, ...action() }) }
@@ -38,7 +38,7 @@ export function readMemoryDiagnostics(moduleDir: string, observations: MemoryDia
     return { state: 'incomplete', reason: failed?.error ? `文件检查：${failed.error}` : '装配文件尚未齐备', nextAction: '通过正式初始化入口预览缺失项' }
   })
   read('ledger', () => {
-    const ledger = readMemoryLedgerProjection(moduleDir)
+    const ledger = overview(moduleDir)
     if (!ledger.initialized) return { state: 'pending-initialization', reason: '历史分界尚未初始化', nextAction: '显式初始化或通过正式账本写入口建立历史分界' }
     return ledger.pendingReview ? { state: 'pending-review', reason: `有${ledger.pendingReview}项历史记录待核对`, nextAction: '逐项核对历史条目并关闭已处理的事项' } : { state: 'ready' }
   })

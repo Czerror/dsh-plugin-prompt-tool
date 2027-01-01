@@ -361,9 +361,10 @@ test('契约：moduleName 主语安全与 rules 非正文紧凑保存的写前�
   assert.equal(readFileSync(settingsFile, 'utf8'), 'module: [')
 })
 
-test('模块记忆：无会话时独立启用和暂停，重启与重新启用模块均保留暂停', async t => {
+test('模块记忆：无会话时独立启用和暂停，覆盖安装、重启与重新启用均保留记录和暂停', async t => {
   const { Context } = await import('@deepseek-ai/cordis')
   const { openMemoryKnowledge } = await import('../../src/host/memory-knowledge.ts')
+  const { appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   const { userModulesDir } = await import('../../src/host/module-dirs.ts')
   const { enabledModuleIds } = await import('../../src/host/config-store.ts')
   const ctx = new Context()
@@ -376,7 +377,7 @@ test('模块记忆：无会话时独立启用和暂停，重启与重新启用�
   t.after(() => owner.dispose())
   const id = 'memory-fixture', dir = join(userModulesDir(), id)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: memory-fixture\ncapabilities:\n  - use: plugin.module-memory\nrules: []\n')
+  writeFileSync(join(dir, 'module.yml'), 'id: memory-fixture\ncapabilities:\n  - use: plugin.module-data\nrules: []\n')
   restoreModuleRules(dir)
   const handlers = register({ knowledge: () => owner, moduleDirectory: subject => subject === id ? dir : '' })
   const handle = handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.memoryKnowledge)
@@ -392,6 +393,10 @@ test('模块记忆：无会话时独立启用和暂停，重启与重新启用�
     return JSON.parse(res.body)
   }
   const isEnabled = () => enabledModuleIds(userModulesDir()).includes(id)
+  const signal = new AbortController().signal
+  const append = text => owner.record(dir, 'writer', text, origin =>
+    appendMemoryLedger(dir, { type: 'note', text }, { sessionId: 'writer', origin }), signal)
+  await append('before')
   const initial = await request({ action: 'status' })
   assert.equal(initial.ok, true, initial.message)
   assert.deepEqual(initial.value, { revision: initial.value.revision, enabled: true })
@@ -404,6 +409,18 @@ test('模块记忆：无会话时独立启用和暂停，重启与重新启用�
   assert.equal(paused.ok, true, paused.message)
   assert.equal(paused.value.enabled, false)
   assert.equal(isEnabled(), false)
+  const files = [{ path: 'module.yml', content: readFileSync(join(dir, 'module.yml'), 'utf8') }]
+  const overwrite = async params => {
+    const res = fakeRes()
+    await handlers.get(SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.importModulePackage)(
+      fakeReq({ body: { targetId: id, files, overwrite: true, targetName: 'updated', ...params } }), res)
+    assert.equal(res.status, 200, res.body)
+    return JSON.parse(res.body).value
+  }
+  const preview = await overwrite({ preview: true })
+  await overwrite({ expectedPreviewRevision: preview.previewRevision, expectedSourceDigest: preview.sourceDigest })
+  assert.deepEqual(owner.records(dir).map(row => row.operation), ['before'])
+  await assert.rejects(append('paused'))
   const attempts = await Promise.all([toggle(true), toggle(true)])
   assert.ok(attempts.every(result => result.ok), '重复启用幂等')
   assert.equal(isEnabled(), true)
@@ -417,7 +434,17 @@ test('模块记忆：无会话时独立启用和暂停，重启与重新启用�
   assert.equal((await request({ action: 'enable', expectedRevision: initial.value.revision })).ok, false)
   const resumed = await request({ action: 'enable', expectedRevision: afterRestart.value.revision })
   assert.equal(resumed.value.enabled, true)
+  await append('after')
+  assert.deepEqual(owner.records(dir).map(row => row.operation), ['before', 'after'])
   assert.equal(isEnabled(), true)
+  await toggle(false)
+  const { removeUserModule } = await import('../../src/host/module-capabilities.ts')
+  assert.equal(removeUserModule(id).ok, true)
+  const fresh = await overwrite({ preview: true })
+  await overwrite({ expectedPreviewRevision: fresh.previewRevision, expectedSourceDigest: fresh.sourceDigest })
+  assert.equal(owner.status(dir).state, 'unbound')
+  await append('new')
+  assert.deepEqual(owner.records(dir).map(row => row.operation), ['new'])
 })
 
 test('契约：全部桥路径拒绝非 loopback，无一条绕过事务', async () => {

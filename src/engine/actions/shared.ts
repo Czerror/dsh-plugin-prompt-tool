@@ -1,4 +1,4 @@
-import { canonicalToolName } from '../../shared/capabilities/catalog.ts'
+import { normalizeDataTools } from '../../shared/capabilities/catalog.ts'
 import type { Context, Events } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
@@ -61,7 +61,7 @@ export const labelOf = (action: Action) => (typeof action?.id === 'string' && ac
 export function createMask(source: Action, label: string, plugin: string, allowExtra?: ReadonlySet<string>) {
   function toolNames(field: 'allow' | 'deny') {
     const names = NAME_LIST.parse(source?.[field], plugin, `${label}.${field}`)
-    return names && new Set(Array.from(names, canonicalToolName))
+    return normalizeDataTools(names, field)
   }
   const allow = toolNames('allow')
   const deny = toolNames('deny')

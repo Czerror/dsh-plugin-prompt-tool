@@ -52,6 +52,7 @@ function failureReason(stage: keyof typeof FAILURE_REASONS, message: string): st
 }
 
 export function createMemoryMaintenanceProvider(ctx: Context, options: {
+  overview?: typeof import('../host/memory-view.ts').memoryOverview
   refreshRetrieval: (agent: Agent, moduleId: string, signal: AbortSignal) => Promise<MemoryIndexStatus>
 }) {
   const states = new Map<string, State>()
@@ -173,7 +174,7 @@ export function createMemoryMaintenanceProvider(ctx: Context, options: {
             // 同模块的其他会话可能已完成维护。只接续本组发布的版本，外部改动仍触发冲突。
             const expectedRevision = group.publishedRevision && group.publishedRevision !== previous ? group.publishedRevision : revision
             group.publishedRevision = refreshMemoryContext(owner.sourceModuleDir, index, {
-              expectedRevision, signal: cycle.signal, budgetBytes: owner.config.budgetBytes,
+              expectedRevision, overview: options.overview, signal: cycle.signal, budgetBytes: owner.config.budgetBytes,
             }).revision
             owner.state = 'ready'
           })

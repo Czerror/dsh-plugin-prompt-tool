@@ -1,8 +1,9 @@
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { revisionOf } from './module-write.ts'
-import { assertModuleSnapshotSource, assertNoModuleLinks } from './module-install.ts'
+import { assertModuleSnapshotSource, assertNoModuleLinks, modulePathExists } from './module-install.ts'
+import { isPrivateModulePath } from './capability-resources.ts'
 import { ensureDataDirectory } from './module-file-path.ts'
 import { packageModulesDir } from './module-dirs.ts'
 import { readNamedModuleMeta } from './module-slices.ts'
@@ -40,9 +41,24 @@ export function identity(path: string, verified?: Set<string>): string {
 export const moduleStamp = (directory: string) => {
   return revisionOf(JSON.stringify([identity(directory), readNamedModuleMeta(directory).revision]))
 }
-export const assertRoot = (directory: string, current: Binding) => {
+export function bindingForRoot(directory: string, current: Binding): Binding | undefined {
   assertModuleSnapshotSource(dirname(directory), basename(directory))
   const verified = new Set<string>()
-  if (identity(directory, verified) !== current.moduleIdentity) throw new Error('模块身份已变化，请刷新')
+  if (identity(directory, verified) !== current.moduleIdentity) {
+    // 删除后用同一 ID 创建的空模块没有旧实例的记忆、暂停或学习状态。
+    const data = join(directory, 'data')
+    assertNoModuleLinks(data)
+    if (!modulePathExists(data)) return
+    const privateFiles = readdirSync(data).filter(name => isPrivateModulePath('data/' + name))
+    if (!privateFiles.length) return
+    // 首次追加未通过校验时可能只留下空目录。
+    if (privateFiles.length === 1 && privateFiles[0] === '.memory') {
+      const root = join(data, '.memory')
+      assertNoModuleLinks(root)
+      if (!readdirSync(root).length) return
+    }
+    throw new Error('模块身份已变化，请刷新')
+  }
   if (identity(memoryRoot(directory), verified) !== current.identity) throw new Error('共享记忆目录身份已变化')
+  return current
 }

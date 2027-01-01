@@ -1,4 +1,4 @@
-import { byLegacy, canonicalToolName, capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
+import { byLegacy, canonicalCapabilityId, isLegacyDataTool, capabilityDefinition, parseCapabilities, type CapabilityDeclaration } from '../shared/capabilities/catalog.ts'
 import { enabledRowIds, MODULE_TOOL_CAPABILITIES, OFFICIAL_RECIPE_ROWS, type ModuleFacts } from '../shared/capabilities/module-configuration.ts'
 import { LEGACY_PARAMETER_NAMES } from '../shared/capabilities/setting-definitions.ts'
 import { modelRequestRules } from './prompt-configs.ts'
@@ -63,14 +63,15 @@ export function legacyToolRows(source: Record<string, unknown>, tools: unknown[]
   if (source.capabilities !== undefined || !tools.length) return
   if (!Array.isArray(source.modules)) throw new Error('当前预设缺少 modules 数组，不能自动装配工具模块')
   const rows = new Set([...source.modules, 'tool-config-engine'])
+  const declared = new Set(source.modules.map(canonicalCapabilityId))
   for (const tool of tools) {
     if (!tool || typeof tool !== 'object' || !('execute' in tool)) continue
     if ('enabled' in tool && tool.enabled === false) continue
     const action = tool.execute
     if (!action || typeof action !== 'object' || !('kind' in action) || action.kind !== 'delegate') continue
     if (!('tool' in action) || typeof action.tool !== 'string') continue
-    const id = MODULE_TOOL_CAPABILITIES[canonicalToolName(action.tool)]
-    if (typeof id === 'string') rows.add(id)
+    const id = isLegacyDataTool(action.tool) ? 'module-data' : MODULE_TOOL_CAPABILITIES[action.tool]
+    if (typeof id === 'string' && !declared.has(id)) rows.add(id)
   }
   return [...rows]
 }

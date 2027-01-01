@@ -22,7 +22,7 @@ import { buildParamOverrides, paramSnapshot, readParamOverridesPatch } from '../
 import { modelRequestRules } from '../../src/host/prompt-configs.ts'
 import { prepareCapabilities, selectCapabilities } from '../../src/runtime/capabilities/prepare-providers.ts'
 import { appendMemoryLedger, readMemoryLedger } from '../../src/host/memory-ledger.ts'
-import { registerMemoryLedgerTools } from '../../src/runtime/memory-ledger-tools.ts'
+import { registerDataTools } from '../../src/runtime/module-data-tools.ts'
 import { resolveModuleToolTarget } from '../../src/runtime/module-tool-target.ts'
 import { idlePublication, fakeReq, fakeRes, isolatedHome, makeHostContext, tempDir } from '../fixtures/host-harness.mjs'
 
@@ -47,11 +47,11 @@ test('账本按模块分类和结构化数据分页，修订、失效与收口�
   const modules = tempDir('pt-ledger-'), dir = join(modules, 'alice')
   mkdirSync(dir)
   Object.assign(agent, { ctx, id: 'user', session: { id: 'session-a', header: {}, snapshotEvents: () => [], append: () => ({}) } })
-  registerMemoryLedgerTools(ctx, { target: (exec, id) => resolveModuleToolTarget(exec, modules, () => ['alice'], id) })
-  await t.waitFor(() => assert.ok(root.tools.get('module_memory', agent)))
+  registerDataTools(ctx, { target: (exec, id) => resolveModuleToolTarget(exec, modules, () => ['alice'], id) })
+  await t.waitFor(() => assert.ok(root.tools.get('read_data', agent)))
   let n = 0
   const call = async args => (await root.tools.execute({ agent, signal: new AbortController().signal, calls: [{
-    type: 'tool-call', id: 'ledger-' + ++n, name: 'module_memory', arguments: JSON.stringify({ moduleId: 'alice', ...args }),
+    type: 'tool-call', id: 'ledger-' + ++n, name: ['append', 'close'].includes(args.action) ? 'write_data' : 'read_data', arguments: JSON.stringify({ moduleId: 'alice', ...args }),
   }] })).results[0].result
   const ok = async args => {
     const result = await call(args)

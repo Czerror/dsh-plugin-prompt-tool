@@ -6,7 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionStateHandle } from '@deepseek-ai/dsh-session-data'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { MemoryStateObservation } from './manage-memory.ts'
+import type { MemoryStateObservation } from './record-operations.ts'
 import type { ModuleToolHost } from './module-tool-target.ts'
 import { assertModuleSnapshotSource } from '../host/module-install.ts'
 import { readModuleFacts } from '../host/module-params.ts'
@@ -14,7 +14,7 @@ import { deriveMemoryContextParts, renderMemoryContext, validateSelfBudget } fro
 import { eventMessage } from '../engine/delivery.ts'
 import { pluginMessage } from '../engine/layers.ts'
 import { readModuleFile } from '../host/module-files.ts'
-import { readMemoryLedgerProjection } from '../host/memory-ledger.ts'
+import { memoryOverview } from '../host/memory-view.ts'
 import { readMemoryDiagnostics } from '../host/memory-diagnostics.ts'
 import { readSoulUpgradePreview } from '../host/soul-upgrade.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
@@ -140,8 +140,11 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent)?.latestUserSeq)
+  const overview = (dir: string) => knowledge?.()?.overview(dir) ?? memoryOverview(dir)
   const maintenance = createMemoryMaintenanceProvider(ctx, {
-    refreshRetrieval: (agent, id, signal) => retrieval.refresh(agent, id, signal),
+    overview,
+    refreshRetrieval: async (agent, id, signal) => retrieval.status(agent, id).state === 'disabled'
+      ? { state: 'disabled' } : retrieval.refresh(agent, id, signal),
   })
   ctx.inject([SESSION_ACTIVITIES_SERVICE], scope => {
     const activities = scope.get(SESSION_ACTIVITIES_SERVICE) as SessionActivitiesService
@@ -182,7 +185,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       },
     }))
   })
-  const reminder = createMemoryReminder((id, agent) => readMemoryLedgerProjection(source(id, agent as Agent)))
+  const reminder = createMemoryReminder((id, agent) => overview(source(id, agent as Agent)))
   const pressure = (dir: string, agent: Agent): MemoryPressure | { state: 'disabled' } | { state: 'unknown'; reason: string } => {
     try {
       const thresholds = readModuleFacts(dir).effectiveConfigs?.['memory-maintenance']?.pressureThresholds
@@ -192,7 +195,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   ctx.provide(toolServiceName('retrieval'), retrieval)
   ctx.provide(MEMORY_MAINTENANCE_SERVICE, maintenance)
   const status = (id: string, agent: Agent) => {
-    const dir = source(id, agent), ledger = readMemoryLedgerProjection(dir)
+    const dir = source(id, agent), ledger = overview(dir)
     return { clock: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       sessionId: agent.session.id, activityAt: activityOf(agent),
       ledger: { total: ledger.total, open: ledger.open, pendingReview: ledger.pendingReview, initialized: ledger.initialized, pendingVersion: ledger.pendingVersion },
@@ -212,9 +215,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     if (key === 'session.audience') return (agent.session.header.delegationDepth ?? 0) > 0 ? 'subagent' : 'main'
     if (key === 'clock.iso') return new Date().toISOString()
     if (key === 'clock.timeZone') return Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (key.startsWith('soul.')) key = 'memory.' + key.slice(5)
     if (key === 'memory.learning') return activeLearning(dir, agent).map(row => row.text).join('\n')
     if (key === 'memory.open' || key === 'memory.pendingReview' || key === 'memory.total') {
-      const ledger = readMemoryLedgerProjection(dir)
+      const ledger = overview(dir)
       return String(key === 'memory.open' ? ledger.open : key === 'memory.pendingReview' ? ledger.pendingReview : ledger.total)
     }
     if (key === 'index.state' || key === 'index.observedAt') {
@@ -347,7 +351,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         if (!dispatch) continue
         try {
           const dir = source(id, agent)
-          if (!knowledge?.()?.continuityEnabled(dir) || readModuleFacts(dir).effectiveConfigs?.['memory-maintenance']?.enabled !== true) continue
+          if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
           void assisted.request(id, agent, {
             messageId: turn.messageId, signal: AbortSignal.any([idleTurn, dispatch.signal]), inputTarget: dispatch.inputTarget,
           }).catch(error => ctx.logger?.warn?.('记忆整理失败：' + String(error)))
@@ -381,7 +385,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     const agent = exec.agent, dir = source(id, agent), key = keyOf(id, agent)
     const diagnostics = readMemoryDiagnostics(dir, { index: retrieval.status(agent, id),
       contextRenderedAt: rendered.get(key)?.at, contextDeliveredAt: delivered.get(key),
-      maintenance: maintenance.status(id, agent), recovery: recoveryObservationOf(agent) })
+      maintenance: maintenance.status(id, agent), recovery: recoveryObservationOf(agent) }, overview)
     const sessionId = agent.session.id
     const upgrade = includeUpgrade ? readSoulUpgradePreview(dir) : { status: 'not-applicable' as const }
     if (source(id, agent, exec.signal) !== dir || agent.session.id !== sessionId) throw new Error('记忆诊断来源或会话已变化')

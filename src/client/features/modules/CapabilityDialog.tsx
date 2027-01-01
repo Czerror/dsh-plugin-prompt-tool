@@ -178,9 +178,9 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   const multipleAgents = snapshot?.status.some(entry => entry.agentId !== snapshot.status[0]?.agentId)
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
-  const memory = (row: CapabilityDeclaration) => capabilityDefinition(row.use).use === 'plugin.module-memory' && row.mode !== 'disable'
+  const memory = (row: CapabilityDeclaration) => capabilityDefinition(row.use).use === 'plugin.module-data' && row.mode !== 'disable'
   const memoryIndex = rows.findIndex(memory)
-  const legacyMemory = snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === 'module-memory')
+  const legacyMemory = snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === 'module-data')
   const knowledge = editable && snapshot && (legacyMemory || (memoryIndex >= 0 && snapshot.capabilities.some(memory)))
     ? <MemoryKnowledge key={moduleId} moduleId={moduleId} t={t} disabled={busy} />
     : null

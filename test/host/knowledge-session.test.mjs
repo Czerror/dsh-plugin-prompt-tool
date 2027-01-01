@@ -82,7 +82,7 @@ test('旧模块仅保留未撤回记录，复制不能恢复撤回内容，新�
   const { definition } = await import('../../src/host/memory-storage.ts')
   const { appendMemoryLedger } = await import('../../src/host/memory-ledger.ts')
   const sessionId = current.id
-  const write = origin => appendMemoryLedger(dir, { type: 'fact', text: origin.operation }, { sessionId, origin })
+  const write = origin => appendMemoryLedger(dir, { type: 'fact', text: origin.operation, pending: true }, { sessionId, origin })
   await owner.manage(dir, { moduleId: 'alice', action: 'disable', expectedRevision: owner.status(dir).revision }, '', signal)
   await owner.dispose()
   const domain = await root.storageDomain.open(definition), table = domain.table('memories')
@@ -98,12 +98,15 @@ test('旧模块仅保留未撤回记录，复制不能恢复撤回内容，新�
   t.after(() => reopened.dispose())
   const operations = directory => reopened.records(directory).map(row => row.operation)
   assert.deepEqual(operations(dir), ['kept'])
+  assert.equal(reopened.overview(dir).open, 1)
+  assert.deepEqual(reopened.overview(dir).items.map(item => item.summary), ['kept'])
   await reopened.manage(dir, { moduleId: 'alice', action: 'enable', expectedRevision: reopened.status(dir).revision }, '', signal)
   await reopened.record(dir, sessionId, 'new', write, signal)
   assert.deepEqual(operations(dir), ['kept', 'new'])
   const copy = dir + '-copy'
   cpSync(dir, copy, { recursive: true })
   assert.deepEqual(operations(copy), ['new'])
+  assert.deepEqual(reopened.overview(copy).items.map(item => item.summary), ['new'])
 })
 
 test('排队时的新用户消息不改变委派写账的出处', async t => {

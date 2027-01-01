@@ -97,7 +97,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const root = new Context(), home = mkdtempSync(join(tmpdir(), 'module-record-'))
   const dir = join(home, 'modules', 'alice')
   mkdirSync(join(dir, 'data'), { recursive: true })
-  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: [module-memory, module-variable-tools]\nrules: []\n')
+  writeFileSync(join(dir, 'module.yml'), 'id: alice\nmodules: [module-data]\nrules: []\n')
   const { commitModuleDefinition, loadModuleDefinition, restoreModuleRules } = await import('../../src/host/module-slices.ts')
   restoreModuleRules(dir)
   const storage = await import('@deepseek-ai/dsh-storage')
@@ -108,9 +108,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const { installMemoryRuntime } = await import('../../src/runtime/memory-runtime.ts')
   const { registerTuiCommand } = await import('../../src/runtime/tui.ts')
   const Commands = await peer('@deepseek-ai/dsh-commands')
-  const { registerMemoryLedgerTools } = await import('../../src/runtime/memory-ledger-tools.ts')
-  const { registerManageMemoryTool } = await import('../../src/runtime/manage-memory.ts')
-  const { registerModuleFileTools } = await import('../../src/runtime/module-file-tools.ts')
+  const { registerDataTools } = await import('../../src/runtime/module-data-tools.ts')
   const { readMemoryLedgerProjection } = await import('../../src/host/memory-ledger.ts')
   await root.use(Sessions)
   await root.use(Persistence, { root: join(home, 'sessions'), compression: 'none' })
@@ -217,18 +215,14 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const modulesOf = id => root.agents.get(id) ? ['alice'] : []
   installRuleActivities(root, host.root, activities, modulesOf, () => variables)
   const observation = installMemoryRuntime(root, host, modulesOf, () => variables, () => owner)
-  registerMemoryLedgerTools(root, host, () => owner)
-  registerModuleFileTools(root, host)
-  registerManageMemoryTool(root, host, observation, () => owner)
-  const { registerManageVariablesTool } = await import('../../src/runtime/manage-variables.ts')
-  registerManageVariablesTool(root, host, () => variables)
+  registerDataTools(root, host, observation, () => variables, () => owner)
   await root.use({ name: 'command-cas-test', inject: ['commands'], apply: scope => {
     registerTuiCommand(scope, () => [], () => ({ available: true, providers: ['fixture'] }), async () => ({}), id => id === 'alice' ? dir : '', undefined, undefined, () => owner)
   } })
   await new Promise(resolve => setImmediate(resolve))
   const signal = new AbortController().signal
   let lookupId = 0
-  const runLookup = async (args, name = 'module_memory', from = agent, id = 'lookup-' + ++lookupId) => {
+  const runLookup = async (args, name = 'read_data', from = agent, id = 'lookup-' + ++lookupId) => {
     const call = { type: 'tool-call', id, name, arguments: JSON.stringify({ moduleId: 'alice', ...args }) }
     return (await root.tools.execute({ agent: from, signal, calls: [call] })).results[0].result
   }
@@ -272,7 +266,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   agent.session.append('user/message', { id: 'injected-context', role: 'user', source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'DERIVED CONTEXT MARKER' }] }, { surfaceOp: 'append' })
   agent.session.append('tool/call', { callId: 'external-fact', name: 'fixture_external', arguments: '{}' })
   const external = agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'external-fact', content: [{ type: 'text', text: 'EXTERNAL OBSERVATION MARKER' }], isError: false }) }, { surfaceOp: 'append' })
-  agent.session.append('tool/call', { callId: 'derived-state', name: 'manage_memory', arguments: JSON.stringify({ action: 'learn' }) })
+  agent.session.append('tool/call', { callId: 'derived-state', name: 'write_data', arguments: JSON.stringify({ action: 'learn' }) })
   agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'derived-state', content: [{ type: 'text', text: 'DERIVED LEARNING MARKER' }], isError: false }) }, { surfaceOp: 'append' })
   agent.session.append('tool/call', { callId: 'legacy-recall', name: 'module_search', arguments: '{}' })
   agent.session.append('tool/result', { message: createToolResultMessage({ callId: 'legacy-recall', content: [{ type: 'text', text: 'LEGACY RECALL MARKER' }], isError: false }) }, { surfaceOp: 'append' })
@@ -309,12 +303,13 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   handles.push(fresh)
   fresh.agent.send(createUserMessage({ content: [{ type: 'text', text: 'new cross-project material' }], source: { kind: 'user' } }), 'next-turn', true)
   await fresh.agent.whenIdle()
-  const call = (id = 'stable-operation') => runLookup({ action: 'append', type: 'fact', text: 'project decision' }, 'module_memory', agent, id)
+  const call = (id = 'stable-operation') => runLookup({ action: 'append', type: 'fact', text: 'project decision' }, 'write_data', agent, id)
   const unmountFresh = retrieval.mount(fresh.agent.ctx, { paths: [], sessions: [] }, { agent: fresh.agent, sourceModuleId: 'alice', sourceModuleDir: dir })
   try {
     assert.deepEqual((await runLookup({ query: 'EXTERNAL OBSERVATION MARKER' }, 'search_sources', fresh.agent)).value.hits, [])
     assert.equal((await runLookup({ reference: externalHits[0].reference }, 'open_reference', fresh.agent)).isError, true, '临时检索引用不能跨会话打开')
   } finally { unmountFresh() }
+  assert.equal((await runLookup({ action: 'append', type: 'fact', text: 'unexpected' }, 'read_data')).isError, true)
   failDerived = true
   const firstWrite = await call()
   assert.equal(firstWrite.value.persisted, true)
@@ -353,7 +348,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     { action: 'consolidate' }, { action: 'consolidate', refs: Array(201).fill(first.value.reference.entryId) },
     { action: 'learn', layer: 'experience', ref: first.value.reference.entryId, assessment: { counterRefs: 1 } },
   ]) {
-    const rejected = await runLookup({ ...invalid, text: '非法引用', expectedRevision: owner.status(dir).learningRevision }, 'manage_memory')
+    const rejected = await runLookup({ ...invalid, text: '非法引用', expectedRevision: owner.status(dir).learningRevision }, 'write_data')
     assert.equal(rejected.isError, true)
     assert.doesNotMatch(rejected.error.message, /not iterable/)
   }
@@ -371,7 +366,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const original = await lookup({ reference: detail.reference }, 'open_reference')
   assert.match(original.content, /keep this project decision/)
   assert.deepEqual([...openedSessions], [agent.session.id], '只核实原记录的来源会话')
-  const propose = args => runLookup({ action: 'learn', expectedRevision: owner.status(dir).learningRevision, ...args }, 'manage_memory')
+  const propose = args => runLookup({ action: 'learn', expectedRevision: owner.status(dir).learningRevision, ...args }, 'write_data')
   const learn = async args => {
     const result = await propose(args)
     assert.equal(result.isError, false, JSON.stringify(result))
@@ -381,7 +376,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(learned.state, 'candidate')
   assert.equal(owner.learning(dir).length, 0)
   await manage({ action: 'learning-confirm', sourceId: learned.id })
-  assert.deepEqual((await lookup({ action: 'recall', query: 'concise' }, 'module_memory', fresh.agent)).entries.map(row => row.id), [learned.id])
+  assert.deepEqual((await lookup({ action: 'recall', query: 'concise' }, 'read_data', fresh.agent)).entries.map(row => row.id), [learned.id])
   const learningDetail = await lookup({ action: 'detail', targetId: learned.id })
   assert.equal(learningDetail.reference.targetId, first.value.reference.entryId)
 
@@ -390,7 +385,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     replaceEvidence = !missing
     evidenceObservation = missing ? () => { throw new Error('fixture unavailable history') } : undefined
     assert.equal((await open(detail.reference)).isError, true)
-    const unchanged = await lookup({ action: 'detail', targetId: entry.id }, 'module_memory', fresh.agent)
+    const unchanged = await lookup({ action: 'detail', targetId: entry.id }, 'read_data', fresh.agent)
     assert.equal(unchanged.entry['概要'], 'project decision')
     assert.equal(owner.learning(dir)[0].id, learned.id)
   }
@@ -400,17 +395,29 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const { createModuleVariableAdapter } = await import('../../src/runtime/module-variable-adapter.ts')
   const { renderTemplate } = await import('../../src/engine/template-frame.ts')
   const variableStore = createModuleVariableAdapter(host.root, { sessionVariables: () => variables })
-  const sessionVars = args => lookup({ scope: 'session', ...args }, 'manage_variables', fresh.agent)
+  const sessionVars = args => lookup({ resource: 'variable', scope: 'session', ...args },
+    ['set', 'delete'].includes(args.action) ? 'write_data' : 'read_data', fresh.agent)
   const key = 'draft.stage'
   const initialVars = await sessionVars({ action: 'list' })
   const changeStage = async value => {
     const { revisions } = await sessionVars({ action: 'list' })
     return sessionVars({ action: value === null ? 'delete' : 'set', key, expectedRevisions: revisions, ...(value === null ? {} : { value }) })
   }
+  assert.equal((await runLookup({ resource: 'variable', scope: 'session', action: 'set', key, value: 'unexpected', expectedRevisions: initialVars.revisions }, 'read_data', fresh.agent)).isError, true)
   await changeStage('PROOF')
   assert.equal((await sessionVars({ action: 'get', key })).value, 'PROOF')
-  assert.equal((await lookup({ scope: 'session', action: 'get', key }, 'manage_variables')).value, null)
-  assert.equal((await runLookup({ scope: 'session', action: 'delete', key, expectedRevisions: initialVars.revisions }, 'manage_variables', fresh.agent)).isError, true)
+  assert.equal((await lookup({ resource: 'variable', scope: 'session', action: 'get', key }, 'read_data')).value, null)
+  assert.equal((await runLookup({ resource: 'variable', scope: 'session', action: 'delete', key, expectedRevisions: initialVars.revisions }, 'write_data', fresh.agent)).isError, true)
+  for (const query of ['DRAFT', 'proof']) {
+    assert.deepEqual((await sessionVars({ action: 'list', query })).variables, { [key]: 'PROOF' })
+  }
+  assert.deepEqual((await sessionVars({ action: 'list', query: 'unmatched' })).variables, {})
+  const fileRequest = { resource: 'file', path: 'data/review.jsonl' }
+  const entryData = { stage: 'proof', reviewed: true }
+  await lookup({ ...fileRequest, entry: entryData }, 'write_data')
+  assert.equal((await runLookup({ ...fileRequest, content: 'unexpected' }, 'read_data')).isError, true)
+  const reviewFile = await lookup(fileRequest, 'read_data', fresh.agent)
+  assert.deepEqual(JSON.parse(reviewFile.content), entryData)
   const stageTemplate = '{{session.get::draft.stage}}'
   assert.equal(renderTemplate({ id: 'stage', ruleId: 'stage', texts: [stageTemplate], sourceModuleId: 'alice', variableStore }, { agent: fresh.agent, signal }), 'PROOF')
 
@@ -550,26 +557,26 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
 
   const metadata = { topic: '修复计划', tags: ['构建', '刷新'], details: { retries: 2, urgent: false } }
   await send('排查构建失败')
-  const planning = await lookup({ action: 'append', type: 'build.plan', data: metadata, text: '检查构建缓存' })
+  const planning = await lookup({ resource: 'record', action: 'append', type: 'build.plan', data: metadata, text: '检查构建缓存' }, 'write_data')
   const plan = await lookup({ action: 'detail', targetId: planning.reference.entryId })
   assert.deepEqual(plan.entry.data, metadata)
   assert.equal(plan.entry.type, 'build.plan')
   const refs = [entry.id, planning.reference.entryId]
-  for (const text of ['核对日志', '重跑构建']) refs.push((await lookup({ action: 'append', type: 'build.step', text })).reference.entryId)
+  for (const text of ['核对日志', '重跑构建']) refs.push((await lookup({ action: 'append', type: 'build.step', text }, 'write_data')).reference.entryId)
   const publication = { expectedRevision: owner.status(dir).consolidationRevision, text: 'Authoritative project decision in detail.', refs }
   const consolidate = async (request, expectError = false) => {
-    const result = await runLookup({ action: 'consolidate', ...request }, 'manage_memory')
+    const result = await runLookup({ action: 'consolidate', ...request }, 'write_data')
     assert.equal(result.isError, expectError, JSON.stringify(result))
     return expectError ? result : result.value.publication
   }
   const callsBeforePublication = modelCalls
   const loadsBeforeStatus = evidenceLoads
-  const statusResult = await runLookup({ action: 'status' }, 'manage_memory')
+  const statusResult = await runLookup({ action: 'status' }, 'read_data')
   assert.equal(statusResult.isError, false, JSON.stringify(statusResult))
   assert.equal(evidenceLoads, loadsBeforeStatus, '查询记忆状态不打开历史会话')
   assert.equal(statusResult.value.knowledge.binding, undefined, '默认状态不向模型发送整份绑定')
   assert.equal(statusResult.value.recording.persisted, 4)
-  const pending = (options = {}, from = agent) => lookup({ action: 'pending', ...options }, 'manage_memory', from)
+  const pending = (options = {}, from = agent) => lookup({ action: 'pending', ...options }, 'read_data', from)
   const page = await pending({ limit: 2 })
   assert.equal(page.total, 4)
   assert.equal(page.entries.length, 2)
@@ -582,7 +589,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual(listed.find(row => row.entryId === planning.reference.entryId).data, metadata)
   assert.equal(evidenceLoads, loadsBeforeStatus, '待整理清单不打开历史会话')
   for (const options of [{ limit: 0 }, { limit: 51 }, { cursor: page.nextCursor }, { refs: [] }]) {
-    assert.equal((await runLookup({ action: 'pending', ...options }, 'manage_memory')).isError, true)
+    assert.equal((await runLookup({ action: 'pending', ...options }, 'read_data')).isError, true)
   }
   assert.equal(statusResult.value.assistedConsolidation?.state, 'idle')
   assert.equal(statusResult.value.assistedConsolidation.budget.attempts.length, 0)
@@ -592,7 +599,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(firstBatch.state, 'published')
   assert.equal(firstBatch.processed, 1)
   assert.equal(firstBatch.remaining, 3)
-  assert.equal((await runLookup({ action: 'pending', limit: 2, cursor: page.nextCursor }, 'manage_memory')).isError, true)
+  assert.equal((await runLookup({ action: 'pending', limit: 2, cursor: page.nextCursor }, 'read_data')).isError, true)
   assert.equal((await consolidate(oldPublication)).processed, 0, '重复回执不重复计入进度')
   publication.expectedRevision = firstBatch.consolidationRevision
   const missed = await consolidate({ ...oldPublication, expectedRevision: publication.expectedRevision })
@@ -620,11 +627,11 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal((await lookup({ reference: publicationDetail.reference }, 'open_reference')).content, publication.text)
   await manage({ action: 'disable' })
   assert.ok((await self()).includes(adopted.text))
-  assert.equal((await lookup({ action: 'recall', query: publication.text }, 'module_memory', fresh.agent)).entries[0].id, publicationHit.id)
+  assert.equal((await lookup({ action: 'recall', query: publication.text }, 'read_data', fresh.agent)).entries[0].id, publicationHit.id)
   await manage({ action: 'enable' })
   assert.equal((await consolidate(publication)).processed, 0)
   const path = 'data/.memory/' + publicationDetail.reference.path
-  assert.equal((await runLookup({ path }, 'module_read')).isError, true)
+  assert.equal((await runLookup({ resource: 'file', path }, 'read_data')).isError, true)
   const revision = { layer: adopted.layer, ref: planning.reference.entryId, previous: adopted.id, text: '构建时归档日志', assessment: { decision: 'adopt' } }
   assert.equal((await propose({ ...revision, expectedRevision: firstBatch.consolidationRevision })).isError, true)
   const replacement = await learn(revision)
@@ -638,12 +645,13 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal((await lookup({ action: 'recall', query: revision.text })).total, 0)
   assert.equal((await lookup({ action: 'recall', query: adopted.text })).total, 0)
 
-  const handoffTool = (id, args) => runLookup(args, 'module_memory', agent, id)
+  const handoffTool = (id, args) => runLookup(args, 'write_data', agent, id)
   const shelved = await handoffTool('handoff-open', { action: 'append', type: 'build.todo', pending: true, text: '刷新验证仍待运行' })
   const handoff = await handoffTool('handoff-container', { action: 'append', type: 'build.handoff', handoff: true, text: '交接：下一步核对刷新日志', ref: 'logs/refresh.log' })
   assert.equal(shelved.isError, false, JSON.stringify(shelved))
   assert.equal(handoff.isError, false, JSON.stringify(handoff))
   assert.equal(deliveryService.readValue('alice', 'memory.open', agent, signal), '1')
+  assert.equal(deliveryService.readValue('alice', 'soul.open', agent, signal), '1')
   const privateMemory = /刷新验证仍待运行|交接：下一步核对刷新日志|logs\/refresh\.log/
   assert.doesNotMatch(await self(), privateMemory, '上下文 不投递普通记忆')
   const receiver = await root.agents.create({ sessionId: 'handoff-receiver', agentOptions: { provider: 'fixture', model: 'normal' }, meta: { cwd: home } })
@@ -670,25 +678,25 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(overview(agent.session.id).value, String(startCount))
   const pendingChanges = []
   const unsubscribeOverview = activities.subscribe(agent.session.id, event => pendingChanges.push(event.items.find(item => item.producerId === 'memory-overview')?.value))
-  const crossRecord = await lookup({ action: 'append', type: 'fact', text: 'second project fact' }, 'module_memory', otherProject.agent)
+  const crossRecord = await lookup({ action: 'append', type: 'fact', text: 'second project fact' }, 'write_data', otherProject.agent)
   assert.equal(pendingChanges.at(-1), String(startCount + 1))
   assert.equal(overview(otherProject.agent.session.id).value, String(startCount + 1))
   assert.deepEqual(overview(otherProject.agent.session.id).navigate, { kind: 'memory-organize', moduleId: 'alice' })
-  assert.deepEqual((await lookup({ action: 'recall', query: 'Keep answers concise' }, 'module_memory', otherProject.agent)).entries.map(row => row.id), [learned.id])
+  assert.deepEqual((await lookup({ action: 'recall', query: 'Keep answers concise' }, 'read_data', otherProject.agent)).entries.map(row => row.id), [learned.id])
   const crossRefs = [crossRecord.reference.entryId, handoff.value.reference.entryId]
-  const shared = await lookup({ action: 'consolidate', refs: crossRefs, text: '跨项目整理验证', expectedRevision: owner.status(dir).consolidationRevision }, 'manage_memory', otherProject.agent)
+  const shared = await lookup({ action: 'consolidate', refs: crossRefs, text: '跨项目整理验证', expectedRevision: owner.status(dir).consolidationRevision }, 'write_data', otherProject.agent)
   assert.equal(shared.publication.state, 'published')
   assert.equal(pendingChanges.at(-1), String(startCount - 1))
   unsubscribeOverview()
   assert.equal((await lookup({ action: 'recall', query: '跨项目整理验证' })).entries[0].id, shared.publication.candidateId)
   t.after(retrieval.mount(otherProject.agent.ctx, { paths: [], sessions: [] }, { agent: otherProject.agent, sourceModuleId: 'alice', sourceModuleDir: dir }))
   assert.deepEqual((await lookup({ query: 'PUBLIC ASSISTANT MARKER' }, 'search_sources', otherProject.agent)).hits, [])
-  const crossDetail = await lookup({ action: 'detail', targetId: handoff.value.reference.entryId }, 'module_memory', otherProject.agent)
+  const crossDetail = await lookup({ action: 'detail', targetId: handoff.value.reference.entryId }, 'read_data', otherProject.agent)
   assert.ok((await lookup({ reference: crossDetail.reference }, 'open_reference', otherProject.agent)).content)
-  const resumed = await lookup({ action: 'resume' }, 'module_memory', fresh.agent)
+  const resumed = await lookup({ action: 'resume' }, 'read_data', fresh.agent)
   assert.ok(Buffer.byteLength(JSON.stringify(resumed)) <= 1024)
   assert.ok(resumed.entries.some(row => row.id === handoff.value.reference.entryId))
-  assert.deepEqual((await lookup({ action: 'resume' }, 'module_memory', otherProject.agent)).entries, resumed.entries)
+  assert.deepEqual((await lookup({ action: 'resume' }, 'read_data', otherProject.agent)).entries, resumed.entries)
   const otherRules = createRuleRuntime(otherProject.agent.ctx, { agent: otherProject.agent })
   t.after(() => otherRules.dispose())
   otherRules.replace([{ moduleId: 'alice', rules: compileRules([{ id: 'self', then: [{ id: 'self', kind: 'inject-text', config: { layer: 'runtime-context', strategy: 'placeholder', fill: 'memory-context' } }] }], { moduleId: 'alice' }) }])
@@ -716,7 +724,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.doesNotMatch(await self(), /刷新验证仍待运行/, '已收口事项不能在新会话重新打开')
   await manage({ action: 'disable' })
   assert.doesNotMatch(await self(), /交接：下一步核对刷新日志/, '暂停不改变交接按需读取的方式')
-  const resumePaused = () => lookup({ action: 'resume' }, 'module_memory', otherProject.agent)
+  const resumePaused = () => lookup({ action: 'resume' }, 'read_data', otherProject.agent)
   assert.ok((await resumePaused()).entries.some(row => row.id === handoff.value.reference.entryId))
   await manage({ action: 'enable' })
   await send('排查刷新失败')
@@ -735,8 +743,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   ] }]) }])
   const dedicated = { model: { provider: 'dedicated', model: 'organizer' }, reasoningEffort: 'off' }
   let preference = dedicated
-  const followShared = root.auxiliaryModel.registerPreference('memory-organize', () => preference)
-  const assistTool = action => runLookup({ action }, 'manage_memory')
+  const followShared = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => preference)
+  const assistTool = action => runLookup({ action }, action === 'assist' ? 'write_data' : 'read_data')
   const assistedItems = (sessionId = agent.session.id) => activities.snapshot(sessionId).items.filter(item => item.producerId === 'memory-assisted')
   const backlogItem = sessionId => assistedItems(sessionId).find(item => item.state === 'backlog')
   const assistedItem = () => assistedItems().find(item => item.state !== 'backlog')
@@ -784,7 +792,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   }
   assert.equal(assisted.state, 'published', JSON.stringify(assisted))
   await waitFor(() => assert.equal(maintenanceOf(agent)?.status, 'done', '同轮辅助发布占用会话后，索引仍须完成刷新'))
-  const { checks } = (await lookup({ action: 'check' }, 'manage_memory')).observation
+  const { checks } = (await lookup({ action: 'check' }, 'read_data')).observation
   for (const name of ['index', 'maintenance']) {
     const check = checks.find(item => item.name === name)
     assert.equal(check.state, 'ready')
@@ -915,12 +923,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   }
   const child = await delegate('recorder')
   const childId = child.session.id
-  const childResult = await runLookup({ action: 'append', type: 'fact', text: 'task experience' }, 'module_memory', child)
+  const childResult = await runLookup({ action: 'append', type: 'fact', text: 'task experience' }, 'write_data', child)
   assert.equal(childResult.isError, false, JSON.stringify(childResult))
   assert.equal(childResult.value.reference.sessionId, childId)
   const delegatedSearch = await lookup({ query: taskInput }, 'search_sources', child)
   assert.ok(delegatedSearch.hits.some(hit => hit.reference.sessionId === childId && hit.reference.seqs.includes(childResult.value.reference.seq)), '子任务真实委派输入仍可检索，当前回合过滤仅针对助手和工具输出')
-  const childLearning = (await lookup({ action: 'learn', text: 'delegate claims user preference', layer: 'expression', ref: childResult.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, 'manage_memory', child)).learning
+  const childLearning = (await lookup({ action: 'learn', text: 'delegate claims user preference', layer: 'expression', ref: childResult.value.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, 'write_data', child)).learning
   assert.equal(childLearning.state, 'candidate')
   const rootInput = agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source?.kind === 'user')
   assert.equal(childResult.value.reference.rootSessionId, agent.session.id)
@@ -928,12 +936,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const childRules = createRuleRuntime(child.ctx, { agent: child })
   t.after(() => childRules.dispose())
   childRules.replace([{ moduleId: 'alice', rules: compileRules([promptRule(manualText)]) }])
-  const childAssist = await runLookup({ action: 'assist' }, 'manage_memory', child)
+  const childAssist = await runLookup({ action: 'assist' }, 'write_data', child)
   assert.equal(childAssist.isError, false, JSON.stringify(childAssist))
-  await waitFor(async () => assert.equal((await lookup({ action: 'status' }, 'manage_memory', child)).assistedConsolidation.state, 'deferred'), { timeout: 5000 })
+  await waitFor(async () => assert.equal((await lookup({ action: 'status' }, 'read_data', child)).assistedConsolidation.state, 'deferred'), { timeout: 5000 })
   assert.equal(backlogItem(childId), undefined)
   assert.equal(auxiliary.length, 4, '子代理共享根回合已消费额度，不能委派绕过')
-  const childBudget = (await lookup({ action: 'status' }, 'manage_memory', child)).assistedConsolidation.budget
+  const childBudget = (await lookup({ action: 'status' }, 'read_data', child)).assistedConsolidation.budget
   assert.ok(childBudget.attempts.length && childBudget.attempts.every(row => row.state === undefined && row.reason === undefined), '共享预算不公开其他会话的任务状态或失败原因')
   assert.equal(backlogItem(), undefined, '子任务重复请求不会给根会话增加提醒')
   const lateEntry = await call('after-dispatch-on-same-source')
@@ -946,7 +954,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(stopMaterial.isError, false, JSON.stringify(stopMaterial))
   const afterDispatch = { action: 'detail', targetId: stopMaterial.value.reference.entryId }
   assert.equal(overview(childId).value, overview(agent.session.id).value)
-  const laterSource = { reference: (await lookup(afterDispatch, 'module_memory', child)).reference }
+  const laterSource = { reference: (await lookup(afterDispatch, 'read_data', child)).reference }
   assert.match((await lookup(laterSource, 'open_reference', child)).content, /later private parent input/)
   assert.deepEqual((await lookup({ query: 'later private parent input' }, 'search_sources', child)).hits, [])
   preference = { model: 'primary' }
@@ -1005,7 +1013,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const releaseBacklog = activities.subscribe(agent.session.id, event => {
     if (!event.items.some(item => item.state === 'backlog')) clearedBacklog = true
   })
-  const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'manage_memory', otherProject.agent).finally(releaseBacklog)
+  const settled = await lookup({ action: 'consolidate', refs: owed.entries.map(row => row.entryId), text: '另一会话清空积压', expectedRevision: owed.consolidationRevision }, 'write_data', otherProject.agent).finally(releaseBacklog)
   assert.equal(clearedBacklog, true, '其他会话整理清零后主动推送清除提醒')
   assert.equal(settled.publication.state, 'published')
   assert.equal(settled.publication.processed, owed.total)
@@ -1026,7 +1034,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(backlogItem(), undefined)
   assert.equal(afterClear.reason, assisted.reason)
   await send('budget round')
-  for (let i = 0; i < 4; i++) await lookup({ action: 'append', type: 'build.handoff', handoff: true, text: '长度检查' + i + '🙂"'.repeat(1100) })
+  for (let i = 0; i < 4; i++) await lookup({ action: 'append', type: 'build.handoff', handoff: true, text: '长度检查' + i + '🙂"'.repeat(1100) }, 'write_data')
   const abstracts = await lookup({ action: 'recall', query: '长度检查' })
   assert.equal(abstracts.total, 4)
   assert.equal(abstracts.entries.length, 3)
@@ -1038,17 +1046,17 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await send('new budget round')
   assert.equal((await lookup(requestDetail)).entry.id, requestDetail.targetId)
   const decision = { action: 'append', type: 'decision', data: { topic: '修订核验' }, ref: 'fixture', text: '旧决定' }
-  const a = (await lookup(decision)).reference.entryId
+  const a = (await lookup(decision, 'write_data')).reference.entryId
   const publish = (refs, text, error = false) => consolidate({ refs, text, expectedRevision: owner.status(dir).consolidationRevision }, error)
   const revisionSummary = await publish([a], '修订前发布摘要')
-  const note = (await lookup({ action: 'append', type: 'fact', text: '独立事项' })).reference.entryId
+  const note = (await lookup({ action: 'append', type: 'fact', text: '独立事项' }, 'write_data')).reference.entryId
   await publish([revisionSummary.candidateId, note], '修订前发布摘要的派生')
   const candidate = await propose({ ref: a, text: '修订前学习', layer: 'core' })
   await manage({ action: 'learning-confirm', sourceId: candidate.value.learning.id })
   const revisionLearning = () => owner.learning(dir).some(row => row.id === candidate.value.learning.id)
   assert.equal(await revisionLearning(), true)
   assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 2)
-  const b = (await lookup({ ...decision, text: '新决定', targetId: a })).reference.entryId
+  const b = (await lookup({ ...decision, text: '新决定', targetId: a }, 'write_data')).reference.entryId
   assert.equal((await lookup({ action: 'recall', query: '修订前发布摘要' })).total, 0)
   assert.equal(await revisionLearning(), false)
   assert.equal((await lookup({ action: 'list', targetId: a })).entries[0].supersededBy, b)
@@ -1056,7 +1064,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await publish([a, b], '拒绝旧引用', true)
   await publish([revisionSummary.candidateId, b], '拒绝旧派生', true)
   await publish([b], '新决定的摘要')
-  await lookup({ action: 'append', type: '撤回', invalidate: true, targetId: b, text: '作废', ref: 'fixture' })
+  await lookup({ action: 'append', type: '撤回', invalidate: true, targetId: b, text: '作废', ref: 'fixture' }, 'write_data')
   assert.equal((await pending()).entries.some(row => row.entryId === b || row.type === '撤回'), false)
   assert.equal((await lookup({ action: 'recall', query: '新决定的摘要' })).total, 0)
   for (const plugin of [(await peer('@deepseek-ai/dsh-fs-local')).default, LocalSubprocessRuntime, LocalSandboxProvider]) await root.use(plugin)
@@ -1064,8 +1072,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await root.use(NodePtcRuntime)
   await agent.ctx.use({ inject: ['tools', 'ptcRuntime', 'workingDirectory'], apply(ctx) {
     const registry = new PtcToolRegistry(ctx, { name: 'run_code', runtime: ctx.ptcRuntime })
-    registry.register(ctx.tools.get('module_memory', agent))
-    registry.register(ctx.tools.get('manage_memory', agent))
+    registry.register(ctx.tools.get('write_data', agent))
+    registry.register(ctx.tools.get('read_data', agent))
     ctx.tools.include(registry)
   } })
   const { createPromptConfigs } = await import('../../src/engine/schema.ts')
@@ -1074,7 +1082,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     configs: createPromptConfigs([{ id: 'memory-ledger', position: 'after-all', text: '普通账本提示', dedupe: 'none' }]),
   })
   const recordTurn = createUserMessage({ content: [{ type: 'text', text: '记录进展' }], source: { kind: 'user' } })
-  const append = 'await tools.module_memory({moduleId:"alice",action:"append",type:"fact",text})'
+  const append = 'await tools.write_data({moduleId:"alice",action:"append",type:"fact",text})'
   programs.push(`const text="visible"; inspect((${append}).reference.entryId)`,
     `for (const text of ["one","two","three"]) ${append}; inspect("saved")`, `const text="later"; ${append}; inspect("saved")`)
   const start = primaryRequests.length
@@ -1093,12 +1101,12 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
   assert.equal(requests[2].findLast(row => row.role === 'tool').content[0].text.trim(), 'saved')
   assert.deepEqual(requests[2].slice(0, requests[1].length), requests[1], '补充引用时保留已有请求前缀')
-  const readPending = 'inspect(JSON.stringify(await tools.manage_memory({moduleId:"alice",action:"pending",limit:1})))'
+  const readPending = 'inspect(JSON.stringify(await tools.read_data({moduleId:"alice",action:"pending",limit:1})))'
   const startOrganizing = primaryRequests.length
   programs.push(readPending, page => {
     const { entryId, summary } = page.entries[0]
     const args = { moduleId: 'alice', action: 'consolidate', text: '整理：' + summary, refs: [entryId], expectedRevision: page.consolidationRevision }
-    return `inspect(JSON.stringify((await tools.manage_memory(${JSON.stringify(args)})).publication))`
+    return `inspect(JSON.stringify((await tools.write_data(${JSON.stringify(args)})).publication))`
   }, readPending)
   await send('整理一条')
   const [before, receipt, after] = primaryRequests.slice(startOrganizing + 1).map(messages => JSON.parse(messages.findLast(row => row.role === 'tool').content[0].text))
@@ -1140,8 +1148,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const automaticText = 'updated fixture prompt'
   setPrompts(promptRule(automaticText))
   const autoDefinition = loadModuleDefinition(dir)
-  const autoText = autoDefinition.text.replace('module-variable-tools', 'module-variable-tools, memory-maintenance')
-  commitModuleDefinition(autoDefinition, autoText + smallBatch)
+  commitModuleDefinition(autoDefinition, autoDefinition.text + smallBatch)
   await variables.edit(dir, agent.session.id, { changes: { organize: 'yes' }, expectedRevision: variables.read(dir, agent.session.id).revision }, { signal })
   const dispatch = createRuleRuntime(agent.ctx, { agent, variableStore })
   const dispatchRule = options => [{ moduleId: 'alice', rules: compileRules([{
@@ -1162,7 +1169,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(overview(agent.session.id).value, String(pausedPage.total))
   assert.equal(overview(agent.session.id).navigate.kind, 'workbench', '暂停时不引导发起整理')
   assert.equal((await assistTool('assist')).isError, true)
-  assert.equal((await runLookup({ action: 'learn', layer: 'experience', ref: pausedEntry, text: 'paused learning', expectedRevision: owner.status(dir).learningRevision }, 'manage_memory')).isError, true)
+  assert.equal((await runLookup({ action: 'learn', layer: 'experience', ref: pausedEntry, text: 'paused learning', expectedRevision: owner.status(dir).learningRevision }, 'write_data')).isError, true)
   await consolidate({ text: 'paused publication', refs: [pausedEntry], expectedRevision: pausedPage.consolidationRevision }, true)
   assert.equal(auxiliary.length, automaticBaseline, '回合结束前暂停，不能再向辅助模型发送已记材料')
   const gap = createUserMessage({ content: [{ type: 'text', text: 'PAUSED MATERIAL' }], source: { kind: 'user' } })
@@ -1180,7 +1187,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await publish((await pending()).entries.map(row => row.entryId), '整理既有记录')
   otherProject.agent.send(createUserMessage({ content: [{ type: 'text', text: 'older material' }], source: { kind: 'user' } }), 'next-turn', true)
   await otherProject.agent.whenIdle()
-  const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'module_memory', otherProject.agent)).reference.entryId
+  const unavailableEntry = (await lookup({ action: 'append', type: 'fact', text: 'other session' }, 'write_data', otherProject.agent)).reference.entryId
   dispatch.replace(dispatchRule())
   const batch = [unavailableEntry, await autoTurn(101)]
   assert.equal(assistedItem()?.id, beforeDispatch, '积压不足三条时不自动派遣')
@@ -1200,7 +1207,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
       { ...sharedModel.model, reasoningEffort: sharedModel.reasoningEffort },
     ])
   } finally { evidenceObservation = undefined }
-  commitModuleDefinition(loadModuleDefinition(dir), autoText)
+  commitModuleDefinition(loadModuleDefinition(dir), autoDefinition.text)
+  const { readModuleFacts } = await import('../../src/host/module-params.ts')
+  assert.deepEqual(readModuleFacts(dir).effectiveModules, ['module-data'], '仅启用数据能力时仍可由规则自动派遣')
   dispatch.replace(dispatchRule({ assistedInputTarget: 1 }))
   const beforeDrain = auxiliary.length
   const recovered = [await autoTurn(103), await autoTurn(105), await autoTurn(106)]
@@ -1249,7 +1258,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(assisted.budget.notified, false)
   assert.equal(agent.cancel, originalCancel)
 
-  const failRoute = root.auxiliaryModel.registerPreference('memory-organize', () => ({ model: { provider: 'fixture', model: 'timeout' } }))
+  const failRoute = root.auxiliaryModel.registerPreference('soul-continuity-organize', () => ({ model: { provider: 'fixture', model: 'timeout' } }))
   const beforeFailure = auxiliary.length
   try {
     const retryBatch = [...cancelBatch.slice(1), await autoTurn(114)]
@@ -1341,8 +1350,13 @@ test('会话面板停止所属会话的维护周期并在卸载后清除索引�
   } finally { resume.resolve(); await busy }
 
   await service.tick('alice')
-  assert.equal(item().status, 'failed')
+  assert.equal(item().status, 'done', '未配置检索时仍可单独维护模块快照')
   const retrieval = root.get(toolServiceName('retrieval'))
+  const releaseMissing = retrieval.mount(agent.ctx, { paths: [], sessions: ['missing-session'] }, mount)
+  try {
+    await service.tick('alice')
+    assert.equal(item().status, 'failed', '已配置的检索会话无法读取时报告维护失败')
+  } finally { releaseMissing() }
   const releaseRetrieval = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, mount)
   const stages = new Set()
   const unsubscribe = activities.subscribe(agent.session.id, snapshot => stages.add(snapshot.items[0]?.status))
@@ -1518,7 +1532,7 @@ test('activityOf 与 Agent 装配在长会话中不调用 snapshotEvents() 全�
   const domain = await import('@deepseek-ai/dsh-storage-domain')
   const { openMemoryKnowledge } = await import('../../src/host/memory-knowledge.ts')
   const { installMemoryRuntime } = await import('../../src/runtime/memory-runtime.ts')
-  const { registerManageMemoryTool } = await import('../../src/runtime/manage-memory.ts')
+  const { registerDataTools } = await import('../../src/runtime/module-data-tools.ts')
   const { openSessionVariables } = await import('../../src/host/session-variables.ts')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')
   const { loadKnowledgeSession } = await import('../../src/runtime/memory-knowledge.ts')
@@ -1556,7 +1570,7 @@ test('activityOf 与 Agent 装配在长会话中不调用 snapshotEvents() 全�
     }
   }
   root.llm.registerAdapter(['fixture'], new IdleModel())
-  registerManageMemoryTool(root, host, observation, () => owner)
+  registerDataTools(root, host, observation, () => variables, () => owner)
   await new Promise(resolve => setImmediate(resolve))
 
   const emptyHandle = await root.agents.create({ sessionId: 'o1-empty-session', agentOptions: { provider: 'fixture', model: 'idle' }, meta: { cwd: home } })
@@ -1584,7 +1598,7 @@ test('activityOf 与 Agent 装配在长会话中不调用 snapshotEvents() 全�
   const statusOf = async () => (await root.tools.execute({
     agent: longHandle.agent,
     signal: new AbortController().signal,
-    calls: [{ type: 'tool-call', id: 'status', name: 'manage_memory', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
+    calls: [{ type: 'tool-call', id: 'status', name: 'read_data', arguments: JSON.stringify({ moduleId: 'alice', action: 'status' }) }],
   })).results[0].result
   const s1 = await statusOf()
   assert.equal(s1.isError, false, JSON.stringify(s1))

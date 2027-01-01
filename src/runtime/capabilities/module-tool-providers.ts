@@ -9,8 +9,7 @@ import { registerModuleRuleTools } from '../module-rule-tools.ts'
 import { registerModuleFileTools } from '../module-file-tools.ts'
 import { registerModuleManifestTools } from '../module-manifest-tools.ts'
 import { registerManageVariablesTool } from '../manage-variables.ts'
-import { registerMemoryLedgerTools } from '../memory-ledger-tools.ts'
-import { registerManageMemoryTool } from '../manage-memory.ts'
+import { registerDataTools } from '../module-data-tools.ts'
 
 type ToolFactory = (scope: Context) => () => void
 
@@ -18,21 +17,12 @@ export function installModuleCapabilities(ctx: Context, host: ModuleToolHost, mo
   const { knowledge, sessions } = installModuleStorage(ctx)
   const memory = installMemoryRuntime(ctx, host, moduleIds, sessions, knowledge)
   const factories: Record<string, ToolFactory> = {
-    'plugin.module-import': scope => registerModuleImportTools(scope, host),
+    'plugin.module-import': scope => registerModuleImportTools(scope, host, knowledge),
     'plugin.module-rules': scope => registerModuleRuleTools(scope, host),
     'plugin.module-files': scope => registerModuleFileTools(scope, host),
     'plugin.module-manifest': scope => registerModuleManifestTools(scope, host),
     'plugin.module-variables': scope => registerManageVariablesTool(scope, host, sessions),
-    'plugin.module-memory': scope => {
-      const ledger = registerMemoryLedgerTools(scope, host, knowledge)
-      try {
-        const state = registerManageMemoryTool(scope, host, memory, knowledge)
-        return () => { state(); ledger() }
-      } catch (error) {
-        ledger()
-        throw error
-      }
-    },
+    'plugin.module-data': scope => registerDataTools(scope, host, memory, sessions, knowledge),
   }
 
   for (const [use, mount] of Object.entries(factories)) {

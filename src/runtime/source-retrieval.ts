@@ -78,7 +78,7 @@ function registerSourceRetrievalTools(
   })
   registry.register(defineTool({
     name: MODULE_TOOL_NAMES.open,
-    description: '读取 search_sources 命中项或 module_memory detail 的出处原文。使用相同的 moduleId，原样传入 reference。回取时核对引用和原文版本。',
+    description: '读取 search_sources 命中项或 read_data detail 的出处原文。使用相同的 moduleId，原样传入 reference。回取时核对引用和原文版本。',
     parameters: { moduleId: MODULE_ID_PARAM, reference: { type: 'object', additionalProperties: true, required: true } },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     execute: async (args, exec) => {

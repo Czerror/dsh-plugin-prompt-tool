@@ -15,9 +15,9 @@ import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import type { BridgeValueMap } from '../shared/bridge-contract.ts'
 import { definition, assessment, learning } from './memory-storage.ts'
 import type { Binding, ContinuityState, recorded } from './memory-storage.ts'
-import { memoryView, exclusions } from './memory-view.ts'
+import { memoryView, memoryOverview, exclusions } from './memory-view.ts'
 import { recordOrigin } from './memory-writing.ts'
-import { assertRoot, ensureMemoryRoot, identity, memoryRoot, moduleStamp } from './memory-root.ts'
+import { bindingForRoot, ensureMemoryRoot, identity, memoryRoot, moduleStamp } from './memory-root.ts'
 
 interface MemoryScope { directory: string; sessionId: string }
 function continuityStatus(value?: ContinuityState) {
@@ -31,9 +31,12 @@ export interface MemoryKnowledgeRequest {
   sourceId?: string
 }
 export interface MemoryKnowledgeOwner {
+  withModuleReplacement<T>(directory: string, signal: AbortSignal, expectedRevision: string | null | undefined,
+    replace: (handoff: { beforeCommit(): void; commit(): Promise<void> }) => Promise<T>): Promise<T>
   continuityEnabled(directory: string): boolean
   hasOverview(moduleId: string): boolean
   pendingCount(directory: string): number | undefined
+  overview(directory: string): ReturnType<typeof memoryOverview>
   onOverviewChange(listener: () => void): () => void
   publications(directory: string): KnowledgeDocument[]
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
@@ -86,8 +89,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
     assertActive()
     const value = table.get(revisionOf(key(directory)))
     if (collection && !value?.[collection]?.length) return
-    if (value) assertRoot(directory, value)
-    return value
+    return value && bindingForRoot(directory, value)
   }
   const initialRevision = (directory: string) => revisionOf(JSON.stringify([moduleStamp(directory), ledgerVersion(directory)]))
   const initialize = (directory: string): Binding => ({
@@ -138,7 +140,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         if (!previous) return
         signal.throwIfAborted(); assertActive()
         const next = { ...previous, moduleIdentity: identity(directory), identity: identity(memoryRoot(directory)), assistedIdentity: previous.assistedIdentity ?? previous.moduleIdentity, revision: revisionOf(randomUUID()) }
-        assertRoot(directory, next)
+        if (!bindingForRoot(directory, next)) throw new Error('交接时模块身份已变化')
         await saveBinding(revisionOf(key(directory)), next)
       },
     }
@@ -148,6 +150,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       try { return continuityStatus(readBinding(directory)).enabled } catch { return false }
     },
     hasOverview(moduleId) { return active && boundModuleIds.has(directoryKey(moduleId)) },
+    overview(directory) { return memoryOverview(directory, readBinding(directory)) },
     pendingCount(directory) {
       const value = readBinding(directory)
       const version = (value?.revision ?? '') + ledgerVersion(directory)
@@ -176,12 +179,15 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
     importData(directory, request, signal) {
       return tracked(queue.run(key(directory), () => runModuleDataImport(directory, request, bindingHandoff(directory, signal))))
     },
-    upgrade(directory, files, request, expectedBindingRevision, signal) {
+    withModuleReplacement(directory, signal, expectedRevision, replace) {
       return tracked(queue.run(key(directory), () => {
         const handoff = bindingHandoff(directory, signal)
-        if ((handoff.bindingRevision ?? null) !== expectedBindingRevision) throw new Error('升级记忆状态已变化，请重新预览')
-        return installModulePackage(dirname(directory), files, request, { preserveAssets: true, ...handoff })
+        if (expectedRevision !== undefined && (handoff.bindingRevision ?? null) !== expectedRevision) throw new Error('升级记忆状态已变化，请重新预览')
+        return replace(handoff)
       }))
+    },
+    upgrade(directory, files, request, expectedBindingRevision, signal) {
+      return installModulePackage(dirname(directory), files, request, { preserveAssets: true, signal, knowledge: () => owner, expectedBindingRevision })
     },
     learning(directory) {
       const value = readBinding(directory, 'learning')

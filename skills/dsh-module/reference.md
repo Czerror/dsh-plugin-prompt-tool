@@ -47,11 +47,32 @@
 
 ## 工具与数据所有权
 
-读写已有模块时显式提供 `moduleId`。`module_import` 用 `targetId` 指定目标，不接受 `moduleId`。按实际工具声明核对读写范围、版本和所需能力。指令正文只在原文件中授权编辑。知识库绑定、撤权和学习确认由真实用户操作。检索与回取须核验项目、来源和版本。
+读写已有模块时显式提供 `moduleId`。`module_import` 用 `targetId` 指定目标，不接受 `moduleId`。指令正文只在原文件中授权编辑。清单初始化只补缺失项。用户资产优先，仅缺失时回退同 ID 内置资产。空文件是有效覆盖。`memory.md` 和 `data/` 不从包内补取。
 
-- 通用文件工具不覆盖文件。声明 `plugin.module-memory` 后，用 `module_memory` 追加、修订、收口和回取自定义记录，用 `manage_memory` 整理。未结与交接分别传 `pending: true` 和 `handoff: true`。不要直接追加账本文件。
-- 清单初始化只补缺失项。用户资产优先，仅缺失时回退同 ID 内置资产。空文件是有效覆盖。`memory.md` 和 `data/` 不从包内补取。
-- 变量先读取版本再写，`global` 影响同一安装的所有模块，`session` 限真实会话。写会话变量须等待持久化。
+### 读写模块数据
+
+声明 `plugin.module-data` 即可使用 `read_data` 和 `write_data`。`plugin.module-variables` 和 `plugin.module-files` 可独立使用，无需重复声明。以下用伪代码表示工具调用，将 `demo` 换成实际模块 ID。
+
+```js
+await write_data({ moduleId: 'demo', action: 'append', type: 'note', text: '周五交付' })
+await read_data({ moduleId: 'demo', action: 'list', query: '交付' })
+
+const variable = { moduleId: 'demo', resource: 'variable', scope: 'module' }
+const result = await read_data({ ...variable, action: 'list' })
+await write_data({ ...variable, action: 'set', key: 'stage', value: 'review', expectedRevisions: result.revisions })
+
+const file = { moduleId: 'demo', resource: 'file', path: 'data/notes.txt' }
+await write_data({ ...file, content: '验收通过' })
+await read_data(file)
+```
+
+- **记录**　记录操作需要真实会话。省略 `resource` 时使用 `record`。自定 `type`（最多 128 字节），`text` 和可选的 JSON 数据 `data` 各限 8 KiB。用 `ref` 注明出处。未结与交接分别传 `pending: true` 和 `handoff: true`。替代已有记录时附 `targetId`，标为失效时另传 `invalidate: true`。用 `list` 加 `view: pending` 核对未结事项，`close` 传 `targetId`、`outcome` 和 `reason`。
+- **查询**　`recall` 加 `query` 按主题查询，`resume` 查交接和未结事项，`detail` 加 `targetId` 查详情。三者每轮合计 8 KiB。另启用 `plugin.retrieval` 可用 `search_sources` 搜索资料，用 `open_reference` 核对详情返回的 `reference`。
+- **维护**　`read_data` 的 `status` 查状态，`check` 查诊断，`pending` 查待整理记录。`write_data` 的 `consolidate` 传 `text` 和 `refs`，至少引用一个待整理的 `entryId`，`expectedRevision` 取 `pending` 的 `consolidationRevision`。`learn` 传 `text`、`layer` 和记录 `ref`，`expectedRevision` 取 `status` 的 `knowledge.learningRevision`。`assist` 请求一批辅助整理。
+- **变量**　`list` 可用 `query` 匹配键或值，`get` 指定 `key`。在同一作用域用 `set` 写字符串或 `delete` 删除当前值，原样传回读取的版本。`global` 影响同一安装的所有模块，`session` 限当前会话。写会话变量须等待持久化。
+- **文件**　路径相对模块根目录。可读写 `memory.md`、`data/` 下的普通 UTF-8 文件，`assets/` 只读。写入仅追加，传文本 `content` 或单行 JSON 对象 `entry`，二选一。单次追加最多 1 MiB。`data/` 单文件最多 8 MiB，其他文件最多 1 MiB。账本和私有记忆资料不能作为普通文件读写。
+
+模块记忆填充器 `memory-context` 提供上下文，`memory-context-changes` 仅用于 `pre-step`。启用变量后可用 `{{runtime.get::memory.open}}` 读取未结数。另有 `memory.total`、`memory.pendingReview` 和 `memory.learning`。记忆模板只读求值。
 
 ## 人设与变量
 

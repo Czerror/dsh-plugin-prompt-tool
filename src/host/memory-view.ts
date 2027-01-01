@@ -15,14 +15,24 @@ export function exclusions(value?: Binding) {
   return new Set([...(value?.excluded ?? []), ...(value?.histories ?? []).filter(item => item.revoked).map(item => item.id)])
 }
 
+// 旧账的撤回状态只存在原模块中，复制旧文件时无法恢复这部分记录。
+function retained(value?: Binding, excluded = exclusions(value)) {
+  return (source?: { sourceId: string }) => !source || !excluded.has(source.sourceId)
+    && (source.sourceId.startsWith('entry:') || !!value && value.legacy !== false)
+}
+
+export function memoryOverview(directory: string, value?: Binding) {
+  return readLedgerIndex(directory).overview(retained(value))
+}
+
 export function memoryView(directory: string, value?: Binding) {
   const excluded = exclusions(value)
+  const included = retained(value, excluded)
   const index = readLedgerIndex(directory)
   const completed = new Set(value?.processed ?? value?.records?.filter(row => !row.pending).map(row => row.entryId))
   const records: NonNullable<Binding['records']> = []
   for (const [entryId, origin] of index.origins) {
-    // 旧账的撤回标记只存在原模块状态中，不能通过复制账本恢复。
-    if (origin && (excluded.has(origin.sourceId) || !origin.sourceId.startsWith('entry:') && (!value || value.legacy === false))) continue
+    if (!included(origin)) continue
     if (origin) records.push({ ...origin, entryId, pending: !completed.has(entryId) })
     else {
       const row = index.entry(entryId)!
@@ -30,9 +40,8 @@ export function memoryView(directory: string, value?: Binding) {
         seq: -1, time: Date.parse(row.t), version: '', pending: !completed.has(entryId) })
     }
   }
-  const ids = new Set(records.map(row => row.entryId))
   const current = records.filter(row => {
-    if (index.current(row.entryId, ids)) return true
+    if (index.current(row.entryId)) return true
     row.pending = false
     return false
   })

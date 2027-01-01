@@ -57,6 +57,11 @@ export function readMemoryLedgerProjection(moduleDir: string): LedgerProjection 
   return structuredClone(ledgerIndex.acquire(moduleDir).projection)
 }
 
+function pendingFacts(items: MemoryLedgerItem[]) {
+  const open = items.filter(item => item.status === 'open').length
+  return { open, pendingReview: items.length - open, pendingVersion: hash(JSON.stringify(items.map(item => [item.id, item.status]))) }
+}
+
 function ledgerReader(local: string, boundary?: Boundary) {
   const original = boundary?.identity ?? local
   let prefix = hash(local + ':' + original)
@@ -94,9 +99,7 @@ function ledgerReader(local: string, boundary?: Boundary) {
       if (storedPrefix) storedIds.set(prefix, storedPrefix)
     }
     const pending = items.filter(item => !closed.has(item.id))
-    const open = pending.filter(item => item.status === 'open').length
-    const projection = { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, open, pendingReview: pending.length - open,
-      pendingVersion: hash(JSON.stringify(pending.map(item => [item.id, item.status]))) }
+    const projection = { revision: hash(content), initialized: !!boundary, total: entries.length, entries, items: pending, ...pendingFacts(pending) }
     return { projection, storedIds }
   }
 }
@@ -188,20 +191,28 @@ export function readLedgerIndex(moduleDir: string) {
   const index = ledgerIndex.acquire(moduleDir)
   const { origins, fields } = index
   return {
+    overview(included: (origin?: ContinuitySource) => boolean) {
+      const { initialized, revision, items } = index.projection
+      const pending = items.filter(item => included(origins.get(item.id)))
+      let total = 0
+      for (const origin of origins.values()) if (included(origin)) total++
+      return { initialized, revision, total, ...pendingFacts(pending),
+        items: pending.map(({ id, entry, status }) => ({ id, status, summary: entry['概要'] })) }
+    },
     origins: origins as ReadonlyMap<string, ContinuitySource | undefined>,
     find(allowed: ReadonlySet<string>, query?: string, targetId?: string) {
       return findLedgerEntries(index, allowed, query, targetId)
     },
     entry(id: string): Readonly<LedgerRow> | undefined { return fields.get(id)?.row },
-    current(id: string, allowed: ReadonlySet<string>) {
+    current(id: string) {
       const item = fields.get(id)
-      return !!item && isCurrent(item, allowed)
+      return !!item && isCurrent(item)
     },
   }
 }
 
-function isCurrent(item: { row: LedgerRow; revisions: LedgerRow[] }, allowed: ReadonlySet<string>) {
-  return item.row.event !== 'invalidate' && !item.revisions.some(revision => allowed.has(revision.id))
+function isCurrent(item: { row: LedgerRow; revisions: LedgerRow[] }) {
+  return item.row.event !== 'invalidate' && !item.revisions.length
 }
 
 function findLedgerEntries(index: ReturnType<typeof ledgerIndex.acquire>, allowed: ReadonlySet<string>, query?: string, targetId?: string) {
@@ -218,11 +229,11 @@ function findLedgerEntries(index: ReturnType<typeof ledgerIndex.acquire>, allowe
     const row = projection.entries[i]!
     if (!allowed.has(row.id)) continue
     if (!query) {
-      if ((pending?.has(row.id) || row.handoff) && isCurrent(fields.get(row.id)!, allowed)) hits.push(row)
+      if ((pending?.has(row.id) || row.handoff) && isCurrent(fields.get(row.id)!)) hits.push(row)
       continue
     }
     const item = fields.get(row.id)!
-    if (!isCurrent(item, allowed)) continue
+    if (!isCurrent(item)) continue
     if (item.terms.some(value => value.includes(query))) hits.push(row)
   }
   return hits

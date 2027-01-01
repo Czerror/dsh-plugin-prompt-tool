@@ -8,7 +8,7 @@ import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import type { AssistedLimits } from '../host/memory-assisted-budget.ts'
 import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
-import { readMemoryLedgerProjection } from '../host/memory-ledger.ts'
+import { readLedgerIndex } from '../host/memory-ledger.ts'
 import { identity as moduleIdentity } from '../host/memory-root.ts'
 import { latestHumanInput } from '../host/memory-writing.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
@@ -109,7 +109,8 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
 
 export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowledgeOwner | undefined, source: (id: string, agent: Agent) => string) {
   const modelSlot = AuxiliaryModel.bindSlot(ctx, {
-    id: MEMORY_ORGANIZE_TASK,
+    // 宿主用槽 ID 保存用户指定的提供方、模型和推理等级。
+    id: 'soul-continuity-organize',
     label: { zh: activityLabel, en: 'Assisted memory consolidation' },
     defaultModel: 'auxiliary',
     defaultEffort: 'inherit',
@@ -297,11 +298,11 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           return
         }
         if (records.length >= previousCount) { block('failed', '待整理记录没有减少，已停止续批。'); return }
-        const entries = new Map(readMemoryLedgerProjection(directory).entries.map(entry => [entry.id, entry]))
+        const entries = readLedgerIndex(directory)
         const selected: Array<{ ref: string; record: unknown }> = [], omitted: string[] = []
         let bytes = Buffer.byteLength(prompt.text) + 2
         for (const { entryId } of records) {
-          const entry = entries.get(entryId)
+          const entry = entries.entry(entryId)
           if (!entry) throw new Error('待整理账本条目已变化')
           const record = { ...entry }
           delete record.origin

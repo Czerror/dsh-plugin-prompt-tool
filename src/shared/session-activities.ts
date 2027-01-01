@@ -1,6 +1,6 @@
 export const BUILTIN_ACTIVITY_STATES = {
   'memory-overview': ['pending'],
-  'memory-assisted': ['backlog', 'preparing', 'generating', 'candidate', 'published', 'cancelled', 'failed', 'unavailable', 'missing-evidence'],
+  'memory-assisted': ['backlog', 'preparing', 'generating', 'candidate', 'published', 'cancelled', 'failed', 'unavailable'],
   'memory-maintenance': ['idle', 'waiting', 'indexing', 'refreshing', 'deferred', 'done', 'failed', 'canceled'],
 } as const
 
